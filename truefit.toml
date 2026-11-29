@@ -573,7 +573,7 @@ name = "heavy-starts"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyStarts.cfg"
 limit = 120
-commit = "73f7e8991af8bdb6964d8d235ec8d9ce75a81b56"
+commit = "ba9f149660912dc9d70f857740d2b2f93284da41"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::gate" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
