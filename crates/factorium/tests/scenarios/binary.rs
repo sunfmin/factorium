@@ -1064,6 +1064,21 @@ fn no_daemon_running_is_doctor_s_first_finding_and_commands_say_so() {
     assert!(first(&doctor)["what"].as_str().unwrap().contains("does not hold its lock"), "{doctor}");
 }
 
+/// With launchd holding the service loaded and no daemon running, the fix
+/// sends the owner to launchd's record of that service and the log, not to
+/// installing it again.
+#[test]
+fn no_daemon_with_the_service_loaded_says_read_launchd_s_last_exit() {
+    use factorium_domain::doctor::no_daemon;
+    let found = no_daemon("none runs", Some("gui/501/factorium"), "daemon.log");
+    assert_eq!(found.key, "daemon:none");
+    assert!(found.fix.contains("`launchctl print gui/501/factorium`"), "{}", found.fix);
+    assert!(found.fix.contains("daemon.log"), "{}", found.fix);
+    assert!(!found.fix.starts_with("`factorium service install`"), "{}", found.fix);
+    let unloaded = no_daemon("none runs", None, "daemon.log");
+    assert!(unloaded.fix.starts_with("`factorium service install`"), "{}", unloaded.fix);
+}
+
 #[test]
 fn a_test_that_fails_after_starting_a_daemon_leaves_no_process_behind() {
     let dir = Dir::new();
