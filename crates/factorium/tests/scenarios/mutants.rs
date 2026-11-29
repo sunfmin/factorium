@@ -233,26 +233,20 @@ async fn at_its_cap(w: &World) {
     assert!(t.lines.iter().any(|l| l["mutants"] == "web#5") && t.started.is_none(), "{t:?}");
 }
 
+/// On a checkout at its cap the mutants issue waits for a busy CPU as an ordinary one does,
+/// then starts past the cap while the ordinary one still waits.
 #[tokio::test]
-async fn on_a_checkout_at_its_cap_the_mutants_issue_starts_and_an_ordinary_one_still_waits() {
+async fn at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits() {
     let w = World::new();
     at_its_cap(&w).await;
     let capped = w.doctor().await["capped"].clone();
     assert_eq!(capped, json!([{ "checkout": "web", "live": 2, "cap": 2, "waiting": ["web#4"] }]), "not web#5");
+    let t = w.tick().await;
+    assert!(t.started.is_none() && t.held.as_deref().unwrap_or("").starts_with("cpu"), "the CPU busy: {t:?}");
     w.host.reading.lock().unwrap().cpu_busy = 10;
     let t = w.tick().await;
     assert_eq!(t.started.expect("a start")["issue"], "web#5", "the cap does not hold it: {:?}", t.held);
     // Its worker counts as live: #4 waits for one more to end.
     assert_eq!(w.tick().await.started, None);
     assert_eq!(w.doctor().await["capped"][0]["live"], 3);
-}
-
-#[tokio::test]
-async fn with_the_cpu_busy_the_mutants_issue_waits_as_an_ordinary_one_does() {
-    let w = World::new();
-    at_its_cap(&w).await;
-    let t = w.tick().await;
-    assert!(t.started.is_none() && t.held.as_deref().unwrap_or("").starts_with("cpu"), "{t:?}");
-    w.host.reading.lock().unwrap().cpu_busy = 10;
-    assert_eq!(w.tick().await.started.expect("a start")["issue"], "web#5");
 }
