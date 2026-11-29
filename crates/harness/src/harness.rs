@@ -297,10 +297,9 @@ impl Harness {
     /// kept directory, never written there, and called missed); else the account's; else the kept directory. The one
     /// answer both its start and every reader of its session files take.
     pub fn home(self, user_home: &Path, account: Option<&Path>, kept: &Path) -> Home {
-        Home::new(match (each!(self, |K| K::USER_HOME), account) {
-            (Some(dir), _) => user_home.join(dir),
-            (None, Some(home)) => home.to_path_buf(),
-            (None, None) => kept.to_path_buf(),
+        Home::new(match each!(self, |K| K::USER_HOME) {
+            Some(dir) => user_home.join(dir),
+            None => account.unwrap_or(kept).to_path_buf(),
         })
     }
 
@@ -403,7 +402,25 @@ fn launch<K: Kind>(start: &Start) -> Result<Launch, String> {
         .filter(|(to, _)| to.exists())
         .map(|(to, path)| Kept::Link { path, to });
     kept.extend(links);
-    kept.extend(logins::<K>(start)?);
+    // A harness that runs in the host user's own home finds a bound login
+    // there already; one kept anywhere else would leave its session on the
+    // host user's login, not the account's.
+    for (at, to) in start.logins {
+        let path = home.join(at);
+        match K::USER_HOME {
+            None => kept.push(Kept::Link { path, to: to.clone() }),
+            Some(_) if path == *to => {}
+            Some(_) => {
+                return Err(format!(
+                    "{} sessions run in the host user's own {}, so a bound login is used only from there: this \
+                     account's is {}; bind it with that home (`stablehand account`) or make it portable",
+                    K::KEY,
+                    home.display(),
+                    to.display()
+                ));
+            }
+        }
+    }
     let files = K::kept(start)?;
     kept.extend(files.into_iter().map(|(path, text)| Kept::File { path: home.join(path), text }));
     let mut line = Line::new().fixed("cd ").word(K::start_dir(start)).fixed(" && export");
@@ -421,32 +438,6 @@ fn launch<K: Kind>(start: &Start) -> Result<Launch, String> {
         None => line,
     };
     Ok(Launch { kept, line, typed })
-}
-
-/// The links to an account's login files its home is given. A harness that
-/// runs in the host user's own home finds a bound login there already, and
-/// is refused one kept anywhere else: its session would run on the host
-/// user's login, not the account's.
-fn logins<K: Kind>(start: &Start) -> Result<Vec<Kept>, String> {
-    let home = start.home.path();
-    let mut links = Vec::new();
-    for (at, to) in start.logins {
-        let path = home.join(at);
-        match K::USER_HOME {
-            None => links.push(Kept::Link { path, to: to.clone() }),
-            Some(_) if path == *to => {}
-            Some(_) => {
-                return Err(format!(
-                    "{} sessions run in the host user's own {}, so a bound login is used only from there: this \
-                     account's is {}; bind it with that home (`stablehand account`) or make it portable",
-                    K::KEY,
-                    home.display(),
-                    to.display()
-                ));
-            }
-        }
-    }
-    Ok(links)
 }
 
 /// Whether the paths `a` and `b`, relative to one home, are one, or one
