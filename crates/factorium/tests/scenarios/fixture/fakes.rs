@@ -1075,6 +1075,12 @@ pub const SLIMFIT_FAULTS: [&str; 1] = ["function-refused"];
 /// other side closes it.
 pub const SSH_FAULTS: [&str; 1] = ["dropped"];
 
+/// The failures the stand-in launchctl answers when asked (truefit.toml's
+/// launchctl `faults`, named by `TRUEFIT_FAULT` to `standin fake`):
+/// `bootstrap-refused`, every `bootstrap` refused (`Input/output error`),
+/// as real launchd refuses one of a label it already holds.
+pub const LAUNCHCTL_FAULTS: [&str; 1] = ["bootstrap-refused"];
+
 /// slimfit's refusal of a `--function` listing (`function-refused`).
 const SLIMFIT_FUNCTION_REFUSED: &str = r#"{"error": [{"fault": "suite rust: its mutation tool listed no mutants of the change; the command's log ends:\nError: failed to parse src/lib.rs", "fix": "fix the command's failure in its log .slimfit/out/rust/mutants-list.log"}]}"#;
 
@@ -1114,6 +1120,8 @@ pub struct FakeHost {
     pub lingers: Mutex<usize>,
     /// Agents booted out that launchd still holds: prints left that find them.
     pub dropping: Mutex<Vec<(String, usize)>>,
+    /// While set, launchd refuses every bootstrap (`bootstrap-refused`).
+    bootstrap_refused: Mutex<bool>,
     /// Every program run, as `program args…`, oldest first.
     pub ran: Mutex<Vec<String>>,
     /// Runs, once, on the next `sleep`: what happens while the app waits.
@@ -1137,6 +1145,7 @@ impl FakeHost {
         let (stablehand, slimfit, missing, service, ran, while_sleeping, gone) = Default::default();
         let (sleeps_take, ssh_runs_left, while_listing) = Default::default();
         let (lingers, dropping, hosts, rolesmith, slimfit_function_refused) = Default::default();
+        let bootstrap_refused = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
             orca,
@@ -1155,6 +1164,7 @@ impl FakeHost {
             service,
             lingers,
             dropping,
+            bootstrap_refused,
             ran,
             while_sleeping,
             sleeps_take,
@@ -1178,6 +1188,14 @@ impl FakeHost {
         match name {
             "dropped" => *self.ssh_runs_left.lock().unwrap() = on.then_some(0),
             _ => panic!("no ssh fault {name}: {SSH_FAULTS:?}"),
+        }
+    }
+
+    /// Sets, or clears, launchctl's failure `name` (one of [`LAUNCHCTL_FAULTS`]).
+    pub fn launchctl_fault(&self, name: &str, on: bool) {
+        match name {
+            "bootstrap-refused" => *self.bootstrap_refused.lock().unwrap() = on,
+            _ => panic!("no launchctl fault {name}: {LAUNCHCTL_FAULTS:?}"),
         }
     }
 
@@ -1272,6 +1290,7 @@ impl Programs for FakeHost {
                         }
                         found
                     }
+                    ["bootstrap", ..] if *self.bootstrap_refused.lock().unwrap() => false,
                     ["bootstrap", d, file] if *d == format!("user/{uid}") && background(file) => {
                         match label_of(file).map(|l| format!("{d}/{l}")) {
                             Some(t) if !loaded.contains(&t) && !held(&t, &dropping) => {

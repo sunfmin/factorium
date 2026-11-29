@@ -544,23 +544,45 @@ real = ["crates/factorium/tests/contract/standin", "real"]
 needs = "macOS's launchctl, in a GUI login session"
 normalise = [
   { pattern = 'gui/[0-9]+', replace = "gui/<uid>" },
+  { pattern = 'user/[0-9]+', replace = "user/<uid>" },
   { pattern = '[0-9]+-[0-9]{13}', replace = "<nonce>" },
 ]
 version = ["sw_vers", "-productVersion"]
+# What factorium handles after a step took effect (fakes::LAUNCHCTL_FAULTS):
+# a bootstrap refused once `service install` wrote the agent's file and
+# booted out the one loaded: the install is refused with launchctl's
+# words, the file stays, and the next command loads it (`service_revive`).
+# A refused `print` reads as not loaded, and a refused bootout stops
+# `stop` and `install` before any step of theirs: no fault stands for those.
+faults = ["bootstrap-refused"]
 
-# `service install`, `stop` and `remove`, on a scratch agent's label.
+# `service install`, `stop` and `remove`, on a scratch agent's label, in
+# this user's own domain, as factorium loads its own.
 [[standin.case]]
 name = "agent"
 dir = "crates/factorium/tests/contract/launchd-agent"
 stdin = """
 {"run": ["sed", "-i", "", "s/{label}/com.github.sunfmin.factorium.truefit-{nonce}/", "agent.plist"], "read": "ok"}
-{"run": ["launchctl", "print", "gui/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
-{"run": ["launchctl", "bootstrap", "gui/{uid}", "{dir}/agent.plist"]}
-{"run": ["launchctl", "bootstrap", "gui/{uid}", "{dir}/agent.plist"]}
-{"run": ["launchctl", "print", "gui/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
-{"run": ["launchctl", "bootout", "gui/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
-{"run": ["launchctl", "print", "gui/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
-{"run": ["launchctl", "bootout", "gui/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+{"run": ["launchctl", "print", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+{"run": ["launchctl", "bootstrap", "user/{uid}", "{dir}/agent.plist"]}
+{"run": ["launchctl", "bootstrap", "user/{uid}", "{dir}/agent.plist"]}
+{"run": ["launchctl", "print", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+{"run": ["launchctl", "bootout", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+{"run": ["launchctl", "print", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+{"run": ["launchctl", "bootout", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+"""
+
+# A bootstrap refused: the real one of a label launchd already holds, as
+# no domain can be made to refuse a first one here.
+[[standin.case]]
+name = "bootstrap-refused"
+fault = "bootstrap-refused"
+dir = "crates/factorium/tests/contract/launchd-agent"
+stdin = """
+{"run": ["sed", "-i", "", "s/{label}/com.github.sunfmin.factorium.truefit-{nonce}/", "agent.plist"], "read": "ok"}
+{"run": ["launchctl", "bootstrap", "user/{uid}", "{dir}/agent.plist"], "only": "real"}
+{"run": ["launchctl", "bootstrap", "user/{uid}", "{dir}/agent.plist"]}
+{"run": ["launchctl", "bootout", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"], "only": "real"}
 """
 
 # The heavy queue's design (docs/adr/0010-admission-and-the-heavy-queue.md), model-checked by TLC
