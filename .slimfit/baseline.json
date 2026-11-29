@@ -388,7 +388,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 211,
-      "test_seconds": 366.157
+      "test_seconds": 364.677
     }
   }
 }
