@@ -246,10 +246,7 @@ pub enum KitEvent {
     CommandsMoved {
         refused: BTreeMap<String, Refused>,
     },
-    CheckoutPinned {
-        checkout: String,
-        harness: Option<String>,
-    },
+    CheckoutPinned(Pin),
     /// An account was used up until then (ms), as factorium once kept its
     /// accounts' limits: read, and changes nothing. stablehand keeps them now.
     AccountLimited {
@@ -274,8 +271,8 @@ impl Aggregate for Kits {
             }
             KitEvent::CommandsSet { commands } => s.commands = commands,
             KitEvent::CommandsMoved { refused } => (s.commands, s.refused) = (BTreeMap::new(), refused),
-            KitEvent::CheckoutPinned { checkout, harness: Some(h) } => _ = s.pins.insert(checkout, h),
-            KitEvent::CheckoutPinned { checkout, harness: None } => _ = s.pins.remove(&checkout),
+            KitEvent::CheckoutPinned(Pin { checkout, harness: Some(h) }) => _ = s.pins.insert(checkout, h),
+            KitEvent::CheckoutPinned(Pin { checkout, harness: None }) => _ = s.pins.remove(&checkout),
             KitEvent::AccountLimited { .. } => {}
             KitEvent::HarnessLimited(n) => _ = s.limits.insert(n.harness, n.until),
         }
@@ -305,7 +302,7 @@ pub struct Pin {
 }
 
 command!(PinCheckout, "kit.pin", Kits, Pin, |_p| kit_id(), |s, p, now| {
-    Ok(vec![KitEvent::CheckoutPinned { checkout: p.checkout.clone(), harness: p.harness.clone() }])
+    Ok(vec![KitEvent::CheckoutPinned(p.clone())])
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

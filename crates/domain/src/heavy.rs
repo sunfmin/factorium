@@ -609,20 +609,11 @@ pub enum HeavyEvent {
         outcome: Option<Outcome>,
     },
     /// A started entry's step runs in session `session`.
-    HeavyRuns {
-        id: Uuid,
-        session: u32,
-    },
+    HeavyRuns(Runs),
     /// A daemon under other rules than the queue's started.
-    HeavyRules {
-        version: String,
-    },
+    HeavyRules(Rules),
     /// The urgent issues that halt heavy commands not urgent now: none, it runs as usual.
-    HeavyHalted {
-        by: Vec<String>,
-        #[serde(default)]
-        workers: Vec<Uuid>,
-    },
+    HeavyHalted(Halt),
     /// A waiting entry's issue was marked urgent, or no longer, since it was queued.
     HeavyMarked {
         id: Uuid,
@@ -685,11 +676,11 @@ impl Aggregate for Heavy {
                 }
                 s.entries.retain(|e| e.ask.id != id)
             }
-            HeavyEvent::HeavyRuns { id, session } => {
+            HeavyEvent::HeavyRuns(Runs { id, session }) => {
                 s.entries.iter_mut().filter(|e| e.ask.id == id).for_each(|e| e.session = Some(session))
             }
-            HeavyEvent::HeavyRules { version } => s.rules = version,
-            HeavyEvent::HeavyHalted { by, workers } => (s.halt, s.halt_for) = (by, workers),
+            HeavyEvent::HeavyRules(Rules { version }) => s.rules = version,
+            HeavyEvent::HeavyHalted(Halt { by, workers }) => (s.halt, s.halt_for) = (by, workers),
             HeavyEvent::HeavyMarked { id, urgent } => {
                 s.entries.iter_mut().filter(|e| e.ask.id == id).for_each(|e| e.ask.urgent = urgent)
             }
@@ -833,7 +824,7 @@ pub struct Runs {
 
 command!(NoteRun, "heavy.runs", Heavy, Runs, |_p| queue_id(), |s, p, _now| {
     let started = s.entries.iter().any(|e| e.ask.id == p.id && e.started_at.is_some());
-    crate::only(started, HeavyEvent::HeavyRuns { id: p.id, session: p.session })
+    crate::only(started, HeavyEvent::HeavyRuns(p.clone()))
 });
 
 /// The urgent issues that halt the queue now.
@@ -841,12 +832,12 @@ command!(NoteRun, "heavy.runs", Heavy, Runs, |_p| queue_id(), |s, p, _now| {
 pub struct Halt {
     pub by: Vec<String>,
     /// Their live workers.
+    #[serde(default)]
     pub workers: Vec<Uuid>,
 }
 
 command!(NoteHalt, "heavy.halt", Heavy, Halt, |_p| queue_id(), |s, p, _now| {
-    let (by, workers) = (p.by.clone(), p.workers.clone());
-    crate::only(s.halt != by || s.halt_for != workers, HeavyEvent::HeavyHalted { by, workers })
+    crate::only(s.halt != p.by || s.halt_for != p.workers, HeavyEvent::HeavyHalted(p.clone()))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -856,5 +847,5 @@ pub struct Rules {
 
 // The daemon's own, older ones too: a rollback's binary is refused none of its own gates.
 command!(NoteRules, "heavy.rules", Heavy, Rules, |_p| queue_id(), |s, p, _now| {
-    crate::only(s.rules != p.version, HeavyEvent::HeavyRules { version: p.version.clone() })
+    crate::only(s.rules != p.version, HeavyEvent::HeavyRules(p.clone()))
 });

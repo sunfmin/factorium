@@ -106,9 +106,7 @@ pub struct Named {
 }
 
 command!(RemoveCheckout, "checkout.remove", Checkouts, Named, |p| checkout_id(&p.name), |s, p, now| {
-    if !s.listed {
-        return no("not_listed", format!("{} is not on the list", p.name));
-    }
+    listed(s, &p.name)?;
     Ok(vec![CheckoutEvent::CheckoutRemoved])
 });
 
@@ -120,9 +118,7 @@ pub struct NameRole {
 }
 
 command!(NameCheckoutRole, "checkout.name_role", Checkouts, NameRole, |p| checkout_id(&p.name), |s, p, now| {
-    if !s.listed {
-        return no("not_listed", format!("{} is not on the list", p.name));
-    }
+    listed(s, &p.name)?;
     only(s.role != p.role, CheckoutEvent::RoleNamed { role: p.role.clone() })
 });
 
@@ -134,11 +130,14 @@ pub struct TurnIdle {
 }
 
 command!(TurnCheckoutIdle, "checkout.turn_idle", Checkouts, TurnIdle, |p| checkout_id(&p.name), |s, p, now| {
-    if !s.listed {
-        return no("not_listed", format!("{} is not on the list", p.name));
-    }
+    listed(s, &p.name)?;
     only(s.idle_off != p.off, CheckoutEvent::IdleTurned { off: p.off })
 });
+
+/// Refused for a checkout not on the list.
+fn listed(s: &Checkout, name: &str) -> Result<(), factum_core::Rejection> {
+    if s.listed { Ok(()) } else { no("not_listed", format!("{name} is not on the list")) }
+}
 
 fn valid_name(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))

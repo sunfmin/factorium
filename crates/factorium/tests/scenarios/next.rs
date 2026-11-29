@@ -3,8 +3,8 @@
 //! by checkout and number. One checkout with many ready issues takes a
 //! start in turn, not every one.
 
+use factorium_domain::admission;
 use factorium_domain::issue::Standing;
-use factorium_domain::next;
 use factorium_domain::tracker::{Holder, IssueRow};
 
 use serde_json::json;
@@ -25,7 +25,7 @@ fn ready(checkout: &str, number: u64, ready_at: i64) -> IssueRow {
 }
 
 fn order(rows: Vec<IssueRow>, live: &[&str]) -> Vec<String> {
-    next::order(rows, live.iter().copied()).into_iter().map(|r| format!("{}#{}", r.checkout, r.number)).collect()
+    admission::order(rows, live.iter().copied()).into_iter().map(|r| format!("{}#{}", r.checkout, r.number)).collect()
 }
 
 #[test]

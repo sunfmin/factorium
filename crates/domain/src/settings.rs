@@ -186,7 +186,7 @@ impl Settings {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum SettingsEvent {
-    SettingSet { name: String, value: u64 },
+    SettingSet(Set),
     ResourceSet { name: String, resource: Resource },
     ResourceRemoved { name: String },
 }
@@ -200,7 +200,7 @@ impl Aggregate for HostSettings {
 
     fn evolve(s: &mut Settings, event: SettingsEvent) {
         match event {
-            SettingsEvent::SettingSet { name, value } => {
+            SettingsEvent::SettingSet(Set { name, value }) => {
                 s.set.insert(name, value);
             }
             SettingsEvent::ResourceSet { name, resource } => {
@@ -223,7 +223,7 @@ command!(SetSetting, "settings.set", HostSettings, Set, |_p| settings_id(), |s, 
     let Some(setting) = Setting::named(&p.name) else {
         return no("no_setting", format!("there is no setting {}", p.name));
     };
-    crate::only(s.get(setting) != p.value, SettingsEvent::SettingSet { name: p.name.clone(), value: p.value })
+    crate::only(s.get(setting) != p.value, SettingsEvent::SettingSet(p.clone()))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

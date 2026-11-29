@@ -952,3 +952,12 @@ pub fn question(body: &str) -> &str {
     let mut lines = body.lines().map(str::trim).filter(|l| !l.is_empty());
     lines.find(|l| !l.starts_with("Based on ")).unwrap_or("")
 }
+
+/// What `issue move` says when it stops part way (`issue move --help`), so
+/// that a person knows what to undo or finish by hand: the step that failed
+/// said `said`, `issue` (`web#1`) stays open here, and the steps `done`
+/// before it (none: `nothing`).
+pub fn move_stopped(said: &str, issue: &str, done: &[String]) -> String {
+    let done = if done.is_empty() { "nothing".to_string() } else { done.join("; ") };
+    format!("{said}. The move stopped there, {issue} open here; done: {done}")
+}
