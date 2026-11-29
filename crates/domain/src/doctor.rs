@@ -40,6 +40,9 @@ pub struct Seen {
     /// Terminals factorium closed that Orca refused to close or lists
     /// still.
     pub unclosed: Vec<Unclosed>,
+    /// Live workers' sessions past their first turn whose home holds no
+    /// session file of their worktree.
+    pub unrecorded: Vec<Unrecorded>,
     /// Workers' worktrees that no open issue's attempt owns.
     pub orphaned: Vec<Orphaned>,
     /// The line's work dirs whose job is gone, kept as they hold commits
@@ -187,6 +190,21 @@ pub struct DeadLetters {
 pub struct Terminal {
     pub handle: String,
     pub title: String,
+}
+
+/// A live worker whose session has run a turn (it asked to land or to
+/// finish, or waits for the watch), yet the home its session files are read
+/// under holds none of its worktree: each prompt it takes is looked for
+/// where it does not write.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Unrecorded {
+    pub worker: String,
+    /// checkout#number.
+    pub issue: String,
+    pub harness: String,
+    /// The home its session files are read under, and its worktree.
+    pub home: String,
+    pub worktree: String,
 }
 
 /// A terminal factorium closed that is not closed, and why.
@@ -449,6 +467,18 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
                 "keep what you need of it on a branch (`git -C {path} branch <name> HEAD`), then remove it: \
                  `orca worktree rm --worktree path:{path} --force`"
             ),
+        );
+    }
+    for Unrecorded { worker, issue, harness, home, worktree } in &seen.unrecorded {
+        add(
+            format!("unrecorded:{worker}"),
+            format!(
+                "worker {worker} on {issue} has run a turn, yet {home}, where its {harness} session's files are read, \
+                 holds none of {worktree}: each message Orca's look does not see taken is called missed, and a \
+                 restart never resumes it"
+            ),
+            "find where its session writes (the home its terminal's line gives it) and open an issue on factorium: \
+             `Harness::home` must answer that home. Meanwhile read its screen for what it took",
         );
     }
     for Unclosed { handle, title, why } in &seen.unclosed {

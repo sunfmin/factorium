@@ -125,7 +125,8 @@ impl Home {
         Home { dir, text }
     }
 
-    pub(crate) fn path(&self) -> &Path {
+    /// The directory itself.
+    pub fn path(&self) -> &Path {
         &self.dir
     }
 

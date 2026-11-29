@@ -20,9 +20,11 @@ trait Kind {
     const KEY: &'static str;
     /// How an account of it is logged in.
     const LOGIN: Login;
-    /// Where its sessions keep their files, when no login account has a home
-    /// of its own: a directory under the host user's home, or `None`: the
-    /// directory the host keeps for it.
+    /// Where its sessions keep their files: a directory under the host
+    /// user's home, whatever the account, which its line points it nowhere
+    /// away from; or `None`: the directory the host keeps for its account's
+    /// bound login, else the one it keeps for the harness, which its line
+    /// points it at.
     const USER_HOME: Option<&'static str>;
     /// The host user's files its home links to; a login's file first.
     const KEPT_LINKS: &'static [Link];
@@ -289,13 +291,15 @@ impl Harness {
     /// the host user's home `user_home`, the directory `account` this host
     /// keeps for sessions on a bound login (its login files linked there,
     /// `Start::logins`), if one, and the directory `kept` this host keeps
-    /// for the harness: the account's; else its own directory under the host
-    /// user's home where it has one, else the kept directory.
+    /// for the harness: its own directory under the host user's home where
+    /// it has one, whatever the account, as its sessions run there
+    /// (a bound claude-code-2 worker, 2026-11-29, had each reply read in its
+    /// kept directory, never written there, and called missed); else the account's; else the kept directory. The one
+    /// answer both its start and every reader of its session files take.
     pub fn home(self, user_home: &Path, account: Option<&Path>, kept: &Path) -> Home {
-        Home::new(match (account, each!(self, |K| K::USER_HOME)) {
-            (Some(home), _) => home.to_path_buf(),
-            (_, Some(dir)) => user_home.join(dir),
-            _ => kept.to_path_buf(),
+        Home::new(match each!(self, |K| K::USER_HOME) {
+            Some(dir) => user_home.join(dir),
+            None => account.unwrap_or(kept).to_path_buf(),
         })
     }
 
@@ -398,7 +402,25 @@ fn launch<K: Kind>(start: &Start) -> Result<Launch, String> {
         .filter(|(to, _)| to.exists())
         .map(|(to, path)| Kept::Link { path, to });
     kept.extend(links);
-    kept.extend(start.logins.iter().map(|(at, to)| Kept::Link { path: home.join(at), to: to.clone() }));
+    // A harness that runs in the host user's own home finds a bound login
+    // there already; one kept anywhere else would leave its session on the
+    // host user's login, not the account's.
+    for (at, to) in start.logins {
+        let path = home.join(at);
+        match K::USER_HOME {
+            None => kept.push(Kept::Link { path, to: to.clone() }),
+            Some(_) if path == *to => {}
+            Some(_) => {
+                return Err(format!(
+                    "{} sessions run in the host user's own {}, so a bound login is used only from there: this \
+                     account's is {}; bind it with that home (`stablehand account`) or make it portable",
+                    K::KEY,
+                    home.display(),
+                    to.display()
+                ));
+            }
+        }
+    }
     let files = K::kept(start)?;
     kept.extend(files.into_iter().map(|(path, text)| Kept::File { path: home.join(path), text }));
     let mut line = Line::new().fixed("cd ").word(K::start_dir(start)).fixed(" && export");

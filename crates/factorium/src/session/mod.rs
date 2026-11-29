@@ -155,6 +155,33 @@ impl App {
         Ok(matches!(self.turn(&live.session), Some(Turn::Closed { .. })))
     }
 
+    /// Each live worker past its first turn (asking to land or to finish,
+    /// or waiting) whose session files say no turn: its home holds no
+    /// session file of its worktree.
+    pub(crate) async fn unrecorded(&self) -> Answer<Vec<factorium_domain::doctor::Unrecorded>> {
+        let mut found = Vec::new();
+        for r in self.rows(tracker::workers(None, false)).await? {
+            if matches!(r.state.status, Status::Working | Status::Ended) {
+                continue;
+            }
+            let wk = self.state::<w::Workers>(r.worker).await?;
+            let Some(st) = wk.started.as_ref() else { continue };
+            let Ok(s) = App::worker_session(r.worker, st) else { continue };
+            if self.turn(&s).is_some() {
+                continue;
+            }
+            let home = self.session_home(s.harness, s.account.as_deref());
+            found.push(factorium_domain::doctor::Unrecorded {
+                worker: r.worker.to_string(),
+                issue: format!("{}#{}", st.checkout, st.number),
+                harness: st.harness.clone(),
+                home: home.path().to_string_lossy().into_owned(),
+                worktree: st.worktree.clone(),
+            });
+        }
+        Ok(found)
+    }
+
     /// The turn a session's files say it is in.
     fn turn(&self, s: &Session) -> Option<Turn> {
         s.harness.turn(&self.session_home(s.harness, s.account.as_deref()), &s.cwd, &s.brief)

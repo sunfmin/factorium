@@ -1,0 +1,10 @@
+{
+  "tree": "7b69bc50c56689c86baa3af3bfaa5a6a5477c66a+d1fba762150c532c",
+  "lines": 59,
+  "serves": "factorium#457",
+  "considered": "Reusing Harness::home as the one decider rather than a second home function; the existing turn() reader for doctor's check instead of a new session-file lookup; deleting pick_of's kept_on home (kept: other harnesses still need it)",
+  "reviewer": "codex:01a22561-15aa-7d60-9149-4c37a14cff3b:default",
+  "author": "claude-code:5a5a0a54-815c-5c08-b30c-d03d1b239d36:opus",
+  "cut": "In crates/harness/src/harness.rs, validate and push login links directly into launch’s existing kept vector, removing the separate logins function and intermediate vector, and use account.unwrap_or(kept) for the home fallback. In crates/factorium/tests/scenarios/accounts.rs, share the bound worker setup and escalation across both regressions by checking the doctor finding before and after seeding the transcript while the worker is still escalated, then checking restart delivery with Orca’s turn observation disabled.",
+  "answer": "Did both: the logins function is gone, its check inlined into launch's kept vector, the home fallback is account.unwrap_or(kept); the two account scenarios are one, the doctor finding checked before and after the session file, then the restart with Orca's turn observation off. What remains is the doctor finding (domain type + finding, its reading) and the refusal of a bound login kept outside a user-home harness's home."
+}

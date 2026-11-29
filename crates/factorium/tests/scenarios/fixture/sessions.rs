@@ -22,8 +22,8 @@ pub fn write_session(w: &World, h: Harness, account: Option<&str>, cwd: &str, op
 
 /// The stand-in session of `h` run in `dir` and handed `brief`, on
 /// `account` (`None`: the one named after its engine, where the world
-/// keeps one, `World::kit_of`): on a bound login, in the home this host
-/// keeps for it.
+/// keeps one, `World::kit_of`): in the home `Harness::home` names for
+/// its sessions on that account.
 pub fn write_session_in(w: &World, h: Harness, account: Option<&str>, dir: &str, brief: &str, open: bool, at: u64) {
     let kept = w.data().kept(h.key());
     let books = w.host.stablehand.lock().unwrap();
@@ -55,6 +55,15 @@ impl World {
     pub fn watch_session(&self, open: bool) {
         let home = self.data().watch();
         self.claude_session(&home.to_string_lossy(), open, (self.app_now() / 1000) as u64);
+    }
+
+    /// The agent in terminal `handle` writes each prompt it takes to the
+    /// session `file`, and Orca sees none of its turns start: only that file
+    /// tells a prompt taken.
+    pub fn records_unseen(&self, handle: &str, file: std::path::PathBuf) {
+        let mut t = self.host.orca.terminals.lock().unwrap();
+        let term = t.get_mut(handle).unwrap();
+        (term.records, term.unobserved) = (Some(file), true);
     }
 
     /// Its Claude Code session is in a turn (`busy`) or not, which its

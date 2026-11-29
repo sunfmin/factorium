@@ -240,6 +240,7 @@ fn the_harness_crate_offers_only_what_factorium_uses() {
         "start.rs: const RULES",
         "start.rs: const SKILLS",
         "start.rs: enum Kept",
+        "start.rs: fn path",
         "start.rs: struct Home",
         "start.rs: struct Launch",
         "start.rs: struct Start",

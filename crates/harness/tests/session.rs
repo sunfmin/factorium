@@ -355,3 +355,45 @@ fn a_second_look_at_an_unchanged_session_file_does_not_read_it() {
     shut(0o644);
     let _ = std::fs::remove_dir_all(&kept);
 }
+
+/// A Claude Code session runs in the host user's `~/.claude` whatever its
+/// account: its line points it nowhere else. So the home its
+/// session files are read under is that one, a bound account's kept
+/// directory or not, and a bound login whose file is that home's own is
+/// linked nowhere. One kept elsewhere is refused: the session would run on
+/// the host user's login, not its account's.
+#[test]
+fn a_bound_claude_code_session_is_read_where_it_runs_the_host_user_s_own_home() {
+    let claude = Harness::read("claude-code").unwrap();
+    let user = scratch("claude-bound");
+    let kept_on = user.join("kept/claude-code@two");
+    let home = claude.home(&user, Some(&kept_on), &user.join("kept/claude-code"));
+    assert_eq!(home.path(), user.join(".claude"));
+    let start = |logins: &[(String, std::path::PathBuf)]| {
+        let start = factorium_harness::Start {
+            command: "claude",
+            dir: "/start",
+            worktree: "/worktree",
+            model: None,
+            guard: "factorium",
+            home: &home,
+            user_home: &user,
+            logins,
+            env: Vec::new(),
+            brief: "/briefs/web-1-1.md",
+            secrets: None,
+        };
+        claude.launch(&start)
+    };
+    let own = [(".credentials.json".to_string(), user.join(".claude/.credentials.json"))];
+    let launched = start(&own).unwrap();
+    assert!(
+        launched.kept.iter().all(|k| !matches!(k, factorium_harness::Kept::Link { .. })),
+        "its own login is linked nowhere: {:?}",
+        launched.kept
+    );
+    let elsewhere = [(".credentials.json".to_string(), user.join("other/.credentials.json"))];
+    let Err(refused) = start(&elsewhere) else { panic!("a login kept elsewhere is refused") };
+    assert!(refused.contains("other/.credentials.json"), "{refused}");
+    let _ = std::fs::remove_dir_all(&user);
+}
