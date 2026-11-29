@@ -1,0 +1,46 @@
+{
+  "tree": "86ea605f938497177d5b232c0b18f34e9eb68515+d1fba762150c532c",
+  "picker": "codex:01a225d9-4039-7741-9ef2-a702b1468ff4:default",
+  "author": "claude-code:1da130b0-bc96-567b-a23c-21bc06145fd2:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/checkout.rs:139:5: replace listed -> Result<(), factum_core::Rejection> with Ok(())",
+        "why": "Successful checkout commands leave the shared refusal untested unless a case targets an unlisted checkout.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/load.rs:99:9: replace Load::granted -> BTreeSet<u32> with BTreeSet::new()",
+        "why": "The merged busy-CPU case varies host load and may miss how admission accounts for CPU already granted to running work.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:145:9: replace App::spent -> Option<w::Tokens> with None",
+        "why": "The extracted attempt code reads live token counts through this helper, so assertions on elapsed time or attempts with recorded totals could miss their loss.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:201:5: replace outcome -> Option<Outcome> with None",
+        "why": "Assertions that a heavy run finished can pass even if its recorded outcome is missing.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/mutants.rs:90:9: replace App::mutants_unread with ()",
+        "why": "The merged cap scenario starts from a successful listing, so it leaves the handling of an unreadable listing untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/mutants.rs:237: on_a_checkout_at_its_cap_the_mutants_issue_starts_and_an_ordinary_one_still_waits",
+      "crates/factorium/tests/scenarios/mutants.rs:251: with_the_cpu_busy_the_mutants_issue_waits_as_an_ordinary_one_does"
+    ]
+  },
+  "added_lines": 177
+}
