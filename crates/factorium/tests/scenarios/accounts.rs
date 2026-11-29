@@ -378,3 +378,23 @@ async fn an_account_s_login_file_takes_the_place_of_the_host_user_s_link_that_wo
     assert_eq!(linked, account.join("credentials/kimi-code.json"));
     assert!(std::fs::read_dir(&own).unwrap().next().is_none(), "nothing is written into the host user's");
 }
+
+/// factorium#457: a Claude Code account bound to this machine, its home the
+/// host user's `~/.claude`, as rollmind#272's claude-code-2 was. Its session
+/// runs in `~/.claude`, which its line leaves it, and writes each prompt it
+/// takes there; Orca sees none of its turns start. The watch's restart is
+/// read where the session wrote it: submitted, and its worker resumed.
+#[tokio::test]
+async fn a_bound_claude_code_worker_is_read_where_its_session_runs_and_a_restart_orca_did_not_see_resumes_it() {
+    let w = World::new();
+    let home = w.host.home().join(".claude");
+    w.host.stablehand.lock().unwrap().bound("claude-code-2", "claude-code", &this_machine(), &home);
+    let wk = w.working(CLAUDE, "t").await;
+    assert_eq!(wk["account"], "claude-code-2");
+    let handle = wk["terminal"].as_str().unwrap();
+    w.records_unseen(handle, home.join("projects/-web-1-1/5552005e.jsonl"));
+    w.app.worker_escalate(crate::fixture::id(&wk), "stuck").await.unwrap();
+    let said = w.app.watch_restart(crate::fixture::id(&wk), "use v2.", false).await.unwrap();
+    assert_eq!((&said["delivery"], &said["resumed"]), (&json!("submitted"), &json!(true)), "{said}");
+    assert_eq!(worker(&w.app).await["status"], "working");
+}

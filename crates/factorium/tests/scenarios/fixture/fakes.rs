@@ -40,6 +40,10 @@ pub struct Terminal {
     /// Orca answer held a tick 55 s); reads of other terminals are not
     /// held up by it.
     pub reads_take: Option<std::time::Duration>,
+    /// The session file its agent writes each prompt it takes to, as a user
+    /// line naming its worktree: where its harness really runs, whatever
+    /// home factorium reads.
+    pub records: Option<PathBuf>,
 }
 
 /// A terminal's screen at its shell's prompt, as zsh draws it.
@@ -370,6 +374,9 @@ impl FakeOrca {
                                 (term.dialog, term.screen) = (false, vec![UP.into()]);
                             }
                         }
+                        if let Some(file) = term.records.as_ref().filter(|_| enter && !term.busy && !term.dialog) {
+                            took(file, &term.worktree, text);
+                        }
                         // A watched prompt that reaches an idle agent starts a turn.
                         let mut stages = vec!["input_accepted"];
                         if enter && !term.busy && !term.unobserved && !term.dialog && args.contains(&"--wait-submit") {
@@ -390,6 +397,21 @@ impl FakeOrca {
             _ => error("unknown_command"),
         }
     }
+}
+
+/// The prompt `text` an agent in `worktree` took, appended to its session
+/// `file` as Claude Code writes one: stamped, and its file touched, in the
+/// next century, so it is newer than any look.
+fn took(file: &Path, worktree: &Path, text: &str) {
+    const NEXT_CENTURY_SECS: u64 = 4_102_444_800;
+    let line = json!({
+        "type": "user", "timestamp": "2100-01-01T00:00:00.000Z", "cwd": worktree, "isSidechain": false,
+        "message": { "role": "user", "content": text },
+    });
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let mut f = std::fs::File::options().create(true).append(true).open(file).unwrap();
+    std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()).unwrap();
+    f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(NEXT_CENTURY_SECS)).unwrap();
 }
 
 /// Homebrew as `brew` answers. Its tap holds, once `brew update` sees it,

@@ -57,6 +57,15 @@ impl World {
         self.claude_session(&home.to_string_lossy(), open, (self.app_now() / 1000) as u64);
     }
 
+    /// The agent in terminal `handle` writes each prompt it takes to the
+    /// session `file`, and Orca sees none of its turns start: only that file
+    /// tells a prompt taken.
+    pub fn records_unseen(&self, handle: &str, file: std::path::PathBuf) {
+        let mut t = self.host.orca.terminals.lock().unwrap();
+        let term = t.get_mut(handle).unwrap();
+        (term.records, term.unobserved) = (Some(file), true);
+    }
+
     /// Its Claude Code session is in a turn (`busy`) or not, which its
     /// session file says; `unobserved` as for [`super::Terminal`].
     pub fn set_busy(&self, handle: &str, busy: bool, unobserved: bool) {
