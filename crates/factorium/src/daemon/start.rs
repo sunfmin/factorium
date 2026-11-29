@@ -4,7 +4,6 @@
 
 use factorium_domain::admission;
 use factorium_domain::issue::urgent_first;
-use factorium_domain::next;
 use factorium_domain::settings::{Setting, Settings};
 use factorium_domain::tracker::{self, IssueRow};
 use factorium_domain::watch::{Held, NoteAdmission};
@@ -59,10 +58,10 @@ impl App {
     }
 
     /// The ready issues no worker holds, in the ordinary order they start
-    /// ([`next::order`]): the checkout with the fewest live workers first.
+    /// ([`admission::order`]): the checkout with the fewest live workers first.
     async fn ready(&self) -> Answer<Vec<IssueRow>> {
         let live = self.live_workers().await?;
-        Ok(next::order(self.rows(tracker::untaken()).await?, live.iter().map(|w| w.checkout.as_str())))
+        Ok(admission::order(self.rows(tracker::untaken()).await?, live.iter().map(|w| w.checkout.as_str())))
     }
 
     /// The ready issues no worker holds and nothing open blocks, ahead of
@@ -90,7 +89,7 @@ impl App {
     /// has what it needs of this host (each role checked once a tick).
     async fn next_issue(&self) -> Answer<Option<IssueRow>> {
         let workers = self.live_workers().await?;
-        let live = next::live(workers.iter().map(|w| w.checkout.as_str()));
+        let live = admission::live(workers.iter().map(|w| w.checkout.as_str()));
         let cap = self.settings().await?.get(Setting::WorkersPerCheckout);
         let mut checked = std::collections::BTreeSet::new();
         // Roles found lacking this tick: one that passes starts its issue at once.
@@ -102,7 +101,7 @@ impl App {
         urgent_first(&mut rows, |r| r.urgent);
         for r in rows {
             // Its checkout at its cap, it waits for one of its workers to end: doctor's `capped`.
-            if next::capped(&live, &r, cap) {
+            if admission::capped(&live, &r, cap) {
                 continue;
             }
             let (checkout, number) = (r.checkout.clone(), r.number);

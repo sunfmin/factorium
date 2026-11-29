@@ -166,7 +166,7 @@ pub fn held() -> Rows<IssueRow> {
 }
 
 /// The ready issues no worker holds, by checkout and number; the order
-/// they start in is [`crate::next::order`]'s.
+/// they start in is [`crate::admission::order`]'s.
 pub fn untaken() -> Rows<IssueRow> {
     let q = Query::table(ISSUES).filter("status", Op::Eq, json!(IssueStatus::Ready)).filter("taken", Op::Eq, false);
     Rows::of(q.order_by("checkout", false).order_by("number", false))
@@ -312,10 +312,10 @@ impl Projection for Tracker {
                     HeavyEvent::HeavyEnded { id, outcome, .. } => {
                         merge_run(id, json!({ "ended_at": at, "outcome": outcome }))
                     }
-                    HeavyEvent::HeavyRuns { .. }
-                    | HeavyEvent::HeavyRules { .. }
+                    HeavyEvent::HeavyRuns(_)
+                    | HeavyEvent::HeavyRules(_)
                     | HeavyEvent::HeavyMarked { .. }
-                    | HeavyEvent::HeavyHalted { .. } => Vec::new(),
+                    | HeavyEvent::HeavyHalted(_) => Vec::new(),
                 }
             }
             _ => Vec::new(),

@@ -7,7 +7,7 @@ use factorium_domain::kit::{Kits, kit_id};
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::stack::{Stacks, stack_id};
-use factorium_domain::{daemon, decided, doctor, heavy, next, watch, worker};
+use factorium_domain::{admission, daemon, decided, doctor, heavy, watch, worker};
 use factorium_domain::{issue_id, tracker};
 use factum::{Aggregate, By, StreamId, Value};
 use serde_json::json;
@@ -128,12 +128,12 @@ impl App {
     /// the order they start.
     async fn capped(&self, ready: &[doctor::ReadySeen], cap: u64) -> Answer<Vec<Value>> {
         let workers = self.live_workers().await?;
-        let live = next::live(workers.iter().map(|w| w.checkout.as_str()));
+        let live = admission::live(workers.iter().map(|w| w.checkout.as_str()));
         let mut held = std::collections::BTreeMap::<String, Vec<String>>::new();
-        for r in next::order(self.rows(tracker::untaken()).await?, std::iter::empty()) {
+        for r in admission::order(self.rows(tracker::untaken()).await?, std::iter::empty()) {
             let issue = format!("{}#{}", r.checkout, r.number);
             let waits = ready.iter().find(|s| s.issue == issue).is_none_or(|s| s.waits);
-            if !waits && next::capped(&live, &r, cap) {
+            if !waits && admission::capped(&live, &r, cap) {
                 held.entry(r.checkout).or_default().push(issue);
             }
         }

@@ -115,12 +115,7 @@ const KEPT: usize = 50;
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum WatchEvent {
-    WatchStarted {
-        terminal: String,
-        harness: String,
-        account: Option<String>,
-        rules: Option<String>,
-    },
+    WatchStarted(Started),
     /// Written before the outbox (#47); read and ignored.
     BriefHanded,
     WatchEnded,
@@ -133,12 +128,9 @@ pub enum WatchEvent {
         at: i64,
     },
     EpisodeOpened {
-        key: String,
-        what: String,
-        fix: String,
+        #[serde(flatten)]
+        found: Found,
         at: i64,
-        #[serde(default)]
-        heard: Vec<String>,
     },
     /// What was said about an open episode, all of it.
     EpisodeHeard {
@@ -178,6 +170,12 @@ pub enum WatchEvent {
     },
 }
 
+/// `v` with `item` last, holding the last [`KEPT`] only.
+fn kept<T>(v: &mut Vec<T>, item: T) {
+    v.push(item);
+    v.drain(..v.len().saturating_sub(KEPT));
+}
+
 pub struct Watches;
 
 impl Aggregate for Watches {
@@ -187,22 +185,18 @@ impl Aggregate for Watches {
 
     fn evolve(s: &mut Watch, event: WatchEvent) {
         match event {
-            WatchEvent::WatchStarted { terminal, harness, account, rules } => {
-                s.opened.push(terminal.clone());
-                let extra = s.opened.len().saturating_sub(KEPT);
-                s.opened.drain(..extra);
+            WatchEvent::WatchStarted(Started { terminal, harness, account, rules }) => {
+                kept(&mut s.opened, terminal.clone());
                 (s.terminal, s.harness, s.account, s.rules) = (Some(terminal), Some(harness), account, rules)
             }
             WatchEvent::BriefHanded | WatchEvent::RoundSent { .. } => {}
             WatchEvent::WatchEnded => (s.terminal, s.harness, s.account, s.rules) = (None, None, None, None),
             WatchEvent::WatchCloseFailed { terminal, why } => {
                 s.unclosed.retain(|(t, _)| *t != terminal);
-                s.unclosed.push((terminal, why));
-                let extra = s.unclosed.len().saturating_sub(KEPT);
-                s.unclosed.drain(..extra);
+                kept(&mut s.unclosed, (terminal, why));
             }
             WatchEvent::Looked { at } => s.last_look = at,
-            WatchEvent::EpisodeOpened { key, what, fix, at, heard } => {
+            WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard }, at } => {
                 s.episodes.insert(key, Episode { what, fix, opened_at: at, heard, ..Episode::default() });
             }
             WatchEvent::EpisodeHeard { key, heard } => {
@@ -234,14 +228,13 @@ impl Aggregate for Watches {
                 if let Some(e) = s.episodes.get_mut(&r.episode) {
                     e.ended = Some(RoundEnd { at: r.at, report: Some(r.text.clone()) });
                 }
-                s.reports.push(r);
-                let extra = s.reports.len().saturating_sub(KEPT);
-                s.reports.drain(..extra);
+                kept(&mut s.reports, r);
             }
         }
     }
 }
 
+/// The watch's session started: the command's params and the event alike.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Started {
     pub terminal: String,
@@ -253,12 +246,7 @@ pub struct Started {
 }
 
 command!(StartWatch, "watch.start", Watches, Started, |_p| watch_id(), |s, p, now| {
-    Ok(vec![WatchEvent::WatchStarted {
-        terminal: p.terminal.clone(),
-        harness: p.harness.clone(),
-        account: p.account.clone(),
-        rules: p.rules.clone(),
-    }])
+    Ok(vec![WatchEvent::WatchStarted(p.clone())])
 });
 
 /// How closing the watch's session's terminal went.
@@ -313,13 +301,7 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
     let mut ev = vec![WatchEvent::Looked { at: now.0 }];
     for f in &p.found {
         match s.episodes.get(&f.key) {
-            None => ev.push(WatchEvent::EpisodeOpened {
-                key: f.key.clone(),
-                what: f.what.clone(),
-                fix: f.fix.clone(),
-                at: now.0,
-                heard: f.heard.clone(),
-            }),
+            None => ev.push(WatchEvent::EpisodeOpened { found: f.clone(), at: now.0 }),
             Some(e) if e.heard != f.heard => {
                 ev.push(WatchEvent::EpisodeHeard { key: f.key.clone(), heard: f.heard.clone() })
             }

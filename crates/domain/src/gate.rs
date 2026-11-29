@@ -25,7 +25,7 @@ pub struct Record {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum GateEvent {
-    GateRan { checkout: String, tree: String, kind: Kind, green: bool, took_ms: u64, tail: String },
+    GateRan(Ran),
 }
 
 pub struct Gates;
@@ -35,11 +35,12 @@ impl Aggregate for Gates {
     type State = Record;
     type Event = GateEvent;
 
-    fn evolve(s: &mut Record, GateEvent::GateRan { green, .. }: GateEvent) {
-        s.green |= green;
+    fn evolve(s: &mut Record, GateEvent::GateRan(ran): GateEvent) {
+        s.green |= ran.green;
     }
 }
 
+/// A gate's run: the command's params and the event alike.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Ran {
     pub checkout: String,
@@ -51,12 +52,5 @@ pub struct Ran {
 }
 
 command!(RecordGate, "gate.record", Gates, Ran, |p| record_id(&p.checkout, &p.tree, p.kind), |s, p, now| {
-    Ok(vec![GateEvent::GateRan {
-        checkout: p.checkout.clone(),
-        tree: p.tree.clone(),
-        kind: p.kind,
-        green: p.green,
-        took_ms: p.took_ms,
-        tail: p.tail.clone(),
-    }])
+    Ok(vec![GateEvent::GateRan(p.clone())])
 });
