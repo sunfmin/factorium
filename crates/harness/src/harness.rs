@@ -293,7 +293,8 @@ impl Harness {
     /// `Start::logins`), if one, and the directory `kept` this host keeps
     /// for the harness: its own directory under the host user's home where
     /// it has one, whatever the account, as its sessions run there
-    /// (factorium#457); else the account's; else the kept directory. The one
+    /// (a bound claude-code-2 worker, 2026-11-29, had each reply read in its
+    /// kept directory, never written there, and called missed); else the account's; else the kept directory. The one
     /// answer both its start and every reader of its session files take.
     pub fn home(self, user_home: &Path, account: Option<&Path>, kept: &Path) -> Home {
         Home::new(match (each!(self, |K| K::USER_HOME), account) {

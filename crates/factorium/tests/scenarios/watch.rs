@@ -17,8 +17,15 @@ async fn escalated(w: &World) -> serde_json::Value {
 /// A checkout, a kit, a worker that escalated; the watch's terminal opened.
 async fn escalated_alone(w: &World) -> serde_json::Value {
     let wk = w.working(CLAUDE, "t").await;
-    w.app.worker_escalate(id(&wk), "which API version?").await.unwrap();
+    escalate(w, &wk, "which API version?").await;
     wk
+}
+
+/// Worker `wk` escalates `why` from a turn of its session, whose file
+/// records it, as a session's own command does.
+async fn escalate(w: &World, wk: &serde_json::Value, why: &str) {
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    w.app.worker_escalate(id(wk), why).await.unwrap();
 }
 
 #[tokio::test]
@@ -99,7 +106,7 @@ async fn a_round_past_its_bound_ends_and_the_next_episode_gets_one() {
     w.app.issue_add("web", "u", "", false, &[]).await.unwrap();
     w.tick().await;
     let second = w.worker_on("web", 2).await;
-    w.app.worker_escalate(id(&second), "stuck too").await.unwrap();
+    escalate(&w, &second, "stuck too").await;
     w.advance(5);
     w.tick().await;
     assert_eq!(w.app.watch_next().await.unwrap()["round"]["n"], 1, "one round at a time");
@@ -429,7 +436,7 @@ async fn an_escalation_makes_the_look_due_on_the_next_tick() {
     // Right after the look, well inside look_every, both escalate.
     w.advance(1);
     for wk in &workers {
-        w.app.worker_escalate(id(wk), &format!("stuck on {}", wk["number"])).await.unwrap();
+        escalate(&w, wk, &format!("stuck on {}", wk["number"])).await;
     }
     let now = w.app_now();
     let looked = w.tick().await.watch.expect("the escalations make the look due");
@@ -447,7 +454,7 @@ async fn an_escalation_makes_the_look_due_on_the_next_tick() {
     w.tick().await;
     let third = w.worker_on("web", 3).await;
     w.advance(1);
-    w.app.worker_escalate(id(&third), "stuck on 3").await.unwrap();
+    escalate(&w, &third, "stuck on 3").await;
     let looked = w.tick().await.watch.expect("the third escalation makes the look due");
     assert_eq!(looked["episodes"], 3, "{looked}");
     assert_eq!(looked["round"]["n"], 1, "the running round goes on");
@@ -481,7 +488,7 @@ async fn a_watch_briefed_with_older_rules_gets_the_running_binary_s_before_its_n
     w.tick().await;
     let second = w.worker_on("web", 2).await;
     w.advance(1);
-    w.app.worker_escalate(id(&second), "stuck too").await.unwrap();
+    escalate(&w, &second, "stuck too").await;
     w.tick().await;
     let now = live_watch(&w);
     assert_ne!(now, first, "a fresh session, between rounds");

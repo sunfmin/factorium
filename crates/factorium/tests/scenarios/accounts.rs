@@ -379,8 +379,8 @@ async fn an_account_s_login_file_takes_the_place_of_the_host_user_s_link_that_wo
     assert!(std::fs::read_dir(&own).unwrap().next().is_none(), "nothing is written into the host user's");
 }
 
-/// factorium#457: a Claude Code account bound to this machine, its home the
-/// host user's `~/.claude`, as rollmind#272's claude-code-2 was. Its session
+/// A Claude Code account bound to this machine, its home the host user's
+/// `~/.claude`, as claude-code-2 was on 2026-11-29. Its session
 /// runs in `~/.claude`, which its line leaves it, and writes each prompt it
 /// takes there; Orca sees none of its turns start. The watch's restart is
 /// read where the session wrote it: submitted, and its worker resumed.
@@ -397,4 +397,23 @@ async fn a_bound_claude_code_worker_is_read_where_its_session_runs_and_a_restart
     let said = w.app.watch_restart(crate::fixture::id(&wk), "use v2.", false).await.unwrap();
     assert_eq!((&said["delivery"], &said["resumed"]), (&json!("submitted"), &json!(true)), "{said}");
     assert_eq!(worker(&w.app).await["status"], "working");
+}
+
+/// A live worker past its first turn whose home holds no
+/// session file of its worktree is a finding, not a run of missed
+/// deliveries; once its session file is there, it is none.
+#[tokio::test]
+async fn doctor_finds_a_worker_past_its_first_turn_whose_home_holds_no_session_file_of_it() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.app.worker_escalate(crate::fixture::id(&wk), "stuck").await.unwrap();
+    let key = format!("unrecorded:{}", wk["worker"].as_str().unwrap());
+    let doctor = w.app.doctor().await.unwrap();
+    let found = crate::fixture::findings(&doctor).iter().find(|f| f["key"] == key.as_str()).cloned();
+    let found = found.unwrap_or_else(|| panic!("{key}: {doctor}"));
+    let home = w.host.home().join(".claude").display().to_string();
+    assert!(found["what"].as_str().unwrap().contains(&home), "{found}");
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    let doctor = w.app.doctor().await.unwrap();
+    assert!(crate::fixture::findings(&doctor).iter().all(|f| f["key"] != key.as_str()), "{doctor}");
 }
