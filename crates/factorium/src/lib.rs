@@ -23,6 +23,7 @@ mod owner;
 mod pick;
 mod service;
 mod session;
+mod spent;
 mod swap;
 mod upgrade;
 mod wait;
