@@ -1,0 +1,7 @@
+{
+  "tree": "6acbbf4ef6f6228c2cc7c0ca7d8c693985f125d1+d1fba762150c532c",
+  "picker": "codex:01a22566-2081-70f0-8334-fe3fce0be0d6:default",
+  "author": "claude-code:9de6b423-963b-5937-bd85-b665e13e31d0:opus",
+  "none": "The tests assert both outcomes of the login guard, the resolved session home, and the doctor finding before and after a transcript exists. No listed mutant isolates the untested worker-status or session-lookup branches.",
+  "added_lines": 65
+}
