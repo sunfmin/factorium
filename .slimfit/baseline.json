@@ -2,8 +2,8 @@
   "suites": {
     "rust": {
       "prod_lines": 17750,
-      "test_lines": 18715,
-      "tests": 611,
+      "test_lines": 18708,
+      "tests": 610,
       "failures": 0,
       "test_seconds": 186.755,
       "covered_lines": 10869,
@@ -324,6 +324,36 @@
       "test": "factorium::scenarios::stall::a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not",
       "hash": "d24d6416fe57ce20",
       "reason": "Pure domain check of findings() for a slow gate started 5 vs 0 min in; no scenario asserts that boundary, and it costs 5 ms."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_and_the_issue_stays_open",
+      "hash": "0bd96cd5891b2bee",
+      "reason": "None of its assertions (mutants_bound, a worker unable to start, the issue staying open, no second mutants issue) is in daemon's fetch-and-moves test, which asserts only fetches and move timings of a plain landing; the shared lines are the landing path."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes_a_tip_that_holds_the_record",
+      "hash": "3c2126be68c2fa8c",
+      "reason": "Its assertions (listing asked once, range, issue body and task, briefs, doctor mutants, waiting on its landing, promotion holding the record) are none in path's merge-red test, which checks red merges on a moved proving; shared lines are the landing path."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_checkout_whose_slimfit_holds_no_record_at_the_base_promotes_as_before_and_asks_slimfit_nothing",
+      "hash": "082d43b66ce7fe9d",
+      "reason": "Its assertions (no --mutants asked of slimfit, promotion as before, briefs without the no-mutants line) are on a checkout without mutants_target; daemon's fetch test asserts only fetches and move timings, and a held setup would change what it checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::the_mutants_issue_starts_ahead_of_an_ordinary_one_filed_before_it",
+      "hash": "d43d9b944ec3f83a",
+      "reason": "Its outcome, the mutants issue starting ahead of an ordinary issue filed before it, is asserted nowhere else; the listing test's blocked listing and this test's ordinary issue and busy CPU conflict, and a merge would hide which behaviour failed."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_tick_goes_on_while_the_mutants_listing_runs",
+      "hash": "f2734019a9e2a3fb",
+      "reason": "Its outcome, a tick not waiting for a still-running mutants listing, is asserted by no other test; the cpu-busy test builds a capped checkout whose setup would change what the blocked listing checks."
     }
   ],
   "kept_files": [
@@ -388,7 +418,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 211,
-      "test_seconds": 364.677
+      "test_seconds": 359.162
     }
   }
 }
