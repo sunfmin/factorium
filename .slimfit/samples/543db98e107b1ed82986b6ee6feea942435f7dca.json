@@ -1,0 +1,49 @@
+{
+  "tip": "543db98e107b1ed82986b6ee6feea942435f7dca",
+  "from": "73f7e8991af8bdb6964d8d235ec8d9ce75a81b56",
+  "pool": 138,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line.rs:145:9: replace App::lines -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon/process.rs:134:9: replace App::db_gone -> Option<String> with Some(String::new())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:162:9: replace App::unrecorded -> Answer<Vec<factorium_domain::doctor::Unrecorded>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/mutants.rs:97:9: replace App::mutants_listed -> Answer<Option<(Said, PathBuf)>> with Answer::from(None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon/process.rs:60:9: replace App::run -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/mutants.rs:39:9: replace App::mutants_first -> Answer<Option<Did>> with Answer::from_iter([None])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon/process.rs:124:9: replace App::db_file -> Option<(u64, u64)> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:37:9: replace App::landings -> Answer<Vec<Value>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:141:9: replace App::pass -> Answer<Tick> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:343:9: replace App::promote_tip -> Answer<Did> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
