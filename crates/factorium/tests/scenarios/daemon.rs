@@ -127,6 +127,31 @@ async fn a_command_loads_the_installed_service_launchd_lost_unless_it_was_stoppe
     assert_eq!(e.code, "launchctl", "{e}");
 }
 
+/// launchd refuses the bootstrap once `service install` wrote the agent's
+/// new file and booted out the loaded one (`bootstrap-refused`): the install
+/// is refused with launchctl's words, the new file stays, nothing is
+/// loaded, and the next command loads that file once launchd takes it.
+#[test]
+fn an_install_whose_bootstrap_launchd_refuses_keeps_the_new_file_and_a_command_loads_it() {
+    let w = World::new();
+    w.app.service_install().unwrap();
+    let file = w.dir.join("home/Library/LaunchAgents/com.github.sunfmin.factorium.plist");
+    std::fs::write(&file, "an older definition").unwrap();
+
+    w.host.launchctl_fault("bootstrap-refused", true);
+    let e = w.app.service_install().unwrap_err();
+    assert_eq!(e.code, "launchctl", "{e}");
+    assert!(e.message.contains("Input/output error"), "launchctl's words: {e}");
+    assert!(!w.host.loaded(), "the old one booted out, the new one not loaded");
+    let plist = std::fs::read_to_string(&file).unwrap();
+    assert!(plist.contains(&format!("<string>{}</string>", w.db.display())), "the new definition: {plist}");
+    assert!(w.app.service_revive().is_err(), "launchd still refuses it");
+
+    w.host.launchctl_fault("bootstrap-refused", false);
+    assert_eq!(w.app.service_revive().unwrap(), Some(w.host.service_target("user")));
+    assert!(w.host.loaded(), "loaded from the file the install wrote");
+}
+
 #[test]
 fn install_bootstraps_once_launchd_has_dropped_the_agent_it_booted_out() {
     let w = World::new();
