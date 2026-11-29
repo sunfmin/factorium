@@ -1,7 +1,7 @@
 //! A checkout that pins another checkout by git rev: once that one's base
-//! moves past the pin, the dependent gets one issue to bump it
-//! (factorium#127). What is read here is the dependent's `Cargo.toml`; what
-//! is decided is which pins name which repo, and the issue's words.
+//! moves past the pin, the dependent gets one issue to bump it. What is
+//! read here is the dependent's `Cargo.toml`; what is decided is which pins
+//! name which repo, and the issue's words.
 
 use serde::Serialize;
 
