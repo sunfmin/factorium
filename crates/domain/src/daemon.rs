@@ -40,8 +40,8 @@ pub struct Refused {
 }
 
 /// The daemon's last try to install the newest version of its own formula
-/// from the tap, on a host that does not cut it (factorium#269): when it
-/// ended, and why it failed, if it did.
+/// from the tap, on a host that does not cut it: when it ended, and why it
+/// failed, if it did.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Upgrade {
     pub at: i64,
@@ -127,7 +127,7 @@ pub struct Daemon {
     /// Its last upgrade from the tap.
     pub upgrade: Option<Upgrade>,
     /// Each role directory whose last check before a start found it lacking
-    /// what its workers need (factorium#277), by its path: its issues wait.
+    /// what its workers need, by its path: its issues wait.
     #[serde(default)]
     pub roles: BTreeMap<String, Lacking>,
 }
