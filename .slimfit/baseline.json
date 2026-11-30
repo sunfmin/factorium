@@ -412,6 +412,14 @@
       "commits_90d": 58,
       "commits_total": 58,
       "reason": "Deep still (kept before at 293 lines, factorium#206): callers (gate.rs, line/cut.rs, line/stack.rs, idle.rs, work.rs, daemon, doctor) use one runner, heavy(Job, Turn), Job's per-kind constructors (gate, cut, exclusive, hold, idle), the beside hooks keyed by a pick over For (beside, beside_runs, unqueue_beside, beside_ended) and the tick hooks (asking_once, adopt_queued, note_rules, give_back). Behind them sit queueing, place-keeping, stale-rules exec, dead-pid cleanup, session noting, hold-bound/give-way/halt ending, runs beside the ticks and resource holds. Growth to 489 is feature work on the queue (resources and holds factorium#284/#286, urgent #393, stacked landing gates #383, work dirs #377, gate resources #435), each landing its rules in factorium_domain::heavy and only its use here. Splitting holds or the beside bookkeeping into files would move private helpers of the same runner, not deepen it; no test reaches past the interface (queue/admission/stall scenarios). factorium#442"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/heavy.rs",
+      "prod_lines": 566,
+      "commits_90d": 45,
+      "commits_total": 45,
+      "reason": "Deep already: one concept, the heavy queue aggregate (state, events, evolve, its five commands), behind a small interface callers use: the commands (heavy.queue/start/end/runs/halt/rules) and Queue's queries may_start, ends, resources, oldest, place, holders, full_for, started/runs, urgent. Behind them sit per-resource queues with covered holds, passed-over reasons (stale rules, full slot, window), urgent halts, kept places of left entries and given-back records; the start order itself is already neutral (neutral::queue). Size and churn are feature work on the queue (resources, holds, windows, urgent ADR 0015, landing-first, settle_idle, event params factorium#463), each landing its rule here and only its use in the binary. Splitting Window, Holding or the event/command half into files would move pieces of the same aggregate, not deepen it; there are no pass-throughs worth removing (running/waiting name the neutral split), callers' own entries filters each ask a different question, and no test reaches past the interface (scenarios drive the binary). factorium#475"
     }
   ],
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
