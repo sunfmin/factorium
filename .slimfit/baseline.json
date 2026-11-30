@@ -354,6 +354,84 @@
       "test": "factorium::scenarios::mutants::a_tick_goes_on_while_the_mutants_listing_runs",
       "hash": "f2734019a9e2a3fb",
       "reason": "Its outcome, a tick not waiting for a still-running mutants listing, is asserted by no other test; the cpu-busy test builds a capped checkout whose setup would change what the blocked listing checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_busy_checkout_queues_its_cut_a_hold_bound_early_and_cuts_within_the_bound",
+      "hash": "9140c722e2322349",
+      "reason": "stall's uncut test checks a cut held by a forgotten entry and its uncut finding; none of its assertions checks the cut queued a hold bound early (2 queued at 23h29) nor no uncut/queue finding while the busy command runs within its hold bound"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_cut_waits_its_turn_without_holding_the_tick_and_is_made_next_tick",
+      "hash": "81a30a44e889acc6",
+      "reason": "one_cut's test checks a cut at the bound on an idle queue; this one checks the cut waits behind a busy command without the tick blocking, and is made the next tick; the busy queue would change what one_cut checks"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_landing_waiting_out_a_long_heavy_command_keeps_one_entry_and_starts_next_tick",
+      "hash": "8dacaa85f1893d5d",
+      "reason": "stall's test checks three stacked landings' places and stall findings; none checks one queue entry per landing over repeated asks, nor the merge dated by the app's clock"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_busy_checkout_queues_its_slow_gate_a_hold_bound_early_and_promotes_within_the_bound",
+      "hash": "34a305bf96de11a2",
+      "reason": "stall's test checks FIFO order against workers' entries just due and past due; none checks the slow gate queued at the bound less the hold bound with no unpromoted/queue finding until it runs, nor the remote tip after"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::promote_by_hand_waits_out_a_busy_queue_and_then_promotes",
+      "hash": "24c3bea4d6be84cc",
+      "reason": "landing_first checks a landing's gate going ahead of a worker's command; none checks promote by hand waiting in the queue as slow gate of web, then promoting, then answering nothing to promote"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::the_daemon_starts_no_promotion_while_promote_by_hand_runs",
+      "hash": "5ad2548c0207c071",
+      "reason": "base's test checks a hand promotion moving a local base; none checks the daemon starting no promotion while one by hand holds the slow gate past the bound, nor one slow gate run"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::promote_by_hand_while_the_daemons_promotion_runs_is_refused_and_leaves_it_be",
+      "hash": "85c44dc9f31c7711",
+      "reason": "line's test checks a slow gate equal to the fast one runs no gate; none checks a hand promote refused naming the daemon's promotion while its slow gate runs, nor one run"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_landing_whose_gate_runs_long_is_no_stall",
+      "hash": "2974fc41690ece28",
+      "reason": "line's test checks a red slow gate's output file; none checks no landing stall finding while a fast gate runs past the stall bound"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_promotion_whose_lock_is_held_and_says_nothing_yet_is_refused_as_another",
+      "hash": "dd1d4ff99a85b35c",
+      "reason": "a held lock that says nothing yet refuses both daemon and hand as another promotion; the other test's lock says the daemon's promotion and its gate runs, so one setup undoes the other"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_daemon_swapped_in_place_ends_its_queued_job_no_longer_due",
+      "hash": "68de78ad613e0f2c",
+      "reason": "same setup as a_queued_gate_no_longer_due but the tick is a new process at the same pid (factorium#112); folding both changes what each checks: once one tick drops the entry the other has nothing to drop"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::beside_what_runs_on_an_idle_reading_start_one_per_shorter_settle",
+      "hash": "1f1e49f6bf64fd09",
+      "reason": "a row of one_per_settled_reading at an idle reading and heavy_settle_idle; the other row checks heavy_settle near the busy limit; each fails by its own name, and each needs a World of its own"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::beside_what_runs_asks_in_one_second_start_one_per_settled_reading",
+      "hash": "6beb78b59eea4d95",
+      "reason": "unqueue's test checks an unqueued waiter refused and not queued again; none checks one start per settled reading among three same-second asks (factorium#102)"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::with_nothing_running_the_oldest_starts_at_once_however_recent_the_last_start",
+      "hash": "b29f9ec56af2fd89",
+      "reason": "admission's test asks twice through one long-lived App; this one opens a fresh App per ask, so the recent last start is read from the db, not from one App's memory: folding it in changes what admission checks"
     }
   ],
   "kept_files": [
@@ -426,7 +504,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 208,
-      "test_seconds": 364.526
+      "test_seconds": 363.724
     }
   }
 }
