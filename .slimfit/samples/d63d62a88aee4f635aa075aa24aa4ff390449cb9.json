@@ -1,0 +1,45 @@
+{
+  "tip": "d63d62a88aee4f635aa075aa24aa4ff390449cb9",
+  "from": "543db98e107b1ed82986b6ee6feea942435f7dca",
+  "pool": 98,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/daemon/start.rs:91:9: replace App::next_issue -> Answer<Option<IssueRow>> with Answer::from_iter([Some(Default::default())])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/spent.rs:82:9: replace App::issue_spent -> Answer<serde_json::Value> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/admission.rs:102:44: replace += with *= in live",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/spent.rs:100:9: replace App::attempts -> Answer<Vec<Attempt>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/admission.rs:109:5: replace order -> Vec<IssueRow> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:135:55: replace == with != in App::capped",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:195:47: replace != with == in <impl Aggregate for Watches>::evolve",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tracker.rs:297:13: delete match arm \"heavy\" in <impl Projection for Tracker>::project",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/gate.rs:39:9: replace <impl Aggregate for Gates>::evolve with ()",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
