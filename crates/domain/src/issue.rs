@@ -178,6 +178,12 @@ pub struct Across {
 pub const NO_REASON: &str = "(no reason given)";
 
 impl Across {
+    /// Whether it is an issue of `checkout` waited for until it closes:
+    /// the CLI names it `N`.
+    fn here(&self, checkout: &str) -> bool {
+        self.checkout == checkout && !self.cut
+    }
+
     fn same(&self, other: &Across) -> bool {
         (self.checkout.as_str(), self.number) == (other.checkout.as_str(), other.number)
     }
@@ -250,7 +256,7 @@ impl Blocker {
     /// named in full is one of its own, unless it waits for a cut.
     pub fn of(self, checkout: &str) -> Blocker {
         match self {
-            Blocker::Across(a) if a.checkout == checkout && !a.cut => Blocker::Here(a.number),
+            Blocker::Across(a) if a.here(checkout) => Blocker::Here(a.number),
             b => b,
         }
     }
@@ -326,20 +332,14 @@ impl Issue {
         }
     }
 
-    /// Whether `a` is an issue of its own checkout, waited for until it
-    /// closes: the CLI names it `N`.
-    fn here(&self, a: &Across) -> bool {
-        a.checkout == self.checkout && !a.cut
-    }
-
     /// The numbers of the issues of its own checkout it waits for.
     pub fn blocked_by(&self) -> Vec<u64> {
-        self.waits.iter().filter(|a| self.here(a)).map(|a| a.number).collect()
+        self.waits.iter().filter(|a| a.here(&self.checkout)).map(|a| a.number).collect()
     }
 
     /// What else it waits for: issues of other checkouts, and cuts.
     pub fn blocked_across(&self) -> Vec<String> {
-        self.waits.iter().filter(|a| !self.here(a)).map(ToString::to_string).collect()
+        self.waits.iter().filter(|a| !a.here(&self.checkout)).map(ToString::to_string).collect()
     }
 
     /// What a worker waiting since `since` (ms) heard: the owner's comments
@@ -353,7 +353,7 @@ impl Issue {
     /// own checkout as `#N`, with the issue it is as one of any checkout.
     /// Those of its own checkout come first.
     pub fn waits_for(&self) -> Vec<(String, Across)> {
-        let (here, across): (Vec<_>, Vec<_>) = self.waits.iter().partition(|a| self.here(a));
+        let (here, across): (Vec<_>, Vec<_>) = self.waits.iter().partition(|a| a.here(&self.checkout));
         let here = here.into_iter().map(|a| (format!("#{}", a.number), a.clone()));
         here.chain(across.into_iter().map(|a| (a.to_string(), a.clone()))).collect()
     }
@@ -383,11 +383,11 @@ impl Issue {
             return no("no_why", why);
         }
         let held = self.waits.iter().find(|a| a.same(&by));
-        let unblock = held.map(|a| match self.here(a) {
+        let unblock = held.map(|a| match a.here(&self.checkout) {
             true => IssueEvent::Unblocked { number: a.number },
             false => IssueEvent::UnblockedAcross { checkout: a.checkout.clone(), number: a.number },
         });
-        let block = || match self.here(&by) {
+        let block = || match by.here(&self.checkout) {
             true => IssueEvent::BlockedBy { number: by.number, why: by.why.clone() },
             false => IssueEvent::BlockedAcross(by.clone()),
         };
@@ -546,17 +546,11 @@ impl Aggregate for Issues {
             IssueEvent::BlockedBy { number, why } => {
                 s.waits.push(Across { checkout: s.checkout.clone(), number, cut: false, why })
             }
-            IssueEvent::Unblocked { number } => {
-                let own = s.checkout.clone();
-                s.waits.retain(|a| !(a.checkout == own && !a.cut && a.number == number))
-            }
+            IssueEvent::Unblocked { number } => s.waits.retain(|a| !(a.here(&s.checkout) && a.number == number)),
             IssueEvent::BlockedAcross(a) => s.waits.push(a),
-            IssueEvent::UnblockedAcross { checkout, number } => {
-                let own = s.checkout.clone();
-                s.waits.retain(|a| {
-                    (a.checkout == own && !a.cut) || (a.checkout.as_str(), a.number) != (checkout.as_str(), number)
-                })
-            }
+            IssueEvent::UnblockedAcross { checkout, number } => s
+                .waits
+                .retain(|a| a.here(&s.checkout) || (a.checkout.as_str(), a.number) != (checkout.as_str(), number)),
             IssueEvent::NotBefore { at } => s.not_before = at,
             IssueEvent::IssueTaken { worker } => {
                 s.worker = Some(worker);
