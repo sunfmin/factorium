@@ -297,6 +297,12 @@
     "source": "docs/adr/0007-the-concepts-are-fixed.md:8",
     "why": "an ADR's context: why the decision was needed, no behaviour of factorium's"
   },
+  "30f9802dc4df": {
+    "kind": "fixed-often",
+    "mark": "not",
+    "summary": "gate.sh was changed by 2 fixes in 180 days, and no registered promise's check covers it",
+    "why": "Both fixes changed gate.sh only to add a step running a new model's trace check (worktrees-run, line-run), wiring, not behaviour; those steps now live in slow.sh. The promises those fixes keep are registered with model checks that cover the code (work-never-lost, no-start-over-under-worker: model worktrees; landing-moves, promotion-moves: model line-live)."
+  },
   "32420616b492": {
     "mark": "not",
     "sentence": "A cut's change (steps, tagging, the install) edits `line/cut.rs` only.",
