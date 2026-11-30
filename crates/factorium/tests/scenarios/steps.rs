@@ -103,7 +103,9 @@ async fn a_park_behind_what_its_issue_waits_for_records_why() {
     let w = World::new();
     w.working(CLAUDE, "a").await;
     w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
-    w.app.issue_block("web", 1, 2, Some("needs b's parser"), false).await.unwrap();
+    // One of its own checkout named in full is named as one of its own.
+    let by: factorium_domain::issue::Blocker = "web#2".parse().unwrap();
+    w.app.issue_block("web", 1, by, Some("needs b's parser"), false).await.unwrap();
 
     let parks = steps_of(&w, 1).await["parks"].clone();
     assert_eq!(parks[0]["why"], "waits for #2: needs b's parser", "{parks}");
