@@ -1,0 +1,40 @@
+{
+  "tree": "1f3074251fb1e92864e59966963b615c48e0b9b4+1965fc4a7e37872f",
+  "picker": "codex:01a22b01-13b6-7320-b8d7-f620c97b2076:default",
+  "author": "claude-code:d54fcd20-8223-5009-a23a-b2793f7591ef:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/issue.rs:184:35: replace && with || in Across::here",
+        "why": "Same-checkout cut waits need to keep their cut status when classified alongside ordinary local waits.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:259:35: replace match guard a.here(checkout) with false in Blocker::of",
+        "why": "Tests that use bare issue numbers can miss whether a fully qualified same-checkout blocker is normalized to a local blocker.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:356:9: replace Issue::waits_for -> Vec<(String, Across)> with vec![]",
+        "why": "Tests can verify that an issue stays blocked without checking that the wait list shows its blockers.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:549:90: replace && with || in <impl Aggregate for Issues>::evolve",
+        "why": "A test with one local blocker can miss that unblocking it also clears other local blockers and waits on the same number elsewhere.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:553:49: replace || with && in <impl Aggregate for Issues>::evolve",
+        "why": "Removing an across blocker needs to preserve other across waits and local waits, which a single-blocker test can miss.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 13
+}
