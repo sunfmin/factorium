@@ -93,6 +93,42 @@ async fn a_conflict_only_in_a_regenerated_record_is_not_red_and_keeps_its_place(
 }
 
 #[tokio::test]
+async fn a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_its_own_merge() {
+    let w = World::new();
+    w.two_at_work().await;
+    // Each gate holds until released, then writes the record from its merge's parents.
+    let hold = w.dir.join("hold");
+    let fast = format!("({}) && git log -1 --format=%P > rec/gen.json", w.holds(&hold));
+    let toml = format!("[gate]\nfast = \"{fast}\"\nregenerated = [\"rec/*.json\"]\n");
+    w.push_by_hand("web", "proving", "factorium.toml", &toml);
+    std::fs::create_dir_all(w.dir.join("by-hand/rec")).unwrap();
+    w.push_by_hand("web", "proving", "rec/gen.json", "start\n");
+    // #1 conflicts in the record and stacks first; #2, clean, stacks on it.
+    let wk = w.worker_on("web", 1).await;
+    std::fs::create_dir_all(worktree(&wk).join("rec")).unwrap();
+    w.done(&wk, "rec/gen.json", "mine\n").await;
+    w.advance(1);
+    w.done(&w.worker_on("web", 2).await, "two.txt", "x").await;
+
+    // Both gates run at once: #2's starts beside #1's past the queue's settle.
+    assert!(w.tick_alone().await.landed.is_empty());
+    w.advance(1);
+    assert!(w.tick_alone().await.landed.is_empty());
+    std::fs::write(hold.join("release"), "").unwrap();
+    w.app.moves_ended().await;
+    let t = w.tick_alone().await;
+    let landed: Vec<_> = t.landed.iter().filter_map(|l| l["landed"].as_str()).collect();
+    assert_eq!(landed, ["web#1", "web#2"], "in one push: {:?}", t.landed);
+    // Proving's tip is #2's merge amended with the record its gate regenerated, not the copy below.
+    let remote = w.dir.join("remotes/web.git");
+    let record = w.git(&remote, &["show", "proving:rec/gen.json"]).unwrap();
+    let parents = w.git(&remote, &["log", "-1", "--format=%P", "proving"]).unwrap();
+    assert_eq!(record.trim(), parents.trim(), "regenerated on #2's merge");
+    let message = w.git(&remote, &["log", "-1", "--format=%B", "proving"]).unwrap();
+    assert!(message.contains("from the copy below it: rec/gen.json"), "{message}");
+}
+
+#[tokio::test]
 async fn a_merge_check_git_refuses_is_red_in_gits_words() {
     let w = World::new();
     w.two_at_work().await;
