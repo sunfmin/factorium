@@ -1,0 +1,33 @@
+{
+  "tip": "01010764898431c5dfb9e5c3138aee4ad356db1c",
+  "from": "d63d62a88aee4f635aa075aa24aa4ff390449cb9",
+  "pool": 21,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/issue.rs:184:9: replace Across::here -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:342:9: replace Issue::blocked_across -> Vec<String> with vec![String::new()]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:259:35: replace match guard a.here(checkout) with true in Blocker::of",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:258:9: replace Blocker::of -> Blocker with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:549:68: delete ! in <impl Aggregate for Issues>::evolve",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:536:9: replace <impl Aggregate for Issues>::evolve with ()",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
