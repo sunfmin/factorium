@@ -1,0 +1,16 @@
+{
+  "tree": "64465269c1d58360a5125e7bf3f314a557ae0f08+d1fba762150c532c",
+  "picker": "codex:01a2337c-067e-7f43-bf4e-a12b2c08f4e9:default",
+  "author": "claude-code:fc8288b9-f8ed-50a2-b9d3-eb1008a491a4:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/host/src/procs.rs:141:24: replace || with && in inherited",
+        "why": "A wrong descriptor pointing to another file on the same device differs only by inode, so tests that exercise valid inheritance alone would miss its acceptance.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 3
+}
