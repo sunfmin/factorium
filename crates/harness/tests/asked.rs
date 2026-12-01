@@ -104,3 +104,25 @@ fn a_session_is_asked_once_more_by_its_harness_s_flag_and_codex_s_not_at_all() {
     assert!(!Harness::Codex.asks_again());
     assert_eq!(Harness::Codex.ask_line(&ask), None);
 }
+
+/// With no account's login, a fresh user directory links the host user's
+/// own, from where its home holds it to where the harness reads it; an
+/// account's login, given, is linked there in its place.
+#[test]
+fn a_fresh_user_directory_links_the_host_user_s_login_when_no_account_s_is_given() {
+    let root = std::env::temp_dir().join(format!("factorium-harness-ask-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (user_home, fresh, theirs) = (root.join("home"), root.join("fresh"), root.join("fresh-theirs"));
+    std::fs::create_dir_all(user_home.join(".grok")).unwrap();
+    std::fs::write(user_home.join(".grok/auth.json"), "{}").unwrap();
+    std::fs::create_dir_all(&fresh).unwrap();
+    Harness::Grok.ask_home(&user_home, &[], &fresh).unwrap();
+    assert_eq!(std::fs::read_link(fresh.join("auth.json")).unwrap(), user_home.join(".grok/auth.json"));
+
+    let account = root.join("account-auth.json");
+    std::fs::write(&account, "{}").unwrap();
+    std::fs::create_dir_all(&theirs).unwrap();
+    Harness::Grok.ask_home(&user_home, &[("auth.json".into(), account.clone())], &theirs).unwrap();
+    assert_eq!(std::fs::read_link(theirs.join("auth.json")).unwrap(), account);
+    let _ = std::fs::remove_dir_all(&root);
+}
