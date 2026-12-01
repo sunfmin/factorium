@@ -56,7 +56,7 @@ pub struct Gate {
     /// The records the gate regenerates, as git glob pathspecs: a landing
     /// whose only conflicts are among them takes proving's copy of each, with
     /// the branch's `kept` verdicts in it ([`with_kept`]), and commits them as
-    /// its fast gate rewrote them on the merge (factorium#225).
+    /// its fast gate rewrote them on the merge.
     pub regenerated: Vec<String>,
     /// Each fit (`crate::fits::FITS`) whose config is at the repo root and
     /// that the gate leaves out on purpose, by name, with why: doctor finds
