@@ -1,3 +1,6 @@
+# The checks that hold on Linux (./checks.sh: fmt, clippy), where the local
+# gate runs only on macOS. The rest of ./gate.sh needs slimfit, truefit and
+# docfit, which ship for macOS only; the landing's gate runs it whole.
 name: gate
 on:
   push:
@@ -11,4 +14,4 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: ./gate.sh
+      - run: ./checks.sh
