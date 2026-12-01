@@ -1149,6 +1149,12 @@
     "source": "docs/adr/0014-idle-work.md:23",
     "why": "where a setting is kept (the host's list or settings, not the repo); the command's --help and its refusals say it"
   },
+  "fd378103be3f": {
+    "kind": "fixed-often",
+    "mark": "not",
+    "summary": "models/Worktrees.cfg was changed by 2 fixes in 180 days, and no registered promise's check covers it",
+    "why": "models/Worktrees.cfg is the TLC config of model worktrees, not system code: factorium#187 created it with the model, factorium#189 dropped its Races constant when the claim made every process race. The promises those fixes keep (worktree-kept-with-work, no-start-over-under-worker, one owner) are already registered with check model worktrees, which runs this config; its covers name the code it stands for, which a config file is not"
+  },
   "ffabe02e356c": {
     "mark": "promise",
     "sentence": "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or one that starts ahead.",
