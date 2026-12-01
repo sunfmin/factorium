@@ -531,6 +531,7 @@ fn a_body_from_a_file_or_stdin_comes_back_byte_for_byte() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "plutil, which reads the plist, is macOS's")]
 fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path() {
     let dir = Dir::new();
     let bin = dir.0.join("bin");

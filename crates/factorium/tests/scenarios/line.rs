@@ -202,7 +202,8 @@ async fn a_cut_that_ended_after_its_version_commit_and_tag_leaves_the_next_one_i
     let w = World::new();
     let checkout = w.checkout("web").await;
     w.kit().await;
-    let commit = r#"'echo $FACTORIUM_VERSION > VERSION && git add VERSION && git commit -qm "cut $FACTORIUM_VERSION"'"#;
+    // Its own identity: a runner (GitHub's) has no git user of its own.
+    let commit = r#"'echo $FACTORIUM_VERSION > VERSION && git add VERSION && git -c user.name=f -c user.email=f@f commit -qm "cut $FACTORIUM_VERSION"'"#;
     // As release.sh does: the tag pushed, the checkout fetching it then, the tag taken back.
     let ends = format!(
         "'git push -q origin HEAD:refs/tags/$FACTORIUM_VERSION && git -C {} fetch -q --tags origin \

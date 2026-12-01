@@ -1,6 +1,9 @@
-# The checks that hold on Linux (./checks.sh: fmt, clippy), where the local
-# gate runs only on macOS. The rest of ./gate.sh needs slimfit, truefit and
-# docfit, which ship for macOS only; the landing's gate runs it whole.
+# What of ./gate.sh holds on Linux, where the local gate runs only on macOS:
+# ./checks.sh (fmt, clippy) and the workspace's tests, so code only Linux
+# compiles (cfg(target_os = "linux"), libc's widths, /proc) is run by a test
+# somewhere. The tests run as slimfit's Rust preset runs them in the gate
+# (nextest, the workspace, every test), uninstrumented: slimfit, truefit and
+# docfit ship for macOS only; the landing's gate runs ./gate.sh whole.
 name: gate
 on:
   push:
@@ -14,4 +17,6 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
       - run: ./checks.sh
+      - run: cargo nextest run --workspace --no-fail-fast
