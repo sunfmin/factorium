@@ -5,7 +5,9 @@
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::heavy::LineJob;
-use factorium_domain::line::{self, next_version};
+use factorium_domain::line::{self, Lines, next_version};
+use factorium_domain::line_id;
+use factorium_domain::settings::Time;
 use serde_json::{Value, json};
 
 use factorium_host::{Git, Ran};
@@ -77,6 +79,8 @@ impl App {
     ) -> Answer<Did> {
         let declared = self.declared(here, base)?;
         let formula = declared.cut.and_then(|cut| cut.formula);
+        // Failed in a step, before its tag: the same cut may hold a while later.
+        let retry = rans.last().is_some_and(|r| !r.ok);
         // Each step after the queue, in turn; the first that fails is why the
         // cut failed, and every way it fails is recorded the one way.
         let done = async {
@@ -95,7 +99,7 @@ impl App {
             Ok((tagged, Some((formula.clone(), self.proves_formula(formula)))))
         };
         let (version, commit, base) = (version.to_string(), base.to_string(), Some(base.to_string()));
-        let cut = line::Cut { checkout: c.name.clone(), version, commit, base, failed: None };
+        let cut = line::Cut { checkout: c.name.clone(), version, commit, base, failed: None, retry };
         let made = match (done.await, beside) {
             (Ok((tagged, Some((formula, Some(proof))))), Some(_lock)) => {
                 let (tx, proven) = tokio::sync::watch::channel(None);
@@ -111,9 +115,13 @@ impl App {
     }
 
     /// Records `cut` made at the tagged commit, its formula installed (if it declares one), or
-    /// failed why.
+    /// failed why. Answers what it did: the failed try it retried, if it is a retry, and when
+    /// it tries once more, if it failed and does.
     async fn cut_recorded(&self, mut cut: line::Cut, made: Result<(String, Option<String>), String>) -> Answer<Did> {
-        let did = match made {
+        let id = line_id(&cut.checkout);
+        let line = self.state::<Lines>(id).await?;
+        let retried = cut.base.as_deref().and_then(|b| line.retrying(b)).map(|f| f.why.clone());
+        let mut did = match made {
             Ok((tagged, installed)) => {
                 cut.commit = tagged;
                 json!({ "cut": cut.checkout, "version": cut.version, "commit": cut.commit, "installed": installed })
@@ -123,7 +131,17 @@ impl App {
                 json!({ "cut": cut.checkout, "version": cut.version, "failed": why })
             }
         };
+        let failed = cut.failed.is_some();
         self.submit::<line::RecordCut>(cut).await?;
+        if let Some(why) = retried {
+            did["retried"] = json!(why);
+        }
+        if failed {
+            let wait = self.settings().await?.ms(Time::CutRetry);
+            if let Some(at) = self.state::<Lines>(id).await?.cut_failed.and_then(|f| f.retry_at(wait)) {
+                did["retries_at"] = json!(factorium_domain::when::utc(at));
+            }
+        }
         Ok(Ok(did))
     }
 
@@ -200,6 +218,7 @@ impl App {
             commit: tagged.clone(),
             base: None,
             failed: None,
+            retry: false,
         };
         self.submit::<line::RecordCut>(record).await?;
         Ok(Some(

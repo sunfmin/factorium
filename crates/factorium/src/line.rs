@@ -240,11 +240,18 @@ impl App {
         let bound_at = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
         match l.due(mv, &look, || self.fetched(c, &git, &c.proving))? {
             // A failed cut whose steps hold now is made, without a new cut.
-            Err(NotDue::CutFailed { version, why }) => match self.cut_read_back(c, &version).await? {
-                Some(did) => Ok(Ok(did)),
-                None => Ok(Err(line::why(NotDue::CutFailed { version, why }))),
-            },
-            Err(not) => Ok(Err(line::why(not))),
+            Err(not) => {
+                let failed = match &not {
+                    NotDue::CutFailed { version, .. } | NotDue::CutRetries { version, .. } => Some(version),
+                    _ => None,
+                };
+                if let Some(version) = failed
+                    && let Some(did) = self.cut_read_back(c, version).await?
+                {
+                    return Ok(Ok(did));
+                }
+                Ok(Err(line::why(not)))
+            }
             // Landings stack in the tick's pass ([`App::landings`]), never one by one.
             Ok(Due::Land(_)) => Ok(Err("landings are stacked by the tick's pass".into())),
             Ok(Due::Promote(tip)) => self.promote_tip(c, &git, tip, by_hand, bound_at).await,

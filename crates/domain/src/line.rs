@@ -65,6 +65,7 @@ pub fn bounds(settings: &Settings) -> Bounds {
         promotion: settings.ms(Time::PromotionBound),
         cut: settings.ms(Time::CutBound),
         lead: settings.ms(Time::HoldBound),
+        cut_retry: settings.ms(Time::CutRetry),
     }
 }
 
@@ -78,6 +79,7 @@ pub fn why(not: NotDue) -> String {
         NotDue::Red { tip, why } => format!("the slow gate is red on the proving tip {tip}: {why}"),
         NotDue::NothingToCut => "nothing promoted since the last cut".into(),
         NotDue::CutFailed { version, why } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
+        NotDue::CutRetries { version, why, at } => format!("cutting {version} failed in a step; it tries once more at {}, `cut_retry` after: {why}", crate::when::utc(at)),
         NotDue::Unsettled => {
             "the checkout is busy or unpromoted, or its last promotion was by hand and leaves its cut to one by hand, and its oldest promotion waits within the cut bound less the hold bound"
                 .into()
@@ -169,6 +171,9 @@ pub struct Cut {
     /// owed its own. None, read back: all of them.
     pub base: Option<String>,
     pub failed: Option<String>,
+    /// It failed in a step, before its tag: trying it again may hold.
+    #[serde(default)]
+    pub retry: bool,
 }
 
 command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now| {
@@ -176,14 +181,19 @@ command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now
         return no("nothing_to_cut", "nothing promoted since the last cut");
     }
     Ok(vec![match &p.failed {
-        Some(why) => {
-            LineEvent::CutFailed { version: p.version.clone(), why: why.clone(), commit: Some(p.commit.clone()) }
-        }
+        Some(why) => LineEvent::CutFailed {
+            version: p.version.clone(),
+            why: why.clone(),
+            commit: Some(p.commit.clone()),
+            at: Some(now.0),
+            retry: p.retry,
+        },
         None => LineEvent::CutMade {
             version: p.version.clone(),
             commit: p.commit.clone(),
             at: Some(now.0),
             base: p.base.clone(),
+            retried: p.base.as_deref().and_then(|b| s.retrying(b)).map(|f| f.why.clone()),
         },
     }])
 });
