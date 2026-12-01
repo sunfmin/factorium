@@ -1,0 +1,34 @@
+{
+  "tree": "8c9c62bae4cecc3f90c29d8b7a7d8954b919a51c+d1fba762150c532c",
+  "picker": "codex:01a23024-fbf5-7be1-9923-7fc7efdb3b93:default",
+  "author": "claude-code:c2b6f103-caea-5954-85bb-20b00ff6da4b:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:101:15: delete field lands from struct Job expression in Job<'a>::landing",
+        "why": "The merged stack scenario has no unrelated heavy job waiting, so it may miss a landing losing its queue priority.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:359:5: replace of_layer -> bool with true",
+        "why": "The merged scenario uses one stack, so it may miss a gate from another checkout being treated as part of that stack.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:476:9: replace App::moves_ended with ()",
+        "why": "The merged scenario polls for landings after calling this wait, so the polls may hide an early return.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/stacked.rs:113: three_landings_all_green_gate_at_once_and_proving_moves_once_to_the_third_merge",
+      "crates/factorium/tests/scenarios/stacked.rs:193: a_merge_green_before_the_one_below_it_waits_and_lands_with_it"
+    ]
+  },
+  "added_lines": 12
+}
