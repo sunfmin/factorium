@@ -186,7 +186,7 @@ async fn a_failed_cut_is_a_finding_and_waits_for_a_new_promotion() {
     assert_eq!((&again["version"], &again["retries_at"]), (&json!("v0.1.0"), &json!(null)), "{again}");
     assert!(again["retried"].as_str().unwrap().contains("exit 7"), "{again}");
     let finding = w.findings().await[0]["what"].as_str().unwrap().to_string();
-    assert!(finding.contains("cutting v0.1.0 failed twice, tried again 15 min after the first"), "{finding}");
+    assert!(finding.contains("cutting v0.1.0 failed twice: first: "), "{finding}");
     assert_eq!(finding.matches("exit 7").count(), 2, "it names both tries: {finding}");
     w.advance(15);
     assert!(w.tick().await.lines.is_empty(), "tried once more only");
@@ -741,7 +741,7 @@ fn a_failed_cut_waits_for_a_newer_promotion() {
     l.apply(LineEvent::Landed { number: 1, commit: "a".into(), at: 0 });
     l.apply(LineEvent::Promoted { tip: "a".into(), at: 0, gated: None, by_hand: None });
     let (version, why, commit) = ("v0.1.0".to_string(), "x".to_string(), Some("a".to_string()));
-    l.apply(LineEvent::CutFailed { version, why, commit, at: None, retry: false });
+    l.apply(LineEvent::CutFailed { version, why, commit, retry_from: None });
     l.apply(LineEvent::Promoted { tip: "a".into(), at: 1, gated: None, by_hand: None });
     assert!(l.cut_failed.is_some(), "the same commit holds no fix");
     l.apply(LineEvent::Landed { number: 2, commit: "b".into(), at: 2 });

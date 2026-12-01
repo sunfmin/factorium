@@ -78,8 +78,8 @@ pub fn why(not: NotDue) -> String {
         NotDue::Busy => "the checkout is busy and its oldest landing waits within the promotion bound less the hold bound".into(),
         NotDue::Red { tip, why } => format!("the slow gate is red on the proving tip {tip}: {why}"),
         NotDue::NothingToCut => "nothing promoted since the last cut".into(),
-        NotDue::CutFailed { version, why } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
-        NotDue::CutRetries { version, why, at } => format!("cutting {version} failed in a step; it tries once more at {}, `cut_retry` after: {why}", crate::when::utc(at)),
+        NotDue::CutFailed { version, why, retry_at: None } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
+        NotDue::CutFailed { version, why, retry_at: Some(at) } => format!("cutting {version} failed in a step; it tries once more at {}: {why}", crate::when::utc(at)),
         NotDue::Unsettled => {
             "the checkout is busy or unpromoted, or its last promotion was by hand and leaves its cut to one by hand, and its oldest promotion waits within the cut bound less the hold bound"
                 .into()
@@ -173,7 +173,7 @@ pub struct Cut {
     pub failed: Option<String>,
     /// It failed in a step, before its tag: trying it again may hold.
     #[serde(default)]
-    pub retry: bool,
+    pub in_step: bool,
 }
 
 command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now| {
@@ -185,8 +185,7 @@ command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now
             version: p.version.clone(),
             why: why.clone(),
             commit: Some(p.commit.clone()),
-            at: Some(now.0),
-            retry: p.retry,
+            retry_from: p.in_step.then_some(now.0),
         },
         None => LineEvent::CutMade {
             version: p.version.clone(),
