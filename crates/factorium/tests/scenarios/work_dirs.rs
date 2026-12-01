@@ -168,7 +168,11 @@ async fn a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_one
     w.checkout("web").await;
     w.kit().await;
     // The fast gate notes the mtimes of the declaration (unchanged) and of what #2 changes.
-    let gate = format!("stat -f '%Fm' factorium.toml >> {0}; stat -f '%Fm' a 2>/dev/null >> {0}; true", seen.display());
+    // GNU's `stat -c`, else BSD's `stat -f` (GNU reads `-f` as the file system's).
+    let gate = format!(
+        "m() {{ stat -c %.9Y \"$1\" 2>/dev/null || stat -f %Fm \"$1\" 2>/dev/null; }}; m factorium.toml >> {0}; m a >> {0}; true",
+        seen.display()
+    );
     w.push_by_hand("web", "proving", "factorium.toml", &format!("[gate]\nfast = {gate:?}\n"));
     w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
     w.tick_alone().await;
