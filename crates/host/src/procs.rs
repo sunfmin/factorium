@@ -134,7 +134,11 @@ pub fn inherited(fd: i32, path: &std::path::Path) -> Option<std::fs::File> {
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     // SAFETY: as above.
     unsafe { libc::fstat(fd, &raw mut st) };
-    if u64::try_from(st.st_dev).ok()? != at.dev() || st.st_ino != at.ino() {
+    // `dev_t` is i32 on macOS, where the conversion does work, and u64 on
+    // Linux, where clippy calls it useless.
+    #[allow(clippy::useless_conversion)]
+    let dev = u64::try_from(st.st_dev).ok()?;
+    if dev != at.dev() || st.st_ino != at.ino() {
         return None;
     }
     // SAFETY: `fd` is open on `path`'s file, which nothing else in this
