@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 17706,
-      "test_lines": 18787,
-      "tests": 613,
+      "prod_lines": 17748,
+      "test_lines": 18852,
+      "tests": 615,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 10875,
+      "covered_lines": 10899,
       "uncovered_lines": 107
     }
   },
@@ -72,12 +72,6 @@
       "test": "factorium::scenarios::line::a_cut_of_the_daemons_own_formula_asks_for_a_restart",
       "hash": "786f1e91be3c9d18",
       "reason": "the path-link test asserts the relink; this asserts the proof ran on a copy of the db, the copy is removed, and another formula's cut gives no restart: none of that is in the other"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_failed_cut_is_a_finding_and_waits_for_a_new_promotion",
-      "hash": "f9ddcd01dc1a3f96",
-      "reason": "the unlinked-brew test fails in install; this fails a cut step, asserts no retry each tick, no brew run, and a re-cut after a new promotion clears the finding"
     },
     {
       "suite": "rust",
@@ -528,7 +522,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 200,
-      "test_seconds": 345.909
+      "test_seconds": 365.04
     }
   }
 }
