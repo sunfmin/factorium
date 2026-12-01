@@ -2,8 +2,8 @@
   "suites": {
     "rust": {
       "prod_lines": 17720,
-      "test_lines": 18782,
-      "tests": 613,
+      "test_lines": 18770,
+      "tests": 612,
       "failures": 0,
       "test_seconds": 186.755,
       "covered_lines": 10875,
@@ -432,6 +432,30 @@
       "test": "factorium::scenarios::queue::with_nothing_running_the_oldest_starts_at_once_however_recent_the_last_start",
       "hash": "b29f9ec56af2fd89",
       "reason": "admission's test asks twice through one long-lived App; this one opens a fresh App per ask, so the recent last start is read from the db, not from one App's memory: folding it in changes what admission checks"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_without_it",
+      "hash": "e840f48f29236b23",
+      "reason": "a red layer in a stack: #2 told red only after #1 lands, #3 leaves the stack and is gated again on T+A+C; the urgent test's setup (an urgent landing jumping the queue) shares none of these assertions and folding them changes what each checks"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_host_with_room_for_one_gate_runs_one_stacked_gate_at_a_time_and_lands_them_in_order",
+      "hash": "684839324cfdb3cd",
+      "reason": "a host with no room (cpu_busy 99) serialises the gates; two_stacked holds #1 so both run at once: the setups conflict, and 'one at a time' is asserted nowhere else"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::stacked_gates_holding_a_one_slot_resource_run_in_turn_and_the_wait_is_not_their_limit",
+      "hash": "5acbe6b961a7dc04",
+      "reason": "a one-slot resource held across stacked gates and a fast_limit that the wait does not count against; the queue test's long gate holds no resource, so its assertions (waits_for MAC, the doctor's 'waits for MAC', the limit not ending it) map nowhere"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::two_stacked_the_upper_green_first_land_in_one_push",
+      "hash": "d7cd8295f251e120",
+      "reason": "its run is the line's kept trace: models/line.sh trace runs this scenario by name to record models/line-run.jsonl, checked against the line's two-worker model (truefit.toml); deleting or merging it orphans that trace"
     }
   ],
   "kept_files": [
@@ -504,7 +528,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 206,
-      "test_seconds": 367.194
+      "test_seconds": 354.305
     }
   }
 }

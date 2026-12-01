@@ -109,8 +109,10 @@ async fn until_started(w: &World, log: &Path, n: usize) {
     .unwrap_or_else(|_| panic!("{n} gates start: {:?}", logged(log)));
 }
 
+/// Three landings gate at once; the upper two, let go first, end green and wait for #1's gate;
+/// once it ends, proving moves in one push to the third merge.
 #[tokio::test]
-async fn three_landings_all_green_gate_at_once_and_proving_moves_once_to_the_third_merge() {
+async fn three_landings_gate_at_once_the_upper_green_first_wait_and_proving_moves_once_to_the_third_merge() {
     let w = World::new();
     let dir = w.dir.join("gates");
     (1..=3).for_each(|k| hold(&dir, k, true));
@@ -123,10 +125,27 @@ async fn three_landings_all_green_gate_at_once_and_proving_moves_once_to_the_thi
     let doctor = w.doctor().await;
     let stack: Vec<_> = doctor["landing"].as_array().unwrap().iter().map(|l| l["stack"]["depth"].clone()).collect();
     assert_eq!(stack, [Value::from(1), Value::from(2), Value::from(3)], "{doctor}");
-    (1..=3).for_each(|k| hold(&dir, k, false));
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("their gates end");
+    // #2's and #3's gates end green while #1's still runs.
+    (2..=3).for_each(|k| hold(&dir, k, false));
+    tokio::time::timeout(STUCK, async {
+        while !logged(&log).contains(&"end f1 f2 f3 ".to_string()) {
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .expect("#2's and #3's gates end green");
+    for _ in 0..3 {
+        w.advance(1);
+        assert!(w.tick_alone().await.landed.is_empty(), "they wait for #1's gate");
+    }
+    let doctor = w.doctor().await;
+    let gates: Vec<_> = doctor["landing"].as_array().unwrap().iter().map(|l| l["stack"]["gate"].clone()).collect();
+    let waits = Value::from("green, waits for the gates below it");
+    assert_eq!(gates, [Value::from("its gate runs"), waits.clone(), waits], "{doctor}");
+    hold(&dir, 1, false);
+    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("#1's gate ends");
     let ticks = ticks_until(&w, 3).await;
-    assert_eq!(ticks.len(), 1, "one tick, one push: {ticks:?}");
+    assert_eq!(ticks.len(), 1, "one tick, one push: they land with #1: {ticks:?}");
     let landed = &ticks[0];
     assert_eq!(issues(landed), ["web#1", "web#2", "web#3"]);
     let commit = |i: usize| landed[i]["commit"].as_str().unwrap().to_string();
@@ -187,35 +206,6 @@ async fn the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_wi
     // Held still, #3's first gate ran on only were it not ended as #3 left the stack.
     assert!(!w.app.moves_run(), "#3's first gate is ended with its layer");
     assert!(!logged(&log).contains(&"end f1 f2 f3 ".to_string()), "{:?}", logged(&log));
-}
-
-#[tokio::test]
-async fn a_merge_green_before_the_one_below_it_waits_and_lands_with_it() {
-    let w = World::new();
-    let dir = w.dir.join("gates");
-    hold(&dir, 1, true);
-    let log = all_done(&w, &dir, &[None, None, None]).await;
-    until_started(&w, &log, 3).await;
-    tokio::time::timeout(STUCK, async {
-        while !logged(&log).contains(&"end f1 f2 f3 ".to_string()) {
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await
-    .expect("#2's and #3's gates end green");
-    for _ in 0..3 {
-        w.advance(1);
-        assert!(w.tick_alone().await.landed.is_empty(), "they wait for #1's gate");
-    }
-    let doctor = w.doctor().await;
-    let gates: Vec<_> = doctor["landing"].as_array().unwrap().iter().map(|l| l["stack"]["gate"].clone()).collect();
-    let waits = Value::from("green, waits for the gates below it");
-    assert_eq!(gates, [Value::from("its gate runs"), waits.clone(), waits], "{doctor}");
-    hold(&dir, 1, false);
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("#1's gate ends");
-    let ticks = ticks_until(&w, 3).await;
-    assert_eq!(ticks.len(), 1, "they land with it: {ticks:?}");
-    assert_eq!(issues(&ticks[0]), ["web#1", "web#2", "web#3"]);
 }
 
 /// Two stacked, the upper green first: one push lands both. Its run is the line's kept trace
