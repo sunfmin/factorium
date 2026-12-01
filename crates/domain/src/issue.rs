@@ -174,9 +174,6 @@ pub struct Across {
     pub why: Option<String>,
 }
 
-/// How a block made before a why was asked for reads.
-pub const NO_REASON: &str = "(no reason given)";
-
 impl Across {
     /// Whether it is an issue of `checkout` waited for until it closes:
     /// the CLI names it `N`.
@@ -188,9 +185,9 @@ impl Across {
         (self.checkout.as_str(), self.number) == (other.checkout.as_str(), other.number)
     }
 
-    /// Why it is waited for, or [`NO_REASON`].
+    /// Why it is waited for, or how a block made before a why was asked for reads.
     pub fn why(&self) -> &str {
-        self.why.as_deref().unwrap_or(NO_REASON)
+        self.why.as_deref().unwrap_or("(no reason given)")
     }
 }
 
@@ -650,17 +647,14 @@ command!(OpenIssue, "issue.open", Issues, Open, |p| issue_id(&p.checkout, p.numb
     Ok(events)
 });
 
-/// Refused for an issue never opened.
-fn opened(s: &Issue, checkout: &str, number: u64) -> Result<(), Rejection> {
-    if s.opened() { Ok(()) } else { no("no_issue", format!("{checkout}#{number} does not exist")) }
-}
-
 /// Defines a command on one existing issue: its params carry `checkout` and
 /// `number`, and it is refused for an issue never opened.
 macro_rules! on_issue {
     ($command:ident, $name:literal, $params:ty, |$s:ident, $p:ident, $now:ident| $decide:expr) => {
         command!($command, $name, Issues, $params, |p| issue_id(&p.checkout, p.number), |$s, $p, $now| {
-            opened($s, &$p.checkout, $p.number)?;
+            if !$s.opened() {
+                return no("no_issue", format!("{}#{} does not exist", $p.checkout, $p.number));
+            }
             $decide
         });
     };

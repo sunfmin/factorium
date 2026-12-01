@@ -26,10 +26,10 @@ pub struct Seen {
     pub landing: Vec<LandingSeen>,
     /// The heavy-command queue.
     pub queue: Queue,
-    /// Admission held, since when and why.
-    pub held: Option<HeldSeen>,
-    /// Projections with dead letters.
-    pub dead_letters: Vec<DeadLetters>,
+    /// Admission held, since when (ms) and why, as the watch keeps it.
+    pub held: Option<(i64, String)>,
+    /// Projections with dead letters, and how many each has.
+    pub dead_letters: Vec<(String, usize)>,
     /// The owner's part of the watch's reports not yet seen.
     pub human: Vec<String>,
     /// The daemon: what it could not find at start, its failing ticks.
@@ -171,20 +171,6 @@ pub struct LandingSeen {
     pub urgent: bool,
 }
 
-/// Admission held since `since`, ms, for `why`.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct HeldSeen {
-    pub since: i64,
-    pub why: String,
-}
-
-/// A projection's dead letters.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct DeadLetters {
-    pub projection: String,
-    pub count: usize,
-}
-
 /// An Orca terminal: its handle and title.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Terminal {
@@ -324,7 +310,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     }
     stalls(seen, s, now, &mut add);
     resources(seen, s, now, &mut add);
-    if let Some(HeldSeen { since, why }) = &seen.held
+    if let Some((since, why)) = &seen.held
         && now - since >= s.ms(Time::HeldFor)
     {
         let kind = why.split(':').next().unwrap_or(why);
@@ -429,7 +415,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
              a try that works ends this",
         );
     }
-    for DeadLetters { projection: p, count: n } in &seen.dead_letters {
+    for (p, n) in &seen.dead_letters {
         add(format!("dead:{p}"), format!("projection {p} has {n} dead letters"), "a code fix, then retry them");
     }
     for Terminal { handle, title } in &seen.orphans {
@@ -598,12 +584,13 @@ fn stalls(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, Stri
             &format!("{unqueue}; the next tick gates the landing. If the daemon does not tick, see its daemon.log"),
         );
     }
-    for LineSeen { checkout, line, cuts, .. } in &seen.lines {
+    for LineSeen { checkout, line, cuts, mutants, .. } in &seen.lines {
         if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &line::bounds(s)))
             && owed.overdue()
             && line.red.is_none()
             && !q.runs(checkout, LineJob::Gate(Kind::Slow))
-            && !waits_for_mutants(seen, checkout, now)
+            // Its open mutants issue, within its bound, holds the promotion back on purpose.
+            && !mutants.is_some_and(|(_, until)| now < until)
         {
             add(
                 format!("unpromoted:{checkout}"),
@@ -635,12 +622,6 @@ fn stalls(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, Stri
             );
         }
     }
-}
-
-/// Whether `checkout`'s promotion waits for its mutants issue at `now`:
-/// open, and within its bound, it holds the promotion back on purpose.
-fn waits_for_mutants(seen: &Seen, checkout: &str, now: i64) -> bool {
-    seen.lines.iter().any(|l| l.checkout == checkout && l.mutants.is_some_and(|(_, until)| now < until))
 }
 
 /// No daemon runs, for `why` ([`crate::daemon::down`]): nothing lands,
