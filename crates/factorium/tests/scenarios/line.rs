@@ -176,8 +176,20 @@ async fn a_failed_cut_is_a_finding_and_waits_for_a_new_promotion() {
     };
     let failed = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
     assert!(failed["failed"].as_str().unwrap().contains("exit 7"));
-    assert!(w.findings().await[0]["what"].as_str().unwrap().contains("cutting v0.1.0 failed"));
+    assert!(failed["retries_at"].is_string(), "a step failed: it tries once more: {failed}");
+    assert!(w.findings().await.is_empty(), "no finding before its retry: {:?}", w.findings().await);
     assert!(w.tick().await.lines.is_empty(), "not tried again on every tick");
+    // Its retry, `cut_retry` later, fails too: now it is a finding naming both tries.
+    w.advance(15);
+    let t = w.tick().await;
+    let again = t.lines.iter().find(|l| l["cut"] == "web").expect("its retry ran");
+    assert_eq!((&again["version"], &again["retries_at"]), (&json!("v0.1.0"), &json!(null)), "{again}");
+    assert!(again["retried"].as_str().unwrap().contains("exit 7"), "{again}");
+    let finding = w.findings().await[0]["what"].as_str().unwrap().to_string();
+    assert!(finding.contains("cutting v0.1.0 failed twice: first: "), "{finding}");
+    assert_eq!(finding.matches("exit 7").count(), 2, "it names both tries: {finding}");
+    w.advance(15);
+    assert!(w.tick().await.lines.is_empty(), "tried once more only");
     assert!(w.host.brewed().is_empty());
     // The fix lands and is promoted: the settled line cuts again by itself (factorium#251).
     w.push_by_hand("web", "proving", "factorium.toml", "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"true\"]\n");
@@ -191,6 +203,43 @@ async fn a_failed_cut_is_a_finding_and_waits_for_a_new_promotion() {
     let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("cut again after the promotion");
     assert_eq!((cut["version"].as_str(), cut["failed"].as_str()), (Some("v0.1.0"), None), "{cut}");
     assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
+}
+
+/// Seen 2026-12-01: GitHub gave the tap's release job no macOS runner, and
+/// the cut's step failed; a cut by hand minutes later went through. A cut
+/// that failed in a step tries once more `cut_retry` later, under the queue
+/// as any cut, and is no finding unless that fails too.
+#[tokio::test]
+async fn a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_finding() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let once = w.dir.join("once");
+    let step = format!("test -e {0} || {{ touch {0}; exit 7; }}", once.display());
+    let toml = format!("[gate]\nfast = \"true\"\n\n[cut]\nsteps = [{step:?}]\nformula = \"web\"\n");
+    w.push_by_hand("web", "proving", "factorium.toml", &toml);
+    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.tick().await;
+    let t = {
+        let wk = worker(&w.app).await;
+        w.done(&wk, "a", "x").await;
+        w.tick().await
+    };
+    let failed = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
+    assert!(failed["failed"].as_str().unwrap().contains("exit 7"), "{failed}");
+    let at = failed["retries_at"].as_str().expect("it names when it tries again").to_string();
+    let doctor = w.app.doctor().await.unwrap().to_string();
+    assert!(!doctor.contains("cutting v0.1.0 failed"), "no finding while its retry is owed: {doctor}");
+    w.advance(14);
+    assert!(!w.tick().await.lines.iter().any(|l| l["cut"] == "web"), "not before its wait passed");
+    w.advance(1);
+    let t = w.tick().await;
+    let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("its retry at {at}: {:?}", t.lines));
+    assert_eq!((&cut["version"], &cut["failed"], &cut["installed"]), (&json!("v0.1.0"), &json!(null), &json!("web")));
+    assert!(cut["retried"].as_str().unwrap().contains("exit 7"), "the record names the retry: {cut}");
+    assert_eq!(w.host.brew.lock().unwrap().installed["web"], "0.1.0");
+    let doctor = w.app.doctor().await.unwrap().to_string();
+    assert!(!doctor.contains("cutting v0.1.0 failed"), "no finding: {doctor}");
 }
 
 /// Seen 2026-11-26: a cut that ended after its version commit left that
@@ -692,13 +741,13 @@ fn a_failed_cut_waits_for_a_newer_promotion() {
     l.apply(LineEvent::Landed { number: 1, commit: "a".into(), at: 0 });
     l.apply(LineEvent::Promoted { tip: "a".into(), at: 0, gated: None, by_hand: None });
     let (version, why, commit) = ("v0.1.0".to_string(), "x".to_string(), Some("a".to_string()));
-    l.apply(LineEvent::CutFailed { version, why, commit });
+    l.apply(LineEvent::CutFailed { version, why, commit, retry_from: None });
     l.apply(LineEvent::Promoted { tip: "a".into(), at: 1, gated: None, by_hand: None });
     assert!(l.cut_failed.is_some(), "the same commit holds no fix");
     l.apply(LineEvent::Landed { number: 2, commit: "b".into(), at: 2 });
     l.apply(LineEvent::Promoted { tip: "b".into(), at: 3, gated: None, by_hand: None });
     assert!(l.cut_failed.is_none());
-    let bounds = Bounds { promotion: 10, cut: 10, lead: 0 };
+    let bounds = Bounds { promotion: 10, cut: 10, lead: 0, cut_retry: 0 };
     let look = Look { now: 4, idle: true, asks: Vec::new(), bounds, by_hand: false };
     assert!(l.due(Move::Cut, &look, || Ok::<_, ()>(String::new())) == Ok(Ok(Due::Cut)));
 }

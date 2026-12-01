@@ -285,10 +285,13 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
                  passed, tries again",
             );
         }
-        if let Some(line::CutFailure { version, why, .. }) = &line.cut_failed {
+        if let Some(f @ line::CutFailure { version, why, .. }) = &line.cut_failed
+            && f.retry_at(s.ms(Time::CutRetry)).is_none()
+        {
+            let first = f.earlier.as_ref().map_or(String::new(), |e| format!(" twice: first: {e}; then"));
             add(
                 format!("cut:{checkout}:{version}"),
-                format!("{checkout}: cutting {version} failed: {why}"),
+                format!("{checkout}: cutting {version} failed{first}: {why}"),
                 "fix the step that failed (an issue if it is the repo's); each tick reads it back and clears this once it \
                  holds; the next promotion of a newer commit owes the cut again, or a cut by hand tries it now",
             );

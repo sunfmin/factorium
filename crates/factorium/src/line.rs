@@ -240,10 +240,10 @@ impl App {
         let bound_at = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
         match l.due(mv, &look, || self.fetched(c, &git, &c.proving))? {
             // A failed cut whose steps hold now is made, without a new cut.
-            Err(NotDue::CutFailed { version, why }) => match self.cut_read_back(c, &version).await? {
-                Some(did) => Ok(Ok(did)),
-                None => Ok(Err(line::why(NotDue::CutFailed { version, why }))),
-            },
+            Err(not @ NotDue::CutFailed { .. }) => {
+                let NotDue::CutFailed { version, .. } = &not else { unreachable!() };
+                Ok(self.cut_read_back(c, version).await?.ok_or_else(|| line::why(not)))
+            }
             Err(not) => Ok(Err(line::why(not))),
             // Landings stack in the tick's pass ([`App::landings`]), never one by one.
             Ok(Due::Land(_)) => Ok(Err("landings are stacked by the tick's pass".into())),

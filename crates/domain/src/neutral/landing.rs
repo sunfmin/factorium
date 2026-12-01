@@ -49,27 +49,38 @@ pub struct Awaited {
 }
 
 /// A cut that failed: its version, why, and the base commit it was taken
-/// from (none in cuts recorded before factorium#251).
+/// from (none in cuts recorded before factorium#251); when it failed, if in a
+/// step (before its tag), so trying again may hold; the first try's why, if it is the retry.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CutFailure {
     pub version: String,
     pub why: String,
     pub commit: Option<String>,
+    pub retry_from: Option<i64>,
+    pub earlier: Option<String>,
+}
+
+impl CutFailure {
+    /// When it tries once more, `wait` (not 0) after a step failed, if it is no retry already:
+    /// due then however busy, and no finding until that fails too.
+    pub fn retry_at(&self, wait: i64) -> Option<i64> {
+        self.retry_from.filter(|_| self.earlier.is_none() && wait > 0).map(|at| at + wait)
+    }
 }
 
 /// What happened on a line. A cut's `at` is none in cuts recorded before
 /// factorium#222, a failed cut's `commit` (the base it was cut from) in those
 /// before factorium#251, a promotion's `gated` and `by_hand` in those before each was kept; a
 /// cut's `base` (the base commit it was cut from) in those before it was
-/// kept, and in one read back.
+/// kept, and in one read back. A made cut's `retried`: the why of the failed try it retried.
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum LineEvent {
     Landed { number: u64, commit: String, at: i64 },
     PromotionRed { tip: String, why: String },
     Promoted { tip: String, at: i64, gated: Option<String>, by_hand: Option<bool> },
-    CutMade { version: String, commit: String, at: Option<i64>, base: Option<String> },
-    CutFailed { version: String, why: String, commit: Option<String> },
+    CutMade { version: String, commit: String, at: Option<i64>, base: Option<String>, retried: Option<String> },
+    CutFailed { version: String, why: String, commit: Option<String>, retry_from: Option<i64> },
     LandingsHeld { why: String },
     LandingsReleased,
     Awaited { number: u64, at: i64 },
@@ -104,7 +115,10 @@ impl Line {
                 s.moved = s.moved.max(at);
                 (s.version, s.cut_failed) = (Some(version), None);
             }
-            LineEvent::CutFailed { version, why, commit } => s.cut_failed = Some(CutFailure { version, why, commit }),
+            LineEvent::CutFailed { version, why, commit, retry_from } => {
+                let earlier = commit.as_deref().and_then(|c| s.retrying(c)).map(|f| f.why.clone());
+                s.cut_failed = Some(CutFailure { version, why, commit, retry_from, earlier });
+            }
             LineEvent::LandingsHeld { why } => s.held = Some(why),
             LineEvent::LandingsReleased => s.held = None,
             LineEvent::Awaited { number, at } => s.awaited = Some(Awaited { number, at }),
@@ -145,11 +159,12 @@ pub enum NotDue {
         why: String,
     },
     NothingToCut,
-    /// Cutting this version failed, and why; a cut by hand, or the next
-    /// promotion of a newer commit, tries again.
+    /// Cutting this version failed, and why; it tries once more at `retry_at` (ms), if
+    /// it does, else a cut by hand, or the next promotion of a newer commit, tries again.
     CutFailed {
         version: String,
         why: String,
+        retry_at: Option<i64>,
     },
     /// Not idle or not all promoted, and the oldest promotion waits within
     /// the cut bound less the lead.
@@ -180,6 +195,8 @@ pub struct Bounds {
     /// repo is: the longest a running heavy command may hold the slot its
     /// gate or cut waits for, so it runs within the bound.
     pub lead: i64,
+    /// How long after a cut failed in a step it tries once more; 0: never.
+    pub cut_retry: i64,
 }
 
 /// What the line owes, a promotion or a cut: since when, its bound, and
@@ -209,6 +226,11 @@ impl Owed {
 }
 
 impl Line {
+    /// The failed cut a cut from the base `commit` retries, whatever its version.
+    pub fn retrying(&self, commit: &str) -> Option<&CutFailure> {
+        self.cut_failed.as_ref().filter(|f| f.commit.as_deref() == Some(commit))
+    }
+
     /// Whether the landing numbered `number` is in no cut yet.
     pub fn awaits_cut(&self, number: u64) -> bool {
         self.unpromoted.iter().chain(&self.uncut).any(|l| l.number == number)
@@ -282,7 +304,11 @@ impl Line {
             return Err(NotDue::NothingToCut);
         };
         if let Some(f) = self.cut_failed.as_ref().filter(|_| !look.by_hand) {
-            return Err(NotDue::CutFailed { version: f.version.clone(), why: f.why.clone() });
+            let retry_at = f.retry_at(look.bounds.cut_retry);
+            if retry_at.is_none_or(|at| look.now < at) {
+                return Err(NotDue::CutFailed { version: f.version.clone(), why: f.why.clone(), retry_at });
+            }
+            return Ok(Due::Cut);
         }
         let settled = look.idle && self.unpromoted.is_empty() && !self.promoted_by_hand;
         if !(look.by_hand || settled || owed.due()) {

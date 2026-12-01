@@ -66,6 +66,7 @@ settings! {
     PromotionBound "promotion_bound" 3600 "the oldest unpromoted landing waits at most this long";
     MutantsBound "mutants_bound" 1800 "a promotion waits at most this long, from its filing, for the issue that picks and runs the mutants of what it promotes, where slimfit holds them at the base";
     CutBound "cut_bound" 86400 "the oldest uncut promotion waits at most this long";
+    CutRetry "cut_retry" 900 "a cut that failed in a step tries once more this long after, and is a finding only if that fails too; 0 tries no more";
     TasksBound "tasks_bound" 86400 "idle work's tasks run this long past `every` without an idle host run anyway, at background priority";
     LookEvery "look_every" 300 "the watch's look runs this often";
     RoundBound "round_bound" 3600 "a watch round lasts at most this long";
