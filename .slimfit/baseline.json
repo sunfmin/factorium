@@ -445,14 +445,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/lib.rs",
-      "prod_lines": 247,
-      "commits_90d": 27,
-      "commits_total": 27,
-      "reason": "deepened by factorium#91 (docs/adr/0001): model() lives here beside App::open on purpose, so each new domain command adds one line here; churn since (#113, #119, #128) is those lines plus #119's HostClock adapter beside Engine::new, no new concept"
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/daemon.rs",
       "prod_lines": 255,
       "commits_90d": 40,
@@ -498,6 +490,14 @@
       "commits_90d": 45,
       "commits_total": 45,
       "reason": "Deep already: one concept, the heavy queue aggregate (state, events, evolve, its five commands), behind a small interface callers use: the commands (heavy.queue/start/end/runs/halt/rules) and Queue's queries may_start, ends, resources, oldest, place, holders, full_for, started/runs, urgent. Behind them sit per-resource queues with covered holds, passed-over reasons (stale rules, full slot, window), urgent halts, kept places of left entries and given-back records; the start order itself is already neutral (neutral::queue). Size and churn are feature work on the queue (resources, holds, windows, urgent ADR 0015, landing-first, settle_idle, event params factorium#463), each landing its rule here and only its use in the binary. Splitting Window, Holding or the event/command half into files would move pieces of the same aggregate, not deepen it; there are no pass-throughs worth removing (running/waiting name the neutral split), callers' own entries filters each ask a different question, and no test reaches past the interface (scenarios drive the binary). factorium#475"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/lib.rs",
+      "prod_lines": 292,
+      "commits_90d": 84,
+      "commits_total": 84,
+      "reason": "Kept again (factorium#487): the root module is App's few private primitives (open, submit/decide, state, rows, settings, checkout, declared) plus two registries. Of the 86 commits, the lines that change are .command/.aggregate lines in model(), which docs/adr/0001 keeps beside Engine::new on purpose (Model is factum's engine type, the domain stays on factum-core), mod lines for new modules, and one field each in Memory, the daemon process's in-memory state, read by ~12 modules (heavy, swap, line/*, session/outbox, workdir, upgrade). Each field is owned by one feature; nesting them into per-module structs or moving Memory into daemon.rs would relocate the same lines without hiding anything, since App's methods in those modules would still reach through it. No pass-through, no tests reaching past the interface (the 3 tests are of read_state)."
     }
   ],
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
