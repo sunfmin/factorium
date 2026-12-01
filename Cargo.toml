@@ -12,9 +12,9 @@ repository = "https://github.com/sunfmin/factorium"
 factorium-domain = { path = "crates/domain" }
 factorium-harness = { path = "crates/harness" }
 factorium-host = { path = "crates/host" }
-factum = { git = "https://github.com/sunfmin/factum", rev = "1230814c261df1d601e2f56419835fdc5fb8870f" }
-factum-core = { git = "https://github.com/sunfmin/factum", rev = "1230814c261df1d601e2f56419835fdc5fb8870f" }
-factum-sqlite = { git = "https://github.com/sunfmin/factum", rev = "1230814c261df1d601e2f56419835fdc5fb8870f" }
+factum = { git = "https://github.com/sunfmin/factum", rev = "1c41a8fc236b17c2f48a0d20dc7f057206c3d700" }
+factum-core = { git = "https://github.com/sunfmin/factum", rev = "1c41a8fc236b17c2f48a0d20dc7f057206c3d700" }
+factum-sqlite = { git = "https://github.com/sunfmin/factum", rev = "1c41a8fc236b17c2f48a0d20dc7f057206c3d700" }
 agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "f506df826a97b2fd834e1d65b9057001a6a6e796" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
