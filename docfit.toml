@@ -43,4 +43,5 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0035-no-flux-scenarios-and-mutation-hold-the-rules.md" = "adr"
 "docs/adr/0036-a-landing-waits-for-no-review.md" = "adr"
 "docs/adr/0037-factorium-takes-from-afkconvoy-only-what-one-host-uses.md" = "adr"
+"docs/adr/0038-the-gate-checks-linux-too.md" = "adr"
 "GLOSSARY.md" = "glossary"

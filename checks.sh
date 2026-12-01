@@ -1,6 +1,7 @@
 #!/bin/sh
 # The checks ./gate.sh runs before the tests: the crates' lines (shown, not
-# held), fmt, clippy (docs/adr/0031, docs/adr/0032).
+# held), fmt, clippy for this host and for Linux (docs/adr/0031,
+# docs/adr/0032, docs/adr/0038).
 set -eu
 cd "$(dirname "$0")"
 
@@ -19,3 +20,14 @@ fi
 
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --quiet -- -D warnings
+
+# Clippy for Linux too, where libc's types differ from macOS's (dev_t is u64
+# there, i32 here), so a Linux-only error stops at the landing
+# (docs/adr/0038, with its cost). On x86_64 Linux the line above was it
+# already; elsewhere libsqlite3-sys's C is compiled by ./linux-cc.sh, zig's
+# cc. Its artifacts sit beside this host's in target/, which it keeps.
+linux=x86_64-unknown-linux-gnu
+if [ "$(rustc -vV | sed -n 's/^host: //p')" != "$linux" ]; then
+    CC_x86_64_unknown_linux_gnu="$PWD/linux-cc.sh" \
+        cargo clippy --workspace --all-targets --quiet --target "$linux" -- -D warnings
+fi

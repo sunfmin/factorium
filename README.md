@@ -70,7 +70,7 @@ default 6, [ADR 0016](docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout
 
 ## Develop
 
-`./gate.sh`: fmt, clippy, the per-crate lines against their targets (shown, not held, [ADR 0031](docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md)), and the tests under `slimfit check`, which runs them once, instrumented,
+`./gate.sh`: fmt, clippy for this host and for x86_64 Linux (off Linux it needs zig at the version `linux-cc.sh` pins, [ADR 0038](docs/adr/0038-the-gate-checks-linux-too.md)), the per-crate lines against their targets (shown, not held, [ADR 0031](docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md)), and the tests under `slimfit check`, which runs them once, instrumented,
 against `.slimfit/baseline.json` (no failures, no more uncovered lines, tests
 no slower than the baseline allows; [ADR 0032](docs/adr/0032-tests-only-at-the-outermost-layer.md)).
 
