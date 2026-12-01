@@ -1,0 +1,22 @@
+{
+  "tree": "b546c592bb790038eca5ad48fdd088a4b4b00897+bffede504243336f",
+  "picker": "codex:01a233c0-c831-7df2-920b-67fb973a11e7:default",
+  "author": "claude-code:b966d456-d67d-5bb7-8316-568591d8e17f:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/neutral/landing.rs:67:67: replace > with >= in CutFailure::retry_at",
+        "why": "The retry scenarios use the default delay, so they may miss a zero setting scheduling an immediate retry instead of disabling it.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/line.rs:74:5: replace why -> String with String::new()",
+        "why": "The scenarios check the failed cut's JSON timestamp and doctor's findings, leaving the waiting message that explains when the cut will retry unchecked.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 59
+}

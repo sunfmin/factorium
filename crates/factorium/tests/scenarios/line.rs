@@ -4,7 +4,7 @@ use serde_json::json;
 
 use factorium::LineDir;
 use factorium::host::Host;
-use factorium_domain::neutral::landing::{Bounds, Due, Line, LineEvent, Look, Move};
+use factorium_domain::neutral::landing::{Bounds, Due, Line, LineEvent, Look, Move, NotDue};
 
 use crate::fixture::{CLAUDE, NEEDS_NEWER, World, findings, id, proved, worker, worktree};
 
@@ -750,4 +750,24 @@ fn a_failed_cut_waits_for_a_newer_promotion() {
     let bounds = Bounds { promotion: 10, cut: 10, lead: 0, cut_retry: 0 };
     let look = Look { now: 4, idle: true, asks: Vec::new(), bounds, by_hand: false };
     assert!(l.due(Move::Cut, &look, || Ok::<_, ()>(String::new())) == Ok(Ok(Due::Cut)));
+}
+
+/// A cut that failed in a step tries once more `cut_retry` later; a `cut_retry` of 0 tries no more.
+#[test]
+fn a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0() {
+    let mut l = Line::default();
+    l.apply(LineEvent::Landed { number: 1, commit: "a".into(), at: 0 });
+    l.apply(LineEvent::Promoted { tip: "a".into(), at: 0, gated: None, by_hand: None });
+    let (version, why, commit) = ("v0.1.0".to_string(), "x".to_string(), Some("a".to_string()));
+    l.apply(LineEvent::CutFailed { version, why, commit, retry_from: Some(10) });
+    let due = |cut_retry, now| {
+        let bounds = Bounds { promotion: 1000, cut: 1000, lead: 0, cut_retry };
+        let look = Look { now, idle: true, asks: Vec::new(), bounds, by_hand: false };
+        l.due(Move::Cut, &look, || Ok::<_, ()>(String::new())).unwrap()
+    };
+    let failed = |retry_at| Err(NotDue::CutFailed { version: "v0.1.0".into(), why: "x".into(), retry_at });
+    assert_eq!(due(5, 14), failed(Some(15)), "not before its wait passed");
+    assert_eq!(due(5, 15), Ok(Due::Cut), "due once it has");
+    assert_eq!(due(0, 10), failed(None), "a retry of 0 tries no more");
+    assert_eq!(due(0, 500), failed(None), "however long after");
 }
