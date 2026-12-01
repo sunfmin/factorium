@@ -86,7 +86,7 @@ impl App {
         let gone = self.gone_holders(&seen.queue, |pid| load.alive(pid)).await?;
         seen.holders_gone = gone.into_iter().map(|(id, why)| (id, why.into())).collect();
         let w = self.state::<watch::Watches>(watch::watch_id()).await?;
-        seen.held = w.held.clone().map(|(since, why)| doctor::HeldSeen { since, why });
+        seen.held = w.held.clone();
         seen.daemon = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
         seen.human = w.reports.iter().filter(|r| r.round > w.seen).filter_map(|r| r.human.clone()).collect();
         (seen.orphans, seen.unclosed) = self.orphans(&w).await?;
@@ -95,8 +95,7 @@ impl App {
         seen.kept_dirs = self.work_dirs_kept();
         let dead = self.engine.dead_letters(factorium_domain::tracker::TRACKER).await?;
         if !dead.is_empty() {
-            let projection = factorium_domain::tracker::TRACKER.into();
-            seen.dead_letters.push(doctor::DeadLetters { projection, count: dead.len() });
+            seen.dead_letters.push((factorium_domain::tracker::TRACKER.into(), dead.len()));
         }
         Ok(seen)
     }
