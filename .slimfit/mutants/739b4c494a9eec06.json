@@ -1,0 +1,16 @@
+{
+  "tree": "3cfd47aafc76c750747d25b937840f3f94c643e0+d1fba762150c532c",
+  "picker": "codex:01a23505-de97-75b3-9cac-ef5c052e56e4:default",
+  "author": "claude-code:7e57c963-3cee-54ac-a720-c82d65709a05:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/feishu.rs:355:22: replace > with >= in tell",
+        "why": "The single-part tests check the card text but never assert that the title omits the (1/1) suffix.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 111
+}
