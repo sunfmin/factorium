@@ -284,11 +284,19 @@ pub fn overrule_in(id: u64, text: &str) -> Option<String> {
     Some(rest.rsplit_once("\n\n").map_or(rest, |(said, _)| said).trim().into())
 }
 
+/// What the title of the follow-up an overrule files opens with, before the record's name.
+const OVERRULE_TITLE: &str = "Overrule ";
+
+/// The record the follow-up titled `title` overrules, if it is one.
+pub fn overrule_titled(title: &str) -> Option<u64> {
+    parse(title.strip_prefix(OVERRULE_TITLE)?.split_once(':')?.0)
+}
+
 /// The follow-up an overrule of record `id`, `r`, of `issue` (closed) files,
 /// from proving's tip as `based` says: its title and body.
 pub fn overrule_issue(id: u64, r: &Record, issue: &str, text: &str, based: &str) -> (String, String) {
     let (text, d) = (text.trim(), name(id));
-    let title = format!("Overrule {d}: {}", text.lines().next().unwrap_or_default().trim());
+    let title = format!("{OVERRULE_TITLE}{d}: {}", text.lines().next().unwrap_or_default().trim());
     let fields: String = [("Options", &r.options), ("Chose", &r.chose), ("Undo", &r.undo)]
         .iter()
         .filter_map(|(k, v)| Some(format!("> {k}: {}\n", v.as_ref()?)))

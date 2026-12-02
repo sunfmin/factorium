@@ -79,7 +79,17 @@ impl Feishu<'_> {
 
     /// Replaces the card of message `id`, the ask `ask`, by one showing `outcome`.
     pub fn settle(&self, id: &str, ask: &Ask, outcome: &Outcome) -> Result<(), String> {
-        let data = json!({ "content": self.settled(ask, outcome).to_string() }).to_string();
+        self.patch(id, &self.settled(ask, outcome))
+    }
+
+    /// Replaces the card of message `id`, the digest part `d`, by one showing
+    /// the records `overruled` overruled.
+    pub fn mark(&self, id: &str, d: &Digest, overruled: &[String]) -> Result<(), String> {
+        self.patch(id, &self.digest(d, overruled))
+    }
+
+    fn patch(&self, id: &str, card: &Value) -> Result<(), String> {
+        let data = json!({ "content": card.to_string() }).to_string();
         let path = format!("/open-apis/im/v1/messages/{id}");
         self.call(&["api", "PATCH", &path, "--as", "bot", "--data", &data]).map(drop)
     }
@@ -106,7 +116,7 @@ impl Feishu<'_> {
         match notice {
             Notice::Ask(a) => self.ask(a),
             Notice::Human(h) => self.human(h),
-            Notice::Digest(d) => self.digest(d),
+            Notice::Digest(d) => self.digest(d, &[]),
         }
     }
 
@@ -140,7 +150,7 @@ impl Feishu<'_> {
         card(header(&format!("watch 留给你 · 第 {} 轮", h.round), "只有你能做的事", "orange"), vec![md(&text)])
     }
 
-    fn digest(&self, d: &Digest) -> Value {
+    fn digest(&self, d: &Digest, overruled: &[String]) -> Value {
         let mut els = Vec::new();
         let mut checkout = "";
         for e in &d.entries {
@@ -148,7 +158,7 @@ impl Feishu<'_> {
                 checkout = &e.checkout;
                 els.push(md(&format!("### {}", esc(checkout))));
             }
-            els.extend(entry(e));
+            els.extend(entry(e, overruled.contains(&e.id)));
         }
         let title = format!("决定摘要 · {} ({}/{})", &self.at(d.until)[..10], d.part + 1, d.of);
         let sub = format!("{} 条 AI 替你做的决定", d.entries.len());
@@ -198,7 +208,7 @@ pub(crate) fn pack(mut entries: Vec<Entry>) -> Vec<Vec<Entry>> {
     let mut parts: Vec<Vec<Entry>> = Vec::new();
     let mut bytes = 0;
     for e in entries {
-        let size: usize = entry(&e).iter().map(|v| v.to_string().len()).sum::<usize>() + 200;
+        let size: usize = entry(&e, false).iter().map(|v| v.to_string().len()).sum::<usize>() + 200;
         match parts.last_mut() {
             Some(p) if p.len() < CARD_RECORDS && bytes + size <= CARD_BYTES => {
                 bytes += size;
@@ -218,20 +228,26 @@ fn number(id: &str) -> u64 {
 }
 
 /// A record as the digest shows it: what, Chose and Undo; a button per
-/// option but the one chosen, marked; and the form that overrules it.
-fn entry(e: &Entry) -> Vec<Value> {
-    let mut lines = vec![format!("**{}** · {}　{}", e.id, esc(&e.issue), esc(&e.what))];
+/// option but the one chosen, marked; and the form that overrules it. One
+/// `overruled` is marked so, with no option to choose, and its form overrules it again.
+fn entry(e: &Entry, overruled: bool) -> Vec<Value> {
+    let head = match overruled {
+        true => format!("<font color='red'>已推翻</font> **{}** · {}　~~{}~~", e.id, esc(&e.issue), esc(&e.what)),
+        false => format!("**{}** · {}　{}", e.id, esc(&e.issue), esc(&e.what)),
+    };
+    let mut lines = vec![head];
     lines.extend(e.chose.as_deref().map(|c| format!("<font color='grey'>Chose</font>　{}", esc(c))));
     lines.extend(e.undo.as_deref().map(|u| format!("<font color='grey'>Undo</font>　{}", esc(u))));
     let mut els = vec![md(&lines.join("\n"))];
-    for o in &e.options {
+    for o in e.options.iter().filter(|_| !overruled) {
         els.push(match e.chosen.as_deref() == Some(o.label.as_str()) {
             true => md(&format!("<font color='green'>✓ AI 已选</font>　{}", esc(&option(o)))),
             false => button(&option(o), "default", Act::Choose { issue: None, decided: Some(&e.id), option: &o.label }),
         });
     }
     let (name, input) = (format!("f_{}", e.id), format!("text_{}", e.id));
-    els.push(form(&name, &input, "别的答案，写在这里", "推翻", Act::Overrule(&e.id)));
+    let submit = if overruled { "再推翻" } else { "推翻" };
+    els.push(form(&name, &input, "别的答案，写在这里", submit, Act::Overrule(&e.id)));
     els
 }
 

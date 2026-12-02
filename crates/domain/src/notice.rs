@@ -139,6 +139,11 @@ pub struct Sent {
     pub ask: Option<Ask>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<Outcome>,
+    /// For a digest's part, what it holds, and the records its card shows overruled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<Digest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overruled: Vec<String>,
 }
 
 /// A send, or a card's replacement, that failed and is tried again each
@@ -186,7 +191,7 @@ impl Notices {
 pub enum NoticeEvent {
     NoticeSent {
         key: String,
-        sent: Sent,
+        sent: Box<Sent>,
     },
     NoticeFailed {
         key: String,
@@ -197,6 +202,11 @@ pub enum NoticeEvent {
     NoticeSettled {
         key: String,
         outcome: Outcome,
+    },
+    /// A digest card was replaced by one showing `overruled` overruled.
+    DigestMarked {
+        key: String,
+        overruled: Vec<String>,
     },
     DigestCut(Cut),
 }
@@ -212,7 +222,7 @@ impl Aggregate for NoticeLog {
         match event {
             NoticeEvent::NoticeSent { key, sent } => {
                 s.failing.remove(&key);
-                s.sent.insert(key, sent);
+                s.sent.insert(key, *sent);
             }
             NoticeEvent::NoticeFailed { key, at, said } => {
                 let f = s.failing.entry(key).or_insert(Failing { since: at, ..Failing::default() });
@@ -222,6 +232,12 @@ impl Aggregate for NoticeLog {
                 s.failing.remove(&settle_key(&key));
                 if let Some(sent) = s.sent.get_mut(&key) {
                     sent.shown = Some(outcome);
+                }
+            }
+            NoticeEvent::DigestMarked { key, overruled } => {
+                s.failing.remove(&settle_key(&key));
+                if let Some(sent) = s.sent.get_mut(&key) {
+                    sent.overruled = overruled;
                 }
             }
             NoticeEvent::DigestCut(cut) => s.digest = Some(cut),
@@ -239,11 +255,14 @@ pub struct Send {
     pub key: String,
     pub message_id: String,
     pub ask: Option<Ask>,
+    #[serde(default)]
+    pub digest: Option<Digest>,
 }
 
 command!(RecordSent, "notice.sent", NoticeLog, Send, |_p| notices_id(), |s, p, now| {
-    let sent = Sent { at: now.0, message_id: p.message_id.clone(), ask: p.ask.clone(), shown: None };
-    crate::only(!s.sent.contains_key(&p.key), NoticeEvent::NoticeSent { key: p.key.clone(), sent })
+    let (message_id, ask, digest) = (p.message_id.clone(), p.ask.clone(), p.digest.clone());
+    let sent = Sent { at: now.0, message_id, ask, shown: None, digest, overruled: Vec::new() };
+    crate::only(!s.sent.contains_key(&p.key), NoticeEvent::NoticeSent { key: p.key.clone(), sent: Box::new(sent) })
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -265,6 +284,17 @@ pub struct Settle {
 command!(RecordSettled, "notice.settled", NoticeLog, Settle, |_p| notices_id(), |s, p, now| {
     let changed = s.sent.get(&p.key).is_some_and(|sent| sent.shown.as_ref() != Some(&p.outcome));
     crate::only(changed, NoticeEvent::NoticeSettled { key: p.key.clone(), outcome: p.outcome.clone() })
+});
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Mark {
+    pub key: String,
+    pub overruled: Vec<String>,
+}
+
+command!(RecordOverruled, "notice.overruled", NoticeLog, Mark, |_p| notices_id(), |s, p, now| {
+    let changed = s.sent.get(&p.key).is_some_and(|sent| sent.overruled != p.overruled);
+    crate::only(changed, NoticeEvent::DigestMarked { key: p.key.clone(), overruled: p.overruled.clone() })
 });
 
 command!(CutDigest, "notice.digest", NoticeLog, Cut, |_p| notices_id(), |s, p, now| {

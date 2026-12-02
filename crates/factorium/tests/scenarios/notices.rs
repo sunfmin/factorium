@@ -315,3 +315,39 @@ async fn a_replacement_that_fails_is_tried_again() {
     assert!(t.notices.iter().any(|n| n["settled"].is_string()), "{:?}", t.notices);
     assert!(w.doctor().await["notices"]["failing"].as_object().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_digest_card_is_replaced_at_each_overrule_of_a_record_on_it() {
+    let w = World::new();
+    w.checkout("web").await;
+    let labeled = "Decided (worker, for Felix): KEEP only sampled\nOptions: A) every survivor  B) sampled only\n\
+                   Chose: B, because the rest were never judged\nUndo: revert it";
+    w.app.issue_add("web", "One", labeled, false, &[]).await.unwrap();
+    w.app
+        .issue_add("web", "Two", "Decided (watch, for Felix): parked it\nChose: wait\nUndo: unpark", false, &[])
+        .await
+        .unwrap();
+    owner_set(&w).await;
+    w.tick().await;
+    let (msg, _) = cards(&w)[0].clone();
+    let shown = || w.host.lark.lock().unwrap().cards[&msg].clone();
+
+    w.app.decided_overrule("D1", "every survivor, after all").await.unwrap();
+    let t = w.tick().await;
+    assert!(t.notices.iter().any(|n| n["marked"].is_string()), "{:?}", t.notices);
+    let card = shown();
+    let t1 = text(&card);
+    assert!(t1.contains("已推翻</font> **D1**") && !t1.contains("已推翻</font> **D2**"), "{t1}");
+    assert!(t1.contains("再推翻"), "it offers another overrule: {t1}");
+    assert!(!acts(&card).iter().any(|v| v["act"] == "choose"), "an overruled record's options are no buttons");
+    acts_named(&card);
+    w.tick().await;
+    assert_eq!(w.host.lark.lock().unwrap().shown.len(), 2, "replaced once while its overrules stand");
+
+    // Its issue closed: the overrule files a follow-up, and the card marks it too.
+    w.app.issue_close("web", 2, "done").await.unwrap();
+    w.app.decided_overrule("D2", "do not wait").await.unwrap();
+    w.tick().await;
+    let t2 = text(&shown());
+    assert!(t2.contains("已推翻</font> **D1**") && t2.contains("已推翻</font> **D2**"), "{t2}");
+}

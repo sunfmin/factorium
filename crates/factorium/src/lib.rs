@@ -217,6 +217,7 @@ fn model() -> Model {
         .command::<notice::RecordSent>()
         .command::<notice::RecordFailed>()
         .command::<notice::RecordSettled>()
+        .command::<notice::RecordOverruled>()
         .command::<notice::CutDigest>()
         .projection(tracker::Tracker)
 }

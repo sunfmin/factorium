@@ -8,7 +8,7 @@
 use factorium_domain::issue::{self, IssueEvent, Issues};
 use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Notice, NoticeLog, Notices};
 use factorium_domain::settings::{Settings, Text};
-use factorium_domain::{issue_id, tracker, watch, when};
+use factorium_domain::{decided, issue_id, tracker, watch, when};
 use factum::{Aggregate, By, StreamId};
 use serde_json::{Value, json};
 
@@ -90,6 +90,7 @@ impl App {
             }
         }
         self.settle_asks(&feishu, &log, &mut did).await?;
+        self.mark_digests(&feishu, &log, &mut did).await?;
         Ok(did)
     }
 
@@ -108,14 +109,15 @@ impl App {
         if log.sent.contains_key(&key) {
             return Ok(());
         }
-        let ask = match &n {
-            Notice::Ask(a) => Some(a.clone()),
-            _ => None,
+        let (ask, digest) = match &n {
+            Notice::Ask(a) => (Some(a.clone()), None),
+            Notice::Digest(d) => (None, Some(d.clone())),
+            Notice::Human(_) => (None, None),
         };
         match feishu.send(&n, &factorium_domain::id(&key).to_string()) {
             Ok(message_id) => {
                 did.push(json!({ "sent": key, "message_id": message_id }));
-                self.submit::<notice::RecordSent>(notice::Send { key, message_id, ask }).await
+                self.submit::<notice::RecordSent>(notice::Send { key, message_id, ask, digest }).await
             }
             Err(said) => {
                 did.push(json!({ "failed": key, "said": said }));
@@ -146,6 +148,56 @@ impl App {
                 Ok(()) => {
                     did.push(json!({ "settled": key, "status": outcome.status, "by": outcome.by }));
                     self.submit::<notice::RecordSettled>(notice::Settle { key, outcome }).await?;
+                }
+                Err(said) => {
+                    did.push(json!({ "failed": settle, "said": said }));
+                    self.submit::<notice::RecordFailed>(notice::Fail { key: settle, said }).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Each digest card of the last week replaced, as the overrules of the
+    /// records on it change, by one showing them overruled. An overrule is
+    /// the owner's comment on the record's issue or, its issue closed, the
+    /// follow-up it filed (`decided --overrule`).
+    async fn mark_digests(&self, feishu: &Feishu<'_>, log: &Notices, did: &mut Vec<Value>) -> Answer<()> {
+        const WEEK: i64 = 7 * DAY;
+        let recent: Vec<_> = log.sent.iter().filter(|(_, s)| s.digest.is_some() && s.at > self.now() - WEEK).collect();
+        if recent.is_empty() {
+            return Ok(());
+        }
+        let rows = self.rows(tracker::issues(None, true)).await?;
+        let filed: std::collections::BTreeSet<u64> =
+            rows.iter().filter_map(|r| decided::overrule_titled(&r.title)).collect();
+        let mut said = std::collections::BTreeMap::<String, Vec<String>>::new();
+        for (key, sent) in recent {
+            let Some(d) = &sent.digest else { continue };
+            let mut overruled = Vec::new();
+            for e in &d.entries {
+                let Some(n) = decided::parse(&e.id) else { continue };
+                if !said.contains_key(&e.issue)
+                    && let Some((checkout, number)) = e.issue.rsplit_once('#')
+                {
+                    let i = self.issue(checkout, number.parse().unwrap_or_default()).await?;
+                    let owner = i.comments.into_iter().filter(|c| c.by == issue::Author::Owner);
+                    said.insert(e.issue.clone(), owner.map(|c| c.text).collect());
+                }
+                let commented =
+                    said.get(&e.issue).is_some_and(|t| t.iter().any(|t| decided::overrule_in(n, t).is_some()));
+                if commented || filed.contains(&n) {
+                    overruled.push(e.id.clone());
+                }
+            }
+            if overruled == sent.overruled {
+                continue;
+            }
+            let (key, settle) = (key.clone(), notice::settle_key(key));
+            match feishu.mark(&sent.message_id, d, &overruled) {
+                Ok(()) => {
+                    did.push(json!({ "marked": key, "overruled": overruled }));
+                    self.submit::<notice::RecordOverruled>(notice::Mark { key, overruled }).await?;
                 }
                 Err(said) => {
                     did.push(json!({ "failed": settle, "said": said }));

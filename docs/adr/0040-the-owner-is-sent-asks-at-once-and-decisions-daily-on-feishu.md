@@ -42,4 +42,5 @@ labeled options (`A) … B) …`).
 - The owner hears of an ask within a tick, wherever he is.
 - The acts are carried, not done: receiving them is another change.
 - A collapsed panel holds no form: its text answer is an input.
-- Overrules are not recorded yet, so digest cards are not replaced yet.
+- A digest card of the last week is replaced at each overrule of a
+  record on it (`decided --overrule`), that record marked; older ones stay.
