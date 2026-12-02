@@ -338,3 +338,15 @@ async fn a_long_reply_is_sent_in_parts_each_within_what_a_feishu_post_holds() {
     w.tick().await;
     assert_eq!(replies(&w), vec![("om_m1".to_string(), first), ("om_m1".to_string(), second)]);
 }
+
+#[tokio::test]
+async fn a_reply_line_longer_than_a_post_is_cut_between_characters() {
+    let (w, dir) = chatting().await;
+    let line = "长".repeat(7_000);
+    say(&w, "om_m1", "一行写长", 1_000);
+    w.tick().await;
+    answers(&w, &dir, &line).await;
+    w.tick().await;
+    let (head, tail) = ("长".repeat(6_666), "长".repeat(334));
+    assert_eq!(replies(&w), vec![("om_m1".to_string(), head), ("om_m1".to_string(), tail)]);
+}
