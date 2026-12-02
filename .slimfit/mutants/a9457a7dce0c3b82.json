@@ -1,0 +1,40 @@
+{
+  "tree": "0ab0bb557cbae7ea0e6473f6db151524a7cdae57+d1fba762150c532c",
+  "picker": "codex:01a23563-0a86-7210-8826-8e5f635c0d19:default",
+  "author": "claude-code:c308a9e9-21c2-5f93-8d53-4033fbb728fa:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/follow.rs:49:5: replace part_key -> String with String::new()",
+        "why": "Follow scenarios can check reply text and counts without checking that each phase keeps its original idempotency key.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:118:9: replace Moving::lands -> Option<Uuid> with None",
+        "why": "The merged scenario verifies both promotions with an uncontended queue, so a missing landing ID may only show up when another job is waiting.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/declared.rs:173:9: replace Gate::holds -> Vec<String> with vec![]",
+        "why": "The gate log can stay identical while a gate silently drops its declared resource requirements.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:133:9: replace App::keep_output -> Result<PathBuf, String> with Ok(Default::default())",
+        "why": "The merged scenario checks the commands' own log, so it can pass even if Factorium saves no gate output.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/line.rs:87: a_promotion_of_a_tip_a_green_landing_pushed_runs_only_the_slow_steps",
+      "crates/factorium/tests/scenarios/line.rs:106: a_slow_gate_that_is_the_fast_one_runs_no_gate_on_a_tip_a_green_landing_pushed"
+    ]
+  },
+  "added_lines": 54
+}
