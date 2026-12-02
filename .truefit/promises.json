@@ -1037,6 +1037,12 @@
     "source": "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:14",
     "why": "restates a registered promise beside it (pick-within-bound, never-a-pick-without-picker) or the harness crate's asked tests"
   },
+  "c88fee507d39": {
+    "kind": "fixed-often",
+    "mark": "not",
+    "summary": "models/Worktrees.tla was changed by 2 fixes in 180 days, and no registered promise's check covers it",
+    "why": "models/Worktrees.tla is itself the check, the spec of model worktrees (and worktrees-run), which checks the registered promises work-never-lost (WorkNeverLost) and no-start-over-under-worker (NoStartOverUnderWorker); its fixes (#187 orphaned's still-starting, #189 the issue's claim) kept the model in step with code fixes whose code that model's covers already names. A model's covers names the code it stands for, never its own spec."
+  },
   "c9fb8371b646": {
     "mark": "promise",
     "sentence": "One binary, `factorium`. Three groups, by who uses them; the guard lets a worker run only `factorium worker …` and lets only the watch run `factorium watch …`.",
