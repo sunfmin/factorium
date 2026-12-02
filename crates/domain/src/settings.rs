@@ -83,6 +83,7 @@ settings! {
     HoldDefault "hold_default" 1800 "a command that declares no hold of its resource is read as holding it this long, in the shortest-first order of its queue";
     NoticeBound "notice_bound" 1800 "a notice to the owner that fails to send, or its card to be replaced, this long goes to the watch; each tick tries it again";
     ListenBound "listen_bound" 300 "a listener for the owner's answers on Feishu (`lark-cli event consume`) not ready this long, as it keeps exiting or never says it is, goes to the watch; each tick starts again one that exited";
+    FollowBound "follow_bound" 1800 "an owner's answer on Feishu whose issue no worker has started on this long gets one reply saying so, with its status and what it waits for";
     OwnerChatBound "owner_chat_bound" 1800 "a turn of the owner chat (`owner_chat_dir`) running this long is ended, and the owner told so with what it had said";
 }
 

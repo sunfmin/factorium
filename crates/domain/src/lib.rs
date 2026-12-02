@@ -13,6 +13,7 @@ pub mod decided;
 pub mod declared;
 pub mod doctor;
 pub mod fits;
+pub mod follow;
 pub mod gate;
 pub mod health;
 pub mod heavy;

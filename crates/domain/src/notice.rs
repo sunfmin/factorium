@@ -173,6 +173,9 @@ pub struct Notices {
     /// The newest message of the owner's handled (ms), or when the first listener became
     /// ready: the owner's chat is listed from it for what no listener heard.
     pub heard_until: Option<i64>,
+    /// Each answer followed on its issue (ADR 0043), by its key ([`crate::follow::key`]); its
+    /// replies are kept in `sent` and `failing` under [`crate::follow::part_key`].
+    pub follows: BTreeMap<String, crate::follow::Follow>,
 }
 
 impl Notices {
@@ -185,6 +188,11 @@ impl Notices {
     pub fn digest_unsent(&self) -> Vec<usize> {
         let Some(c) = self.digest else { return Vec::new() };
         (0..c.parts).filter(|p| !self.sent.contains_key(&digest_key(c.until, *p))).collect()
+    }
+
+    /// The cards sent, by key: every notice but the follows' replies.
+    pub fn cards(&self) -> impl Iterator<Item = (&String, &Sent)> {
+        self.sent.iter().filter(|(k, _)| !crate::follow::is_follow(k))
     }
 }
 
@@ -215,6 +223,11 @@ pub enum NoticeEvent {
     Listening {
         key: String,
         at: i64,
+    },
+    /// The owner's answer is followed on its issue from now (ADR 0043).
+    Followed {
+        key: String,
+        follow: crate::follow::Follow,
     },
 }
 
@@ -249,6 +262,9 @@ impl Aggregate for NoticeLog {
             NoticeEvent::Listening { key, at } => {
                 s.failing.remove(&key);
                 s.heard_until.get_or_insert(at);
+            }
+            NoticeEvent::Followed { key, follow } => {
+                s.follows.insert(key, follow);
             }
         }
     }
@@ -445,3 +461,14 @@ pub fn on_record(
 pub fn refiled_from(closed: &str) -> String {
     format!("Filed again from {closed}, closed, on the owner's answer on Feishu.")
 }
+
+/// The owner's answer followed on its issue from now, under `key` ([`crate::follow::key`]).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StartFollow {
+    pub key: String,
+    pub follow: crate::follow::Follow,
+}
+
+command!(RecordFollow, "notice.follow", NoticeLog, StartFollow, |_p| notices_id(), |s, p, now| {
+    crate::only(!s.follows.contains_key(&p.key), NoticeEvent::Followed { key: p.key.clone(), follow: p.follow.clone() })
+});

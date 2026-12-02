@@ -200,6 +200,16 @@ impl Feishu<'_> {
         self.call(&args).map(drop)
     }
 
+    /// Replies `text` to message `id`, once for `key` (at most 50 characters):
+    /// the reply's message_id.
+    pub fn reply_once(&self, id: &str, text: &str, key: &str) -> Result<String, String> {
+        let args =
+            ["im", "+messages-reply", "--as", "bot", "--message-id", id, "--text", text, "--idempotency-key", key];
+        let out = self.call(&args)?;
+        let got = [&out["data"]["message_id"], &out["message_id"]].into_iter().find_map(Value::as_str);
+        Ok(got.unwrap_or_default().to_string())
+    }
+
     /// Puts reaction `emoji` (an `emoji_type`, e.g. `OnIt`) on message `id`.
     pub fn react(&self, id: &str, emoji: &str) -> Result<(), String> {
         let data = json!({ "reaction_type": { "emoji_type": emoji } }).to_string();

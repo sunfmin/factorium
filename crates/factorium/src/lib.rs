@@ -9,6 +9,7 @@ mod daemon;
 mod data;
 mod doctor;
 mod feishu;
+mod follows;
 mod gate;
 mod heavy;
 mod idle;
@@ -222,6 +223,7 @@ fn model() -> Model {
         .command::<notice::CutDigest>()
         .command::<notice::RecordHeard>()
         .command::<notice::RecordListening>()
+        .command::<notice::RecordFollow>()
         .aggregate::<owner_chat::OwnerChat>()
         .command::<owner_chat::KeepSaid>()
         .command::<owner_chat::StartTurn>()

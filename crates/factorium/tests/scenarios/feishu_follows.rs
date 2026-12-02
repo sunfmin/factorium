@@ -1,0 +1,175 @@
+//! The follow of the owner's answers on Feishu (docs/adr/0043): each answer that acted on an
+//! issue is followed on it, and replied to in its thread with who took the issue, the
+//! worker's first comment, and how it ended, or that none took it; each once, across a
+//! restart too.
+
+use factorium_domain::issue::{Blocker, Wait};
+use serde_json::{Value, json};
+
+use crate::fixture::{MESSAGES, OWNER, TAPS, World, id, message, tap};
+
+/// A world with checkout web, a kit when `kit`, the owner set, and an ask of web#1 sent: its
+/// card's message_id; the listeners ready.
+async fn asked(kit: bool) -> (World, String) {
+    let w = World::new();
+    w.checkout("web").await;
+    if kit {
+        w.kit().await;
+    }
+    w.owner_set().await;
+    w.app.issue_add("web", "Go", "Shall I go on?", true, &[]).await.unwrap();
+    w.tick().await;
+    w.tick().await;
+    let card = w.card_of(1);
+    (w, card)
+}
+
+/// The texts the bot replied to message `msg`, oldest first.
+fn replied_to(w: &World, msg: &str) -> Vec<String> {
+    w.replies().into_iter().filter(|(m, _)| m == msg).map(|(_, t)| t).collect()
+}
+
+/// Ticks until a worker holds web#`n`: it, as the CLI lists it.
+async fn taken(w: &World, n: u64) -> Value {
+    for _ in 0..3 {
+        w.tick().await;
+        let on = w.workers().await.into_iter().find(|wk| wk["number"] == n);
+        if let Some(wk) = on {
+            return wk;
+        }
+    }
+    panic!("no worker took web#{n}: {:?}", w.workers().await)
+}
+
+#[tokio::test]
+async fn a_quoted_reply_is_followed_to_its_worker_its_comment_and_its_landing_each_once_across_a_restart() {
+    let (w, card) = asked(true).await;
+    w.feed(MESSAGES, &message("om_m1", OWNER, Some(&card), "go on", 1));
+    w.tick().await;
+    assert!(replied_to(&w, "om_m1")[0].starts_with("已收到："), "the receipt, as before: {:?}", w.replies());
+    let wk = taken(&w, 1).await;
+    w.tick().await;
+    let said = replied_to(&w, "om_m1");
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(
+        said[1].starts_with("web#1 由 worker ") && said[1].contains("claude"),
+        "which worker, its engine: {said:?}"
+    );
+
+    // A restart between: nothing sent twice, and the follow goes on.
+    let again = w.run();
+    again.tick().await.unwrap();
+    assert_eq!(replied_to(&w, "om_m1").len(), 2, "{:?}", w.replies());
+    again.worker_comment(id(&wk), "on it: renaming the flag first").await.unwrap();
+    again.worker_comment(id(&wk), "and a second word").await.unwrap();
+    again.tick().await.unwrap();
+    let said = replied_to(&w, "om_m1");
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[2].contains("on it: renaming the flag first") && said[2].contains("factorium issue show web 1"));
+
+    let landed = w.lands("web", 1, "a.txt").await;
+    w.tick().await;
+    w.tick().await;
+    let said = replied_to(&w, "om_m1");
+    assert_eq!(said.len(), 4, "the second comment is not sent: {said:?}");
+    let short: String = landed.commit.chars().take(10).collect();
+    assert!(said[3].starts_with(&format!("web#1 已落地：{short} ")), "{said:?}");
+    let notices = w.doctor().await["notices"].clone();
+    assert_eq!(notices["follows"], json!({ "open": 0, "replies": 3 }), "{notices}");
+}
+
+#[tokio::test]
+async fn a_tap_that_closes_an_issue_gets_its_settled_card_and_nothing_more() {
+    let (w, card) = asked(true).await;
+    w.feed(TAPS, &tap("e1", &card, json!({"act": "close", "issue": "web#1"}), None));
+    w.tick().await;
+    w.advance(40);
+    w.tick().await;
+    assert!(w.replies().is_empty(), "{:?}", w.replies());
+    assert_eq!(w.doctor().await["notices"]["follows"], json!({ "open": 0, "replies": 0 }));
+}
+
+#[tokio::test]
+async fn an_answer_no_worker_takes_within_the_bound_gets_one_not_taken_reply_with_its_status_and_waits() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.owner_set().await;
+    w.app.issue_add("web", "First", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Go", "Shall I go on?", true, &[Wait::new(Blocker::Here(1), "needs it")]).await.unwrap();
+    w.tick().await;
+    w.tick().await;
+    let card = w.card_of(2);
+    w.feed(TAPS, &tap("e1", &card, json!({"act": "ready", "issue": "web#2"}), None));
+    w.tick().await;
+    w.advance(20);
+    w.tick().await;
+    assert!(w.replies().is_empty(), "not yet: {:?}", w.replies());
+    w.advance(11);
+    w.tick().await;
+    w.advance(30);
+    w.tick().await;
+    let said = replied_to(&w, &card);
+    assert_eq!(said.len(), 1, "once: {said:?}");
+    assert!(said[0].contains("还没有 worker 接手") && said[0].contains("ready") && said[0].contains("#1"), "{said:?}");
+}
+
+#[tokio::test]
+async fn an_issue_that_waits_for_the_owner_again_gets_one_line_to_the_new_card_and_the_follow_ends() {
+    let (w, card) = asked(true).await;
+    w.feed(TAPS, &tap("e1", &card, json!({"act": "ready", "issue": "web#1"}), None));
+    w.tick().await;
+    let wk = taken(&w, 1).await;
+    w.app.worker_comment(id(&wk), "the flag has two names").await.unwrap();
+    w.advance(5);
+    w.app.issue_wait_for_human("web", 1, "which name?").await.unwrap();
+    w.tick().await;
+    w.tick().await;
+    let said = replied_to(&w, &card);
+    assert_eq!(said.len(), 3, "taken, its comment, then the new ask: {said:?}");
+    assert!(said[2].contains("又在等你回答"), "{said:?}");
+    assert_ne!(w.card_of(1), card, "the new ask's card is sent as asks are");
+    w.app.issue_comment("web", 1, "a worker's later word").await.unwrap();
+    w.app.issue_ready("web", 1).await.unwrap();
+    w.tick().await;
+    assert_eq!(replied_to(&w, &card).len(), 3, "the follow ended");
+}
+
+#[tokio::test]
+async fn an_overrule_that_filed_an_issue_is_followed_on_it() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let record = "Decided (worker, for Felix): parked it\nChose: wait\nUndo: unpark";
+    w.app.issue_add("web", "One", record, true, &[]).await.unwrap();
+    w.app.issue_close("web", 1, "done").await.unwrap();
+    w.owner_set().await;
+    w.tick().await;
+    w.tick().await;
+    let digest = w.cards().into_iter().find(|(_, c)| c.to_string().contains("D1")).expect("the digest").0;
+    w.feed(MESSAGES, &message("om_m1", OWNER, Some(&digest), "do not wait", 1));
+    w.tick().await;
+    assert!(replied_to(&w, "om_m1")[0].contains("web#2"), "{:?}", w.replies());
+    taken(&w, 2).await;
+    w.tick().await;
+    let said = replied_to(&w, "om_m1");
+    assert!(said.len() == 2 && said[1].starts_with("web#2 由 worker "), "{said:?}");
+}
+
+#[tokio::test]
+async fn a_follow_reply_that_fails_is_tried_each_tick_counted_in_doctor_and_past_its_bound_a_finding() {
+    let (w, card) = asked(false).await;
+    w.feed(MESSAGES, &message("om_m1", OWNER, Some(&card), "go on", 1));
+    w.tick().await;
+    // The owner's message recalled: Feishu refuses a reply to it.
+    w.host.lark.lock().unwrap().listeners.lock().unwrap().ids.remove("om_m1");
+    w.advance(31);
+    w.tick().await;
+    let notices = w.doctor().await["notices"].clone();
+    let failing: Vec<_> = notices["failing"].as_object().unwrap().keys().cloned().collect();
+    assert_eq!(failing, ["follow:om_m1/not_taken"], "{notices}");
+    assert_eq!(notices["follows"], json!({ "open": 1, "replies": 0 }));
+    w.advance(31);
+    w.tick().await;
+    let found = w.findings().await;
+    assert!(found.iter().any(|f| f["key"] == "notice:follow:om_m1/not_taken"), "{found:?}");
+}

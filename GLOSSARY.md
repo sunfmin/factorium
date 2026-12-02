@@ -78,6 +78,11 @@ Each command's `--help` says how it works; the ADRs say why.
   The owner answers it there, by its buttons or a reply quoting it, each
   answer applied once as his command
   ([ADR 0041](docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md)).
+
+  An answer that acted on an issue is then followed on it, and replied to
+  once each with who took it, its worker's first comment, and how it
+  ended, or that none took it in `follow_bound`
+  ([ADR 0043](docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md)).
 - **Owner chat**: the owner's Feishu messages that quote no card, each
   chat's answered by one headless Claude Code session in `owner_chat_dir`,
   one turn at a time and resumed until he says `/new`

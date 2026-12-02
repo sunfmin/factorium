@@ -172,15 +172,18 @@ impl App {
             return Ok(did);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let card = log.sent.values().find(|s| s.message_id == t.message_id);
+        let card = log.cards().map(|(_, s)| s).find(|s| s.message_id == t.message_id);
         let applied = match (t.act, card) {
             (None, _) => Err("不认识这个操作".to_string()),
             (_, None) => Err("这张卡片不是 factorium 发的".to_string()),
             (Some(_), Some(c)) if !on_card(c, &t.on) => Err(format!("{} 不在这张卡片上", t.on)),
             (Some(act), Some(_)) => self.act(act, &t.on, t.text.as_deref(), t.label.as_deref()).await?,
         };
+        if let Ok(Done { followed: Some(issue), .. }) = &applied {
+            self.follow_from(&t.event_id, &t.message_id, issue).await?;
+        }
         let (note, refused) = match &applied {
-            Ok(done) => (format!("已收到：{done}"), false),
+            Ok(done) => (format!("已收到：{}", done.said), false),
             Err(why) => (format!("没有做：{why}"), true),
         };
         did[if refused { "refused" } else { "did" }] = json!(note);
@@ -201,7 +204,7 @@ impl App {
 
     /// Act `act` on `on` (`checkout#n` or `D<n>`) as the owner, with his `text` and option
     /// `label`, checked against its standing now: what it did, or why it did nothing.
-    async fn act(&self, act: Act, on: &str, text: Option<&str>, label: Option<&str>) -> Answer<Result<String, String>> {
+    async fn act(&self, act: Act, on: &str, text: Option<&str>, label: Option<&str>) -> Answer<Result<Done, String>> {
         if let Some(n) = decided::parse(on).filter(|_| on.starts_with('D')) {
             let Ok(f) = self.record(n).await else { return Ok(Err(format!("没有这条决定 {on}"))) };
             let options = f.record.options.as_deref().map(labeled).unwrap_or_default();
@@ -218,40 +221,45 @@ impl App {
     }
 
     /// Runs `steps` on `on`, issue `number` of `checkout` if it is one, as the owner, in order:
-    /// what they did, or why none ran.
+    /// what they did and the issue to follow (ADR 0043), or why none ran. A close leaves no
+    /// worker to follow.
     async fn steps(
         &self,
         on: &str,
         (checkout, number): (&str, u64),
         steps: Result<Vec<Step>, String>,
-    ) -> Answer<Result<String, String>> {
+    ) -> Answer<Result<Done, String>> {
         let steps = match steps {
             Ok(s) => s,
             Err(why) => return Ok(Err(why)),
         };
-        let mut done = Vec::new();
+        let (mut done, mut followed) = (Vec::new(), None);
+        let closes = steps.contains(&Step::Close);
         for step in steps {
+            let here = || Some(on.to_string());
             let ran = match &step {
-                Step::Ready => self.issue_ready(checkout, number).await.map(|_| format!("{on} 继续做")),
+                Step::Ready => self.issue_ready(checkout, number).await.map(|_| (format!("{on} 继续做"), here())),
                 Step::Close => {
                     let closed = self.issue_close(checkout, number, "Felix said not to do it, on Feishu").await;
-                    closed.map(|_| format!("{on} 不做了"))
+                    closed.map(|_| (format!("{on} 不做了"), None))
                 }
-                Step::Comment(t) => self.issue_comment(checkout, number, t).await.map(|_| format!("已转给 {on}")),
-                Step::Overrule(n, t) => {
-                    let a = self.decided_overrule(&decided::name(*n), t).await;
-                    a.map(|a| {
-                        format!(
-                            "推翻 {}，{}",
-                            decided::name(*n),
-                            a["commented"].as_str().or(a["filed"].as_str()).unwrap_or_default()
-                        )
-                    })
+                Step::Comment(t) => {
+                    self.issue_comment(checkout, number, t).await.map(|_| (format!("已转给 {on}"), here()))
                 }
-                Step::Refile(t) => self.refile(checkout, number, t.as_deref()).await.map(|new| format!("重开为 {new}")),
+                Step::Overrule(n, t) => self.decided_overrule(&decided::name(*n), t).await.map(|a| {
+                    let at = a["commented"].as_str().or(a["filed"].as_str()).unwrap_or_default().to_string();
+                    (format!("推翻 {}，{at}", decided::name(*n)), Some(at))
+                }),
+                Step::Refile(t) => {
+                    let new = self.refile(checkout, number, t.as_deref()).await;
+                    new.map(|new| (format!("重开为 {new}"), Some(new)))
+                }
             };
             match ran {
-                Ok(d) => done.push(d),
+                Ok((d, f)) => {
+                    done.push(d);
+                    followed = f.or(followed);
+                }
                 Err(r) => {
                     return Ok(Err(format!(
                         "{}{}",
@@ -261,7 +269,7 @@ impl App {
                 }
             }
         }
-        Ok(Ok(done.join("；")))
+        Ok(Ok(Done { said: done.join("；"), followed: followed.filter(|_| !closes) }))
     }
 
     /// Files closed issue `number` of `checkout` again, ready, from the proving tip: its title,
@@ -322,7 +330,7 @@ impl App {
             return Ok(None);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let card = m.quoted.iter().find_map(|q| log.sent.values().find(|s| &s.message_id == q));
+        let card = m.quoted.iter().find_map(|q| log.cards().map(|(_, s)| s).find(|s| &s.message_id == q));
         let text = m.text.trim();
         let answered = match card {
             None => match Box::pin(self.chat_kept(feishu, &m)).await? {
@@ -336,8 +344,11 @@ impl App {
             },
             Some(_) => Err("这张卡片不收回复".to_string()),
         };
+        if let Ok(Done { followed: Some(issue), .. }) = &answered {
+            self.follow_from(&m.id, &m.id, issue).await?;
+        }
         let (reply, refused) = match &answered {
-            Ok(done) => (format!("已收到：{done}"), false),
+            Ok(done) => (format!("已收到：{}", done.said), false),
             Err(why) => (why.clone(), true),
         };
         let mut did = json!({ "message": m.id, "quoted": m.quoted, if refused { "refused" } else { "did" }: reply });
@@ -351,7 +362,7 @@ impl App {
     /// each handled once; a listing that fails is a listener's failure.
     async fn list_missed(&self, feishu: &Feishu<'_>) -> Answer<Vec<Value>> {
         let log: Notices = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let (Some(from), Some(card)) = (log.heard_until, log.sent.values().max_by_key(|s| s.at)) else {
+        let (Some(from), Some(card)) = (log.heard_until, log.cards().map(|(_, s)| s).max_by_key(|s| s.at)) else {
             return Ok(Vec::new());
         };
         let key = notice::listen_key("listing");
@@ -375,6 +386,12 @@ impl App {
         }
         Ok(did)
     }
+}
+
+/// What an answer did, to tell the owner, and the issue it acted on, to follow (ADR 0043).
+struct Done {
+    said: String,
+    followed: Option<String>,
 }
 
 /// Whether `on` is what card `sent` is about: its ask's issue, or a record of its digest's.
