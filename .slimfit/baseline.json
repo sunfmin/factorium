@@ -463,14 +463,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/daemon.rs",
-      "prod_lines": 255,
-      "commits_90d": 40,
-      "commits_total": 40,
-      "reason": "The tick is the composition root: pass() orders every step that moves without a command (idle, lines, bumps, worker health, one admitted start, resume, watch look, swap), and each step's rules already live behind deeper modules (line.rs via lines(), load.rs, swap.rs, issues.rs blockers, domain admission/bump/worker). Its interface is small: tick/run/stop/daemon_start, and scenarios test through tick() only. Churn is features adding one step each, which belong in the pass's order here; daemon.rs was already deepened by factorium#93 (lines) and #134 (swap). Moving bumps/next_issue/resume_parked out would only relocate one-call private helpers, not add depth."
-    },
-    {
-      "suite": "rust",
       "file": "crates/domain/src/issue.rs",
       "prod_lines": 608,
       "commits_90d": 24,
@@ -516,6 +508,14 @@
       "commits_90d": 84,
       "commits_total": 84,
       "reason": "Kept again (factorium#487): the root module is App's few private primitives (open, submit/decide, state, rows, settings, checkout, declared) plus two registries. Of the 86 commits, the lines that change are .command/.aggregate lines in model(), which docs/adr/0001 keeps beside Engine::new on purpose (Model is factum's engine type, the domain stays on factum-core), mod lines for new modules, and one field each in Memory, the daemon process's in-memory state, read by ~12 modules (heavy, swap, line/*, session/outbox, workdir, upgrade). Each field is owned by one feature; nesting them into per-module structs or moving Memory into daemon.rs would relocate the same lines without hiding anything, since App's methods in those modules would still reach through it. No pass-through, no tests reaching past the interface (the 3 tests are of read_state)."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/daemon.rs",
+      "prod_lines": 230,
+      "commits_90d": 106,
+      "commits_total": 106,
+      "reason": "Kept again (factorium#518), smaller than at its last keep (230 prod lines, was 255). The tick is the composition root: pass() orders every step that moves without a command, and each step's rules live behind deeper modules (line.rs lines(), load.rs, swap.rs, daemon/start.rs start_one since #402, daemon/process.rs, notices/feishu hear/notify, upgrade.rs, domain admission/bump/worker/daemon Steps). Of the 106 commits in 90 days, nearly all touch 1-6 lines: one Tick field, its logged() line and its call in pass() for a new step (Feishu notices and answers, fetch timings, parked resume, urgent halt), which is exactly the order this file exists to hold; the big moves out already happened (#402 -128, process.rs -173). Interface stays small (tick, after, Tick::line; listed/live_workers are the shared reads 10+ modules use) and scenarios test through tick() only. Tick::logged() lists the fields that make a tick worth logging on purpose (closed, bumped, held, watch, restart are not), so it cannot be derived. bumps (one call) and resume_parked (one call) moving out would relocate private helpers, not add depth."
     }
   ],
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
