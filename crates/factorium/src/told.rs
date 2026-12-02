@@ -128,10 +128,8 @@ fn unread(file: &Path, mark: &mut Mark) -> Option<String> {
     f.seek(SeekFrom::Start(mark.read)).ok()?;
     let mut bytes = Vec::new();
     f.take(len - mark.read).read_to_end(&mut bytes).ok()?;
-    // Cut at the last whole line: a character split by the length read is never decoded.
-    let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-    bytes.truncate(whole);
-    (!bytes.is_empty()).then(|| String::from_utf8_lossy(&bytes).into_owned())
+    // A line not whole yet is never read: what a cut character decodes to is not counted.
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// The markdown of the questions asked: each one's header, its text, and its options.

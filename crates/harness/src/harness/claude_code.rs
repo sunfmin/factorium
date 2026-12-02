@@ -562,11 +562,6 @@ pub(crate) fn chatted(text: &str, said: &str, since: u64) -> Option<crate::chat:
         }
         turn.push(v);
     }
-    let texts = |lines: &[serde_json::Value]| {
-        let blocks = lines.iter().flat_map(|v| v["message"]["content"].as_array().into_iter().flatten());
-        let texts = blocks.filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str());
-        texts.collect::<Vec<_>>().join("\n\n")
-    };
     let (text, ended) = match last {
         Some((at, _)) if !stopped => {
             let last = texts(&turn[at..]);
@@ -577,6 +572,13 @@ pub(crate) fn chatted(text: &str, said: &str, since: u64) -> Option<crate::chat:
     };
     let (tokens_in, tokens_out) = tokens(turn.into_iter());
     Some(crate::chat::Chatted { text, tokens_in, tokens_out, ended })
+}
+
+/// The text blocks of messages' `lines`, each a paragraph.
+fn texts(lines: &[serde_json::Value]) -> String {
+    let blocks = lines.iter().flat_map(|v| v["message"]["content"].as_array().into_iter().flatten());
+    let texts = blocks.filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str());
+    texts.collect::<Vec<_>>().join("\n\n")
 }
 
 /// The lines a stand-in chat session run in `cwd` writes at `at` for one
@@ -617,55 +619,48 @@ pub(crate) fn project_dir(root: &std::path::Path, cwd: &str) -> std::path::PathB
 const ASK: &str = "AskUserQuestion";
 
 /// What the piece `text` of a session's file said: each prompt its user
-/// typed, each turn's final message, each question asked; a subagent's
-/// lines and a line not whole yet say nothing.
+/// typed, each turn's final message with its text, each question asked; a
+/// subagent's lines and a line not whole yet say nothing.
 ///
 /// A turn's final message is the one of its lines whose `stop_reason` is
 /// `end_turn`, read as [`chatted`] reads it: whole once a line of its text
-/// is read, or a line after it follows. A turn its user stopped writes no
-/// such line and so says nothing. The read stops before a final message not
-/// whole yet.
+/// is read. One a line after it follows with no text said nothing, as a
+/// turn its user stopped writes no such line. The read stops before a final
+/// message whose text is not read yet.
 pub(crate) fn spoke(text: &str) -> crate::chat::Read {
     use crate::chat::{Read, Spoke};
     let mut read = Read::default();
-    // The final message read so far: where its first line starts, its id,
-    // its texts, when.
-    let mut last: Option<(usize, Option<String>, Vec<String>, u64)> = None;
+    // The final message read with no text yet: where its first line starts, and its id.
+    let mut last: Option<(usize, Option<String>)> = None;
     let mut start = 0;
     for line in text.split_inclusive('\n').take_while(|l| l.ends_with('\n')) {
         let (from, v) = (start, serde_json::from_str::<serde_json::Value>(line.trim()).ok());
         start += line.len();
-        let Some(v) = v.filter(|v| v["isSidechain"] != true) else {
-            read.read = last.as_ref().map_or(start, |l| l.0);
-            continue;
-        };
-        let at = v["timestamp"].as_str().and_then(session::parse_iso).unwrap_or(0);
-        let id = v["message"]["id"].as_str().map(str::to_string);
-        let follows = v["type"] == "user" || (v["type"] == "assistant" && last.as_ref().is_some_and(|l| l.1 != id));
-        if let Some((_, id, texts, at)) = last.take_if(|_| follows) {
-            read.spoke.push(Spoke::Ended { id: id.unwrap_or_default(), text: texts.join("\n\n"), at });
-        }
-        if v["type"] == "user"
-            && !interrupted(&v)
-            && v["isCompactSummary"] != true
-            && let Some(typed) = v["message"]["content"].as_str()
-        {
-            read.spoke.push(Spoke::Prompted { text: unpasted(typed).to_string(), at });
-        }
-        if v["type"] == "assistant" {
-            let blocks: Vec<&serde_json::Value> = v["message"]["content"].as_array().into_iter().flatten().collect();
-            for b in blocks.iter().filter(|b| b["type"] == "tool_use" && b["name"] == ASK) {
+        if let Some(v) = v.filter(|v| v["isSidechain"] != true) {
+            let at = v["timestamp"].as_str().and_then(session::parse_iso).unwrap_or(0);
+            let id = v["message"]["id"].as_str().map(str::to_string);
+            last.take_if(|l| v["type"] == "user" || (v["type"] == "assistant" && l.1 != id));
+            if v["type"] == "user"
+                && !interrupted(&v)
+                && v["isCompactSummary"] != true
+                && let Some(typed) = v["message"]["content"].as_str()
+            {
+                read.spoke.push(Spoke::Prompted { text: unpasted(typed).to_string(), at });
+            }
+            let blocks = v["message"]["content"].as_array().into_iter().flatten();
+            for b in blocks.filter(|b| v["type"] == "assistant" && b["type"] == "tool_use" && b["name"] == ASK) {
                 let id = b["id"].as_str().unwrap_or_default().to_string();
                 read.spoke.push(Spoke::Asked { id, questions: questions(&b["input"]), at });
             }
-            if v["message"]["stop_reason"] == "end_turn" {
-                let l = last.get_or_insert_with(|| (from, id, Vec::new(), at));
-                let texts = blocks.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str());
-                l.2.extend(texts.map(str::to_string));
+            if v["type"] == "assistant" && v["message"]["stop_reason"] == "end_turn" {
+                let text = texts(std::slice::from_ref(&v));
+                if text.is_empty() {
+                    last.get_or_insert((from, id));
+                } else {
+                    last = None;
+                    read.spoke.push(Spoke::Ended { id: id.unwrap_or_default(), text, at });
+                }
             }
-        }
-        if let Some((_, id, texts, at)) = last.take_if(|l| !l.2.is_empty()) {
-            read.spoke.push(Spoke::Ended { id: id.unwrap_or_default(), text: texts.join("\n\n"), at });
         }
         read.read = last.as_ref().map_or(start, |l| l.0);
     }

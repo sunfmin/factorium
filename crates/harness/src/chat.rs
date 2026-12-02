@@ -49,7 +49,7 @@ pub struct Chatted {
 pub enum Spoke {
     /// A turn started: what its user typed.
     Prompted { text: String, at: u64 },
-    /// A turn ended: its final message's id and text (empty: it said none).
+    /// A turn ended: its final message's id and text.
     Ended { id: String, text: String, at: u64 },
     /// It asks its user (Claude Code's AskUserQuestion): the call's id.
     Asked { id: String, questions: Vec<Question>, at: u64 },
