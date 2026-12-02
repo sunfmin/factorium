@@ -228,6 +228,8 @@ fn model() -> Model {
         .command::<owner_chat::KeepSaid>()
         .command::<owner_chat::StartTurn>()
         .command::<owner_chat::EndTurn>()
+        .command::<owner_chat::OpenChat>()
+        .command::<owner_chat::CloseChat>()
         .projection(tracker::Tracker)
 }
 
@@ -279,8 +281,6 @@ struct Memory {
     listeners: std::collections::BTreeMap<&'static str, answers::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).
     listed_at: Option<i64>,
-    /// The owner chat's turns running beside the ticks, by chat ([`owner_chat`]).
-    turns: std::collections::BTreeMap<String, owner_chat::Running>,
     /// The linked binary not swapped to, as its proof failed, or none; for the tick to record.
     refusal: Option<Option<factorium_domain::daemon::Refused>>,
 }

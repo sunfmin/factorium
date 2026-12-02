@@ -224,12 +224,11 @@ impl App {
     /// queued before is typed again only once that turn is over and the
     /// session did not read it (factorium#289).
     fn deliver(&self, s: &Session, m: &Message, now: bool) -> Outcome {
-        let home = self.session_home(s.harness, s.account.as_deref());
         // A notice missed, or a message queued, before may have been taken
         // since: it is not typed twice.
         let given = (m.at / 1000).saturating_sub(1) as u64;
         if matches!(m.outcome, Some(Outcome::Missed { .. } | Outcome::Queued))
-            && s.harness.prompted(&home, &s.cwd, &s.brief, &m.text, given) == Some(true)
+            && self.prompted(s, &m.text, given) == Some(true)
         {
             return Outcome::Submitted;
         }
@@ -267,7 +266,7 @@ impl App {
         // notice is looked for again on the session's next look instead.
         let grace = if m.from.notice() { 0 } else { GRACE_SECS };
         for waited in 0..=grace {
-            if s.harness.prompted(&home, &s.cwd, &s.brief, &m.text, since) == Some(true) {
+            if self.prompted(s, &m.text, since) == Some(true) {
                 return Outcome::Submitted;
             }
             if matches!(self.turn(s), Some(Turn::Open { .. })) {

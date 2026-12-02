@@ -40,9 +40,20 @@ pub(crate) struct Session {
     /// Its working directory, and the brief it was handed.
     cwd: String,
     brief: String,
+    /// Its harness session's own id, where it is known from its start (an
+    /// owner chat's): its turn and the prompts it took are read from that
+    /// session's file alone, not from every session of its directory.
+    id: Option<String>,
 }
 
 impl Session {
+    /// The owner chat's session `id` of `harness`, in `terminal`, run in
+    /// `cwd`; its home is the host user's, whatever the account.
+    pub(crate) fn of_chat(terminal: &str, harness: Harness, cwd: &str, id: &str) -> Session {
+        let (terminal, cwd, id) = (terminal.into(), cwd.into(), Some(id.into()));
+        Session { terminal, worker: None, harness, account: None, cwd, brief: String::new(), id }
+    }
+
     /// Its terminal's handle.
     pub(crate) fn terminal(&self) -> &str {
         &self.terminal
@@ -73,6 +84,7 @@ impl App {
             account: st.account.clone(),
             cwd: st.worktree.clone(),
             brief: st.brief.clone(),
+            id: None,
         })
     }
 
@@ -86,6 +98,7 @@ impl App {
             account: watch.account.clone(),
             cwd: home.to_string_lossy().into_owned(),
             brief: brief.to_string_lossy().into_owned(),
+            id: None,
         })
     }
 
@@ -183,8 +196,21 @@ impl App {
     }
 
     /// The turn a session's files say it is in.
-    fn turn(&self, s: &Session) -> Option<Turn> {
-        s.harness.turn(&self.session_home(s.harness, s.account.as_deref()), &s.cwd, &s.brief)
+    pub(crate) fn turn(&self, s: &Session) -> Option<Turn> {
+        let home = self.session_home(s.harness, s.account.as_deref());
+        match &s.id {
+            Some(id) => s.harness.chat_turn(&home, id),
+            None => s.harness.turn(&home, &s.cwd, &s.brief),
+        }
+    }
+
+    /// Whether a session's files say it took `said` as a prompt at or after `since` (epoch s).
+    fn prompted(&self, s: &Session, said: &str, since: u64) -> Option<bool> {
+        let home = self.session_home(s.harness, s.account.as_deref());
+        match &s.id {
+            Some(id) => s.harness.chat_prompted(&home, id, said, since),
+            None => s.harness.prompted(&home, &s.cwd, &s.brief, said, since),
+        }
     }
 
     /// Refuses unless a session's harness is up in its terminal, ready to be
@@ -220,7 +246,7 @@ impl App {
     /// Closes a terminal, confirmed: Orca no longer lists it, whatever its
     /// close answered (a terminal Orca forgot is closed). `Err`: why it is
     /// not, or not known to be.
-    fn close_terminal(&self, terminal: &str) -> Result<(), String> {
+    pub(crate) fn close_terminal(&self, terminal: &str) -> Result<(), String> {
         let refused = self.host.orca().close(terminal).err();
         let still = match self.terminals() {
             Ok(listed) if !listed.iter().any(|(h, _)| h == terminal) => return Ok(()),

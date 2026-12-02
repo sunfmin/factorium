@@ -32,6 +32,8 @@ pub enum Sender {
     Body,
     /// The watch's round `n`.
     Round(u64),
+    /// The owner's messages on Feishu, typed at his chat's session as he wrote them.
+    Owner,
 }
 
 impl Sender {
@@ -45,6 +47,7 @@ impl Sender {
             Sender::Role => "factorium (your role changed): ".into(),
             Sender::Body => "factorium (your issue's body changed): ".into(),
             Sender::Round(n) => format!("factorium round {n}: "),
+            Sender::Owner => String::new(),
         }
     }
 
@@ -52,7 +55,7 @@ impl Sender {
     /// and tried again on the session's next look. The rest are refused at
     /// once, and the sender hears why.
     pub fn holds(&self) -> bool {
-        *self == Sender::Brief
+        matches!(self, Sender::Brief | Sender::Owner)
     }
 
     /// Whether a message from it tells of nothing in its worker's task: word
@@ -78,6 +81,7 @@ impl Sender {
             Sender::Role => "word that its role changed",
             Sender::Body => "word that its issue's body changed",
             Sender::Round(_) => "the round",
+            Sender::Owner => "the owner's message",
         }
     }
 }

@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::Harness;
-use crate::harness::{Login, claude_code};
+use crate::harness::Login;
 use crate::line::Line;
 
 /// Files of a user directory, each its path and text.
@@ -125,32 +125,6 @@ impl Harness {
     /// headless, or not once more.
     pub fn ask_line(self, ask: &Ask) -> Option<String> {
         self.line(ask, self.headless()?.flags)
-    }
-
-    /// The shell line that takes one turn of a session of it, as
-    /// [`Harness::ask_line`] asks one, but with everything its owner's own
-    /// sessions in the directory it runs in have: its rules, settings,
-    /// tools, servers and the launch command's permission mode.
-    /// `ask.question` is its prompt; what it prints goes to `ask.answer` as
-    /// it comes. `None`: it takes no turn so; only Claude Code does.
-    pub fn chat_line(self, ask: &Ask) -> Option<String> {
-        (self == Harness::ClaudeCode).then(|| self.line(ask, claude_code::CHAT)).flatten()
-    }
-
-    /// What a turn taken by [`Harness::chat_line`] answered, read from what
-    /// it printed, `out`; why not, when it did not answer.
-    pub fn chatted(self, out: &str) -> Result<Asked, String> {
-        claude_code::chatted(out)
-    }
-
-    /// The text a turn taken by [`Harness::chat_line`] printed in `out` so far.
-    pub fn chat_printed(self, out: &str) -> String {
-        claude_code::chat_printed(out)
-    }
-
-    /// What a stand-in for a turn taken by [`Harness::chat_line`] prints, answering `asked`.
-    pub fn chatted_stand_in(self, asked: &Asked) -> String {
-        claude_code::chatted_stand_in(asked)
     }
 
     fn line(self, ask: &Ask, flags: &'static str) -> Option<String> {

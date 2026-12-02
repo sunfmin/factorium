@@ -292,7 +292,7 @@ impl App {
             // What goes to the owner on Feishu (docs/adr/0040): to whom, or why nothing is sent; how many were
             // sent, what fails to, and the last digest and the next.
             "notices": self.notices_view(&settings).await?,
-            // The owner chat (docs/adr/0042): its directory, or why it is off; each chat's session, messages
+            // The owner chat (docs/adr/0042): its directory, or why it is off; each chat's session, its terminal, messages
             // waiting and turn running since; what the turns of the last day took (ms, tokens); its last failure.
             "owner_chat": self.chat_view(&settings).await?,
             "holds": holds,
