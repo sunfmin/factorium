@@ -209,12 +209,16 @@ async fn a_record_s_overrule_and_choice_tapped_on_the_digest_overrule_it() {
 
 #[tokio::test]
 async fn another_operator_a_repeated_event_an_unknown_act_and_a_stale_button_change_nothing() {
-    let (w, msgs) = asked(&[("Go", "Shall I go on?")]).await;
+    let (w, msgs) = asked(&[("Go", "Shall I go on?"), ("Other", "And this one?")]).await;
     let ready = json!({"act": "ready", "issue": "web#1"});
     feed(&w, TAPS, &tap_by("ou_someone", "e0", &msgs[0], 1, ready.clone(), None));
     feed(&w, TAPS, &tap("e1", &msgs[0], json!({"act": "merge", "issue": "web#1"}), None));
+    // A known act on one card naming an issue another card holds.
+    feed(&w, TAPS, &tap("e9", &msgs[0], json!({"act": "ready", "issue": "web#2"}), None));
     let t = w.tick().await;
     assert_eq!(issue(&w, 1).await["status"], "waiting_for_human");
+    assert_eq!(issue(&w, 2).await["status"], "waiting_for_human");
+    assert!(t.heard.iter().any(|h| h["refused"] == "没有做：web#2 不在这张卡片上"), "{:?}", t.heard);
     assert!(
         t.heard.iter().any(|h| h["ignored"].as_str().is_some_and(|i| i.contains("not the owner"))),
         "{:?}",

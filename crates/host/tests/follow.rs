@@ -45,3 +45,16 @@ fn one_that_cannot_start_reads_as_exited_saying_why() {
     let said = f.take().err.join("\n");
     assert!(said.starts_with("factorium-no-such-program: "), "{said}");
 }
+
+#[test]
+fn one_ended_gets_its_grace_to_exit_after_its_stdin_closes_before_it_is_killed() {
+    let done = std::env::temp_dir().join(format!("factorium-host-follow-grace-{}", std::process::id()));
+    let _ = std::fs::remove_file(&done);
+    let script = format!("cat >/dev/null; sleep 0.3; touch '{}'", done.display());
+    let mut f = System.follow("sh", &["-c", &script]);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(f.exited(), None, "it runs while its stdin is open");
+    drop(f);
+    assert!(done.exists(), "it finished shutting down before the drop returned");
+    std::fs::remove_file(&done).unwrap();
+}

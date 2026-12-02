@@ -5,6 +5,7 @@
 //! past `owner_chat_bound` is ended, and one that fails is told him and is a finding.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use factorium_harness::{Asked, Harness};
@@ -219,12 +220,15 @@ async fn a_turn_past_its_bound_is_ended_and_one_that_fails_is_told_and_is_a_find
     let (w, claude, _) = chatting().await;
     w.app.settings_set(Some("owner_chat_bound"), Some(1)).await.unwrap();
     let partial = json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "content": [{ "type": "text", "text": "我先看看 doctor" }] } });
-    claude.then(1, &format!("printf '%s\\n' '{partial}'; sleep 10"));
+    // A subagent's message is its tool's, not the session's own.
+    let nested = json!({ "type": "assistant", "parent_tool_use_id": "toolu_1", "message": { "content": [{ "type": "text", "text": "子任务在跑" }] } });
+    claude.then(1, &format!("printf '%s\\n' '{partial}' '{nested}'; sleep 10"));
     say(&w, "om_m1", "看看现在怎样", 1_000);
     replied(&w, 1).await;
     let (_, told) = &replies(&w)[0];
     assert!(told.contains("这一轮超过 1 秒，已停下"), "{told}");
     assert!(told.contains("我先看看 doctor"), "what it had said: {told}");
+    assert!(!told.contains("子任务在跑"), "not what a subagent said: {told}");
     assert!(w.finding("owner_chat").await.is_none(), "a turn ended at its bound is no finding");
 
     w.app.settings_set(Some("owner_chat_bound"), Some(1800)).await.unwrap();
@@ -253,4 +257,42 @@ async fn with_no_owner_chat_dir_an_unquoted_message_gets_the_bot_s_reply_and_no_
     assert!(reactions(&w).is_empty());
     assert_eq!(claude.run(1).0, "");
     assert_eq!(w.doctor().await["owner_chat"]["off"].as_str().map(|s| s.contains("unset")), Some(true));
+}
+
+#[tokio::test]
+async fn a_long_reply_is_sent_in_parts_each_within_what_a_feishu_post_holds() {
+    let (w, claude, _) = chatting().await;
+    let (first, second) = ("a".repeat(15_000), "b".repeat(10_000));
+    claude.answers(Some(1), "s-1", &format!("{first}\n{second}"));
+    say(&w, "om_m1", "写长一点", 1_000);
+    replied(&w, 2).await;
+    assert_eq!(replies(&w), vec![("om_m1".to_string(), first), ("om_m1".to_string(), second)]);
+}
+
+#[tokio::test]
+async fn a_turn_that_ends_between_ticks_is_replied_at_once_not_at_the_next_tick() {
+    let (w, claude, _) = chatting().await;
+    w.app.settings_set(Some("tick_every"), Some(600)).await.unwrap();
+    claude.hold(&w, 1);
+    say(&w, "om_m1", "first", 1_000);
+    w.tick().await;
+    let stop = AtomicBool::new(false);
+    let between = async {
+        // The daemon ticked and waits for its next tick; the listeners print nothing more.
+        w.until(async || w.clock.asleep() == 1).await;
+        claude.release(1);
+        let at = Instant::now();
+        while replies(&w).is_empty() && at.elapsed() < Duration::from_secs(20) {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            w.clock.advance(100);
+        }
+        stop.store(true, Ordering::Relaxed);
+        w.clock.advance(100);
+    };
+    let (ran, ()) =
+        tokio::time::timeout(crate::fixture::STUCK, async { tokio::join!(w.app.run(&stop, None), between) })
+            .await
+            .expect("the daemon stops");
+    assert_eq!(replies(&w), vec![("om_m1".to_string(), "好的，我看了。".to_string())]);
+    assert_eq!(ran.unwrap()["ticks"], 1, "replied between ticks");
 }
