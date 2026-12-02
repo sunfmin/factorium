@@ -55,8 +55,8 @@ pub struct Seen {
     /// Why stablehand, the accounts' one home, cannot be asked which account
     /// a session starts on, if it cannot: no worker starts then.
     pub stablehand: Option<StablehandSeen>,
-    /// The kit's commands stablehand refused when they moved to it
-    /// (factorium#306), of the engines it keeps no command for yet.
+    /// The kit's commands stablehand refused when they moved to it, of the
+    /// engines it keeps no command for yet.
     pub unmoved: Vec<(String, crate::kit::Refused)>,
     /// The running entries holding a named resource whose holder is gone,
     /// and why: a command's waiter died, or its worker ended.

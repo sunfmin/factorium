@@ -1,7 +1,4 @@
 {
-  "crates/domain/src/doctor.rs": {
-    "local_refs": 1
-  },
   "crates/domain/src/heavy.rs": {
     "local_refs": 2
   },
