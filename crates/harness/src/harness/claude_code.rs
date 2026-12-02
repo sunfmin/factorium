@@ -288,6 +288,38 @@ const HEADLESS: Headless = Headless {
     stand_in: asked_stand_in,
 };
 
+/// Claude Code taking one turn as its owner's sessions in a directory do
+/// (`claude -p`, read in Claude Code 2.1.330): every setting source, tool and
+/// server; each message a line of JSON as it comes (`--verbose` with
+/// `stream-json`), the last its `result`, as `--output-format json` prints it.
+pub(crate) const CHAT: &str = "-p --output-format stream-json --verbose";
+
+/// Each line of `out` that is JSON.
+fn lines(out: &str) -> impl Iterator<Item = serde_json::Value> + '_ {
+    out.lines().filter_map(|l| serde_json::from_str(l.trim()).ok())
+}
+
+/// What a turn answered: its `result` line, read as an answer asked headless is.
+pub(crate) fn chatted(out: &str) -> Result<Asked, String> {
+    let result = lines(out).filter(|l| l["type"] == "result").last();
+    let result = result.ok_or_else(|| format!("claude-code printed no result: {}", out.trim()))?;
+    asked(&result.to_string(), None)
+}
+
+/// The text of each of the session's own messages so far, one paragraph each.
+pub(crate) fn chat_printed(out: &str) -> String {
+    let said = lines(out).filter(|l| l["type"] == "assistant" && l["parent_tool_use_id"].is_null());
+    let blocks = said.flat_map(|l| l["message"]["content"].as_array().cloned().unwrap_or_default());
+    let texts = blocks.filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str().map(str::to_string));
+    texts.collect::<Vec<_>>().join("\n\n")
+}
+
+pub(crate) fn chatted_stand_in(a: &Asked) -> String {
+    let content = serde_json::json!([{ "type": "text", "text": a.text }]);
+    let said = serde_json::json!({ "type": "assistant", "session_id": a.session, "parent_tool_use_id": null, "message": { "role": "assistant", "content": content } });
+    format!("{said}\n{}\n", asked_stand_in(a))
+}
+
 /// What `claude -p --output-format json` printed: its answer in `result`,
 /// unless `is_error`; the tokens of each model it used in `modelUsage`.
 fn asked(out: &str, _model: Option<&str>) -> Result<Asked, String> {

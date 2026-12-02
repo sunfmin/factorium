@@ -143,7 +143,7 @@ harnesses! { $
 }
 
 mod agy;
-mod claude_code;
+pub(crate) mod claude_code;
 mod codex;
 mod dsh;
 mod grok;

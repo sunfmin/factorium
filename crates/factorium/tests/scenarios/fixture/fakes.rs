@@ -1092,7 +1092,8 @@ pub const OWNER_CHAT: &str = "oc_owner";
 /// +messages-send` delivers a card to the owner alone, the same message for
 /// the same idempotency key, and `api PATCH /open-apis/im/v1/messages/<id>`
 /// replaces a card it delivered; `api POST /open-apis/interactive/v1/card/update`
-/// answers a tap through its token; `im +messages-reply` replies to a message;
+/// answers a tap through its token; `im +messages-reply` replies to a message, its text or
+/// markdown; `im reactions create` puts a reaction on one;
 /// `api GET /open-apis/im/v1/messages/<id>` answers a card's chat and `api GET
 /// /open-apis/im/v1/messages` the owner's messages in it from `start_time`; `event
 /// consume <key>` runs a listener ([`Listeners`]); anything else is refused as Feishu
@@ -1107,8 +1108,10 @@ pub struct FakeLark {
     pub shown: Vec<(String, Value)>,
     /// Each tap answered through its token, oldest first: the token and the card.
     pub answered: Vec<(String, Value)>,
-    /// Each reply sent, oldest first: the message replied to and the text.
+    /// Each reply sent, oldest first: the message replied to and the text, or the markdown.
     pub replies: Vec<(String, String)>,
+    /// Each reaction put on a message, oldest first: the message and the emoji_type.
+    pub reactions: Vec<(String, String)>,
     /// The owner's messages in his chat, as the listing answers them (`im/v1/messages` items).
     pub messages: Vec<Value>,
     /// The listeners: what each event's consumers print.
@@ -1124,6 +1127,8 @@ pub struct Listeners {
     pub of: BTreeMap<String, Listening>,
     /// The events whose listeners never say they are ready.
     pub unready: Vec<String>,
+    /// The message_id of every line fed: messages Feishu holds.
+    pub ids: std::collections::BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -1145,6 +1150,8 @@ impl Listeners {
 
     /// Feeds `line` to the listener of `key`: lost if none runs. Whether one ran.
     pub fn feed(&mut self, key: &str, line: &str) -> bool {
+        let fed: Value = serde_json::from_str(line).unwrap_or_default();
+        self.ids.extend(fed["message_id"].as_str().map(String::from));
         let l = self.of.entry(key.into()).or_default();
         if l.running {
             l.fed.push(line.into());
@@ -1255,8 +1262,25 @@ impl FakeLark {
                 }
             }
             ["im", "+messages-reply", ..] => {
-                self.replies.push((flag(args, "--message-id").into(), flag(args, "--text").into()));
+                let id = flag(args, "--message-id");
+                if !self.holds(id) {
+                    return refused(99992354, &no_message(id));
+                }
+                let text = if args.contains(&"--markdown") { flag(args, "--markdown") } else { flag(args, "--text") };
+                self.replies.push((flag(args, "--message-id").into(), text.into()));
                 ok(json!({ "message_id": format!("om_reply_{}", self.replies.len()), "chat_id": OWNER_CHAT }))
+            }
+            ["im", "reactions", "create", ..] => {
+                let id = flag(args, "--message-id");
+                if !self.holds(id) {
+                    return refused(99992354, &no_message(id));
+                }
+                let data: Value = serde_json::from_str(flag(args, "--data")).unwrap_or_default();
+                let emoji = data["reaction_type"]["emoji_type"].as_str().unwrap_or_default();
+                self.reactions.push((flag(args, "--message-id").into(), emoji.into()));
+                ok(
+                    json!({ "reaction_id": format!("r_{}", self.reactions.len()), "reaction_type": { "emoji_type": emoji } }),
+                )
             }
             ["api", "GET", "/open-apis/im/v1/messages", ..] => {
                 let params: Value = serde_json::from_str(flag(args, "--params")).unwrap_or_default();
@@ -1277,6 +1301,12 @@ impl FakeLark {
             }
             _ => refused(0, "no stand-in for this lark-cli command"),
         }
+    }
+
+    /// Whether Feishu holds message `id`: a card delivered, or one of the owner's, fed or listed.
+    fn holds(&self, id: &str) -> bool {
+        let listed = self.messages.iter().any(|m| m["message_id"] == id);
+        self.cards.contains_key(id) || listed || self.listeners.lock().unwrap().ids.contains(id)
     }
 
     /// `event consume <key> --as bot`: a listener of event `key`.

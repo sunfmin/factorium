@@ -1,0 +1,10 @@
+{
+  "tree": "85faeda0f299465a49d70bda085389da5756a4bf+d1fba762150c532c",
+  "lines": 454,
+  "serves": "factorium#507",
+  "considered": "the headless ask of ADR 0033 (its line builder, account pick and secrets env reused; its Asked reader reused for the result line), the notices' failing map for the finding (rejected: its bound and fix are a send's), feishu.rs's reply call (shared now)",
+  "reviewer": "codex:01a23465-05f0-7f91-9e6a-2f6224c5b00d:default",
+  "author": "claude-code:4532f621-18f4-5941-9503-b2ed95c8797e:opus",
+  "cut": "In crates/harness/src/ask.rs and harness/{claude_code,agy,codex,grok}.rs, keep the shared launch builder and call the Claude Code chat functions directly, deleting the Chat dispatch table and the unused chat fields on the other harnesses. In crates/factorium/src/owner_chat.rs, use the batch emitted by StartTurn for the /new replies and prompt, deleting the second partition of the waiting queue. In crates/factorium/src/feishu.rs, share the reply command builder between text and Markdown, keeping their respective flags and idempotency behavior.",
+  "answer": "All three made: Harness::chat_line/chatted/chat_printed/chatted_stand_in call claude_code's CHAT and functions directly, the Chat struct and every chat field gone; chat_start decodes StartTurn's Started event for fresh and given, owner_chat::next no longer called twice; Feishu::reply and reply_markdown both go through reply_as. 483 -> 454 lines; the rest is the feature (domain aggregate, effect module, settings, doctor finding and reading)."
+}

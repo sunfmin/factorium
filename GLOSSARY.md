@@ -78,6 +78,10 @@ Each command's `--help` says how it works; the ADRs say why.
   The owner answers it there, by its buttons or a reply quoting it, each
   answer applied once as his command
   ([ADR 0041](docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md)).
+- **Owner chat**: the owner's Feishu messages that quote no card, each
+  chat's answered by one headless Claude Code session in `owner_chat_dir`,
+  one turn at a time and resumed until he says `/new`
+  ([ADR 0042](docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md)).
 - **doctor**: not a concept of its own: the findings computed from the
   database and the host's readings, each with how to fix it. It is the
   watch's look and the operator's view.

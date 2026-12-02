@@ -63,6 +63,8 @@ pub struct Seen {
     pub holders_gone: Vec<(factum_core::Uuid, String)>,
     /// Notices to the owner, and their cards' replacements, that fail to send, by key.
     pub notices_failing: std::collections::BTreeMap<String, crate::notice::Failing>,
+    /// The owner chat's last turn, failed, until one goes well; none while it is off.
+    pub owner_chat_failed: Option<crate::owner_chat::Failed>,
 }
 
 /// stablehand, as a start asks it, failing.
@@ -339,6 +341,14 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
             ),
         };
         add(format!("notice:{key}"), what, fix);
+    }
+    if let Some(f) = &seen.owner_chat_failed {
+        add(
+            "owner_chat".into(),
+            format!("the owner chat's last turn failed {} min ago, and he was told: {}", (now - f.at) / 60_000, f.why),
+            "do what its error says (the account: `stablehand status`; the directory: the setting `owner_chat_dir`); \
+             the next turn that goes well clears this",
+        );
     }
     stalls(seen, s, now, &mut add);
     resources(seen, s, now, &mut add);
