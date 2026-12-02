@@ -1,0 +1,10 @@
+{
+  "tree": "5fa136c90a79b8bdb259139536b6d7426f18fa04+008d15debddab6b8",
+  "lines": 175,
+  "serves": "factorium#510",
+  "considered": "the headless chat (chat_line/chatted/chat_printed/chatted_stand_in, Running, memory.turns, data.owner_chat), deleted; the worker session readers (Harness::turn/prompted/spent, keyed by worktree and brief), reused through Session with a session id instead of copied; open_session's launch (worker guard, project-only settings), not reused because the owner's session must load every setting source; ClaudeCode::prompted and spent, now shared with the chat readers",
+  "reviewer": "codex:01a23497-4304-7ae3-9b1b-781fbba513e4:default",
+  "author": "claude-code:376c9ec8-d848-598b-bb28-a7aed94d8ce7:opus",
+  "cut": "In crates/harness/src/harness/claude_code.rs, reuse the prompt-matching predicate from ClaudeCode::prompted to locate the requested turn, and share spent’s token extraction, per-message deduplication, and summing with chatted, feeding it only that turn’s assistant records. In crates/harness/src/chat.rs, map chat_text directly to the prompt-match result and delete the chat_prompted forwarding helper in claude_code.rs, preserving None for a missing transcript.",
+  "answer": "All made: one predicate takes() serves ClaudeCode::prompted, the chat prompt match and chatted's turn search; spent and chatted share tokens(); claude_code::chat_prompted is gone, Harness::chat_prompted maps chat_text to took() and keeps None for a missing file."
+}

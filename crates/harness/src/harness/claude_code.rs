@@ -431,16 +431,9 @@ impl Kind for ClaudeCode {
 
     const SPENT: Option<super::ReadSpent> = Some(spent);
 
-    /// Whether the session file `text` took `said` from its user, at or after
-    /// `since`. Text typed while a turn runs is written first as a
-    /// `queue-operation`, held, and is taken once a turn reads it: the running
-    /// turn, as a `queued_command` attachment of it, or the next, as its
-    /// `user` prompt.
+    /// As [`took`] reads it.
     fn prompted(text: &str, said: &str, since: u64) -> Option<bool> {
-        Some(text.lines().filter_map(|line| serde_json::from_str::<Typed>(line).ok()).any(|t| {
-            t.took().map(str::trim) == Some(said.trim())
-                && session::parse_iso(&t.timestamp).is_some_and(|at| at >= since)
-        }))
+        Some(took(text, said, since))
     }
 }
 
@@ -448,8 +441,13 @@ impl Kind for ClaudeCode {
 /// by its id (it writes a line per part of a message, each with the
 /// message's usage), its cached input counted as input.
 fn spent(text: &str) -> (u64, u64) {
+    tokens(json_lines(text))
+}
+
+/// The tokens the session lines `lines` spent, as [`spent`] counts them.
+fn tokens(lines: impl Iterator<Item = serde_json::Value>) -> (u64, u64) {
     let mut by_id = std::collections::BTreeMap::new();
-    for (line, value) in json_lines(text).enumerate() {
+    for (line, value) in lines.enumerate() {
         let message = &value["message"];
         let usage = &message["usage"];
         if value["type"] != "assistant" || !usage.is_object() {
@@ -515,9 +513,18 @@ fn interrupted(v: &serde_json::Value) -> bool {
     v["type"] == "user" && v.get("interruptedMessageId").is_some()
 }
 
-/// Whether a chat session's file `text` took `said` from its user at or after `since`.
-pub(crate) fn chat_prompted(text: &str, said: &str, since: u64) -> bool {
-    ClaudeCode::prompted(text, said, since) == Some(true)
+/// Whether the session file `text` took `said` from its user at or after
+/// `since`. Text typed while a turn runs is written first as a
+/// `queue-operation`, held, and is taken once a turn reads it: the running
+/// turn, as a `queued_command` attachment of it, or the next, as its `user`
+/// prompt.
+pub(crate) fn took(text: &str, said: &str, since: u64) -> bool {
+    text.lines().filter_map(|line| serde_json::from_str::<Typed>(line).ok()).any(|t| takes(&t, said, since))
+}
+
+/// Whether the session line `t` took `said` from its user at or after `since`.
+fn takes(t: &Typed, said: &str, since: u64) -> bool {
+    t.took().map(str::trim) == Some(said.trim()) && session::parse_iso(&t.timestamp).is_some_and(|at| at >= since)
 }
 
 /// What a chat session's file `text` says of the turn `said`, taken at or
@@ -525,40 +532,27 @@ pub(crate) fn chat_prompted(text: &str, said: &str, since: u64) -> bool {
 /// whether it ended. `None`: it did not take it.
 pub(crate) fn chatted(text: &str, said: &str, since: u64) -> Option<crate::chat::Chatted> {
     let mut lines = json_lines(text).filter(|v| v["isSidechain"] != true);
-    let took = |v: &serde_json::Value| {
-        let typed: Typed = serde_json::from_value(v.clone()).ok()?;
-        let at = session::parse_iso(&typed.timestamp)?;
-        (typed.took().map(str::trim) == Some(said.trim()) && at >= since).then_some(())
-    };
-    lines.find(|v| took(v).is_some())?;
-    let mut chatted = crate::chat::Chatted::default();
-    let (mut texts, mut by_id) = (Vec::new(), std::collections::BTreeMap::new());
-    for (n, v) in lines.enumerate() {
-        if interrupted(&v) {
-            chatted.ended = true;
+    lines.find(|v| serde_json::from_value::<Typed>(v.clone()).is_ok_and(|t| takes(&t, said, since)))?;
+    let (mut ended, mut turn) = (false, Vec::new());
+    for v in lines {
+        ended = interrupted(&v);
+        if ended {
             break;
         }
         if v["type"] != "assistant" {
             continue;
         }
-        let message = &v["message"];
-        let blocks = message["content"].as_array().into_iter().flatten();
-        texts.extend(blocks.filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str().map(str::to_string)));
-        let usage = &message["usage"];
-        let count = |f: &str| usage[f].as_u64().unwrap_or(0);
-        let given = count("input_tokens") + count("cache_creation_input_tokens") + count("cache_read_input_tokens");
-        by_id.insert(
-            message["id"].as_str().map_or_else(|| n.to_string(), str::to_string),
-            (given, count("output_tokens")),
-        );
-        if message["stop_reason"] == "end_turn" {
-            chatted.ended = true;
+        ended = v["message"]["stop_reason"] == "end_turn";
+        turn.push(v);
+        if ended {
             break;
         }
     }
-    chatted.text = texts.join("\n\n");
-    (chatted.tokens_in, chatted.tokens_out) = by_id.values().fold((0, 0), |(i, o), (gi, go)| (i + gi, o + go));
-    Some(chatted)
+    let blocks = turn.iter().flat_map(|v| v["message"]["content"].as_array().into_iter().flatten());
+    let texts = blocks.filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str());
+    let text = texts.collect::<Vec<_>>().join("\n\n");
+    let (tokens_in, tokens_out) = tokens(turn.into_iter());
+    Some(crate::chat::Chatted { text, tokens_in, tokens_out, ended })
 }
 
 /// The lines a stand-in chat session run in `cwd` writes at `at` for one

@@ -53,7 +53,7 @@ impl Harness {
     /// Whether chat session `session` took `said` from its user at or after
     /// `since` (epoch seconds). `None`: its file is not there.
     pub fn chat_prompted(self, home: &Home, session: &str, said: &str, since: u64) -> Option<bool> {
-        Some(claude_code::chat_prompted(&self.chat_text(home, session)?, said, since))
+        self.chat_text(home, session).map(|text| claude_code::took(&text, said, since))
     }
 
     /// What chat session `session` said in the turn `said`, taken at or
