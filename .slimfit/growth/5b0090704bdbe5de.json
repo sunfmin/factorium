@@ -1,0 +1,10 @@
+{
+  "tree": "844e54e5038e43200a3c708c68f47da98952f887+d1fba762150c532c",
+  "lines": 104,
+  "serves": "factorium#512",
+  "considered": "reusing Notice/send_once/the notice log for tells instead of a new store; owner_chat::parts and REPLY_BYTES for the split; chat_kept for quoted replies; dropping the no-owner-chat reply branch (kept: tested, tells the owner his reply went nowhere)",
+  "reviewer": "codex:01a23500-f96c-70c1-a5b9-17126e3f8009:default",
+  "author": "claude-code:53395f38-a660-5a56-9f3c-b11a85a41d9e:opus",
+  "cut": "In crates/domain/src/notice.rs and crates/factorium/src/notices.rs, give QueueTell the keyed parts vector directly and build each key at its sole call site, preserving the per-part deduplication. In crates/factorium/src/answers.rs, route unquoted messages and tell replies through one chat_kept branch, adding the quoted text and terminal fallback only for tells. In crates/factorium/tests/scenarios/told.rs and crates/factorium/tests/scenarios/owner_chat.rs, share the listener fixture with an optional quoted ID, use the existing replies helper, and use the card's JSON string for substring assertions instead of recursively extracting its text.",
+  "answer": "All made: tell_key removed, the key built in owner_tell; told_replied removed, a quoted tell rewrites the message text and falls through the one chat_kept branch (NO_CHAT vs UNQUOTED); owner_chat::say_quoting shared, replies helper used, cards compared as JSON strings. The rest is the command, its domain event and card, each needed by the issue."
+}
