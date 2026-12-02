@@ -1,0 +1,40 @@
+{
+  "tree": "6cffb403667e954f3878dd3dea758ea9a1c37e7f+d1fba762150c532c",
+  "picker": "codex:01a2346a-835d-76d2-aaf7-2456fafc4880:default",
+  "author": "claude-code:df184bbd-e031-5ca8-bcfd-79997aac2e46:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/answers.rs:179:35: replace match guard !on_card(c, &t.on) with false in App::tapped",
+        "why": "The tap scenarios cover stale cards and unknown acts, leaving room for a valid act on one card to affect a different issue.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/owner_chat.rs:88:9: replace App::chat_ended_unheard -> bool with false",
+        "why": "The chat scenarios poll by ticking, so they can pass even if a finished turn waits until the next tick for its reply whenever the listeners are quiet.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/owner_chat.rs:132:28: replace - with + in parts",
+        "why": "The short replies fit either calculation, while a long multiline reply could exceed the byte cap after the first line fills most of a part.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:311:63: replace && with || in chat_printed",
+        "why": "The timeout scenario supplies only top-level assistant text, so it can miss nested tool-session text leaking into the reply.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/follow.rs:88:68: replace < with > in <impl Drop for Running>::drop",
+        "why": "The host tests observe a live child's output and exit status, so they can miss the child being killed before it has time to shut down after stdin closes.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 1187
+}
