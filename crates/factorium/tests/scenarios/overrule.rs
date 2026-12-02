@@ -9,6 +9,15 @@ use crate::fixture::{CLAUDE, World, id};
 
 const RECORD: &str = "Decided (worker, for Felix): keep the v1 API\nOptions: A) v1  B) v2\nChose: A, because v2 is unreleased\nUndo: move the calls to v2";
 
+/// A world whose issue web#1 holds record D1.
+async fn recorded() -> World {
+    let w = World::new();
+    w.checkout("web").await;
+    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_comment("web", 1, RECORD).await.unwrap();
+    w
+}
+
 /// The last message of a worker's outbox.
 async fn last(w: &World, wk: &Value) -> Value {
     let outbox = w.app.outbox_of(Some(id(wk))).await.unwrap();
@@ -46,10 +55,7 @@ async fn an_overrule_on_an_open_issue_comments_as_the_owner_and_reaches_its_live
 
 #[tokio::test]
 async fn an_overrule_of_an_issue_waiting_for_a_person_readies_it() {
-    let w = World::new();
-    w.checkout("web").await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
-    w.app.issue_comment("web", 1, RECORD).await.unwrap();
+    let w = recorded().await;
     w.app.issue_wait_for_human("web", 1, "which API?").await.unwrap();
     let said = w.app.decided_overrule("1", "use v2").await.unwrap();
     assert_eq!((said["commented"].clone(), said["delivery"].clone()), (json!("web#1"), json!("none")), "{said}");
@@ -58,10 +64,7 @@ async fn an_overrule_of_an_issue_waiting_for_a_person_readies_it() {
 
 #[tokio::test]
 async fn an_overrule_of_a_closed_issue_files_a_ready_follow_up_that_keeps_it() {
-    let w = World::new();
-    w.checkout("web").await;
-    w.app.issue_add("web", "API", "", false, &[]).await.unwrap();
-    w.app.issue_comment("web", 1, RECORD).await.unwrap();
+    let w = recorded().await;
     w.app.issue_close("web", 1, "landed").await.unwrap();
     w.advance(1);
     let said = w.app.decided_overrule("D1", "use v2\nit shipped today").await.unwrap();
@@ -96,10 +99,7 @@ async fn an_overrule_of_a_closed_issue_files_a_ready_follow_up_that_keeps_it() {
 
 #[tokio::test]
 async fn an_overrule_of_no_record_or_with_no_text_is_refused_and_changes_nothing() {
-    let w = World::new();
-    w.checkout("web").await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
-    w.app.issue_comment("web", 1, RECORD).await.unwrap();
+    let w = recorded().await;
     let none = w.app.decided_overrule("D9", "use v2").await.unwrap_err();
     assert_eq!(none.code, "no_record", "{none:?}");
     let empty = w.app.decided_overrule("D1", "  \n").await.unwrap_err();

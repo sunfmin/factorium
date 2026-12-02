@@ -228,14 +228,14 @@ pub fn overrule_in(id: u64, text: &str) -> Option<String> {
 pub fn overrule_issue(id: u64, r: &Record, issue: &str, text: &str, based: &str) -> (String, String) {
     let (text, d) = (text.trim(), name(id));
     let title = format!("Overrule {d}: {}", text.lines().next().unwrap_or_default().trim());
-    let field = |k: &str, v: &Option<String>| v.as_ref().map(|v| format!("> {k}: {v}\n")).unwrap_or_default();
-    let fields = [("Options", &r.options), ("Chose", &r.chose), ("Undo", &r.undo)].map(|(k, v)| field(k, v));
+    let fields: String = [("Options", &r.options), ("Chose", &r.chose), ("Undo", &r.undo)]
+        .iter()
+        .filter_map(|(k, v)| Some(format!("> {k}: {}\n", v.as_ref()?)))
+        .collect();
     let quoted: String = text.lines().map(|l| format!("> {l}\n")).collect();
     let body = format!(
         "{based}\n\nThe owner overrules {d}, a decision made in {issue}, which has closed:\n\n> Decided by {}: {}\n{}\nThe owner's text:\n\n{quoted}\nUndo the decision as its Undo line says, then do what the owner's text says.\n",
-        r.who,
-        r.what,
-        fields.concat(),
+        r.who, r.what, fields,
     );
     (title, body)
 }
