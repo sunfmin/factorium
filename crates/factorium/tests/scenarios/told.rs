@@ -1,9 +1,10 @@
 //! What a control-center terminal session tells the owner on Feishu (docs/adr/0044):
 //! `owner tell` queues it at once and the daemon's tick sends it as a card through the
 //! stand-in `lark-cli`, split as the owner chat's replies are; a question is marked so; an
-//! owner chat's own session sends nothing; with no `feishu_owner` nothing is sent and the
-//! command still answers; what fails is a finding past `notice_bound`; and the owner's reply
-//! quoting one goes to the owner chat with the quoted text first.
+//! owner chat's session sends nothing while the owner chat's own turn runs in it, and tells
+//! as any session otherwise; with no `feishu_owner` nothing is sent and the command still
+//! answers; what fails is a finding past `notice_bound`; and the owner's reply quoting one
+//! goes to the owner chat with the quoted text first.
 
 use serde_json::json;
 
@@ -87,17 +88,36 @@ async fn empty_text_sends_nothing_and_answers_why() {
 }
 
 #[tokio::test]
-async fn an_owner_chat_s_own_session_sends_nothing_its_answer_is_replied_already() {
+async fn an_owner_chat_s_session_sends_nothing_while_its_turn_runs_its_answer_is_replied_then() {
     let (w, dir) = chatting().await;
     say(&w, "om_m1", "看看", 1_000, None);
     w.tick().await;
+    // The session's Stop hook runs as its turn ends, before the tick reads that end.
     answers(&w, &dir, "看过了").await;
-    w.tick().await;
     let session = chat(&w).await["session"].as_str().unwrap().to_string();
     let told = w.app.owner_tell(&session, "看过了", false).await.unwrap();
     assert_eq!((told["queued"].clone(), told["skipped"].clone()), (json!(false), json!("owner_chat")), "{told}");
     w.tick().await;
     assert!(cards(&w).is_empty(), "{:?}", cards(&w));
+    assert_eq!(replies(&w).len(), 1, "the answer is replied instead: {:?}", replies(&w));
+}
+
+#[tokio::test]
+async fn an_owner_chat_s_session_with_no_turn_of_its_own_running_tells_as_any_session() {
+    let (w, dir) = chatting().await;
+    say(&w, "om_m1", "看看", 1_000, None);
+    w.tick().await;
+    answers(&w, &dir, "看过了").await;
+    w.tick().await;
+    // A turn he typed in its terminal: the owner chat replies none of it.
+    let session = chat(&w).await["session"].as_str().unwrap().to_string();
+    let told = w.app.owner_tell(&session, "你在终端里问的，做完了", false).await.unwrap();
+    assert_eq!(told["queued"], json!(true), "{told}");
+    w.tick().await;
+    let sent = cards(&w);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].1.contains("你在终端里问的，做完了"), "{}", sent[0].1);
+    assert_eq!(w.doctor().await["notices"]["sent"], json!(1));
 }
 
 #[tokio::test]

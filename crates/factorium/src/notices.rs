@@ -107,8 +107,8 @@ impl App {
     /// `owner tell` (ADR 0044): `text`, markdown that terminal session `session` tells the owner,
     /// a question if `question`, queued in parts the owner chat's replies are split in, for the
     /// next tick to send; it never waits on Feishu. Nothing is queued while `feishu_owner` is
-    /// unset, for empty text, or for an owner chat's own session, whose answer is replied
-    /// already: each answers why, never refused, as a hook calls it.
+    /// unset, for empty text, or for an owner chat's session while its own turn runs, whose
+    /// answer is replied: each answers why, never refused, as a hook calls it.
     pub async fn owner_tell(&self, session: &str, text: &str, question: bool) -> Answer {
         let not = |skipped: Option<&str>, why: &str| json!({ "queued": false, "skipped": skipped, "why": why });
         let settings = self.settings().await?;
@@ -118,11 +118,10 @@ impl App {
                 "feishu_owner is not set: nothing is sent to the owner; set it to his Feishu open_id (`settings feishu_owner ou_…`)",
             ));
         };
-        let chats = self.state::<OwnerChat>(owner_chat::owner_chat_id()).await?;
-        if chats.chats.values().any(|c| c.session.as_deref() == Some(session)) {
+        if self.state::<OwnerChat>(owner_chat::owner_chat_id()).await?.replies(session) {
             return Ok(not(
                 Some("owner_chat"),
-                "an owner chat's session: its turn's answer is replied on Feishu already",
+                "an owner chat's session with its own turn running: that turn's answer is replied on Feishu",
             ));
         }
         let parts = owner_chat::parts(text, crate::owner_chat::REPLY_BYTES);
