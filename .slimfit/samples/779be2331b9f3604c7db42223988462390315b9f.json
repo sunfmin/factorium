@@ -1,0 +1,33 @@
+{
+  "tip": "779be2331b9f3604c7db42223988462390315b9f",
+  "from": "01010764898431c5dfb9e5c3138aee4ad356db1c",
+  "pool": 992,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/outbox.rs:269:49: replace == with != in App::deliver",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:53:9: replace Session::of_chat -> Session with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:112:5: replace digest_key -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/decided.rs:220:34: replace + with * in labeled",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/when.rs:41:18: replace < with == in minute_of_day",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/answers.rs:53:9: replace Listener::heard -> bool with false",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
