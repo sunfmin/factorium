@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use factorium_domain::decided::Labeled;
+use factorium_domain::decided::{Labeled, chosen, labeled};
 use factorium_domain::issue::Status;
 use factorium_domain::notice::{Ask, Digest, Entry, Human, Notice, Outcome};
 use factorium_domain::when;
@@ -103,10 +103,11 @@ impl Feishu<'_> {
     fn ask(&self, a: &Ask) -> Value {
         let i = a.issue.as_str();
         let mut els = vec![md(&self.asked(a))];
-        if a.options.is_empty() {
+        let options = labeled(&a.question);
+        if options.is_empty() {
             els.push(button("做", "primary_filled", act("ready", i)));
         }
-        for o in &a.options {
+        for o in &options {
             els.push(button(&option(o), "primary", choose(i, &o.label)));
         }
         els.push(button("不做", "danger", act("close", i)));
@@ -218,8 +219,10 @@ fn entry(e: &Entry, overruled: bool) -> Vec<Value> {
     lines.extend(e.chose.as_deref().map(|c| format!("<font color='grey'>Chose</font>　{}", esc(c))));
     lines.extend(e.undo.as_deref().map(|u| format!("<font color='grey'>Undo</font>　{}", esc(u))));
     let mut els = vec![md(&lines.join("\n"))];
-    for o in e.options.iter().filter(|_| !overruled) {
-        els.push(match e.chosen.as_deref() == Some(o.label.as_str()) {
+    let options = if overruled { Vec::new() } else { e.options.as_deref().map(labeled).unwrap_or_default() };
+    let chosen = e.chose.as_deref().and_then(|c| chosen(c, &options));
+    for o in &options {
+        els.push(match chosen.as_deref() == Some(o.label.as_str()) {
             true => md(&format!("<font color='green'>✓ AI 已选</font>　{}", esc(&option(o)))),
             false => button(&option(o), "default", choose(&e.id, &o.label)),
         });

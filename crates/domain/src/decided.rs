@@ -210,31 +210,25 @@ pub struct Labeled {
 /// The labeled options `line` lists, `A) …  B) …` or `1) … 2) …`, in order;
 /// none unless it lists two or more, labeled in sequence from `A` or `1`.
 pub fn labeled(line: &str) -> Vec<Labeled> {
-    let mut found: Vec<(usize, usize, String)> = Vec::new();
-    let bytes = line.as_bytes();
-    for (i, c) in line.char_indices() {
-        if c != ')' {
-            continue;
-        }
-        let head = &line[..i];
-        let label: String = head.chars().rev().take_while(|c| c.is_ascii_alphanumeric()).collect();
-        let label: String = label.chars().rev().collect();
-        let start = i - label.len();
-        let alone = start == 0 || bytes[start - 1].is_ascii_whitespace();
-        let next = found.last().map_or(first(&label), |(_, _, l)| following(l));
-        if alone && !label.is_empty() && next.as_deref() == Some(label.as_str()) {
+    let mut found: Vec<(usize, usize, &str)> = Vec::new();
+    for (i, _) in line.match_indices(')') {
+        let start = line[..i].trim_end_matches(|c: char| c.is_ascii_alphanumeric()).len();
+        let label = &line[start..i];
+        let alone = line[..start].chars().next_back().is_none_or(char::is_whitespace);
+        let next = found.last().map_or_else(|| first(label), |(_, _, l)| following(l));
+        if alone && next.as_deref() == Some(label) {
             found.push((start, i + 1, label));
         }
     }
     if found.len() < 2 {
         return Vec::new();
     }
-    let trim = |t: &str| t.trim().trim_end_matches([';', ',']).trim().to_string();
-    (found.iter().enumerate())
-        .map(|(n, (_, end, label))| {
-            let to = found.get(n + 1).map_or(line.len(), |f| f.0);
-            Labeled { label: label.clone(), text: trim(&line[*end..to]) }
-        })
+    let text = |from: usize, to: usize| line[from..to].trim().trim_end_matches([';', ',']).trim().to_string();
+    let ends = found.iter().skip(1).map(|f| f.0).chain([line.len()]);
+    found
+        .iter()
+        .zip(ends)
+        .map(|((_, end, label), to)| Labeled { label: label.to_string(), text: text(*end, to) })
         .collect()
 }
 

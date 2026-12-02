@@ -158,8 +158,9 @@ impl App {
             self.submit::<SetSetting>(Set { name: name.into(), value }).await?;
         }
         let s = self.settings().await?;
-        let row = |t: Setting| json!({ "name": t.name(), "value": s.get(t), "unit": t.unit().name(), "default": t.default(), "what": t.what() });
-        let text = |t: Text| json!({ "name": t.name(), "value": s.text(t), "unit": "text", "default": t.default(), "what": t.what() });
+        let shown = |name, value, unit, default, what| json!({ "name": name, "value": value, "unit": unit, "default": default, "what": what });
+        let row = |t: Setting| shown(t.name(), json!(s.get(t)), t.unit().name(), json!(t.default()), t.what());
+        let text = |t: Text| shown(t.name(), json!(s.text(t)), "text", json!(t.default()), t.what());
         Ok(match name {
             Some(n) if let Some(t) = Text::named(n) => text(t),
             Some(n) => row(Setting::named(n).ok_or_else(|| Refusal::new("no_setting", n))?),

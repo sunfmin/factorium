@@ -10,7 +10,6 @@ use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::command;
-use crate::decided::{Labeled, labeled};
 use crate::issue::{Asker, IssueEvent, Status};
 
 /// An issue waiting for the owner, as it was when it started to.
@@ -24,9 +23,6 @@ pub struct Ask {
     /// When it started waiting (ms).
     pub since: i64,
     pub by: Option<Asker>,
-    /// The labeled options its question lists, if two or more.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub options: Vec<Labeled>,
 }
 
 /// What a watch report left to the owner.
@@ -47,22 +43,17 @@ pub struct Entry {
     /// checkout#number.
     pub issue: String,
     pub what: String,
+    pub options: Option<String>,
     pub chose: Option<String>,
     pub undo: Option<String>,
-    /// The labeled options its `Options:` line lists, if two or more, and
-    /// the label its `Chose:` names, if one of them.
-    pub options: Vec<Labeled>,
-    pub chosen: Option<String>,
 }
 
 impl Entry {
-    /// Record `r`, numbered `id`, of issue `issue` of `checkout`, as the digest lists it.
-    pub fn of(r: &crate::decided::Record, id: u64, checkout: &str, issue: &str) -> Entry {
-        let options = r.options.as_deref().map(labeled).unwrap_or_default();
-        let chosen = r.chose.as_deref().and_then(|c| crate::decided::chosen(c, &options));
-        let (chose, undo) = (r.chose.clone(), r.undo.clone());
-        let (id, checkout, issue, what) = (crate::decided::name(id), checkout.into(), issue.into(), r.what.clone());
-        Entry { id, checkout, issue, what, chose, undo, options, chosen }
+    /// Record `r`, numbered `id`, of issue `number` of `checkout`, as the digest lists it.
+    pub fn of(r: &crate::decided::Record, id: u64, checkout: &str, number: u64) -> Entry {
+        let (options, chose, undo, what) = (r.options.clone(), r.chose.clone(), r.undo.clone(), r.what.clone());
+        let (id, issue) = (crate::decided::name(id), format!("{checkout}#{number}"));
+        Entry { id, checkout: checkout.into(), issue, what, options, chose, undo }
     }
 }
 
@@ -137,13 +128,19 @@ pub struct Sent {
     pub message_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask: Option<Ask>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shown: Option<Outcome>,
-    /// For a digest's part, what it holds, and the records its card shows overruled.
+    /// For a digest's part, what it holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<Digest>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub overruled: Vec<String>,
+    /// What its card shows now, if it was replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<Shown>,
+}
+
+/// What a card was replaced to show: an ask's outcome, or the records of a digest's part overruled.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Shown {
+    Outcome(Outcome),
+    Overruled(Vec<String>),
 }
 
 /// A send, or a card's replacement, that failed and is tried again each
@@ -198,15 +195,10 @@ pub enum NoticeEvent {
         at: i64,
         said: String,
     },
-    /// An ask's card was replaced by one showing `outcome`.
-    NoticeSettled {
+    /// Its card was replaced by one showing `shown`.
+    NoticeShown {
         key: String,
-        outcome: Outcome,
-    },
-    /// A digest card was replaced by one showing `overruled` overruled.
-    DigestMarked {
-        key: String,
-        overruled: Vec<String>,
+        shown: Shown,
     },
     DigestCut(Cut),
 }
@@ -228,16 +220,10 @@ impl Aggregate for NoticeLog {
                 let f = s.failing.entry(key).or_insert(Failing { since: at, ..Failing::default() });
                 (f.tries, f.said) = (f.tries + 1, said);
             }
-            NoticeEvent::NoticeSettled { key, outcome } => {
+            NoticeEvent::NoticeShown { key, shown } => {
                 s.failing.remove(&settle_key(&key));
                 if let Some(sent) = s.sent.get_mut(&key) {
-                    sent.shown = Some(outcome);
-                }
-            }
-            NoticeEvent::DigestMarked { key, overruled } => {
-                s.failing.remove(&settle_key(&key));
-                if let Some(sent) = s.sent.get_mut(&key) {
-                    sent.overruled = overruled;
+                    sent.shown = Some(shown);
                 }
             }
             NoticeEvent::DigestCut(cut) => s.digest = Some(cut),
@@ -261,7 +247,7 @@ pub struct Send {
 
 command!(RecordSent, "notice.sent", NoticeLog, Send, |_p| notices_id(), |s, p, now| {
     let (message_id, ask, digest) = (p.message_id.clone(), p.ask.clone(), p.digest.clone());
-    let sent = Sent { at: now.0, message_id, ask, shown: None, digest, overruled: Vec::new() };
+    let sent = Sent { at: now.0, message_id, ask, digest, shown: None };
     crate::only(!s.sent.contains_key(&p.key), NoticeEvent::NoticeSent { key: p.key.clone(), sent: Box::new(sent) })
 });
 
@@ -276,25 +262,14 @@ command!(RecordFailed, "notice.failed", NoticeLog, Fail, |_p| notices_id(), |s, 
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Settle {
+pub struct Show {
     pub key: String,
-    pub outcome: Outcome,
+    pub shown: Shown,
 }
 
-command!(RecordSettled, "notice.settled", NoticeLog, Settle, |_p| notices_id(), |s, p, now| {
-    let changed = s.sent.get(&p.key).is_some_and(|sent| sent.shown.as_ref() != Some(&p.outcome));
-    crate::only(changed, NoticeEvent::NoticeSettled { key: p.key.clone(), outcome: p.outcome.clone() })
-});
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Mark {
-    pub key: String,
-    pub overruled: Vec<String>,
-}
-
-command!(RecordOverruled, "notice.overruled", NoticeLog, Mark, |_p| notices_id(), |s, p, now| {
-    let changed = s.sent.get(&p.key).is_some_and(|sent| sent.overruled != p.overruled);
-    crate::only(changed, NoticeEvent::DigestMarked { key: p.key.clone(), overruled: p.overruled.clone() })
+command!(RecordShown, "notice.shown", NoticeLog, Show, |_p| notices_id(), |s, p, now| {
+    let changed = s.sent.get(&p.key).is_some_and(|sent| sent.shown.as_ref() != Some(&p.shown));
+    crate::only(changed, NoticeEvent::NoticeShown { key: p.key.clone(), shown: p.shown.clone() })
 });
 
 command!(CutDigest, "notice.digest", NoticeLog, Cut, |_p| notices_id(), |s, p, now| {

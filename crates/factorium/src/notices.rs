@@ -6,7 +6,7 @@
 //! goes is [`crate::feishu`]'s.
 
 use factorium_domain::issue::{self, IssueEvent, Issues};
-use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Notice, NoticeLog, Notices};
+use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Notice, NoticeLog, Notices, Shown};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::{decided, issue_id, tracker, watch, when};
 use factum::{Aggregate, By, StreamId};
@@ -27,9 +27,8 @@ impl App {
             let watch = Caller::Watch.by();
             let (since, by) = issue::asked(history.into_iter().map(|(e, at, by)| (e, at, by == watch))).unzip();
             let question = issue::question(&i.body).to_string();
-            let options = factorium_domain::decided::labeled(&question);
             let (issue, title, why) = (format!("{}#{}", i.checkout, i.number), i.title.clone(), i.reason.clone());
-            asks.push(Ask { issue, title, why, question, since: since.unwrap_or_default(), by, options });
+            asks.push(Ask { issue, title, why, question, since: since.unwrap_or_default(), by });
         }
         asks.sort_by_key(|a| a.since);
         Ok(asks)
@@ -97,9 +96,7 @@ impl App {
     async fn digested(&self, from: i64, until: i64) -> Answer<Vec<Entry>> {
         self.number_decided().await?;
         let found = self.records().await?.into_iter().filter(|f| f.at.is_some_and(|at| at > from && at <= until));
-        Ok(found
-            .filter_map(|f| Some(Entry::of(&f.record, f.id?, &f.checkout, &format!("{}#{}", f.checkout, f.number))))
-            .collect())
+        Ok(found.filter_map(|f| Some(Entry::of(&f.record, f.id?, &f.checkout, f.number))).collect())
     }
 
     /// Sends `n` unless it was sent; records its message, or its failure.
@@ -125,13 +122,27 @@ impl App {
         }
     }
 
-    /// Whether the replacement of notice `key`'s card went; one that did not is recorded failing.
-    async fn replaced(&self, key: &str, tried: Result<(), String>, did: &mut Vec<Value>) -> Answer<bool> {
-        let Err(said) = tried else { return Ok(true) };
-        let key = notice::settle_key(key);
-        did.push(json!({ "failed": key, "said": said }));
-        self.submit::<notice::RecordFailed>(notice::Fail { key, said }).await?;
-        Ok(false)
+    /// Whether `tried` replaced notice `key`'s card, `sent`, by one showing `shown`, recorded;
+    /// none tried if it shows it already; one that failed is recorded failing.
+    async fn show(
+        &self,
+        key: &str,
+        sent: &notice::Sent,
+        shown: Shown,
+        tried: impl FnOnce() -> Result<(), String>,
+        did: &mut Vec<Value>,
+    ) -> Answer<bool> {
+        if sent.shown.as_ref() == Some(&shown) {
+            return Ok(false);
+        }
+        if let Err(said) = tried() {
+            let key = notice::settle_key(key);
+            did.push(json!({ "failed": key, "said": said }));
+            self.submit::<notice::RecordFailed>(notice::Fail { key, said }).await?;
+            return Ok(false);
+        }
+        self.submit::<notice::RecordShown>(notice::Show { key: key.into(), shown }).await?;
+        Ok(true)
     }
 
     /// Each ask's card whose issue's standing changed since it was sent, or
@@ -142,18 +153,16 @@ impl App {
             let Some((checkout, number)) = ask.issue.rsplit_once('#') else { continue };
             let Ok(number) = number.parse() else { continue };
             let status = self.issue(checkout, number).await?.status;
-            if sent.shown.as_ref().is_some_and(|o| o.status == status && status != issue::Status::WaitingForHuman) {
+            if matches!(&sent.shown, Some(Shown::Outcome(o)) if o.status == status && status != issue::Status::WaitingForHuman)
+            {
                 continue;
             }
             let Some(outcome) = notice::outcome(self.issue_history(checkout, number).await?, ask.since) else {
                 continue;
             };
-            if sent.shown.as_ref() == Some(&outcome) {
-                continue;
-            }
-            if self.replaced(key, feishu.settle(&sent.message_id, ask, &outcome), did).await? {
+            let tried = || feishu.settle(&sent.message_id, ask, &outcome);
+            if self.show(key, sent, Shown::Outcome(outcome.clone()), tried, did).await? {
                 did.push(json!({ "settled": key, "status": outcome.status, "by": outcome.by }));
-                self.submit::<notice::RecordSettled>(notice::Settle { key: key.clone(), outcome }).await?;
             }
         }
         Ok(())
@@ -191,12 +200,12 @@ impl App {
                     overruled.push(e.id.clone());
                 }
             }
-            if overruled == sent.overruled {
+            if sent.shown.is_none() && overruled.is_empty() {
                 continue;
             }
-            if self.replaced(key, feishu.mark(&sent.message_id, d, &overruled), did).await? {
+            let tried = || feishu.mark(&sent.message_id, d, &overruled);
+            if self.show(key, sent, Shown::Overruled(overruled.clone()), tried, did).await? {
                 did.push(json!({ "marked": key, "overruled": overruled }));
-                self.submit::<notice::RecordOverruled>(notice::Mark { key: key.clone(), overruled }).await?;
             }
         }
         Ok(())
