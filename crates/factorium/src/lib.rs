@@ -19,6 +19,7 @@ mod lock;
 mod moved;
 mod needs;
 mod outage;
+mod overrule;
 mod owner;
 mod pick;
 mod service;

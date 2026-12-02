@@ -198,3 +198,64 @@ fn read<'a>(head: &str, rest: impl Iterator<Item = &'a str>) -> Option<Record> {
     let (options, chose, undo) = (field("Options:"), field("Chose:"), field("Undo:"));
     Some(Record { who: who.into(), what: what.trim().into(), options, chose, undo })
 }
+
+/// What the owner's overrule of record `id` opens with: its comment's first
+/// words, which [`overrule_in`] reads it back by.
+fn overrule_head(id: u64) -> String {
+    format!("Felix overrules {}:", name(id))
+}
+
+/// Where an overrule's own text ends in a comment on the record's open issue.
+const QUOTED: &str = "\n\nThe decision it overrules:\n";
+/// Where it ends in a comment on the record's closed issue, the follow-up next.
+const FILED: &str = "\n\nIts issue had closed: filed ";
+
+/// The owner's overrule of record `id`, `r`, as a comment on its open
+/// issue: `text`, then the record's what and Undo lines quoted.
+pub fn overrule_comment(id: u64, r: &Record, text: &str) -> String {
+    let undo = r.undo.as_ref().map(|u| format!("\n> Undo: {u}")).unwrap_or_default();
+    format!("{} {}{QUOTED}> {}{undo}", overrule_head(id), text.trim(), r.what)
+}
+
+/// The owner's overrule of record `id` as a comment on its closed issue,
+/// naming `filed`, the follow-up that carries it out.
+pub fn overrule_filed(id: u64, text: &str, filed: &str) -> String {
+    format!("{} {}{FILED}{filed} to undo it and do this.", overrule_head(id), text.trim())
+}
+
+/// The follow-up an overrule of record `id`, `r`, of `issue` (closed) files
+/// on its checkout, from proving's tip as `based` says: its title and body.
+pub fn overrule_issue(id: u64, r: &Record, issue: &str, text: &str, based: &str) -> (String, String) {
+    let text = text.trim();
+    let title = format!("Overrule {}: {}", name(id), text.lines().next().unwrap_or_default().trim());
+    let field = |k: &str, v: &Option<String>| v.as_ref().map(|v| format!("> {k}: {v}\n")).unwrap_or_default();
+    let quoted: String = text.lines().map(|l| format!("> {l}\n")).collect();
+    let body = format!(
+        "{based}\n\nThe owner overrules {}, a decision made in {issue}, which has closed:\n\n> Decided by {}: {}\n{}{}{}\nThe owner's text:\n\n{quoted}\nUndo the decision as its Undo line says, then do what the owner's text says.\n",
+        name(id),
+        r.who,
+        r.what,
+        field("Options", &r.options),
+        field("Chose", &r.chose),
+        field("Undo", &r.undo),
+    );
+    (title, body)
+}
+
+/// An overrule of a record as its comment holds it: the owner's text, and
+/// the follow-up filed for it if its issue had closed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Overrule {
+    pub text: String,
+    pub filed: Option<String>,
+}
+
+/// The overrule of record `id` comment `text` is, if it is one.
+pub fn overrule_in(id: u64, text: &str) -> Option<Overrule> {
+    let rest = text.strip_prefix(&overrule_head(id))?;
+    let (said, filed) = match rest.rsplit_once(FILED) {
+        Some((said, tail)) => (said, tail.split_whitespace().next().map(String::from)),
+        None => (rest.rsplit_once(QUOTED).map_or(rest, |(said, _)| said), None),
+    };
+    Some(Overrule { text: said.trim().into(), filed })
+}
