@@ -46,4 +46,5 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0038-the-gate-checks-linux-too.md" = "adr"
 "docs/adr/0039-a-cut-that-failed-in-a-step-tries-once-more.md" = "adr"
 "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md" = "adr"
+"docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md" = "adr"
 "GLOSSARY.md" = "glossary"

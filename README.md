@@ -48,7 +48,7 @@ stablehand command set 'claude-code=claude --dangerously-skip-permissions'   # h
 factorium issue add web "Fix the login" --body-file body.md   # or --body "..."; - reads stdin
 factorium run          # the daemon in the foreground (the service runs it for you)
 factorium doctor       # what needs you
-factorium settings feishu_owner ou_xxx   # and it reaches you on Feishu, through lark-cli (ADR 0040)
+factorium settings feishu_owner ou_xxx   # and it reaches you on Feishu, where you answer it, through lark-cli (ADR 0040, 0041)
 factorium spent web 198..222 --since 2026-11-25T00:00:00Z   # where those issues' time went
 factorium spent --since 24h   # how fast each checkout's issues landed, a row each
 ```

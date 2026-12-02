@@ -194,7 +194,8 @@ impl App {
         t.watch = self.look_if_due(&settings).await?;
         steps.ended("the watch's look", self.now());
         // The owner's answers, then the notices: a card he answered is replaced this tick.
-        t.heard = self.hear(&settings, true).await?;
+        // Boxed: its future, inline, would grow every tick's past a scenario thread's stack.
+        t.heard = Box::pin(self.hear(&settings, true)).await?;
         // After the look: the owner's part of a report it filed goes out this tick.
         t.notices = self.notify(&settings).await?;
         steps.ended("notices to the owner", self.now());

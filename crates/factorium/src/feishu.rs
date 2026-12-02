@@ -3,8 +3,9 @@
 //! interactive card (card JSON 2.0) by `lark-cli` on PATH, as the bot, to
 //! the owner's open_id; an ask's card is replaced by a settled one once it
 //! stops waiting. Each button and form names one act and the issue or
-//! record it is about ([`act`]); the owner's answers come back only from
-//! those, never from text sent to the bot.
+//! record it is about ([`act`]). The owner's answers come back as lines of
+//! `lark-cli event consume` ([`tap`], [`message`]) or from his chat's
+//! listing; what is done with them is [`crate::answers`]'s.
 
 use std::time::Duration;
 

@@ -114,7 +114,8 @@ impl App {
     /// Between ticks: what the listeners printed, handled at once ([`App::hear`]); nothing
     /// is read of the store while they printed nothing to handle.
     pub(crate) async fn hear_between(&self) -> Answer<Vec<Value>> {
-        if !self.memory.lock().unwrap().listeners.values_mut().fold(false, |any, l| l.heard() || any) {
+        // Every listener's taken, not only up to the first that heard something.
+        if self.memory.lock().unwrap().listeners.values_mut().map(Listener::heard).filter(|h| *h).count() == 0 {
             return Ok(Vec::new());
         }
         self.hear(&self.settings().await?, false).await

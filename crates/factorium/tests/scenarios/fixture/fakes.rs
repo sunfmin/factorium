@@ -1241,12 +1241,7 @@ impl FakeLark {
                             err: String::new(),
                         }
                     }
-                    _ => refused(
-                        99992354,
-                        &format!(
-                            "The request you send is not a valid {{open_message_id}} or not exists, and the example value is {{om_da5****************dfe}}. Invalid ids: [{id}] . Please see field_violations for details and refer to API documentation to correct accordingly and resubmit"
-                        ),
-                    ),
+                    _ => refused(99992354, &no_message(id)),
                 }
             }
             ["api", "POST", "/open-apis/interactive/v1/card/update", ..] => {
@@ -1277,9 +1272,7 @@ impl FakeLark {
                     true => {
                         ok(json!({ "items": [{ "message_id": id, "chat_id": OWNER_CHAT, "msg_type": "interactive" }] }))
                     }
-                    false => {
-                        refused(230001, "Your request contains an invalid request parameter, ext=invalid message_id.")
-                    }
+                    false => refused(99992354, &no_message(id)),
                 }
             }
             _ => refused(0, "no stand-in for this lark-cli command"),
@@ -1294,6 +1287,13 @@ impl FakeLark {
         (l.running, l.starts, l.ending) = (true, l.starts + 1, false);
         Box::new(FakeFollowed { key, listeners: self.listeners.clone(), told_ready: false, exited: false })
     }
+}
+
+/// Feishu's refusal of message `id`, which does not exist.
+fn no_message(id: &str) -> String {
+    format!(
+        "The request you send is not a valid {{open_message_id}} or not exists, and the example value is {{om_da5****************dfe}}. Invalid ids: [{id}] . Please see field_violations for details and refer to API documentation to correct accordingly and resubmit"
+    )
 }
 
 /// lark-cli's answer `data`, as it prints one that went well.
