@@ -33,6 +33,7 @@ async fn a_tell_is_queued_at_once_and_the_tick_sends_it_as_one_card_counted_in_d
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(sent[0].1.contains("合进 proving 了。"), "{}", sent[0].1);
     assert!(!sent[0].1.contains("在问你"), "not a question: {}", sent[0].1);
+    assert!(!sent[0].1.contains("(1/1)"), "one part is not numbered: {}", sent[0].1);
     w.tick().await;
     assert_eq!(cards(&w).len(), 1, "sent once");
     assert_eq!(w.doctor().await["notices"]["sent"], json!(1));
@@ -49,6 +50,7 @@ async fn a_long_tell_is_split_as_the_owner_chat_s_replies_are() {
     let sent = cards(&w);
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert!(sent[0].1.contains(&first) && sent[1].1.contains(&second));
+    assert!(sent[0].1.contains("(1/2)") && sent[1].1.contains("(2/2)"), "each part numbered");
 }
 
 #[tokio::test]
