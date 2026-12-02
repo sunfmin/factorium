@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::fixture::{STUCK, World, entry, escaped, escaping, nice_is, own_nice, until_file};
+use crate::fixture::{STUCK, World, entry, escaped, escaping, nice_is, own_nice, until_file, worker};
 
 /// A checkout `web` whose base declares `[idle]` with `steps`, `every`
 /// seconds apart and within `limit`, as last fetched; and a kit.
@@ -534,4 +534,42 @@ async fn idle_by_hand_is_refused_without_idle_work_and_while_idle_work_runs() {
     assert!(runs.message.contains(&format!("`factorium unqueue {id}`")), "{}", runs.message);
     std::fs::write(dir.join("release"), "").unwrap();
     assert_eq!(ended(&w).await["green"], true, "the running one is left be");
+}
+
+#[test]
+fn a_red_run_is_due_again_once_the_base_moves_past_its_tip_a_green_one_after_every() {
+    use factorium_domain::idle::{Idle, Run};
+    let last = |green| Idle { last: Some(Run { tip: "a".into(), at: 0, green, ..Run::default() }) };
+    let (every, now) = (3_600_000, 60_000);
+    assert!(last(false).due(every, now, "b"), "red, the base moved: at once");
+    assert!(!last(true).due(every, now, "b"), "green: after `every`");
+    assert!(!last(false).due(every, now, "a"), "red, the base where it was: after `every`");
+    assert!(last(false).due(every, every, "a") && last(true).due(every, every, "b"));
+}
+
+/// Seen 2026-12-02: a red run stayed a finding for a day after its fix
+/// was promoted, and the watch was handed it again.
+#[tokio::test]
+async fn a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_the_base() {
+    let w = World::new();
+    let web = w.checkout("web").await;
+    w.kit().await;
+    let toml = "[gate]\nfast = \"true\"\n\n[idle]\nsteps = [\"test -f FIXED\"]\nevery = 86400\nlimit = 60\n";
+    let clone = w.push_by_hand("web", "main", "factorium.toml", toml);
+    w.git(&clone, &["push", "-q", "origin", "main:proving"]).unwrap();
+    w.git(&web, &["fetch", "-q", "origin"]).unwrap();
+    let red = ended(&w).await;
+    assert_eq!(red["green"], false, "{red}");
+
+    w.app.issue_add("web", "fix", "", false, &[]).await.unwrap();
+    let t = w.tick().await;
+    assert!(t.started.is_some() && t.idle.is_empty(), "the base where it was: {t:?}");
+    w.done(&worker(&w.app).await, "FIXED", "x").await;
+    w.gated().await;
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
+    let moved = w.remote_tip("web", "main");
+    assert_ne!(red["tip"], moved.as_str());
+    let run = ended(&w).await;
+    assert_eq!((run["tip"].clone(), run["green"].clone()), (json!(moved), json!(true)), "{run}");
 }

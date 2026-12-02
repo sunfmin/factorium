@@ -116,7 +116,8 @@ impl App {
 
     /// Starts the idle work due longest of `checkouts` whose idle work is
     /// on here (`checkout edit --no-idle` turns it off), if none runs: due
-    /// `every` after the last run while the host is idle, or its tasks alone
+    /// `every` after the last run while the host is idle, or sooner once the
+    /// base moved past a red last run's tip, or its tasks alone
     /// once overdue by `tasks_bound`, idle or not.
     pub(crate) async fn idle_start(
         &self,
@@ -138,8 +139,11 @@ impl App {
                 continue;
             };
             let (state, every) = (self.state::<Idles>(idle_id(&c.name)).await?, work.every as i64 * 1000);
-            let overdue = work.tasks.is_some() && state.due(every + settings.ms(Time::TasksBound), self.now());
-            if overdue || (idle && state.due(every, self.now())) {
+            let overdue = work.tasks.is_some() && state.passed(every + settings.ms(Time::TasksBound), self.now());
+            // A base that cannot be read has not moved.
+            let last_tip = state.last.as_ref().map(|r| r.tip.clone()).unwrap_or_default();
+            let tip = git.sha(&c.fetched_base()).unwrap_or(last_tip);
+            if overdue || (idle && state.due(every, self.now(), &tip)) {
                 due.push((state.last.map_or(i64::MIN, |r| r.at), c, overdue && !idle));
             }
         }

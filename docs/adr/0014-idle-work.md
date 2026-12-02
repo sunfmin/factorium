@@ -28,4 +28,5 @@ a fit's tasks would flood the tracker and conflict with each other.
 
 - A worker that wants room waits at most a tick for idle work.
 - A red run is a doctor finding until a later run is green; an answer of
-  no tasks is red.
+  no tasks is red. A red run is retried on the next idle host once the
+  base moves past its tip, without waiting for `every`.
