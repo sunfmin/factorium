@@ -27,7 +27,7 @@ const REPLY_BYTES: usize = 20_000;
 /// The one harness the owner chat runs on: his own sessions there are Claude Code's.
 const ON: Harness = Harness::ClaudeCode;
 
-/// A turn running beside the ticks: its run, where it runs, and its harness.
+/// A turn running beside the ticks: its run, and the directory holding its prompt and what it prints.
 pub(crate) struct Running {
     run: tokio::task::JoinHandle<Ran>,
     work: PathBuf,
