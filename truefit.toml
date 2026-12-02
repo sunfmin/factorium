@@ -1711,3 +1711,84 @@ says = "Every other host upgrades from the tap each `upgrade_every`, while no li
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:22"
 kept = "upgrade.rs ties the upgrade to `upgrade_every`, and upgrade.rs (src) holds it while moves_run(), but no scenario runs a move beside a due upgrade and sees it wait; a test that does is owed"
 kept_until = "2027-01-31"
+
+[[promise]]
+name = "asks-at-once-records-at-digest-at"
+says = "Asks and human items go at once; records only at `digest_at`"
+source = "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:24"
+check = ["test"]
+why = "factorium has no `truefit sim`, and no model has the notices; one tick sends what is due under the daemon's lock, and notices.rs sends an ask and a human item on the tick they come and holds the digest until `digest_at`, a minute before it and at it"
+
+[[promise]]
+name = "ask-heard-within-a-tick"
+says = "The owner hears of an ask within a tick, wherever he is."
+source = "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:42"
+check = ["test"]
+
+[[promise]]
+name = "feishu-answer-handled-once-only-the-owner-s"
+says = "Each tap and message is handled once, its event's or message's id kept in the database (ADR 0025). Only the owner's are; a tap's act is one of the seven the cards carry, else refused."
+source = "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:29"
+check = ["test"]
+
+[[promise]]
+name = "feishu-message-is-text-never-a-command"
+says = "A message is text, never a command: quoting an ask's card, a comment (and a ready while it waits); a one-record digest card, an overrule."
+source = "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:38"
+check = ["test"]
+
+[[promise]]
+name = "owner-chat-listed-since-last-handled"
+says = "as the message listener becomes ready, and every 5 minutes, the owner's chat is listed since the last handled."
+source = "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:41"
+kept = "feishu_answers.rs hears a message sent while no listener ran from the listing as the listener becomes ready, and lists again 6 minutes on, but no message there is one only the 5-minute listing could hear; a test that has one is owed"
+kept_until = "2027-01-31"
+
+[[promise]]
+name = "owner-chat-in-its-own-orca-terminal"
+says = "Each chat runs in an interactive Claude Code session in an Orca terminal of its own in that directory, titled `飞书 · <dir name>`, on the account stablehand picks (ADR 0009), with every setting source, as his own sessions there run."
+source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:23"
+check = ["test"]
+
+[[promise]]
+name = "owner-chat-prompt-waits-for-the-turn-s-end"
+says = "A turn's prompt, every message waiting, is typed through the session's outbox (ADR 0027) once no turn runs in it: a turn he types in the tab is his, replied nowhere, and a Feishu prompt waits for its end."
+source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:31"
+check = ["test"]
+
+[[promise]]
+name = "follow-reply-at-most-once"
+says = "Replies go to the message answered, each at most once, its key the idempotency key, kept as a notice's is"
+source = "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:32"
+check = ["test"]
+
+[[promise]]
+name = "follow-at-most-four-lines"
+says = "Comments after the first, and the steps between, stay doctor's and `issue show`'s: a follow is three or four lines at most."
+source = "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:52"
+check = ["test"]
+
+[[promise]]
+name = "tell-answers-at-once-tick-sends-once"
+says = "It answers at once and never waits on Feishu: the daemon's next tick sends each part as a card, as the bot, once, kept in the notice log as every notice is."
+source = "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:26"
+check = ["test"]
+why = "factorium has no `truefit sim`, and no model has the notices; the command only writes the queue and one tick sends it under the daemon's lock, and told.rs sees the command send nothing, the tick send it, and the next tick send it no second time"
+
+[[promise]]
+name = "tell-queues-nothing-exits-0"
+says = "It queues nothing, says why and exits 0 (a hook must never fail its session) while `feishu_owner` is unset, for empty text, and when `<id>` is an owner chat's own session, whose answer is replied already."
+source = "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:31"
+check = ["test"]
+
+[[promise]]
+name = "reply-to-a-tell-goes-to-the-owner-chat"
+says = "The owner's reply quoting a tell goes to the owner chat as an unquoted message does, its prompt opening with「回复你在终端里说的：」and the quoted text"
+source = "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:36"
+check = ["test"]
+
+[[promise]]
+name = "tell-within-a-tick-hook-waits-on-a-write"
+says = "What a control session says to the owner reaches him on Feishu within a tick, and a hook's turn waits only on a database write."
+source = "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:46"
+check = ["test"]
