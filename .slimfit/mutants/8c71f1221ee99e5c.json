@@ -1,0 +1,48 @@
+{
+  "tree": "a154fd2198168f8c0375b522174f87db9e9fa8a3+6f9cc611e31a29a1",
+  "picker": "codex:01a234a0-011e-7521-ad14-e720860bb97c:default",
+  "author": "claude-code:c663f854-2c1e-5b6a-a48e-01523573c4f9:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/harness/src/chat.rs:56:9: replace Harness::chat_prompted -> Option<bool> with None",
+        "why": "The scenarios write the transcript after typing, so they may miss a retry that types a prompt the session already accepted.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/outbox.rs:76:9: replace Sender::noun -> &'static str with \"\"",
+        "why": "The owner-chat failure scenario refuses terminal creation and never checks how an outbox delivery failure identifies the owner's message.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:478:9: replace SessionEnv::hand_over with ()",
+        "why": "The interactive terminal reads its secrets file after launch, and the stand-in does not execute the launch line to catch premature deletion.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/answers.rs:48:9: replace Listener::heard -> bool with true",
+        "why": "The removed between-ticks scenario exercised a quiet listener, while the replacement chat scenarios drive ticks directly and may miss redundant idle polling.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/settings.rs:214:9: replace Setting::what -> &'static str with \"\"",
+        "why": "The shown tests check the settings count and follow timing, so a blank description for follow_bound could escape both.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/owner_chat.rs:136: an_unquoted_message_is_taken_at_once_and_answered_by_a_session_in_the_owner_chat_dir",
+      "crates/factorium/tests/scenarios/owner_chat.rs:165: the_same_chat_resumes_its_session_until_the_owner_says_new",
+      "crates/factorium/tests/scenarios/owner_chat.rs:219: a_turn_past_its_bound_is_ended_and_one_that_fails_is_told_and_is_a_finding",
+      "crates/factorium/tests/scenarios/owner_chat.rs:273: a_turn_that_ends_between_ticks_is_replied_at_once_not_at_the_next_tick"
+    ]
+  },
+  "added_lines": 593
+}
