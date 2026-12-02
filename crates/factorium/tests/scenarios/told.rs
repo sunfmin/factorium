@@ -1,19 +1,24 @@
-//! What a control-center terminal session tells the owner on Feishu (docs/adr/0044):
-//! `owner tell` queues it at once and the daemon's tick sends it as a card through the
-//! stand-in `lark-cli`, split as the owner chat's replies are; a question is marked so; an
-//! owner chat's session sends nothing while the owner chat's own turn runs in it, and tells
-//! as any session otherwise; with no `feishu_owner` nothing is sent and the command still
-//! answers; what fails is a finding past `notice_bound`; and the owner's reply quoting one
-//! goes to the owner chat with the quoted text first.
+//! What the sessions run in `owner_chat_dir` say to the owner (docs/adr/0045), told him on
+//! Feishu: the tick reads what their files (stand-ins, written here as Claude Code writes them)
+//! gained, and sends a turn's final message once it ended, and each question asked at once,
+//! each once, through the stand-in `lark-cli`, split as the owner chat's replies are. A turn
+//! the owner chat typed is replied instead; one interrupted says nothing; nothing written
+//! before the tick first reads the files is sent. What fails is a finding past
+//! `notice_bound`, and the owner's reply quoting one goes to the owner chat with the quoted
+//! text first.
 
-use serde_json::json;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use factorium::host::Host;
+use factorium_domain::when;
+use factorium_harness::{Harness, Home};
+use serde_json::{Value, json};
 
 use crate::fixture::{OWNER, World};
 use crate::owner_chat::{answers, chat, chatting, replies, say_quoting as say, terminal};
 
-async fn owner_set(w: &World) {
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
-}
+const ON: Harness = Harness::ClaudeCode;
 
 /// Each card delivered, oldest first, as its message_id and its JSON.
 fn cards(w: &World) -> Vec<(String, String)> {
@@ -21,14 +26,52 @@ fn cards(w: &World) -> Vec<(String, String)> {
     shown.into_iter().map(|(id, c)| (id, c.to_string())).collect()
 }
 
-#[tokio::test]
-async fn a_tell_is_queued_at_once_and_the_tick_sends_it_as_one_card_counted_in_doctor() {
-    let w = World::new();
-    owner_set(&w).await;
-    let told = w.app.owner_tell("sess-1", "## 做完了\n\n合进 proving 了。", false).await.unwrap();
-    assert_eq!((told["queued"].clone(), told["parts"].clone()), (json!(true), json!(1)), "{told}");
-    assert!(cards(&w).is_empty(), "the command sends nothing itself: {told}");
+fn home(w: &World) -> Home {
+    ON.home(&w.host.home(), None, &w.data().kept(ON.key()))
+}
 
+/// The file of session `session` run in `dir`, made empty if it is not there.
+fn file(w: &World, dir: &Path, session: &str) -> PathBuf {
+    ON.chat_stand_in(&home(w), (&dir.to_string_lossy(), session), None, None, false, 0).unwrap();
+    let files = ON.session_files(&home(w), &dir.to_string_lossy());
+    files.into_iter().find(|f| f.file_stem().is_some_and(|s| s == session)).expect("its file")
+}
+
+/// Session `session` run in `dir` writes `lines`, now.
+fn writes(w: &World, dir: &Path, session: &str, lines: &[Value]) {
+    let mut f = std::fs::File::options().append(true).open(file(w, dir, session)).unwrap();
+    for l in lines {
+        let mut l = l.clone();
+        (l["timestamp"], l["isSidechain"]) = (json!(when::utc(w.app_now())), json!(false));
+        writeln!(f, "{l}").unwrap();
+    }
+}
+
+fn prompt(text: &str) -> Value {
+    json!({ "type": "user", "message": { "role": "user", "content": text } })
+}
+
+fn said(id: &str, stop: &str, block: Value) -> Value {
+    json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "stop_reason": stop, "content": [block] } })
+}
+
+fn text(t: &str) -> Value {
+    json!({ "type": "text", "text": t })
+}
+
+fn thinking() -> Value {
+    json!({ "type": "thinking", "thinking": "hm" })
+}
+
+/// A turn: its prompt `asked`, then its final message `id`, a thinking line and a text line.
+fn turn(asked: &str, id: &str, answer: &str) -> Vec<Value> {
+    vec![prompt(asked), said(id, "end_turn", thinking()), said(id, "end_turn", text(answer))]
+}
+
+#[tokio::test]
+async fn a_turn_ending_in_a_thinking_line_then_a_text_line_sends_that_text_once() {
+    let (w, dir) = chatting().await;
+    writes(&w, &dir, "sess-1", &turn("好了吗", "m1", "## 做完了\n\n合进 proving 了。"));
     w.tick().await;
     let sent = cards(&w);
     assert_eq!(sent.len(), 1, "{sent:?}");
@@ -41,12 +84,24 @@ async fn a_tell_is_queued_at_once_and_the_tick_sends_it_as_one_card_counted_in_d
 }
 
 #[tokio::test]
-async fn a_long_tell_is_split_as_the_owner_chat_s_replies_are() {
-    let w = World::new();
-    owner_set(&w).await;
+async fn a_final_message_read_before_its_text_is_sent_once_its_text_is_written() {
+    let (w, dir) = chatting().await;
+    writes(&w, &dir, "sess-1", &[prompt("好了吗"), said("m1", "tool_use", text("still looking"))]);
+    writes(&w, &dir, "sess-1", &[said("m2", "end_turn", thinking())]);
+    w.tick().await;
+    assert!(cards(&w).is_empty(), "neither an interim line nor a thinking line: {:?}", cards(&w));
+    writes(&w, &dir, "sess-1", &[said("m2", "end_turn", text("all done"))]);
+    w.tick().await;
+    let sent = cards(&w);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].1.contains("all done") && !sent[0].1.contains("still looking"), "{}", sent[0].1);
+}
+
+#[tokio::test]
+async fn a_long_final_message_is_split_as_the_owner_chat_s_replies_are() {
+    let (w, dir) = chatting().await;
     let (first, second) = ("a".repeat(15_000), "b".repeat(10_000));
-    let told = w.app.owner_tell("sess-1", &format!("{first}\n{second}"), false).await.unwrap();
-    assert_eq!(told["parts"], json!(2), "{told}");
+    writes(&w, &dir, "sess-1", &turn("long", "m1", &format!("{first}\n{second}")));
     w.tick().await;
     let sent = cards(&w);
     assert_eq!(sent.len(), 2, "{sent:?}");
@@ -55,76 +110,85 @@ async fn a_long_tell_is_split_as_the_owner_chat_s_replies_are() {
 }
 
 #[tokio::test]
-async fn a_question_is_sent_marked_as_one_and_says_where_he_can_answer() {
-    let w = World::new();
-    owner_set(&w).await;
-    w.app.owner_tell("sess-1", "先合 A 还是 B？", true).await.unwrap();
+async fn an_ask_user_question_line_sends_one_question_with_its_options_at_once() {
+    let (w, dir) = chatting().await;
+    let call = json!({ "type": "tool_use", "id": "toolu_1", "name": "AskUserQuestion", "input": { "questions": [
+        { "question": "先合 A 还是 B？", "header": "合并", "multiSelect": false,
+          "options": [{ "label": "A", "description": "先合 A" }, { "label": "B", "description": "先合 B" }] }
+    ] } });
+    writes(&w, &dir, "sess-1", &[prompt("合哪个"), said("m1", "tool_use", call)]);
     w.tick().await;
-    let (_, card) = &cards(&w)[0];
+    w.tick().await;
+    let sent = cards(&w);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let card = &sent[0].1;
     assert!(card.contains("在问你"), "{card}");
-    assert!(card.contains("先合 A 还是 B？"), "{card}");
+    assert!(card.contains("先合 A 还是 B？") && card.contains("先合 A") && card.contains("先合 B"), "{card}");
     assert!(card.contains("终端里回答") && card.contains("回复这条"), "{card}");
 }
 
 #[tokio::test]
-async fn with_no_owner_set_nothing_is_sent_and_it_answers_why() {
-    let w = World::new();
-    let told = w.app.owner_tell("sess-1", "好了", false).await.unwrap();
-    assert_eq!(told["queued"], json!(false), "{told}");
-    assert!(told["why"].as_str().unwrap().contains("feishu_owner is not set"), "{told}");
-    owner_set(&w).await;
-    w.tick().await;
-    assert!(cards(&w).is_empty(), "nothing kept to send later");
-}
-
-#[tokio::test]
-async fn empty_text_sends_nothing_and_answers_why() {
-    let w = World::new();
-    owner_set(&w).await;
-    let told = w.app.owner_tell("sess-1", " \n", false).await.unwrap();
-    assert_eq!((told["queued"].clone(), told["why"].is_string()), (json!(false), true), "{told}");
-    w.tick().await;
-    assert!(cards(&w).is_empty());
-}
-
-#[tokio::test]
-async fn an_owner_chat_s_session_sends_nothing_while_its_turn_runs_its_answer_is_replied_then() {
+async fn a_turn_the_owner_chat_typed_sends_nothing_its_answer_is_replied() {
     let (w, dir) = chatting().await;
     say(&w, "om_m1", "看看", 1_000, None);
     w.tick().await;
-    // The session's Stop hook runs as its turn ends, before the tick reads that end.
     answers(&w, &dir, "看过了").await;
-    let session = chat(&w).await["session"].as_str().unwrap().to_string();
-    let told = w.app.owner_tell(&session, "看过了", false).await.unwrap();
-    assert_eq!((told["queued"].clone(), told["skipped"].clone()), (json!(false), json!("owner_chat")), "{told}");
+    w.tick().await;
     w.tick().await;
     assert!(cards(&w).is_empty(), "{:?}", cards(&w));
-    assert_eq!(replies(&w).len(), 1, "the answer is replied instead: {:?}", replies(&w));
-}
+    assert_eq!(replies(&w), vec![("om_m1".to_string(), "看过了".to_string())]);
 
-#[tokio::test]
-async fn an_owner_chat_s_session_with_no_turn_of_its_own_running_tells_as_any_session() {
-    let (w, dir) = chatting().await;
-    say(&w, "om_m1", "看看", 1_000, None);
-    w.tick().await;
-    answers(&w, &dir, "看过了").await;
-    w.tick().await;
-    // A turn he typed in its terminal: the owner chat replies none of it.
+    // A turn he typed in its terminal: the owner chat replies none of it, so it is told.
     let session = chat(&w).await["session"].as_str().unwrap().to_string();
-    let told = w.app.owner_tell(&session, "你在终端里问的，做完了", false).await.unwrap();
-    assert_eq!(told["queued"], json!(true), "{told}");
+    writes(&w, &dir, &session, &turn("你在终端里问的", "m9", "做完了"));
     w.tick().await;
     let sent = cards(&w);
     assert_eq!(sent.len(), 1, "{sent:?}");
-    assert!(sent[0].1.contains("你在终端里问的，做完了"), "{}", sent[0].1);
-    assert_eq!(w.doctor().await["notices"]["sent"], json!(1));
+    assert!(sent[0].1.contains("做完了"), "{}", sent[0].1);
+}
+
+#[tokio::test]
+async fn turns_written_before_the_first_read_and_an_interrupted_turn_send_nothing() {
+    let w = World::new();
+    let dir = w.dir.join("control");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    writes(&w, &dir, "old", &turn("before", "m1", "written before"));
+    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.app.settings_set_given(Some("owner_chat_dir"), Some(&dir.to_string_lossy())).await.unwrap();
+    w.tick().await;
+    w.tick().await;
+    assert!(cards(&w).is_empty(), "no backlog: {:?}", cards(&w));
+
+    let stopped = json!({ "type": "user", "interruptedMessageId": "m2", "message": { "role": "user", "content": "[Request interrupted by user]" } });
+    writes(&w, &dir, "old", &[prompt("do it"), said("m2", "tool_use", text("starting")), stopped]);
+    w.tick().await;
+    assert!(cards(&w).is_empty(), "an interrupted turn: {:?}", cards(&w));
+
+    writes(&w, &dir, "old", &turn("after", "m3", "written after"));
+    w.tick().await;
+    let sent = cards(&w);
+    assert!(sent.len() == 1 && sent[0].1.contains("written after"), "{sent:?}");
+}
+
+#[tokio::test]
+async fn what_is_written_while_owner_chat_dir_is_unset_is_never_sent() {
+    let (w, dir) = chatting().await;
+    w.app.settings_set_given(Some("owner_chat_dir"), Some("")).await.unwrap();
+    w.tick().await;
+    writes(&w, &dir, "sess-1", &turn("meanwhile", "m1", "while unset"));
+    w.tick().await;
+    w.app.settings_set_given(Some("owner_chat_dir"), Some(&dir.to_string_lossy())).await.unwrap();
+    w.tick().await;
+    w.tick().await;
+    assert!(cards(&w).is_empty(), "{:?}", cards(&w));
 }
 
 #[tokio::test]
 async fn a_tell_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding() {
-    let w = World::new();
+    let (w, dir) = chatting().await;
     w.app.settings_set_given(Some("feishu_owner"), Some("ou_nobody")).await.unwrap();
-    w.app.owner_tell("sess-1", "好了", false).await.unwrap();
+    writes(&w, &dir, "sess-1", &turn("好了吗", "m1", "好了"));
     w.tick().await;
     assert!(w.findings().await.iter().all(|f| !f["key"].as_str().unwrap().starts_with("notice:tell:")), "not yet");
     w.advance(35);
@@ -135,8 +199,8 @@ async fn a_tell_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding() 
 
 #[tokio::test]
 async fn the_owner_s_reply_quoting_a_tell_goes_to_the_owner_chat_with_the_quoted_text_first() {
-    let (w, _dir) = chatting().await;
-    w.app.owner_tell("sess-ctl", "要不要把 v2 也发了？", true).await.unwrap();
+    let (w, dir) = chatting().await;
+    writes(&w, &dir, "sess-ctl", &turn("v2?", "m1", "要不要把 v2 也发了？"));
     w.tick().await;
     let (card, _) = cards(&w)[0].clone();
 
@@ -151,13 +215,11 @@ async fn the_owner_s_reply_quoting_a_tell_goes_to_the_owner_chat_with_the_quoted
 
 #[tokio::test]
 async fn with_no_owner_chat_a_reply_quoting_a_tell_is_told_to_answer_in_the_terminal() {
-    let w = World::new();
-    owner_set(&w).await;
-    w.tick().await;
-    w.tick().await;
-    w.app.owner_tell("sess-ctl", "先合哪个？", true).await.unwrap();
+    let (w, dir) = chatting().await;
+    writes(&w, &dir, "sess-ctl", &turn("which", "m1", "先合哪个？"));
     w.tick().await;
     let (card, _) = cards(&w)[0].clone();
+    w.app.settings_set_given(Some("owner_chat_dir"), Some("")).await.unwrap();
     say(&w, "om_r1", "A", 2_000, Some(&card));
     w.tick().await;
     let replied = replies(&w);

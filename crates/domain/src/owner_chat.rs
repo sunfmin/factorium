@@ -98,13 +98,6 @@ impl Chats {
         })
     }
 
-    /// Whether a chat's own turn runs in session `session`: its answer, the tell of that
-    /// session's turn, is replied on Feishu. A turn the owner typed in its terminal is no
-    /// chat's turn, and nothing replies it.
-    pub fn replies(&self, session: &str) -> bool {
-        self.chats.values().any(|c| c.turn.is_some() && c.session.as_deref() == Some(session))
-    }
-
     /// Whether a message `id` is known: waiting, or given to a turn running.
     fn holds(&self, id: &str) -> bool {
         let given = |c: &Chat| c.turn.iter().flat_map(|t| &t.given).any(|s| s.id == id);

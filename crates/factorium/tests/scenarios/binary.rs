@@ -1196,28 +1196,3 @@ fn a_daemon_whose_data_directory_is_deleted_ends_by_itself() {
     let db = data.join("factorium.db");
     assert!(said["why"].as_str().is_some_and(|w| w.contains(&*db.to_string_lossy())), "{said}");
 }
-
-/// `owner tell`, as a control center's hook runs it: the text on stdin, and exit 0 when it
-/// sends nothing, so the session it ends is never failed.
-#[test]
-fn owner_tell_reads_stdin_and_exits_zero_when_it_sends_nothing() {
-    let dir = Dir::new();
-    let tell = |input: &[u8]| {
-        let mut cmd = bin(&dir);
-        cmd.args(["owner", "tell", "--session", "s1", "--question"]);
-        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        child.stdin.take().unwrap().write_all(input).unwrap();
-        let out = child.wait_with_output().unwrap();
-        (out.status.success(), serde_json::from_slice::<Value>(&out.stdout).unwrap())
-    };
-    let (ok, answer) = tell(b"which one?");
-    assert!(ok && answer["queued"] == json!(false), "{answer}");
-    assert!(answer["why"].as_str().unwrap().contains("feishu_owner"), "{answer}");
-    assert!(run(&dir, &["settings", "feishu_owner", "ou_owner"]).0);
-    let (ok, answer) = tell("先合 A 还是 B？".as_bytes());
-    assert_eq!(
-        (ok, answer["queued"].clone(), answer["question"].clone()),
-        (true, json!(true), json!(true)),
-        "{answer}"
-    );
-}

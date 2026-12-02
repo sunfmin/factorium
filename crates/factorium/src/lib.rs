@@ -30,6 +30,7 @@ mod service;
 mod session;
 mod spent;
 mod swap;
+mod told;
 mod upgrade;
 mod wait;
 mod watch;

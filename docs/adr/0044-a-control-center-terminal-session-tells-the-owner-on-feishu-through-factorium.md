@@ -1,6 +1,6 @@
 # 44. A control-center terminal session tells the owner on Feishu, through factorium
 
-Status: accepted
+Status: superseded by [ADR 0045](0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md)
 
 ## Context
 

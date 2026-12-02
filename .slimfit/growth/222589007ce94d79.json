@@ -1,0 +1,10 @@
+{
+  "tree": "564e7b4f07837d453b8473ed2f3f00767fee1eea+0afe237831c2c0f9",
+  "lines": 168,
+  "serves": "factorium#532",
+  "considered": "chatted's end reading (now sharing texts() with spoke), the owner chat's REPLY_BYTES split and owner_chat::parts, the existing Tell notice/QueueTell/told() reply path (all reused), and owner tell's queueing (deleted)",
+  "reviewer": "codex:01a235ed-d356-74f0-8e27-94644154b846:default",
+  "author": "claude-code:c05eb4cc-e4e2-53f9-a41a-3a6b809e11a0:opus",
+  "cut": "In crates/factorium/src/told.rs, pass the unread bytes directly to the parser and drop the second newline scan. In crates/harness/src/chat.rs and crates/harness/src/harness/claude_code.rs, have `spoke` decode complete lines and count their raw bytes, share final-message text extraction with `chatted`, and keep only the pending message's offset, ID and timestamp until text arrives. Drop empty `Ended` events since they never queue a tell.",
+  "answer": "All made: told.rs passes the read bytes straight to spoke (no newline scan); spoke keeps only the pending final message's offset and id, emits Ended from the line holding its text, drops empty Ended, and shares texts() with chatted. The rest is the watcher, its marks, and the question rendering the issue asks for."
+}

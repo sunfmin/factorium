@@ -335,7 +335,7 @@ impl App {
             return Ok(None);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        // A tell quoted (ADR 0044) is the owner chat's, its prompt carrying the quoted text first.
+        // A tell quoted (ADR 0045) is the owner chat's, its prompt carrying the quoted text first.
         let told = m.quoted.iter().find_map(|q| log.told(q));
         if let Some(t) = told {
             m.text = format!("{TOLD}{}\n\n{}", t.text.trim(), m.text.trim());

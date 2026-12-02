@@ -150,7 +150,7 @@ pub enum Top {
     /// Answers the engine accounts as stablehand's books say now: the `accounts` of `stablehand status`, each with its windows and pace. stablehand is their one home: none is kept here.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Accounts,
-    /// Answers the settings; with a name, one; with a value, sets it. A setting's value is a whole number in its unit, but `feishu_owner` and `digest_at`'s, text (`""` unsets it, back to its default): with `feishu_owner` set, each issue that starts waiting for a person and the owner's part of each watch report are sent to him on Feishu as a card, at once, through `lark-cli` as its bot, and the Decided records made since the last digest once a day at `digest_at`, and what a terminal session queues with `owner tell` at the next tick; each sent once, and an ask's card replaced once it stops waiting. The owner answers on Feishu: each tap of a card's button or form, and each reply quoting a card, is heard by a `lark-cli event consume` listener the daemon keeps running and applied once, as his command (`issue ready`, `issue close`, `issue comment`, `decided --overrule`, or a closed issue filed again), against the issue's or record's standing now; a tap is answered on its card at once, a message by the bot. Each answer that acted on an issue (all but a close) is then followed on it, and replied to in Feishu, once each: the worker that took it (its engine and account), its first comment after the answer, and how it ended (landed, closed, or waiting for him again), or, `follow_bound` after the answer, that no worker took it, with its status and waits. doctor's `notices` says to whom, or why nothing is sent, the cards sent, the follows open and their replies, and what fails to; one failing past `notice_bound`, or a listener not ready for `listen_bound`, is a finding.
+    /// Answers the settings; with a name, one; with a value, sets it. A setting's value is a whole number in its unit, but `feishu_owner` and `digest_at`'s, text (`""` unsets it, back to its default): with `feishu_owner` set, each issue that starts waiting for a person and the owner's part of each watch report are sent to him on Feishu as a card, at once, through `lark-cli` as its bot, and the Decided records made since the last digest once a day at `digest_at`; with `owner_chat_dir` set too, what each Claude Code session run in that directory says to him, read from its session files at each tick: a turn's final message once it ended, and each question it asks (AskUserQuestion) at once, marked a question, but nothing of a turn the owner chat typed itself (its answer is replied) or one interrupted, and nothing written before the daemon first read the files; each sent once, and an ask's card replaced once it stops waiting. The owner answers on Feishu: each tap of a card's button or form, and each reply quoting a card, is heard by a `lark-cli event consume` listener the daemon keeps running and applied once, as his command (`issue ready`, `issue close`, `issue comment`, `decided --overrule`, or a closed issue filed again), against the issue's or record's standing now; a tap is answered on its card at once, a message by the bot. Each answer that acted on an issue (all but a close) is then followed on it, and replied to in Feishu, once each: the worker that took it (its engine and account), its first comment after the answer, and how it ended (landed, closed, or waiting for him again), or, `follow_bound` after the answer, that no worker took it, with its status and waits. doctor's `notices` says to whom, or why nothing is sent, the cards sent, the follows open and their replies, and what fails to; one failing past `notice_bound`, or a listener not ready for `listen_bound`, is a finding.
     ///
     /// With `--resource <name>`, the host's named resources instead (a device every checkout's workers share): with `--slots`, declares it (how many hold it at once; 1 is a mutex) and `--note` (what it is); with `--remove`, takes it away. Answers every resource declared. A change of slots applies from the next ask for it. `host`, the machine's load by the room rule, is never declared.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
@@ -166,9 +166,6 @@ pub enum Top {
         #[arg(long, requires = "resource")]
         remove: bool,
     },
-    /// What reaches the owner on Feishu from elsewhere than factorium's own work.
-    #[command(subcommand, next_help_heading = OWNER, verbatim_doc_comment)]
-    Owner(OwnerCmd),
     /// A worker's commands.
     #[command(subcommand, next_help_heading = "Run by a worker", verbatim_doc_comment)]
     Worker(WorkerCmd),
@@ -178,20 +175,6 @@ pub enum Top {
     /// The hook a session runs before each tool call: refuses what its session may not run.
     #[command(hide = true, next_help_heading = "Run by a session's hook", verbatim_doc_comment)]
     Guard { harness: String },
-}
-
-#[derive(Subcommand)]
-pub enum OwnerCmd {
-    /// Tells the owner on Feishu what a terminal session of his control center said to him: the markdown on stdin, from the session `--session` names; a hook (Stop, or PreToolUse on AskUserQuestion) runs it. It queues the text and answers at once, `{"queued": true, "to", "question", "parts", "keys"}`, never waiting on Feishu; the daemon's next tick sends it as the bot, a card per part, split as the owner chat's replies are (20 000 bytes), each once. With `--question` the card is marked a question and says he can answer in the terminal or by replying to it on Feishu; a reply quoting it goes to the owner chat (the setting `owner_chat_dir`) as an unquoted message does, its prompt opening with `回复你在终端里说的：` and the quoted text. Each part is a notice: doctor's `notices` counts it in `sent`, and one failing past `notice_bound` is a finding (`notice:tell:…`). It queues nothing, answers `queued` false and `why`, and exits 0, never failing the session that runs it: while `feishu_owner` is unset; for empty stdin; and for an owner chat's session while a turn of the owner chat runs in it (`skipped` `owner_chat`), whose answer is replied on Feishu; a turn the owner typed in that session's terminal is told as any session's.
-    #[command(verbatim_doc_comment)]
-    Tell {
-        /// The session that tells it: its id, as the hook's input names it.
-        #[arg(long, verbatim_doc_comment)]
-        session: String,
-        /// It asks the owner something.
-        #[arg(long, verbatim_doc_comment)]
-        question: bool,
-    },
 }
 
 #[derive(Subcommand)]
@@ -694,10 +677,6 @@ impl Top {
                 app.resource_declare(&resource, declared, remove).await
             }
             Top::Settings { name, value, .. } => app.settings_set_given(name.as_deref(), value.as_deref()).await,
-            Top::Owner(OwnerCmd::Tell { session, question }) => {
-                let text = body_text(None, Some(PathBuf::from("-")))?.unwrap_or_default();
-                app.owner_tell(&session, &text, question).await
-            }
             Top::Worker(w) => match w {
                 WorkerCmd::Gate => app.worker_gate(worker_id()?).await,
                 WorkerCmd::Done { no_landing } => app.worker_done(worker_id()?, no_landing.as_deref()).await,

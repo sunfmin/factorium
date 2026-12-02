@@ -92,6 +92,12 @@
     "sentence": "A green run is recorded against the tree it ran on, so the same tree is never gated twice.",
     "source": "SPEC.md:41"
   },
+  "0df3c6cec835": {
+    "mark": "not",
+    "sentence": "Only Claude Code sessions are read, as only they run there.",
+    "source": "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md:48",
+    "why": "a scope statement of which sessions are read, not a promise a check keeps"
+  },
   "0ec1cc1cbd36": {
     "mark": "promise",
     "sentence": "Records made before numbers were given take theirs once, oldest first by when they were made (a body's, when its issue was filed), before any new one takes the next: an open issue's as an event of its issue; a closed one takes no event (its stream has ended), so the sequence's stream places them, each named by its issue and its place in it (a comment's index, a body record's head), never copied.",
@@ -246,9 +252,10 @@
     "why": "truefit.toml is the check registry itself, not code that keeps a promise: each fix (factorium#186-189) changed it only to register a [[model]] (worktrees, worktrees-run, line, line-live), name its covers (the claim's Over/Clear among them), or move a model's pinned commit. The promises those fixes keep (one owner, work never lost, a landing at most once, one claim at a time) are registered with those model checks, whose covers name the code they stand for."
   },
   "26cbcbfb3eb0": {
-    "mark": "promise",
+    "mark": "not",
     "sentence": "The owner's reply quoting a tell goes to the owner chat as an unquoted message does, its prompt opening with「回复你在终端里说的：」and the quoted text: the terminal session may not be one factorium can type into, or may have ended, while the owner chat always runs.",
-    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:36"
+    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:38",
+    "why": "ADR 0044 is superseded by ADR 0045: owner tell is removed, its promises are no longer the system's"
   },
   "275ff088ad87": {
     "mark": "promise",
@@ -780,6 +787,12 @@
     "sentence": "Only after the step passes does the daemon tag, `brew upgrade` (its tap already holds the new formula, published by the run it waited for) and prove the new binary before switching to it.",
     "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:45"
   },
+  "97ea727dcf65": {
+    "mark": "not",
+    "sentence": "It queues nothing, says why and exits 0 (a hook must never fail its session) while `feishu_owner` is unset, for empty text, and when `<id>` is an owner chat's session with a turn of the owner chat running, whose answer is replied.",
+    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:31",
+    "why": "ADR 0044 is superseded by ADR 0045: owner tell is removed, its promises are no longer the system's"
+  },
   "98d94faaae9a": {
     "mark": "promise",
     "sentence": "Each reaches the worker at most once: the line `tell` or `restart` types is its delivery, nothing types it again, and a worker's own escalation is typed back at no one.",
@@ -920,9 +933,10 @@
     "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:14"
   },
   "b0cba52143f9": {
-    "mark": "promise",
+    "mark": "not",
     "sentence": "What a control session says to the owner reaches him on Feishu within a tick, and a hook's turn waits only on a database write.",
-    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:46"
+    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:48",
+    "why": "ADR 0044 is superseded by ADR 0045: owner tell is removed, its promises are no longer the system's"
   },
   "b12fef398804": {
     "mark": "not",
@@ -968,9 +982,10 @@
     "source": "SPEC.md:39"
   },
   "bbcc55272c0d": {
-    "mark": "promise",
+    "mark": "not",
     "sentence": "It answers at once and never waits on Feishu: the daemon's next tick sends each part as a card, as the bot, once, kept in the notice log as every notice is.",
-    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:26"
+    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:26",
+    "why": "ADR 0044 is superseded by ADR 0045: owner tell is removed, its promises are no longer the system's"
   },
   "be311544eb70": {
     "mark": "not",
