@@ -259,3 +259,44 @@ pub fn chosen(chose: &str, options: &[Labeled]) -> Option<String> {
     let word: String = chose.trim().chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
     options.iter().find(|o| o.label == word).map(|o| o.label.clone())
 }
+
+/// What the owner's overrule of record `id` opens with: [`overrule_in`] reads it back by it.
+fn overrule_head(id: u64) -> String {
+    format!("Felix overrules {}:", name(id))
+}
+
+/// The owner's overrule of record `id`, `r`, as a comment: `text`, then, on
+/// its open issue, the record's what and Undo lines quoted; on the follow-up
+/// filed for it (`filed`), that its issue had closed.
+pub fn overrule_comment(id: u64, r: &Record, text: &str, filed: bool) -> String {
+    let undo = r.undo.as_ref().map(|u| format!("\n> Undo: {u}")).unwrap_or_default();
+    let tail = if filed {
+        "Its issue had closed: this issue carries it out.".to_string()
+    } else {
+        format!("The decision it overrules:\n> {}{undo}", r.what)
+    };
+    format!("{} {}\n\n{tail}", overrule_head(id), text.trim())
+}
+
+/// The owner's text of the overrule of record `id` comment `text` is, if it is one.
+pub fn overrule_in(id: u64, text: &str) -> Option<String> {
+    let rest = text.strip_prefix(&overrule_head(id))?;
+    Some(rest.rsplit_once("\n\n").map_or(rest, |(said, _)| said).trim().into())
+}
+
+/// The follow-up an overrule of record `id`, `r`, of `issue` (closed) files,
+/// from proving's tip as `based` says: its title and body.
+pub fn overrule_issue(id: u64, r: &Record, issue: &str, text: &str, based: &str) -> (String, String) {
+    let (text, d) = (text.trim(), name(id));
+    let title = format!("Overrule {d}: {}", text.lines().next().unwrap_or_default().trim());
+    let fields: String = [("Options", &r.options), ("Chose", &r.chose), ("Undo", &r.undo)]
+        .iter()
+        .filter_map(|(k, v)| Some(format!("> {k}: {}\n", v.as_ref()?)))
+        .collect();
+    let quoted: String = text.lines().map(|l| format!("> {l}\n")).collect();
+    let body = format!(
+        "{based}\n\nThe owner overrules {d}, a decision made in {issue}, which has closed:\n\n> Decided by {}: {}\n{}\nThe owner's text:\n\n{quoted}\nUndo the decision as its Undo line says, then do what the owner's text says.\n",
+        r.who, r.what, fields,
+    );
+    (title, body)
+}

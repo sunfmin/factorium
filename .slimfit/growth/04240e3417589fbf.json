@@ -1,0 +1,10 @@
+{
+  "tree": "3dd7f636029c8eed8bda252170ef97c33a74129b+d1fba762150c532c",
+  "lines": 82,
+  "serves": "factorium#503",
+  "considered": "issue_comment and issue_add reused for both writes; decided_view's record lookup reused for --overrule; Found and records() reused; the overrule parser cut to the owner's text, the follow-up told by its issue",
+  "reviewer": "codex:01a2342b-f63b-7580-8e34-bcde512c0c6f:default",
+  "author": "claude-code:8a3884b2-6b2a-5fd9-802d-e411f1837b22:opus",
+  "cut": "In crates/factorium/src/doctor.rs, keep the Decided lookup, rendering, and overrule methods together so crates/factorium/src/overrule.rs and its declaration in crates/factorium/src/lib.rs can go, and reuse the original issue reference in both write branches. In crates/domain/src/decided.rs, render the optional quoted fields with one filter_map and collect directly into a String. In crates/factorium/tests/scenarios/overrule.rs, share the checkout, issue, and decision setup across the waiting, closed, and refusal scenarios.",
+  "answer": "Made all three: overrule.rs folded into doctor.rs and its mod removed, the issue reference built once for both branches; the quoted fields one filter_map collected into a String; the scenarios share one recorded() setup"
+}
