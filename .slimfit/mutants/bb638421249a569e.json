@@ -1,0 +1,40 @@
+{
+  "tree": "7b8fab67e7e3289dce2b0259ca879687b8751951+d1fba762150c532c",
+  "picker": "codex:01a235f4-f89d-79d1-83a8-ebe745713106:default",
+  "author": "claude-code:522bd5da-b6ff-5346-927e-836454df88d9:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/feishu.rs:208:9: replace Feishu<'_>::react -> Result<(), String> with Ok(())",
+        "why": "The quoted-tell scenarios verify the prompt and reply, so silently dropping the Feishu reaction could pass.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/accounts.rs:149:9: replace App::account_home -> Option<PathBuf> with None",
+        "why": "The new session-file fixtures use the default Claude Code home, so an account-home lookup that always returns None could pass.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:359:5: replace listen_key -> String with String::new()",
+        "why": "The tell scenarios keep one Feishu listener identity per run and could miss a key that collapses distinct listeners.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/binary.rs:1203: owner_tell_reads_stdin_and_exits_zero_when_it_sends_nothing",
+      "crates/factorium/tests/scenarios/told.rs:25: a_tell_is_queued_at_once_and_the_tick_sends_it_as_one_card_counted_in_doctor",
+      "crates/factorium/tests/scenarios/told.rs:44: a_long_tell_is_split_as_the_owner_chat_s_replies_are",
+      "crates/factorium/tests/scenarios/told.rs:58: a_question_is_sent_marked_as_one_and_says_where_he_can_answer",
+      "crates/factorium/tests/scenarios/told.rs:70: with_no_owner_set_nothing_is_sent_and_it_answers_why",
+      "crates/factorium/tests/scenarios/told.rs:81: empty_text_sends_nothing_and_answers_why",
+      "crates/factorium/tests/scenarios/told.rs:91: an_owner_chat_s_session_sends_nothing_while_its_turn_runs_its_answer_is_replied_then",
+      "crates/factorium/tests/scenarios/told.rs:106: an_owner_chat_s_session_with_no_turn_of_its_own_running_tells_as_any_session"
+    ]
+  },
+  "added_lines": 231
+}
