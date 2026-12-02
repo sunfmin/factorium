@@ -1,8 +1,10 @@
 //! The owner chat: the owner's Feishu messages that quote no card, each
-//! chat's answered by one headless session in `owner_chat_dir`, one turn at
-//! a time, resumed until he says [`FRESH`]. What waits for a turn, the turn
-//! running, the session each chat continues and what each turn took are kept
-//! here; running the turn and replying are the effect crate's `owner_chat`.
+//! chat's typed, one turn at a time, into one interactive session in
+//! `owner_chat_dir`, in a terminal of its own, resumed until he says
+//! [`FRESH`]. What waits for a turn, the turn running, the session and
+//! terminal each chat continues and what each turn took are kept here;
+//! opening the terminal, typing and replying are the effect crate's
+//! `owner_chat`.
 
 use std::collections::BTreeMap;
 
@@ -36,12 +38,14 @@ pub struct Turn {
     pub started: i64,
 }
 
-/// One Feishu chat: the session it continues, the messages waiting for its
-/// next turn, in order, and its turn running.
+/// One Feishu chat: the session it continues, the terminal that session
+/// runs in, the messages waiting for its next turn, in order, and its turn
+/// running.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Chat {
     pub session: Option<String>,
+    pub terminal: Option<String>,
     pub waiting: Vec<Said>,
     pub turn: Option<Turn>,
 }
@@ -157,6 +161,10 @@ pub enum ChatEvent {
     /// The turn of `chat` ended, what it took, and the session it continues
     /// from now (none: as it was); `failed`, why it failed.
     Ended { chat: String, session: Option<String>, took: Took, failed: Option<String> },
+    /// The session `session` of `chat` runs in terminal `terminal` now.
+    Opened { chat: String, terminal: String, session: String },
+    /// The terminal of `chat` is gone.
+    Closed { chat: String },
 }
 
 pub struct OwnerChat;
@@ -173,7 +181,7 @@ impl Aggregate for OwnerChat {
                 let c = s.chats.entry(chat).or_default();
                 c.waiting.drain(..fresh.len() + given.len());
                 if !fresh.is_empty() {
-                    c.session = None;
+                    (c.session, c.terminal) = (None, None);
                 }
                 c.turn = (!given.is_empty()).then_some(Turn { given, started: at });
             }
@@ -184,6 +192,11 @@ impl Aggregate for OwnerChat {
                 s.took.push(took);
                 s.failed = failed.map(|why| Failed { at: took.at, why });
             }
+            ChatEvent::Opened { chat, terminal, session } => {
+                let c = s.chats.entry(chat).or_default();
+                (c.terminal, c.session) = (Some(terminal), Some(session));
+            }
+            ChatEvent::Closed { chat } => s.chats.entry(chat).or_default().terminal = None,
         }
     }
 }
@@ -218,12 +231,10 @@ command!(StartTurn, "owner_chat.start", OwnerChat, Start, |_p| owner_chat_id(), 
     Ok(vec![ChatEvent::Started { chat: p.chat.clone(), fresh, given, at: now.0 }])
 });
 
-/// The turn of chat `chat` ended: the session it ran in, if it said, what
-/// it took and why it failed, if it did.
+/// The turn of chat `chat` ended: what it took and why it failed, if it did.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct End {
     pub chat: String,
-    pub session: Option<String>,
     pub ms: u64,
     pub tokens: Option<(u64, u64)>,
     pub failed: Option<String>,
@@ -233,6 +244,30 @@ command!(EndTurn, "owner_chat.end", OwnerChat, End, |_p| owner_chat_id(), |s, p,
     let running = s.chats.get(&p.chat).is_some_and(|c| c.turn.is_some());
     let (tokens_in, tokens_out) = (p.tokens.map(|t| t.0), p.tokens.map(|t| t.1));
     let took = Took { at: now.0, ms: p.ms, tokens_in, tokens_out };
-    let (chat, session, failed) = (p.chat.clone(), p.session.clone(), p.failed.clone());
-    crate::only(running, ChatEvent::Ended { chat, session, took, failed })
+    let (chat, failed) = (p.chat.clone(), p.failed.clone());
+    crate::only(running, ChatEvent::Ended { chat, session: None, took, failed })
+});
+
+/// Chat `chat`'s session `session`, opened in terminal `terminal`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Open {
+    pub chat: String,
+    pub terminal: String,
+    pub session: String,
+}
+
+command!(OpenChat, "owner_chat.open", OwnerChat, Open, |_p| owner_chat_id(), |s, p, now| {
+    let (chat, terminal, session) = (p.chat.clone(), p.terminal.clone(), p.session.clone());
+    Ok(vec![ChatEvent::Opened { chat, terminal, session }])
+});
+
+/// Chat `chat`, whose terminal is gone.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Close {
+    pub chat: String,
+}
+
+command!(CloseChat, "owner_chat.close", OwnerChat, Close, |_p| owner_chat_id(), |s, p, now| {
+    let open = s.chats.get(&p.chat).is_some_and(|c| c.terminal.is_some());
+    crate::only(open, ChatEvent::Closed { chat: p.chat.clone() })
 });

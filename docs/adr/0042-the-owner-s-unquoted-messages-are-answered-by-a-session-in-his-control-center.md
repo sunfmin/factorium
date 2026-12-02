@@ -4,48 +4,47 @@ Status: accepted
 
 ## Context
 
-ADR 0041 hears the owner's messages on Feishu and applies those quoting a
-card; one quoting none only got the bot's「引用一张卡片回复，我才知道是哪件事」.
-The owner talks to his control center, a tech-lead session in a directory
-of its own, and wants it to answer those (control's
-[ADR 0008](https://github.com/sunfmin/control/blob/master/docs/adr/0008-felix-is-reached-and-answers-on-feishu.md)):
-asked where such a message runs, he chose 「B 控制中心」, "one Feishu chat
-continuing one session; its reply goes back to Feishu" (2026-12-02).
+ADR 0041 applies the owner's Feishu messages quoting a card; one quoting
+none only got 「引用一张卡片回复，我才知道是哪件事」. Asked where such a message
+runs, he chose 「B 控制中心」, "one Feishu chat continuing one session; its
+reply goes back to Feishu" (control's ADR 0008, 2026-12-02). An unquoted
+message names its `chat_id` and no time it was sent; his sessions in that
+directory run with `permissionMode: bypassPermissions` (measured).
 
-Measured 2026-12-02: an unquoted message arrives as one line of
-`im.message.receive_v1` naming its `chat_id` and no time it was sent; the
-bot may put a reaction on it; his own sessions in that directory run with
-`permissionMode: bypassPermissions` (the last five sessions' files).
+A turn first ran headless (`claude -p`), out of his sight: 「这个 session 我这里
+现在打开的是看不到的是吗」, then 「我觉得应该把那个 session 都用 orca 打开成一个
+tab」 (2026-12-02). A tab only resuming it to watch goes stale each turn.
 
 ## Decision
 
-- While `owner_chat_dir` is set, the owner's message that quotes no card
-  gets a reaction (`OnIt`) at once and waits, in the database (ADR 0025),
-  for its chat's next turn; unset, the bot's reply stays.
-- A chat runs one turn at a time, beside the ticks: one headless Claude
-  Code turn (`claude -p --output-format stream-json --verbose`) in that
-  directory, on the account stablehand picks for Claude Code (ADR 0009),
-  by stablehand's command for it, with every setting source, tool and
-  server, as his own sessions there run. Its prompt is every message
-  waiting, in order, each with its time when there are several.
-- A chat resumes the session its last turn ran in (`--resume`), the id
-  kept in the database, until he says `/new`: answered at once, and the
-  next turn starts a fresh session.
-- The turn's answer is replied to the last message it was given, as
-  markdown, split below Feishu's 30 KB a post. A turn past
-  `owner_chat_bound` is ended and he is told with what it had said; one
-  that fails, or whose answer is not replied, is told him and is doctor's
-  finding `owner_chat` until a turn goes well.
-- Each turn's time and tokens are kept as it ends, read from its result
-  as ADR 0029 reads a headless ask's; doctor's `owner_chat` answers the
-  last day's sum. The daemon does not restart under a turn; a turn left by
-  a daemon that stopped is told him as failed.
+- While `owner_chat_dir` is set, his message quoting no card gets a
+  reaction (`OnIt`) at once and waits, in the database, for its chat's next
+  turn; unset, the bot's reply stays.
+- Each chat runs in an interactive Claude Code session in an Orca terminal
+  of its own in that directory, titled `飞书 · <dir name>`, on the account
+  stablehand picks (ADR 0009), with every setting source, as his own
+  sessions there run. The tab is where the chat runs.
+- Its session is named from its start: the kept id resumed (`--resume`),
+  else a fresh id (`--session-id`). A terminal gone is opened again so at
+  the next message; `/new` is answered at once, closes it, and the next
+  message opens a fresh session.
+- A turn's prompt, every message waiting, is typed through the session's
+  outbox (ADR 0027) once no turn runs in it: a turn he types in the tab is
+  his, replied nowhere, and a Feishu prompt waits for its end.
+- The turn's end and answer (the session's own text after that prompt) are
+  read from its session file; the answer is replied to the last message
+  given, markdown, split below 30 KB. A turn past `owner_chat_bound` is
+  interrupted, its terminal left open, and he is told what it had said; one
+  that fails is told him and is doctor's finding `owner_chat` until a turn
+  goes well.
+- Each turn's time and tokens are read from the session file (ADR 0029);
+  doctor's `owner_chat` answers the last day's sum and each chat's session
+  and terminal.
 
 ## Consequences
 
-- The owner talks to his control center from his phone; the session is
-  the same one turn after turn, so it remembers the conversation, and the
-  harness compacts a long one.
-- A turn runs with no permission prompts in that directory: what it may
-  do is what his own sessions there may.
+- He talks to his control center from his phone and sees, and can type in,
+  the same session in Orca; it remembers the conversation.
+- It runs with no permission prompts: what his own sessions there may do.
+- A turn's end is heard at the next tick; a daemon restart loses no turn.
 - Scenarios: `crates/factorium/tests/scenarios/owner_chat.rs`.

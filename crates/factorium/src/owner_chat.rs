@@ -1,24 +1,26 @@
 //! The owner chat (ADR 0042): the owner's Feishu messages that quote no card,
-//! while `owner_chat_dir` is set, answered by a headless Claude Code session
-//! in that directory, on the account stablehand picks, as his own sessions
+//! while `owner_chat_dir` is set, answered by an interactive Claude Code
+//! session in that directory, in an Orca terminal of its chat's that he can
+//! watch and type in, on the account stablehand picks, as his own sessions
 //! there run. Each message gets a reaction at once and waits for its chat's
-//! turn; a chat runs one turn at a time, beside the ticks, given every
-//! message that waits, and resumes the session its last turn ran in until
-//! he says `/new`. The turn's answer is replied to his last message; a turn
-//! past `owner_chat_bound` is ended, and one that fails is a finding.
+//! turn; a chat's turn is typed through its session's outbox once neither a
+//! turn of ours nor one he typed runs, given every message that waits, and
+//! its end and answer are read from the session's file. A terminal gone is
+//! opened again on the same session; `/new` opens a fresh one in its place.
+//! The answer is replied to his last message; a turn past `owner_chat_bound`
+//! is interrupted, and one that fails is a finding.
 
-use std::path::PathBuf;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
 
+use factorium_domain::outbox::{Outcome, Sender};
 use factorium_domain::owner_chat::{self, Chats, OwnerChat, Said};
 use factorium_domain::settings::{Settings, Text, Time};
-use factorium_harness::{Ask, Harness};
-use factorium_host::{Priority, Ran};
+use factorium_harness::{Chat, Chatted, Harness, Turn};
 use serde_json::{Value, json};
 
 use crate::feishu::{Feishu, Message};
-use crate::session::SessionEnv;
-use crate::{Answer, App, Refusal};
+use crate::session::{Session, SessionEnv};
+use crate::{Answer, App, Refusal, fail};
 
 /// The reaction that tells the owner his message was taken.
 const TAKEN: &str = "OnIt";
@@ -26,12 +28,6 @@ const TAKEN: &str = "OnIt";
 const REPLY_BYTES: usize = 20_000;
 /// The one harness the owner chat runs on: his own sessions there are Claude Code's.
 const ON: Harness = Harness::ClaudeCode;
-
-/// A turn running beside the ticks: its run, and the directory holding its prompt and what it prints.
-pub(crate) struct Running {
-    run: tokio::task::JoinHandle<Ran>,
-    work: PathBuf,
-}
 
 impl App {
     /// The owner's message `m`, quoting no card, kept for his chat's next turn and marked
@@ -58,23 +54,10 @@ impl App {
         let chats = self.state::<OwnerChat>(owner_chat::owner_chat_id()).await?;
         for (chat, c) in &chats.chats {
             let Some(turn) = &c.turn else { continue };
-            let running = self.memory.lock().unwrap().turns.remove(chat);
-            let ended = match running {
-                Some(r) if !r.run.is_finished() => {
-                    self.memory.lock().unwrap().turns.insert(chat.clone(), r);
-                    continue;
-                }
-                Some(Running { run, work }) => {
-                    let ran = run.await.map_err(|e| Refusal::new("owner_chat", e.to_string()))?;
-                    let out = std::fs::read_to_string(work.join("out.jsonl")).unwrap_or_default();
-                    let _ = std::fs::remove_dir_all(&work);
-                    ended(&ran, &out, settings.ms(Time::OwnerChatBound))
-                }
-                // Started by a daemon that stopped before it ended.
-                None => Ended::failed("the daemon stopped while the turn ran; say it again".into()),
-            };
-            let to = turn.given.last().map(|s| s.id.clone()).unwrap_or_default();
-            did.push(self.chat_ended(feishu, chat, &to, ended).await?);
+            if let Some(ended) = self.chat_watch(settings, chat, c, turn).await? {
+                let to = turn.given.last().map(|s| s.id.clone()).unwrap_or_default();
+                did.push(self.chat_ended(feishu, chat, &to, ended).await?);
+            }
         }
         let chats = self.state::<OwnerChat>(owner_chat::owner_chat_id()).await?;
         for (chat, c) in chats.chats.iter().filter(|(_, c)| c.turn.is_none() && !c.waiting.is_empty()) {
@@ -83,14 +66,47 @@ impl App {
         Ok(did)
     }
 
-    /// Whether a turn ended that was not handled yet: the ticks' time to hear it.
-    pub(crate) fn chat_ended_unheard(&self) -> bool {
-        self.memory.lock().unwrap().turns.values().any(|r| r.run.is_finished())
-    }
-
-    /// Whether a turn runs: the daemon does not restart under it.
-    pub(crate) fn chat_running(&self) -> bool {
-        !self.memory.lock().unwrap().turns.is_empty()
+    /// How chat `chat`'s turn `turn` ended, `c` as it stands; `None` while it runs. Its
+    /// prompt, held while its harness was not up, is typed again.
+    async fn chat_watch(
+        &self,
+        settings: &Settings,
+        chat: &str,
+        c: &owner_chat::Chat,
+        turn: &owner_chat::Turn,
+    ) -> Answer<Option<Ended>> {
+        let ms = (self.now() - turn.started).max(0) as u64;
+        let Some(s) = self.chat_session(settings, c) else {
+            return Ok(Some(Ended::failed("its session has no terminal; say it again".into(), ms)));
+        };
+        if self.gone(&s) == Ok(true) {
+            self.submit::<owner_chat::CloseChat>(owner_chat::Close { chat: chat.into() }).await?;
+            return Ok(Some(Ended::failed("its terminal was closed while the turn ran; say it again".into(), ms)));
+        }
+        let typed = self.outbox(&s).await?.messages.into_iter().rev().find(|m| m.from == Sender::Owner);
+        let Some(m) = typed else { return Ok(Some(Ended::failed("its prompt was never given".into(), ms))) };
+        if let Some(Outcome::Missed { why }) = &m.outcome {
+            return Ok(Some(Ended::failed(format!("its prompt was typed and not taken: {why}"), ms)));
+        }
+        let home = self.session_home(ON, None);
+        let id = c.session.as_deref().unwrap_or_default();
+        let said = ON.chatted(&home, id, &m.text, (m.at / 1000).saturating_sub(1) as u64);
+        if let Some(said) = said.clone().filter(|c| c.ended) {
+            return Ok(Some(Ended::answered(said, ms)));
+        }
+        let bound = settings.ms(Time::OwnerChatBound);
+        if ms as i64 >= bound {
+            if let (None, Some(Outcome::NotTyped { why, .. })) = (&said, &m.outcome) {
+                return Ok(Some(Ended::failed(format!("its prompt could not be typed: {why}"), ms)));
+            }
+            // Stopped, not closed: the session and its terminal go on.
+            let _ = self.host.orca().press(s.terminal(), ON.interrupt());
+            return Ok(Some(Ended::bounded(said.unwrap_or_default(), ms, bound)));
+        }
+        if m.pending() {
+            self.flush_beside([&s])?;
+        }
+        Ok(None)
     }
 
     /// Chat `chat`'s turn ended as `ended`: replied to message `to`, and recorded.
@@ -106,14 +122,15 @@ impl App {
         if let Some(why) = &ended.failed {
             did["failed"] = json!(why);
         }
-        let (session, ms, tokens, failed) = (ended.session, ended.ms, ended.tokens, ended.failed);
-        let end = owner_chat::End { chat: chat.into(), session, ms, tokens, failed };
+        let end = owner_chat::End { chat: chat.into(), ms: ended.ms, tokens: ended.tokens, failed: ended.failed };
         self.submit::<owner_chat::EndTurn>(end).await?;
         Ok(did)
     }
 
-    /// Chat `chat`'s next turn started, `c` as it stands, in its session unless it starts fresh: the
-    /// `/new` messages first in line answered, then a turn given the messages after them.
+    /// Chat `chat`'s next turn started, `c` as it stands: the `/new` messages first in line
+    /// answered, its terminal closed for a fresh session; then, unless a turn the owner typed
+    /// runs in its session, a turn given the messages after them, typed at its terminal, one
+    /// opened on its session where it has none.
     async fn chat_start(
         &self,
         feishu: &Feishu<'_>,
@@ -121,34 +138,70 @@ impl App {
         chat: &str,
         c: &owner_chat::Chat,
     ) -> Answer<Vec<Value>> {
-        let started = self.decide::<owner_chat::StartTurn>(owner_chat::Start { chat: chat.into() }).await?;
-        let event = started.first().map(|e| serde_json::from_value(json!({ "type": e.kind, "data": e.data })));
-        let Some(Ok(owner_chat::ChatEvent::Started { fresh, given, .. })) = event else { return Ok(Vec::new()) };
+        let (fresh, given) = owner_chat::next(&c.waiting);
+        let mut session = self.chat_session(settings, c);
+        if let Some(s) = session.take_if(|_| !fresh.is_empty()) {
+            let _ = self.close_terminal(s.terminal());
+        }
+        if let Some(s) = &session {
+            match self.gone(s) {
+                Ok(false) if self.his_turn(settings, s) => return Ok(Vec::new()),
+                Ok(false) => {}
+                Ok(true) => session = None,
+                // Not known to be gone: no second terminal on one session.
+                Err(_) => return Ok(Vec::new()),
+            }
+        }
+        let opened = match (&session, given.is_empty()) {
+            (None, false) => Some(self.chat_open(settings, c.session.as_deref().filter(|_| fresh.is_empty())).await),
+            _ => None,
+        };
+        self.submit::<owner_chat::StartTurn>(owner_chat::Start { chat: chat.into() }).await?;
         let mut did = Vec::new();
         for s in &fresh {
             let replied = feishu.reply_markdown(&s.id, "好，开始新会话。", &format!("re-{}", s.id));
             did.push(json!({ "chat": chat, "fresh": s.id, "unreplied": replied.err() }));
         }
-        if given.is_empty() {
-            return Ok(did);
-        }
-        let session = if fresh.is_empty() { c.session.clone() } else { None };
-        let to = given.last().map(|s| s.id.clone()).unwrap_or_default();
-        let prompt = owner_chat::prompt(&given, feishu.offset);
-        match self.chat_run(settings, &prompt, session.as_deref()).await {
-            Ok(running) => {
-                self.memory.lock().unwrap().turns.insert(chat.to_string(), running);
-                did.push(json!({ "chat": chat, "started": given.iter().map(|s| &s.id).collect::<Vec<_>>(), "session": session }));
+        let Some(to) = given.last().map(|s| s.id.clone()) else { return Ok(did) };
+        let s = match (session, opened) {
+            (Some(s), _) => s,
+            (None, Some(Ok((terminal, id)))) => {
+                let open = owner_chat::Open { chat: chat.into(), terminal: terminal.clone(), session: id.clone() };
+                self.submit::<owner_chat::OpenChat>(open).await?;
+                Session::of_chat(&terminal, ON, &chat_dir(settings), &id)
             }
-            Err(why) => did.push(self.chat_ended(feishu, chat, &to, Ended::failed(why.message)).await?),
-        }
+            (None, opened) => {
+                let why = opened.and_then(Result::err).map_or_else(|| "no terminal was opened".into(), |r| r.message);
+                did.push(self.chat_ended(feishu, chat, &to, Ended::failed(why, 0)).await?);
+                return Ok(did);
+            }
+        };
+        self.give(&s, Sender::Owner, &owner_chat::prompt(&given, feishu.offset)).await?;
+        self.flush_beside([&s])?;
+        let started: Vec<&String> = given.iter().map(|s| &s.id).collect();
+        did.push(json!({ "chat": chat, "started": started, "terminal": s.terminal() }));
         Ok(did)
     }
 
-    /// A turn given `prompt` started beside the ticks, in `owner_chat_dir`, on the Claude Code
-    /// account stablehand picks; in `session`, if one is named, else a fresh one.
-    async fn chat_run(&self, settings: &Settings, prompt: &str, session: Option<&str>) -> Answer<Running> {
-        let dir = PathBuf::from(settings.text(Text::OwnerChatDir).unwrap_or_default());
+    /// Whether a turn the owner typed runs in session `s`: a Feishu prompt waits for its end.
+    /// One open past `owner_chat_bound` is not waited for: a turn that stopped on an error
+    /// writes no end.
+    fn his_turn(&self, settings: &Settings, s: &Session) -> bool {
+        let bound = settings.ms(Time::OwnerChatBound);
+        matches!(self.turn(s), Some(Turn::Open { since }) if self.now() - (since as i64) * 1000 < bound)
+    }
+
+    /// Chat `c`'s session, as its terminal runs it; none while it has no terminal.
+    fn chat_session(&self, settings: &Settings, c: &owner_chat::Chat) -> Option<Session> {
+        let (terminal, id) = (c.terminal.as_deref()?, c.session.as_deref()?);
+        Some(Session::of_chat(terminal, ON, &chat_dir(settings), id))
+    }
+
+    /// A terminal opened in `owner_chat_dir` running Claude Code on the account stablehand
+    /// picks, as the owner's own sessions there run: on `session`, resumed, if one is named,
+    /// else on a fresh session under a new id. Answers the terminal and the session's id.
+    async fn chat_open(&self, settings: &Settings, session: Option<&str>) -> Answer<(String, String)> {
+        let dir = PathBuf::from(chat_dir(settings));
         if !dir.is_dir() {
             let why = format!("owner_chat_dir {} is no directory", dir.display());
             return Err(Refusal::new("owner_chat", why));
@@ -156,37 +209,27 @@ impl App {
         let only = |e: &str| e == ON.key();
         let on =
             self.pick_by(|kit, commands, now, pick| kit.choose_picker(ON.key(), only, now, commands, pick)).await?;
-        let work = self.data().owner_chat(uuid::Uuid::now_v7());
-        let io = |e: std::io::Error| Refusal::new("io", format!("{}: {e}", work.display()));
-        std::fs::create_dir_all(&work).map_err(io)?;
-        std::fs::write(work.join("prompt.md"), prompt).map_err(io)?;
         let env = SessionEnv::new(self, &on)?;
-        let (q, a, home) = (work.join("prompt.md"), work.join("out.jsonl"), self.host.home());
-        let (q, a) = (q.to_string_lossy(), a.to_string_lossy());
-        let ask = Ask {
+        let id = session.map_or_else(|| uuid::Uuid::now_v7().to_string(), str::to_string);
+        let dir_text = dir.to_string_lossy();
+        let chat = Chat {
             command: &on.command,
             model: on.model.as_deref(),
-            home: &home,
+            dir: &dir_text,
             path: env.path(),
-            user_dir: &work,
-            question: &q,
-            answer: &a,
             secrets: env.secrets_file(),
-            again: session,
+            session: &id,
+            resume: session.is_some(),
         };
-        let line = on.harness.chat_line(&ask).ok_or_else(|| Refusal::new("owner_chat", "no turn of it is taken"))?;
-        let bound = Duration::from_millis(settings.ms(Time::OwnerChatBound) as u64);
-        let run = tokio::task::spawn_blocking(move || {
-            let ran = factorium_host::run(&dir, &line, &[], bound, Priority::Normal, &|_| {}, &|| false);
-            // The secrets file, which the line read and removed, removed if it did not.
-            drop(env);
-            ran
-        });
-        Ok(Running { run, work })
+        let line = ON.chat_line(&chat).ok_or_else(|| Refusal::new("owner_chat", "it runs no chat session"))?;
+        let terminal = self.host.orca().open(&dir, &title(&dir), &line).map_err(fail("orca"))?;
+        // The secrets file is the terminal's line's now: it reads and removes it.
+        env.hand_over();
+        Ok((terminal, id))
     }
 
-    /// The owner chat as doctor reads it: its directory, each chat's session, messages
-    /// waiting and turn running, and what the turns of the last day took.
+    /// The owner chat as doctor reads it: its directory, each chat's session and the terminal
+    /// it runs in, messages waiting and turn running, and what the turns of the last day took.
     pub(crate) async fn chat_view(&self, settings: &Settings) -> Answer<Value> {
         let Some(dir) = settings.text(Text::OwnerChatDir) else {
             return Ok(json!({ "off": "owner_chat_dir is unset: a message quoting no card gets the bot's reply" }));
@@ -197,7 +240,8 @@ impl App {
             .iter()
             .map(|(id, c)| {
                 let running = c.turn.as_ref().map(|t| t.started);
-                (id.clone(), json!({ "session": c.session, "waiting": c.waiting.len(), "running_since": running }))
+                let view = json!({ "session": c.session, "terminal": c.terminal, "waiting": c.waiting.len(), "running_since": running });
+                (id.clone(), view)
             })
             .collect();
         Ok(json!({ "dir": dir, "chats": chats, "last_day": c.since(self.now() - 86_400_000), "failed": c.failed }))
@@ -212,40 +256,41 @@ impl App {
     }
 }
 
-/// How a turn ended: what to reply, the session it ran in, what it took, and why it failed.
+/// `owner_chat_dir`, as set.
+fn chat_dir(settings: &Settings) -> String {
+    settings.text(Text::OwnerChatDir).unwrap_or_default().to_string()
+}
+
+/// A chat terminal's title, where the owner finds it in Orca: `飞书 · <its directory's name>`.
+fn title(dir: &Path) -> String {
+    format!("飞书 · {}", dir.file_name().map_or_else(|| dir.to_string_lossy(), |n| n.to_string_lossy()))
+}
+
+/// How a turn ended: what to reply, what it took, and why it failed.
 struct Ended {
     reply: String,
-    session: Option<String>,
     ms: u64,
     tokens: Option<(u64, u64)>,
     failed: Option<String>,
 }
 
 impl Ended {
-    fn failed(why: String) -> Ended {
-        Ended { reply: format!("这一轮出错了：{why}"), session: None, ms: 0, tokens: None, failed: Some(why) }
+    fn failed(why: String, ms: u64) -> Ended {
+        Ended { reply: format!("这一轮出错了：{why}"), ms, tokens: None, failed: Some(why) }
     }
-}
 
-/// How a turn that ran as `ran`, printing `out`, ended, its bound `bound` (ms).
-fn ended(ran: &Ran, out: &str, bound: i64) -> Ended {
-    if ran.timed_out {
-        let said = ON.chat_printed(out);
-        let said = if said.trim().is_empty() { "（它还什么都没说）".to_string() } else { said };
-        let span = if bound >= 60_000 { format!("{} 分钟", bound / 60_000) } else { format!("{} 秒", bound / 1000) };
-        let reply = format!("这一轮超过 {span}，已停下。停下前它说了：\n\n{said}");
-        return Ended { reply, session: None, ms: ran.took_ms, tokens: None, failed: None };
+    /// A turn that ended in `ms`, having said `said`.
+    fn answered(said: Chatted, ms: u64) -> Ended {
+        let reply =
+            if said.text.trim().is_empty() { "（这一轮没有文字回复）".to_string() } else { said.text };
+        Ended { reply, ms, tokens: Some((said.tokens_in, said.tokens_out)), failed: None }
     }
-    let answered = match ran.ok {
-        true => ON.chatted(out),
-        false => Err(format!("exited {:?}: {}", ran.code, ran.tail.trim())),
-    };
-    match answered {
-        Ok(a) => {
-            let reply = if a.text.trim().is_empty() { "（这一轮没有文字回复）".to_string() } else { a.text };
-            let tokens = Some((a.tokens_in, a.tokens_out));
-            Ended { reply, session: Some(a.session), ms: ran.took_ms, tokens, failed: None }
-        }
-        Err(why) => Ended { ms: ran.took_ms, ..Ended::failed(why) },
+
+    /// A turn interrupted past its bound `bound` (ms), having said `said`.
+    fn bounded(said: Chatted, ms: u64, bound: i64) -> Ended {
+        let text = if said.text.trim().is_empty() { "（它还什么都没说）".to_string() } else { said.text };
+        let span = if bound >= 60_000 { format!("{} 分钟", bound / 60_000) } else { format!("{} 秒", bound / 1000) };
+        let reply = format!("这一轮超过 {span}，已停下。停下前它说了：\n\n{text}");
+        Ended { reply, ms, tokens: Some((said.tokens_in, said.tokens_out)), failed: None }
     }
 }

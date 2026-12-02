@@ -84,8 +84,9 @@ Each command's `--help` says how it works; the ADRs say why.
   ended, or that none took it in `follow_bound`
   ([ADR 0043](docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md)).
 - **Owner chat**: the owner's Feishu messages that quote no card, each
-  chat's answered by one headless Claude Code session in `owner_chat_dir`,
-  one turn at a time and resumed until he says `/new`
+  chat's typed, one turn at a time, into one interactive Claude Code
+  session in `owner_chat_dir`, in an Orca tab he can watch and type in,
+  resumed until he says `/new`
   ([ADR 0042](docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md)).
 - **doctor**: not a concept of its own: the findings computed from the
   database and the host's readings, each with how to fix it. It is the

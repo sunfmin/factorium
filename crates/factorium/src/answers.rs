@@ -120,7 +120,7 @@ impl App {
     pub(crate) async fn hear_between(&self) -> Answer<Vec<Value>> {
         // Every listener's taken, not only up to the first that heard something.
         let heard = self.memory.lock().unwrap().listeners.values_mut().map(Listener::heard).filter(|h| *h).count();
-        if heard == 0 && !self.chat_ended_unheard() {
+        if heard == 0 {
             return Ok(Vec::new());
         }
         self.hear(&self.settings().await?, false).await

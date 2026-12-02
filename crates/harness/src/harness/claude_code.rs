@@ -288,38 +288,6 @@ const HEADLESS: Headless = Headless {
     stand_in: asked_stand_in,
 };
 
-/// Claude Code taking one turn as its owner's sessions in a directory do
-/// (`claude -p`, read in Claude Code 2.1.330): every setting source, tool and
-/// server; each message a line of JSON as it comes (`--verbose` with
-/// `stream-json`), the last its `result`, as `--output-format json` prints it.
-pub(crate) const CHAT: &str = "-p --output-format stream-json --verbose";
-
-/// Each line of `out` that is JSON.
-fn lines(out: &str) -> impl Iterator<Item = serde_json::Value> + '_ {
-    out.lines().filter_map(|l| serde_json::from_str(l.trim()).ok())
-}
-
-/// What a turn answered: its `result` line, read as an answer asked headless is.
-pub(crate) fn chatted(out: &str) -> Result<Asked, String> {
-    let result = lines(out).filter(|l| l["type"] == "result").last();
-    let result = result.ok_or_else(|| format!("claude-code printed no result: {}", out.trim()))?;
-    asked(&result.to_string(), None)
-}
-
-/// The text of each of the session's own messages so far, one paragraph each.
-pub(crate) fn chat_printed(out: &str) -> String {
-    let said = lines(out).filter(|l| l["type"] == "assistant" && l["parent_tool_use_id"].is_null());
-    let blocks = said.flat_map(|l| l["message"]["content"].as_array().cloned().unwrap_or_default());
-    let texts = blocks.filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str().map(str::to_string));
-    texts.collect::<Vec<_>>().join("\n\n")
-}
-
-pub(crate) fn chatted_stand_in(a: &Asked) -> String {
-    let content = serde_json::json!([{ "type": "text", "text": a.text }]);
-    let said = serde_json::json!({ "type": "assistant", "session_id": a.session, "parent_tool_use_id": null, "message": { "role": "assistant", "content": content } });
-    format!("{said}\n{}\n", asked_stand_in(a))
-}
-
 /// What `claude -p --output-format json` printed: its answer in `result`,
 /// unless `is_error`; the tokens of each model it used in `modelUsage`.
 fn asked(out: &str, _model: Option<&str>) -> Result<Asked, String> {
@@ -463,16 +431,9 @@ impl Kind for ClaudeCode {
 
     const SPENT: Option<super::ReadSpent> = Some(spent);
 
-    /// Whether the session file `text` took `said` from its user, at or after
-    /// `since`. Text typed while a turn runs is written first as a
-    /// `queue-operation`, held, and is taken once a turn reads it: the running
-    /// turn, as a `queued_command` attachment of it, or the next, as its
-    /// `user` prompt.
+    /// As [`took`] reads it.
     fn prompted(text: &str, said: &str, since: u64) -> Option<bool> {
-        Some(text.lines().filter_map(|line| serde_json::from_str::<Typed>(line).ok()).any(|t| {
-            t.took().map(str::trim) == Some(said.trim())
-                && session::parse_iso(&t.timestamp).is_some_and(|at| at >= since)
-        }))
+        Some(took(text, said, since))
     }
 }
 
@@ -480,8 +441,13 @@ impl Kind for ClaudeCode {
 /// by its id (it writes a line per part of a message, each with the
 /// message's usage), its cached input counted as input.
 fn spent(text: &str) -> (u64, u64) {
+    tokens(json_lines(text))
+}
+
+/// The tokens the session lines `lines` spent, as [`spent`] counts them.
+fn tokens(lines: impl Iterator<Item = serde_json::Value>) -> (u64, u64) {
     let mut by_id = std::collections::BTreeMap::new();
-    for (line, value) in json_lines(text).enumerate() {
+    for (line, value) in lines.enumerate() {
         let message = &value["message"];
         let usage = &message["usage"];
         if value["type"] != "assistant" || !usage.is_object() {
@@ -493,4 +459,124 @@ fn spent(text: &str) -> (u64, u64) {
         by_id.insert(id, (given, n("output_tokens")));
     }
     by_id.values().fold((0, 0), |(i, o), (gi, go)| (i + gi, o + go))
+}
+
+/// Claude Code's flag that resumes the session it names, keeping its id.
+const RESUME: &str = "--resume";
+/// Claude Code's flag that starts a fresh session under the id it names.
+const SESSION_ID: &str = "--session-id";
+
+/// The line a terminal runs for a chat session, as `chat` says: in its
+/// directory, every setting source its owner's sessions there load, the
+/// launch command's permission mode, its session resumed or started under
+/// its id, so its file is known before it writes one.
+pub(crate) fn chat_line(chat: &crate::chat::Chat) -> String {
+    let line = Line::new().fixed("cd ").word(chat.dir).fixed(" && export").set("PATH", chat.path).fixed(" && ");
+    let line = line.launch(&super::command::<ClaudeCode>(chat.command)).flag_if(MODEL, chat.model);
+    let line = line.flag(if chat.resume { RESUME } else { SESSION_ID }, chat.session).done();
+    match chat.secrets {
+        Some(file) => crate::line::secrets_first(file, &line),
+        None => line,
+    }
+}
+
+/// The file of session `id` under the home `root`: Claude Code files each
+/// session as `projects/<its directory>/<id>.jsonl`.
+fn session_file(root: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
+    let name = format!("{id}.jsonl");
+    let dirs = std::fs::read_dir(root.join("projects")).ok()?;
+    dirs.flatten().map(|d| d.path().join(&name)).find(|f| f.is_file())
+}
+
+/// The text of session `id`'s file under the home `root`.
+pub(crate) fn session_text(root: &std::path::Path, id: &str) -> Option<String> {
+    std::fs::read_to_string(session_file(root, id)?).ok()
+}
+
+/// The turn a chat session's file `text` is in: every line is its own,
+/// whatever directory it says it ran in, and a turn its user interrupted
+/// ended there (Claude Code 2.1.332 writes a user line naming the message it
+/// stopped, `interruptedMessageId`, and no end).
+pub(crate) fn chat_turn(text: &str) -> Option<Turn> {
+    let notes: Vec<Note> = json_lines(text)
+        .filter_map(|v| {
+            let interrupted = interrupted(&v);
+            let n = note("", &serde_json::from_value(v).ok()?, true)?;
+            Some(if interrupted { Note { marker: Marker::End, ..n } } else { n })
+        })
+        .collect();
+    crate::turn::latest(&notes)
+}
+
+/// Whether a session line says its user stopped the turn.
+fn interrupted(v: &serde_json::Value) -> bool {
+    v["type"] == "user" && v.get("interruptedMessageId").is_some()
+}
+
+/// Whether the session file `text` took `said` from its user at or after
+/// `since`. Text typed while a turn runs is written first as a
+/// `queue-operation`, held, and is taken once a turn reads it: the running
+/// turn, as a `queued_command` attachment of it, or the next, as its `user`
+/// prompt.
+pub(crate) fn took(text: &str, said: &str, since: u64) -> bool {
+    text.lines().filter_map(|line| serde_json::from_str::<Typed>(line).ok()).any(|t| takes(&t, said, since))
+}
+
+/// Whether the session line `t` took `said` from its user at or after `since`.
+fn takes(t: &Typed, said: &str, since: u64) -> bool {
+    t.took().map(str::trim) == Some(said.trim()) && session::parse_iso(&t.timestamp).is_some_and(|at| at >= since)
+}
+
+/// What a chat session's file `text` says of the turn `said`, taken at or
+/// after `since`, started: the session's own text since, its tokens, and
+/// whether it ended. `None`: it did not take it.
+pub(crate) fn chatted(text: &str, said: &str, since: u64) -> Option<crate::chat::Chatted> {
+    let mut lines = json_lines(text).filter(|v| v["isSidechain"] != true);
+    lines.find(|v| serde_json::from_value::<Typed>(v.clone()).is_ok_and(|t| takes(&t, said, since)))?;
+    let (mut ended, mut turn) = (false, Vec::new());
+    for v in lines {
+        ended = interrupted(&v);
+        if ended {
+            break;
+        }
+        if v["type"] != "assistant" {
+            continue;
+        }
+        ended = v["message"]["stop_reason"] == "end_turn";
+        turn.push(v);
+        if ended {
+            break;
+        }
+    }
+    let blocks = turn.iter().flat_map(|v| v["message"]["content"].as_array().into_iter().flatten());
+    let texts = blocks.filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str());
+    let text = texts.collect::<Vec<_>>().join("\n\n");
+    let (tokens_in, tokens_out) = tokens(turn.into_iter());
+    Some(crate::chat::Chatted { text, tokens_in, tokens_out, ended })
+}
+
+/// The lines a stand-in chat session run in `cwd` writes at `at` for one
+/// turn: its prompt `said`, if any, then, if it answered, `answer`, its turn
+/// ended if `ended`.
+pub(crate) fn chat_stand_in(cwd: &str, said: Option<&str>, answer: Option<&str>, ended: bool, at: u64) -> String {
+    let iso = session::format_iso(at);
+    let line = |kind: &str, message: serde_json::Value| {
+        let line =
+            serde_json::json!({ "type": kind, "timestamp": iso, "cwd": cwd, "isSidechain": false, "message": message });
+        format!("{line}\n")
+    };
+    let mut lines = said.map(|s| line("user", serde_json::json!({ "role": "user", "content": s }))).unwrap_or_default();
+    if let Some(answer) = answer {
+        let usage = serde_json::json!({ "input_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 990, "output_tokens": 50 });
+        let stop = if ended { "end_turn" } else { "tool_use" };
+        let content = serde_json::json!([{ "type": "text", "text": answer }]);
+        let message = serde_json::json!({ "id": format!("msg_{at}_{}", lines.len()), "role": "assistant", "stop_reason": stop, "usage": usage, "content": content });
+        lines.push_str(&line("assistant", message));
+    }
+    lines
+}
+
+/// Where a stand-in chat session `id` run in `cwd` keeps its file under the home `root`.
+pub(crate) fn stand_in_file(root: &std::path::Path, cwd: &str, id: &str) -> std::path::PathBuf {
+    root.join("projects").join(cwd.replace(['/', '.'], "-")).join(format!("{id}.jsonl"))
 }
