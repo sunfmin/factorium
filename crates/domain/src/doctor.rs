@@ -313,7 +313,28 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
              lifts it",
         );
     }
-    for (key, failing) in seen.notices_failing.iter().filter(|(_, f)| now - f.since >= s.ms(Time::NoticeBound)) {
+    for (key, failing) in seen
+        .notices_failing
+        .iter()
+        .filter(|(k, f)| crate::notice::is_listener(k) && now - f.since >= s.ms(Time::ListenBound))
+    {
+        add(
+            format!("notice:{key}"),
+            format!(
+                "the owner's answers on Feishu are not heard: {key} has not been ready for {} min; lark-cli said: {}",
+                (now - failing.since) / 60_000,
+                failing.said
+            ),
+            "do what lark-cli said (its login: `lark-cli auth status`; another consumer of the same event, which \
+             Feishu allows one of: `lark-cli event status`); each tick starts it again. Until it runs, the owner's \
+             taps fail in his client and his replies are listed from his chat once it does",
+        );
+    }
+    for (key, failing) in seen
+        .notices_failing
+        .iter()
+        .filter(|(k, f)| !crate::notice::is_listener(k) && now - f.since >= s.ms(Time::NoticeBound))
+    {
         add(
             format!("notice:{key}"),
             format!(

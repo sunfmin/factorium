@@ -53,6 +53,8 @@ pub struct Tick {
     pub watch: Option<Value>,
     /// Notices sent to the owner, cards replaced, and what failed.
     pub notices: Vec<Value>,
+    /// The owner's answers on Feishu heard, applied or refused, and the listeners' standing.
+    pub heard: Vec<Value>,
     /// The binary to run in place of this one once the tick ends: Homebrew
     /// links another version of the daemon's own formula, whoever cut it.
     pub restart: Option<String>,
@@ -98,6 +100,7 @@ impl Tick {
             || !self.roles.is_empty()
             || !self.work_dirs.is_empty()
             || !self.notices.is_empty()
+            || !self.heard.is_empty()
             || self.upgrade.is_some()
     }
 }
@@ -190,6 +193,8 @@ impl App {
         steps.ended("resuming parked workers", self.now());
         t.watch = self.look_if_due(&settings).await?;
         steps.ended("the watch's look", self.now());
+        // The owner's answers, then the notices: a card he answered is replaced this tick.
+        t.heard = self.hear(&settings, true).await?;
         // After the look: the owner's part of a report it filed goes out this tick.
         t.notices = self.notify(&settings).await?;
         steps.ended("notices to the owner", self.now());

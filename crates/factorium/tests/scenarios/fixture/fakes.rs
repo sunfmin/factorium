@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use factorium::host::{Clock, Git, Host, ManualClock, Proc, Programs, Reading, Said};
+use factorium::host::{Clock, Followed, Git, Host, ManualClock, Printed, Proc, Programs, Reading, Said};
 use factum::Uuid;
 use serde_json::{Value, json};
 
@@ -1085,11 +1085,18 @@ pub const LAUNCHCTL_FAULTS: [&str; 1] = ["bootstrap-refused"];
 /// The Feishu open_id the stand-in lark-cli delivers to: the owner's, as a scenario sets him.
 pub const OWNER: &str = "ou_owner";
 
+/// The chat the stand-in lark-cli's cards and the owner's messages are in.
+pub const OWNER_CHAT: &str = "oc_owner";
+
 /// lark-cli as factorium runs it, as its bot (lark-cli 1.0.100): `im
 /// +messages-send` delivers a card to the owner alone, the same message for
 /// the same idempotency key, and `api PATCH /open-apis/im/v1/messages/<id>`
-/// replaces a card it delivered; anything else is refused as Feishu refuses
-/// it, on stderr, exit 1 (lark-cli 1.0.100 prints a refusal there).
+/// replaces a card it delivered; `api POST /open-apis/interactive/v1/card/update`
+/// answers a tap through its token; `im +messages-reply` replies to a message;
+/// `api GET /open-apis/im/v1/messages/<id>` answers a card's chat and `api GET
+/// /open-apis/im/v1/messages` the owner's messages in it from `start_time`; `event
+/// consume <key>` runs a listener ([`Listeners`]); anything else is refused as Feishu
+/// refuses it, on stderr, exit 1 (lark-cli 1.0.100 prints a refusal there).
 #[derive(Default)]
 pub struct FakeLark {
     /// Each card delivered, by message_id: what it shows now.
@@ -1098,6 +1105,91 @@ pub struct FakeLark {
     keys: BTreeMap<String, String>,
     /// Each card delivered or replaced, oldest first: its message_id and the card.
     pub shown: Vec<(String, Value)>,
+    /// Each tap answered through its token, oldest first: the token and the card.
+    pub answered: Vec<(String, Value)>,
+    /// Each reply sent, oldest first: the message replied to and the text.
+    pub replies: Vec<(String, String)>,
+    /// The owner's messages in his chat, as the listing answers them (`im/v1/messages` items).
+    pub messages: Vec<Value>,
+    /// The listeners: what each event's consumers print.
+    pub listeners: Arc<Mutex<Listeners>>,
+}
+
+/// Each event's listener as the stand-in runs it: started by `event consume`, it says it is
+/// ready on stderr (`[event] ready event_key=<key>`) unless told not to, prints each line fed
+/// while it runs, and exits when ended. A line fed while none runs is lost, as Feishu loses it.
+#[derive(Default)]
+pub struct Listeners {
+    /// By event: whether one runs, how many started, and the lines fed it not yet printed.
+    pub of: BTreeMap<String, Listening>,
+    /// The events whose listeners never say they are ready.
+    pub unready: Vec<String>,
+}
+
+#[derive(Default)]
+pub struct Listening {
+    pub running: bool,
+    pub starts: usize,
+    pub fed: Vec<String>,
+    /// It exits (code 1) when next looked at ([`Listeners::end`]).
+    ending: bool,
+}
+
+impl Listeners {
+    /// Ends the listener of `key`: from now it hears nothing, and it exits (code 1) when next
+    /// looked at.
+    pub fn end(&mut self, key: &str) {
+        let l = self.of.entry(key.into()).or_default();
+        (l.running, l.ending) = (false, true);
+    }
+
+    /// Feeds `line` to the listener of `key`: lost if none runs. Whether one ran.
+    pub fn feed(&mut self, key: &str, line: &str) -> bool {
+        let l = self.of.entry(key.into()).or_default();
+        if l.running {
+            l.fed.push(line.into());
+        }
+        l.running
+    }
+}
+
+/// A listener of the stand-in's, as factorium follows it.
+struct FakeFollowed {
+    key: String,
+    listeners: Arc<Mutex<Listeners>>,
+    told_ready: bool,
+    exited: bool,
+}
+
+impl Followed for FakeFollowed {
+    fn take(&mut self) -> Printed {
+        let mut all = self.listeners.lock().unwrap();
+        let unready = all.unready.contains(&self.key);
+        let l = all.of.entry(self.key.clone()).or_default();
+        let mut p = Printed { out: std::mem::take(&mut l.fed), err: Vec::new() };
+        if !self.told_ready && !unready && !self.exited {
+            self.told_ready = true;
+            p.err.push(format!("[event] ready event_key={}", self.key));
+        }
+        p
+    }
+
+    fn exited(&mut self) -> Option<Option<i32>> {
+        let mut all = self.listeners.lock().unwrap();
+        let l = all.of.entry(self.key.clone()).or_default();
+        if l.ending {
+            (l.ending, l.running, self.exited) = (false, false, true);
+        }
+        self.exited.then_some(Some(1))
+    }
+}
+
+impl Drop for FakeFollowed {
+    fn drop(&mut self) {
+        if !self.exited {
+            self.listeners.lock().unwrap().of.entry(self.key.clone()).or_default().running = false;
+        }
+    }
 }
 
 impl FakeLark {
@@ -1157,9 +1249,56 @@ impl FakeLark {
                     ),
                 }
             }
+            ["api", "POST", "/open-apis/interactive/v1/card/update", ..] => {
+                let data: Value = serde_json::from_str(flag(args, "--data")).unwrap_or_default();
+                match (data["token"].as_str().filter(|t| t.starts_with("c-")), data.get("card")) {
+                    (Some(token), Some(card)) => {
+                        self.answered.push((token.into(), card.clone()));
+                        ok(json!({}))
+                    }
+                    _ => refused(300030, "msg: [update token exceed time err], code: 300030"),
+                }
+            }
+            ["im", "+messages-reply", ..] => {
+                self.replies.push((flag(args, "--message-id").into(), flag(args, "--text").into()));
+                ok(json!({ "message_id": format!("om_reply_{}", self.replies.len()), "chat_id": OWNER_CHAT }))
+            }
+            ["api", "GET", "/open-apis/im/v1/messages", ..] => {
+                let params: Value = serde_json::from_str(flag(args, "--params")).unwrap_or_default();
+                let from: i64 =
+                    params["start_time"].as_str().and_then(|t| t.parse::<i64>().ok()).unwrap_or_default() * 1000;
+                let at = |m: &Value| m["create_time"].as_str().and_then(|t| t.parse::<i64>().ok()).unwrap_or_default();
+                let items: Vec<Value> = self.messages.iter().filter(|m| at(m) >= from).cloned().collect();
+                ok(json!({ "has_more": false, "items": items }))
+            }
+            ["api", "GET", path, ..] => {
+                let id = path.strip_prefix("/open-apis/im/v1/messages/").unwrap_or_default();
+                match self.cards.contains_key(id) {
+                    true => {
+                        ok(json!({ "items": [{ "message_id": id, "chat_id": OWNER_CHAT, "msg_type": "interactive" }] }))
+                    }
+                    false => {
+                        refused(230001, "Your request contains an invalid request parameter, ext=invalid message_id.")
+                    }
+                }
+            }
             _ => refused(0, "no stand-in for this lark-cli command"),
         }
     }
+
+    /// `event consume <key> --as bot`: a listener of event `key`.
+    fn follow(&self, args: &[&str]) -> Box<dyn Followed> {
+        let key = args.get(2).copied().unwrap_or_default().to_string();
+        let mut all = self.listeners.lock().unwrap();
+        let l = all.of.entry(key.clone()).or_default();
+        (l.running, l.starts, l.ending) = (true, l.starts + 1, false);
+        Box::new(FakeFollowed { key, listeners: self.listeners.clone(), told_ready: false, exited: false })
+    }
+}
+
+/// lark-cli's answer `data`, as it prints one that went well.
+fn ok(data: Value) -> Said {
+    Said { ok: true, out: json!({ "ok": true, "identity": "bot", "data": data }).to_string(), err: String::new() }
 }
 
 const SLIMFIT_FUNCTION_REFUSED: &str = r#"{"error": [{"fault": "suite rust: its mutation tool listed no mutants of the change; the command's log ends:\nError: failed to parse src/lib.rs", "fix": "fix the command's failure in its log .slimfit/out/rust/mutants-list.log"}]}"#;
@@ -1408,6 +1547,12 @@ impl Programs for FakeHost {
 
     fn found(&self, program: &str) -> bool {
         !self.missing.lock().unwrap().iter().any(|m| m == program)
+    }
+
+    fn follow(&self, program: &str, args: &[&str]) -> Box<dyn Followed> {
+        self.ran.lock().unwrap().push(format!("{program} {}", args.join(" ")));
+        assert_eq!((program, args.first().copied()), ("lark-cli", Some("event")), "no stand-in follows {program}");
+        self.lark.lock().unwrap().follow(args)
     }
 }
 

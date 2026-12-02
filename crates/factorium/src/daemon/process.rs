@@ -105,6 +105,12 @@ impl App {
                 if gone.is_some() {
                     break;
                 }
+                // The owner's taps are answered at once, not at the next tick.
+                match self.hear_between().await {
+                    Ok(heard) if !heard.is_empty() => println!("{}", json!({ "heard": heard })),
+                    Ok(_) => {}
+                    Err(e) => eprintln!("hear: {e}"),
+                }
                 self.clock.sleep(STOP_POLL).await;
             }
         }

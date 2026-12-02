@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use factorium_domain::decided::{Labeled, chosen, labeled};
 use factorium_domain::issue::Status;
-use factorium_domain::notice::{Ask, Digest, Entry, Human, Notice, Outcome};
+use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome};
 use factorium_domain::when;
-use factorium_host::Programs;
+use factorium_host::{Followed, Programs};
 use serde_json::{Value, json};
 
 /// The program every call runs.
@@ -25,16 +25,116 @@ const CARD_BYTES: usize = 25_000;
 const CARD_RECORDS: usize = 15;
 
 /// A callback's value: act `act` on the issue (`checkout#n`) or the record (`D<n>`) `on` names.
-fn act(act: &str, on: &str) -> Value {
+fn act(act: Act, on: &str) -> Value {
     let key = if on.starts_with('D') { "decided" } else { "issue" };
-    json!({ "act": act, key: on })
+    json!({ "act": act.name(), key: on })
 }
 
 /// The act choosing option `label` of `on`.
 fn choose(on: &str, label: &str) -> Value {
-    let mut v = act("choose", on);
+    let mut v = act(Act::Choose, on);
     v["option"] = json!(label);
     v
+}
+
+/// The event a tap on a card arrives as.
+pub(crate) const TAPS: &str = "card.action.trigger";
+/// The event a message to the bot arrives as.
+pub(crate) const MESSAGES: &str = "im.message.receive_v1";
+/// What lark-cli prints on stderr once its listener is ready.
+const READY: &str = "[event] ready";
+
+/// The owner's tap on a card, as `lark-cli event consume card.action.trigger` prints it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Tap {
+    pub event_id: String,
+    pub operator: String,
+    pub message_id: String,
+    /// When it was delivered (ms): taps are applied in its order.
+    pub at: i64,
+    /// What updates its card at once (30 min, twice).
+    pub token: Option<String>,
+    /// The act its button names, unless it names none of [`Act`]'s.
+    pub act: Option<Act>,
+    /// The issue (`checkout#n`) or the record (`D<n>`) it is about.
+    pub on: String,
+    pub label: Option<String>,
+    /// What the owner wrote: a form's input, or a standalone one's.
+    pub text: Option<String>,
+    /// Its value as the card carried it.
+    pub value: String,
+}
+
+/// Line `line` as a tap, if it is one.
+pub(crate) fn tap(line: &str) -> Option<Tap> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    let s = |k: &str| v[k].as_str().map(str::to_string);
+    let value = s("action_value").unwrap_or_default();
+    let a: Value = serde_json::from_str(&value).unwrap_or_default();
+    let on = a["issue"].as_str().or(a["decided"].as_str()).unwrap_or_default().to_string();
+    let form: Value = s("form_value").and_then(|f| serde_json::from_str(&f).ok()).unwrap_or_default();
+    let written = form.as_object().and_then(|o| o.values().find_map(Value::as_str)).map(str::to_string);
+    Some(Tap {
+        event_id: s("event_id")?,
+        operator: s("operator_id").unwrap_or_default(),
+        message_id: s("message_id").unwrap_or_default(),
+        at: s("timestamp").and_then(|t| t.parse().ok()).unwrap_or_default(),
+        token: s("token"),
+        act: a["act"].as_str().and_then(Act::named),
+        on,
+        label: a["option"].as_str().map(str::to_string),
+        text: s("input_value").or(written).filter(|t| !t.trim().is_empty()),
+        value,
+    })
+}
+
+/// A message to the bot: from the event stream, or from the owner's chat as listed.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Message {
+    pub id: String,
+    pub sender: String,
+    /// The messages it quotes: the one it replies to, and its thread's root.
+    pub quoted: Vec<String>,
+    pub text: String,
+    /// When it was sent (ms).
+    pub at: i64,
+}
+
+/// Line `line` as a message, if it is one.
+pub(crate) fn message(line: &str) -> Option<Message> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let quoted = ["reply_to", "parent_id", "root_id"].iter().map(|k| s(k)).filter(|q| !q.is_empty()).collect();
+    let id = v["message_id"].as_str().or(v["id"].as_str())?.to_string();
+    let at = s("create_time").parse().unwrap_or_default();
+    Some(Message { id, sender: s("sender_id"), quoted, text: s("content"), at })
+}
+
+/// A message of the chat's listing (`GET /open-apis/im/v1/messages`): its content is JSON.
+fn listed(v: &Value) -> Option<Message> {
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let quoted = ["parent_id", "root_id"].iter().map(|k| s(k)).filter(|q| !q.is_empty()).collect();
+    let content: Value = v["body"]["content"].as_str().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_default();
+    let at = s("create_time").parse().unwrap_or_default();
+    let sender = v["sender"]["id"].as_str().unwrap_or_default().to_string();
+    Some(Message { id: v["message_id"].as_str()?.to_string(), sender, quoted, text: texts(&content), at })
+}
+
+/// Every text a message's content holds, joined: a text message's, or a rich one's runs.
+fn texts(v: &Value) -> String {
+    match v {
+        Value::Object(o) => match o.get("text") {
+            Some(Value::String(t)) => t.clone(),
+            _ => o.values().map(texts).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" "),
+        },
+        Value::Array(a) => a.iter().map(texts).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" "),
+        _ => String::new(),
+    }
+}
+
+/// Whether stderr line `line` says its listener is ready.
+pub(crate) fn ready(line: &str) -> bool {
+    line.starts_with(READY)
 }
 
 /// The owner on Feishu, reached through `programs`; times shown on a clock
@@ -66,6 +166,61 @@ impl Feishu<'_> {
     /// the records `overruled` overruled.
     pub fn mark(&self, id: &str, d: &Digest, overruled: &[String]) -> Result<(), String> {
         self.patch(id, &self.digest(d, overruled))
+    }
+
+    /// Answers a tap through its `token`: its card replaced at once by `card`.
+    pub fn answer(&self, token: &str, card: &Value) -> Result<(), String> {
+        let data = json!({ "token": token, "card": card }).to_string();
+        self.call(&["api", "POST", "/open-apis/interactive/v1/card/update", "--as", "bot", "--data", &data]).map(drop)
+    }
+
+    /// Replies `text` to message `id`, once.
+    pub fn reply(&self, id: &str, text: &str) -> Result<(), String> {
+        let key = format!("re-{id}");
+        self.call(&[
+            "im",
+            "+messages-reply",
+            "--as",
+            "bot",
+            "--message-id",
+            id,
+            "--text",
+            text,
+            "--idempotency-key",
+            &key,
+        ])
+        .map(drop)
+    }
+
+    /// The messages sent in the chat message `id` is in since `from` (ms), oldest first.
+    pub fn since(&self, id: &str, from: i64) -> Result<Vec<Message>, String> {
+        let got = self.call(&["api", "GET", &format!("/open-apis/im/v1/messages/{id}"), "--as", "bot"])?;
+        let chat = got["data"]["items"][0]["chat_id"].as_str().ok_or_else(|| format!("no chat_id: {got}"))?;
+        let params = json!({
+            "container_id_type": "chat",
+            "container_id": chat,
+            "start_time": (from / 1000).to_string(),
+            "sort_type": "ByCreateTimeAsc",
+            "page_size": 50,
+        });
+        let listed =
+            self.call(&["api", "GET", "/open-apis/im/v1/messages", "--as", "bot", "--params", &params.to_string()])?;
+        Ok(listed["data"]["items"].as_array().into_iter().flatten().filter_map(self::listed).collect())
+    }
+
+    /// Starts the listener for event `key`.
+    pub fn listen(&self, key: &str) -> Box<dyn Followed> {
+        self.programs.follow(LARK, &["event", "consume", key, "--as", "bot"])
+    }
+
+    /// The card of ask `a` as its issue stands now: `outcome`, once it stopped waiting.
+    pub fn ask_now(&self, a: &Ask, outcome: Option<&Outcome>) -> Value {
+        outcome.map_or_else(|| self.ask(a), |o| self.settled(a, o))
+    }
+
+    /// The card of digest part `d`, the records `overruled` marked so.
+    pub fn digest_now(&self, d: &Digest, overruled: &[String]) -> Value {
+        self.digest(d, overruled)
     }
 
     fn patch(&self, id: &str, card: &Value) -> Result<(), String> {
@@ -105,13 +260,13 @@ impl Feishu<'_> {
         let mut els = vec![md(&self.asked(a))];
         let options = labeled(&a.question);
         if options.is_empty() {
-            els.push(button("做", "primary_filled", act("ready", i)));
+            els.push(button("做", "primary_filled", act(Act::Ready, i)));
         }
         for o in &options {
             els.push(button(&option(o), "primary", choose(i, &o.label)));
         }
-        els.push(button("不做", "danger", act("close", i)));
-        els.push(form("answer", "text", "要怎么做，写在这里", "改成这样", act("comment_ready", i)));
+        els.push(button("不做", "danger", act(Act::Close, i)));
+        els.push(form("answer", "text", "要怎么做，写在这里", "改成这样", act(Act::CommentReady, i)));
         card(header(&format!("等你决定 · {i}"), &a.title, "orange"), els)
     }
 
@@ -157,12 +312,12 @@ impl Feishu<'_> {
         let mut inner = vec![md(&self.asked(a))];
         match o.status {
             Status::Ready => {
-                inner.push(button("不做", "danger", act("close", i)));
-                inner.push(input("补一句（回车发出）", act("comment", i)));
+                inner.push(button("不做", "danger", act(Act::Close, i)));
+                inner.push(input("补一句（回车发出）", act(Act::Comment, i)));
             }
             Status::Closed => {
-                inner.push(button("还是要做", "primary", act("refile", i)));
-                inner.push(input("还是要做，补一句（可不填，回车发出）", act("refile", i)));
+                inner.push(button("还是要做", "primary", act(Act::Refile, i)));
+                inner.push(input("还是要做，补一句（可不填，回车发出）", act(Act::Refile, i)));
             }
             Status::WaitingForHuman => {}
         }
@@ -229,7 +384,7 @@ fn entry(e: &Entry, overruled: bool) -> Vec<Value> {
     }
     let (name, input) = (format!("f_{}", e.id), format!("text_{}", e.id));
     let submit = if overruled { "再推翻" } else { "推翻" };
-    els.push(form(&name, &input, "别的答案，写在这里", submit, act("overrule", &e.id)));
+    els.push(form(&name, &input, "别的答案，写在这里", submit, act(Act::Overrule, &e.id)));
     els
 }
 
@@ -307,4 +462,14 @@ fn cut(text: &str, max: usize) -> String {
         Some((i, _)) if text.chars().count() > max => format!("{}…", &text[..i]),
         _ => text.to_string(),
     }
+}
+
+/// `card` with `note` above all it shows: what an answer did, or, `refused`, why it did nothing.
+pub(crate) fn noted(mut card: Value, note: &str, refused: bool) -> Value {
+    let color = if refused { "red" } else { "green" };
+    let line = md(&format!("<font color='{color}'>{}</font>", esc(note)));
+    if let Some(els) = card["body"]["elements"].as_array_mut() {
+        els.insert(0, line);
+    }
+    card
 }
