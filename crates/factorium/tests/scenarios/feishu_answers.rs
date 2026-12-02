@@ -254,3 +254,39 @@ async fn a_message_sent_while_no_listener_ran_is_handled_once_after_the_next_sta
     assert_eq!(comments(&w, 1).await.len(), 1);
     assert_eq!(w.replies().len(), 2, "{:?}", w.replies());
 }
+
+#[tokio::test]
+async fn a_tap_applied_whose_answer_feishu_refuses_stands_and_is_not_applied_again() {
+    let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
+    w.host.lark.lock().unwrap().fault("answer-refused", true);
+    w.feed(TAPS, &tap("e1", &msgs[0], json!({"act": "comment_ready", "issue": "web#1"}), Some("go on")));
+    let t = w.tick().await;
+    let heard = t.heard.iter().find(|h| h["tap"] == "e1").expect("the tap heard");
+    assert!(heard["did"].is_string() && heard["unanswered"].is_string(), "{heard}");
+    assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
+    assert!(w.host.lark.lock().unwrap().answered.is_empty());
+
+    // Its tap again, once Feishu answers: handled already, the comment made once.
+    w.host.lark.lock().unwrap().fault("answer-refused", false);
+    w.feed(TAPS, &tap("e1", &msgs[0], json!({"act": "comment_ready", "issue": "web#1"}), Some("go on")));
+    let t = w.tick().await;
+    assert!(t.heard.iter().any(|h| h["tap"] == "e1" && h["ignored"] == "handled already"), "{:?}", t.heard);
+    assert_eq!(comments(&w, 1).await, vec!["go on".to_string()]);
+}
+
+#[tokio::test]
+async fn a_quoted_reply_applied_whose_reply_feishu_refuses_stands_and_is_not_applied_again() {
+    let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
+    w.host.lark.lock().unwrap().fault("reply-refused", true);
+    w.feed(MESSAGES, &message("om_m1", OWNER, Some(&msgs[0]), "go on", 1));
+    let t = w.tick().await;
+    let heard = t.heard.iter().find(|h| h["message"] == "om_m1").expect("the reply heard");
+    assert!(heard["did"].is_string() && heard["unreplied"].is_string(), "{heard}");
+    assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
+    assert!(w.replies().is_empty());
+
+    w.host.lark.lock().unwrap().fault("reply-refused", false);
+    w.feed(MESSAGES, &message("om_m1", OWNER, Some(&msgs[0]), "go on", 1));
+    w.tick().await;
+    assert_eq!(comments(&w, 1).await, vec!["go on".to_string()], "applied once");
+}

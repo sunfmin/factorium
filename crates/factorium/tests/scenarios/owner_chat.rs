@@ -373,3 +373,40 @@ async fn a_terminal_closed_while_its_turn_runs_fails_the_turn_and_the_next_messa
     w.tick().await;
     assert_eq!(replies(&w)[1], ("om_m2".to_string(), "好".to_string()));
 }
+
+#[tokio::test]
+async fn a_message_kept_whose_reaction_feishu_refuses_is_typed_all_the_same() {
+    let (w, _) = chatting().await;
+    w.host.lark.lock().unwrap().fault("react-refused", true);
+    say(&w, "om_m1", "在吗", 1_000);
+    let t = w.tick().await;
+    let heard = t.heard.iter().find(|h| h["message"] == "om_m1").expect("the message heard");
+    assert!(heard["kept"] == true && heard["unreacted"].is_string(), "{heard}");
+    assert!(reactions(&w).is_empty());
+    let handle = chat(&w).await["terminal"].as_str().unwrap().to_string();
+    assert_eq!(terminal(&w, &handle).sent, vec!["在吗".to_string()]);
+}
+
+#[tokio::test]
+async fn a_turn_ended_whose_reply_feishu_refuses_ends_failed_and_is_a_finding() {
+    let (w, dir) = chatting().await;
+    say(&w, "om_m1", "看看现在怎样", 1_000);
+    w.tick().await;
+    w.host.lark.lock().unwrap().fault("reply-refused", true);
+    answers(&w, &dir, "都好").await;
+    let t = w.tick().await;
+    let ended = t.heard.iter().find(|c| c["turn"] == "om_m1").expect("the turn ended");
+    assert!(ended["unreplied"].is_string(), "{ended}");
+    assert!(ended["failed"].as_str().is_some_and(|f| f.contains("not replied on Feishu")), "{ended}");
+    assert!(replies(&w).is_empty());
+    assert!(w.finding("owner_chat").await.is_some(), "a reply he never got is a finding");
+
+    // The next turn that is replied clears it.
+    w.host.lark.lock().unwrap().fault("reply-refused", false);
+    say(&w, "om_m2", "好了吗", 2_000);
+    w.tick().await;
+    answers(&w, &dir, "好了").await;
+    w.tick().await;
+    assert_eq!(replies(&w), vec![("om_m2".to_string(), "好了".to_string())]);
+    assert!(w.finding("owner_chat").await.is_none());
+}
