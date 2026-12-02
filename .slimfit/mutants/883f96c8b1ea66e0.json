@@ -1,0 +1,12 @@
+{
+  "tree": "2c61bde216cd3a84692cac56a1623c522065c5a0+d1fba762150c532c",
+  "picker": "codex:01a235ae-4d32-7421-8a1e-b5c670861a07:default",
+  "author": "claude-code:82e22683-4849-51a3-bc2e-4695f96aa9b7:opus",
+  "none": "The replacement scenarios check both outcomes of the changed guard, and the removed test adds no distinct assertion beyond the idle-session behavior this change intentionally reverses.",
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/told.rs:90: an_owner_chat_s_own_session_sends_nothing_its_answer_is_replied_already"
+    ]
+  },
+  "added_lines": 5
+}
