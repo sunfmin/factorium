@@ -135,7 +135,7 @@ impl App {
             .into_iter()
             .enumerate()
             .map(|(part, text)| {
-                (notice::tell_key(&id, part), Tell { session: session.into(), text, question, part, of })
+                (format!("tell:{id}/{part:03}"), Tell { session: session.into(), text, question, part, of })
             })
             .collect();
         let keys: Vec<&String> = parts.iter().map(|(k, _)| k).collect();

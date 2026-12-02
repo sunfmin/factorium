@@ -89,7 +89,7 @@ pub enum Notice {
     Ask(Ask),
     Human(Human),
     Digest(Digest),
-    /// A tell, by its key ([`tell_key`]).
+    /// A tell's part, by its key (`tell:<id>/<part>`).
     Tell(String, Tell),
 }
 
@@ -105,11 +105,6 @@ impl Notice {
             Notice::Tell(key, _) => key.clone(),
         }
     }
-}
-
-/// The key of part `part` of tell `id`.
-pub fn tell_key(id: &str, part: usize) -> String {
-    format!("tell:{id}/{part:03}")
 }
 
 /// The key of part `part` of the digest ending `until`.
@@ -200,7 +195,7 @@ pub struct Notices {
     /// Each answer followed on its issue (ADR 0043), by its key ([`crate::follow::key`]); its
     /// replies are kept in `sent` and `failing` under [`crate::follow::part_key`].
     pub follows: BTreeMap<String, crate::follow::Follow>,
-    /// Each tell's part queued (ADR 0044), by its key ([`tell_key`]): sent once `sent` holds it.
+    /// Each tell's part queued (ADR 0044), by its key (`tell:<id>/<part>`): sent once `sent` holds it.
     pub tells: BTreeMap<String, Tell>,
 }
 
@@ -517,7 +512,7 @@ command!(RecordFollow, "notice.follow", NoticeLog, StartFollow, |_p| notices_id(
     crate::only(!s.follows.contains_key(&p.key), NoticeEvent::Followed { key: p.key.clone(), follow: p.follow.clone() })
 });
 
-/// A tell's parts, each under its key ([`tell_key`]), to queue.
+/// A tell's parts, each under its key (`tell:<id>/<part>`), to queue.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Queue {
     pub parts: Vec<(String, Tell)>,

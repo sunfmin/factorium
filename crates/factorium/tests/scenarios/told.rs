@@ -5,43 +5,19 @@
 //! command still answers; what fails is a finding past `notice_bound`; and the owner's reply
 //! quoting one goes to the owner chat with the quoted text first.
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::fixture::{OWNER, World};
-use crate::owner_chat::{answers, chat, chatting, terminal};
-
-const MESSAGES: &str = "im.message.receive_v1";
+use crate::owner_chat::{answers, chat, chatting, replies, say_quoting as say, terminal};
 
 async fn owner_set(w: &World) {
     w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
 }
 
-/// Each card delivered, oldest first, as its message_id and every text it shows.
+/// Each card delivered, oldest first, as its message_id and its JSON.
 fn cards(w: &World) -> Vec<(String, String)> {
     let shown = w.host.lark.lock().unwrap().shown.clone();
-    shown.into_iter().map(|(id, c)| (id, text(&c))).collect()
-}
-
-fn text(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Object(o) => o.values().map(text).collect::<Vec<_>>().join("\n"),
-        Value::Array(a) => a.iter().map(text).collect::<Vec<_>>().join("\n"),
-        _ => String::new(),
-    }
-}
-
-/// The owner's message `id`, quoting message `quoted` if any, fed to the listener.
-fn say(w: &World, id: &str, text: &str, at: i64, quoted: Option<&str>) {
-    let mut m = json!({
-        "type": MESSAGES, "message_id": id, "sender_id": OWNER, "sender_type": "user",
-        "chat_id": "oc_owner", "chat_type": "p2p", "message_type": "text", "content": text,
-        "create_time": at.to_string(),
-    });
-    if let Some(q) = quoted {
-        (m["parent_id"], m["root_id"]) = (json!(q), json!(q));
-    }
-    assert!(w.host.lark.lock().unwrap().listeners.lock().unwrap().feed(MESSAGES, &m.to_string()));
+    shown.into_iter().map(|(id, c)| (id, c.to_string())).collect()
 }
 
 #[tokio::test]
@@ -162,7 +138,6 @@ async fn with_no_owner_chat_a_reply_quoting_a_tell_is_told_to_answer_in_the_term
     let (card, _) = cards(&w)[0].clone();
     say(&w, "om_r1", "A", 2_000, Some(&card));
     w.tick().await;
-    let replies = w.host.lark.lock().unwrap().replies.clone();
-    assert_eq!(replies.len(), 1, "{replies:?}");
-    assert!(replies[0].0 == "om_r1" && replies[0].1.contains("请在终端里回答"), "{replies:?}");
+    let replied = replies(&w);
+    assert!(replied.len() == 1 && replied[0].0 == "om_r1" && replied[0].1.contains("请在终端里回答"), "{replied:?}");
 }

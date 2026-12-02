@@ -35,13 +35,21 @@ pub(crate) async fn chatting() -> (World, PathBuf) {
     (w, dir)
 }
 
-/// The owner's message `id`, quoting nothing, fed to the listener.
+/// The owner's message `id`, fed to the listener.
 fn say(w: &World, id: &str, text: &str, at: i64) {
-    let m = json!({
+    say_quoting(w, id, text, at, None)
+}
+
+/// The owner's message `id`, quoting message `quoted` if any, fed to the listener.
+pub(crate) fn say_quoting(w: &World, id: &str, text: &str, at: i64, quoted: Option<&str>) {
+    let mut m = json!({
         "type": MESSAGES, "message_id": id, "sender_id": OWNER, "sender_type": "user",
         "chat_id": "oc_owner", "chat_type": "p2p", "message_type": "text", "content": text,
         "create_time": at.to_string(),
     });
+    if let Some(q) = quoted {
+        (m["parent_id"], m["root_id"]) = (json!(q), json!(q));
+    }
     assert!(w.host.lark.lock().unwrap().listeners.lock().unwrap().feed(MESSAGES, &m.to_string()));
 }
 
