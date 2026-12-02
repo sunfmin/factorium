@@ -3,7 +3,7 @@
 //! interactive card (card JSON 2.0) by `lark-cli` on PATH, as the bot, to
 //! the owner's open_id; an ask's card is replaced by a settled one once it
 //! stops waiting. Each button and form names one act and the issue or
-//! record it is about ([`Act`]); the owner's answers come back only from
+//! record it is about ([`act`]); the owner's answers come back only from
 //! those, never from text sent to the bot.
 
 use std::time::Duration;
@@ -24,37 +24,17 @@ const CARD_BYTES: usize = 25_000;
 /// The most records one digest card holds (Feishu takes 200 components a card).
 const CARD_RECORDS: usize = 15;
 
-/// What a button or a form asks for, with the issue or the record it names.
-#[derive(Clone, Copy)]
-enum Act<'a> {
-    Ready(&'a str),
-    Close(&'a str),
-    CommentReady(&'a str),
-    Comment(&'a str),
-    Refile(&'a str),
-    Overrule(&'a str),
-    /// An option of an ask's question (`issue`) or of a record (`decided`), by label.
-    Choose {
-        issue: Option<&'a str>,
-        decided: Option<&'a str>,
-        option: &'a str,
-    },
+/// A callback's value: act `act` on the issue (`checkout#n`) or the record (`D<n>`) `on` names.
+fn act(act: &str, on: &str) -> Value {
+    let key = if on.starts_with('D') { "decided" } else { "issue" };
+    json!({ "act": act, key: on })
 }
 
-impl Act<'_> {
-    /// The value its callback carries.
-    fn value(self) -> Value {
-        match self {
-            Act::Ready(i) => json!({ "act": "ready", "issue": i }),
-            Act::Close(i) => json!({ "act": "close", "issue": i }),
-            Act::CommentReady(i) => json!({ "act": "comment_ready", "issue": i }),
-            Act::Comment(i) => json!({ "act": "comment", "issue": i }),
-            Act::Refile(i) => json!({ "act": "refile", "issue": i }),
-            Act::Overrule(d) => json!({ "act": "overrule", "decided": d }),
-            Act::Choose { issue: Some(i), option, .. } => json!({ "act": "choose", "issue": i, "option": option }),
-            Act::Choose { decided, option, .. } => json!({ "act": "choose", "decided": decided, "option": option }),
-        }
-    }
+/// The act choosing option `label` of `on`.
+fn choose(on: &str, label: &str) -> Value {
+    let mut v = act("choose", on);
+    v["option"] = json!(label);
+    v
 }
 
 /// The owner on Feishu, reached through `programs`; times shown on a clock
@@ -124,14 +104,13 @@ impl Feishu<'_> {
         let i = a.issue.as_str();
         let mut els = vec![md(&self.asked(a))];
         if a.options.is_empty() {
-            els.push(button("做", "primary_filled", Act::Ready(i)));
+            els.push(button("做", "primary_filled", act("ready", i)));
         }
         for o in &a.options {
-            let choose = Act::Choose { issue: Some(i), decided: None, option: &o.label };
-            els.push(button(&option(o), "primary", choose));
+            els.push(button(&option(o), "primary", choose(i, &o.label)));
         }
-        els.push(button("不做", "danger", Act::Close(i)));
-        els.push(form("answer", "text", "要怎么做，写在这里", "改成这样", Act::CommentReady(i)));
+        els.push(button("不做", "danger", act("close", i)));
+        els.push(form("answer", "text", "要怎么做，写在这里", "改成这样", act("comment_ready", i)));
         card(header(&format!("等你决定 · {i}"), &a.title, "orange"), els)
     }
 
@@ -177,12 +156,12 @@ impl Feishu<'_> {
         let mut inner = vec![md(&self.asked(a))];
         match o.status {
             Status::Ready => {
-                inner.push(button("不做", "danger", Act::Close(i)));
-                inner.push(input("补一句（回车发出）", Act::Comment(i)));
+                inner.push(button("不做", "danger", act("close", i)));
+                inner.push(input("补一句（回车发出）", act("comment", i)));
             }
             Status::Closed => {
-                inner.push(button("还是要做", "primary", Act::Refile(i)));
-                inner.push(input("还是要做，补一句（可不填，回车发出）", Act::Refile(i)));
+                inner.push(button("还是要做", "primary", act("refile", i)));
+                inner.push(input("还是要做，补一句（可不填，回车发出）", act("refile", i)));
             }
             Status::WaitingForHuman => {}
         }
@@ -242,12 +221,12 @@ fn entry(e: &Entry, overruled: bool) -> Vec<Value> {
     for o in e.options.iter().filter(|_| !overruled) {
         els.push(match e.chosen.as_deref() == Some(o.label.as_str()) {
             true => md(&format!("<font color='green'>✓ AI 已选</font>　{}", esc(&option(o)))),
-            false => button(&option(o), "default", Act::Choose { issue: None, decided: Some(&e.id), option: &o.label }),
+            false => button(&option(o), "default", choose(&e.id, &o.label)),
         });
     }
     let (name, input) = (format!("f_{}", e.id), format!("text_{}", e.id));
     let submit = if overruled { "再推翻" } else { "推翻" };
-    els.push(form(&name, &input, "别的答案，写在这里", submit, Act::Overrule(&e.id)));
+    els.push(form(&name, &input, "别的答案，写在这里", submit, act("overrule", &e.id)));
     els
 }
 
@@ -276,17 +255,17 @@ fn md(text: &str) -> Value {
     json!({ "tag": "markdown", "content": text })
 }
 
-fn button(text: &str, kind: &str, act: Act) -> Value {
+fn button(text: &str, kind: &str, act: Value) -> Value {
     json!({
         "tag": "button",
         "text": { "tag": "plain_text", "content": text },
         "type": kind,
-        "behaviors": [{ "type": "callback", "value": act.value() }],
+        "behaviors": [{ "type": "callback", "value": act }],
     })
 }
 
 /// A form: one input, `input`, and its submit button, whose callback names `act`.
-fn form(name: &str, input: &str, placeholder: &str, submit: &str, act: Act) -> Value {
+fn form(name: &str, input: &str, placeholder: &str, submit: &str, act: Value) -> Value {
     json!({
         "tag": "form",
         "name": name,
@@ -298,7 +277,7 @@ fn form(name: &str, input: &str, placeholder: &str, submit: &str, act: Act) -> V
                 "text": { "tag": "plain_text", "content": submit },
                 "type": "primary",
                 "form_action_type": "submit",
-                "behaviors": [{ "type": "callback", "value": act.value() }],
+                "behaviors": [{ "type": "callback", "value": act }],
             },
         ],
     })
@@ -306,11 +285,11 @@ fn form(name: &str, input: &str, placeholder: &str, submit: &str, act: Act) -> V
 
 /// An input standing alone, which calls back on its own as it is sent: a
 /// collapsible panel holds no form.
-fn input(placeholder: &str, act: Act) -> Value {
+fn input(placeholder: &str, act: Value) -> Value {
     json!({
         "tag": "input",
         "placeholder": { "tag": "plain_text", "content": placeholder },
-        "behaviors": [{ "type": "callback", "value": act.value() }],
+        "behaviors": [{ "type": "callback", "value": act }],
     })
 }
 

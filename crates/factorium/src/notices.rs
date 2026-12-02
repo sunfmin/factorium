@@ -70,8 +70,7 @@ impl App {
             let h = Human { round: r.round, episode: r.episode.clone(), text, at: r.at };
             self.send_once(&feishu, &log, Notice::Human(h), &mut did).await?;
         }
-        let minute = settings.text(Text::DigestAt).and_then(when::minute_of_day).unwrap_or(8 * 60 + 30);
-        let slot = when::last_at(now, offset, minute);
+        let slot = digest_slot(settings, now, offset);
         if log.digest_due(slot) {
             let from = log.digest.map_or(slot - DAY, |c| c.until);
             let parts = feishu::pack(self.digested(from, now).await?).len();
@@ -126,6 +125,15 @@ impl App {
         }
     }
 
+    /// Whether the replacement of notice `key`'s card went; one that did not is recorded failing.
+    async fn replaced(&self, key: &str, tried: Result<(), String>, did: &mut Vec<Value>) -> Answer<bool> {
+        let Err(said) = tried else { return Ok(true) };
+        let key = notice::settle_key(key);
+        did.push(json!({ "failed": key, "said": said }));
+        self.submit::<notice::RecordFailed>(notice::Fail { key, said }).await?;
+        Ok(false)
+    }
+
     /// Each ask's card whose issue's standing changed since it was sent, or
     /// last replaced, replaced by one showing what became of it.
     async fn settle_asks(&self, feishu: &Feishu<'_>, log: &Notices, did: &mut Vec<Value>) -> Answer<()> {
@@ -143,16 +151,9 @@ impl App {
             if sent.shown.as_ref() == Some(&outcome) {
                 continue;
             }
-            let (key, settle) = (key.clone(), notice::settle_key(key));
-            match feishu.settle(&sent.message_id, ask, &outcome) {
-                Ok(()) => {
-                    did.push(json!({ "settled": key, "status": outcome.status, "by": outcome.by }));
-                    self.submit::<notice::RecordSettled>(notice::Settle { key, outcome }).await?;
-                }
-                Err(said) => {
-                    did.push(json!({ "failed": settle, "said": said }));
-                    self.submit::<notice::RecordFailed>(notice::Fail { key: settle, said }).await?;
-                }
+            if self.replaced(key, feishu.settle(&sent.message_id, ask, &outcome), did).await? {
+                did.push(json!({ "settled": key, "status": outcome.status, "by": outcome.by }));
+                self.submit::<notice::RecordSettled>(notice::Settle { key: key.clone(), outcome }).await?;
             }
         }
         Ok(())
@@ -193,16 +194,9 @@ impl App {
             if overruled == sent.overruled {
                 continue;
             }
-            let (key, settle) = (key.clone(), notice::settle_key(key));
-            match feishu.mark(&sent.message_id, d, &overruled) {
-                Ok(()) => {
-                    did.push(json!({ "marked": key, "overruled": overruled }));
-                    self.submit::<notice::RecordOverruled>(notice::Mark { key, overruled }).await?;
-                }
-                Err(said) => {
-                    did.push(json!({ "failed": settle, "said": said }));
-                    self.submit::<notice::RecordFailed>(notice::Fail { key: settle, said }).await?;
-                }
+            if self.replaced(key, feishu.mark(&sent.message_id, d, &overruled), did).await? {
+                did.push(json!({ "marked": key, "overruled": overruled }));
+                self.submit::<notice::RecordOverruled>(notice::Mark { key: key.clone(), overruled }).await?;
             }
         }
         Ok(())
@@ -220,9 +214,7 @@ impl App {
         };
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
         let now = self.now();
-        let offset = self.host.utc_offset(now);
-        let minute = settings.text(Text::DigestAt).and_then(when::minute_of_day).unwrap_or(8 * 60 + 30);
-        let next = when::last_at(now, offset, minute) + DAY;
+        let next = digest_slot(settings, now, self.host.utc_offset(now)) + DAY;
         let digest =
             log.digest.map(|c| json!({ "from": when::utc(c.from), "until": when::utc(c.until), "parts": c.parts }));
         Ok(json!({
@@ -244,4 +236,10 @@ impl App {
         }
         Ok(self.state::<NoticeLog>(notice::notices_id()).await?.failing)
     }
+}
+
+/// When the digest was last due at `now`: `digest_at` on the host's clock, `offset` seconds ahead of UTC.
+fn digest_slot(settings: &Settings, now: i64, offset: i64) -> i64 {
+    let at = settings.text(Text::DigestAt).and_then(when::minute_of_day);
+    when::last_at(now, offset, at.unwrap_or_default())
 }
