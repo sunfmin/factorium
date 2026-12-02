@@ -50,3 +50,66 @@ fn a_chat_turn_its_user_interrupts_ends_with_what_it_said_so_far() {
     assert_eq!(said, Chatted { text: "looking".into(), tokens_in: 1000, tokens_out: 50, ended: true });
     let _ = std::fs::remove_dir_all(&kept);
 }
+
+/// The session file of a stand-in chat session that took `said` at `at`
+/// and then wrote `rest`, under `kept`.
+fn chat_with(kept: &std::path::Path, at: u64, rest: &[serde_json::Value]) -> factorium_harness::Home {
+    let claude = Harness::read("claude-code").unwrap();
+    let _ = std::fs::remove_dir_all(kept);
+    let home = claude.home(kept, None, kept);
+    claude.chat_stand_in(&home, ("/w", "chat-1"), Some("how is it"), None, false, at).unwrap();
+    let file =
+        std::fs::read_dir(home.path().join("projects")).unwrap().next().unwrap().unwrap().path().join("chat-1.jsonl");
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text.extend(rest.iter().map(|l| format!("{l}\n")));
+    std::fs::write(&file, text).unwrap();
+    home
+}
+
+/// One assistant line of message `id`: its `stop` reason, one block, its usage.
+fn said(id: &str, stop: &str, block: serde_json::Value, tokens: (u64, u64)) -> serde_json::Value {
+    let usage = serde_json::json!({ "input_tokens": tokens.0, "output_tokens": tokens.1 });
+    serde_json::json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "stop_reason": stop, "usage": usage, "content": [block] } })
+}
+
+/// A turn's reply is its final message's text, read past the message's
+/// first line (a thinking block), and not the text of the messages before
+/// it; its tokens are the whole turn's.
+#[test]
+fn a_chat_turn_replies_its_final_message_text_past_a_thinking_line() {
+    let claude = Harness::read("claude-code").unwrap();
+    let kept = std::env::temp_dir().join(format!("factorium-chat-final-{}", std::process::id()));
+    let at = 1_800_000_000;
+    let think = serde_json::json!({ "type": "thinking", "thinking": "hm" });
+    let text = |t: &str| serde_json::json!({ "type": "text", "text": t });
+    let tool = serde_json::json!({ "type": "tool_use", "id": "t1", "name": "Bash", "input": {} });
+    let interim = [
+        said("m1", "tool_use", text("still 13, looking"), (1, 2)),
+        said("m1", "tool_use", tool, (1, 2)),
+        serde_json::json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "content": "ok" }] } }),
+    ];
+    let thinking = said("m2", "end_turn", think, (4, 8));
+    let final_text = said("m2", "end_turn", text("all done"), (4, 8));
+
+    let mut rest = interim.to_vec();
+    rest.extend([thinking.clone(), final_text]);
+    let home = chat_with(&kept, at, &rest);
+    let got = claude.chatted(&home, "chat-1", "how is it", at).unwrap();
+    assert_eq!(got, Chatted { text: "all done".into(), tokens_in: 5, tokens_out: 10, ended: true });
+
+    // Read between its two lines, the final message has no text yet: the
+    // turn has not ended, and says what it said so far.
+    let mut rest = interim.to_vec();
+    rest.push(thinking.clone());
+    let home = chat_with(&kept, at, &rest);
+    let got = claude.chatted(&home, "chat-1", "how is it", at).unwrap();
+    assert_eq!(got, Chatted { text: "still 13, looking".into(), tokens_in: 5, tokens_out: 10, ended: false });
+
+    // A final message with no text ends once a line after it follows.
+    let mut rest = interim.to_vec();
+    rest.extend([thinking, serde_json::json!({ "type": "user", "message": { "role": "user", "content": "next" } })]);
+    let home = chat_with(&kept, at, &rest);
+    let got = claude.chatted(&home, "chat-1", "how is it", at).unwrap();
+    assert_eq!(got, Chatted { text: String::new(), tokens_in: 5, tokens_out: 10, ended: true });
+    let _ = std::fs::remove_dir_all(&kept);
+}

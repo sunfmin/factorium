@@ -30,6 +30,7 @@ pub struct Chat<'a> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Chatted {
     /// Its own text, each message a paragraph; a subagent's is not its own.
+    /// Once the turn ended, its final message's alone.
     pub text: String,
     /// Tokens read (cached ones among them) and written.
     pub tokens_in: u64,

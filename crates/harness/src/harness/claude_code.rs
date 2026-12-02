@@ -528,29 +528,53 @@ fn takes(t: &Typed, said: &str, since: u64) -> bool {
 }
 
 /// What a chat session's file `text` says of the turn `said`, taken at or
-/// after `since`, started: the session's own text since, its tokens, and
-/// whether it ended. `None`: it did not take it.
+/// after `since`, started: its text, its tokens, and whether it ended.
+/// `None`: it did not take it.
+///
+/// Claude Code writes one message as several lines sharing its `id`, one
+/// per content block, each carrying the message's `stop_reason`. A turn
+/// ends with all the lines of its message whose `stop_reason` is
+/// `end_turn`: once a line after them follows, or they hold its text. Its
+/// text is then that message's alone (the earlier ones are the session at
+/// work); a turn its user stops, or not ended yet, says all it said so
+/// far. Tokens are the whole turn's.
 pub(crate) fn chatted(text: &str, said: &str, since: u64) -> Option<crate::chat::Chatted> {
     let mut lines = json_lines(text).filter(|v| v["isSidechain"] != true);
     lines.find(|v| serde_json::from_value::<Typed>(v.clone()).is_ok_and(|t| takes(&t, said, since)))?;
-    let (mut ended, mut turn) = (false, Vec::new());
+    let (mut turn, mut last, mut followed, mut stopped) = (Vec::new(), None::<(usize, Option<String>)>, false, false);
     for v in lines {
-        ended = interrupted(&v);
-        if ended {
+        stopped = interrupted(&v);
+        if stopped {
             break;
+        }
+        let id = v["message"]["id"].as_str().map(str::to_string);
+        if let Some((_, end)) = &last {
+            followed = v["type"] == "user" || (v["type"] == "assistant" && (end.is_none() || id != *end));
+            if followed {
+                break;
+            }
         }
         if v["type"] != "assistant" {
             continue;
         }
-        ended = v["message"]["stop_reason"] == "end_turn";
-        turn.push(v);
-        if ended {
-            break;
+        if last.is_none() && v["message"]["stop_reason"] == "end_turn" {
+            last = Some((turn.len(), id));
         }
+        turn.push(v);
     }
-    let blocks = turn.iter().flat_map(|v| v["message"]["content"].as_array().into_iter().flatten());
-    let texts = blocks.filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str());
-    let text = texts.collect::<Vec<_>>().join("\n\n");
+    let texts = |lines: &[serde_json::Value]| {
+        let blocks = lines.iter().flat_map(|v| v["message"]["content"].as_array().into_iter().flatten());
+        let texts = blocks.filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str());
+        texts.collect::<Vec<_>>().join("\n\n")
+    };
+    let (text, ended) = match last {
+        Some((at, _)) if !stopped => {
+            let last = texts(&turn[at..]);
+            let ended = followed || !last.is_empty();
+            (if ended { last } else { texts(&turn) }, ended)
+        }
+        _ => (texts(&turn), stopped),
+    };
     let (tokens_in, tokens_out) = tokens(turn.into_iter());
     Some(crate::chat::Chatted { text, tokens_in, tokens_out, ended })
 }
