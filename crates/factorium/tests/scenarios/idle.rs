@@ -81,7 +81,7 @@ async fn idle_work_waits_while_a_worker_works_or_a_heavy_command_runs() {
     let w = World::new();
     // A worker at work: the host is not idle.
     declares(&w, &["true".into()], 3600, 60).await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     let t = w.tick().await;
     assert!(t.started.is_some() && t.idle.is_empty(), "{t:?}");
     assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "{t:?}");
@@ -337,7 +337,7 @@ async fn a_landed_task_is_held_back_until_its_landing_is_in_the_tip_read() {
     w.run().idle_now("web").await.unwrap();
     // #2 keeps the checkout busy, so only the hand promotes.
     w.app.settings_set(Some("silent_bound"), Some(100_000)).await.unwrap();
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.tick().await;
     let landed = w.lands("web", 1, "a").await.commit;
@@ -445,7 +445,7 @@ async fn idle_by_hand_runs_now_on_a_busy_host_and_a_busy_tick_leaves_it_be() {
     let w = World::new();
     let dir = w.dir.join("forced");
     declares(&w, &[nice_is("-gt", own_nice()), format!("echo soaked; {}", w.holds(&dir))], 3600, 60).await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     let t = w.tick().await;
     assert!(t.started.is_some() && t.idle.is_empty(), "a worker works: {t:?}");
     let cli = w.run();
@@ -561,7 +561,7 @@ async fn a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_
     let red = ended(&w).await;
     assert_eq!(red["green"], false, "{red}");
 
-    w.app.issue_add("web", "fix", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "fix", "body", false, &[]).await.unwrap();
     let t = w.tick().await;
     assert!(t.started.is_some() && t.idle.is_empty(), "the base where it was: {t:?}");
     w.done(&worker(&w.app).await, "FIXED", "x").await;

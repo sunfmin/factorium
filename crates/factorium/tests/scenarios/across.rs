@@ -34,8 +34,8 @@ async fn two_checkouts(w: &World) -> std::path::PathBuf {
 async fn an_issue_blocked_by_another_checkouts_starts_once_that_one_lands() {
     let w = World::new();
     two_checkouts(&w).await;
-    w.app.issue_add("web", "dep", "", false, &[]).await.unwrap();
-    let added = w.app.issue_add("factorium", "waits", "", false, &[wait("web#1")]).await.unwrap();
+    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
+    let added = w.app.issue_add("factorium", "waits", "body", false, &[wait("web#1")]).await.unwrap();
     assert_eq!((added["blocked_by"].clone(), added["blocked_across"].clone()), (json!([]), json!(["web#1"])));
 
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
@@ -49,9 +49,9 @@ async fn an_issue_blocked_by_another_checkouts_starts_once_that_one_lands() {
 async fn an_issue_blocked_by_a_cut_starts_only_once_a_cut_holds_the_landing() {
     let w = World::new();
     two_checkouts(&w).await;
-    w.app.issue_add("web", "dep", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "busy", "", false, &[]).await.unwrap();
-    w.app.issue_add("factorium", "waits", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "busy", "body", false, &[]).await.unwrap();
+    w.app.issue_add("factorium", "waits", "body", false, &[]).await.unwrap();
     let shown = w.app.issue_block("factorium", 1, by("web#1@cut"), Some("needs its change"), false).await.unwrap();
     assert_eq!(shown["blocked_across"], json!(["web#1@cut"]));
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
@@ -78,9 +78,9 @@ async fn an_issue_blocked_by_a_cut_starts_only_once_a_cut_holds_the_landing() {
 async fn a_block_across_names_an_issue_that_is_there_and_a_cut_its_repo_declares() {
     let w = World::new();
     let path = two_checkouts(&w).await;
-    w.app.issue_add("web", "one", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "two", "", false, &[]).await.unwrap();
-    w.app.issue_add("factorium", "waits", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "one", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "two", "body", false, &[]).await.unwrap();
+    w.app.issue_add("factorium", "waits", "body", false, &[]).await.unwrap();
     let block = |n: u64, b: &str, undo: bool| w.app.issue_block("factorium", n, by(b), Some("needs its change"), undo);
     let across = |a: Answer| a.unwrap()["blocked_across"].clone();
 
@@ -93,11 +93,11 @@ async fn a_block_across_names_an_issue_that_is_there_and_a_cut_its_repo_declares
     assert_eq!(across(block(1, "web#2", false).await), json!(["web#1@cut", "web#2"]));
     assert_eq!(across(block(1, "web#1", true).await), json!(["web#2"]));
     // Of its own checkout, named in full, is one of its own.
-    let own = w.app.issue_add("web", "three", "", false, &[wait("web#1")]).await.unwrap();
+    let own = w.app.issue_add("web", "three", "body", false, &[wait("web#1")]).await.unwrap();
     assert_eq!((own["blocked_by"].clone(), own["blocked_across"].clone()), (json!([1]), json!([])));
     // An issue of its own checkout is one it waits for, for its cut or not.
     let waits = |a: Answer| a.map(|s| (s["blocked_by"].clone(), s["blocked_across"].clone())).unwrap();
-    w.app.issue_add("factorium", "own", "", false, &[]).await.unwrap();
+    w.app.issue_add("factorium", "own", "body", false, &[]).await.unwrap();
     let own_cut = waits(block(2, "factorium#1@cut", false).await);
     assert_eq!(own_cut, (json!([]), json!(["factorium#1@cut"])));
     assert_eq!(waits(block(2, "1", false).await), (json!([1]), json!([])), "it waits for #1 closed now");
@@ -111,13 +111,13 @@ async fn a_block_across_names_an_issue_that_is_there_and_a_cut_its_repo_declares
 
     // A repo with no cut has none to wait for.
     w.commit(&path, "factorium.toml", "[gate]\nfast = \"true\"\n");
-    w.app.issue_add("factorium", "two", "", false, &[]).await.unwrap();
+    w.app.issue_add("factorium", "two", "body", false, &[]).await.unwrap();
     refused(w.app.issue_block("web", 1, by("factorium#2@cut"), Some("needs its change"), false).await, "no_cut");
     for bad in ["web#x", "web#1@tag", "#3"] {
         assert!(bad.parse::<Blocker>().is_err(), "{bad}");
     }
     // The same block given twice is kept once.
-    let twice = w.app.issue_add("factorium", "twice", "", false, &[wait("web#1"), wait("web#1")]).await.unwrap();
+    let twice = w.app.issue_add("factorium", "twice", "body", false, &[wait("web#1"), wait("web#1")]).await.unwrap();
     assert_eq!(twice["blocked_across"], json!(["web#1"]));
 }
 
@@ -128,8 +128,8 @@ async fn a_block_across_names_an_issue_that_is_there_and_a_cut_its_repo_declares
 async fn a_worker_files_a_follow_up_on_another_checkout_that_waits_for_a_cut() {
     let w = World::new();
     two_checkouts(&w).await;
-    w.app.issue_add("web", "dep", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "busy", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "busy", "body", false, &[]).await.unwrap();
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#2"));
     let worker = crate::fixture::id(&w.worker_on("web", 1).await);
@@ -146,8 +146,10 @@ async fn a_worker_files_a_follow_up_on_another_checkout_that_waits_for_a_cut() {
     let from = json!(format!("filed by worker {worker}, working web#1"));
     assert_eq!(said(&w.comments("factorium", 1).await), [(from, by_worker.clone())]);
     assert_eq!(said(&w.comments("web", 1).await), [(json!("filed factorium#1"), by_worker)]);
-    refused(w.app.worker_file(worker, "factorium", " ", "", &[], false).await, "no_title");
-    refused(w.app.worker_file(worker, "nowhere", "x", "", &[], false).await, "no_checkout");
+    refused(w.app.worker_file(worker, "factorium", " ", "body", &[], false).await, "no_title");
+    refused(w.app.worker_file(worker, "factorium", "x", "", &[], false).await, "no_body");
+    refused(w.app.worker_file(worker, "factorium", "x", " \n\t", &[], false).await, "no_body");
+    refused(w.app.worker_file(worker, "nowhere", "x", "body", &[], false).await, "no_checkout");
 
     assert_eq!(started(&w.tick().await), None, "it waits for web#1's cut");
     let t = w.lands("web", 1, "a").await.tick;
@@ -165,14 +167,14 @@ async fn a_worker_files_a_follow_up_on_another_checkout_that_waits_for_a_cut() {
 async fn a_worker_files_a_follow_up_on_its_own_checkout_that_waits_for_its_issue() {
     let w = World::new();
     two_checkouts(&w).await;
-    w.app.issue_add("web", "change", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "change", "body", false, &[]).await.unwrap();
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
     let worker = crate::fixture::id(&w.worker_on("web", 1).await);
     let filed = w.app.worker_file(worker, "web", "tests", "for web#1", &[], false).await.unwrap();
     assert_eq!((filed["number"].clone(), filed["blocked_by"].clone()), (json!(2), json!([1])));
     assert_eq!(started(&w.tick().await), None, "web#2 waits while web#1 is open");
 
-    let alone = w.app.worker_file(worker, "web", "aside", "", &[], true).await.unwrap();
+    let alone = w.app.worker_file(worker, "web", "aside", "body", &[], true).await.unwrap();
     assert_eq!((alone["number"].clone(), alone["blocked_by"].clone()), (json!(3), json!([])));
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#3"), "independent is ready at once");
 

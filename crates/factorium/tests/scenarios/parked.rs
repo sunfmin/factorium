@@ -34,7 +34,7 @@ async fn a_worker_parked_behind_issues_of_its_checkout_goes_back_to_work_once_th
     let wk = w.working(CLAUDE, "parked").await;
     w.watch_session(false);
     for title in ["two", "three"] {
-        w.app.issue_add("web", title, "", false, &[]).await.unwrap();
+        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
         w.tick().await;
     }
     w.app.worker_escalate(id(&wk), "the fast gate is red: proving is at its bound").await.unwrap();
@@ -76,9 +76,9 @@ async fn a_worker_parked_behind_another_checkouts_issue_and_cut_goes_back_once_b
     w.checkout("factorium").await;
     w.kit().await;
     for title in ["dep", "cut dep", "busy"] {
-        w.app.issue_add("web", title, "", false, &[]).await.unwrap();
+        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
     }
-    w.app.issue_add("factorium", "waits", "", false, &[]).await.unwrap();
+    w.app.issue_add("factorium", "waits", "body", false, &[]).await.unwrap();
     for _ in 0..4 {
         w.tick().await;
     }
@@ -119,10 +119,10 @@ async fn a_worker_parked_behind_another_checkouts_issue_and_cut_goes_back_once_b
 async fn a_waiting_worker_with_nothing_unmet_to_wait_for_stays_the_watch_s() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
-    w.app.issue_add("web", "two", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "two", "body", false, &[]).await.unwrap();
     w.app.worker_escalate(id(&wk), "stuck").await.unwrap();
     // Not parked: it waits for the watch, whatever closes.
-    w.app.issue_add("web", "three", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "three", "body", false, &[]).await.unwrap();
     w.app.issue_close("web", 3, "not needed").await.unwrap();
     w.tick().await;
     assert_eq!(status(&w, &wk).await, "waiting");
@@ -142,7 +142,7 @@ async fn a_waiting_worker_with_nothing_unmet_to_wait_for_stays_the_watch_s() {
 async fn a_worker_blocked_while_it_works_then_in_a_declared_wait_goes_back_once_the_blocker_lands() {
     let w = World::new();
     let wk = w.working(CLAUDE, "blocked").await;
-    w.app.issue_add("web", "dep", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
     w.tick().await;
     // Blocked while it works (factorium#256): nothing to park yet, it works on.
     w.app.issue_block("web", 1, 2, Some("needs its change"), false).await.unwrap();
@@ -174,7 +174,7 @@ async fn a_worker_blocked_while_it_works_then_in_a_declared_wait_goes_back_once_
 async fn a_worker_blocked_while_it_works_goes_back_when_it_waits_with_the_blocker_already_met() {
     let w = World::new();
     let wk = w.working(CLAUDE, "blocked").await;
-    w.app.issue_add("web", "dep", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.app.issue_block("web", 1, 2, Some("needs its change"), false).await.unwrap();
     // #2 lands while it works: it is not interrupted.
@@ -201,7 +201,7 @@ async fn a_blocked_idle_worker_is_never_silent_and_is_counted_again_once_sent_ba
     let w = World::new();
     let wk = w.working(CLAUDE, "blocked").await;
     w.watch_session(false);
-    w.app.issue_add("web", "dep", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.app.issue_block("web", 1, 2, Some("needs its change"), false).await.unwrap();
     let cwd = wk["worktree"].as_str().unwrap().to_string();
@@ -242,7 +242,7 @@ async fn a_worker_parked_at_its_prompt_with_no_declared_wait_goes_back_once_the_
     let w = World::new();
     let wk = w.working(CLAUDE, "blocked").await;
     w.watch_session(false);
-    w.app.issue_add("web", "dep", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
     w.tick().await;
     // Its turn ended with no wait declared and no done: idle at its prompt.
     let cwd = wk["worktree"].as_str().unwrap().to_string();

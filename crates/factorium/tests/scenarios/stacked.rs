@@ -36,7 +36,7 @@ async fn all_done_with(w: &World, dir: &Path, extra: &[Option<&str>], more: &str
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
     w.push_by_hand("web", "proving", "factorium.toml", &format!("[gate]\nfast = \"{gate}\"\n{more}"));
     for n in 1..=extra.len() {
-        w.app.issue_add("web", &format!("t{n}"), "", false, &[]).await.unwrap();
+        w.app.issue_add("web", &format!("t{n}"), "body", false, &[]).await.unwrap();
     }
     for _ in 0..extra.len() {
         w.tick().await;

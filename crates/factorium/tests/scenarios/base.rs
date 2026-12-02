@@ -16,7 +16,7 @@ async fn a_promotion_moves_the_checked_out_local_base_and_its_tree() {
     let w = World::new();
     let web = w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick().await;
     // Idle once it lands: the same tick promotes.
     let landed = w.lands("web", 1, "a").await.commit;
@@ -35,8 +35,8 @@ async fn a_promotion_by_hand_moves_a_local_base_not_checked_out() {
     w.git(&web, &["checkout", "-q", "-b", "elsewhere"]).unwrap();
     // #2 keeps the checkout busy, so only the hand promotes.
     w.app.settings_set(Some("silent_bound"), Some(100_000)).await.unwrap();
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.tick().await;
     let landed = w.lands("web", 1, "a").await.commit;
@@ -55,7 +55,7 @@ async fn a_local_base_with_its_own_commits_or_changes_is_left_and_is_a_finding()
     // Its own commit.
     w.commit(&web, "mine", "x");
     let mine = local(&w, &web);
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick().await;
     let landed = w.lands("web", 1, "a").await.commit;
     assert_eq!(w.remote_tip("web", "main"), landed, "origin's base is promoted");
@@ -70,7 +70,7 @@ async fn a_local_base_with_its_own_commits_or_changes_is_left_and_is_a_finding()
     // Changes not committed, over the checked-out base.
     let before = landed;
     std::fs::write(web.join("README"), "edited\n").unwrap();
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     let landed = w.lands("web", 2, "b").await.commit;
     assert_eq!(local(&w, &web), before, "nothing moves under the changes");
@@ -90,7 +90,7 @@ async fn a_local_base_left_behind_catches_up_on_the_next_tick() {
     let web = w.checkout("web").await;
     w.kit().await;
     let start = local(&w, &web);
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick().await;
     let landed = w.lands("web", 1, "a").await.commit;
     // Left behind, as a base nothing moved was.

@@ -28,7 +28,7 @@ async fn the_brief_answers_where_an_issue_stands_and_the_list_rows_answer_the_sa
     w.app.issue_comment("web", 1, "first word").await.unwrap();
     let long = "x".repeat(400);
     w.app.issue_comment("web", 1, &long).await.unwrap();
-    w.app.issue_add("web", "gone", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "gone", "body", false, &[]).await.unwrap();
     w.app.issue_add("web", "waits", "its body", false, &[wait("web#1"), wait("web#2")]).await.unwrap();
     w.app.issue_close("web", 2, "dropped").await.unwrap();
     w.advance(3);

@@ -20,7 +20,7 @@ async fn each_harness_starts_with_its_line_and_its_turn_is_read_from_its_own_ses
         let w = World::new();
         w.checkout("web").await;
         w.kit_of(&[format!("{key}={command}")]).await;
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.tick().await;
         let wk = worker(&w.app).await;
         assert_eq!(wk["harness"], key);
@@ -98,7 +98,7 @@ async fn started(w: &World, h: Harness) -> (serde_json::Value, String, PathBuf, 
     );
     crate::fixture::program(&program, &script);
     w.kit_of(&[format!("{}={}", h.key(), program.display())]).await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
     assert_eq!(wk["harness"], h.key());
@@ -279,7 +279,7 @@ async fn each_harness_starts_as_it_is_written() {
         w.git(&repo, &["push", "--quiet", "origin", "main"]).unwrap();
         w.app.checkout_add("web", &repo, "main", "proving", None).await.unwrap();
         w.kit_of(&[format!("{key}=given@model-1")]).await;
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.tick().await;
         let term = w.terminal(worker(&w.app).await["terminal"].as_str().unwrap());
         written += &format!("== {key}\nline: {}\n", term.line);

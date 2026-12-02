@@ -234,7 +234,7 @@ pub enum CheckoutCmd {
 
 #[derive(Subcommand)]
 pub enum IssueCmd {
-    /// Makes an issue, numbered one past the checkout's last. Answers it.
+    /// Makes an issue, numbered one past the checkout's last. Answers it. Refused: a title or body empty or only whitespace (`no_title`, `no_body`): a worker takes a ready issue at once and acts on its body alone, so it says what was seen, what to do and its acceptance.
     #[command(group = clap::ArgGroup::new("waits").multiple(true).args(["waiting_for_human", "blocked_by"]), verbatim_doc_comment)]
     Add {
         checkout: String,
@@ -303,7 +303,7 @@ pub enum IssueCmd {
         #[arg(long, value_name = "DURATION", value_parser = when::duration_ms, verbatim_doc_comment)]
         timeout: Option<i64>,
     },
-    /// Changes an issue's title, body, role or urgent mark. A live worker on it gets the edit at once: its brief is rewritten to the title and body as they are now, and a body changed is typed at its session as a comment is, telling it to read its brief again (a waiting worker's brief is rewritten, and it is not typed at). The answer's `delivery` says how a changed body reached it (`brief`: only its brief), `undelivered` why it did not.
+    /// Changes an issue's title, body, role or urgent mark. A live worker on it gets the edit at once: its brief is rewritten to the title and body as they are now, and a body changed is typed at its session as a comment is, telling it to read its brief again (a waiting worker's brief is rewritten, and it is not typed at). The answer's `delivery` says how a changed body reached it (`brief`: only its brief), `undelivered` why it did not. Refused: a title or body that the edit leaves empty or only whitespace (`no_title`, `no_body`).
     #[command(verbatim_doc_comment)]
     Edit {
         checkout: String,
@@ -431,7 +431,7 @@ pub enum WorkerCmd {
         #[arg(long, value_parser = when::duration_ms, verbatim_doc_comment)]
         until: i64,
     },
-    /// Files an issue your issue asks for (a follow-up), as `issue add` does, on any checkout on the list; your issue keeps the record ("filed <checkout>#<n>") and the filed one names you. Answers it, with the blocks it got. On your own checkout it also waits for your issue to land, unless `--independent`. An issue that needs the owner's decision is escalated instead.
+    /// Files an issue your issue asks for (a follow-up), as `issue add` does, on any checkout on the list; your issue keeps the record ("filed <checkout>#<n>") and the filed one names you. Answers it, with the blocks it got. On your own checkout it also waits for your issue to land, unless `--independent`. An issue that needs the owner's decision is escalated instead. Refused, as at `issue add`: a title or body empty or only whitespace (`no_title`, `no_body`).
     #[command(verbatim_doc_comment)]
     File {
         checkout: String,

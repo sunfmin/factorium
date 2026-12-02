@@ -52,10 +52,10 @@ async fn a_checkout_with_one_ready_issue_starts_beside_one_with_three() {
     w.checkout("web").await;
     w.kit().await;
     for title in ["one", "two", "three"] {
-        w.app.issue_add("app", title, "", false, &[]).await.unwrap();
+        w.app.issue_add("app", title, "body", false, &[]).await.unwrap();
         w.advance(1);
     }
-    w.app.issue_add("web", "late", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "late", "body", false, &[]).await.unwrap();
     assert_eq!(started(&w).await, "app#1", "the oldest ready, none live");
     assert_eq!(started(&w).await, "web#1", "web has no worker, app has one");
     assert_eq!(started(&w).await, "app#2");
@@ -66,9 +66,9 @@ async fn within_a_checkout_the_issue_ready_longest_starts_first_whatever_its_num
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "asks first", "", true, &[]).await.unwrap();
+    w.app.issue_add("web", "asks first", "body", true, &[]).await.unwrap();
     w.advance(1);
-    w.app.issue_add("web", "ready first", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "ready first", "body", false, &[]).await.unwrap();
     w.advance(1);
     w.app.issue_ready("web", 1).await.unwrap();
     assert_eq!(started(&w).await, "web#2", "web#1 became ready after it");
@@ -89,7 +89,7 @@ async fn a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_is
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
     w.app.settings_set(Some("workers_per_checkout"), Some(2)).await.unwrap();
     for title in ["one", "two", "three"] {
-        w.app.issue_add("app", title, "", false, &[]).await.unwrap();
+        w.app.issue_add("app", title, "body", false, &[]).await.unwrap();
     }
     assert_eq!(start(&w).await.as_deref(), Some("app#1"));
     assert_eq!(start(&w).await.as_deref(), Some("app#2"));
@@ -102,7 +102,7 @@ async fn a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_is
     let capped = w.doctor().await["capped"].clone();
     assert_eq!(capped, json!([{ "checkout": "app", "live": 2, "cap": 2, "waiting": ["app#3"] }]));
 
-    w.app.issue_add("web", "late", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "late", "body", false, &[]).await.unwrap();
     assert_eq!(start(&w).await.as_deref(), Some("web#1"), "another checkout's ready issue starts");
     assert_eq!(start(&w).await, None);
     // Its cap raised, app starts again, and doctor names no checkout at its cap.
@@ -118,9 +118,9 @@ async fn an_urgent_issue_of_a_checkout_at_its_cap_starts() {
     w.kit().await;
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
     w.app.settings_set(Some("workers_per_checkout"), Some(1)).await.unwrap();
-    w.app.issue_add("app", "one", "", false, &[]).await.unwrap();
-    w.app.issue_add("app", "two", "", false, &[]).await.unwrap();
-    w.app.issue_add("app", "three", "", false, &[]).await.unwrap();
+    w.app.issue_add("app", "one", "body", false, &[]).await.unwrap();
+    w.app.issue_add("app", "two", "body", false, &[]).await.unwrap();
+    w.app.issue_add("app", "three", "body", false, &[]).await.unwrap();
     assert_eq!(start(&w).await.as_deref(), Some("app#1"));
     assert_eq!(start(&w).await, None, "app is at its cap of 1");
     w.app.issue_mark_urgent("app", 3, true).await.unwrap();

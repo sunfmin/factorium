@@ -33,7 +33,7 @@ async fn an_issue_shows_what_its_worker_does_and_workers_answers_one_shape() {
     assert_eq!(status(&w, 1).await, (json!("working"), json!("working")));
     assert_eq!(workers(&w).await, [(json!("web"), json!(1))], "one");
 
-    w.app.issue_add("web", "two", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "two", "body", false, &[]).await.unwrap();
     assert_eq!(status(&w, 2).await, (json!("ready"), json!("ready")), "no worker yet");
     w.tick().await;
     assert_eq!(status(&w, 2).await, (json!("working"), json!("working")));

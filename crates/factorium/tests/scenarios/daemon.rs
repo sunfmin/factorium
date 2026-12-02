@@ -441,7 +441,7 @@ async fn a_daemon_whose_ticks_fail_on_an_event_a_newer_binary_wrote_still_swaps_
     let w = World::new();
     let link0 = w.running_as(&w.app, "factorium");
     w.checkout("web").await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     assert_eq!(w.tick().await.restart, None);
     // The newer binary linked, and one of its CLI calls writes first.
     link(&w, "0.1.0");
@@ -605,7 +605,7 @@ async fn a_tick_past_half_the_hang_bound_is_a_finding_naming_its_longest_step() 
     w.tick_alone().await;
     assert!(!slow(&w.app.doctor().await.unwrap()), "it is not raised again");
 
-    w.app.issue_add("web", "u", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
     w.tick().await;
     slow_tick(w.worker_on("web", 2).await, "b.txt").await;
     let doctor = w.app.doctor().await.unwrap();
@@ -729,7 +729,7 @@ async fn watching_ten_workers_whose_screens_orca_reads_slowly_takes_one_read_and
     // Ten on one checkout: past its default cap of live workers.
     w.app.settings_set(Some("workers_per_checkout"), Some(10)).await.unwrap();
     for n in 1..=10 {
-        w.app.issue_add("web", &format!("Build part {n}"), "", false, &[]).await.unwrap();
+        w.app.issue_add("web", &format!("Build part {n}"), "body", false, &[]).await.unwrap();
         w.tick().await;
     }
     let mut workers = Vec::new();

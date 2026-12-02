@@ -103,7 +103,7 @@ async fn a_round_past_its_bound_ends_and_the_next_episode_gets_one() {
     escalated(&w).await;
     w.advance(5);
     w.tick().await;
-    w.app.issue_add("web", "u", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
     w.tick().await;
     let second = w.worker_on("web", 2).await;
     escalate(&w, &second, "stuck too").await;
@@ -312,7 +312,7 @@ async fn a_tell_its_session_takes_just_after_orca_s_window_is_submitted_and_one_
         let w = World::new();
         w.checkout("web").await;
         w.kit().await;
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.tick().await;
         let wk = worker(&w.app).await;
         let (handle, cwd) = (wk["terminal"].as_str().unwrap(), wk["worktree"].as_str().unwrap());
@@ -352,7 +352,7 @@ async fn a_tell_missed_by_a_worker_that_ended_meanwhile_is_answered_missed() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
     w.set_busy(wk["terminal"].as_str().unwrap(), false, true);
@@ -376,7 +376,7 @@ async fn a_tell_claude_code_takes_into_its_running_turn_is_submitted_and_one_ano
         let w = World::new();
         w.checkout("web").await;
         w.kit().await;
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.tick().await;
         let wk = worker(&w.app).await;
         let (handle, cwd) = (wk["terminal"].as_str().unwrap(), wk["worktree"].as_str().unwrap());
@@ -423,8 +423,8 @@ async fn an_escalation_makes_the_look_due_on_the_next_tick() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "u", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.tick().await;
     w.watch_session(false);
@@ -449,7 +449,7 @@ async fn an_escalation_makes_the_look_due_on_the_next_tick() {
     assert!(w.tick().await.watch.is_none(), "two waits, one look");
 
     // While the round runs, a third wait still makes the look due; its episode queues.
-    w.app.issue_add("web", "v", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "v", "body", false, &[]).await.unwrap();
     w.advance(1);
     w.tick().await;
     let third = w.worker_on("web", 3).await;
@@ -484,7 +484,7 @@ async fn a_watch_briefed_with_older_rules_gets_the_running_binary_s_before_its_n
 
     // The round ends; another episode waits for the next.
     w.app.watch_report("Answered.", None).await.unwrap();
-    w.app.issue_add("web", "u", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
     w.tick().await;
     let second = w.worker_on("web", 2).await;
     w.advance(1);

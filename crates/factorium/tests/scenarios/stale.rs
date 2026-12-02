@@ -24,7 +24,7 @@ async fn a_newer_binary_whose_proof_failed_asking_the_queue_leaves_the_daemons_g
     let ran = tokio::time::timeout(STUCK, newer.worker_exclusive(None, &w.dir, "echo new")).await;
     assert_eq!(ran.expect("it starts at once").unwrap()["ok"], true);
     // The fix: the old daemon's gates still start, and it lands.
-    w.app.issue_add("web", "the fix", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "the fix", "body", false, &[]).await.unwrap();
     w.tick().await;
     let landed = tokio::time::timeout(STUCK, w.lands("web", 2, "fix")).await.expect("the fix lands");
     assert!(!landed.commit.is_empty());

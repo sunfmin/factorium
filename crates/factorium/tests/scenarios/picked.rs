@@ -27,7 +27,7 @@ async fn world(ranks: &[&str]) -> World {
 #[tokio::test]
 async fn a_start_is_the_engine_model_and_account_stablehand_picks_asked_once() {
     let w = world(&["codex@gpt-6.2-sol", "claude-code@opus"]).await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
     assert_eq!((wk["harness"].as_str(), wk["account"].as_str()), (Some("codex"), Some("codex")));
@@ -43,7 +43,7 @@ async fn a_start_is_the_engine_model_and_account_stablehand_picks_asked_once() {
 async fn a_pinned_checkout_asks_the_pick_of_its_engine_alone() {
     let w = world(&["codex", "claude-code@opus"]).await;
     w.app.kit_pin("web", Some("claude-code")).await.unwrap();
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
     assert_eq!(wk["harness"], "claude-code");
@@ -56,7 +56,7 @@ async fn a_pinned_checkout_asks_the_pick_of_its_engine_alone() {
 async fn an_issue_s_own_model_is_asked_of_the_pick() {
     let w = world(&["codex", "claude-code@opus"]).await;
     let on = On { model: Some("sonnet".into()), ..On::default() };
-    w.app.issue_add_on("web", "t", "", None, &[], on).await.unwrap();
+    w.app.issue_add_on("web", "t", "body", None, &[], on).await.unwrap();
     assert_eq!(w.app.issue_show("web", 1).await.unwrap()["model"], "sonnet");
     w.tick().await;
     let wk = worker(&w.app).await;
@@ -72,7 +72,7 @@ async fn while_the_pick_answers_none_the_issue_waits_until_its_until() {
     let w = world(&["codex"]).await;
     let until = w.app_now() + 2 * 3_600_000;
     w.host.stablehand.lock().unwrap().limits.insert("codex".into(), Some(until));
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let t = w.tick().await;
     assert!(t.started.is_none(), "{t:?}");
     let held = t.held.unwrap();
@@ -93,7 +93,7 @@ async fn a_session_starts_by_stablehand_s_command_else_its_engine_s_bare_program
     w.checkout("web").await;
     w.kit_of(&["claude-code=claude --x"]).await;
     w.stablehand_keeps(&["claude-code", "grok"]);
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     assert!(w.tick().await.started.is_some());
     let line = w.terminal(worker(&w.app).await["terminal"].as_str().unwrap()).line;
     assert!(line.contains("&& claude --x --add-dir"), "stablehand's command, then factorium's: {line}");
@@ -102,7 +102,7 @@ async fn a_session_starts_by_stablehand_s_command_else_its_engine_s_bare_program
 
     // grok first, with no command kept: its bare program.
     w.stablehand_keeps(&["grok", "claude-code"]);
-    w.app.issue_add("web", "u", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
     assert!(w.tick().await.started.is_some());
     let wk = w.worker_on("web", 2).await;
     assert_eq!(wk["harness"], "grok");

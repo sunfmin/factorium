@@ -22,7 +22,7 @@ async fn a_codex_worker_is_told_the_repos_rules_and_runs_on_the_host_s_model_set
              [tui]\nscreen_reader_detection_done = true\n[projects.\"/elsewhere\"]\ntrust_level = \"trusted\"\n";
         std::fs::write(user.join("config.toml"), config).unwrap();
         w.kit_of(&[kit]).await;
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.tick().await;
         let wk = worker(&w.app).await;
         let line = w.terminal(wk["terminal"].as_str().unwrap()).line;
@@ -137,7 +137,7 @@ async fn kimi_kept(user: &str) -> String {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("config.toml"), user).unwrap();
     w.kit_of(&["kimi=kimi"]).await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     assert_eq!(worker(&w.app).await["harness"], "kimi");
     let kept = w.kept_home("kimi").join("config.toml");
@@ -172,7 +172,7 @@ async fn a_dsh_worker_starts_on_its_kept_files_with_its_brief_first_and_its_prog
         crate::fixture::program(&tools.join(name), text);
     }
     w.kit_of(&[format!("dsh={}", tools.join("dsh-tui").display())]).await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
     let term = w.terminal(wk["terminal"].as_str().unwrap());
@@ -232,7 +232,7 @@ async fn a_kept_command_that_names_only_a_program_keeps_its_harness_stock_argume
         w.checkout("web").await;
         w.kit_of(&[format!("{key}={program}")]).await;
         let runs = format!("{program} {stock}");
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.tick().await;
         let term = w.terminal(worker(&w.app).await["terminal"].as_str().unwrap());
         assert!(term.line.contains(&format!("&& {runs} ")), "{key}: {}", term.line);
@@ -240,7 +240,7 @@ async fn a_kept_command_that_names_only_a_program_keeps_its_harness_stock_argume
         // A command with arguments of its own is taken as given.
         let given = format!("{program} --model-picker");
         w.stablehand_commands(&[format!("{key}={given}")]);
-        w.app.issue_add("web", "u", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
         w.tick().await;
         let term = w.terminal(w.worker_on("web", 2).await["terminal"].as_str().unwrap());
         assert!(term.line.contains(&format!("&& {given} ")), "{key}: {}", term.line);
@@ -388,7 +388,7 @@ async fn a_pinned_checkout_starts_only_on_its_harness() {
     w.checkout("web").await;
     w.kit_of(&["claude-code=claude", "codex=codex"]).await;
     w.app.kit_pin("web", Some("codex")).await.unwrap();
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let line = w.terminal(worker(&w.app).await["terminal"].as_str().unwrap()).line;
     assert!(line.contains("codex") && !line.contains("&& claude"), "{line}");
@@ -508,7 +508,7 @@ async fn a_turn_s_end_is_read_to_the_second_on_any_day() {
         let w = World::new();
         w.checkout("web").await;
         w.kit().await;
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         let minute = end - 47;
         w.advance(((minute - 600 - (w.app_now() / 1000) as u64) / 60) as i64);
         w.tick().await;
@@ -533,7 +533,7 @@ async fn a_session_started_in_the_role_s_directory_is_known_by_its_brief_pointer
             let w = World::new();
             w.checkout("web").await;
             w.kit_of(&[format!("{}=run-{}", h.key(), h.key())]).await;
-            w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+            w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
             w.tick().await;
             let role = w.data().worker_role();
             let brief = w.data().brief(brief);
@@ -561,7 +561,7 @@ async fn a_dialog_is_dismissed_only_where_its_own_harness_opened_it() {
         let w = World::new();
         w.checkout("web").await;
         w.kit_of(&[kit]).await;
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.tick().await;
         let wk = worker(&w.app).await;
         let handle = wk["terminal"].as_str().unwrap();

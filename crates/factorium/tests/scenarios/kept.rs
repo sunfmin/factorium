@@ -139,12 +139,12 @@ async fn closing_an_issue_waiting_for_a_human_removes_the_worktree_it_kept() {
 async fn closing_an_issue_with_no_worktree_left_says_nothing_of_one() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let closed = w.app.issue_close("web", 1, "dropped").await.unwrap();
     assert_eq!((closed["abandoned"].clone(), closed["comments"].clone()), (json!(null), json!([])));
 
     // An issue of a checkout off the list closes all the same.
-    w.app.issue_add("web", "u", "", true, &[]).await.unwrap();
+    w.app.issue_add("web", "u", "body", true, &[]).await.unwrap();
     w.app.checkout_remove("web").await.unwrap();
     assert_eq!(w.app.issue_close("web", 2, "dropped").await.unwrap()["status"], "closed");
 }
@@ -260,7 +260,7 @@ async fn a_start_undone_with_the_proving_tip_unread_leaves_its_worktree_to_docto
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     // Its session does not open, and by then the proving tip cannot be read:
     // what its new worktree holds is unknown, so the undone start keeps it.
     let (at, away) = (w.dir.join("remotes").join("web.git"), w.dir.join("remotes").join("web.git.away"));
@@ -311,7 +311,7 @@ async fn a_worktree_s_life_from_start_to_close_is_a_behaviour_of_its_model() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let mut t = KeptTrace::default();
     w.tick().await;
     t.step(&w, "start").await;
@@ -357,7 +357,7 @@ async fn a_start_under_way_is_no_doctor_finding() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     // doctor, as another process, while the start opens its session: its worktree is made, its worker not yet recorded.
     let found = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (db, host, into) = (w.db.clone(), std::sync::Arc::downgrade(&w.host), found.clone());
@@ -444,7 +444,7 @@ async fn a_daemon_that_died_mid_start_frees_its_issue_when_it_starts_again() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     a_daemon_dies_mid_start(&w, || {});
     let tree = w.dir.join("worktrees").join("web-1-1");
     assert!(tree.exists(), "its worktree was made");
@@ -464,7 +464,7 @@ async fn a_daemon_that_died_mid_start_leaves_its_held_worktree_to_doctor() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     // The worktree is made; then the proving tip cannot be read, and the daemon dies.
     let (at, away) = (w.dir.join("remotes").join("web.git"), w.dir.join("remotes").join("web.git.away"));
     let (from, to) = (at.clone(), away.clone());
@@ -525,7 +525,7 @@ async fn stopped_during_a_start(stop: &'static str) -> (World, serde_json::Value
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let during = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (db, host, into) = (w.db.clone(), w.host.clone(), during.clone());
     // Once: its worker's terminal, the first the start opens.
@@ -600,7 +600,7 @@ async fn a_daemon_that_died_mid_start_whose_worktree_is_gone_frees_its_issue_wit
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     a_daemon_dies_mid_start(&w, || {});
     let tree = w.dir.join("worktrees").join("web-1-1");
     w.git(&w.dir.join("repos").join("web"), &["worktree", "remove", "--force", &tree.to_string_lossy()]).unwrap();

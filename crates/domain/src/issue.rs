@@ -611,6 +611,10 @@ pub struct Open {
     pub urgent: bool,
 }
 
+/// Why an issue is refused a body empty or only whitespace: a worker
+/// takes a ready issue at once and has nothing else to act on.
+const NO_BODY: &str = "an issue needs a body: what was seen, what to do, its acceptance";
+
 command!(OpenIssue, "issue.open", Issues, Open, |p| issue_id(&p.checkout, p.number), |s, p, now| {
     if s.opened() {
         return no("number_taken", format!("{}#{} is taken", p.checkout, p.number));
@@ -620,6 +624,9 @@ command!(OpenIssue, "issue.open", Issues, Open, |p| issue_id(&p.checkout, p.numb
     }
     if p.title.trim().is_empty() {
         return no("no_title", "an issue needs a title");
+    }
+    if p.body.trim().is_empty() {
+        return no("no_body", NO_BODY);
     }
     let Some(decided) = decided::remarked(&decided::in_body(&p.body), &[], &p.decided) else {
         return no("no_numbers", "a number is needed for each Decided record its body holds");
@@ -681,6 +688,8 @@ on_issue!(EditIssue, "issue.edit", Edit, |s, p, now| {
     let body = p.body.clone().unwrap_or_else(|| s.body.clone());
     if title.trim().is_empty() {
         no("no_title", "an issue needs a title")
+    } else if body.trim().is_empty() {
+        no("no_body", NO_BODY)
     } else if title == s.title && body == s.body {
         Ok(Vec::new())
     } else {

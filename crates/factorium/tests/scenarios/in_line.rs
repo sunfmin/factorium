@@ -11,7 +11,7 @@ async fn three_at_work(w: &World) {
     w.kit().await;
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
     for title in ["a", "b", "c"] {
-        w.app.issue_add("web", title, "", false, &[]).await.unwrap();
+        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
     }
     for _ in 0..3 {
         w.tick().await;

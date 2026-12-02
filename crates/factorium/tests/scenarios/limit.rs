@@ -38,7 +38,7 @@ async fn an_agy_worker_at_its_quota_is_parked_until_the_reset_and_then_sent_back
     w.checkout("web").await;
     w.kit_of(&["agy=agy"]).await;
     w.app.kit_pin("web", Some("agy")).await.unwrap();
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = crate::fixture::worker(&w.app).await;
     w.watch_session(false);
@@ -68,7 +68,7 @@ async fn an_agy_worker_at_its_quota_is_parked_until_the_reset_and_then_sent_back
 
     // Parked: no finding, no round, its reset in doctor; the pinned
     // checkout starts no new worker on the spent harness.
-    w.app.issue_add("web", "two", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "two", "body", false, &[]).await.unwrap();
     w.advance(170);
     let t = w.tick().await;
     assert!(t.started.is_none(), "{t:?}");
@@ -118,13 +118,13 @@ async fn a_checkout_not_pinned_starts_its_next_worker_on_another_harness_while_a
     let w = World::new();
     w.checkout("web").await;
     w.kit_of(&["agy=agy", CLAUDE]).await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = crate::fixture::worker(&w.app).await;
     assert!(w.terminal(wk["terminal"].as_str().unwrap()).line.contains("agy"));
     spent(&w, &wk, 1);
     assert!(w.tick().await.seen[0]["limited"].is_i64());
-    w.app.issue_add("web", "two", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "two", "body", false, &[]).await.unwrap();
     let t = w.tick().await;
     assert_eq!(t.started.unwrap()["harness"], "claude-code");
 }

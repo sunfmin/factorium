@@ -258,9 +258,9 @@ async fn blocked_issues_and_ones_waiting_for_a_human_wait_and_the_oldest_ready_o
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "first", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "second", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "for a human", "", true, &[]).await.unwrap();
+    w.app.issue_add("web", "first", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "second", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "for a human", "body", true, &[]).await.unwrap();
     w.app.issue_block("web", 1, 2, Some("needs its change"), false).await.unwrap();
 
     assert_eq!(w.tick().await.started.unwrap()["issue"], "web#2", "#1 waits for #2");
@@ -274,17 +274,17 @@ async fn an_issue_added_with_its_blockers_waits_for_them_from_the_start() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "blocker", "", true, &[]).await.unwrap();
+    w.app.issue_add("web", "blocker", "body", true, &[]).await.unwrap();
     let added = w
         .app
-        .issue_add("web", "waits", "", false, &[Wait::new(1, "needs it"), Wait::new(1, "needs it")])
+        .issue_add("web", "waits", "body", false, &[Wait::new(1, "needs it"), Wait::new(1, "needs it")])
         .await
         .unwrap();
     assert_eq!((added["status"].clone(), added["blocked_by"].clone()), (json!("ready"), json!([1])));
     assert!(w.tick().await.started.is_none(), "#2 waits for #1, which waits for a human");
 
     refused(
-        w.app.issue_add("web", "orphan", "", false, &[Wait::new(1, "needs it"), Wait::new(9, "needs it")]).await,
+        w.app.issue_add("web", "orphan", "body", false, &[Wait::new(1, "needs it"), Wait::new(9, "needs it")]).await,
         "no_issue",
     );
     refused(w.app.issue_show("web", 3).await, "no_issue");
@@ -299,8 +299,8 @@ async fn closing_an_issue_or_leaving_it_to_a_human_ends_its_worker() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.tick().await;
     let ws = w.app.workers(false).await.unwrap()["workers"].take();
@@ -332,7 +332,7 @@ async fn readying_an_issue_waiting_for_a_human_resumes_in_the_worktree_it_kept()
     std::fs::write(tree.join("wip.txt"), "half done").unwrap();
     w.app.issue_wait_for_human("web", 1, "a mutants run holds the CPU").await.unwrap();
     // Proving moves on while the issue waits for a human.
-    w.app.issue_add("web", "other", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "other", "body", false, &[]).await.unwrap();
     w.tick().await;
     let other = worker(&w.app).await;
     w.done(&other, "other.txt", "y").await;
@@ -364,7 +364,7 @@ async fn starting_an_issue_waiting_for_a_human_over_discards_its_kept_worktree_a
     let w = World::new();
     let repo = w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let first = worker(&w.app).await;
     let tree = worktree(&first);
@@ -406,7 +406,7 @@ async fn starting_over_an_issue_with_nothing_kept_changes_nothing() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", true, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", true, &[]).await.unwrap();
     let over = w.app.issue_start_over("web", 1, "why not").await.unwrap();
     assert_eq!(over["discarded"], false);
     assert!(over["said"].as_str().unwrap().contains("nothing"));
@@ -427,7 +427,7 @@ async fn a_start_after_a_kept_worktree_was_removed_starts_fresh() {
     let w = World::new();
     let repo = w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let first = worker(&w.app).await;
     let tree = worktree(&first);
@@ -474,7 +474,7 @@ async fn a_worker_answers_when_it_started_while_since_follows_its_status() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let start = w.app_now();
     w.tick().await;
     let wk = worker(&w.app).await;
@@ -493,7 +493,7 @@ async fn the_tracker_rows_follow_each_event_and_doctor_names_a_waiting_worker_by
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let start = w.app_now();
     w.tick().await;
     let wk = worker(&w.app).await;
@@ -532,7 +532,7 @@ async fn an_issue_of_a_removed_checkout_starts_no_worker() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.app.checkout_remove("web").await.unwrap();
     let t = w.tick().await;
     assert_eq!((t.started, t.held), (None, None));
@@ -543,8 +543,8 @@ async fn a_brief_carries_the_issue_s_comments_and_only_then_their_heading() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.app.issue_comment("web", 2, "use the v2 API").await.unwrap();
     w.tick().await;
     w.tick().await;
@@ -595,7 +595,7 @@ async fn conflicting_on_records(w: &World, also: &str) -> serde_json::Value {
     w.push_by_hand("web", "proving", "factorium.toml", toml);
     std::fs::create_dir_all(w.dir.join("by-hand/rec")).unwrap();
     w.push_by_hand("web", "proving", "rec/gen.json", "start\n");
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
     let tree = worktree(&wk);
@@ -637,7 +637,7 @@ async fn a_landing_that_takes_provings_copy_of_a_regenerated_record_keeps_both_s
     w.push_by_hand("web", "proving", "factorium.toml", "[gate]\nregenerated = [\"rec/*.json\"]\n");
     std::fs::create_dir_all(w.dir.join("by-hand/rec")).unwrap();
     w.push_by_hand("web", "proving", "rec/gen.json", r#"{"kept": [], "measured": 0}"#);
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
     w.commit(&worktree(&wk), "rec/gen.json", r#"{"kept": [{"test": "both"}, {"test": "mine"}], "measured": 1}"#);
