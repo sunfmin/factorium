@@ -49,6 +49,7 @@ factorium issue add web "Fix the login" --body-file body.md   # or --body "...";
 factorium run          # the daemon in the foreground (the service runs it for you)
 factorium doctor       # what needs you
 factorium settings feishu_owner ou_xxx   # and it reaches you on Feishu, where you answer it, through lark-cli (ADR 0040, 0041)
+factorium settings owner_chat_dir ~/control   # and a session there answers what you say quoting no card (ADR 0042)
 factorium spent web 198..222 --since 2026-11-25T00:00:00Z   # where those issues' time went
 factorium spent --since 24h   # how fast each checkout's issues landed, a row each
 ```

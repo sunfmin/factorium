@@ -213,7 +213,7 @@ impl App {
     /// finds the move ended, so the restart ends it, and the newer binary
     /// moves the line again.
     fn swap_due(&self, failed: bool) -> Option<std::path::PathBuf> {
-        let held = (!failed && self.moves_run()) || self.typing(|_| true);
+        let held = (!failed && self.moves_run()) || self.typing(|_| true) || self.chat_running();
         (!held).then(|| self.swapped(false)).flatten()
     }
 

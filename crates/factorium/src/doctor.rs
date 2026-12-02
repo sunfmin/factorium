@@ -95,6 +95,7 @@ impl App {
         seen.orphaned = self.orphaned().await?;
         seen.kept_dirs = self.work_dirs_kept();
         seen.notices_failing = self.notices_failing(&self.settings().await?).await?;
+        seen.owner_chat_failed = self.chat_failed(&self.settings().await?).await?;
         let dead = self.engine.dead_letters(factorium_domain::tracker::TRACKER).await?;
         if !dead.is_empty() {
             seen.dead_letters.push((factorium_domain::tracker::TRACKER.into(), dead.len()));
@@ -200,7 +201,8 @@ impl App {
     /// The findings, each with its fix; the reading; and the owner's part of
     /// the watch's reports, which this marks seen.
     pub(crate) async fn doctor_view(&self) -> Answer {
-        let seen = self.seen().await?;
+        // Boxed: a scenario polls doctor beside a gate on one thread's stack.
+        let seen = Box::pin(self.seen()).await?;
         let settings = self.settings().await?;
         let findings = doctor::findings(&seen, &settings, self.now());
         let w = self.state::<watch::Watches>(watch::watch_id()).await?;
@@ -290,6 +292,9 @@ impl App {
             // What goes to the owner on Feishu (docs/adr/0040): to whom, or why nothing is sent; how many were
             // sent, what fails to, and the last digest and the next.
             "notices": self.notices_view(&settings).await?,
+            // The owner chat (docs/adr/0042): its directory, or why it is off; each chat's session, messages
+            // waiting and turn running since; what the turns of the last day took (ms, tokens); its last failure.
+            "owner_chat": self.chat_view(&settings).await?,
             "holds": holds,
             // Promotions waiting for their mutants issue (where slimfit holds them at the base): the issue, and
             // until when (ms, UTC, seconds left), `mutants_bound` after its filing; past it, they go on without it.

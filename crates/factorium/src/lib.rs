@@ -23,6 +23,7 @@ mod needs;
 mod notices;
 mod outage;
 mod owner;
+mod owner_chat;
 mod pick;
 mod service;
 mod session;
@@ -120,8 +121,8 @@ pub fn default_db(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
 /// command is registered here, beside the engine (docs/adr/0001).
 fn model() -> Model {
     use factorium_domain::{
-        checkout, daemon, decided, gate, health, heavy, idle, issue, kit, line, notice, outbox, settings, stack,
-        tracker, watch, worker,
+        checkout, daemon, decided, gate, health, heavy, idle, issue, kit, line, notice, outbox, owner_chat, settings,
+        stack, tracker, watch, worker,
     };
     Model::new()
         .aggregate::<checkout::Checkouts>()
@@ -221,6 +222,10 @@ fn model() -> Model {
         .command::<notice::CutDigest>()
         .command::<notice::RecordHeard>()
         .command::<notice::RecordListening>()
+        .aggregate::<owner_chat::OwnerChat>()
+        .command::<owner_chat::KeepSaid>()
+        .command::<owner_chat::StartTurn>()
+        .command::<owner_chat::EndTurn>()
         .projection(tracker::Tracker)
 }
 
@@ -272,6 +277,8 @@ struct Memory {
     listeners: std::collections::BTreeMap<&'static str, answers::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).
     listed_at: Option<i64>,
+    /// The owner chat's turns running beside the ticks, by chat ([`owner_chat`]).
+    turns: std::collections::BTreeMap<String, owner_chat::Running>,
     /// The linked binary not swapped to, as its proof failed, or none; for the tick to record.
     refusal: Option<Option<factorium_domain::daemon::Refused>>,
 }

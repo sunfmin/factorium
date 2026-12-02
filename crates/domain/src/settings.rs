@@ -83,6 +83,7 @@ settings! {
     HoldDefault "hold_default" 1800 "a command that declares no hold of its resource is read as holding it this long, in the shortest-first order of its queue";
     NoticeBound "notice_bound" 1800 "a notice to the owner that fails to send, or its card to be replaced, this long goes to the watch; each tick tries it again";
     ListenBound "listen_bound" 300 "a listener for the owner's answers on Feishu (`lark-cli event consume`) not ready this long, as it keeps exiting or never says it is, goes to the watch; each tick starts again one that exited";
+    OwnerChatBound "owner_chat_bound" 1800 "a turn of the owner chat (`owner_chat_dir`) running this long is ended, and the owner told so with what it had said";
 }
 
 /// A setting whose value is text: each one's name, default (none: unset)
@@ -93,10 +94,12 @@ pub enum Text {
     FeishuOwner,
     /// When the daily digest of Decided records is sent, `HH:MM` in the host's local time.
     DigestAt,
+    /// The directory the owner chat runs its session in; unset, a message quoting no card gets the bot's reply.
+    OwnerChatDir,
 }
 
 impl Text {
-    const ALL: [Text; 2] = [Text::FeishuOwner, Text::DigestAt];
+    const ALL: [Text; 3] = [Text::FeishuOwner, Text::DigestAt, Text::OwnerChatDir];
 
     fn row(self) -> (&'static str, Option<&'static str>, &'static str) {
         match self {
@@ -109,6 +112,11 @@ impl Text {
                 "digest_at",
                 Some("08:30"),
                 "the daily digest of Decided records is sent at this time of day, HH:MM, in the host's local time",
+            ),
+            Text::OwnerChatDir => (
+                "owner_chat_dir",
+                None,
+                "the directory, absolute, where the owner's Feishu messages that quote no card are answered: each chat's turns by one headless Claude Code session there, resumed until he says `/new`, its answer replied on Feishu; unset (`\"\"`), the bot replies that he is to quote a card",
             ),
         }
     }
@@ -145,6 +153,9 @@ impl Text {
             }
             Text::DigestAt if crate::when::minute_of_day(v).is_none() => {
                 Err(format!("`{v}` is no time of day: give one as HH:MM, e.g. 08:30"))
+            }
+            Text::OwnerChatDir if !v.starts_with('/') => {
+                Err(format!("`{v}` is no absolute directory: give one as /Users/…"))
             }
             _ => Ok(Some(v.to_string())),
         }

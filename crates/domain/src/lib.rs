@@ -26,6 +26,7 @@ pub mod neutral;
 pub mod notice;
 pub mod outage;
 pub mod outbox;
+pub mod owner_chat;
 pub mod pick;
 pub mod review;
 pub mod settings;

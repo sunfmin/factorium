@@ -620,6 +620,17 @@ stdin = """
 {"run": ["lark-cli", "api", "GET", "/open-apis/im/v1/messages/om_truefit_no_such_message", "--as", "bot"], "read": "out"}
 """
 
+# The owner chat's reaction on a message, and its markdown reply to one, when
+# the message does not exist: refused, exit 1, nothing on stdout. No case puts
+# either on a real message of the owner's: the scenarios stand in for both
+# (crates/factorium/tests/scenarios/owner_chat.rs).
+[[standin.case]]
+name = "chat-refused"
+stdin = """
+{"run": ["lark-cli", "im", "reactions", "create", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--data", "{\\"reaction_type\\":{\\"emoji_type\\":\\"OnIt\\"}}"], "read": "out"}
+{"run": ["lark-cli", "im", "+messages-reply", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--markdown", "truefit", "--idempotency-key", "truefit-chat-{nonce}"], "read": "out"}
+"""
+
 # The heavy queue's design (docs/adr/0010-admission-and-the-heavy-queue.md), model-checked by TLC
 # (truefit ADR 0001): models/HeavyQueue.tla, one model checked under five
 # configs, each the smallest that still shows its properties fail on a

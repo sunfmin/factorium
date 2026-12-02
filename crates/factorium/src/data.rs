@@ -120,6 +120,11 @@ impl Data {
         self.0.join("secrets")
     }
 
+    /// Where one turn of the owner chat keeps its prompt and what it prints.
+    pub fn owner_chat(&self, id: impl std::fmt::Display) -> PathBuf {
+        self.0.join("owner-chat").join(id.to_string())
+    }
+
     /// Where one mutant picker is asked, alone: its question and answer.
     pub fn pick(&self, id: impl std::fmt::Display) -> PathBuf {
         self.0.join("picks").join(id.to_string())

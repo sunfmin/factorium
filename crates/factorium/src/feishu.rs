@@ -93,6 +93,8 @@ pub(crate) fn tap(line: &str) -> Option<Tap> {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Message {
     pub id: String,
+    /// The chat it is in.
+    pub chat: String,
     pub sender: String,
     /// The messages it quotes: the one it replies to, and its thread's root.
     pub quoted: Vec<String>,
@@ -108,7 +110,7 @@ pub(crate) fn message(line: &str) -> Option<Message> {
     let quoted = ["reply_to", "parent_id", "root_id"].iter().map(|k| s(k)).filter(|q| !q.is_empty()).collect();
     let id = v["message_id"].as_str().or(v["id"].as_str())?.to_string();
     let at = s("create_time").parse().unwrap_or_default();
-    Some(Message { id, sender: s("sender_id"), quoted, text: s("content"), at })
+    Some(Message { id, sender: s("sender_id"), chat: s("chat_id"), quoted, text: s("content"), at })
 }
 
 /// A message of the chat's listing (`GET /open-apis/im/v1/messages`): its content is JSON.
@@ -118,7 +120,14 @@ fn listed(v: &Value) -> Option<Message> {
     let content: Value = v["body"]["content"].as_str().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_default();
     let at = s("create_time").parse().unwrap_or_default();
     let sender = v["sender"]["id"].as_str().unwrap_or_default().to_string();
-    Some(Message { id: v["message_id"].as_str()?.to_string(), sender, quoted, text: texts(&content), at })
+    Some(Message {
+        id: v["message_id"].as_str()?.to_string(),
+        sender,
+        chat: s("chat_id"),
+        quoted,
+        text: texts(&content),
+        at,
+    })
 }
 
 /// Every text a message's content holds, joined: a text message's, or a rich one's runs.
@@ -191,6 +200,18 @@ impl Feishu<'_> {
             &key,
         ])
         .map(drop)
+    }
+
+    /// Replies `markdown` to message `id`, once for `key` (at most 50 characters).
+    pub fn reply_markdown(&self, id: &str, markdown: &str, key: &str) -> Result<(), String> {
+        let args = ["im", "+messages-reply", "--as", "bot", "--message-id", id, "--markdown", markdown];
+        self.call(&[&args[..], &["--idempotency-key", key]].concat()).map(drop)
+    }
+
+    /// Puts reaction `emoji` (an `emoji_type`, e.g. `OnIt`) on message `id`.
+    pub fn react(&self, id: &str, emoji: &str) -> Result<(), String> {
+        let data = json!({ "reaction_type": { "emoji_type": emoji } }).to_string();
+        self.call(&["im", "reactions", "create", "--as", "bot", "--message-id", id, "--data", &data]).map(drop)
     }
 
     /// The messages sent in the chat message `id` is in since `from` (ms), oldest first.

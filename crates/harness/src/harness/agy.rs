@@ -184,6 +184,7 @@ const HEADLESS: crate::ask::Headless = crate::ask::Headless {
     files: asked_files,
     read: asked,
     stand_in: asked_stand_in,
+    chat: None,
 };
 
 fn asked_files() -> Result<crate::ask::Files, String> {

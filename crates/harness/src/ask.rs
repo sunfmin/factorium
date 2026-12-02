@@ -33,6 +33,26 @@ pub(crate) struct Headless {
     pub(crate) read: fn(out: &str, model: Option<&str>) -> Result<Asked, String>,
     /// The stdout it would print for `asked`: a stand-in's.
     pub(crate) stand_in: fn(asked: &Asked) -> String,
+    /// How one turn of a session of it is taken as its owner's own sessions
+    /// in a directory take one; `None`: it takes none so.
+    pub(crate) chat: Option<Chat>,
+}
+
+/// How a harness takes one turn of a session headless with everything its
+/// owner's own sessions in that directory have: its rules, settings, tools
+/// and servers, and the permission mode its launch command gives.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Chat {
+    /// The flags, after its launch command, that take the turn read from
+    /// stdin and print each message on stdout as it comes, its last the
+    /// turn's answer.
+    pub(crate) flags: &'static str,
+    /// What its stdout `out` says the turn answered, or why it did not.
+    pub(crate) read: fn(out: &str) -> Result<Asked, String>,
+    /// The text it printed in `out` so far: what a turn ended early said.
+    pub(crate) printed: fn(out: &str) -> String,
+    /// The stdout it would print for `asked`: a stand-in's.
+    pub(crate) stand_in: fn(asked: &Asked) -> String,
 }
 
 /// What a session asked headless answered, and what it took.
@@ -124,8 +144,39 @@ impl Harness {
     /// `ask.again` names, where there is one. `None`: it cannot be asked
     /// headless, or not once more.
     pub fn ask_line(self, ask: &Ask) -> Option<String> {
+        self.line(ask, self.headless()?.flags)
+    }
+
+    /// The shell line that takes one turn of a session of it, as
+    /// [`Harness::ask_line`] asks one, but with everything its owner's own
+    /// sessions in the directory it runs in have: its rules, settings,
+    /// tools, servers and the launch command's permission mode.
+    /// `ask.question` is its prompt; what it prints goes to `ask.answer` as
+    /// it comes. `None`: it takes no turn so.
+    pub fn chat_line(self, ask: &Ask) -> Option<String> {
+        self.line(ask, self.headless()?.chat?.flags)
+    }
+
+    /// What a turn taken by [`Harness::chat_line`] answered, read from what
+    /// it printed, `out`; why not, when it did not answer.
+    pub fn chatted(self, out: &str) -> Result<Asked, String> {
+        let chat = self.headless().and_then(|h| h.chat).ok_or_else(|| format!("{} takes no turn so", self.key()))?;
+        (chat.read)(out)
+    }
+
+    /// The text a turn taken by [`Harness::chat_line`] printed in `out` so far.
+    pub fn chat_printed(self, out: &str) -> String {
+        self.headless().and_then(|h| h.chat).map(|c| (c.printed)(out)).unwrap_or_default()
+    }
+
+    /// What a stand-in for a turn taken by [`Harness::chat_line`] prints, answering `asked`.
+    pub fn chatted_stand_in(self, asked: &Asked) -> Option<String> {
+        self.headless().and_then(|h| h.chat).map(|c| (c.stand_in)(asked))
+    }
+
+    fn line(self, ask: &Ask, flags: &'static str) -> Option<String> {
         let h = self.headless()?;
-        let line = Line::new().fixed("exec ").launch(&self.command(ask.command)).fixed(" ").fixed(h.flags);
+        let line = Line::new().fixed("exec ").launch(&self.command(ask.command)).fixed(" ").fixed(flags);
         let line = match ask.again {
             Some(session) => line.flag(h.again?, session),
             None => line,

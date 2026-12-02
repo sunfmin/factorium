@@ -5,7 +5,8 @@
 //! standing now. Each is handled once, kept in the database by its event's or
 //! message's id; what Feishu sent while no listener ran is listed from his
 //! chat. A tap is answered at once through its token; the settled card then
-//! comes from the notices' replacement.
+//! comes from the notices' replacement. A message quoting no card is the
+//! owner chat's ([`crate::owner_chat`], ADR 0042) while `owner_chat_dir` is set.
 
 use factorium_domain::decided::{self, labeled};
 use factorium_domain::issue;
@@ -22,7 +23,8 @@ const LIST_EVERY: i64 = 5 * 60 * 1000;
 /// How far before the last message handled the chat is listed from, ms: one sent at the same
 /// moment is not missed, and the ones seen already are known by their ids.
 const LIST_SLACK: i64 = 60 * 1000;
-/// What the bot replies to a message that quotes no card of factorium's.
+/// What the bot replies to a message that quotes no card of factorium's, while no owner chat
+/// ([`crate::owner_chat`]) answers it.
 const UNQUOTED: &str = "引用一张卡片回复，我才知道是哪件事";
 
 /// A listener the daemon runs: since when, whether it said it is ready, the last it said, and
@@ -108,6 +110,8 @@ impl App {
             self.memory.lock().unwrap().listed_at = Some(now);
             did.extend(self.list_missed(&feishu).await?);
         }
+        // Boxed, as the tick boxes this: inline, its future grows past a scenario thread's stack.
+        did.extend(Box::pin(self.chat_turns(&feishu, settings)).await?);
         Ok(did)
     }
 
@@ -115,7 +119,8 @@ impl App {
     /// is read of the store while they printed nothing to handle.
     pub(crate) async fn hear_between(&self) -> Answer<Vec<Value>> {
         // Every listener's taken, not only up to the first that heard something.
-        if self.memory.lock().unwrap().listeners.values_mut().map(Listener::heard).filter(|h| *h).count() == 0 {
+        let heard = self.memory.lock().unwrap().listeners.values_mut().map(Listener::heard).filter(|h| *h).count();
+        if heard == 0 && !self.chat_ended_unheard() {
             return Ok(Vec::new());
         }
         self.hear(&self.settings().await?, false).await
@@ -320,7 +325,10 @@ impl App {
         let card = m.quoted.iter().find_map(|q| log.sent.values().find(|s| &s.message_id == q));
         let text = m.text.trim();
         let answered = match card {
-            None => Err(UNQUOTED.to_string()),
+            None => match Box::pin(self.chat_kept(feishu, &m)).await? {
+                Some(kept) => return Ok(Some(kept)),
+                None => Err(UNQUOTED.to_string()),
+            },
             Some(Sent { ask: Some(a), .. }) => self.act(Act::CommentReady, &a.issue, Some(text), None).await?,
             Some(Sent { digest: Some(d), .. }) => match d.entries.as_slice() {
                 [e] => self.act(Act::Overrule, &e.id, Some(text), None).await?,
