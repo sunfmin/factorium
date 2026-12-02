@@ -7,7 +7,7 @@
 //! kept by it, so a restart sends none twice.
 
 use factorium_domain::follow::{self, Course, End, Follow, Part};
-use factorium_domain::notice::{self, NoticeLog, Notices};
+use factorium_domain::notice::{self, Notices};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::{when, worker::Workers};
 use serde_json::{Value, json};
@@ -46,7 +46,7 @@ impl App {
             for part in follow::due(&course, sent, feishu.now - f.at >= bound) {
                 let text = self.follow_text(f, part, &course, bound).await?;
                 let pk = follow::part_key(key, part);
-                match feishu.reply_once(&f.message_id, &text, &factorium_domain::id(&pk).to_string()) {
+                match feishu.reply_as(&f.message_id, "--text", &text, &factorium_domain::id(&pk).to_string()) {
                     Ok(message_id) => {
                         did.push(json!({ "followed": pk, "replied": text }));
                         let send = notice::Send { key: pk, message_id, ask: None, digest: None };
@@ -112,15 +112,14 @@ impl App {
             }
         })
     }
+}
 
-    /// Doctor's reading of the follows: how many run, and how many replies they sent.
-    pub(crate) async fn follows_view(&self) -> Answer<Value> {
-        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let replies = log.sent.keys().filter(|k| follow::is_follow(k)).count();
-        let ended = |k: &String| log.sent.contains_key(&follow::part_key(k, Part::End));
-        let open = log.follows.keys().filter(|k| !ended(k)).count();
-        Ok(json!({ "open": open, "replies": replies }))
-    }
+/// Doctor's reading of the follows of `log`: how many run, and how many replies they sent.
+pub(crate) fn view(log: &Notices) -> Value {
+    let replies = log.sent.keys().filter(|k| follow::is_follow(k)).count();
+    let ended = |k: &String| log.sent.contains_key(&follow::part_key(k, Part::End));
+    let open = log.follows.keys().filter(|k| !ended(k)).count();
+    json!({ "open": open, "replies": replies })
 }
 
 /// `checkout#n` as its checkout and number.

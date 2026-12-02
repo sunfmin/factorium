@@ -8,19 +8,10 @@ use serde_json::{Value, json};
 
 use crate::fixture::{MESSAGES, OWNER, TAPS, World, id, message, tap};
 
-/// A world with checkout web, a kit when `kit`, the owner set, and an ask of web#1 sent: its
-/// card's message_id; the listeners ready.
+/// [`World::asking`] web#1 alone: its card's message_id.
 async fn asked(kit: bool) -> (World, String) {
-    let w = World::new();
-    w.checkout("web").await;
-    if kit {
-        w.kit().await;
-    }
-    w.owner_set().await;
-    w.app.issue_add("web", "Go", "Shall I go on?", true, &[]).await.unwrap();
-    w.tick().await;
-    w.tick().await;
-    let card = w.card_of(1);
+    let (w, mut cards) = World::asking(&[("Go", "Shall I go on?")], kit).await;
+    let card = cards.remove(0);
     (w, card)
 }
 

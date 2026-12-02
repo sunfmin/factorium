@@ -172,7 +172,7 @@ impl App {
             return Ok(did);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let card = log.cards().map(|(_, s)| s).find(|s| s.message_id == t.message_id);
+        let card = log.cards().find(|s| s.message_id == t.message_id);
         let applied = match (t.act, card) {
             (None, _) => Err("不认识这个操作".to_string()),
             (_, None) => Err("这张卡片不是 factorium 发的".to_string()),
@@ -330,7 +330,7 @@ impl App {
             return Ok(None);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let card = m.quoted.iter().find_map(|q| log.cards().map(|(_, s)| s).find(|s| &s.message_id == q));
+        let card = m.quoted.iter().find_map(|q| log.cards().find(|s| &s.message_id == q));
         let text = m.text.trim();
         let answered = match card {
             None => match Box::pin(self.chat_kept(feishu, &m)).await? {
@@ -362,7 +362,7 @@ impl App {
     /// each handled once; a listing that fails is a listener's failure.
     async fn list_missed(&self, feishu: &Feishu<'_>) -> Answer<Vec<Value>> {
         let log: Notices = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let (Some(from), Some(card)) = (log.heard_until, log.cards().map(|(_, s)| s).max_by_key(|s| s.at)) else {
+        let (Some(from), Some(card)) = (log.heard_until, log.cards().max_by_key(|s| s.at)) else {
             return Ok(Vec::new());
         };
         let key = notice::listen_key("listing");

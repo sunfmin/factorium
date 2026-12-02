@@ -246,7 +246,7 @@ impl App {
         Ok(json!({
             "to": owner,
             "sent": log.cards().count(),
-            "follows": self.follows_view().await?,
+            "follows": crate::follows::view(&log),
             "failing": log.failing,
             "last_digest": digest,
             "next_digest": when::utc(if log.digest_due(next - DAY) { now } else { next }),

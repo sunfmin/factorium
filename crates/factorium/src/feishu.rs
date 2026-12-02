@@ -186,25 +186,18 @@ impl Feishu<'_> {
 
     /// Replies `text` to message `id`, once.
     pub fn reply(&self, id: &str, text: &str) -> Result<(), String> {
-        self.reply_as(id, "--text", text, &format!("re-{id}"))
+        self.reply_as(id, "--text", text, &format!("re-{id}")).map(drop)
     }
 
     /// Replies `markdown` to message `id`, once for `key` (at most 50 characters).
     pub fn reply_markdown(&self, id: &str, markdown: &str, key: &str) -> Result<(), String> {
-        self.reply_as(id, "--markdown", markdown, key)
+        self.reply_as(id, "--markdown", markdown, key).map(drop)
     }
 
-    /// Replies `body` to message `id` as `as_` says (`--text`, `--markdown`), once for `key`.
-    fn reply_as(&self, id: &str, as_: &str, body: &str, key: &str) -> Result<(), String> {
+    /// Replies `body` to message `id` as `as_` says (`--text`, `--markdown`), once for `key` (at
+    /// most 50 characters): the reply's message_id.
+    pub fn reply_as(&self, id: &str, as_: &str, body: &str, key: &str) -> Result<String, String> {
         let args = ["im", "+messages-reply", "--as", "bot", "--message-id", id, as_, body, "--idempotency-key", key];
-        self.call(&args).map(drop)
-    }
-
-    /// Replies `text` to message `id`, once for `key` (at most 50 characters):
-    /// the reply's message_id.
-    pub fn reply_once(&self, id: &str, text: &str, key: &str) -> Result<String, String> {
-        let args =
-            ["im", "+messages-reply", "--as", "bot", "--message-id", id, "--text", text, "--idempotency-key", key];
         let out = self.call(&args)?;
         let got = [&out["data"]["message_id"], &out["message_id"]].into_iter().find_map(Value::as_str);
         Ok(got.unwrap_or_default().to_string())

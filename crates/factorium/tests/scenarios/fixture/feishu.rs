@@ -75,3 +75,24 @@ impl World {
         self.host.lark.lock().unwrap().replies.clone()
     }
 }
+
+impl World {
+    /// A world with checkout web, a kit when `kit`, the owner set, and asks `asks` (title,
+    /// body) sent as web#1, web#2, …: their cards' message_ids, in order; the listeners ready.
+    pub async fn asking(asks: &[(&str, &str)], kit: bool) -> (World, Vec<String>) {
+        let w = World::new();
+        w.checkout("web").await;
+        if kit {
+            w.kit().await;
+        }
+        w.owner_set().await;
+        for (title, body) in asks {
+            w.app.issue_add("web", title, body, true, &[]).await.unwrap();
+        }
+        w.tick().await;
+        let t = w.tick().await;
+        assert!(t.heard.iter().any(|h| h["ready"] == true), "{:?}", t.heard);
+        let msgs = (1..=asks.len() as u64).map(|n| w.card_of(n)).collect();
+        (w, msgs)
+    }
+}

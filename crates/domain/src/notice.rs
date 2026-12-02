@@ -191,8 +191,8 @@ impl Notices {
     }
 
     /// The cards sent, by key: every notice but the follows' replies.
-    pub fn cards(&self) -> impl Iterator<Item = (&String, &Sent)> {
-        self.sent.iter().filter(|(k, _)| !crate::follow::is_follow(k))
+    pub fn cards(&self) -> impl Iterator<Item = &Sent> {
+        self.sent.iter().filter(|(k, _)| !crate::follow::is_follow(k)).map(|(_, s)| s)
     }
 }
 

@@ -47,30 +47,17 @@ async fn comments(w: &World, n: u64) -> Vec<String> {
     shown["comments"].as_array().unwrap().iter().map(|c| c["text"].as_str().unwrap().to_string()).collect()
 }
 
-/// A world with checkout web, the owner set, and asks `asks` (title, body) sent: their cards'
-/// message_ids, in order; the listeners started and ready.
-async fn asked(asks: &[(&str, &str)]) -> (World, Vec<String>) {
-    let w = World::new();
-    w.checkout("web").await;
-    w.owner_set().await;
-    for (title, body) in asks {
-        w.app.issue_add("web", title, body, true, &[]).await.unwrap();
-    }
-    w.tick().await;
-    let t = w.tick().await;
-    assert!(t.heard.iter().any(|h| h["ready"] == true), "{:?}", t.heard);
-    let msgs = (1..=asks.len() as u64).map(|n| w.card_of(n)).collect();
-    (w, msgs)
-}
-
 #[tokio::test]
 async fn the_asks_acts_tapped_run_the_owner_s_commands_and_answer_the_card_with_its_outcome() {
-    let (w, msgs) = asked(&[
-        ("Go", "Shall I go on?"),
-        ("Drop", "Is this still wanted?"),
-        ("Tell", "How shall I name it?"),
-        ("Pick", "Keep it? A) keep the flag  B) drop it"),
-    ])
+    let (w, msgs) = World::asking(
+        &[
+            ("Go", "Shall I go on?"),
+            ("Drop", "Is this still wanted?"),
+            ("Tell", "How shall I name it?"),
+            ("Pick", "Keep it? A) keep the flag  B) drop it"),
+        ],
+        false,
+    )
     .await;
     assert!(w.feed(TAPS, &tap("e1", &msgs[0], json!({"act": "ready", "issue": "web#1"}), None)));
     w.feed(TAPS, &tap("e2", &msgs[1], json!({"act": "close", "issue": "web#2"}), None));
@@ -147,7 +134,7 @@ async fn a_record_s_overrule_and_choice_tapped_on_the_digest_overrule_it() {
 
 #[tokio::test]
 async fn another_operator_a_repeated_event_an_unknown_act_and_a_stale_button_change_nothing() {
-    let (w, msgs) = asked(&[("Go", "Shall I go on?"), ("Other", "And this one?")]).await;
+    let (w, msgs) = World::asking(&[("Go", "Shall I go on?"), ("Other", "And this one?")], false).await;
     let ready = json!({"act": "ready", "issue": "web#1"});
     w.feed(TAPS, &tap_by("ou_someone", "e0", &msgs[0], 1, ready.clone(), None));
     w.feed(TAPS, &tap("e1", &msgs[0], json!({"act": "merge", "issue": "web#1"}), None));
@@ -185,7 +172,7 @@ async fn another_operator_a_repeated_event_an_unknown_act_and_a_stale_button_cha
 
 #[tokio::test]
 async fn a_listener_that_exits_is_started_again_and_one_down_past_the_bound_is_a_finding() {
-    let (w, _) = asked(&[("Go", "Shall I go on?")]).await;
+    let (w, _) = World::asking(&[("Go", "Shall I go on?")], false).await;
     let starts = || w.host.lark.lock().unwrap().listeners.lock().unwrap().of[TAPS].starts;
     assert_eq!(starts(), 1);
     end(&w, TAPS);
@@ -247,7 +234,7 @@ async fn a_quoted_reply_answers_its_card_and_any_other_message_gets_told_how() {
 
 #[tokio::test]
 async fn a_message_sent_while_no_listener_ran_is_handled_once_after_the_next_start() {
-    let (w, msgs) = asked(&[("Go", "Shall I go on?"), ("Name", "How shall I name it?")]).await;
+    let (w, msgs) = World::asking(&[("Go", "Shall I go on?"), ("Name", "How shall I name it?")], false).await;
     let at = w.clock.now();
     end(&w, MESSAGES);
     assert!(!w.feed(MESSAGES, &message("om_m1", OWNER, Some(&msgs[0]), "go on", at + 1)), "none heard it");
