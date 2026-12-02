@@ -219,11 +219,6 @@ impl Feishu<'_> {
         outcome.map_or_else(|| self.ask(a), |o| self.settled(a, o))
     }
 
-    /// The card of digest part `d`, the records `overruled` marked so.
-    pub fn digest_now(&self, d: &Digest, overruled: &[String]) -> Value {
-        self.digest(d, overruled)
-    }
-
     fn patch(&self, id: &str, card: &Value) -> Result<(), String> {
         let data = json!({ "content": card.to_string() }).to_string();
         let path = format!("/open-apis/im/v1/messages/{id}");
@@ -286,7 +281,8 @@ impl Feishu<'_> {
         card(header(&format!("watch 留给你 · 第 {} 轮", h.round), "只有你能做的事", "orange"), vec![md(&text)])
     }
 
-    fn digest(&self, d: &Digest, overruled: &[String]) -> Value {
+    /// The card of digest part `d`, the records `overruled` marked so.
+    pub fn digest(&self, d: &Digest, overruled: &[String]) -> Value {
         let mut els = Vec::new();
         let mut checkout = "";
         for e in &d.entries {

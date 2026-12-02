@@ -27,11 +27,10 @@ pub trait Followed: Send {
 /// How long an ended program gets to exit once its stdin closes, before KILL.
 const GRACE: Duration = Duration::from_secs(2);
 
-/// A real program, started by [`start`].
+/// A real program, started by [`start`]: none if it could not start, having said why.
 struct Running {
-    child: Child,
+    child: Option<Child>,
     printed: Arc<Mutex<Printed>>,
-    status: Option<Option<i32>>,
 }
 
 /// Starts `program` with `args`, its stdin a pipe held open and each line it prints kept
@@ -40,14 +39,18 @@ pub fn start(program: &str, args: &[&str]) -> Box<dyn Followed> {
     let printed = Arc::new(Mutex::new(Printed::default()));
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    match cmd.spawn() {
+    let child = match cmd.spawn() {
         Ok(mut child) => {
             read(child.stdout.take(), printed.clone(), |p| &mut p.out);
             read(child.stderr.take(), printed.clone(), |p| &mut p.err);
-            Box::new(Running { child, printed, status: None })
+            Some(child)
         }
-        Err(e) => Box::new(Unstarted(Some(format!("{program}: {e}")))),
-    }
+        Err(e) => {
+            printed.lock().unwrap_or_else(|p| p.into_inner()).err.push(format!("{program}: {e}"));
+            None
+        }
+    };
+    Box::new(Running { child, printed })
 }
 
 /// Reads `stream` a line at a time on a thread of its own, into what `into` names of `printed`.
@@ -70,38 +73,24 @@ impl Followed for Running {
     }
 
     fn exited(&mut self) -> Option<Option<i32>> {
-        if self.status.is_none()
-            && let Ok(Some(s)) = self.child.try_wait()
-        {
-            self.status = Some(s.code());
+        match &mut self.child {
+            Some(c) => c.try_wait().ok().flatten().map(|s| s.code()),
+            None => Some(None),
         }
-        self.status
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        drop(self.child.stdin.take());
+        let Some(child) = &mut self.child else { return };
+        drop(child.stdin.take());
         let at = Instant::now();
-        while self.exited().is_none() && at.elapsed() < GRACE {
+        while matches!(child.try_wait(), Ok(None)) && at.elapsed() < GRACE {
             std::thread::sleep(Duration::from_millis(20));
         }
-        if self.status.is_none() {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+        if matches!(child.try_wait(), Ok(None)) {
+            let _ = child.kill();
+            let _ = child.wait();
         }
-    }
-}
-
-/// A program that did not start: exited, having said why once.
-struct Unstarted(Option<String>);
-
-impl Followed for Unstarted {
-    fn take(&mut self) -> Printed {
-        Printed { out: Vec::new(), err: self.0.take().into_iter().collect() }
-    }
-
-    fn exited(&mut self) -> Option<Option<i32>> {
-        Some(None)
     }
 }

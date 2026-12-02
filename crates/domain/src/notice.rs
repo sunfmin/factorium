@@ -440,18 +440,8 @@ pub fn on_record(
     }
 }
 
-/// What the line the filed-again issue says of why, as its closed one ended: `landed` or not.
-pub fn refiled_why(landed: bool) -> &'static str {
-    if landed { "Felix wants this changed after it landed." } else { "Felix reversed this issue's close." }
-}
-
 /// The line of an issue filed again that names the closed one it was filed from: a closed
 /// issue takes no comment.
 pub fn refiled_from(closed: &str) -> String {
     format!("Filed again from {closed}, closed, on the owner's answer on Feishu.")
-}
-
-/// Whether `body` is of an issue filed again from `closed`.
-pub fn refiled_of(body: &str, closed: &str) -> bool {
-    body.lines().any(|l| l == refiled_from(closed))
 }

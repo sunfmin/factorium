@@ -200,7 +200,7 @@ impl App {
         if let Some(n) = decided::parse(on).filter(|_| on.starts_with('D')) {
             let Ok(f) = self.record(n).await else { return Ok(Err(format!("没有这条决定 {on}"))) };
             let options = f.record.options.as_deref().map(labeled).unwrap_or_default();
-            return self.steps(on, notice::on_record(act, n, text, label, &options)).await;
+            return self.steps(on, (on, 0), notice::on_record(act, n, text, label, &options)).await;
         }
         let Some((checkout, number)) = on.rsplit_once('#').and_then(|(c, n)| Some((c, n.parse().ok()?))) else {
             return Ok(Err(format!("不认识 {on}")));
@@ -208,16 +208,22 @@ impl App {
         let Ok(i) = self.issue(checkout, number).await else { return Ok(Err(format!("没有这件事 {on}"))) };
         let options = labeled(issue::question(&i.body));
         let refiled = self.refiled(&i).await?;
-        self.steps(on, notice::on_issue(act, i.status, text, label, &options, refiled.as_deref())).await
+        self.steps(on, (checkout, number), notice::on_issue(act, i.status, text, label, &options, refiled.as_deref()))
+            .await
     }
 
-    /// Runs `steps` on `on` as the owner, in order: what they did, or why none ran.
-    async fn steps(&self, on: &str, steps: Result<Vec<Step>, String>) -> Answer<Result<String, String>> {
+    /// Runs `steps` on `on`, issue `number` of `checkout` if it is one, as the owner, in order:
+    /// what they did, or why none ran.
+    async fn steps(
+        &self,
+        on: &str,
+        (checkout, number): (&str, u64),
+        steps: Result<Vec<Step>, String>,
+    ) -> Answer<Result<String, String>> {
         let steps = match steps {
             Ok(s) => s,
             Err(why) => return Ok(Err(why)),
         };
-        let (checkout, number) = on.rsplit_once('#').map_or((on, 0), |(c, n)| (c, n.parse().unwrap_or_default()));
         let mut done = Vec::new();
         for step in steps {
             let ran = match &step {
@@ -260,7 +266,10 @@ impl App {
         let tip = self.host.git(&c.path).fetch(&c.proving).map_err(crate::fail("git"))?;
         let body = i.body.lines().skip_while(|l| l.trim().is_empty() || l.starts_with("Based on ")).collect::<Vec<_>>();
         let said = text.map(|t| format!("\n\nThe owner, on Feishu: {}", t.trim())).unwrap_or_default();
-        let why = notice::refiled_why(i.landed_as().is_some());
+        let why = match i.landed_as() {
+            Some(_) => "Felix wants this changed after it landed.",
+            None => "Felix reversed this issue's close.",
+        };
         let from = notice::refiled_from(&format!("{checkout}#{number}"));
         let based = format!("Based on {checkout} origin/{} {tip}.", c.proving);
         let body = format!("{based}\n\n{}{said}\n\n{why}\n{from}\n", body.join("\n"));
@@ -275,7 +284,7 @@ impl App {
         for r in self.rows(factorium_domain::tracker::issues(Some(&i.checkout), true)).await? {
             if r.number > i.number && r.title == i.title {
                 let body = self.issue(&r.checkout, r.number).await?.body;
-                if notice::refiled_of(&body, &closed) {
+                if body.lines().any(|l| l == notice::refiled_from(&closed)) {
                     return Ok(Some(format!("{}#{}", r.checkout, r.number)));
                 }
             }
@@ -293,7 +302,7 @@ impl App {
         }
         if let Some(d) = &sent.digest {
             let mut o = self.overrules().await?;
-            return Ok(feishu.digest_now(d, &self.overruled_on(&mut o, d).await?));
+            return Ok(feishu.digest(d, &self.overruled_on(&mut o, d).await?));
         }
         Ok(json!({ "body": { "elements": [] } }))
     }

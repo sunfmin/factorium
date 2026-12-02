@@ -313,39 +313,32 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
              lifts it",
         );
     }
-    for (key, failing) in seen
-        .notices_failing
-        .iter()
-        .filter(|(k, f)| crate::notice::is_listener(k) && now - f.since >= s.ms(Time::ListenBound))
-    {
-        add(
-            format!("notice:{key}"),
-            format!(
-                "the owner's answers on Feishu are not heard: {key} has not been ready for {} min; lark-cli said: {}",
-                (now - failing.since) / 60_000,
-                failing.said
+    for (key, failing) in &seen.notices_failing {
+        let (min, listener) = ((now - failing.since) / 60_000, crate::notice::is_listener(key));
+        if now - failing.since < s.ms(if listener { Time::ListenBound } else { Time::NoticeBound }) {
+            continue;
+        }
+        let (what, fix) = match listener {
+            true => (
+                format!(
+                    "the owner's answers on Feishu are not heard: {key} has not been ready for {min} min; lark-cli \
+                     said: {}",
+                    failing.said
+                ),
+                "do what lark-cli said (its login: `lark-cli auth status`; another consumer of the same event, which \
+                 Feishu allows one of: `lark-cli event status`); each tick starts it again. Until it runs, the owner's \
+                 taps fail in his client and his replies are listed from his chat once it does",
             ),
-            "do what lark-cli said (its login: `lark-cli auth status`; another consumer of the same event, which \
-             Feishu allows one of: `lark-cli event status`); each tick starts it again. Until it runs, the owner's \
-             taps fail in his client and his replies are listed from his chat once it does",
-        );
-    }
-    for (key, failing) in seen
-        .notices_failing
-        .iter()
-        .filter(|(k, f)| !crate::notice::is_listener(k) && now - f.since >= s.ms(Time::NoticeBound))
-    {
-        add(
-            format!("notice:{key}"),
-            format!(
-                "the notice {key} to the owner has failed for {} min, {} tries; lark-cli answered: {}",
-                (now - failing.since) / 60_000,
-                failing.tries,
-                failing.said
+            false => (
+                format!(
+                    "the notice {key} to the owner has failed for {min} min, {} tries; lark-cli answered: {}",
+                    failing.tries, failing.said
+                ),
+                "do what lark-cli's answer says (its login: `lark-cli auth status`; the owner's open_id: the setting \
+                 `feishu_owner`); each tick tries it again",
             ),
-            "do what lark-cli's answer says (its login: `lark-cli auth status`; the owner's open_id: the setting \
-             `feishu_owner`); each tick tries it again",
-        );
+        };
+        add(format!("notice:{key}"), what, fix);
     }
     stalls(seen, s, now, &mut add);
     resources(seen, s, now, &mut add);
