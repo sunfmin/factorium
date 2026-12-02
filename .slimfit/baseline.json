@@ -2,8 +2,8 @@
   "suites": {
     "rust": {
       "prod_lines": 20338,
-      "test_lines": 20435,
-      "tests": 667,
+      "test_lines": 20432,
+      "tests": 666,
       "failures": 0,
       "test_seconds": 186.755,
       "covered_lines": 12555,
@@ -450,6 +450,54 @@
       "test": "factorium::scenarios::stacked::two_stacked_the_upper_green_first_land_in_one_push",
       "hash": "d7cd8295f251e120",
       "reason": "its run is the line's kept trace: models/line.sh trace runs this scenario by name to record models/line-run.jsonl, checked against the line's two-worker model (truefit.toml); deleting or merging it orphans that trace"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_failed_cut_is_a_finding_and_waits_for_a_new_promotion",
+      "hash": "940c276e1a895bc9",
+      "reason": "Its retry fails too (a finding naming both tries, cut again after a fix is promoted); its other_test's retry passes and installs: the setups conflict, one step outcome excludes the other."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_that_ended_after_its_version_commit_and_tag_leaves_the_next_one_its_number",
+      "hash": "0ac65036f3f57b55",
+      "reason": "Checks the next cut's number comes from origin's tags alone after a cut ended past its version commit and tag; the work_dirs test asserts only the cut's work dir, name and comment. No assertion maps; its failing cut and two promotions would change what the work-dir test sees."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_gate_reading_tags_sees_origins_tags_in_the_line_s_work_dirs",
+      "hash": "9e8e1c9486e3665e",
+      "reason": "Checks the line's work dirs fetch origin's tags (git describe in fast and slow gates); the mtime test asserts only file mtimes and the landing dir path. No assertion maps; folding a describe gate into it would make a missing tag fail as a mtime test's landing, hiding which behaviour broke."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_checkouts_landings_stack_the_first_to_ask_at_the_bottom_and_land_in_one_push",
+      "hash": "30094d7f29cddd90",
+      "reason": "Asserts landings stack by ask time (#2 asked before #1, a minute apart), #1 merged onto #2, then one promotion and a cut once idle; the stall test asks in number order with no time between and its 11-minute stall timing would move if asks were spaced. Order by ask, proving tip, promotion and cut do not map."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_finding",
+      "hash": "475afceaa0e98c2d",
+      "reason": "Its cut's step fails once and the retry installs with no finding; base's test checks a local base catching up. No assertion maps, and its other line candidate's retry fails: setups conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_promotion_of_a_tip_no_green_landing_pushed_runs_the_fast_gate_then_the_slow_steps",
+      "hash": "30cd4f302e338d98",
+      "reason": "Asserts a tip pushed by hand runs the fast gate then the slow steps (ran log, gated text); base's test asserts fast_forwarded == 2 on a promotion by hand, which a hand-pushed declaration commit would change. Setups conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0",
+      "hash": "d89b883e06c844d5",
+      "reason": "Pure domain test of Line::due over cut_retry bounds (before, at, retry 0, long after); the scenario never runs a cut_retry of 0 nor the exact boundary. 5 ms: nothing to save."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_failed_cut_waits_for_a_newer_promotion",
+      "hash": "9c6cbaca02224722",
+      "reason": "Pure domain test that re-promoting the same commit keeps cut_failed and a new commit clears it; the scenario never re-promotes the failed commit. 4 ms: nothing to save."
     }
   ],
   "kept_files": [
@@ -522,7 +570,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 268,
-      "test_seconds": 374.629
+      "test_seconds": 375.948
     }
   }
 }

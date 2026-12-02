@@ -82,9 +82,11 @@ fn ran(log: &std::path::Path) -> String {
 }
 
 /// Proving moves only by landings, each fast-gated on the commit it pushes:
-/// a tip a green landing pushed is promoted on the slow steps alone.
+/// a tip a green landing pushed is promoted on the slow steps alone. A
+/// `slow` that is the fast gate's command holds nothing the fast gate lacks:
+/// such a tip is promoted with no gate at all.
 #[tokio::test]
-async fn a_promotion_of_a_tip_a_green_landing_pushed_runs_only_the_slow_steps() {
+async fn a_promotion_of_a_tip_a_green_landing_pushed_runs_only_the_slow_steps_or_none_if_they_are_the_fast_gate() {
     let w = World::new();
     w.working(CLAUDE, "a").await;
     let (toml, log) = logging(&w, false);
@@ -98,19 +100,15 @@ async fn a_promotion_of_a_tip_a_green_landing_pushed_runs_only_the_slow_steps() 
     let doctor = w.app.doctor().await.unwrap();
     let seen = json!([{ "checkout": "web", "tip": commit, "gated": promoted["gated"] }]);
     assert_eq!(doctor["promoted"], seen, "doctor says which case ran");
-}
 
-/// A `slow` that is the fast gate's command holds nothing the fast gate
-/// lacks: a tip a green landing pushed is promoted with no gate at all.
-#[tokio::test]
-async fn a_slow_gate_that_is_the_fast_one_runs_no_gate_on_a_tip_a_green_landing_pushed() {
-    let w = World::new();
-    w.working(CLAUDE, "a").await;
-    let (toml, log) = logging(&w, true);
+    // #2 lands a `slow` that is the fast gate's command.
+    let (toml, _) = logging(&w, true);
+    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.tick().await;
     w.done(&worker(&w.app).await, "factorium.toml", &toml).await;
     let t = w.tick().await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
-    assert_eq!(ran(&log), "fast\n", "the landing's gate alone");
+    assert_eq!(ran(&log), "fast\nslow\nfast\n", "#2's landing's gate alone");
     assert_eq!(json!(w.remote_tip("web", "main")), t.landed[0]["commit"]);
 }
 
