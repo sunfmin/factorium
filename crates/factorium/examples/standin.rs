@@ -34,7 +34,7 @@
 //! (`fakes::ORCA_FAULTS`, `fakes::BREW_FAULTS`,
 //! `fakes::STABLEHAND_FAULTS`, `fakes::SLIMFIT_FAULTS`,
 //! `fakes::ROLESMITH_FAULTS`, `fakes::SSH_FAULTS`,
-//! `fakes::LAUNCHCTL_FAULTS`); `real` never
+//! `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`); `real` never
 //! reads it.
 
 #[allow(dead_code)]
@@ -221,6 +221,7 @@ fn main() {
                 Ok(f) if fakes::SLIMFIT_FAULTS.contains(&f.as_str()) => host.slimfit_fault(&f, true),
                 Ok(f) if fakes::SSH_FAULTS.contains(&f.as_str()) => host.ssh_fault(&f, true),
                 Ok(f) if fakes::LAUNCHCTL_FAULTS.contains(&f.as_str()) => host.launchctl_fault(&f, true),
+                Ok(f) if fakes::LARK_FAULTS.contains(&f.as_str()) => host.lark.lock().unwrap().fault(&f, true),
                 Ok(f) => host.orca.fault(&f, true),
                 Err(_) => {}
             }

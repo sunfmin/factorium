@@ -1088,6 +1088,15 @@ pub const OWNER: &str = "ou_owner";
 /// The chat the stand-in lark-cli's cards and the owner's messages are in.
 pub const OWNER_CHAT: &str = "oc_owner";
 
+/// The failures the stand-in lark-cli answers when asked (truefit.toml's
+/// lark-cli `faults`, named by `TRUEFIT_FAULT` to `standin fake`), each as
+/// Feishu refuses (exit 1, its refusal on stderr): `answer-refused`, every
+/// tap answered through its token refused, as Feishu refuses a token past
+/// its time; `reply-refused`, every reply refused, and `react-refused`,
+/// every reaction refused, as Feishu refuses either on a message it does
+/// not hold.
+pub const LARK_FAULTS: [&str; 3] = ["answer-refused", "reply-refused", "react-refused"];
+
 /// lark-cli as factorium runs it, as its bot (lark-cli 1.0.100): `im
 /// +messages-send` delivers a card to the owner alone, the same message for
 /// the same idempotency key, and `api PATCH /open-apis/im/v1/messages/<id>`
@@ -1116,6 +1125,8 @@ pub struct FakeLark {
     pub messages: Vec<Value>,
     /// The listeners: what each event's consumers print.
     pub listeners: Arc<Mutex<Listeners>>,
+    /// The failures of [`LARK_FAULTS`] it answers now.
+    faults: std::collections::BTreeSet<String>,
 }
 
 /// Each event's listener as the stand-in runs it: started by `event consume`, it says it is
@@ -1200,6 +1211,16 @@ impl Drop for FakeFollowed {
 }
 
 impl FakeLark {
+    /// Sets, or clears, the failure `name` (one of [`LARK_FAULTS`]).
+    pub fn fault(&mut self, name: &str, on: bool) {
+        assert!(LARK_FAULTS.contains(&name), "no lark-cli fault {name}: {LARK_FAULTS:?}");
+        if on {
+            self.faults.insert(name.into());
+        } else {
+            self.faults.remove(name);
+        }
+    }
+
     fn answer(&mut self, args: &[&str]) -> Said {
         let refused = |code: u64, message: &str| {
             let error =
@@ -1253,7 +1274,8 @@ impl FakeLark {
             }
             ["api", "POST", "/open-apis/interactive/v1/card/update", ..] => {
                 let data: Value = serde_json::from_str(flag(args, "--data")).unwrap_or_default();
-                match (data["token"].as_str().filter(|t| t.starts_with("c-")), data.get("card")) {
+                let token = data["token"].as_str().filter(|t| t.starts_with("c-"));
+                match (token.filter(|_| !self.faults.contains("answer-refused")), data.get("card")) {
                     (Some(token), Some(card)) => {
                         self.answered.push((token.into(), card.clone()));
                         ok(json!({}))
@@ -1263,7 +1285,7 @@ impl FakeLark {
             }
             ["im", "+messages-reply", ..] => {
                 let id = flag(args, "--message-id");
-                if !self.holds(id) {
+                if !self.holds(id) || self.faults.contains("reply-refused") {
                     return refused(99992354, &no_message(id));
                 }
                 let text = if args.contains(&"--markdown") { flag(args, "--markdown") } else { flag(args, "--text") };
@@ -1272,7 +1294,7 @@ impl FakeLark {
             }
             ["im", "reactions", "create", ..] => {
                 let id = flag(args, "--message-id");
-                if !self.holds(id) {
+                if !self.holds(id) || self.faults.contains("react-refused") {
                     return refused(99992354, &no_message(id));
                 }
                 let data: Value = serde_json::from_str(flag(args, "--data")).unwrap_or_default();

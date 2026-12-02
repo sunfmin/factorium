@@ -599,6 +599,13 @@ normalise = [{ pattern = '[0-9]+-[0-9]{13}', replace = "<nonce>" }]
 # delivered to the owner, or replaced on his chat, is a message he sees: no
 # case sends one; the scenarios stand in for both (crates/factorium/tests/scenarios/notices.rs).
 
+# What factorium handles after a step took effect (fakes::LARK_FAULTS): a
+# tap applied, its card's answer through the token refused (the tap is not
+# applied again); a reply to the owner refused after his quoted reply was
+# applied, or after his chat's turn ended (the turn ends failed); a reaction
+# refused after his message was kept for his chat (it is typed all the same).
+faults = ["answer-refused", "reply-refused", "react-refused"]
+
 # A card to an open_id Feishu does not know, and a replacement of a message
 # that does not exist: refused, exit 1, nothing on stdout (Feishu's code is
 # on stderr, which `standin` does not read; the scenarios hold its shape).
@@ -629,6 +636,33 @@ name = "chat-refused"
 stdin = """
 {"run": ["lark-cli", "im", "reactions", "create", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--data", "{\\"reaction_type\\":{\\"emoji_type\\":\\"OnIt\\"}}"], "read": "out"}
 {"run": ["lark-cli", "im", "+messages-reply", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--markdown", "truefit", "--idempotency-key", "truefit-chat-{nonce}"], "read": "out"}
+"""
+
+# A tap's answer refused: the real token one Feishu never gave, as no token
+# can be made to pass its time here.
+[[standin.case]]
+name = "answer-refused"
+fault = "answer-refused"
+stdin = """
+{"run": ["lark-cli", "api", "POST", "/open-apis/interactive/v1/card/update", "--as", "bot", "--data", "{\\"token\\":\\"c-truefit\\",\\"card\\":{}}"], "read": "out"}
+"""
+
+# A reply refused: the real one to a message that does not exist, as no
+# case replies on the owner's chat.
+[[standin.case]]
+name = "reply-refused"
+fault = "reply-refused"
+stdin = """
+{"run": ["lark-cli", "im", "+messages-reply", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--text", "truefit", "--idempotency-key", "truefit-reply-{nonce}"], "read": "out"}
+"""
+
+# A reaction refused: the real one on a message that does not exist, as no
+# case reacts on the owner's chat.
+[[standin.case]]
+name = "react-refused"
+fault = "react-refused"
+stdin = """
+{"run": ["lark-cli", "im", "reactions", "create", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--data", "{\\"reaction_type\\":{\\"emoji_type\\":\\"OnIt\\"}}"], "read": "out"}
 """
 
 # The heavy queue's design (docs/adr/0010-admission-and-the-heavy-queue.md), model-checked by TLC
