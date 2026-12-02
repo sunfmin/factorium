@@ -150,3 +150,19 @@ async fn the_owner_s_reply_quoting_a_tell_goes_to_the_owner_chat_with_the_quoted
     let (quoted, his) = (typed.find("要不要把 v2 也发了？").unwrap(), typed.find("发吧").unwrap());
     assert!(quoted < his, "the quoted text first: {typed}");
 }
+
+#[tokio::test]
+async fn with_no_owner_chat_a_reply_quoting_a_tell_is_told_to_answer_in_the_terminal() {
+    let w = World::new();
+    owner_set(&w).await;
+    w.tick().await;
+    w.tick().await;
+    w.app.owner_tell("sess-ctl", "先合哪个？", true).await.unwrap();
+    w.tick().await;
+    let (card, _) = cards(&w)[0].clone();
+    say(&w, "om_r1", "A", 2_000, Some(&card));
+    w.tick().await;
+    let replies = w.host.lark.lock().unwrap().replies.clone();
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert!(replies[0].0 == "om_r1" && replies[0].1.contains("请在终端里回答"), "{replies:?}");
+}
