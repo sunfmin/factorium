@@ -1,8 +1,8 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 20494,
-      "test_lines": 20806,
+      "prod_lines": 20500,
+      "test_lines": 20912,
       "tests": 683,
       "failures": 0,
       "test_seconds": 186.755,
@@ -63,12 +63,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::line::a_checkout_is_idle_and_its_landings_unheld_whatever_another_checkout_s_workers_and_hold_do",
-      "hash": "5785e153d367b370",
-      "reason": "held_landings_wait_until_released has one checkout; this asserts a second checkout's busy worker and hold leave web idle and api unheld, which needs two checkouts in one World"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::line::a_cut_of_the_daemons_own_formula_asks_for_a_restart",
       "hash": "786f1e91be3c9d18",
       "reason": "the path-link test asserts the relink; this asserts the proof ran on a copy of the db, the copy is removed, and another formula's cut gives no restart: none of that is in the other"
@@ -78,18 +72,6 @@
       "test": "factorium::scenarios::line::an_idle_cut_waits_until_everything_landed_is_promoted",
       "hash": "06f44b39834814ea",
       "reason": "one-landing-at-a-time asserts landing order; this asserts the busy bound, a cut withheld while unpromoted and the cut bound: different setups (#2 keeps working, a red slow gate)"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::promote_and_cut_by_hand_run_now_and_factorium_commits_as_the_hosts_identity_or_its_own",
-      "hash": "b0c33cc506145fa9",
-      "reason": "the clones test asserts clones not worktrees; this asserts by-hand promote/cut answers, commit identity with and without the host's gitconfig, and the tag on the step's commit"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_red_slow_gate_holds_the_base_and_is_a_finding_until_a_new_tip",
-      "hash": "7c202f054f685da7",
-      "reason": "the brew-update test asserts a green install; this asserts a red slow gate holds the base, is a finding, is not regated on the same tip, is regated by hand, and a fixed tip promotes"
     },
     {
       "suite": "rust",
@@ -111,12 +93,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_from_the_cli_restarts_the_daemon_onto_the_new_binary",
-      "hash": "cdf3c3b42f49174c",
-      "reason": "the slow-proof test cuts in the daemon; this asserts no cut while the checkout is busy and that a cut by another process makes the next tick swap the binary"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::line::a_cut_whose_install_brew_refuses_after_its_tag_fails_at_once_keeps_the_tag_and_is_read_back",
       "hash": "3ea6f06ef3fc5717",
       "reason": "the unlinked-brew test retries with backoff; this asserts upgrade-refused fails at once, no backoff, keeps the tag and is read back: brew faults conflict"
@@ -132,12 +108,6 @@
       "test": "factorium::scenarios::line::a_worker_waiting_for_the_watch_leaves_its_checkout_idle",
       "hash": "a4229055fd784a48",
       "reason": "the clones test has one worker; this asserts an escalated worker leaves its checkout idle so #1 promotes at once, which needs two workers"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_base_moved_outside_factorium_turns_promotion_red_and_stays",
-      "hash": "3386895a5f87a587",
-      "reason": "the long-gate test asserts no stall; this asserts a base pushed by hand turns promotion red, the base not moved over, a finding, and no retry"
     },
     {
       "suite": "rust",
@@ -177,12 +147,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::path::readying_an_issue_waiting_for_a_human_resumes_in_the_worktree_it_kept",
-      "hash": "d6e250b69cedaabb",
-      "reason": "it checks a readied issue resumes in its kept worktree, on its branch, with wip.txt and the 'You resume' brief; the mutants test asserts promotion and slimfit's flags, none of these"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::path::a_branch_that_merged_the_red_tip_and_conflicts_on_a_newer_one_is_told_again_not_sent_to_the_watch",
       "hash": "c10400b41638f9ac",
       "reason": "it checks a merge red after proving moved is told again ('Proving moved since', what landed, what conflicts) with no doctor finding; the base test asserts only the local base catching up"
@@ -207,12 +171,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::path::a_landing_that_takes_provings_copy_of_a_regenerated_record_keeps_both_sides_kept_entries",
-      "hash": "cfdfec8e2c70a1dc",
-      "reason": "it checks proving's copy of a regenerated record keeps the branch's kept entries; no other test asserts the kept merge"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::path::held_landings_wait_until_released",
       "hash": "a7ddb034346faedb",
       "reason": "it checks a held checkout lands nothing until released; the mutants test never holds"
@@ -222,24 +180,6 @@
       "test": "factorium::scenarios::path::a_landing_with_a_conflict_outside_the_regenerated_records_is_red_naming_it",
       "hash": "0d4609499bef7fcf",
       "reason": "it checks a red names both README and rec/gen.json when regenerated records are declared; the plain no-merge red has no regenerated records to name"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::path::starting_an_issue_waiting_for_a_human_over_discards_its_kept_worktree_and_keeps_its_branch",
-      "hash": "877dbbabe1522411",
-      "reason": "it checks start-over refused on a live worker, the abandoned branch keeping commits and uncommitted wip, its comment in the next brief; kept's tick-during test asserts none of these"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::path::a_start_after_a_kept_worktree_was_removed_starts_fresh",
-      "hash": "8cd26bfe07f14ebc",
-      "reason": "it checks a kept worktree removed by hand starts fresh with no 'You resume' brief; kept's start-over test discards through start-over, a different setup"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::path::a_worker_answers_when_it_started_while_since_follows_its_status",
-      "hash": "446481714d971e8e",
-      "reason": "it checks started_at stays and since moves into landing; spent's test asserts the landing split, and folding a landing into the tracker-rows test changes the escalate-and-close flow it checks"
     },
     {
       "suite": "rust",
@@ -297,12 +237,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::stall::a_line_snapshot_this_code_kept_is_read_and_one_older_code_kept_is_folded_again",
-      "hash": "32e67d0d5223661a",
-      "reason": "Asserts how kept line snapshots are folded (older code) or read (this code); landing_first's test asserts gate start order and nothing about snapshots."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::stall::a_heavy_queue_that_starts_nothing_past_the_stall_bound_is_a_finding_until_its_head_is_taken_off",
       "hash": "e0f2ba10571ad92f",
       "reason": "Asserts the queue stall finding, its text and fix, and that unqueue clears it; unqueue.rs asserts unqueue answers and asserts no finding."
@@ -318,30 +252,6 @@
       "test": "factorium::scenarios::stall::a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not",
       "hash": "d24d6416fe57ce20",
       "reason": "Pure domain check of findings() for a slow gate started 5 vs 0 min in; no scenario asserts that boundary, and it costs 5 ms."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::mutants::past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_and_the_issue_stays_open",
-      "hash": "0bd96cd5891b2bee",
-      "reason": "None of its assertions (mutants_bound, a worker unable to start, the issue staying open, no second mutants issue) is in daemon's fetch-and-moves test, which asserts only fetches and move timings of a plain landing; the shared lines are the landing path."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::mutants::a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes_a_tip_that_holds_the_record",
-      "hash": "3c2126be68c2fa8c",
-      "reason": "Its assertions (listing asked once, range, issue body and task, briefs, doctor mutants, waiting on its landing, promotion holding the record) are none in path's merge-red test, which checks red merges on a moved proving; shared lines are the landing path."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::mutants::a_checkout_whose_slimfit_holds_no_record_at_the_base_promotes_as_before_and_asks_slimfit_nothing",
-      "hash": "082d43b66ce7fe9d",
-      "reason": "Its assertions (no --mutants asked of slimfit, promotion as before, briefs without the no-mutants line) are on a checkout without mutants_target; daemon's fetch test asserts only fetches and move timings, and a held setup would change what it checks."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::mutants::the_mutants_issue_starts_ahead_of_an_ordinary_one_filed_before_it",
-      "hash": "d43d9b944ec3f83a",
-      "reason": "Its outcome, the mutants issue starting ahead of an ordinary issue filed before it, is asserted nowhere else; the listing test's blocked listing and this test's ordinary issue and busy CPU conflict, and a merge would hide which behaviour failed."
     },
     {
       "suite": "rust",
@@ -453,33 +363,9 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::line::a_failed_cut_is_a_finding_and_waits_for_a_new_promotion",
-      "hash": "940c276e1a895bc9",
-      "reason": "Its retry fails too (a finding naming both tries, cut again after a fix is promoted); its other_test's retry passes and installs: the setups conflict, one step outcome excludes the other."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_that_ended_after_its_version_commit_and_tag_leaves_the_next_one_its_number",
-      "hash": "0ac65036f3f57b55",
-      "reason": "Checks the next cut's number comes from origin's tags alone after a cut ended past its version commit and tag; the work_dirs test asserts only the cut's work dir, name and comment. No assertion maps; its failing cut and two promotions would change what the work-dir test sees."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_gate_reading_tags_sees_origins_tags_in_the_line_s_work_dirs",
-      "hash": "9e8e1c9486e3665e",
-      "reason": "Checks the line's work dirs fetch origin's tags (git describe in fast and slow gates); the mtime test asserts only file mtimes and the landing dir path. No assertion maps; folding a describe gate into it would make a missing tag fail as a mtime test's landing, hiding which behaviour broke."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::line::a_checkouts_landings_stack_the_first_to_ask_at_the_bottom_and_land_in_one_push",
       "hash": "30094d7f29cddd90",
       "reason": "Asserts landings stack by ask time (#2 asked before #1, a minute apart), #1 merged onto #2, then one promotion and a cut once idle; the stall test asks in number order with no time between and its 11-minute stall timing would move if asks were spaced. Order by ask, proving tip, promotion and cut do not map."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_finding",
-      "hash": "475afceaa0e98c2d",
-      "reason": "Its cut's step fails once and the retry installs with no finding; base's test checks a local base catching up. No assertion maps, and its other line candidate's retry fails: setups conflict."
     },
     {
       "suite": "rust",
@@ -570,7 +456,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 255,
-      "test_seconds": 379.894
+      "test_seconds": 388.794
     }
   }
 }

@@ -1,0 +1,21 @@
+{
+  "tree": "d93d0b20dacbbd95b13d1c4478c3ad40204748f3+d1fba762150c532c",
+  "picker": "codex:01a236af-6c19-79f0-9057-e2b0afc90d3f:default",
+  "author": "claude-code:a4b4bd35-3b83-5ada-b5b5-a45f602210b3:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/issues.rs:143:27: replace match guard r.code == \"number_taken\" with false in App::open_issue",
+        "why": "Blank-body tests cover ordinary refusals, while concurrent adds can still pass without forcing a number collision that requires a retry.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/tracker.rs:86: an_issue_needs_a_listed_checkout_and_a_title"
+    ]
+  },
+  "added_lines": 6
+}
