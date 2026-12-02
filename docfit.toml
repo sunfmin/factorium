@@ -49,4 +49,5 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md" = "adr"
 "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md" = "adr"
 "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md" = "adr"
+"docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md" = "adr"
 "GLOSSARY.md" = "glossary"

@@ -27,6 +27,11 @@ const LIST_SLACK: i64 = 60 * 1000;
 /// ([`crate::owner_chat`]) answers it.
 const UNQUOTED: &str = "引用一张卡片回复，我才知道是哪件事";
 
+/// What the owner chat's prompt opens with for a reply quoting a tell, before the quoted text.
+const TOLD: &str = "回复你在终端里说的：";
+/// What the bot replies to a reply quoting a tell while `owner_chat_dir` is unset.
+const NO_CHAT: &str = "没有开飞书会话（owner_chat_dir 未设置），这条回复无处可去；请在终端里回答";
+
 /// A listener the daemon runs: since when, whether it said it is ready, the last it said, and
 /// what it printed not handled yet.
 pub(crate) struct Listener {
@@ -322,7 +327,7 @@ impl App {
 
     /// The owner's message `m`, handled once: as the text of the card it quotes, never as a
     /// command; one from anyone else changes nothing.
-    async fn replied(&self, feishu: &Feishu<'_>, m: Message) -> Answer<Option<Value>> {
+    async fn replied(&self, feishu: &Feishu<'_>, mut m: Message) -> Answer<Option<Value>> {
         if m.sender != feishu.owner {
             return Ok(None);
         }
@@ -330,12 +335,17 @@ impl App {
             return Ok(None);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let card = m.quoted.iter().find_map(|q| log.cards().find(|s| &s.message_id == q));
+        // A tell quoted (ADR 0044) is the owner chat's, its prompt carrying the quoted text first.
+        let told = m.quoted.iter().find_map(|q| log.told(q));
+        if let Some(t) = told {
+            m.text = format!("{TOLD}{}\n\n{}", t.text.trim(), m.text.trim());
+        }
+        let card = m.quoted.iter().find_map(|q| log.cards().find(|s| &s.message_id == q)).filter(|_| told.is_none());
         let text = m.text.trim();
         let answered = match card {
             None => match Box::pin(self.chat_kept(feishu, &m)).await? {
                 Some(kept) => return Ok(Some(kept)),
-                None => Err(UNQUOTED.to_string()),
+                None => Err(if told.is_some() { NO_CHAT } else { UNQUOTED }.to_string()),
             },
             Some(Sent { ask: Some(a), .. }) => self.act(Act::CommentReady, &a.issue, Some(text), None).await?,
             Some(Sent { digest: Some(d), .. }) => match d.entries.as_slice() {

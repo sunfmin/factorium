@@ -25,7 +25,7 @@ use crate::{Answer, App, Refusal, fail};
 /// The reaction that tells the owner his message was taken.
 const TAKEN: &str = "OnIt";
 /// The most a reply's markdown holds: Feishu takes a post of 30 KB.
-const REPLY_BYTES: usize = 20_000;
+pub(crate) const REPLY_BYTES: usize = 20_000;
 /// The one harness the owner chat runs on: his own sessions there are Claude Code's.
 const ON: Harness = Harness::ClaudeCode;
 

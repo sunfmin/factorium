@@ -72,8 +72,8 @@ Each command's `--help` says how it works; the ADRs say why.
 - **Round**: a brief, an hour (`round_bound`), and the watch's report on
   one episode.
 - **Notice**: what factorium sends the owner on Feishu: an ask (an issue
-  waiting for him), a human item (his part of a watch report), or a part
-  of the daily digest of Decided records; each sent once
+  waiting for him), a human item (his part of a watch report), a part
+  of the daily digest of Decided records, or a tell; each sent once
   ([ADR 0040](docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md)).
   The owner answers it there, by its buttons or a reply quoting it, each
   answer applied once as his command
@@ -83,6 +83,11 @@ Each command's `--help` says how it works; the ADRs say why.
   once each with who took it, its worker's first comment, and how it
   ended, or that none took it in `follow_bound`
   ([ADR 0043](docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md)).
+
+  A **tell** is a notice a terminal session of his control center queues
+  with `owner tell`, its reply or its question, sent by the next tick; his
+  reply quoting it goes to the owner chat
+  ([ADR 0044](docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md)).
 - **Owner chat**: the owner's Feishu messages that quote no card, each
   chat's typed, one turn at a time, into one interactive Claude Code
   session in `owner_chat_dir`, in an Orca tab he can watch and type in,

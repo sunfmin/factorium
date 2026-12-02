@@ -19,7 +19,7 @@ const ON: Harness = Harness::ClaudeCode;
 
 /// A world whose owner is set, whose kit's Claude Code is a stand-in program, and whose owner
 /// chat runs in a directory of its own; the listeners ready. Answers it and the dir.
-async fn chatting() -> (World, PathBuf) {
+pub(crate) async fn chatting() -> (World, PathBuf) {
     let w = World::new();
     let claude = w.dir.join("claude");
     program(&claude, "#!/bin/sh\n");
@@ -35,17 +35,25 @@ async fn chatting() -> (World, PathBuf) {
     (w, dir)
 }
 
-/// The owner's message `id`, quoting nothing, fed to the listener.
+/// The owner's message `id`, fed to the listener.
 fn say(w: &World, id: &str, text: &str, at: i64) {
-    let m = json!({
+    say_quoting(w, id, text, at, None)
+}
+
+/// The owner's message `id`, quoting message `quoted` if any, fed to the listener.
+pub(crate) fn say_quoting(w: &World, id: &str, text: &str, at: i64, quoted: Option<&str>) {
+    let mut m = json!({
         "type": MESSAGES, "message_id": id, "sender_id": OWNER, "sender_type": "user",
         "chat_id": "oc_owner", "chat_type": "p2p", "message_type": "text", "content": text,
         "create_time": at.to_string(),
     });
+    if let Some(q) = quoted {
+        (m["parent_id"], m["root_id"]) = (json!(q), json!(q));
+    }
     assert!(w.host.lark.lock().unwrap().listeners.lock().unwrap().feed(MESSAGES, &m.to_string()));
 }
 
-fn replies(w: &World) -> Vec<(String, String)> {
+pub(crate) fn replies(w: &World) -> Vec<(String, String)> {
     w.host.lark.lock().unwrap().replies.clone()
 }
 
@@ -54,7 +62,7 @@ fn reactions(w: &World) -> Vec<(String, String)> {
 }
 
 /// Doctor's view of the chat: its session and terminal, among the rest.
-async fn chat(w: &World) -> Value {
+pub(crate) async fn chat(w: &World) -> Value {
     w.doctor().await["owner_chat"]["chats"]["oc_owner"].clone()
 }
 
@@ -71,7 +79,7 @@ fn terminals(w: &World) -> Vec<(String, Terminal)> {
         .collect()
 }
 
-fn terminal(w: &World, handle: &str) -> Terminal {
+pub(crate) fn terminal(w: &World, handle: &str) -> Terminal {
     w.host.orca.terminals.lock().unwrap()[handle].clone()
 }
 
@@ -89,7 +97,7 @@ async fn writes(w: &World, dir: &std::path::Path, said: Option<&str>, answer: Op
 }
 
 /// The chat's agent takes the last line typed at its terminal and answers `answer`.
-async fn answers(w: &World, dir: &std::path::Path, answer: &str) {
+pub(crate) async fn answers(w: &World, dir: &std::path::Path, answer: &str) {
     let handle = chat(w).await["terminal"].as_str().unwrap().to_string();
     let typed = terminal(w, &handle).sent.last().cloned().expect("a prompt typed");
     writes(w, dir, Some(&typed), Some(answer), true).await;
