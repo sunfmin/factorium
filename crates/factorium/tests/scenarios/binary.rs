@@ -111,6 +111,20 @@ fn the_owner_marks_an_issue_urgent_from_the_start_and_by_an_edit_either_way() {
 }
 
 #[test]
+fn the_owner_overrules_a_decided_record_from_the_cli() {
+    let dir = Dir::new();
+    sh(
+        &dir.0,
+        "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
+    );
+    assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
+    assert!(run(&dir, &["issue", "add", "web", "API", "--body", "Decided (s, for Felix): keep v1\nUndo: use v2"]).0);
+    let (ok, said) = run(&dir, &["decided", "D1", "--overrule", "use v2"]);
+    assert_eq!((ok, said["commented"].clone()), (true, json!("web#1")), "{said}");
+    assert_eq!(run(&dir, &["decided", "D1"]).1["overruled"][0]["text"], json!("use v2"));
+}
+
+#[test]
 fn the_cli_records_in_the_xdg_database_and_answers_json() {
     let dir = Dir::new();
     sh(

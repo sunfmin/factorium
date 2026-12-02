@@ -86,7 +86,7 @@ async fn an_overrule_of_a_closed_issue_files_a_ready_follow_up_that_keeps_it() {
     assert_eq!(comment["by"], "owner");
     assert_eq!(
         comment["text"],
-        "Felix overrules D1: use v2\nit shipped today\n\nIts issue had closed: filed web#2 to undo it and do this."
+        "Felix overrules D1: use v2\nit shipped today\n\nIts issue had closed: this issue carries it out."
     );
     let one = w.app.decided_view(false, Some("D1")).await.unwrap();
     assert_eq!(one["overruled"][0]["filed"], "web#2", "{one}");
