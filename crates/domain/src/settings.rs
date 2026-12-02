@@ -18,11 +18,13 @@ pub fn settings_id() -> factum_core::Uuid {
 }
 
 /// Each setting's one home: its variant, name, default, unit and what it
-/// bounds, in the order the CLI lists them; a time's unit is seconds. The
-/// enums, the listing and [`Setting::row`] are made from it.
+/// bounds, in the order the CLI lists them; a time's unit is seconds, and a
+/// text's default may be none (unset). The enums, the listings and each
+/// `row` are made from it.
 macro_rules! settings {
     ($($s:ident $name:literal $default:literal $unit:ident $what:literal;)*
-     ; time: $($t:ident $tname:literal $tdefault:literal $twhat:literal;)*) => {
+     ; time: $($t:ident $tname:literal $tdefault:literal $twhat:literal;)*
+     ; text: $($x:ident $xname:literal $xdefault:expr, $xwhat:literal;)*) => {
         /// A time a setting bounds. Kept in seconds; read in ms.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Time { $($t),* }
@@ -39,6 +41,20 @@ macro_rules! settings {
                 match self {
                     $(Setting::$s => ($name, $default, Unit::$unit, $what),)*
                     $(Setting::Time(Time::$t) => ($tname, $tdefault, Unit::Seconds, $twhat),)*
+                }
+            }
+        }
+
+        /// A setting whose value is text, listed after the others.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Text { $($x),* }
+
+        impl Text {
+            const ALL: &[Text] = &[$(Text::$x),*];
+
+            fn row(self) -> (&'static str, Option<&'static str>, &'static str) {
+                match self {
+                    $(Text::$x => ($xname, $xdefault, $xwhat),)*
                 }
             }
         }
@@ -85,45 +101,15 @@ settings! {
     ListenBound "listen_bound" 300 "a listener for the owner's answers on Feishu (`lark-cli event consume`) not ready this long, as it keeps exiting or never says it is, goes to the watch; each tick starts again one that exited";
     FollowBound "follow_bound" 1800 "an owner's answer on Feishu whose issue no worker has started on this long gets one reply saying so, with its status and what it waits for";
     OwnerChatBound "owner_chat_bound" 1800 "a turn of the owner chat (`owner_chat_dir`) running this long is interrupted, its terminal left open, and the owner told so with what it had said";
-}
-
-/// A setting whose value is text: each one's name, default (none: unset)
-/// and what it says, in the order the CLI lists them after the others.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Text {
-    /// The owner's Feishu open_id, which notices go to; unset, none is sent.
-    FeishuOwner,
-    /// When the daily digest of Decided records is sent, `HH:MM` in the host's local time.
-    DigestAt,
-    /// The directory the owner chat runs its session in; unset, a message quoting no card gets the bot's reply.
-    OwnerChatDir,
+    ; text:
+    FeishuOwner "feishu_owner" None, "the owner's Feishu open_id (`ou_…`): each ask and the owner's part of each watch report go to him there as a card at once, and the Decided records in a daily digest; unset (`\"\"`), nothing is sent";
+    DigestAt "digest_at" Some("08:30"), "the daily digest of Decided records is sent at this time of day, HH:MM, in the host's local time";
+    OwnerChatDir "owner_chat_dir" None, "the directory, absolute, where the owner's Feishu messages that quote no card are answered: each chat's turns typed into one interactive Claude Code session there, in an Orca terminal of its own he can watch and type in, resumed until he says `/new`, its answer replied on Feishu; unset (`\"\"`), the bot replies that he is to quote a card";
 }
 
 impl Text {
-    const ALL: [Text; 3] = [Text::FeishuOwner, Text::DigestAt, Text::OwnerChatDir];
-
-    fn row(self) -> (&'static str, Option<&'static str>, &'static str) {
-        match self {
-            Text::FeishuOwner => (
-                "feishu_owner",
-                None,
-                "the owner's Feishu open_id (`ou_…`): each ask and the owner's part of each watch report go to him there as a card at once, and the Decided records in a daily digest; unset (`\"\"`), nothing is sent",
-            ),
-            Text::DigestAt => (
-                "digest_at",
-                Some("08:30"),
-                "the daily digest of Decided records is sent at this time of day, HH:MM, in the host's local time",
-            ),
-            Text::OwnerChatDir => (
-                "owner_chat_dir",
-                None,
-                "the directory, absolute, where the owner's Feishu messages that quote no card are answered: each chat's turns typed into one interactive Claude Code session there, in an Orca terminal of its own he can watch and type in, resumed until he says `/new`, its answer replied on Feishu; unset (`\"\"`), the bot replies that he is to quote a card",
-            ),
-        }
-    }
-
     pub fn all() -> impl Iterator<Item = Text> {
-        Self::ALL.into_iter()
+        Self::ALL.iter().copied()
     }
 
     pub fn named(name: &str) -> Option<Text> {

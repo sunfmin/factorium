@@ -240,26 +240,17 @@ pub enum NoticeEvent {
         said: String,
     },
     /// Its card was replaced by one showing `shown`.
-    NoticeShown {
-        key: String,
-        shown: Shown,
-    },
+    NoticeShown(Show),
     DigestCut(Cut),
-    /// The owner's answer `id` was handled; a message's, sent at `at`.
-    Heard {
-        id: String,
-        at: Option<i64>,
-    },
+    /// The owner's answer was handled.
+    Heard(Hear),
     /// Listener `key` ([`listen_key`]) is ready, at `at`.
     Listening {
         key: String,
         at: i64,
     },
     /// The owner's answer is followed on its issue from now (ADR 0043).
-    Followed {
-        key: String,
-        follow: crate::follow::Follow,
-    },
+    Followed(StartFollow),
     /// A tell's part queued, to be sent (ADR 0044).
     Told {
         key: String,
@@ -284,14 +275,14 @@ impl Aggregate for NoticeLog {
                 let f = s.failing.entry(key).or_insert(Failing { since: at, ..Failing::default() });
                 (f.tries, f.said) = (f.tries + 1, said);
             }
-            NoticeEvent::NoticeShown { key, shown } => {
+            NoticeEvent::NoticeShown(Show { key, shown }) => {
                 s.failing.remove(&settle_key(&key));
                 if let Some(sent) = s.sent.get_mut(&key) {
                     sent.shown = Some(shown);
                 }
             }
             NoticeEvent::DigestCut(cut) => s.digest = Some(cut),
-            NoticeEvent::Heard { id, at } => {
+            NoticeEvent::Heard(Hear { id, at }) => {
                 s.heard.insert(id);
                 s.heard_until = s.heard_until.max(at);
             }
@@ -299,7 +290,7 @@ impl Aggregate for NoticeLog {
                 s.failing.remove(&key);
                 s.heard_until.get_or_insert(at);
             }
-            NoticeEvent::Followed { key, follow } => {
+            NoticeEvent::Followed(StartFollow { key, follow }) => {
                 s.follows.insert(key, follow);
             }
             NoticeEvent::Told { key, tell } => {
@@ -339,6 +330,7 @@ command!(RecordFailed, "notice.failed", NoticeLog, Fail, |_p| notices_id(), |s, 
     Ok(vec![NoticeEvent::NoticeFailed { key: p.key.clone(), at: now.0, said: p.said.clone() }])
 });
 
+/// A card replaced to show `shown`: the command's params and the event alike.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Show {
     pub key: String,
@@ -347,7 +339,7 @@ pub struct Show {
 
 command!(RecordShown, "notice.shown", NoticeLog, Show, |_p| notices_id(), |s, p, now| {
     let changed = s.sent.get(&p.key).is_some_and(|sent| sent.shown.as_ref() != Some(&p.shown));
-    crate::only(changed, NoticeEvent::NoticeShown { key: p.key.clone(), shown: p.shown.clone() })
+    crate::only(changed, NoticeEvent::NoticeShown(p.clone()))
 });
 
 command!(CutDigest, "notice.digest", NoticeLog, Cut, |_p| notices_id(), |s, p, now| {
@@ -367,7 +359,7 @@ pub fn is_listener(key: &str) -> bool {
     key.starts_with(LISTEN)
 }
 
-/// The owner's answer `id`, a message's sent at `at`, to be handled once.
+/// The owner's answer `id`, a message's sent at `at`, to be handled once: the command's params and the event alike.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Hear {
     pub id: String,
@@ -375,7 +367,7 @@ pub struct Hear {
 }
 
 command!(RecordHeard, "notice.heard", NoticeLog, Hear, |_p| notices_id(), |s, p, now| {
-    crate::only(!s.heard.contains(&p.id), NoticeEvent::Heard { id: p.id.clone(), at: p.at })
+    crate::only(!s.heard.contains(&p.id), NoticeEvent::Heard(p.clone()))
 });
 
 /// Listener `key` ([`listen_key`]) is ready.
@@ -428,9 +420,21 @@ pub enum Step {
 }
 
 /// What the owner's choice of `label` among `options` says: `改选 B) <its text>`;
-/// none if no option has it.
-pub fn chose(label: &str, options: &[crate::decided::Labeled]) -> Option<String> {
-    options.iter().find(|o| o.label == label).map(|o| format!("改选 {}) {}", o.label, o.text))
+/// or, if no option has it, that `of` has none.
+fn chose(label: Option<&str>, options: &[crate::decided::Labeled], of: &str) -> Result<String, String> {
+    let label = label.unwrap_or_default();
+    let o = options.iter().find(|o| o.label == label).ok_or_else(|| format!("{of}没有选项 {label}"))?;
+    Ok(format!("改选 {}) {}", o.label, o.text))
+}
+
+/// The owner's text, trimmed, if he wrote any.
+fn written(text: Option<&str>) -> Option<String> {
+    text.map(str::trim).filter(|t| !t.is_empty()).map(String::from)
+}
+
+/// The owner's text, or that he wrote none.
+fn said(text: Option<&str>) -> Result<String, String> {
+    written(text).ok_or_else(|| "没有写内容".to_string())
 }
 
 /// What act `act`, with the owner's `text` and option `label`, does to an issue standing
@@ -444,30 +448,24 @@ pub fn on_issue(
     options: &[crate::decided::Labeled],
     refiled: Option<&str>,
 ) -> Result<Vec<Step>, String> {
-    let text = text.map(str::trim).filter(|t| !t.is_empty()).map(String::from);
     let waits = status == Status::WaitingForHuman;
     let closed = status == Status::Closed;
-    let said = || text.clone().ok_or_else(|| "没有写内容".to_string());
     match act {
         _ if closed && act != Act::Refile => Err("这件事已经关了；要重做，点「还是要做」".into()),
         Act::Ready | Act::Choose if !waits => Err("它已经不在等你了".into()),
         Act::Ready => Ok(vec![Step::Ready]),
         Act::Close => Ok(vec![Step::Close]),
-        Act::Comment => Ok(vec![Step::Comment(said()?)]),
+        Act::Comment => Ok(vec![Step::Comment(said(text)?)]),
         Act::CommentReady => {
-            let mut steps = vec![Step::Comment(said()?)];
+            let mut steps = vec![Step::Comment(said(text)?)];
             steps.extend(waits.then_some(Step::Ready));
             Ok(steps)
         }
-        Act::Choose => {
-            let label = label.unwrap_or_default();
-            let text = chose(label, options).ok_or_else(|| format!("问题里没有选项 {label}"))?;
-            Ok(vec![Step::Comment(text), Step::Ready])
-        }
+        Act::Choose => Ok(vec![Step::Comment(chose(label, options, "问题里")?), Step::Ready]),
         Act::Refile if !closed => Err("它还开着，不用重开".into()),
         Act::Refile => match refiled {
             Some(new) => Err(format!("已经重开过了：{new}")),
-            None => Ok(vec![Step::Refile(text)]),
+            None => Ok(vec![Step::Refile(written(text))]),
         },
         Act::Overrule => Err("这个操作只用于决定（D<n>）".into()),
     }
@@ -482,15 +480,8 @@ pub fn on_record(
     options: &[crate::decided::Labeled],
 ) -> Result<Vec<Step>, String> {
     match act {
-        Act::Overrule => match text.map(str::trim).filter(|t| !t.is_empty()) {
-            Some(t) => Ok(vec![Step::Overrule(id, t.into())]),
-            None => Err("没有写内容".into()),
-        },
-        Act::Choose => {
-            let label = label.unwrap_or_default();
-            let text = chose(label, options).ok_or_else(|| format!("{} 没有选项 {label}", crate::decided::name(id)))?;
-            Ok(vec![Step::Overrule(id, text)])
-        }
+        Act::Overrule => Ok(vec![Step::Overrule(id, said(text)?)]),
+        Act::Choose => Ok(vec![Step::Overrule(id, chose(label, options, &format!("{} ", crate::decided::name(id)))?)]),
         _ => Err(format!("这个操作不用于决定（{}）", act.name())),
     }
 }
@@ -501,7 +492,8 @@ pub fn refiled_from(closed: &str) -> String {
     format!("Filed again from {closed}, closed, on the owner's answer on Feishu.")
 }
 
-/// The owner's answer followed on its issue from now, under `key` ([`crate::follow::key`]).
+/// The owner's answer followed on its issue from now, under `key` ([`crate::follow::key`]): the command's params
+/// and the event alike.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StartFollow {
     pub key: String,
@@ -509,7 +501,7 @@ pub struct StartFollow {
 }
 
 command!(RecordFollow, "notice.follow", NoticeLog, StartFollow, |_p| notices_id(), |s, p, now| {
-    crate::only(!s.follows.contains_key(&p.key), NoticeEvent::Followed { key: p.key.clone(), follow: p.follow.clone() })
+    crate::only(!s.follows.contains_key(&p.key), NoticeEvent::Followed(p.clone()))
 });
 
 /// A tell's parts, each under its key (`tell:<id>/<part>`), to queue.

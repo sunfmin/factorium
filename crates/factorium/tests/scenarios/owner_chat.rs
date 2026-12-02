@@ -352,6 +352,29 @@ async fn a_reply_line_longer_than_a_post_is_cut_between_characters() {
 }
 
 #[tokio::test]
+async fn a_terminal_closed_while_its_turn_runs_fails_the_turn_and_the_next_message_opens_one_again() {
+    let (w, dir) = chatting().await;
+    say(&w, "om_m1", "看看", 1_000);
+    w.tick().await;
+    let handle = chat(&w).await["terminal"].as_str().unwrap().to_string();
+    term_closed(&w, &handle);
+    w.tick().await;
+    let (to, told) = &replies(&w)[0];
+    assert_eq!(to, "om_m1");
+    assert!(told.contains("its terminal was closed while the turn ran; say it again"), "{told}");
+    let c = chat(&w).await;
+    assert!(c["terminal"].is_null() && c["session"].is_string(), "the terminal is gone, the session kept: {c}");
+
+    say(&w, "om_m2", "再看看", 2_000);
+    w.tick().await;
+    let again = chat(&w).await["terminal"].as_str().unwrap().to_string();
+    assert_ne!(again, handle);
+    answers(&w, &dir, "好").await;
+    w.tick().await;
+    assert_eq!(replies(&w)[1], ("om_m2".to_string(), "好".to_string()));
+}
+
+#[tokio::test]
 async fn a_message_kept_whose_reaction_feishu_refuses_is_typed_all_the_same() {
     let (w, _) = chatting().await;
     w.host.lark.lock().unwrap().fault("react-refused", true);

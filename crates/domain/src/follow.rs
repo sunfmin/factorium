@@ -23,7 +23,8 @@ pub struct Follow {
 }
 
 /// One reply of a follow, each sent at most once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Part {
     /// A worker started on it.
     Taken,
@@ -33,17 +34,6 @@ pub enum Part {
     End,
     /// No worker started on it `follow_bound` after the answer.
     NotTaken,
-}
-
-impl Part {
-    fn name(self) -> &'static str {
-        match self {
-            Part::Taken => "taken",
-            Part::Answer => "answer",
-            Part::End => "end",
-            Part::NotTaken => "not_taken",
-        }
-    }
 }
 
 /// What a follow's key opens with, beside the notices' keys.
@@ -56,7 +46,7 @@ pub fn key(answer: &str) -> String {
 
 /// The key reply `part` of follow `follow` ([`key`]) is sent once under, beside the notices'.
 pub fn part_key(follow: &str, part: Part) -> String {
-    format!("{follow}/{}", part.name())
+    format!("{follow}/{}", crate::named(part))
 }
 
 /// Whether notice key `key` is a follow's reply's, not a card's.
