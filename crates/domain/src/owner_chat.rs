@@ -153,18 +153,18 @@ pub fn parts(text: &str, max: usize) -> Vec<String> {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum ChatEvent {
-    /// Message `said` of chat `chat` waits for a turn.
-    Kept { chat: String, said: Said },
+    /// A message waits for a turn.
+    Kept(Keep),
     /// A turn of `chat` started at `at`, given `given`; the [`FRESH`]
     /// messages `fresh` before them dropped its session.
     Started { chat: String, fresh: Vec<Said>, given: Vec<Said>, at: i64 },
     /// The turn of `chat` ended, what it took, and the session it continues
     /// from now (none: as it was); `failed`, why it failed.
     Ended { chat: String, session: Option<String>, took: Took, failed: Option<String> },
-    /// The session `session` of `chat` runs in terminal `terminal` now.
-    Opened { chat: String, terminal: String, session: String },
-    /// The terminal of `chat` is gone.
-    Closed { chat: String },
+    /// A chat's session runs in a terminal now.
+    Opened(Open),
+    /// A chat's terminal is gone.
+    Closed(Close),
 }
 
 pub struct OwnerChat;
@@ -176,7 +176,7 @@ impl Aggregate for OwnerChat {
 
     fn evolve(s: &mut Chats, event: ChatEvent) {
         match event {
-            ChatEvent::Kept { chat, said } => s.chats.entry(chat).or_default().waiting.push(said),
+            ChatEvent::Kept(Keep { chat, said }) => s.chats.entry(chat).or_default().waiting.push(said),
             ChatEvent::Started { chat, fresh, given, at } => {
                 let c = s.chats.entry(chat).or_default();
                 c.waiting.drain(..fresh.len() + given.len());
@@ -192,11 +192,11 @@ impl Aggregate for OwnerChat {
                 s.took.push(took);
                 s.failed = failed.map(|why| Failed { at: took.at, why });
             }
-            ChatEvent::Opened { chat, terminal, session } => {
+            ChatEvent::Opened(Open { chat, terminal, session }) => {
                 let c = s.chats.entry(chat).or_default();
                 (c.terminal, c.session) = (Some(terminal), Some(session));
             }
-            ChatEvent::Closed { chat } => s.chats.entry(chat).or_default().terminal = None,
+            ChatEvent::Closed(Close { chat }) => s.chats.entry(chat).or_default().terminal = None,
         }
     }
 }
@@ -206,7 +206,7 @@ pub fn owner_chat_id() -> Uuid {
     crate::id("owner_chat")
 }
 
-/// Message `said` of chat `chat`, to wait for a turn.
+/// Message `said` of chat `chat`, to wait for a turn: the command's params and the event alike.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Keep {
     pub chat: String,
@@ -214,7 +214,7 @@ pub struct Keep {
 }
 
 command!(KeepSaid, "owner_chat.keep", OwnerChat, Keep, |_p| owner_chat_id(), |s, p, now| {
-    crate::only(!s.holds(&p.said.id), ChatEvent::Kept { chat: p.chat.clone(), said: p.said.clone() })
+    crate::only(!s.holds(&p.said.id), ChatEvent::Kept(p.clone()))
 });
 
 /// Chat `chat`, whose next turn starts if none runs and a message waits.
@@ -248,7 +248,7 @@ command!(EndTurn, "owner_chat.end", OwnerChat, End, |_p| owner_chat_id(), |s, p,
     crate::only(running, ChatEvent::Ended { chat, session: None, took, failed })
 });
 
-/// Chat `chat`'s session `session`, opened in terminal `terminal`.
+/// Chat `chat`'s session `session`, opened in terminal `terminal`: the command's params and the event alike.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Open {
     pub chat: String,
@@ -257,11 +257,10 @@ pub struct Open {
 }
 
 command!(OpenChat, "owner_chat.open", OwnerChat, Open, |_p| owner_chat_id(), |s, p, now| {
-    let (chat, terminal, session) = (p.chat.clone(), p.terminal.clone(), p.session.clone());
-    Ok(vec![ChatEvent::Opened { chat, terminal, session }])
+    Ok(vec![ChatEvent::Opened(p.clone())])
 });
 
-/// Chat `chat`, whose terminal is gone.
+/// Chat `chat`, whose terminal is gone: the command's params and the event alike.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Close {
     pub chat: String,
@@ -269,5 +268,5 @@ pub struct Close {
 
 command!(CloseChat, "owner_chat.close", OwnerChat, Close, |_p| owner_chat_id(), |s, p, now| {
     let open = s.chats.get(&p.chat).is_some_and(|c| c.terminal.is_some());
-    crate::only(open, ChatEvent::Closed { chat: p.chat.clone() })
+    crate::only(open, ChatEvent::Closed(p.clone()))
 });
