@@ -1,6 +1,7 @@
 //! A notice: what factorium sends the owner, wherever he is — an issue that
 //! waits for him (an ask), the owner's part of a watch report (a human
-//! item), or a part of the daily digest of Decided records — and the record
+//! item), a part of the daily digest of Decided records, or a part of what a
+//! terminal session of his control center told him (a tell) — and the record
 //! of each one sent, so that none is sent twice (ADR 0040). How a notice is
 //! shown and sent is the effect crate's `feishu` module's alone.
 
@@ -68,11 +69,28 @@ pub struct Digest {
     pub entries: Vec<Entry>,
 }
 
+/// A part of what a terminal session told the owner (`owner tell`, ADR 0044): queued at
+/// once, sent by the next tick.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tell {
+    /// The session that told it.
+    pub session: String,
+    /// Its markdown.
+    pub text: String,
+    /// Whether it asks him something.
+    pub question: bool,
+    /// Which part, from 0, of how many.
+    pub part: usize,
+    pub of: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
     Ask(Ask),
     Human(Human),
     Digest(Digest),
+    /// A tell, by its key ([`tell_key`]).
+    Tell(String, Tell),
 }
 
 impl Notice {
@@ -84,8 +102,14 @@ impl Notice {
             Notice::Ask(a) => format!("ask:{}@{}", a.issue, a.since),
             Notice::Human(h) => format!("human:{}", h.round),
             Notice::Digest(d) => digest_key(d.until, d.part),
+            Notice::Tell(key, _) => key.clone(),
         }
     }
+}
+
+/// The key of part `part` of tell `id`.
+pub fn tell_key(id: &str, part: usize) -> String {
+    format!("tell:{id}/{part:03}")
 }
 
 /// The key of part `part` of the digest ending `until`.
@@ -176,6 +200,8 @@ pub struct Notices {
     /// Each answer followed on its issue (ADR 0043), by its key ([`crate::follow::key`]); its
     /// replies are kept in `sent` and `failing` under [`crate::follow::part_key`].
     pub follows: BTreeMap<String, crate::follow::Follow>,
+    /// Each tell's part queued (ADR 0044), by its key ([`tell_key`]): sent once `sent` holds it.
+    pub tells: BTreeMap<String, Tell>,
 }
 
 impl Notices {
@@ -188,6 +214,16 @@ impl Notices {
     pub fn digest_unsent(&self) -> Vec<usize> {
         let Some(c) = self.digest else { return Vec::new() };
         (0..c.parts).filter(|p| !self.sent.contains_key(&digest_key(c.until, *p))).collect()
+    }
+
+    /// The tells' parts queued and not sent yet, oldest first.
+    pub fn tells_unsent(&self) -> impl Iterator<Item = (&String, &Tell)> {
+        self.tells.iter().filter(|(k, _)| !self.sent.contains_key(*k))
+    }
+
+    /// The tell's part message `id` is, if one is.
+    pub fn told(&self, id: &str) -> Option<&Tell> {
+        self.sent.iter().find(|(_, s)| s.message_id == id).and_then(|(k, _)| self.tells.get(k))
     }
 
     /// The cards sent, by key: every notice but the follows' replies.
@@ -229,6 +265,11 @@ pub enum NoticeEvent {
         key: String,
         follow: crate::follow::Follow,
     },
+    /// A tell's part queued, to be sent (ADR 0044).
+    Told {
+        key: String,
+        tell: Tell,
+    },
 }
 
 pub struct NoticeLog;
@@ -265,6 +306,9 @@ impl Aggregate for NoticeLog {
             }
             NoticeEvent::Followed { key, follow } => {
                 s.follows.insert(key, follow);
+            }
+            NoticeEvent::Told { key, tell } => {
+                s.tells.insert(key, tell);
             }
         }
     }
@@ -471,4 +515,15 @@ pub struct StartFollow {
 
 command!(RecordFollow, "notice.follow", NoticeLog, StartFollow, |_p| notices_id(), |s, p, now| {
     crate::only(!s.follows.contains_key(&p.key), NoticeEvent::Followed { key: p.key.clone(), follow: p.follow.clone() })
+});
+
+/// A tell's parts, each under its key ([`tell_key`]), to queue.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Queue {
+    pub parts: Vec<(String, Tell)>,
+}
+
+command!(QueueTell, "notice.tell", NoticeLog, Queue, |_p| notices_id(), |s, p, now| {
+    let new = p.parts.iter().filter(|(k, _)| !s.tells.contains_key(k));
+    Ok(new.map(|(key, tell)| NoticeEvent::Told { key: key.clone(), tell: tell.clone() }).collect())
 });

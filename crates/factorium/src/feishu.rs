@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use factorium_domain::decided::{Labeled, chosen, labeled};
 use factorium_domain::issue::Status;
-use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome};
+use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Tell};
 use factorium_domain::when;
 use factorium_host::{Followed, Programs};
 use serde_json::{Value, json};
@@ -264,6 +264,7 @@ impl Feishu<'_> {
             Notice::Ask(a) => self.ask(a),
             Notice::Human(h) => self.human(h),
             Notice::Digest(d) => self.digest(d, &[]),
+            Notice::Tell(_, t) => tell(t),
         }
     }
 
@@ -347,6 +348,18 @@ impl Feishu<'_> {
     fn at(&self, ms: i64) -> String {
         when::local(ms, self.offset)
     }
+}
+
+/// The card of tell `t`'s part: its markdown as told; a question marked so, and where he answers it.
+fn tell(t: &Tell) -> Value {
+    let of = if t.of > 1 { format!(" ({}/{})", t.part + 1, t.of) } else { String::new() };
+    let sub = format!("会话 {}", cut(&t.session, 40));
+    let mut els = vec![md(&esc(&t.text))];
+    if !t.question {
+        return card(header(&format!("控制中心终端{of}"), &sub, "blue"), els);
+    }
+    els.push(md("<font color='grey'>在终端里回答，或引用回复这条消息（交给飞书会话处理）</font>"));
+    card(header(&format!("控制中心终端在问你{of}"), &sub, "orange"), els)
 }
 
 /// `entries`, grouped by checkout and in order, in as few digest parts as

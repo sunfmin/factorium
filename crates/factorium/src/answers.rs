@@ -27,6 +27,11 @@ const LIST_SLACK: i64 = 60 * 1000;
 /// ([`crate::owner_chat`]) answers it.
 const UNQUOTED: &str = "引用一张卡片回复，我才知道是哪件事";
 
+/// What the owner chat's prompt opens with for a reply quoting a tell, before the quoted text.
+const TOLD: &str = "回复你在终端里说的：";
+/// What the bot replies to a reply quoting a tell while `owner_chat_dir` is unset.
+const NO_CHAT: &str = "没有开飞书会话（owner_chat_dir 未设置），这条回复无处可去；请在终端里回答";
+
 /// A listener the daemon runs: since when, whether it said it is ready, the last it said, and
 /// what it printed not handled yet.
 pub(crate) struct Listener {
@@ -330,6 +335,9 @@ impl App {
             return Ok(None);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+        if let Some(t) = m.quoted.iter().find_map(|q| log.told(q)) {
+            return Box::pin(self.told_replied(feishu, m.clone(), &t.text)).await;
+        }
         let card = m.quoted.iter().find_map(|q| log.cards().find(|s| &s.message_id == q));
         let text = m.text.trim();
         let answered = match card {
@@ -353,6 +361,21 @@ impl App {
         };
         let mut did = json!({ "message": m.id, "quoted": m.quoted, if refused { "refused" } else { "did" }: reply });
         if let Err(said) = feishu.reply(&m.id, &reply) {
+            did["unreplied"] = json!(said);
+        }
+        Ok(Some(did))
+    }
+
+    /// The owner's message `m`, quoting a tell whose text is `told` (ADR 0044): the owner
+    /// chat's, as one quoting nothing, its prompt carrying the quoted text first; while no owner
+    /// chat runs, the bot says where to answer instead.
+    async fn told_replied(&self, feishu: &Feishu<'_>, mut m: Message, told: &str) -> Answer<Option<Value>> {
+        m.text = format!("{TOLD}{}\n\n{}", told.trim(), m.text.trim());
+        if let Some(kept) = self.chat_kept(feishu, &m).await? {
+            return Ok(Some(kept));
+        }
+        let mut did = json!({ "message": m.id, "quoted": m.quoted, "refused": NO_CHAT });
+        if let Err(said) = feishu.reply(&m.id, NO_CHAT) {
             did["unreplied"] = json!(said);
         }
         Ok(Some(did))

@@ -6,7 +6,8 @@
 //! goes is [`crate::feishu`]'s.
 
 use factorium_domain::issue::{self, IssueEvent, Issues};
-use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Notice, NoticeLog, Notices, Shown};
+use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Notice, NoticeLog, Notices, Shown, Tell};
+use factorium_domain::owner_chat::{self, OwnerChat};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::{decided, issue_id, tracker, watch, when};
 use factum::{Aggregate, By, StreamId};
@@ -94,10 +95,53 @@ impl App {
                 self.send_once(&feishu, &log, Notice::Digest(d), &mut did).await?;
             }
         }
+        for (key, t) in log.tells_unsent() {
+            self.send_once(&feishu, &log, Notice::Tell(key.clone(), t.clone()), &mut did).await?;
+        }
         self.settle_asks(&feishu, &log, &mut did).await?;
         self.mark_digests(&feishu, &log, &mut did).await?;
         self.follow_answers(&feishu, settings, &log, &mut did).await?;
         Ok(did)
+    }
+
+    /// `owner tell` (ADR 0044): `text`, markdown that terminal session `session` tells the owner,
+    /// a question if `question`, queued in parts the owner chat's replies are split in, for the
+    /// next tick to send; it never waits on Feishu. Nothing is queued while `feishu_owner` is
+    /// unset, for empty text, or for an owner chat's own session, whose answer is replied
+    /// already: each answers why, never refused, as a hook calls it.
+    pub async fn owner_tell(&self, session: &str, text: &str, question: bool) -> Answer {
+        let not = |skipped: Option<&str>, why: &str| json!({ "queued": false, "skipped": skipped, "why": why });
+        let settings = self.settings().await?;
+        let Some(owner) = settings.text(Text::FeishuOwner) else {
+            return Ok(not(
+                None,
+                "feishu_owner is not set: nothing is sent to the owner; set it to his Feishu open_id (`settings feishu_owner ou_…`)",
+            ));
+        };
+        let chats = self.state::<OwnerChat>(owner_chat::owner_chat_id()).await?;
+        if chats.chats.values().any(|c| c.session.as_deref() == Some(session)) {
+            return Ok(not(
+                Some("owner_chat"),
+                "an owner chat's session: its turn's answer is replied on Feishu already",
+            ));
+        }
+        let parts = owner_chat::parts(text, crate::owner_chat::REPLY_BYTES);
+        if parts.is_empty() {
+            return Ok(not(None, "nothing to tell: stdin was empty"));
+        }
+        let id = uuid::Uuid::now_v7().to_string();
+        let of = parts.len();
+        let parts: Vec<(String, Tell)> = parts
+            .into_iter()
+            .enumerate()
+            .map(|(part, text)| {
+                (notice::tell_key(&id, part), Tell { session: session.into(), text, question, part, of })
+            })
+            .collect();
+        let keys: Vec<&String> = parts.iter().map(|(k, _)| k).collect();
+        let answer = json!({ "queued": true, "to": owner, "question": question, "parts": of, "keys": keys });
+        self.submit::<notice::QueueTell>(notice::Queue { parts }).await?;
+        Ok(answer)
     }
 
     /// The Decided records made after `from` up to `until`, as the digest lists them.
@@ -116,7 +160,7 @@ impl App {
         let (ask, digest) = match &n {
             Notice::Ask(a) => (Some(a.clone()), None),
             Notice::Digest(d) => (None, Some(d.clone())),
-            Notice::Human(_) => (None, None),
+            Notice::Human(_) | Notice::Tell(..) => (None, None),
         };
         match feishu.send(&n, &factorium_domain::id(&key).to_string()) {
             Ok(message_id) => {
