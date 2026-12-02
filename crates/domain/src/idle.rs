@@ -48,8 +48,15 @@ pub struct Idle {
 }
 
 impl Idle {
-    /// Whether a run is due at `now`, `every` ms after the last one started.
-    pub fn due(&self, every_ms: i64, now: i64) -> bool {
+    /// Whether a run is due at `now` on base tip `tip`: `every` ms after the
+    /// last one started, or at once when the last was red and the base has
+    /// moved past its tip.
+    pub fn due(&self, every_ms: i64, now: i64, tip: &str) -> bool {
+        self.red().is_some_and(|r| r.tip != tip) || self.passed(every_ms, now)
+    }
+
+    /// Whether `every` ms have passed at `now` since the last run started.
+    pub fn passed(&self, every_ms: i64, now: i64) -> bool {
         self.last.as_ref().is_none_or(|r| now - r.at >= every_ms)
     }
 
