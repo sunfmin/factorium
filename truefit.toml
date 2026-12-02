@@ -585,6 +585,30 @@ stdin = """
 {"run": ["launchctl", "bootout", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"], "only": "real"}
 """
 
+[[standin]]
+name = "lark-cli"
+run = ["crates/factorium/tests/contract/standin", "fake"]
+real = ["crates/factorium/tests/contract/standin", "real"]
+needs = "lark-cli on PATH, its bot identity ready (`lark-cli auth status`), and the network to Feishu"
+ready = ["lark-cli", "auth", "status"]
+version = ["lark-cli", "--version"]
+normalise = [{ pattern = '[0-9]+-[0-9]{13}', replace = "<nonce>" }]
+# A send that fails is a notice's failure (fakes::FakeLark): tried again each
+# tick, a finding past `notice_bound`, whatever lark-cli answered; the cases
+# hold the refusals' shape, a real one from Feishu with no fault set. A card
+# delivered to the owner, or replaced on his chat, is a message he sees: no
+# case sends one; the scenarios stand in for both (crates/factorium/tests/scenarios/notices.rs).
+
+# A card to an open_id Feishu does not know, and a replacement of a message
+# that does not exist: refused, exit 1, nothing on stdout (Feishu's code is
+# on stderr, which `standin` does not read; the scenarios hold its shape).
+[[standin.case]]
+name = "refused"
+stdin = """
+{"run": ["lark-cli", "im", "+messages-send", "--as", "bot", "--user-id", "ou_truefit_nobody", "--msg-type", "interactive", "--content", "{\\"schema\\":\\"2.0\\",\\"body\\":{\\"elements\\":[]}}", "--idempotency-key", "truefit-refused-{nonce}"], "read": "out"}
+{"run": ["lark-cli", "api", "PATCH", "/open-apis/im/v1/messages/om_truefit_no_such_message", "--as", "bot", "--data", "{\\"content\\":\\"{}\\"}"], "read": "out"}
+"""
+
 # The heavy queue's design (docs/adr/0010-admission-and-the-heavy-queue.md), model-checked by TLC
 # (truefit ADR 0001): models/HeavyQueue.tla, one model checked under five
 # configs, each the smallest that still shows its properties fail on a

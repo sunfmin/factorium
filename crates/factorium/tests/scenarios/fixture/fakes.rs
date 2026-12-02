@@ -1,4 +1,4 @@
-//! The machine a scenario runs on: Orca, Homebrew, stablehand, slimfit and launchd as
+//! The machine a scenario runs on: Orca, Homebrew, stablehand, slimfit, lark-cli and launchd as
 //! programs whose answers the scenario gives, ssh to the other hosts it
 //! knows, the host's readings and processes, and its one clock. Git is real.
 
@@ -1082,6 +1082,86 @@ pub const SSH_FAULTS: [&str; 1] = ["dropped"];
 pub const LAUNCHCTL_FAULTS: [&str; 1] = ["bootstrap-refused"];
 
 /// slimfit's refusal of a `--function` listing (`function-refused`).
+/// The Feishu open_id the stand-in lark-cli delivers to: the owner's, as a scenario sets him.
+pub const OWNER: &str = "ou_owner";
+
+/// lark-cli as factorium runs it, as its bot (lark-cli 1.0.100): `im
+/// +messages-send` delivers a card to the owner alone, the same message for
+/// the same idempotency key, and `api PATCH /open-apis/im/v1/messages/<id>`
+/// replaces a card it delivered; anything else is refused as Feishu refuses
+/// it, on stderr, exit 1 (lark-cli 1.0.100 prints a refusal there).
+#[derive(Default)]
+pub struct FakeLark {
+    /// Each card delivered, by message_id: what it shows now.
+    pub cards: BTreeMap<String, Value>,
+    /// The message_id of each idempotency key.
+    keys: BTreeMap<String, String>,
+    /// Each card delivered or replaced, oldest first: its message_id and the card.
+    pub shown: Vec<(String, Value)>,
+}
+
+impl FakeLark {
+    fn answer(&mut self, args: &[&str]) -> Said {
+        let refused = |code: u64, message: &str| {
+            let error =
+                json!({ "type": "api", "subtype": "unknown", "code": code, "message": message, "log_id": "<log>" });
+            Said {
+                ok: false,
+                out: String::new(),
+                err: json!({ "ok": false, "identity": "bot", "error": error }).to_string(),
+            }
+        };
+        match args {
+            ["im", "+messages-send", ..] => {
+                if flag(args, "--user-id") != OWNER {
+                    return refused(
+                        99992351,
+                        "Refer to the documentation to fix the error: https://open.feishu.cn/document/uAjLw4CM/ugTN1YjL4UTN24CO1UjN/trouble-shooting/how-to-obtain-openid",
+                    );
+                }
+                let Ok(card) = serde_json::from_str::<Value>(flag(args, "--content")) else {
+                    return refused(230001, "invalid message content");
+                };
+                let next = format!("om_{}", self.cards.len() + 1);
+                let id = self.keys.entry(flag(args, "--idempotency-key").to_string()).or_insert(next).clone();
+                if !self.cards.contains_key(&id) {
+                    self.cards.insert(id.clone(), card.clone());
+                    self.shown.push((id.clone(), card));
+                }
+                let data = json!({ "message_id": id, "chat_id": "oc_owner", "create_time": "0" });
+                Said {
+                    ok: true,
+                    out: json!({ "ok": true, "identity": "bot", "data": data }).to_string(),
+                    err: String::new(),
+                }
+            }
+            ["api", "PATCH", path, ..] => {
+                let id = path.strip_prefix("/open-apis/im/v1/messages/").unwrap_or_default();
+                let content: Value = serde_json::from_str(flag(args, "--data")).unwrap_or_default();
+                let card: Option<Value> = content["content"].as_str().and_then(|c| serde_json::from_str(c).ok());
+                match (self.cards.get_mut(id), card) {
+                    (Some(shown), Some(card)) => {
+                        *shown = card.clone();
+                        self.shown.push((id.to_string(), card));
+                        Said {
+                            ok: true,
+                            out: json!({ "ok": true, "identity": "bot", "data": {} }).to_string(),
+                            err: String::new(),
+                        }
+                    }
+                    _ => refused(
+                        99992354,
+                        &format!(
+                            "The request you send is not a valid {{open_message_id}} or not exists, and the example value is {{om_da5****************dfe}}. Invalid ids: [{id}] . Please see field_violations for details and refer to API documentation to correct accordingly and resubmit"
+                        ),
+                    ),
+                }
+            }
+            _ => refused(0, "no stand-in for this lark-cli command"),
+        }
+    }
+}
+
 const SLIMFIT_FUNCTION_REFUSED: &str = r#"{"error": [{"fault": "suite rust: its mutation tool listed no mutants of the change; the command's log ends:\nError: failed to parse src/lib.rs", "fix": "fix the command's failure in its log .slimfit/out/rust/mutants-list.log"}]}"#;
 
 /// The machine as a scenario has it.
@@ -1131,6 +1211,10 @@ pub struct FakeHost {
     /// While set, this process reads as gone too: what a later process sees
     /// of one of its runs that died.
     pub gone: Mutex<bool>,
+    /// lark-cli: the cards it delivered to the owner on Feishu.
+    pub lark: Mutex<FakeLark>,
+    /// How far the host's local time is ahead of UTC, seconds: +09:00.
+    pub utc_offset: Mutex<i64>,
     /// The app's one clock: only the scenario moves it.
     pub clock: Arc<ManualClock>,
     pub(super) root: PathBuf,
@@ -1145,7 +1229,7 @@ impl FakeHost {
         let (stablehand, slimfit, missing, service, ran, while_sleeping, gone) = Default::default();
         let (sleeps_take, ssh_runs_left, while_listing) = Default::default();
         let (lingers, dropping, hosts, rolesmith, slimfit_function_refused) = Default::default();
-        let bootstrap_refused = Default::default();
+        let (bootstrap_refused, lark) = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
             orca,
@@ -1169,6 +1253,8 @@ impl FakeHost {
             while_sleeping,
             sleeps_take,
             gone,
+            lark,
+            utc_offset: Mutex::new(9 * 3600),
             clock,
             root: root.to_path_buf(),
         }
@@ -1260,6 +1346,7 @@ impl Programs for FakeHost {
             }
             "ssh" => self.ssh(args),
             "rolesmith" => self.rolesmith.lock().unwrap().answer(args),
+            "lark-cli" => self.lark.lock().unwrap().answer(args),
             "ps" => Said { ok: true, out: self.brew.lock().unwrap().ps.clone(), err: String::new() },
             "sleep" => {
                 if let Some(then) = self.while_sleeping.lock().unwrap().take() {
@@ -1394,6 +1481,9 @@ impl Host for FakeHost {
     }
     fn clock(&self) -> Arc<dyn Clock> {
         self.clock.clone()
+    }
+    fn utc_offset(&self, _at: i64) -> i64 {
+        *self.utc_offset.lock().unwrap()
     }
 }
 

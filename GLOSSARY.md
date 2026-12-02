@@ -71,6 +71,10 @@ Each command's `--help` says how it works; the ADRs say why.
 - **Episode**: one condition doctor finds, while it stands.
 - **Round**: a brief, an hour (`round_bound`), and the watch's report on
   one episode.
+- **Notice**: what factorium sends the owner on Feishu: an ask (an issue
+  waiting for him), a human item (his part of a watch report), or a part
+  of the daily digest of Decided records; each sent once
+  ([ADR 0040](docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md)).
 - **doctor**: not a concept of its own: the findings computed from the
   database and the host's readings, each with how to fix it. It is the
   watch's look and the operator's view.

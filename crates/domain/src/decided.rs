@@ -198,3 +198,64 @@ fn read<'a>(head: &str, rest: impl Iterator<Item = &'a str>) -> Option<Record> {
     let (options, chose, undo) = (field("Options:"), field("Chose:"), field("Undo:"));
     Some(Record { who: who.into(), what: what.trim().into(), options, chose, undo })
 }
+
+/// An option a record's `Options:` line (or an ask's question) lists, by
+/// its label: `B` of `B) keep it`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Labeled {
+    pub label: String,
+    pub text: String,
+}
+
+/// The labeled options `line` lists, `A) …  B) …` or `1) … 2) …`, in order;
+/// none unless it lists two or more, labeled in sequence from `A` or `1`.
+pub fn labeled(line: &str) -> Vec<Labeled> {
+    let mut found: Vec<(usize, usize, String)> = Vec::new();
+    let bytes = line.as_bytes();
+    for (i, c) in line.char_indices() {
+        if c != ')' {
+            continue;
+        }
+        let head = &line[..i];
+        let label: String = head.chars().rev().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        let label: String = label.chars().rev().collect();
+        let start = i - label.len();
+        let alone = start == 0 || bytes[start - 1].is_ascii_whitespace();
+        let next = found.last().map_or(first(&label), |(_, _, l)| following(l));
+        if alone && !label.is_empty() && next.as_deref() == Some(label.as_str()) {
+            found.push((start, i + 1, label));
+        }
+    }
+    if found.len() < 2 {
+        return Vec::new();
+    }
+    let trim = |t: &str| t.trim().trim_end_matches([';', ',']).trim().to_string();
+    (found.iter().enumerate())
+        .map(|(n, (_, end, label))| {
+            let to = found.get(n + 1).map_or(line.len(), |f| f.0);
+            Labeled { label: label.clone(), text: trim(&line[*end..to]) }
+        })
+        .collect()
+}
+
+/// `label` itself if it opens a sequence (`A` or `1`).
+fn first(label: &str) -> Option<String> {
+    (label == "A" || label == "1").then(|| label.to_string())
+}
+
+/// The label after `label`: `B` after `A`, `3` after `2`.
+fn following(label: &str) -> Option<String> {
+    match label.parse::<u32>() {
+        Ok(n) => Some((n + 1).to_string()),
+        Err(_) => {
+            let c = label.chars().next().filter(|c| c.is_ascii_uppercase() && *c != 'Z' && label.len() == 1)?;
+            Some(((c as u8 + 1) as char).to_string())
+        }
+    }
+}
+
+/// The label of `options` a `Chose:` line names by its first word (`B, because …`), if one.
+pub fn chosen(chose: &str, options: &[Labeled]) -> Option<String> {
+    let word: String = chose.trim().chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+    options.iter().find(|o| o.label == word).map(|o| o.label.clone())
+}

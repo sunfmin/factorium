@@ -51,6 +51,8 @@ pub struct Tick {
     /// Why nothing started, when something was ready.
     pub held: Option<String>,
     pub watch: Option<Value>,
+    /// Notices sent to the owner, cards replaced, and what failed.
+    pub notices: Vec<Value>,
     /// The binary to run in place of this one once the tick ends: Homebrew
     /// links another version of the daemon's own formula, whoever cut it.
     pub restart: Option<String>,
@@ -95,6 +97,7 @@ impl Tick {
             || !self.resumed.is_empty()
             || !self.roles.is_empty()
             || !self.work_dirs.is_empty()
+            || !self.notices.is_empty()
             || self.upgrade.is_some()
     }
 }
@@ -187,6 +190,9 @@ impl App {
         steps.ended("resuming parked workers", self.now());
         t.watch = self.look_if_due(&settings).await?;
         steps.ended("the watch's look", self.now());
+        // After the look: the owner's part of a report it filed goes out this tick.
+        t.notices = self.notify(&settings).await?;
+        steps.ended("notices to the owner", self.now());
         t.upgrade = self.upgrade_from_tap(&checkouts, &settings).await?;
         steps.ended("upgrading from the tap", self.now());
         t.restart = self.swap_due(false).map(|b| b.to_string_lossy().into_owned());

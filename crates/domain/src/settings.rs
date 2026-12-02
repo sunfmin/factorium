@@ -81,6 +81,73 @@ settings! {
     UpgradeEvery "upgrade_every" 3600 "a daemon whose host cuts no version of its own formula upgrades it from the tap this often, while no line move runs";
     StarveBound "starve_bound" 14400 "one waiting this long for a resource goes ahead of all others, oldest first, however long it declared it holds";
     HoldDefault "hold_default" 1800 "a command that declares no hold of its resource is read as holding it this long, in the shortest-first order of its queue";
+    NoticeBound "notice_bound" 1800 "a notice to the owner that fails to send, or its card to be replaced, this long goes to the watch; each tick tries it again";
+}
+
+/// A setting whose value is text: each one's name, default (none: unset)
+/// and what it says, in the order the CLI lists them after the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Text {
+    /// The owner's Feishu open_id, which notices go to; unset, none is sent.
+    FeishuOwner,
+    /// When the daily digest of Decided records is sent, `HH:MM` in the host's local time.
+    DigestAt,
+}
+
+impl Text {
+    const ALL: [Text; 2] = [Text::FeishuOwner, Text::DigestAt];
+
+    fn row(self) -> (&'static str, Option<&'static str>, &'static str) {
+        match self {
+            Text::FeishuOwner => (
+                "feishu_owner",
+                None,
+                "the owner's Feishu open_id (`ou_…`): each ask and the owner's part of each watch report go to him there as a card at once, and the Decided records in a daily digest; unset (`\"\"`), nothing is sent",
+            ),
+            Text::DigestAt => (
+                "digest_at",
+                Some("08:30"),
+                "the daily digest of Decided records is sent at this time of day, HH:MM, in the host's local time",
+            ),
+        }
+    }
+
+    pub fn all() -> impl Iterator<Item = Text> {
+        Self::ALL.into_iter()
+    }
+
+    pub fn named(name: &str) -> Option<Text> {
+        Self::all().find(|t| t.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        self.row().0
+    }
+
+    pub fn default(self) -> Option<&'static str> {
+        self.row().1
+    }
+
+    pub fn what(self) -> &'static str {
+        self.row().2
+    }
+
+    /// `value` as it is kept, or why it is refused: an empty one unsets it.
+    fn checked(self, value: &str) -> Result<Option<String>, String> {
+        let v = value.trim();
+        if v.is_empty() {
+            return Ok(None);
+        }
+        match self {
+            Text::FeishuOwner if !v.starts_with("ou_") || v.contains(char::is_whitespace) => {
+                Err(format!("`{v}` is no Feishu open_id: one is `ou_` and letters and digits"))
+            }
+            Text::DigestAt if crate::when::minute_of_day(v).is_none() => {
+                Err(format!("`{v}` is no time of day: give one as HH:MM, e.g. 08:30"))
+            }
+            _ => Ok(Some(v.to_string())),
+        }
+    }
 }
 
 /// What a setting's value counts.
@@ -138,6 +205,9 @@ impl Setting {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub set: BTreeMap<String, u64>,
+    /// The text settings set, by name.
+    #[serde(default)]
+    pub texts: BTreeMap<String, String>,
     /// The named resources, by name.
     #[serde(default)]
     pub resources: BTreeMap<String, Resource>,
@@ -154,6 +224,11 @@ impl Settings {
     /// The setting, in its unit: what was set, or its default.
     pub fn get(&self, setting: Setting) -> u64 {
         self.set.get(setting.name()).copied().unwrap_or_else(|| setting.default())
+    }
+
+    /// A text setting: what was set, or its default; none, unset.
+    pub fn text(&self, text: Text) -> Option<&str> {
+        self.texts.get(text.name()).map(String::as_str).or(text.default())
     }
 
     /// A time setting, in ms.
@@ -188,8 +263,18 @@ impl Settings {
 #[serde(tag = "type", content = "data")]
 pub enum SettingsEvent {
     SettingSet(Set),
-    ResourceSet { name: String, resource: Resource },
-    ResourceRemoved { name: String },
+    /// A text setting set, or, `None`, back to its default.
+    TextSet {
+        name: String,
+        value: Option<String>,
+    },
+    ResourceSet {
+        name: String,
+        resource: Resource,
+    },
+    ResourceRemoved {
+        name: String,
+    },
 }
 
 pub struct HostSettings;
@@ -203,6 +288,12 @@ impl Aggregate for HostSettings {
         match event {
             SettingsEvent::SettingSet(Set { name, value }) => {
                 s.set.insert(name, value);
+            }
+            SettingsEvent::TextSet { name, value: Some(v) } => {
+                s.texts.insert(name, v);
+            }
+            SettingsEvent::TextSet { name, value: None } => {
+                s.texts.remove(&name);
             }
             SettingsEvent::ResourceSet { name, resource } => {
                 s.resources.insert(name, resource);
@@ -225,6 +316,21 @@ command!(SetSetting, "settings.set", HostSettings, Set, |_p| settings_id(), |s, 
         return no("no_setting", format!("there is no setting {}", p.name));
     };
     crate::only(s.get(setting) != p.value, SettingsEvent::SettingSet(p.clone()))
+});
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SetTextValue {
+    pub name: String,
+    /// Empty: unset, back to its default.
+    pub value: String,
+}
+
+command!(SetText, "settings.text", HostSettings, SetTextValue, |_p| settings_id(), |s, p, now| {
+    let Some(text) = Text::named(&p.name) else {
+        return no("no_setting", format!("there is no setting {}", p.name));
+    };
+    let value = text.checked(&p.value).or_else(|m| no("bad_value", m))?;
+    crate::only(s.texts.get(text.name()) != value.as_ref(), SettingsEvent::TextSet { name: p.name.clone(), value })
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

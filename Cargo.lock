@@ -211,6 +211,7 @@ dependencies = [
 name = "factorium-host"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "libc",
  "rusqlite",
  "serde",
@@ -426,6 +427,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link",
 ]
 
 [[package]]

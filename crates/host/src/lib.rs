@@ -38,6 +38,9 @@ pub trait Host: Send + Sync {
     fn home(&self) -> std::path::PathBuf;
     /// The app's one clock.
     fn clock(&self) -> std::sync::Arc<dyn Clock>;
+    /// How far the host's local time is ahead of UTC at `at` (ms since
+    /// the epoch), in seconds: what a time of day the owner sets is read in.
+    fn utc_offset(&self, at: i64) -> i64;
 }
 
 impl dyn Host + '_ {
@@ -94,5 +97,10 @@ impl Host for Machine {
 
     fn clock(&self) -> std::sync::Arc<dyn Clock> {
         std::sync::Arc::new(SystemClock)
+    }
+
+    fn utc_offset(&self, at: i64) -> i64 {
+        let at = jiff::Timestamp::from_millisecond(at).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+        jiff::tz::TimeZone::system().to_offset(at).seconds().into()
     }
 }
