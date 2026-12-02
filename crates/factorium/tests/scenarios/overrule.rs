@@ -13,7 +13,7 @@ const RECORD: &str = "Decided (worker, for Felix): keep the v1 API\nOptions: A) 
 async fn recorded() -> World {
     let w = World::new();
     w.checkout("web").await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.app.issue_comment("web", 1, RECORD).await.unwrap();
     w
 }

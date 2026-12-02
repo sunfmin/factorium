@@ -47,7 +47,7 @@ async fn a_removed_checkout_leaves_the_list_takes_no_issues_and_can_come_back() 
     w.app.checkout_remove("web").await.unwrap();
     assert_eq!(w.app.checkout_list().await.unwrap(), json!([]));
     refused(w.app.checkout_remove("web").await, "not_listed");
-    refused(w.app.issue_add("web", "t", "", false, &[]).await, "no_checkout");
+    refused(w.app.issue_add("web", "t", "body", false, &[]).await, "no_checkout");
     let again = w.repo("web2");
     w.app.checkout_add("web", &again, "main", "proving", None).await.unwrap();
     assert_eq!(w.app.checkout_list().await.unwrap()[0]["path"], json!(std::fs::canonicalize(again).unwrap()));
@@ -63,9 +63,9 @@ async fn issues_are_numbered_per_checkout_from_one_and_the_next_run_reads_them()
         (first["number"].clone(), first["title"].clone(), first["status"].clone()),
         (json!(1), json!("Fix the login"), json!("ready"))
     );
-    w.app.issue_add("web", "second", "", false, &[]).await.unwrap();
-    w.app.issue_add("api", "first of api", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "third", "", true, &[]).await.unwrap();
+    w.app.issue_add("web", "second", "body", false, &[]).await.unwrap();
+    w.app.issue_add("api", "first of api", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "third", "body", true, &[]).await.unwrap();
     assert_eq!(
         numbers(&w.app.issue_list(None, false).await.unwrap()),
         vec![("api".into(), 1), ("web".into(), 1), ("web".into(), 2), ("web".into(), 3)]
@@ -79,15 +79,21 @@ async fn issues_are_numbered_per_checkout_from_one_and_the_next_run_reads_them()
         vec![("api".into(), 1), ("web".into(), 1), ("web".into(), 2), ("web".into(), 3)],
         "the next run reads them"
     );
-    assert_eq!(next.issue_add("web", "fourth", "", false, &[]).await.unwrap()["number"], 4, "and numbers on from them");
+    assert_eq!(
+        next.issue_add("web", "fourth", "body", false, &[]).await.unwrap()["number"],
+        4,
+        "and numbers on from them"
+    );
 }
 
 #[tokio::test]
-async fn an_issue_needs_a_listed_checkout_and_a_title() {
+async fn an_issue_needs_a_listed_checkout_a_title_and_a_body() {
     let w = World::new();
     w.checkout("web").await;
-    refused(w.app.issue_add("nope", "t", "", false, &[]).await, "no_checkout");
-    refused(w.app.issue_add("web", "   ", "", false, &[]).await, "no_title");
+    refused(w.app.issue_add("nope", "t", "body", false, &[]).await, "no_checkout");
+    refused(w.app.issue_add("web", "   ", "body", false, &[]).await, "no_title");
+    refused(w.app.issue_add("web", "t", "", false, &[]).await, "no_body");
+    refused(w.app.issue_add("web", "t", " \n\t ", false, &[]).await, "no_body");
     refused(w.app.issue_show("web", 1).await, "no_issue");
     refused(w.app.issue_close("web", 1, "r").await, "no_issue");
     assert_eq!(w.app.issue_list(None, true).await.unwrap(), json!([]));
@@ -101,7 +107,7 @@ async fn two_runs_adding_at_once_take_different_numbers() {
     let adds: Vec<_> = (0..8)
         .map(|i| {
             let app = runs[i % 2].clone();
-            tokio::spawn(async move { app.issue_add("web", "same time", "", false, &[]).await.unwrap() })
+            tokio::spawn(async move { app.issue_add("web", "same time", "body", false, &[]).await.unwrap() })
         })
         .collect();
     let mut got = Vec::new();
@@ -117,9 +123,9 @@ async fn closed_issues_leave_the_list_unless_asked_for_and_their_numbers_are_not
     let w = World::new();
     w.checkout("web").await;
     w.checkout("api").await;
-    w.app.issue_add("web", "one", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "two", "", false, &[]).await.unwrap();
-    w.app.issue_add("api", "three", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "one", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "two", "body", false, &[]).await.unwrap();
+    w.app.issue_add("api", "three", "body", false, &[]).await.unwrap();
     let closed = w.app.issue_close("web", 1, "done elsewhere").await.unwrap();
     assert_eq!((closed["status"].clone(), closed["reason"].clone()), (json!("closed"), json!("done elsewhere")));
     assert_eq!(numbers(&w.app.issue_list(None, false).await.unwrap()), vec![("api".into(), 1), ("web".into(), 2)]);
@@ -128,7 +134,7 @@ async fn closed_issues_leave_the_list_unless_asked_for_and_their_numbers_are_not
         numbers(&w.app.issue_list(Some("web"), true).await.unwrap()),
         vec![("web".into(), 1), ("web".into(), 2)]
     );
-    assert_eq!(w.app.issue_add("web", "four", "", false, &[]).await.unwrap()["number"], 3);
+    assert_eq!(w.app.issue_add("web", "four", "body", false, &[]).await.unwrap()["number"], 3);
 }
 
 #[tokio::test]
@@ -138,7 +144,7 @@ async fn the_list_of_every_checkout_answers_each_issue_s_live_worker_and_unmet_w
     let worker = w.working(CLAUDE, "a").await;
     w.checkout("api").await;
     for title in ["b", "c", "d"] {
-        w.app.issue_add("api", title, "", false, &[]).await.unwrap();
+        w.app.issue_add("api", title, "body", false, &[]).await.unwrap();
     }
     let web1 = Across { checkout: "web".into(), number: 1, cut: false, why: None };
     w.app.issue_block("api", 1, Blocker::Across(web1), Some("needs web's parser"), false).await.unwrap();
@@ -163,6 +169,9 @@ async fn an_edit_shows_in_the_list_and_keeps_what_it_does_not_name() {
     let e = w.app.issue_edit("web", 1, None, Some("another")).await.unwrap();
     assert_eq!((e["title"].clone(), e["body"].clone()), (json!("new"), json!("another")));
     refused(w.app.issue_edit("web", 1, Some(" "), None).await, "no_title");
+    refused(w.app.issue_edit("web", 1, None, Some("")).await, "no_body");
+    refused(w.app.issue_edit("web", 1, Some("newer"), Some("  \n")).await, "no_body");
+    assert_eq!(w.app.issue_show("web", 1).await.unwrap()["body"], "another", "a refused edit keeps the body");
     assert_eq!(w.app.issue_list(None, false).await.unwrap()[0]["title"], "new");
 }
 
@@ -170,7 +179,7 @@ async fn an_edit_shows_in_the_list_and_keeps_what_it_does_not_name() {
 async fn an_issue_waiting_for_a_human_is_listed_so_until_readied() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.issue_add("web", "one", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "one", "body", false, &[]).await.unwrap();
     let p = w.app.issue_wait_for_human("web", 1, "needs a decision").await.unwrap();
     assert_eq!((p["status"].clone(), p["reason"].clone()), (json!("waiting_for_human"), json!("needs a decision")));
     assert_eq!(w.app.issue_list(None, false).await.unwrap()[0]["status"], "waiting_for_human");
@@ -316,7 +325,7 @@ async fn an_issue_waits_for_others_of_its_checkout() {
     let w = World::new();
     w.checkout("web").await;
     for t in ["one", "two", "three"] {
-        w.app.issue_add("web", t, "", false, &[]).await.unwrap();
+        w.app.issue_add("web", t, "body", false, &[]).await.unwrap();
     }
     w.app.issue_block("web", 3, 1, Some("needs its change"), false).await.unwrap();
     w.app.issue_block("web", 3, 1, Some("needs its change"), false).await.unwrap();
@@ -339,14 +348,14 @@ async fn a_block_without_a_why_is_refused_and_issue_show_answers_each_why() {
     let w = World::new();
     w.checkout("web").await;
     for t in ["parser", "lexer"] {
-        w.app.issue_add("web", t, "", false, &[]).await.unwrap();
+        w.app.issue_add("web", t, "body", false, &[]).await.unwrap();
     }
     let bare = factorium_domain::issue::Wait { by: 1.into(), why: None };
-    refused(w.app.issue_add("web", "waits", "", false, &[bare]).await, "no_why");
+    refused(w.app.issue_add("web", "waits", "body", false, &[bare]).await, "no_why");
     refused(w.app.issue_block("web", 2, 1, None, false).await, "no_why");
     refused(w.app.issue_block("web", 2, 1, Some(" "), false).await, "no_why");
     let why = factorium_domain::issue::Wait::new(1, "needs the parser's tokens");
-    let added = w.app.issue_add("web", "waits", "", false, &[why]).await.unwrap();
+    let added = w.app.issue_add("web", "waits", "body", false, &[why]).await.unwrap();
     assert_eq!(added["waits"], json!([{ "on": "#1", "why": "needs the parser's tokens", "met": null }]), "{added}");
     let shown = w.app.issue_block("web", 3, 2, Some("needs the lexer's spans"), false).await.unwrap();
     assert_eq!(shown["waits"][1], json!({ "on": "#2", "why": "needs the lexer's spans", "met": null }), "{shown}");
@@ -369,10 +378,10 @@ async fn a_block_without_a_why_is_refused_and_issue_show_answers_each_why() {
 async fn a_db_kept_with_parked_issues_reads_them_as_waiting_for_human_unrewritten() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.issue_add("web", "one", "", true, &[]).await.unwrap();
-    w.app.issue_add("web", "two", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "one", "body", true, &[]).await.unwrap();
+    w.app.issue_add("web", "two", "body", false, &[]).await.unwrap();
     w.app.issue_wait_for_human("web", 2, "needs a decision").await.unwrap();
-    w.app.issue_add("web", "three", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "three", "body", false, &[]).await.unwrap();
     w.issues_as_code_before_95_wrote_them();
     let before = w.names_before_95();
     assert_ne!(before, 0, "the old names are in");

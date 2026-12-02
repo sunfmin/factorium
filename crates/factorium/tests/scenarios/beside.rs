@@ -19,7 +19,7 @@ async fn declares(w: &World, dir: &Path, toml: &str) -> Value {
     w.checkout("web").await;
     w.kit().await;
     w.push_by_hand("web", "proving", "factorium.toml", &toml.replace("{long}", &w.holds(dir)));
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     let one = worker(&w.app).await;
     w.done(&one, "a", "x").await;
@@ -41,7 +41,7 @@ async fn starts_while_it_runs(w: &World, dir: &Path, kind: &str) -> Vec<Value> {
     until_file(&dir.join("started")).await;
     assert!(w.app.moves_run(), "the move runs beside the ticks");
     assert_eq!(w.recorded(kind), 0);
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     let t = w.tick_alone().await;
     let started = t.started.expect("the worker starts on the next tick, before the move ends");
     assert_eq!(started["issue"], "web#2", "{started}");
@@ -96,7 +96,7 @@ async fn a_worker_starts_while_a_promotions_slow_gate_runs_beside_the_ticks_and_
 /// each; each commits and is done.
 async fn done_while_it_runs(w: &World, first: u64, titles: &[&str]) {
     for t in titles {
-        w.app.issue_add("web", t, "", false, &[]).await.unwrap();
+        w.app.issue_add("web", t, "body", false, &[]).await.unwrap();
     }
     for _ in titles {
         assert!(w.tick_alone().await.started.is_some(), "a worker starts while the move runs");
@@ -189,7 +189,7 @@ async fn while_a_landing_runs_beside_the_ticks_the_next_of_its_checkout_stacks_o
     done_while_it_runs(&w, 2, &["b"]).await;
     // Another checkout's worker starts, and is done while web's landing runs.
     w.checkout("api").await;
-    w.app.issue_add("api", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("api", "a", "body", false, &[]).await.unwrap();
     assert!(w.tick_alone().await.started.is_some());
     w.done(&w.worker_on("api", 1).await, "a", "x").await;
     let mut landed = Vec::new();

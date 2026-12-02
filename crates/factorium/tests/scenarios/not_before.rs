@@ -66,13 +66,16 @@ async fn an_issue_not_before_a_time_starts_on_the_first_tick_at_it() {
     w.checkout("web").await;
     w.kit().await;
     let at = after(&w, 60);
-    let shown =
-        w.app.issue_add("web", "recount", "", false, &[Wait { by: Blocker::NotBefore(at), why: None }]).await.unwrap();
+    let shown = w
+        .app
+        .issue_add("web", "recount", "body", false, &[Wait { by: Blocker::NotBefore(at), why: None }])
+        .await
+        .unwrap();
     assert_eq!(shown["not_before"], json!({ "ms": at, "utc": when::utc(at) }));
 
     assert!(w.tick().await.started.is_none(), "its time has not come");
     assert_eq!(timed(&w).await, json!([{ "issue": "web#1", "until": at, "utc": when::utc(at) }]));
-    w.app.issue_add("web", "later", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "later", "body", false, &[]).await.unwrap();
     let t = w.tick().await;
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some(json!("web#2")), "the one after it starts: {t:?}");
 
@@ -89,7 +92,7 @@ async fn an_issue_not_before_a_time_starts_on_the_first_tick_at_it() {
 async fn a_time_is_set_changed_and_undone_on_an_existing_issue() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let block = |at: i64, undo: bool| w.app.issue_block("web", 1, Blocker::NotBefore(at), None, undo);
     let (first, second) = (after(&w, 30), after(&w, 90));
     assert_eq!(block(first, false).await.unwrap()["not_before"]["ms"], first);

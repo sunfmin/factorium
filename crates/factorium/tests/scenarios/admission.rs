@@ -11,8 +11,8 @@ use crate::fixture::{CLAUDE, GIB, STUCK, World, id, until_file, worker};
 async fn ready(w: &World) {
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
 }
 
 #[tokio::test]
@@ -56,8 +56,8 @@ async fn memory_disk_and_the_workers_share_each_hold_admission() {
 async fn one_worker_starts_per_tick_and_none_while_stablehand_keeps_no_order() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     assert!(w.tick().await.held.unwrap().starts_with("kit"));
     w.kit().await;
     assert!(w.tick().await.started.is_some());
@@ -472,7 +472,7 @@ async fn a_declared_wait_past_the_cap_is_held_to_two_hours() {
 async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     // 18.5 GiB free under the floor of 20, and the CPU over its limit: each named, in its setting's unit.
     *w.host.reading.lock().unwrap() = factorium::host::Reading {
         cpu_busy: 90,
@@ -510,9 +510,12 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
 async fn a_ready_issue_that_waits_for_a_blocker_is_no_reason() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     let blocker = factorium_domain::issue::Blocker::Here(1);
-    w.app.issue_add("web", "b", "", false, &[factorium_domain::issue::Wait::new(blocker, "needs a")]).await.unwrap();
+    w.app
+        .issue_add("web", "b", "body", false, &[factorium_domain::issue::Wait::new(blocker, "needs a")])
+        .await
+        .unwrap();
     w.app.issue_wait_for_human("web", 1, "not yet").await.unwrap();
     assert!(w.doctor().await.get("unstarted").is_none(), "web#2 waits for web#1");
 }

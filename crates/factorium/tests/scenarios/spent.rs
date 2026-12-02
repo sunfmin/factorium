@@ -144,7 +144,7 @@ async fn a_hold_then_a_command_by_hand_then_a_park_are_each_its_own_part() {
             .expect("the command runs");
     assert_eq!(ran.unwrap()["ok"], true);
     // Parked behind #2 for 4, to now.
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.app.issue_block("web", 1, 2, Some("needs b's parser"), false).await.unwrap();
     w.advance(4);
 

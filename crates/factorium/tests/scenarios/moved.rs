@@ -86,7 +86,7 @@ async fn a_worker_moves_with_its_commits_and_its_changes_and_goes_on_there() {
 async fn an_issue_no_worktree_holds_moves_with_no_branch() {
     let (w, there) = (World::new(), World::new());
     issue(&w, false).await;
-    w.app.issue_add("web", "first", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "first", "body", false, &[]).await.unwrap();
     w.app
         .issue_block("web", 1, factorium_domain::issue::Blocker::Here(2), Some("needs its change"), false)
         .await
@@ -206,7 +206,7 @@ async fn origins_that_name_one_repo_in_other_forms_are_one_and_others_are_not() 
 async fn an_issue_that_waits_for_a_person_here_waits_for_one_there_and_a_ready_one_arrives_ready() {
     let (w, there) = (World::new(), World::new());
     issue(&w, false).await;
-    w.app.issue_add("web", "Ready to go", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Ready to go", "body", false, &[]).await.unwrap();
     w.app.issue_wait_for_human("web", 1, "slimfit found it too big: split it?").await.unwrap();
     there.checkout_of(&w, "web").await;
     there.reached_by(&w, THERE);
@@ -226,7 +226,7 @@ async fn an_issue_that_waits_for_a_person_here_waits_for_one_there_and_a_ready_o
     assert_eq!(there.app.issue_show("web", 2).await.unwrap()["status"], json!("ready"));
 
     // Added waiting, with no why: there it names where it waited.
-    w.app.issue_add("web", "Ship it?", "", true, &[]).await.unwrap();
+    w.app.issue_add("web", "Ship it?", "body", true, &[]).await.unwrap();
     w.app.issue_move("web", 3, THERE).await.unwrap();
     let filed = there.app.issue_show("web", 3).await.unwrap();
     assert_eq!(filed["status"], json!("waiting_for_human"), "{filed:#}");

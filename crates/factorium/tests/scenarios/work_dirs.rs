@@ -39,7 +39,7 @@ async fn declares(w: &World, dir: &Path, toml: &str) {
 
 /// #1 of `web` done, its worker's change committed.
 async fn one_done(w: &World) {
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     w.done(&worker(&w.app).await, "a", "x").await;
 }
@@ -124,7 +124,7 @@ async fn a_workers_worktree_is_commented_with_its_issue() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "a title", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a title", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     let path = crate::fixture::worktree(&worker(&w.app).await);
     let (name, comment) = w.host.orca.made.lock().unwrap().get(&path).cloned().expect("Orca made it");
@@ -174,14 +174,14 @@ async fn a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_one
         seen.display()
     );
     w.push_by_hand("web", "proving", "factorium.toml", &format!("[gate]\nfast = {gate:?}\n"));
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     w.lands("web", 1, "a").await;
     let first: Vec<String> = std::fs::read_to_string(&seen).unwrap().lines().map(str::to_string).collect();
     std::fs::remove_file(&seen).unwrap();
     // Past the mtimes' resolution: a file checked out anew would read as newer.
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     w.done(&w.worker_on("web", 2).await, "a", "changed").await;
     assert_eq!(w.tick().await.landed[0]["landed"], "web#2");
@@ -207,13 +207,13 @@ async fn a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_
     // As slimfit's and the release scripts' gates read a build: at `target/`, no CARGO_TARGET_DIR.
     let gate = r#"test -z "$CARGO_TARGET_DIR" && cargo build --release -q && ./target/release/web | grep -q built"#;
     w.push_by_hand("web", "proving", "factorium.toml", &format!("[gate]\nfast = '{gate}'\nfast_limit = 300\n"));
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     w.lands("web", 1, "a").await;
     let kept = w.data().cache(factorium::LineDir::Landing, "web", 0).join("target/release/web");
     assert!(kept.is_file(), "the build is kept in the cache once the work dir goes");
     // The next landing's work dir has it back as its `target`.
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     w.lands("web", 2, "b").await;
     assert!(kept.is_file());

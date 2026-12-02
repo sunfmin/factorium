@@ -244,7 +244,7 @@ impl World {
     pub async fn working(&self, kit: &str, title: &str) -> Value {
         self.checkout("web").await;
         self.kit_of(&[kit]).await;
-        self.app.issue_add("web", title, "", false, &[]).await.unwrap();
+        self.app.issue_add("web", title, "body", false, &[]).await.unwrap();
         self.tick().await;
         worker(&self.app).await
     }

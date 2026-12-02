@@ -28,7 +28,7 @@ async fn a_red_slow_gate_holds_the_base_and_is_a_finding_until_a_new_tip() {
     assert!(again["red"].is_string(), "by hand it is gated again: {again}");
 
     // A new tip, the red fixed: promoted.
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
     let tree = worktree(&wk);
@@ -103,7 +103,7 @@ async fn a_promotion_of_a_tip_a_green_landing_pushed_runs_only_the_slow_steps_or
 
     // #2 lands a `slow` that is the fast gate's command.
     let (toml, _) = logging(&w, true);
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.done(&worker(&w.app).await, "factorium.toml", &toml).await;
     let t = w.tick().await;
@@ -138,8 +138,8 @@ async fn promote_and_cut_by_hand_run_now_and_factorium_commits_as_the_hosts_iden
     w.kit().await;
     let author = |sha: &str| w.git(&w.dir.join("remotes/web.git"), &["log", "-1", "--format=%an <%ae>", sha]).unwrap();
     assert_eq!(w.app.promote("web").await.unwrap()["promoted"], json!(null));
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.tick().await;
     let landed = w.lands("web", 1, "a").await.commit;
@@ -165,7 +165,7 @@ async fn a_failed_cut_is_a_finding_and_waits_for_a_new_promotion() {
     // The repo now declares a cut whose step fails.
     let toml = "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"true\", \"exit 7\"]\n";
     w.push_by_hand("web", "proving", "factorium.toml", toml);
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick().await;
     let t = {
         let wk = worker(&w.app).await;
@@ -191,7 +191,7 @@ async fn a_failed_cut_is_a_finding_and_waits_for_a_new_promotion() {
     assert!(w.host.brewed().is_empty());
     // The fix lands and is promoted: the settled line cuts again by itself (factorium#251).
     w.push_by_hand("web", "proving", "factorium.toml", "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"true\"]\n");
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     let t = {
         let wk = worker(&w.app).await;
@@ -216,7 +216,7 @@ async fn a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_findin
     let step = format!("test -e {0} || {{ touch {0}; exit 7; }}", once.display());
     let toml = format!("[gate]\nfast = \"true\"\n\n[cut]\nsteps = [{step:?}]\nformula = \"web\"\n");
     w.push_by_hand("web", "proving", "factorium.toml", &toml);
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick().await;
     let t = {
         let wk = worker(&w.app).await;
@@ -259,7 +259,7 @@ async fn a_cut_that_ended_after_its_version_commit_and_tag_leaves_the_next_one_i
     );
     let toml = |steps: &str| format!("[gate]\nfast = \"true\"\n\n[cut]\nsteps = [{steps}]\n");
     w.push_by_hand("web", "proving", "factorium.toml", &toml(&format!("{commit}, {ends}")));
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick().await;
     let t = {
         let wk = worker(&w.app).await;
@@ -272,7 +272,7 @@ async fn a_cut_that_ended_after_its_version_commit_and_tag_leaves_the_next_one_i
     assert!(w.git(&checkout, &["rev-parse", "v0.1.0"]).is_ok(), "the checkout kept the tag origin no longer has");
     // The fix lands and is promoted: the next cut is v0.1.0 again, in its commit and its tag.
     w.push_by_hand("web", "proving", "factorium.toml", &toml(commit));
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     let t = {
         let wk = worker(&w.app).await;
@@ -320,10 +320,10 @@ async fn a_cut_from_the_cli_restarts_the_daemon_onto_the_new_binary() {
     w.checkout("web").await;
     w.kit().await;
     // Landed, and uncut while the checkout is busy: the daemon does not cut.
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     assert!(w.tick().await.started.is_some(), "b works on");
     w.done(&wk, "a", "x").await;
     let t = w.tick().await;
@@ -587,8 +587,8 @@ async fn a_base_moved_outside_factorium_turns_promotion_red_and_stays() {
     assert!(why.contains("nothing to promote"), "{why}");
     // #2 keeps the checkout busy, so #1's landing waits for the bound.
     w.app.settings_set(Some("silent_bound"), Some(100_000)).await.unwrap();
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.tick().await;
     w.lands("web", 1, "a").await;
@@ -664,8 +664,8 @@ async fn a_checkout_is_idle_and_its_landings_unheld_whatever_another_checkout_s_
     w.checkout("api").await;
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("api", "a", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "w", "", false, &[]).await.unwrap();
+    w.app.issue_add("api", "a", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "w", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.tick().await;
     // api's worker works on; web's lands, and web is idle.
@@ -720,13 +720,13 @@ async fn a_gate_reading_tags_sees_origins_tags_in_the_line_s_work_dirs() {
     let toml = format!("[gate]\nfast = \"{describe}\"\nslow = \"{describe}\"\n");
     let clone = w.push_by_hand("web", "proving", "factorium.toml", &toml);
     // #1 lands and is promoted while origin has no tag.
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.lands("web", 1, "a").await;
     // Origin gets a tag; #2's gates describe the tip by it.
     w.git(&clone, &["tag", "-a", "v0.0.9", "-m", "v0.0.9", "HEAD"]).unwrap();
     w.git(&clone, &["push", "-q", "origin", "v0.0.9"]).unwrap();
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     let landed = w.lands("web", 2, "DESCRIBE").await.commit;
     assert_eq!(w.remote_tip("web", "main"), landed, "the slow gate is green on proving");

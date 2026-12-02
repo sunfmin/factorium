@@ -16,7 +16,7 @@ async fn held(reading: Reading, procs: Vec<Proc>) -> Option<String> {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     *w.host.reading.lock().unwrap() = reading;
     *w.host.procs.lock().unwrap() = procs;
     w.tick().await.held

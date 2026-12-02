@@ -34,10 +34,10 @@ async fn an_issue_s_worker_starts_as_its_role_on_its_account_and_its_time_and_to
 
     // A role not named by an absolute directory, or an account not here, is refused.
     let on = |role: &str, account: &str| On { role: Some(role.into()), account: Some(account.into()), model: None };
-    refused(w.app.issue_add_on("web", "t", "", None, &[], on("lore/roles/reviewer", "guild")).await, "no_role");
-    refused(w.app.issue_add_on("web", "t", "", None, &[], on(&role_text, "nobody")).await, "no_account");
+    refused(w.app.issue_add_on("web", "t", "body", None, &[], on("lore/roles/reviewer", "guild")).await, "no_role");
+    refused(w.app.issue_add_on("web", "t", "body", None, &[], on(&role_text, "nobody")).await, "no_account");
 
-    let shown = w.app.issue_add_on("web", "Review it", "", None, &[], on(&role_text, "guild")).await.unwrap();
+    let shown = w.app.issue_add_on("web", "Review it", "body", None, &[], on(&role_text, "guild")).await.unwrap();
     assert_eq!((shown["role"].clone(), shown["account"].clone()), (json!(role_text), json!("guild")));
     assert_eq!(shown["spent"], json!({ "ms": 0, "tokens": null, "attempts": [] }), "nothing taken yet");
     w.tick().await;
@@ -79,7 +79,7 @@ async fn an_issue_s_worker_starts_as_its_role_on_its_account_and_its_time_and_to
 
     // An issue naming no role starts in the worker's own directory, on the kit's first.
     w.app.kit_pin("web", None).await.unwrap();
-    w.app.issue_add("web", "Plain", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Plain", "body", false, &[]).await.unwrap();
     w.tick().await;
     let plain = w.worker_on("web", 2).await;
     assert_eq!((plain["harness"].clone(), plain["account"].clone()), (json!("pi"), json!("pi")), "{plain}");
@@ -100,7 +100,7 @@ async fn an_issue_whose_account_is_used_up_waits_behind_those_that_can_start() {
     w.host.stablehand.lock().unwrap().bound("night", "codex", &crate::accounts::this_machine(), &night);
     account(&w, "guild");
     let on_night = On { role: None, account: Some("night".into()), model: None };
-    w.app.issue_add_on("web", "On the night account", "", None, &[], on_night).await.unwrap();
+    w.app.issue_add_on("web", "On the night account", "body", None, &[], on_night).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
     assert_eq!((wk["harness"].clone(), wk["account"].clone()), (json!("codex"), json!("night")));
@@ -122,7 +122,7 @@ async fn an_issue_whose_account_is_used_up_waits_behind_those_that_can_start() {
     let role = w.host.home().join("roles/plain");
     std::fs::create_dir_all(&role).unwrap();
     let on_role = On { role: Some(role.to_string_lossy().into_owned()), account: None, model: None };
-    let shown = w.app.issue_add_on("web", "A role alone", "", None, &[], on_role).await.unwrap();
+    let shown = w.app.issue_add_on("web", "A role alone", "body", None, &[], on_role).await.unwrap();
     assert_eq!((shown["role"].clone(), shown["account"].clone()), (json!(role.to_string_lossy()), json!(null)));
     let t = w.tick().await;
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some(json!("web#2")), "{t:?}");
@@ -139,7 +139,7 @@ async fn an_issue_whose_account_is_used_up_waits_behind_those_that_can_start() {
     // An account of another engine than the checkout's pin waits, saying so.
     w.app.kit_pin("web", Some("claude-code")).await.unwrap();
     let on_night = On { role: None, account: Some("night".into()), model: None };
-    w.app.issue_add_on("web", "On night again", "", None, &[], on_night).await.unwrap();
+    w.app.issue_add_on("web", "On night again", "body", None, &[], on_night).await.unwrap();
     let t = w.tick().await;
     assert!(
         t.held.as_deref().unwrap().contains("account night is of codex, and web is pinned to claude-code"),
@@ -161,7 +161,7 @@ async fn an_issue_filed_with_no_role_is_edited_to_name_one_and_its_next_worker_s
     let w = World::new();
     w.checkout("web").await;
     w.kit_of(&[CLAUDE]).await;
-    w.app.issue_add("web", "Build the app", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
     let role = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
 
     let shown = w.app.issue_name_role("web", 1, Some(&role)).await.unwrap();
@@ -186,7 +186,7 @@ async fn a_live_worker_keeps_the_role_it_started_with_and_the_next_attempt_takes
     w.kit_of(&[CLAUDE]).await;
     let first = role_at(&w, "first", "You are the first.\n", "one");
     let on = On { role: Some(first.clone()), account: None, model: None };
-    w.app.issue_add_on("web", "t", "", None, &[], on).await.unwrap();
+    w.app.issue_add_on("web", "t", "body", None, &[], on).await.unwrap();
     w.tick().await;
     let wk = w.worker_on("web", 1).await;
     let start = w.data().root().join("role/issues/web-1-1");
@@ -215,7 +215,7 @@ async fn no_role_takes_the_role_away_and_a_missing_or_relative_dir_is_refused_as
     w.kit_of(&[CLAUDE]).await;
     let role = role_at(&w, "r", "You are r.\n", "s");
     w.app
-        .issue_add_on("web", "t", "", None, &[], On { role: Some(role.clone()), account: None, model: None })
+        .issue_add_on("web", "t", "body", None, &[], On { role: Some(role.clone()), account: None, model: None })
         .await
         .unwrap();
 
@@ -250,7 +250,7 @@ async fn a_checkout_s_default_role_is_the_role_of_a_worker_whose_issue_names_non
     let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
     checkout_as(&w, "web", &ios).await;
     assert_eq!(w.app.checkout_list().await.unwrap()[0]["role"], json!(ios), "checkout list answers it");
-    w.app.issue_add("web", "Build the app", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
     let shown = w.app.issue_show("web", 1).await.unwrap();
     assert_eq!((shown["role"].clone(), shown["role_from"].clone()), (json!(ios), json!("checkout")), "{shown}");
 
@@ -268,7 +268,14 @@ async fn an_issue_s_own_role_wins_over_its_checkout_s_default() {
     let docs = role_at(&w, "docs", "You are the writer.\n", "prose");
     checkout_as(&w, "web", &ios).await;
     w.app
-        .issue_add_on("web", "Write it up", "", None, &[], On { role: Some(docs.clone()), account: None, model: None })
+        .issue_add_on(
+            "web",
+            "Write it up",
+            "body",
+            None,
+            &[],
+            On { role: Some(docs.clone()), account: None, model: None },
+        )
         .await
         .unwrap();
     let shown = w.app.issue_show("web", 1).await.unwrap();
@@ -293,7 +300,7 @@ async fn checkout_edit_names_or_clears_the_default_and_a_worker_then_starts_with
     assert_eq!(w.app.checkout_name_role("web", None).await.unwrap()["role"], json!(null));
     assert_eq!(w.app.checkout_list().await.unwrap()[0]["role"], json!(null));
 
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let shown = w.app.issue_show("web", 1).await.unwrap();
     assert_eq!((shown["role"].clone(), shown["role_from"].clone()), (json!(null), json!(null)), "{shown}");
     w.tick().await;
@@ -308,7 +315,7 @@ async fn each_attempt_answers_the_role_it_started_with_and_a_hash_of_what_that_r
     // Under a home of its own the role's path differs between runs: its hash does not.
     let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
     checkout_as(&w, "web", &ios).await;
-    w.app.issue_add("web", "Build the app", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
     w.tick().await;
 
     // A skill file of the role changes during the first attempt: the second starts with it.
@@ -332,7 +339,7 @@ async fn an_attempt_with_no_role_answers_null_for_its_role_and_hash() {
     let w = World::new();
     w.checkout("web").await;
     w.kit_of(&[CLAUDE]).await;
-    w.app.issue_add("web", "Plain", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Plain", "body", false, &[]).await.unwrap();
     w.tick().await;
     let spent = w.app.issue_show("web", 1).await.unwrap()["spent"].clone();
     let one = &spent["attempts"][0];
@@ -356,7 +363,7 @@ async fn a_worker_whose_role_changes_under_it_is_told_once_which_files_changed()
     w.kit_of(&[CLAUDE]).await;
     let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
     checkout_as(&w, "web", &ios).await;
-    w.app.issue_add("web", "Build the app", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
     w.tick().await;
     assert_eq!(w.tick().await.roles, Vec::<serde_json::Value>::new(), "an unchanged role is told nothing");
     assert_eq!(role_words(&w).await, Vec::<String>::new());
@@ -415,7 +422,7 @@ async fn word_that_its_role_changed_an_idle_worker_takes_as_a_paste_is_submitted
         w.kit_of(&[CLAUDE]).await;
         let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
         checkout_as(&w, "web", &ios).await;
-        w.app.issue_add("web", "Build the app", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
         w.tick().await;
         let wk = w.worker_on("web", 1).await;
         let (handle, cwd) = (wk["terminal"].as_str().unwrap(), wk["worktree"].as_str().unwrap());
@@ -460,7 +467,7 @@ async fn word_that_its_role_changed_an_unknown_dialog_takes_is_typed_again_on_th
     w.kit_of(&[CLAUDE]).await;
     let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
     checkout_as(&w, "web", &ios).await;
-    w.app.issue_add("web", "Build the app", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
     w.tick().await;
     let handle = w.worker_on("web", 1).await["terminal"].as_str().unwrap().to_string();
     w.open_dialog(&handle, &["Try the new thing?", "› Yes", "Enter to confirm"]);
@@ -507,7 +514,7 @@ async fn a_role_change_under_seven_busy_workers_adds_no_orca_window_to_the_tick_
     let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
     checkout_as(&w, "web", &ios).await;
     for n in 1..=7 {
-        w.app.issue_add("web", &format!("Build part {n}"), "", false, &[]).await.unwrap();
+        w.app.issue_add("web", &format!("Build part {n}"), "body", false, &[]).await.unwrap();
         w.tick().await;
     }
     let mut handles = Vec::new();
@@ -556,7 +563,7 @@ async fn a_held_message_tried_again_adds_no_orca_window_to_watching_workers() {
     checkout_as(&w, "web", &ios).await;
     let mut handles = Vec::new();
     for n in 1..=3 {
-        w.app.issue_add("web", &format!("Build part {n}"), "", false, &[]).await.unwrap();
+        w.app.issue_add("web", &format!("Build part {n}"), "body", false, &[]).await.unwrap();
         w.tick().await;
     }
     for n in 1..=3 {
@@ -592,7 +599,7 @@ async fn no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks() {
     w.kit_of(&[CLAUDE]).await;
     let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
     checkout_as(&w, "web", &ios).await;
-    w.app.issue_add("web", "Build the app", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
     w.running_as(&w.app, "factorium");
     w.tick().await;
     w.links_newer("factorium", OPENS);
@@ -625,7 +632,7 @@ async fn a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is
     checkout_as(&w, "web", &ios).await;
     let mut handles = Vec::new();
     for n in 1..=5 {
-        w.app.issue_add("web", &format!("Build part {n}"), "", false, &[]).await.unwrap();
+        w.app.issue_add("web", &format!("Build part {n}"), "body", false, &[]).await.unwrap();
         w.tick().await;
     }
     for n in 1..=5 {

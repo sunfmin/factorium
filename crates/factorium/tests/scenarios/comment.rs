@@ -10,7 +10,7 @@ use crate::fixture::{CLAUDE, World, id, worktree};
 async fn a_comment_with_no_worker_on_the_issue_is_only_recorded() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let shown = w.app.issue_comment("web", 1, "use the v2 API").await.unwrap();
     assert_eq!(shown["delivery"], "none");
     assert_eq!(shown["undelivered"], json!(null), "nothing failed: no one to tell");
@@ -196,7 +196,7 @@ async fn what_the_watch_restarts_a_worker_with_is_kept_on_its_issue_and_typed_on
 async fn a_comment_kept_before_authors_were_kept_still_reads() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.app.issue_comment("web", 1, "use the v2 API").await.unwrap();
     w.app.issue_comment("web", 1, "Started over: attempt 1's worktree was discarded").await.unwrap();
     w.comments_as_their_first_version_wrote_them();

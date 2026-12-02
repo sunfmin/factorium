@@ -73,8 +73,8 @@ impl World {
         self.checkout("web").await;
         self.kit().await;
         self.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
-        self.app.issue_add("web", "a", "", false, &[]).await.unwrap();
-        self.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+        self.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+        self.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
         self.tick().await;
         self.tick().await;
     }

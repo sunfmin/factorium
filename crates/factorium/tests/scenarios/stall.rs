@@ -316,7 +316,7 @@ async fn a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entrie
 /// 10 min, so the third waits 18 min for its turn.
 async fn three_wait_their_turn(w: &World) {
     w.two_at_work().await;
-    w.app.issue_add("web", "c", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "c", "body", false, &[]).await.unwrap();
     w.tick().await;
     for n in 1..=3 {
         w.done(&w.worker_on("web", n).await, &format!("f{n}"), "x").await;
@@ -375,7 +375,7 @@ async fn a_line_unmoved_past_the_stall_bound_goes_to_the_watch_for_each_landing_
 async fn a_line_snapshot_this_code_kept_is_read_and_one_older_code_kept_is_folded_again() {
     let w = World::new();
     w.two_at_work().await;
-    w.app.issue_add("web", "c", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "c", "body", false, &[]).await.unwrap();
     w.tick().await;
     // #1's tree is gated green already: it lands with no gate run, while the queue is busy and
     // the gates of #2 and #3, stacked on it, wait their turn.

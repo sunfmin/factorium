@@ -85,7 +85,7 @@ async fn an_answer_no_worker_takes_within_the_bound_gets_one_not_taken_reply_wit
     let w = World::new();
     w.checkout("web").await;
     w.owner_set().await;
-    w.app.issue_add("web", "First", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "First", "body", false, &[]).await.unwrap();
     w.app.issue_add("web", "Go", "Shall I go on?", true, &[Wait::new(Blocker::Here(1), "needs it")]).await.unwrap();
     w.tick().await;
     w.tick().await;

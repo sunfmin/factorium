@@ -35,7 +35,7 @@ async fn a_worker_s_terminal_is_never_an_orphan_while_it_closes() {
     let found = w.doctor_while_closing();
     w.done(&wk, "a.txt", "a\n").await;
     assert!(!w.tick().await.landed.is_empty());
-    w.app.issue_add("web", "u", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.app.issue_close("web", 2, "not needed").await.unwrap();
     let found = found.lock().unwrap().clone();
@@ -51,7 +51,7 @@ async fn a_session_that_cannot_be_handed_its_brief_has_its_terminal_closed() {
     let w = World::new();
     w.checkout("web").await;
     w.kit_of(&["codex=codex"]).await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.host.orca.fault("send-refused", true);
     assert!(w.app.tick().await.is_err());
     let rows = w.app.workers(true).await.unwrap()["workers"].take();
@@ -79,7 +79,7 @@ async fn a_start_that_fails_after_its_session_opened_closes_it_and_frees_its_iss
         let w = World::new();
         w.checkout("web").await;
         w.kit_of(&[kit]).await;
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.disk_refuses(kind, true);
         assert!(w.app.tick().await.is_err(), "{kind}");
         let opened: Vec<(String, Terminal)> = w.host.orca.terminals.lock().unwrap().clone().into_iter().collect();

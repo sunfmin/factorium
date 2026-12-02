@@ -98,7 +98,7 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
     assert!(w.app.doctor().await.unwrap()["mutants"].as_array().unwrap().is_empty());
 
     // Now the checkout holds them at the base: a worker's brief says it runs none before `done`.
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     assert!(brief(&w, "web-3-1").contains(NO_MUTANTS), "{}", brief(&w, "web-3-1"));
 }
@@ -167,7 +167,7 @@ async fn past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_
         assert_eq!(shown(&w, 2).await["status"], open, "{how}: it stays open, its worker on it if one started");
         // A later promotion still owing for its range files none while it is open.
         w.stablehand_keeps(&["claude-code"]);
-        w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
         // One start a tick; #2 starts ahead of #3, if it did not start yet.
         w.tick().await;
         w.tick().await;
@@ -191,7 +191,7 @@ async fn a_checkout_whose_slimfit_holds_no_record_at_the_base_promotes_as_before
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
     let ran = w.host.ran.lock().unwrap().join("\n");
     assert!(!ran.contains("--mutants"), "{ran}");
-    w.app.issue_add("web", "b", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     assert!(!brief(&w, "web-2-1").contains(NO_MUTANTS), "its workers still run theirs before `done`");
 }
@@ -200,7 +200,7 @@ async fn a_checkout_whose_slimfit_holds_no_record_at_the_base_promotes_as_before
 async fn the_mutants_issue_starts_ahead_of_an_ordinary_one_filed_before_it() {
     let w = World::new();
     held(&w).await;
-    w.app.issue_add("web", "ordinary", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "ordinary", "body", false, &[]).await.unwrap();
     // The CPU busy, admission starts neither while #1 lands and its promotion files #3.
     w.host.reading.lock().unwrap().cpu_busy = 90;
     let t = w.tick().await;
@@ -218,11 +218,11 @@ async fn at_its_cap(w: &World) {
     w.app.settings_set(Some("workers_per_checkout"), Some(3)).await.unwrap();
     let wk = w.working(CLAUDE, "a").await;
     for title in ["b", "c"] {
-        w.app.issue_add("web", title, "", false, &[]).await.unwrap();
+        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
         w.tick().await;
     }
     w.app.settings_set(Some("workers_per_checkout"), Some(2)).await.unwrap();
-    w.app.issue_add("web", "ordinary", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "ordinary", "body", false, &[]).await.unwrap();
     w.host.slimfit.lock().unwrap().insert("check".into(), listing(&w.remote_tip("web", "main"), 3, &[]));
     w.done(&wk, "slimfit.toml", HELD).await;
     w.host.reading.lock().unwrap().cpu_busy = 90;

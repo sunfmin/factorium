@@ -31,7 +31,7 @@ async fn changed(first: Option<&str>, then: &str, text: &str) -> (World, Value, 
     let claude = format!("claude-code={}", picker.program.display());
     let kit: Vec<String> = first.map(String::from).into_iter().chain([claude]).collect();
     w.kit_of(&kit).await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     // The worker's own secrets file, which its terminal's shell reads and removes.
     let _ = std::fs::remove_dir_all(w.data().secrets());
@@ -140,7 +140,7 @@ async fn a_change_slimfit_lists_no_candidates_of_starts_no_picker_and_records_no
         w.slimfit(GOAL, listing);
         let picker = w.picker(Harness::ClaudeCode, "", &answered(PICKS));
         w.kit_of(&[format!("claude-code={}", picker.program.display())]).await;
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.tick().await;
         let wk = crate::fixture::worker(&w.app).await;
         w.commit(&worktree(&wk), "a_test.rs", "#[test]\nfn a() {}\n");
@@ -318,7 +318,7 @@ async fn beside(
         format!("{}={}@{model}", other.key(), picker.program.display()),
     ];
     w.kit_of(&kit).await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     // The worker's own secrets file, which its terminal's shell reads and removes.
     let _ = std::fs::remove_dir_all(w.data().secrets());

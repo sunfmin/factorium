@@ -121,7 +121,7 @@ async fn an_urgent_ready_issue_starts_first_past_the_load_and_a_blocked_one_wait
     w.checkout("web").await;
     w.kit().await;
     for title in ["a", "b", "c"] {
-        w.app.issue_add("web", title, "", false, &[]).await.unwrap();
+        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
     }
     // #3 is urgent, but waits for #2.
     w.app.issue_block("web", 3, 2, Some("it needs b's API"), false).await.unwrap();
@@ -154,7 +154,7 @@ async fn an_urgent_landing_lands_next_after_the_gate_already_running_before_the_
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
     // #5 keeps working all along, ahead of the rest in the line of workers: never one that waits to land.
     for title in ["a", "b", "c", "d", "e"] {
-        w.app.issue_add("web", title, "", false, &[]).await.unwrap();
+        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
     }
     for _ in 0..5 {
         w.tick().await;
@@ -335,13 +335,13 @@ async fn halted_workers_start_and_other_checkouts_land_promote_and_cut() {
     w.kit().await;
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
     for (c, title) in [("app", "a"), ("app", "b"), ("api", "a"), ("web", "a")] {
-        w.app.issue_add(c, title, "", false, &[]).await.unwrap();
+        w.app.issue_add(c, title, "body", false, &[]).await.unwrap();
     }
     for _ in 0..4 {
         w.tick().await;
     }
     w.app.issue_mark_urgent("app", 2, true).await.unwrap();
-    w.app.issue_add("app", "c", "", false, &[]).await.unwrap();
+    w.app.issue_add("app", "c", "body", false, &[]).await.unwrap();
     let t = w.tick().await;
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some("app#3".into()), "{:?}", t.held);
     let found: Vec<_> = w.findings().await.into_iter().map(|f| f["what"].as_str().unwrap().to_string()).collect();
@@ -372,9 +372,9 @@ async fn halted_another_checkout_s_worker_starts_and_its_heavy_command_runs_whil
     }
     w.kit().await;
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.app.issue_mark_urgent("web", 1, true).await.unwrap();
-    w.app.issue_add("api", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("api", "a", "body", false, &[]).await.unwrap();
     assert_eq!(w.tick().await.started.unwrap()["issue"], "web#1", "the urgent one first");
     let t = w.tick().await;
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some("api#1".into()), "{:?}", t.held);
@@ -433,7 +433,7 @@ async fn an_urgent_start_goes_ahead_of_no_ready_issue_whose_block_is_unmet() {
     w.checkout("web").await;
     w.kit().await;
     for title in ["a", "b", "c"] {
-        w.app.issue_add("web", title, "", false, &[]).await.unwrap();
+        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
     }
     w.app.issue_block("web", 1, 3, Some("it needs c's API"), false).await.unwrap();
     w.app.issue_mark_urgent("web", 2, true).await.unwrap();
@@ -446,7 +446,7 @@ async fn admission_held_by_the_load_during_a_halt_is_the_load_s_finding_and_a_fu
     let w = World::new();
     w.two_at_work().await;
     w.app.issue_mark_urgent("web", 2, true).await.unwrap();
-    w.app.issue_add("web", "c", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "c", "body", false, &[]).await.unwrap();
     let found = async || -> Vec<String> {
         w.findings().await.into_iter().map(|f| f["what"].as_str().unwrap().to_string()).collect()
     };
@@ -461,7 +461,7 @@ async fn admission_held_by_the_load_during_a_halt_is_the_load_s_finding_and_a_fu
     starts(&w, 3).await;
 
     // An urgent issue held by a full disk: the disk holds it, not the halt.
-    w.app.issue_add("web", "d", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "d", "body", false, &[]).await.unwrap();
     w.app.issue_mark_urgent("web", 4, true).await.unwrap();
     w.host.reading.lock().unwrap().disk_free = 5 * crate::fixture::GIB;
     assert!(w.tick().await.held.unwrap().starts_with("disk"));

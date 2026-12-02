@@ -44,14 +44,14 @@ async fn a_role_with_all_it_needs_or_no_record_starts_and_one_lacking_a_program_
 
     // No rolesmith.toml: nothing is checked, and it starts.
     let plain = role(&w, "plain", false);
-    w.app.issue_add_on("web", "Plain", "", None, &[], on(&plain)).await.unwrap();
+    w.app.issue_add_on("web", "Plain", "body", None, &[], on(&plain)).await.unwrap();
     let n = ran_so_far(&w);
     assert_eq!(started(&w.tick().await), Some(json!("web#1")));
     assert_eq!(rolesmith_ran(&w, n), Vec::<String>::new(), "a role with no record needs nothing");
 
     // All there: checked, and it starts.
     let ready = role(&w, "ready", true);
-    w.app.issue_add_on("web", "Ready", "", None, &[], on(&ready)).await.unwrap();
+    w.app.issue_add_on("web", "Ready", "body", None, &[], on(&ready)).await.unwrap();
     let n = ran_so_far(&w);
     assert_eq!(started(&w.tick().await), Some(json!("web#2")));
     assert_eq!(rolesmith_ran(&w, n), [format!("doctor --project {ready} --json")]);
@@ -59,7 +59,7 @@ async fn a_role_with_all_it_needs_or_no_record_starts_and_one_lacking_a_program_
     // A program it lacks that rolesmith can install: installed, checked again, and it starts.
     let ios = role(&w, "ios", true);
     w.host.rolesmith.lock().unwrap().lacks_program(&ios, "metal");
-    w.app.issue_add_on("web", "Metal", "", None, &[], on(&ios)).await.unwrap();
+    w.app.issue_add_on("web", "Metal", "body", None, &[], on(&ios)).await.unwrap();
     let n = ran_so_far(&w);
     assert_eq!(started(&w.tick().await), Some(json!("web#3")));
     let doctor = format!("doctor --project {ios} --json");
@@ -83,11 +83,11 @@ async fn a_role_lacking_what_cannot_be_installed_holds_its_issues_and_is_the_wat
         // The install gives swift, then metal's script fails.
         rolesmith.fault("install-refused", true);
     }
-    w.app.issue_add("web", "One", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "Two", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "One", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Two", "body", false, &[]).await.unwrap();
     let plain = role(&w, "plain", false);
     let on = On { role: Some(plain), account: None, model: None };
-    w.app.issue_add_on("web", "Three", "", None, &[], on).await.unwrap();
+    w.app.issue_add_on("web", "Three", "body", None, &[], on).await.unwrap();
 
     // Its two issues wait, the role checked once in the tick; the issue behind them starts.
     let n = ran_so_far(&w);

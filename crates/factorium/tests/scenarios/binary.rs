@@ -101,9 +101,9 @@ fn the_owner_marks_an_issue_urgent_from_the_start_and_by_an_edit_either_way() {
         "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
     );
     assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
-    let (ok, marked) = run(&dir, &["issue", "add", "web", "Fix it now", "--urgent"]);
+    let (ok, marked) = run(&dir, &["issue", "add", "web", "Fix it now", "--body", "body", "--urgent"]);
     assert_eq!((ok, marked["urgent"].clone()), (true, json!(true)), "{marked}");
-    assert_eq!(run(&dir, &["issue", "add", "web", "Later"]).1["urgent"], json!(false));
+    assert_eq!(run(&dir, &["issue", "add", "web", "Later", "--body", "body"]).1["urgent"], json!(false));
     assert_eq!(run(&dir, &["issue", "edit", "web", "1", "--no-urgent"]).1["urgent"], json!(false));
     assert_eq!(run(&dir, &["issue", "edit", "web", "2", "--urgent"]).1["urgent"], json!(true));
     let (_, list) = run(&dir, &["issue", "list", "web"]);
@@ -178,37 +178,100 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         assert!(ok, "{args:?}: {answer}");
         answer
     };
-    issue(&["add", "web", "Then this", "--waiting-for-human"]);
+    issue(&["add", "web", "Then this", "--body", "body", "--waiting-for-human"]);
     // Every block says why (factorium#285): without one it is refused, at block and at add.
-    for bare in [&["issue", "block", "web", "2", "--by", "1"][..], &["issue", "add", "web", "x", "--blocked-by", "1"]] {
+    for bare in [
+        &["issue", "block", "web", "2", "--by", "1"][..],
+        &["issue", "add", "web", "x", "--body", "body", "--blocked-by", "1"],
+    ] {
         let (ok, answer) = run(&dir, bare);
         assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_why")), "{bare:?}: {answer}");
     }
     // Each `--why` is its `--blocked-by`'s, the one before it; one left without is named.
-    let two = ["add", "web", "x", "--blocked-by", "1", "--why", "its schema", "--blocked-by", "2", "--why", "its API"];
+    let two = [
+        "add",
+        "web",
+        "x",
+        "--body",
+        "body",
+        "--blocked-by",
+        "1",
+        "--why",
+        "its schema",
+        "--blocked-by",
+        "2",
+        "--why",
+        "its API",
+    ];
     let both = issue(&two);
     let whys: Vec<_> = both["waits"].as_array().unwrap().iter().map(|w| w["why"].clone()).collect();
     assert_eq!(whys, [json!("its schema"), json!("its API")], "{both}");
-    let (ok, answer) = run(&dir, &["issue", "add", "web", "x", "--blocked-by", "1", "--why", "a", "--blocked-by", "2"]);
+    let (ok, answer) = run(
+        &dir,
+        &["issue", "add", "web", "x", "--body", "body", "--blocked-by", "1", "--why", "a", "--blocked-by", "2"],
+    );
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_why")), "{answer}");
     assert!(answer["error"]["message"].as_str().unwrap().contains("#2"), "{answer}");
-    let (ok, answer) = run(&dir, &["issue", "add", "web", "x", "--blocked-by", "1", "--why", "a", "--why", "b"]);
+    let (ok, answer) =
+        run(&dir, &["issue", "add", "web", "x", "--body", "body", "--blocked-by", "1", "--why", "a", "--why", "b"]);
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("why_twice")), "{answer}");
     // A `--why` before every `--blocked-by` is the person's: refused without `--waiting-for-human`.
-    let lead = ["issue", "add", "web", "x", "--why", "a", "--blocked-by", "1", "--why", "b", "--blocked-by", "2"];
+    let lead = [
+        "issue",
+        "add",
+        "web",
+        "x",
+        "--body",
+        "body",
+        "--why",
+        "a",
+        "--blocked-by",
+        "1",
+        "--why",
+        "b",
+        "--blocked-by",
+        "2",
+    ];
     let (ok, answer) = run(&dir, &lead);
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("why_unbound")), "{answer}");
     // One `--why` with one `--blocked-by`, before or after it, is the block's, and the person's too.
-    let one = issue(&["add", "web", "x", "--why", "its schema", "--blocked-by", "1", "--waiting-for-human"]);
+    let one = issue(&[
+        "add",
+        "web",
+        "x",
+        "--body",
+        "body",
+        "--why",
+        "its schema",
+        "--blocked-by",
+        "1",
+        "--waiting-for-human",
+    ]);
     assert_eq!(
         (one["waits"][0]["why"].clone(), one["reason"].clone()),
         (json!("its schema"), json!("its schema")),
         "{one}"
     );
-    let mixed = ["add", "web", "x", "--waiting-for-human", "--why", "ask", "--blocked-by", "1", "--why", "schema"];
+    let mixed = [
+        "add",
+        "web",
+        "x",
+        "--body",
+        "body",
+        "--waiting-for-human",
+        "--why",
+        "ask",
+        "--blocked-by",
+        "1",
+        "--why",
+        "schema",
+    ];
     let mixed = issue(&mixed);
     assert_eq!((mixed["waits"][0]["why"].clone(), mixed["reason"].clone()), (json!("schema"), json!("ask")), "{mixed}");
-    let alone = bin(&dir).args(["issue", "add", "web", "x", "--why", "nothing to wait for"]).output().unwrap();
+    let alone = bin(&dir)
+        .args(["issue", "add", "web", "x", "--body", "body", "--why", "nothing to wait for"])
+        .output()
+        .unwrap();
     assert!(!alone.status.success(), "a why names a wait");
     let blocked = issue(&["block", "web", "2", "--by", "1", "--why", "needs its schema"]);
     assert_eq!(blocked["blocked_by"], json!([1]));
@@ -217,7 +280,16 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     let until = issue(&["block", "web", "2", "--until", "2026-11-23T14:34:37+09:00"]);
     assert_eq!(until["not_before"]["utc"], "2026-11-23T05:34:37Z", "{until}");
     assert_eq!(issue(&["block", "web", "2", "--until", "--undo"])["not_before"], json!(null));
-    let timed = issue(&["add", "web", "Recount", "--not-before", "2026-11-23T05:34:37Z", "--waiting-for-human"]);
+    let timed = issue(&[
+        "add",
+        "web",
+        "Recount",
+        "--body",
+        "body",
+        "--not-before",
+        "2026-11-23T05:34:37Z",
+        "--waiting-for-human",
+    ]);
     assert_eq!(timed["not_before"]["ms"], until["not_before"]["ms"], "{timed}");
     let (ok, answer) = run(&dir, &["issue", "block", "web", "2", "--until"]);
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_time")), "{answer}");
@@ -254,10 +326,10 @@ fn issue_wait_exits_with_where_its_issues_ended() {
         "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
     );
     assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
-    assert!(run(&dir, &["issue", "add", "web", "Ask", "--waiting-for-human", "--why", "which?"]).0);
-    assert!(run(&dir, &["issue", "add", "web", "Drop"]).0);
+    assert!(run(&dir, &["issue", "add", "web", "Ask", "--body", "body", "--waiting-for-human", "--why", "which?"]).0);
+    assert!(run(&dir, &["issue", "add", "web", "Drop", "--body", "body"]).0);
     assert!(run(&dir, &["issue", "close", "web", "2", "--reason", "not needed"]).0);
-    assert!(run(&dir, &["issue", "add", "web", "Open"]).0);
+    assert!(run(&dir, &["issue", "add", "web", "Open", "--body", "body"]).0);
     let waited = |args: &[&str]| {
         let out = bin(&dir).args(["issue", "wait", "web"]).args(args).output().unwrap();
         let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -305,7 +377,7 @@ fn a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands() {
     let (ok, answer) = run_with(&dir, &worker, &["issue", "list"]);
     assert!(!ok);
     assert_eq!(answer["error"]["code"], "guarded");
-    let (ok, answer) = run_with(&dir, &worker, &["issue", "add", "web", "x"]);
+    let (ok, answer) = run_with(&dir, &worker, &["issue", "add", "web", "x", "--body", "body"]);
     assert!(!ok);
     assert_eq!(answer["error"]["code"], "guarded", "{answer}");
     // `worker file` reaches the app, its body read from the file it names.
@@ -540,8 +612,19 @@ fn a_body_from_a_file_or_stdin_comes_back_byte_for_byte() {
         .output()
         .unwrap();
     assert!(!both.status.success());
+    // A body empty or only whitespace is refused, from stdin as from --body.
+    let empty =
+        bin(&dir).args(["issue", "add", "web", "Empty", "--body-file", "-"]).stdin(Stdio::null()).output().unwrap();
+    let answer: Value = serde_json::from_slice(&empty.stdout).unwrap();
+    assert_eq!((empty.status.success(), answer["error"]["code"].clone()), (false, json!("no_body")), "{answer}");
+    let (ok, answer) = run(&dir, &["issue", "add", "web", "Blank", "--body", "  "]);
+    assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_body")), "{answer}");
+    let (ok, answer) = run(&dir, &["issue", "edit", "web", "1", "--body", ""]);
+    assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_body")), "{answer}");
+    let (_, shown) = run(&dir, &["issue", "show", "web", "1"]);
+    assert_eq!(shown["body"], stdin_body.as_str(), "the refused edit kept the body");
     let (_, list) = run(&dir, &["issue", "list", "web"]);
-    assert_eq!(list.as_array().unwrap().len(), 1, "the refused add made no issue");
+    assert_eq!(list.as_array().unwrap().len(), 1, "the refused adds made no issue");
 }
 
 #[test]
@@ -1023,7 +1106,7 @@ fn a_daemon_that_runs_a_newly_installed_binary_keeps_its_lock_and_a_second_is_re
 
 /// What `issue add` says on stderr, its issue added.
 fn issue_add_says(dir: &Dir, title: &str) -> String {
-    let out = bin(dir).args(["issue", "add", "web", title]).output().unwrap();
+    let out = bin(dir).args(["issue", "add", "web", title, "--body", "body"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
     String::from_utf8_lossy(&out.stderr).into_owned()
 }

@@ -16,7 +16,7 @@ async fn gates_run_at_factoriums_priority_and_a_cut_below_it() {
     let (gate, below) = (nice_is("-eq", n), nice_is("-gt", n));
     let toml = format!("[gate]\nfast = {gate:?}\nslow = {gate:?}\n\n[cut]\nsteps = [{below:?}]\nformula = \"web\"\n");
     w.push_by_hand("web", "proving", "factorium.toml", &toml);
-    w.app.issue_add("web", "a", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;
     w.commit(&worktree(&wk), "a", "x");

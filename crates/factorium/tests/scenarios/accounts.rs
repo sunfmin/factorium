@@ -43,7 +43,7 @@ async fn a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_an
     w.host.stablehand.lock().unwrap().portable("team", "claude-code", secret);
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let secrets = w.data().secrets();
     *w.host.orca.refuse_open.lock().unwrap() = true;
     let refused = w.app.tick().await.unwrap_err();
@@ -92,8 +92,8 @@ async fn stablehand_is_told_the_sessions_factorium_runs_on_each_account_and_a_fu
     }
     w.checkout("web").await;
     w.kit().await;
-    w.app.issue_add("web", "one", "", false, &[]).await.unwrap();
-    w.app.issue_add("web", "two", "", false, &[]).await.unwrap();
+    w.app.issue_add("web", "one", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "two", "body", false, &[]).await.unwrap();
     assert!(w.tick().await.started.is_some());
     assert_eq!(worker(&w.app).await["account"], "team");
     let t = w.tick().await;
@@ -281,7 +281,7 @@ async fn an_account_stablehand_does_not_keep_or_no_session_may_start_on_here_is_
     }
     let on = |account: &str| On { role: None, account: Some(account.into()), model: None };
     let why = |r: factorium::Answer| r.unwrap_err().message;
-    let add = |a: &'static str| w.app.issue_add_on("web", "t", "", None, &[], on(a));
+    let add = |a: &'static str| w.app.issue_add_on("web", "t", "body", None, &[], on(a));
     refused(add("ghost").await, "no_account");
     assert!(why(add("ghost").await).contains("no account `ghost`"));
     assert!(why(add("away").await).contains("its login is bound to `some-other-mac`"));
@@ -304,7 +304,7 @@ async fn without_stablehand_a_worker_starts_on_claude_code_alone_on_the_host_s_o
             "missing" => w.host.missing.lock().unwrap().push("stablehand".into()),
             _ => w.host.stablehand.lock().unwrap().fault = Some("its books are of a schema it cannot read".into()),
         }
-        w.app.issue_add("web", "t", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         let found = w.finding("stablehand").await.unwrap_or_else(|| panic!("{broken}: a finding"));
         let (what, fix) = (found["what"].as_str().unwrap(), found["fix"].as_str().unwrap());
         assert!(what.contains("stablehand cannot say which account"), "{broken}: {what}");
@@ -325,7 +325,7 @@ async fn without_stablehand_a_worker_starts_on_claude_code_alone_on_the_host_s_o
         w.host.missing.lock().unwrap().clear();
         w.host.stablehand.lock().unwrap().fault = None;
         assert!(w.finding("stablehand").await.is_none(), "{broken}");
-        w.app.issue_add("web", "u", "", false, &[]).await.unwrap();
+        w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
         assert!(w.tick().await.started.is_some());
         // stablehand's order again: codex first.
         assert_eq!(w.worker_on("web", 2).await["harness"], "codex", "{broken}");
