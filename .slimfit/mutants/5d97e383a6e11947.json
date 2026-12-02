@@ -1,0 +1,28 @@
+{
+  "tree": "5c15773785fb4616110ba2621df7a6941e597e97+d1fba762150c532c",
+  "picker": "codex:01a2367e-f150-7c71-b746-d59760cf79f8:default",
+  "author": "claude-code:b36690e4-a359-59a7-9935-cd5967b18647:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/idle.rs:142:70: replace + with * in App::idle_start",
+        "why": "The promotion test uses steps without tasks, leaving the deadline for starting overdue tasks while the host is busy untested there.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:142:48: replace && with || in App::idle_start",
+        "why": "A checkout with tasks could bypass the overdue deadline while the host is busy, a case the steps-only promotion test does not exercise.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:146:33: replace && with || in App::idle_start",
+        "why": "The promotion test shows a retry on an idle tick, so it may miss a moved red run starting while the host is still busy.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 8
+}
