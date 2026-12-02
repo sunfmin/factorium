@@ -135,6 +135,12 @@
     "sentence": "The worker follows `slimfit next`; what is factorium's is the priority: a mutants run goes through `factorium worker exclusive --background`, a run whose baseline it ratchets through `factorium worker exclusive` (§1, row 9). And the second agent that picks a change's mutants ([`slimfit help picker`](https://github.com/sunfmin/slimfit/blob/main/src/help/picker.md)): `factorium worker pick-mutants` asks a fresh headless session, on another harness of the kit that can be asked headless (else the worker's, anew), on its account with the most left, within `pick_bound`, given only slimfit's goal, the diff from origin's proving and `slimfit check",
     "source": "SPEC.md:362"
   },
+  "1550f0249354": {
+    "mark": "not",
+    "sentence": "One sent while no listener ran (stopped 09:34:24, sent 09:34:33, the next ready by 09:35:00) never arrived; the chat's listing had it.",
+    "source": "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:17",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+  },
   "1757cf0849c8": {
     "mark": "not",
     "sentence": "Until factorium#240 a cut (`packaging/release.sh cut`) built on the cutting host, for aarch64 only, and published from there: the archive to the tap's release, the formula to the tap, `depends_on arch: :arm64`. The binary was only ad hoc signed; Intel Macs could not run it and Gatekeeper rejected a copy downloaded in a browser.",
@@ -239,6 +245,11 @@
     "summary": "truefit.toml was changed by 4 fixes in 180 days, and no registered promise's check covers it",
     "why": "truefit.toml is the check registry itself, not code that keeps a promise: each fix (factorium#186-189) changed it only to register a [[model]] (worktrees, worktrees-run, line, line-live), name its covers (the claim's Over/Clear among them), or move a model's pinned commit. The promises those fixes keep (one owner, work never lost, a landing at most once, one claim at a time) are registered with those model checks, whose covers name the code they stand for."
   },
+  "26cbcbfb3eb0": {
+    "mark": "promise",
+    "sentence": "The owner's reply quoting a tell goes to the owner chat as an unquoted message does, its prompt opening with「回复你在终端里说的：」and the quoted text: the terminal session may not be one factorium can type into, or may have ended, while the owner chat always runs.",
+    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:36"
+  },
   "275ff088ad87": {
     "mark": "promise",
     "sentence": "A piece of work in the host's tracker: title, body, the files it names, what blocks it, comments, and whether it is ready, waiting for a human (only a person's `issue ready` moves it again) or closed.",
@@ -264,6 +275,11 @@
     "mark": "not",
     "sentence": "A bound is raised only by `slimfit ratchet --loosen <bound> --reason \"<why>\"`.",
     "source": "README.md:76"
+  },
+  "2a60fd192c7f": {
+    "mark": "promise",
+    "sentence": "A message is text, never a command: quoting an ask's card, a comment (and a ready while it waits); a one-record digest card, an overrule.",
+    "source": "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:38"
   },
   "2a9257e4825d": {
     "mark": "promise",
@@ -330,6 +346,12 @@
     "sentence": "Measured that day on factorium: ten landings one every 3.2 min, then 17 min with none (a promotion, then two cuts) while six workers asked to land; most of a cut is the wait for the tap's remote build, the host's CPU idle.",
     "source": "docs/adr/0018-a-checkout-s-moves-run-apart.md:14"
   },
+  "3c143889345b": {
+    "mark": "not",
+    "sentence": "`./gate.sh`: fmt, clippy for this host and for x86_64 Linux (off Linux it needs zig at the version `linux-cc.sh` pins, [ADR 0038](docs/adr/0038-the-gate-checks-linux-too.md)), the per-crate lines against their targets (shown, not held, [ADR 0031](docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md)), and the tests under `slimfit check`, which runs them once, instrumented, against `.slimfit/baseline.json` (no failures, no more uncovered lines, tests no slower than the baseline allows; [ADR 0032](docs/adr/0032-tests-only-at-the-outermost-layer.md)).",
+    "source": "README.md:75",
+    "why": "says what factorium's own gate runs (gate.sh, checks.sh), not what factorium does for a user; checks.sh holds it"
+  },
   "3e7d0c2902c4": {
     "mark": "not",
     "sentence": "The six harnesses: start line and brief, the hook's tool call, session files and turn lines, quota and refusal screens; where a session on an account keeps its files (the account itself is stablehand's). Moved from afkconvoy-harness, nothing GitHub in it, and only what factorium calls.",
@@ -340,6 +362,11 @@
     "mark": "promise",
     "sentence": "Every other host upgrades from the tap each `upgrade_every`, while no line move runs; a failure is a finding (`daemon:upgrade`), as a link whose proof failed is (`daemon:refused:<version>`).",
     "source": "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:22"
+  },
+  "3f9e5280442c": {
+    "mark": "promise",
+    "sentence": "It queues nothing, says why and exits 0 (a hook must never fail its session) while `feishu_owner` is unset, for empty text, and when `<id>` is an owner chat's own session, whose answer is replied already.",
+    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:31"
   },
   "407c91ee65b3": {
     "mark": "not",
@@ -403,6 +430,12 @@
     "source": "docs/adr/0008-roles-and-waiting-issues.md:10",
     "why": "an ADR's context: why the decision was needed, no behaviour of factorium's"
   },
+  "52ece90b9df4": {
+    "mark": "not",
+    "sentence": "What they said to him, their replies and the questions they ask (Claude Code's AskUserQuestion), stayed in the terminal: Feishu got only asks, human items and the digest ([ADR 0040](0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md)). On 2026-12-02 a control session asked him a question in the terminal and he said「你刚才给我发的这个问题，在飞书里面看不到啊」; asked what more should reach Feishu, he chose「控制中心终端里的回复」, not landings, full watch reports or files (control's ADR 0008).",
+    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:8",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+  },
   "53061ab36c7c": {
     "mark": "not",
     "sentence": "`App` is the program's one entry: every CLI command and the daemon's tick are each one method of it.",
@@ -418,6 +451,12 @@
     "mark": "promise",
     "sentence": "Each binary is proven once on the host, processes taking turns on its lock; a tick only starts it, beside the ticks, and swaps once it passed.",
     "source": "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:16"
+  },
+  "5384de5fbd12": {
+    "mark": "not",
+    "sentence": ", and 「你只做飞书」.",
+    "source": "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:12",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
   },
   "55ad5ef6d0b6": {
     "mark": "promise",
@@ -456,6 +495,12 @@
     "sentence": "A line move (promotion, cut) past its bound goes ahead of workers' and programs' waiting entries, taking the next free slot; a running entry is never cut short for it.",
     "source": "SPEC.md:39"
   },
+  "5bec3efad67a": {
+    "mark": "not",
+    "sentence": "Measured 2026-12-02: `lark-cli event consume card.action.trigger --as bot` (a websocket, no public URL) printed one NDJSON line a tap, its `token` updating the card at most twice within 30 minutes; answered through it at once (1.4 s from the line), the tapped card stayed settled, where a card replaced only by PATCH came back old in the owner's client and he tapped its old button.",
+    "source": "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:7",
+    "why": "a measurement of lark-cli and the Feishu client, another system's behaviour"
+  },
   "5c464b905bd5": {
     "mark": "not",
     "sentence": "A named resource is declared in the host's settings (`settings --resource <name> --slots <n>`), never in a checkout's `factorium.toml`: a phone serves every checkout on the host.",
@@ -471,6 +516,12 @@
     "mark": "promise",
     "sentence": "So no look waits on it past Orca's window: it is given no grace after it, as other messages are (factorium#281). And no tick waits for its typing at all: the tick gives it to the outboxes of every worker it is owed and goes on, and it is typed at them at once beside the ticks, on a store connection of its own; the tick's `roles` answers each worker told, its changed files and its delivery as it stood when the tick ended (`queued` while it is typed), and the outbox records how it went.",
     "source": "SPEC.md:317"
+  },
+  "60af23364a84": {
+    "mark": "not",
+    "sentence": "Linux tests and a Linux build still run only on the GitHub runner.",
+    "source": "docs/adr/0038-the-gate-checks-linux-too.md:48",
+    "why": "says what factorium's own gate runs (gate.sh, checks.sh), not what factorium does for a user; checks.sh holds it"
   },
   "60dbbecad7fc": {
     "mark": "not",
@@ -532,6 +583,12 @@
     "summary": "truefit.toml was changed by 4 fixes in 180 days, and no registered promise's check covers it",
     "why": "truefit.toml is truefit's own configuration, not code that keeps a promise: the fixes (factorium#186-189) only registered the line and worktrees models, named their covers, and moved each model's pinned commit. The promises those fixes keep are already registered with model checks (model line, line-live, worktrees) whose covers name the code they stand for."
   },
+  "720e1a4de415": {
+    "mark": "not",
+    "sentence": "What the worker that takes his answer then does reached him only through `factorium doctor` or `issue show`; nothing told him which worker was on it, or why none was.",
+    "source": "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:10",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+  },
   "722eadd94f06": {
     "mark": "not",
     "sentence": "A worker's health is its session file, its terminal and the readings, never an external judge's.",
@@ -560,11 +617,23 @@
     "sentence": "From this host's event log, 2026-11-17 to 2026-11-26, read-only: for factorium, each hour's average of live workers (from a worker's start to its landing or end) beside that hour's landings and red landings (a red gate or a branch that no longer merges). 215 hours, 393 workers, 349 landings.",
     "source": "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:31"
   },
+  "780fed356040": {
+    "mark": "not",
+    "sentence": "A turn first ran headless (`claude -p`), out of his sight: 「这个 session 我这里 现在打开的是看不到的是吗」, then 「我觉得应该把那个 session 都用 orca 打开成一个 tab」 (2026-12-02). A tab only resuming it to watch goes stale each turn.",
+    "source": "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:14",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+  },
   "78ef83ba2321": {
     "mark": "not",
     "sentence": "An agent looking at every finding all the time would spend its model on what fixes itself, and a session briefed once keeps rules the next cut may change.",
     "source": "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:8",
     "why": "an ADR's context: why the decision was needed, no behaviour of factorium's"
+  },
+  "7b185d75151b": {
+    "mark": "not",
+    "sentence": "A Linux-only clippy error fails the landing and names its file.",
+    "source": "docs/adr/0038-the-gate-checks-linux-too.md:37",
+    "why": "says what factorium's own gate runs (gate.sh, checks.sh), not what factorium does for a user; checks.sh holds it"
   },
   "7b6a22997151": {
     "mark": "not",
@@ -607,6 +676,11 @@
     "mark": "not",
     "sentence": "Any other tree a worker wants it makes with `orca worktree create --comment` and removes with `orca worktree rm`, never `git worktree add` or `git clone`.",
     "source": "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:38"
+  },
+  "8481faf7c5d7": {
+    "mark": "promise",
+    "sentence": "Asks and human items go at once; records only at `digest_at`, as at once they would bury the asks.",
+    "source": "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:24"
   },
   "87ae7757cc5d": {
     "mark": "promise",
@@ -668,6 +742,17 @@
     "source": "SPEC.md:572",
     "why": "a description of the design, its scope or of another system (sunfmin/homebrew-tap, afkconvoy), not a promise a run of factorium could break"
   },
+  "92eaecd1b0d3": {
+    "mark": "not",
+    "sentence": "That error passed every landing for days.",
+    "source": "docs/adr/0038-the-gate-checks-linux-too.md:10",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+  },
+  "93555b0ac63c": {
+    "mark": "promise",
+    "sentence": "Each tap and message is handled once, its event's or message's id kept in the database (ADR 0025). Only the owner's are; a tap's act is one of the seven the cards carry, else refused.",
+    "source": "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:29"
+  },
   "941db9f0ac35": {
     "mark": "not",
     "sentence": "A look (no model) every five minutes reads doctor's findings.",
@@ -678,6 +763,12 @@
     "mark": "promise",
     "sentence": "Its steps run beside the daemon's ticks as a promotion's slow gate does; the tag and the install follow on the tick after they ended, and the installed binary's proof (§4) runs beside the ticks too: the cut is recorded, made or failed with the proof's why, on the first tick after the proof ended, and until then none of the checkout's other moves is carried (factorium#242). A failed cut holds every later cut of its checkout until one of three: each tick reads it back and records it made once its tag and install hold; a cut by hand tries again; or a promotion moves the base to a commit other than the one it was cut from (the fix reaches the base only so), and the cut is owed again by the rule above.",
     "source": "SPEC.md:44"
+  },
+  "967b40ee1d5d": {
+    "mark": "not",
+    "sentence": "The fast gate ran clippy only for this host's target, macOS.",
+    "source": "docs/adr/0038-the-gate-checks-linux-too.md:7",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
   },
   "972618f2a67f": {
     "mark": "promise",
@@ -710,11 +801,21 @@
     "sentence": "大家都跑只要 CPU 挺得住。",
     "source": "docs/adr/0019-stacked-landing-gates.md:8"
   },
+  "9fd458d5b173": {
+    "mark": "promise",
+    "sentence": "Each chat runs in an interactive Claude Code session in an Orca terminal of its own in that directory, titled `飞书 · <dir name>`, on the account stablehand picks (ADR 0009), with every setting source, as his own sessions there run.",
+    "source": "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:23"
+  },
   "a0277da0c989": {
     "mark": "not",
     "sentence": "What would reopen it: a landing that harms before review can catch it (secrets, data loss, something externally visible), and then a finding that holds promotion (`factorium hold`), not an approval on every landing; or measured evidence that findings after landing cost more than review before it.",
     "source": "docs/adr/0036-a-landing-waits-for-no-review.md:20",
     "why": "context, evidence or a reopen condition, not behaviour a check can hold"
+  },
+  "a105dc137229": {
+    "mark": "promise",
+    "sentence": "A turn's prompt, every message waiting, is typed through the session's outbox (ADR 0027) once no turn runs in it: a turn he types in the tab is his, replied nowhere, and a Feishu prompt waits for its end.",
+    "source": "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:31"
   },
   "a1bfd7edb63c": {
     "mark": "promise",
@@ -762,6 +863,12 @@
     "sentence": "A landing over its crate's target is green; the crate's growth is filed once, by idle work, not argued at every landing.",
     "source": "docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md:22",
     "why": "restates lines-never-fail and the idle tasks line's filing (ADR 0014)"
+  },
+  "a95137860d24": {
+    "mark": "not",
+    "sentence": "ADR 0041 applies the owner's Feishu messages quoting a card; one quoting none only got 「引用一张卡片回复，我才知道是哪件事」.",
+    "source": "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:7",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
   },
   "a9da271a0709": {
     "mark": "promise",
@@ -812,6 +919,11 @@
     "sentence": "The owner, 2026-11-22: 「把所有的工具都变成 universal。」「把公开的工具全部在 GitHub CI 上签。」「这个密钥的环境变量可以统一配置到账号上面吗？」 A personal account has no account-wide secrets; slimfit#100 put the one copy of them in sunfmin/homebrew-tap, whose `release` workflow signs every tool (its contract: the tap's `.github/workflows/README.md`).",
     "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:14"
   },
+  "b0cba52143f9": {
+    "mark": "promise",
+    "sentence": "What a control session says to the owner reaches him on Feishu within a tick, and a hook's turn waits only on a database write.",
+    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:46"
+  },
   "b12fef398804": {
     "mark": "not",
     "sentence": "One whose answer is no JSON object, or not one as asked, is asked once more in the same session (Claude Code and Grok by `--resume`, agy by `--conversation`; Codex's session is ephemeral, so it is not), told only what was wrong and the one form the answer takes; both asks' time and tokens count, and the record says it was \"answered as asked when asked again\".",
@@ -844,10 +956,21 @@
     "sentence": "No tick waits for a heavy run: every gate and step a tick starts runs beside the ticks.",
     "source": "SPEC.md:339"
   },
+  "b804af5d2c59": {
+    "mark": "not",
+    "sentence": "A check that can fail only where no one looks does not hold anything.",
+    "source": "docs/adr/0038-the-gate-checks-linux-too.md:12",
+    "why": "a principle the ADR argues from, advice to the reader"
+  },
   "b9a5917830e2": {
     "mark": "promise",
     "sentence": "`slots = n`: n holders at most (1 is a mutex): a named resource, declared in the host's settings (`settings --resource <name> --slots <n> [--note <what it is>]`, `--remove`; a phone serves every checkout on the host, so no checkout's `factorium.toml` names it). `room`: as many as the host's readings allow: the resource `host`, which is never declared — the heavy queue, as below.",
     "source": "SPEC.md:39"
+  },
+  "bbcc55272c0d": {
+    "mark": "promise",
+    "sentence": "It answers at once and never waits on Feishu: the daemon's next tick sends each part as a card, as the bot, once, kept in the notice log as every notice is.",
+    "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:26"
   },
   "be311544eb70": {
     "mark": "not",
@@ -919,6 +1042,12 @@
     "sentence": "One binary, `factorium`. Three groups, by who uses them; the guard lets a worker run only `factorium worker …` and lets only the watch run `factorium watch …`.",
     "source": "SPEC.md:174"
   },
+  "cae13093fff6": {
+    "mark": "not",
+    "sentence": "Only the GitHub `gate` workflow, on ubuntu, saw it, and that workflow stayed red with no one watching it.",
+    "source": "docs/adr/0038-the-gate-checks-linux-too.md:10",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+  },
   "cb730b2c89f0": {
     "mark": "promise",
     "sentence": "Its merge is checked from `done` on, not only at its turn (§1.12, factorium#307). A branch that does not merge onto the proving tip is not the second red when the red before was one onto an older tip, which the branch now holds: proving moved since the worker merged what it was told (factorium#171). It is told as for a first red, with what landed since that tip and the files that conflict; past `moved_reds_max` of these in a row, it counts.",
@@ -933,6 +1062,11 @@
     "mark": "promise",
     "sentence": "The promotion waits for that issue at most `mutants_bound` from its filing.",
     "source": "docs/adr/0006-mutants-are-owed-at-promotion.md:28"
+  },
+  "cf9f8bc92af9": {
+    "mark": "promise",
+    "sentence": "Comments after the first, and the steps between, stay doctor's and `issue show`'s: a follow is three or four lines at most.",
+    "source": "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:52"
   },
   "d14d1e374722": {
     "mark": "promise",
@@ -982,6 +1116,11 @@
     "source": "README.md:72",
     "why": "says what ./gate.sh runs; gate.sh and slimfit check --help say it"
   },
+  "da7e4aee8abb": {
+    "mark": "promise",
+    "sentence": "The owner hears of an ask within a tick, wherever he is.",
+    "source": "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:42"
+  },
   "dab3e8e2ad2f": {
     "mark": "promise",
     "sentence": "The rules are those of the daemon that runs, set as it starts (a newer binary swapped to, or an older one a rollback went back to), never by another process that asks: a newer binary whose proof failed does not run the daemon, which would else be refused its own gates (factorium#241). A waiter of an older binary is refused, and execs the installed one (its own binary found before it waits, so an upgrade meanwhile does not hide it), keeping its place; an entry waiting under replaced rules is passed over until its asker asks again under the daemon's, so it holds none up.",
@@ -991,6 +1130,12 @@
     "mark": "not",
     "sentence": "**Every checkout has a proving branch**: one path.",
     "source": "SPEC.md:428"
+  },
+  "dcca97367f2b": {
+    "mark": "not",
+    "sentence": "The owner, 2026-12-02: 「我觉得每次回复之后，都得在飞书上给我一个回复，Agent 是怎么回复的？",
+    "source": "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:12",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
   },
   "dda2f7aebfb2": {
     "mark": "promise",
@@ -1078,6 +1223,17 @@
     "sentence": "Invariant, as slimfit's: **the Developer ID identity and the notary key live in sunfmin/homebrew-tap only, and only its `release` workflow signs.**",
     "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:22"
   },
+  "ec592ee22c1d": {
+    "mark": "promise",
+    "sentence": "Feishu does not redeliver: as the message listener becomes ready, and every 5 minutes, the owner's chat is listed since the last handled.",
+    "source": "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:41"
+  },
+  "ecdfc1137160": {
+    "mark": "not",
+    "sentence": "Three readings were weighed: only the issue's end; who took it, its worker's first comment and its end, with a line when none takes it; or every comment and step.",
+    "source": "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:16",
+    "why": "the readings weighed before the decision, a description"
+  },
   "ed046a99c77f": {
     "mark": "promise",
     "sentence": "A worker's or a program's entry that leaves unstarted without the owner taking it off (its waiter refused and failing to exec, or gone) keeps its place for `heavy_keep`: the same worker (or program) asking the same command again within it takes that place, not the back; so a daemon restart or a client that gives up and asks again loses no turn (factorium#193).",
@@ -1134,6 +1290,12 @@
     "sentence": "Holding starts kept every other checkout from work it could do without the CPU (reading, writing code, waiting its turn in the queue), while the queue already keeps the CPU for the urgent issue (2026-11-26: urgent issues held the host from 22:06 on, and eight issues ready since then had no worker at 22:30). The owner: 「改成加急期间不挡新的 worker。」",
     "source": "docs/adr/0015-an-urgent-issue-halts-the-host.md:33"
   },
+  "fab114e40a09": {
+    "mark": "not",
+    "sentence": "The owner learned of asks and decisions only from `factorium doctor`. On 2026-12-02 its `asks` held 5 issues waiting 132 to 226 hours (`factorium doctor | jq '.asks'`), its `decided` 1011 unread records; records came at 16 to 185 a day that week.",
+    "source": "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:7",
+    "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+  },
   "fabeef86b3c6": {
     "mark": "not",
     "sentence": "How many workers one checkout runs at once is the host's, not `factorium.toml`'s: the setting `workers_per_checkout` (`factorium settings workers_per_checkout <n>`, default 6, [ADR 0016](docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md)).",
@@ -1160,6 +1322,11 @@
     "mark": "not",
     "summary": "models/Worktrees.cfg was changed by 2 fixes in 180 days, and no registered promise's check covers it",
     "why": "models/Worktrees.cfg is the TLC config of model worktrees, not system code: factorium#187 created it with the model, factorium#189 dropped its Races constant when the claim made every process race. The promises those fixes keep (worktree-kept-with-work, no-start-over-under-worker, one owner) are already registered with check model worktrees, which runs this config; its covers name the code it stands for, which a config file is not"
+  },
+  "fdf39ef85d39": {
+    "mark": "promise",
+    "sentence": "Replies go to the message answered, each at most once, its key the idempotency key, kept as a notice's is:",
+    "source": "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:32"
   },
   "ffabe02e356c": {
     "mark": "promise",
