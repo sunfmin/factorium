@@ -11,6 +11,7 @@
 
 mod db;
 mod fakes;
+mod feishu;
 mod heavy;
 mod hosts;
 mod kept_trace;
@@ -22,6 +23,7 @@ mod trace;
 mod world;
 
 pub use fakes::*;
+pub use feishu::*;
 pub use heavy::*;
 pub use kept_trace::*;
 pub use read::*;

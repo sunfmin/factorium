@@ -96,6 +96,7 @@ impl App {
         }
         self.settle_asks(&feishu, &log, &mut did).await?;
         self.mark_digests(&feishu, &log, &mut did).await?;
+        self.follow_answers(&feishu, settings, &log, &mut did).await?;
         Ok(did)
     }
 
@@ -244,7 +245,8 @@ impl App {
             log.digest.map(|c| json!({ "from": when::utc(c.from), "until": when::utc(c.until), "parts": c.parts }));
         Ok(json!({
             "to": owner,
-            "sent": log.sent.len(),
+            "sent": log.cards().count(),
+            "follows": crate::follows::view(&log),
             "failing": log.failing,
             "last_digest": digest,
             "next_digest": when::utc(if log.digest_due(next - DAY) { now } else { next }),

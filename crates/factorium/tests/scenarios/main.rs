@@ -35,6 +35,7 @@ mod daemon;
 mod decided;
 mod doing;
 mod feishu_answers;
+mod feishu_follows;
 mod fits;
 mod fixtures;
 mod harnesses;

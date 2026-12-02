@@ -260,7 +260,7 @@ impl Blocker {
 }
 
 /// Why an issue closed when its worker landed it: this, then the commit.
-const LANDED_AS: &str = "landed as ";
+pub(crate) const LANDED_AS: &str = "landed as ";
 
 /// The reason an issue closes with when it landed as `commit`.
 pub fn landed_as(commit: &str) -> String {

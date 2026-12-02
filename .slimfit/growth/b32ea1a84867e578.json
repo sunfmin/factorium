@@ -1,0 +1,10 @@
+{
+  "tree": "9ce9355723fe00be4aa793ebd1e95ff7d2a6a9b0+d1fba762150c532c",
+  "lines": 239,
+  "serves": "factorium#509",
+  "considered": "reusing the notice log's sent/failing for follow replies (done: no new failure or doctor path), reusing Feishu reply_as (done), the existing scenario helpers (moved to the fixture and shared)",
+  "reviewer": "codex:01a23487-a479-7dd2-adf4-7bd0bb5fa4ff:default",
+  "author": "claude-code:1166ddb1-9d54-54e6-83bf-03decd27a28b:opus",
+  "cut": "In feishu.rs, share the reply command construction and invocation between reply and reply_once, adding the idempotency flag only when a key is supplied. In notices.rs and follows.rs, compute the follow counts from the Notices snapshot doctor already loaded and delete the second NoticeLog read. In domain/notice.rs and answers.rs, have cards() yield Sent values directly and remove the three callers’ tuple projections. In feishu_answers.rs and feishu_follows.rs, reuse one ask setup helper with optional worker setup.",
+  "answer": "All four made: reply_once folded into reply_as (which now answers the message_id; every reply keeps its idempotency key), doctor's follows computed by follows::view from the log notices_view loaded, cards() yields &Sent, and one World::asking setup in the fixture shared by both scenario files. What remains is the follow itself: domain course/due, the effect's tick and reply texts, and six scenarios for the acceptance criteria."
+}
