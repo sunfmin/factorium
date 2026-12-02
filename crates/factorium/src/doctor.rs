@@ -2,18 +2,18 @@
 //! `doctor` and the watch's look alike, and the owner's view it answers.
 
 use factorium_domain::idle::{Idles, idle_id};
-use factorium_domain::issue::{self, Author, IssueEvent, Issues, Status};
+use factorium_domain::issue::{self, Author, Status};
 use factorium_domain::kit::{Kits, kit_id};
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::stack::{Stacks, stack_id};
+use factorium_domain::tracker;
 use factorium_domain::{admission, daemon, decided, doctor, heavy, watch, worker};
-use factorium_domain::{issue_id, tracker};
-use factum::{Aggregate, By, StreamId, Value};
+use factum::Value;
 use serde_json::json;
 
 use crate::issues::Found;
-use crate::{Answer, App, Caller, Refusal};
+use crate::{Answer, App, Refusal};
 
 impl App {
     /// Where the landing of `worker` (as doctor names it) is in `checkout`'s stack, if it is:
@@ -94,6 +94,7 @@ impl App {
         seen.unrecorded = self.unrecorded().await?;
         seen.orphaned = self.orphaned().await?;
         seen.kept_dirs = self.work_dirs_kept();
+        seen.notices_failing = self.notices_failing(&self.settings().await?).await?;
         let dead = self.engine.dead_letters(factorium_domain::tracker::TRACKER).await?;
         if !dead.is_empty() {
             seen.dead_letters.push((factorium_domain::tracker::TRACKER.into(), dead.len()));
@@ -148,29 +149,18 @@ impl App {
     /// the question its body asks, why, when it started waiting and who left
     /// it so.
     async fn asks(&self) -> Answer<Vec<Value>> {
-        let mut asks = Vec::new();
-        for r in self.rows(tracker::asking()).await? {
-            let i = self.issue(&r.checkout, r.number).await?;
-            let stream = StreamId::new(Issues::NAME, issue_id(&r.checkout, r.number));
-            let mut history = Vec::new();
-            for e in self.engine.history(&stream).await? {
-                let by_watch = e.meta.by == By::Principal(Caller::Watch.by().into());
-                let event: IssueEvent = tracker::decode(&e).map_err(|m| Refusal::new("bad_event", m))?;
-                history.push((event, e.meta.now.0, by_watch));
-            }
-            let (since, by) = issue::asked(history).unzip();
-            asks.push(json!({
-                "issue": format!("{}#{}", i.checkout, i.number),
-                "title": i.title,
-                "question": issue::question(&i.body),
-                "why": i.reason,
-                "since": since,
-                "utc": since.map(factorium_domain::when::utc),
-                "by": by,
-            }));
-        }
-        asks.sort_by_key(|a| a["since"].as_i64());
-        Ok(asks)
+        let asks = self.ask_notices().await?.into_iter().map(|a| {
+            json!({
+                "issue": a.issue,
+                "title": a.title,
+                "question": a.question,
+                "why": a.why,
+                "since": a.since,
+                "utc": factorium_domain::when::utc(a.since),
+                "by": a.by,
+            })
+        });
+        Ok(asks.collect())
     }
 
     /// Every Decided record made after `since` (ms), in any issue's body or
@@ -297,6 +287,9 @@ impl App {
             "asks": self.asks().await?,
             // What deciders decided for the owner since `decided --read`, newest first.
             "decided": self.decided(w.decided_read).await?,
+            // What goes to the owner on Feishu (docs/adr/0040): to whom, or why nothing is sent; how many were
+            // sent, what fails to, and the last digest and the next.
+            "notices": self.notices_view(&settings).await?,
             "holds": holds,
             // Promotions waiting for their mutants issue (where slimfit holds them at the base): the issue, and
             // until when (ms, UTC, seconds left), `mutants_bound` after its filing; past it, they go on without it.

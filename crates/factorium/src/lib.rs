@@ -7,6 +7,7 @@ mod accounts;
 mod daemon;
 mod data;
 mod doctor;
+mod feishu;
 mod gate;
 mod heavy;
 mod idle;
@@ -18,6 +19,7 @@ mod load;
 mod lock;
 mod moved;
 mod needs;
+mod notices;
 mod outage;
 mod owner;
 mod pick;
@@ -117,8 +119,8 @@ pub fn default_db(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
 /// command is registered here, beside the engine (docs/adr/0001).
 fn model() -> Model {
     use factorium_domain::{
-        checkout, daemon, decided, gate, health, heavy, idle, issue, kit, line, outbox, settings, stack, tracker,
-        watch, worker,
+        checkout, daemon, decided, gate, health, heavy, idle, issue, kit, line, notice, outbox, settings, stack,
+        tracker, watch, worker,
     };
     Model::new()
         .aggregate::<checkout::Checkouts>()
@@ -181,6 +183,7 @@ fn model() -> Model {
         .command::<kit::LimitHarness>()
         .aggregate::<settings::HostSettings>()
         .command::<settings::SetSetting>()
+        .command::<settings::SetText>()
         .command::<settings::DeclareResource>()
         .aggregate::<idle::Idles>()
         .command::<idle::RecordIdle>()
@@ -210,6 +213,11 @@ fn model() -> Model {
         .command::<outbox::GiveMessage>()
         .command::<outbox::TryMessage>()
         .command::<outbox::HoldTakenMessages>()
+        .aggregate::<notice::NoticeLog>()
+        .command::<notice::RecordSent>()
+        .command::<notice::RecordFailed>()
+        .command::<notice::RecordShown>()
+        .command::<notice::CutDigest>()
         .projection(tracker::Tracker)
 }
 

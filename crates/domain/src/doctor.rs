@@ -61,6 +61,8 @@ pub struct Seen {
     /// The running entries holding a named resource whose holder is gone,
     /// and why: a command's waiter died, or its worker ended.
     pub holders_gone: Vec<(factum_core::Uuid, String)>,
+    /// Notices to the owner, and their cards' replacements, that fail to send, by key.
+    pub notices_failing: std::collections::BTreeMap<String, crate::notice::Failing>,
 }
 
 /// stablehand, as a start asks it, failing.
@@ -309,6 +311,19 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
             ),
             "nothing to do while it works: once it lands, or is closed or `issue edit --no-urgent`, the next tick \
              lifts it",
+        );
+    }
+    for (key, failing) in seen.notices_failing.iter().filter(|(_, f)| now - f.since >= s.ms(Time::NoticeBound)) {
+        add(
+            format!("notice:{key}"),
+            format!(
+                "the notice {key} to the owner has failed for {} min, {} tries; lark-cli answered: {}",
+                (now - failing.since) / 60_000,
+                failing.tries,
+                failing.said
+            ),
+            "do what lark-cli's answer says (its login: `lark-cli auth status`; the owner's open_id: the setting \
+             `feishu_owner`); each tick tries it again",
         );
     }
     stalls(seen, s, now, &mut add);

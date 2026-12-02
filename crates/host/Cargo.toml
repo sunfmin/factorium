@@ -18,6 +18,8 @@ libc = "0.2"
 # The database copy a binary is proven on (`VACUUM INTO`): factum's own rusqlite.
 rusqlite = { version = "0.42", features = ["bundled"] }
 tokio = { workspace = true, features = ["sync"] }
+# The host's time zone, which a time of day the owner sets is read in.
+jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 
 [lints]
 workspace = true

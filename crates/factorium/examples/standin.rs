@@ -13,7 +13,7 @@
 //!   whether it succeeded), `"out"` (that and its stdout), or a list of
 //!   JSON pointers into its stdout, `*` standing for each item of an array
 //!   or object. Programs the scenarios stand in for (orca, brew, stablehand,
-//!   slimfit, rolesmith, launchctl, sleep, ssh) go to the fake; any other runs for real on
+//!   slimfit, rolesmith, launchctl, sleep, ssh, lark-cli) go to the fake; any other runs for real on
 //!   both sides (git, to make a case's repo).
 //! - `{"orca": method, "args": […]}`: calls factorium's own reader of Orca
 //!   (`factorium::host::Orca`) and prints what it made of the answers.
@@ -51,7 +51,8 @@ use fakes::FakeHost;
 use serde_json::{Value, json};
 
 /// What the scenarios stand in for: the rest is real on both sides.
-const FAKED: [&str; 8] = ["orca", "brew", "stablehand", "slimfit", "rolesmith", "launchctl", "sleep", "ssh"];
+const FAKED: [&str; 9] =
+    ["orca", "brew", "stablehand", "slimfit", "rolesmith", "launchctl", "sleep", "ssh", "lark-cli"];
 
 /// The programs a side runs: the fake's world, or the machine, where
 /// stablehand runs on books of the case's own (`{dir}/.stablehand`), never

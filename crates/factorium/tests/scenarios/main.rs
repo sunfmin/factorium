@@ -53,6 +53,7 @@ mod mutants;
 mod needs;
 mod next;
 mod not_before;
+mod notices;
 mod on;
 mod one_cut;
 mod one_harness;

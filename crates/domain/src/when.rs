@@ -34,16 +34,38 @@ pub fn utc(ms: i64) -> String {
     Timestamp::from_second(secs).expect("clamped to the range").to_string()
 }
 
+/// A time of day given as `HH:MM`, as the minute of the day it is.
+pub fn minute_of_day(t: &str) -> Option<u32> {
+    let (h, m) = t.trim().split_once(':')?;
+    let (h, m) = (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+/// The latest time (ms) at or before `now` that is `minute` of the day on a
+/// clock `offset` seconds ahead of UTC.
+pub fn last_at(now: i64, offset: i64, minute: u32) -> i64 {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let local = now + offset * 1000;
+    let at = local.div_euclid(DAY) * DAY + i64::from(minute) * 60_000;
+    (if at > local { at - DAY } else { at }) - offset * 1000
+}
+
+/// `ms` on a clock `offset` seconds ahead of UTC, to the minute, with its
+/// offset: `2026-12-02 08:30 +09:00`.
+pub fn local(ms: i64, offset: i64) -> String {
+    let at = Timestamp::from_millisecond(ms + offset * 1000).unwrap_or(Timestamp::UNIX_EPOCH);
+    let t = at.to_string();
+    let sign = if offset < 0 { '-' } else { '+' };
+    let o = offset.abs() / 60;
+    format!("{} {} {sign}{:02}:{:02}", &t[..10], &t[11..16], o / 60, o % 60)
+}
+
 /// A daily window given as `22:00-07:00` (it may pass midnight), as the
 /// minutes of the day it opens and closes at; one that closes as it opens
 /// is refused.
 pub fn window(s: &str) -> Result<(u32, u32), String> {
     let bad = || format!("`{s}` is no window such as `22:00-07:00`: two times of day, HH:MM, that differ");
-    let minute = |t: &str| {
-        let (h, m) = t.trim().split_once(':')?;
-        let (h, m) = (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?);
-        (h < 24 && m < 60).then_some(h * 60 + m)
-    };
+    let minute = minute_of_day;
     let (from, to) = s.split_once('-').ok_or_else(bad)?;
     match (minute(from), minute(to)) {
         (Some(from), Some(to)) if from != to => Ok((from, to)),

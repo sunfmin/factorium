@@ -10,7 +10,9 @@ use factorium_domain::checkout::{
 use factorium_domain::kit::*;
 use factorium_domain::line::{Hold, HoldLandings, Lines};
 use factorium_domain::line_id;
-use factorium_domain::settings::{Declare, DeclareResource, Resource, Set, SetSetting, Setting};
+use factorium_domain::settings::{
+    Declare, DeclareResource, Resource, Set, SetSetting, SetText, SetTextValue, Setting, Text,
+};
 use factorium_domain::tracker::{self, shown};
 use factorium_domain::{fits, heavy};
 use factorium_harness::Harness;
@@ -156,11 +158,35 @@ impl App {
             self.submit::<SetSetting>(Set { name: name.into(), value }).await?;
         }
         let s = self.settings().await?;
-        let row = |t: Setting| json!({ "name": t.name(), "value": s.get(t), "unit": t.unit().name(), "default": t.default(), "what": t.what() });
+        let shown = |name, value, unit, default, what| json!({ "name": name, "value": value, "unit": unit, "default": default, "what": what });
+        let row = |t: Setting| shown(t.name(), json!(s.get(t)), t.unit().name(), json!(t.default()), t.what());
+        let text = |t: Text| shown(t.name(), json!(s.text(t)), "text", json!(t.default()), t.what());
         Ok(match name {
+            Some(n) if let Some(t) = Text::named(n) => text(t),
             Some(n) => row(Setting::named(n).ok_or_else(|| Refusal::new("no_setting", n))?),
-            None => Setting::all().map(row).collect(),
+            None => Setting::all().map(row).chain(Text::all().map(text)).collect(),
         })
+    }
+
+    /// `settings <name> <value>` as the CLI gives it: a text setting's value
+    /// as it is (empty unsets it), any other's as a whole number in its unit.
+    pub async fn settings_set_given(&self, name: Option<&str>, value: Option<&str>) -> Answer {
+        match (name, value) {
+            (Some(n), Some(v)) if Text::named(n).is_some() => {
+                self.submit::<SetText>(SetTextValue { name: n.into(), value: v.into() }).await?;
+                self.settings_set(Some(n), None).await
+            }
+            (n, Some(v)) => {
+                let value = v.trim().parse::<u64>().map_err(|_| {
+                    Refusal::new(
+                        "bad_value",
+                        format!("`{v}` is no whole number: {} takes one in its unit", n.unwrap_or("a setting")),
+                    )
+                })?;
+                self.settings_set(n, Some(value)).await
+            }
+            (n, None) => self.settings_set(n, None).await,
+        }
     }
 
     /// Declares the host's named resource `name` (its slots and note), or with `remove` takes it

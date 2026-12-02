@@ -199,6 +199,61 @@ fn read<'a>(head: &str, rest: impl Iterator<Item = &'a str>) -> Option<Record> {
     Some(Record { who: who.into(), what: what.trim().into(), options, chose, undo })
 }
 
+/// An option a record's `Options:` line (or an ask's question) lists, by
+/// its label: `B` of `B) keep it`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Labeled {
+    pub label: String,
+    pub text: String,
+}
+
+/// The labeled options `line` lists, `A) …  B) …` or `1) … 2) …`, in order;
+/// none unless it lists two or more, labeled in sequence from `A` or `1`.
+pub fn labeled(line: &str) -> Vec<Labeled> {
+    let mut found: Vec<(usize, usize, &str)> = Vec::new();
+    for (i, _) in line.match_indices(')') {
+        let start = line[..i].trim_end_matches(|c: char| c.is_ascii_alphanumeric()).len();
+        let label = &line[start..i];
+        let alone = line[..start].chars().next_back().is_none_or(char::is_whitespace);
+        let next = found.last().map_or_else(|| first(label), |(_, _, l)| following(l));
+        if alone && next.as_deref() == Some(label) {
+            found.push((start, i + 1, label));
+        }
+    }
+    if found.len() < 2 {
+        return Vec::new();
+    }
+    let text = |from: usize, to: usize| line[from..to].trim().trim_end_matches([';', ',']).trim().to_string();
+    let ends = found.iter().skip(1).map(|f| f.0).chain([line.len()]);
+    found
+        .iter()
+        .zip(ends)
+        .map(|((_, end, label), to)| Labeled { label: label.to_string(), text: text(*end, to) })
+        .collect()
+}
+
+/// `label` itself if it opens a sequence (`A` or `1`).
+fn first(label: &str) -> Option<String> {
+    (label == "A" || label == "1").then(|| label.to_string())
+}
+
+/// The label after `label`: `B` after `A`, `3` after `2`.
+fn following(label: &str) -> Option<String> {
+    match label.parse::<u32>() {
+        Ok(n) => Some((n + 1).to_string()),
+        Err(_) => {
+            let c = label.chars().next().filter(|c| c.is_ascii_uppercase() && *c != 'Z' && label.len() == 1)?;
+            Some(((c as u8 + 1) as char).to_string())
+        }
+    }
+}
+
+/// The label of `options` a `Chose:` line names by its first word (`B, because …`), if one.
+pub fn chosen(chose: &str, options: &[Labeled]) -> Option<String> {
+    let word: String = chose.trim().chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+    options.iter().find(|o| o.label == word).map(|o| o.label.clone())
+}
+
 /// What the owner's overrule of record `id` opens with: [`overrule_in`] reads it back by it.
 fn overrule_head(id: u64) -> String {
     format!("Felix overrules {}:", name(id))
@@ -223,11 +278,19 @@ pub fn overrule_in(id: u64, text: &str) -> Option<String> {
     Some(rest.rsplit_once("\n\n").map_or(rest, |(said, _)| said).trim().into())
 }
 
+/// What the title of the follow-up an overrule files opens with, before the record's name.
+const OVERRULE_TITLE: &str = "Overrule ";
+
+/// The record the follow-up titled `title` overrules, if it is one.
+pub fn overrule_titled(title: &str) -> Option<u64> {
+    parse(title.strip_prefix(OVERRULE_TITLE)?.split_once(':')?.0)
+}
+
 /// The follow-up an overrule of record `id`, `r`, of `issue` (closed) files,
 /// from proving's tip as `based` says: its title and body.
 pub fn overrule_issue(id: u64, r: &Record, issue: &str, text: &str, based: &str) -> (String, String) {
     let (text, d) = (text.trim(), name(id));
-    let title = format!("Overrule {d}: {}", text.lines().next().unwrap_or_default().trim());
+    let title = format!("{OVERRULE_TITLE}{d}: {}", text.lines().next().unwrap_or_default().trim());
     let fields: String = [("Options", &r.options), ("Chose", &r.chose), ("Undo", &r.undo)]
         .iter()
         .filter_map(|(k, v)| Some(format!("> {k}: {}\n", v.as_ref()?)))

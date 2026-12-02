@@ -23,6 +23,7 @@ pub mod line;
 pub mod mutants;
 pub mod needs;
 pub mod neutral;
+pub mod notice;
 pub mod outage;
 pub mod outbox;
 pub mod pick;

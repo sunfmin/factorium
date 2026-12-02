@@ -101,3 +101,24 @@ fn a_line_starting_with_a_short_run_of_backticks_or_tildes_is_no_fence() {
     assert_eq!(in_body(&body), vec![kept()]);
     assert!(in_body("`x`\n``x``\n~x").is_empty());
 }
+
+#[test]
+fn an_options_line_lists_its_labeled_options_and_chose_names_one() {
+    use factorium_domain::decided::{chosen, labeled};
+    let pairs =
+        |line: &str| -> Vec<(String, String)> { labeled(line).into_iter().map(|o| (o.label, o.text)).collect() };
+    let s = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(
+        pairs("A) every survivor  B) sampled only; C) none"),
+        [s("A", "every survivor"), s("B", "sampled only"), s("C", "none")]
+    );
+    assert_eq!(pairs("1) keep, 2) drop"), [s("1", "keep"), s("2", "drop")]);
+    assert_eq!(pairs("wait, or not"), [], "no labels");
+    assert_eq!(pairs("A) only one"), [], "one is no choice");
+    assert_eq!(pairs("B) out of A) order"), [], "a sequence starts at A");
+    assert_eq!(pairs("see (A) and fooA) then A) x B) y"), [s("A", "x"), s("B", "y")], "a label stands alone");
+    let options = labeled("A) a  B) b");
+    assert_eq!(chosen("B, because it holds", &options).as_deref(), Some("B"));
+    assert_eq!(chosen("both", &options), None);
+    assert_eq!(pairs("Y) y Z) z"), [], "a sequence starts at A, and ends at Z");
+}
