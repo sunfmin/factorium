@@ -3,6 +3,10 @@
 //! Its session is named by its id from its start, fresh or resumed, so its
 //! turn, the prompts it took and what it said are read from that one file
 //! and no other session's in the same directory. Only Claude Code runs one.
+//!
+//! What any session run in a directory says to its user is read from its
+//! file too, a piece at a time ([`Spoke`]): each turn's prompt, its final
+//! message once it ended, and each question it asks.
 
 use std::io::Write;
 
@@ -37,6 +41,37 @@ pub struct Chatted {
     pub tokens_out: u64,
     /// Whether the turn ended.
     pub ended: bool,
+}
+
+/// What a session said to its user, read from lines of its file. Times are
+/// epoch seconds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Spoke {
+    /// A turn started: what its user typed.
+    Prompted { text: String, at: u64 },
+    /// A turn ended: its final message's id and text (empty: it said none).
+    Ended { id: String, text: String, at: u64 },
+    /// It asks its user (Claude Code's AskUserQuestion): the call's id.
+    Asked { id: String, questions: Vec<Question>, at: u64 },
+}
+
+/// One question it asks: its header, its text, each option's label and
+/// description, and whether more than one may be chosen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Question {
+    pub header: String,
+    pub question: String,
+    pub options: Vec<(String, String)>,
+    pub multi: bool,
+}
+
+/// What a piece of a session's file said, and how many of its bytes are
+/// read for good: whole lines only, short of a final message not yet whole,
+/// so that the next read starts there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Read {
+    pub spoke: Vec<Spoke>,
+    pub read: usize,
 }
 
 impl Harness {
@@ -79,6 +114,25 @@ impl Harness {
         std::fs::create_dir_all(file.parent().expect("a parent"))?;
         let mut f = std::fs::File::options().create(true).append(true).open(file)?;
         f.write_all(claude_code::chat_stand_in(cwd, said, answer, ended, at).as_bytes())
+    }
+
+    /// The files of the sessions run in `cwd`, their files under `home`,
+    /// each holding one session's main lines (a subagent's are its own).
+    pub fn session_files(self, home: &Home, cwd: &str) -> Vec<std::path::PathBuf> {
+        if self != Harness::ClaudeCode {
+            return Vec::new();
+        }
+        let dir = claude_code::project_dir(home.path(), cwd);
+        let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+        let mut files: Vec<_> = files.filter(|f| f.extension().is_some_and(|e| e == "jsonl") && f.is_file()).collect();
+        files.sort();
+        files
+    }
+
+    /// What the piece `text` of a session's file said, read from a line's
+    /// start. `None`: it keeps no file to read.
+    pub fn spoke(self, text: &str) -> Option<Read> {
+        (self == Harness::ClaudeCode).then(|| claude_code::spoke(text))
     }
 
     fn chat_text(self, home: &Home, session: &str) -> Option<String> {

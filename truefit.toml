@@ -1803,26 +1803,19 @@ source = "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.m
 check = ["test"]
 
 [[promise]]
-name = "tell-answers-at-once-tick-sends-once"
-says = "It answers at once and never waits on Feishu: the daemon's next tick sends each part as a card, as the bot, once, kept in the notice log as every notice is."
-source = "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:26"
-check = ["test"]
-why = "factorium has no `truefit sim`, and no model has the notices; the command only writes the queue and one tick sends it under the daemon's lock, and told.rs sees the command send nothing, the tick send it, and the next tick send it no second time"
-
-[[promise]]
-name = "tell-queues-nothing-exits-0"
-says = "It queues nothing, says why and exits 0 (a hook must never fail its session) while `feishu_owner` is unset, for empty text, and when `<id>` is an owner chat's own session, whose answer is replied already."
-source = "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:31"
-check = ["test"]
-
-[[promise]]
 name = "reply-to-a-tell-goes-to-the-owner-chat"
-says = "The owner's reply quoting a tell goes to the owner chat as an unquoted message does, its prompt opening with「回复你在终端里说的：」and the quoted text"
-source = "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:36"
+says = "The owner's reply quoting one goes to the owner chat, its prompt opening with「回复你在终端里说的：」and the quoted text"
+source = "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md:39"
 check = ["test"]
 
 [[promise]]
-name = "tell-within-a-tick-hook-waits-on-a-write"
-says = "What a control session says to the owner reaches him on Feishu within a tick, and a hook's turn waits only on a database write."
-source = "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:46"
+name = "told-no-backlog"
+says = "what was written before is never sent"
+source = "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md:35"
+check = ["test"]
+
+[[promise]]
+name = "tell-within-a-tick"
+says = "A tell reaches the owner within a tick of its line being written."
+source = "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md:47"
 check = ["test"]

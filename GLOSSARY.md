@@ -84,10 +84,11 @@ Each command's `--help` says how it works; the ADRs say why.
   ended, or that none took it in `follow_bound`
   ([ADR 0043](docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md)).
 
-  A **tell** is a notice a terminal session of his control center queues
-  with `owner tell`, its reply or its question, sent by the next tick; his
-  reply quoting it goes to the owner chat
-  ([ADR 0044](docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md)).
+  A **tell** is what a session run in `owner_chat_dir` said to him, read
+  by the tick from its file: a turn's final message, or a question it
+  asks; never a turn the owner chat typed. His reply quoting it goes to
+  the owner chat
+  ([ADR 0045](docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md)).
 - **Owner chat**: the owner's Feishu messages that quote no card, each
   chat's typed, one turn at a time, into one interactive Claude Code
   session in `owner_chat_dir`, in an Orca tab he can watch and type in,

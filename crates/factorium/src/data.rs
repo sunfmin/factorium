@@ -157,6 +157,12 @@ impl Data {
         self.0.join("daemon.tick")
     }
 
+    /// How far the tick read each session file of `owner_chat_dir` for what it says to the
+    /// owner, and since when it reads them: gone while it reads none.
+    pub fn told(&self) -> PathBuf {
+        self.0.join("told.json")
+    }
+
     /// The binary kept to roll back to, as `<version>/bin/<name>` in it.
     pub fn binary(&self) -> PathBuf {
         self.0.join("binary")

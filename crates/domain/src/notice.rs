@@ -1,7 +1,7 @@
 //! A notice: what factorium sends the owner, wherever he is — an issue that
 //! waits for him (an ask), the owner's part of a watch report (a human
 //! item), a part of the daily digest of Decided records, or a part of what a
-//! terminal session of his control center told him (a tell) — and the record
+//! session of his control center said to him (a tell) — and the record
 //! of each one sent, so that none is sent twice (ADR 0040). How a notice is
 //! shown and sent is the effect crate's `feishu` module's alone.
 
@@ -69,8 +69,8 @@ pub struct Digest {
     pub entries: Vec<Entry>,
 }
 
-/// A part of what a terminal session told the owner (`owner tell`, ADR 0044): queued at
-/// once, sent by the next tick.
+/// A part of what a session run in `owner_chat_dir` said to the owner (ADR 0045): queued as
+/// the tick reads it from the session's file, and sent by that tick.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tell {
     /// The session that told it.
@@ -84,12 +84,17 @@ pub struct Tell {
     pub of: usize,
 }
 
+/// The key of part `part` of tell `id`: once per tell, whatever reads it again.
+pub fn tell_key(id: &str, part: usize) -> String {
+    format!("tell:{id}/{part:03}")
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
     Ask(Ask),
     Human(Human),
     Digest(Digest),
-    /// A tell's part, by its key (`tell:<id>/<part>`).
+    /// A tell's part, by its key ([`tell_key`]).
     Tell(String, Tell),
 }
 
@@ -195,7 +200,7 @@ pub struct Notices {
     /// Each answer followed on its issue (ADR 0043), by its key ([`crate::follow::key`]); its
     /// replies are kept in `sent` and `failing` under [`crate::follow::part_key`].
     pub follows: BTreeMap<String, crate::follow::Follow>,
-    /// Each tell's part queued (ADR 0044), by its key (`tell:<id>/<part>`): sent once `sent` holds it.
+    /// Each tell's part queued (ADR 0045), by its key ([`tell_key`]): sent once `sent` holds it.
     pub tells: BTreeMap<String, Tell>,
 }
 
@@ -251,7 +256,7 @@ pub enum NoticeEvent {
     },
     /// The owner's answer is followed on its issue from now (ADR 0043).
     Followed(StartFollow),
-    /// A tell's part queued, to be sent (ADR 0044).
+    /// A tell's part queued, to be sent (ADR 0045).
     Told {
         key: String,
         tell: Tell,
@@ -504,7 +509,7 @@ command!(RecordFollow, "notice.follow", NoticeLog, StartFollow, |_p| notices_id(
     crate::only(!s.follows.contains_key(&p.key), NoticeEvent::Followed(p.clone()))
 });
 
-/// A tell's parts, each under its key (`tell:<id>/<part>`), to queue.
+/// A tell's parts, each under its key ([`tell_key`]), to queue.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Queue {
     pub parts: Vec<(String, Tell)>,
