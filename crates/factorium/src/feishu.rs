@@ -186,26 +186,18 @@ impl Feishu<'_> {
 
     /// Replies `text` to message `id`, once.
     pub fn reply(&self, id: &str, text: &str) -> Result<(), String> {
-        let key = format!("re-{id}");
-        self.call(&[
-            "im",
-            "+messages-reply",
-            "--as",
-            "bot",
-            "--message-id",
-            id,
-            "--text",
-            text,
-            "--idempotency-key",
-            &key,
-        ])
-        .map(drop)
+        self.reply_as(id, "--text", text, &format!("re-{id}"))
     }
 
     /// Replies `markdown` to message `id`, once for `key` (at most 50 characters).
     pub fn reply_markdown(&self, id: &str, markdown: &str, key: &str) -> Result<(), String> {
-        let args = ["im", "+messages-reply", "--as", "bot", "--message-id", id, "--markdown", markdown];
-        self.call(&[&args[..], &["--idempotency-key", key]].concat()).map(drop)
+        self.reply_as(id, "--markdown", markdown, key)
+    }
+
+    /// Replies `body` to message `id` as `as_` says (`--text`, `--markdown`), once for `key`.
+    fn reply_as(&self, id: &str, as_: &str, body: &str, key: &str) -> Result<(), String> {
+        let args = ["im", "+messages-reply", "--as", "bot", "--message-id", id, as_, body, "--idempotency-key", key];
+        self.call(&args).map(drop)
     }
 
     /// Puts reaction `emoji` (an `emoji_type`, e.g. `OnIt`) on message `id`.

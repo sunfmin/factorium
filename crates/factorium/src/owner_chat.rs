@@ -121,11 +121,9 @@ impl App {
         chat: &str,
         c: &owner_chat::Chat,
     ) -> Answer<Vec<Value>> {
-        // What the command takes, from the same state: the daemon alone starts turns.
-        let (fresh, given) = owner_chat::next(&c.waiting);
-        if self.decide::<owner_chat::StartTurn>(owner_chat::Start { chat: chat.into() }).await?.is_empty() {
-            return Ok(Vec::new());
-        }
+        let started = self.decide::<owner_chat::StartTurn>(owner_chat::Start { chat: chat.into() }).await?;
+        let event = started.first().map(|e| serde_json::from_value(json!({ "type": e.kind, "data": e.data })));
+        let Some(Ok(owner_chat::ChatEvent::Started { fresh, given, .. })) = event else { return Ok(Vec::new()) };
         let mut did = Vec::new();
         for s in &fresh {
             let replied = feishu.reply_markdown(&s.id, "好，开始新会话。", &format!("re-{}", s.id));

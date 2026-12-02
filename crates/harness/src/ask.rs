@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::Harness;
-use crate::harness::Login;
+use crate::harness::{Login, claude_code};
 use crate::line::Line;
 
 /// Files of a user directory, each its path and text.
@@ -31,26 +31,6 @@ pub(crate) struct Headless {
     /// What its stdout `out` says it answered, or why it did not answer; it
     /// was asked on the kit's `model`, if the kit names one.
     pub(crate) read: fn(out: &str, model: Option<&str>) -> Result<Asked, String>,
-    /// The stdout it would print for `asked`: a stand-in's.
-    pub(crate) stand_in: fn(asked: &Asked) -> String,
-    /// How one turn of a session of it is taken as its owner's own sessions
-    /// in a directory take one; `None`: it takes none so.
-    pub(crate) chat: Option<Chat>,
-}
-
-/// How a harness takes one turn of a session headless with everything its
-/// owner's own sessions in that directory have: its rules, settings, tools
-/// and servers, and the permission mode its launch command gives.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Chat {
-    /// The flags, after its launch command, that take the turn read from
-    /// stdin and print each message on stdout as it comes, its last the
-    /// turn's answer.
-    pub(crate) flags: &'static str,
-    /// What its stdout `out` says the turn answered, or why it did not.
-    pub(crate) read: fn(out: &str) -> Result<Asked, String>,
-    /// The text it printed in `out` so far: what a turn ended early said.
-    pub(crate) printed: fn(out: &str) -> String,
     /// The stdout it would print for `asked`: a stand-in's.
     pub(crate) stand_in: fn(asked: &Asked) -> String,
 }
@@ -152,26 +132,25 @@ impl Harness {
     /// sessions in the directory it runs in have: its rules, settings,
     /// tools, servers and the launch command's permission mode.
     /// `ask.question` is its prompt; what it prints goes to `ask.answer` as
-    /// it comes. `None`: it takes no turn so.
+    /// it comes. `None`: it takes no turn so; only Claude Code does.
     pub fn chat_line(self, ask: &Ask) -> Option<String> {
-        self.line(ask, self.headless()?.chat?.flags)
+        (self == Harness::ClaudeCode).then(|| self.line(ask, claude_code::CHAT)).flatten()
     }
 
     /// What a turn taken by [`Harness::chat_line`] answered, read from what
     /// it printed, `out`; why not, when it did not answer.
     pub fn chatted(self, out: &str) -> Result<Asked, String> {
-        let chat = self.headless().and_then(|h| h.chat).ok_or_else(|| format!("{} takes no turn so", self.key()))?;
-        (chat.read)(out)
+        claude_code::chatted(out)
     }
 
     /// The text a turn taken by [`Harness::chat_line`] printed in `out` so far.
     pub fn chat_printed(self, out: &str) -> String {
-        self.headless().and_then(|h| h.chat).map(|c| (c.printed)(out)).unwrap_or_default()
+        claude_code::chat_printed(out)
     }
 
     /// What a stand-in for a turn taken by [`Harness::chat_line`] prints, answering `asked`.
-    pub fn chatted_stand_in(self, asked: &Asked) -> Option<String> {
-        self.headless().and_then(|h| h.chat).map(|c| (c.stand_in)(asked))
+    pub fn chatted_stand_in(self, asked: &Asked) -> String {
+        claude_code::chatted_stand_in(asked)
     }
 
     fn line(self, ask: &Ask, flags: &'static str) -> Option<String> {

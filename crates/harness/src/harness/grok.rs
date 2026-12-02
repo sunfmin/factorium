@@ -193,7 +193,6 @@ const HEADLESS: crate::ask::Headless = crate::ask::Headless {
     files: asked_files,
     read: asked,
     stand_in: asked_stand_in,
-    chat: None,
 };
 
 /// A session asked headless is configured with [`isolation`] alone.

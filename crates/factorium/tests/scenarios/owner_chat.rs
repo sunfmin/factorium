@@ -45,7 +45,7 @@ impl Claude {
             tokens_out: 50,
         };
         let file = n.map_or("said".to_string(), |n| format!("said{n}"));
-        std::fs::write(self.dir.join(file), Harness::ClaudeCode.chatted_stand_in(&asked).unwrap()).unwrap();
+        std::fs::write(self.dir.join(file), Harness::ClaudeCode.chatted_stand_in(&asked)).unwrap();
     }
 
     /// Run `n` runs `shell` before it answers.

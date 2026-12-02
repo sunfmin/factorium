@@ -262,7 +262,6 @@ const HEADLESS: crate::ask::Headless = crate::ask::Headless {
     files: crate::ask::no_files,
     read: asked,
     stand_in: asked_stand_in,
-    chat: None,
 };
 
 /// What `codex exec --json` printed: the thread in `thread.started`, its
