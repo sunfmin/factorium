@@ -609,6 +609,17 @@ stdin = """
 {"run": ["lark-cli", "api", "PATCH", "/open-apis/im/v1/messages/om_truefit_no_such_message", "--as", "bot", "--data", "{\\"content\\":\\"{}\\"}"], "read": "out"}
 """
 
+# A tap answered through a token Feishu did not give, and the chat of a message
+# that does not exist: refused, exit 1, nothing on stdout. No case lists the
+# owner's chat or runs a listener, which would take his taps: the scenarios
+# stand in for both (crates/factorium/tests/scenarios/feishu_answers.rs).
+[[standin.case]]
+name = "answers-refused"
+stdin = """
+{"run": ["lark-cli", "api", "POST", "/open-apis/interactive/v1/card/update", "--as", "bot", "--data", "{\\"token\\":\\"truefit-bogus\\",\\"card\\":{}}"], "read": "out"}
+{"run": ["lark-cli", "api", "GET", "/open-apis/im/v1/messages/om_truefit_no_such_message", "--as", "bot"], "read": "out"}
+"""
+
 # The heavy queue's design (docs/adr/0010-admission-and-the-heavy-queue.md), model-checked by TLC
 # (truefit ADR 0001): models/HeavyQueue.tla, one model checked under five
 # configs, each the smallest that still shows its properties fail on a

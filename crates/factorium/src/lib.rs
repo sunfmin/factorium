@@ -4,6 +4,7 @@
 //! so what they see is what the CLI prints.
 
 mod accounts;
+mod answers;
 mod daemon;
 mod data;
 mod doctor;
@@ -218,6 +219,8 @@ fn model() -> Model {
         .command::<notice::RecordFailed>()
         .command::<notice::RecordShown>()
         .command::<notice::CutDigest>()
+        .command::<notice::RecordHeard>()
+        .command::<notice::RecordListening>()
         .projection(tracker::Tracker)
 }
 
@@ -265,6 +268,10 @@ struct Memory {
     typing: Vec<session::Typing>,
     /// The upgrade of the daemon's own formula from the tap, running beside the ticks.
     upgrading: Option<tokio::task::JoinHandle<Result<String, String>>>,
+    /// The listeners for the owner's answers on Feishu, by the event each hears ([`answers`]).
+    listeners: std::collections::BTreeMap<&'static str, answers::Listener>,
+    /// When the owner's chat was last listed for messages no listener heard (ms).
+    listed_at: Option<i64>,
     /// The linked binary not swapped to, as its proof failed, or none; for the tick to record.
     refusal: Option<Option<factorium_domain::daemon::Refused>>,
 }

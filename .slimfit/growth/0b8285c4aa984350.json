@@ -1,0 +1,10 @@
+{
+  "tree": "deb26e0fcd3d83d2bb1bb385b88f39b01cda5f15+d1fba762150c532c",
+  "lines": 680,
+  "serves": "factorium#505",
+  "considered": "Reused the notices' Feishu module (cards, call, patch), NoticeLog's failing map and doctor's notice finding for the listeners' health, decided_overrule, issue_ready/close/comment and issue_add for the acts, and extracted mark_digests' overrule reading so the token answer and the replacement share it. Weighed and rejected: a service of its own for the listeners (ADR 0040: a child that dies is a finding, a service of its own would die unheard), parsing acts in the domain from Feishu JSON (every Feishu-specific line stays in feishu.rs).",
+  "reviewer": "codex:01a2344e-0475-79f1-8d21-5e98e84aaed8:default",
+  "author": "claude-code:f37b87a1-fb97-5170-9efa-7ff030d7e429:opus",
+  "cut": "In crates/host/src/follow.rs, keep spawn failures in Running’s stderr buffer with no child, delete Unstarted, and rely on Child::try_wait’s cached exit status. In crates/domain/src/doctor.rs, scan notices_failing once, choosing the bound and diagnostic by key. In crates/factorium/src/feishu.rs, expose digest directly and delete the digest_now wrapper used by answers.rs. In crates/factorium/src/answers.rs, pass the issue reference parsed by act into steps and drop the second split and parse. In crates/domain/src/notice.rs, inline refiled_why and refiled_of at their only call sites in answers.rs, keeping one shared formatter for the refile marker.",
+  "answer": "Made all five cuts as given (commit 'Feishu answers: the growth review's cuts'); the full factorium and host suites pass after them."
+}

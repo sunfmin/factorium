@@ -8,6 +8,7 @@
 
 pub mod brew;
 pub mod clock;
+pub mod follow;
 pub mod git;
 pub mod orca;
 pub mod procs;
@@ -17,6 +18,7 @@ pub mod shell;
 
 pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
+pub use follow::{Followed, Printed};
 pub use git::{Git, Lag, NoMerge};
 pub use orca::{Delivery, Listed, Orca, Term};
 pub use procs::Proc;

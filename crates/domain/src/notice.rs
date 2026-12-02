@@ -168,6 +168,11 @@ pub struct Notices {
     /// What fails, by key (a send's, or [`settle_key`]).
     pub failing: BTreeMap<String, Failing>,
     pub digest: Option<Cut>,
+    /// Each of the owner's answers handled: a tap's event_id, a message's message_id.
+    pub heard: std::collections::BTreeSet<String>,
+    /// The newest message of the owner's handled (ms), or when the first listener became
+    /// ready: the owner's chat is listed from it for what no listener heard.
+    pub heard_until: Option<i64>,
 }
 
 impl Notices {
@@ -201,6 +206,16 @@ pub enum NoticeEvent {
         shown: Shown,
     },
     DigestCut(Cut),
+    /// The owner's answer `id` was handled; a message's, sent at `at`.
+    Heard {
+        id: String,
+        at: Option<i64>,
+    },
+    /// Listener `key` ([`listen_key`]) is ready, at `at`.
+    Listening {
+        key: String,
+        at: i64,
+    },
 }
 
 pub struct NoticeLog;
@@ -227,6 +242,14 @@ impl Aggregate for NoticeLog {
                 }
             }
             NoticeEvent::DigestCut(cut) => s.digest = Some(cut),
+            NoticeEvent::Heard { id, at } => {
+                s.heard.insert(id);
+                s.heard_until = s.heard_until.max(at);
+            }
+            NoticeEvent::Listening { key, at } => {
+                s.failing.remove(&key);
+                s.heard_until.get_or_insert(at);
+            }
         }
     }
 }
@@ -275,3 +298,150 @@ command!(RecordShown, "notice.shown", NoticeLog, Show, |_p| notices_id(), |s, p,
 command!(CutDigest, "notice.digest", NoticeLog, Cut, |_p| notices_id(), |s, p, now| {
     crate::only(s.digest.is_none_or(|c| c.until < p.until), NoticeEvent::DigestCut(*p))
 });
+
+/// What a listener's key opens with.
+const LISTEN: &str = "listen:";
+
+/// The key a listener's failure is kept under, beside the notices': `listen:<event key>`.
+pub fn listen_key(event: &str) -> String {
+    format!("{LISTEN}{event}")
+}
+
+/// Whether `key` is a listener's ([`listen_key`]), not a notice's.
+pub fn is_listener(key: &str) -> bool {
+    key.starts_with(LISTEN)
+}
+
+/// The owner's answer `id`, a message's sent at `at`, to be handled once.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Hear {
+    pub id: String,
+    pub at: Option<i64>,
+}
+
+command!(RecordHeard, "notice.heard", NoticeLog, Hear, |_p| notices_id(), |s, p, now| {
+    crate::only(!s.heard.contains(&p.id), NoticeEvent::Heard { id: p.id.clone(), at: p.at })
+});
+
+/// Listener `key` ([`listen_key`]) is ready.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Listen {
+    pub key: String,
+}
+
+command!(RecordListening, "notice.listening", NoticeLog, Listen, |_p| notices_id(), |s, p, now| {
+    let changed = s.failing.contains_key(&p.key) || s.heard_until.is_none();
+    crate::only(changed, NoticeEvent::Listening { key: p.key.clone(), at: now.0 })
+});
+
+/// What the owner may answer on a card (ADR 0040), each named on the card as
+/// its callback's `act`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Act {
+    Ready,
+    Close,
+    CommentReady,
+    Comment,
+    Refile,
+    Overrule,
+    Choose,
+}
+
+impl Act {
+    /// Its name on a card.
+    pub fn name(self) -> String {
+        crate::named(self)
+    }
+
+    /// The act named `name`, if it is one.
+    pub fn named(name: &str) -> Option<Act> {
+        serde_json::from_value(serde_json::Value::String(name.into())).ok()
+    }
+}
+
+/// One thing an answer does, as the owner: the commands of the same names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    Ready,
+    Close,
+    Comment(String),
+    /// `decided D<n> --overrule <text>`.
+    Overrule(u64, String),
+    /// The closed issue filed again, ready, with the owner's text if any.
+    Refile(Option<String>),
+}
+
+/// What the owner's choice of `label` among `options` says: `改选 B) <its text>`;
+/// none if no option has it.
+pub fn chose(label: &str, options: &[crate::decided::Labeled]) -> Option<String> {
+    options.iter().find(|o| o.label == label).map(|o| format!("改选 {}) {}", o.label, o.text))
+}
+
+/// What act `act`, with the owner's `text` and option `label`, does to an issue standing
+/// `status` now (not as its card showed it), whose question lists `options`; `refiled`, the
+/// issue it was filed again as, if it was. Or why it does nothing, to tell the owner.
+pub fn on_issue(
+    act: Act,
+    status: Status,
+    text: Option<&str>,
+    label: Option<&str>,
+    options: &[crate::decided::Labeled],
+    refiled: Option<&str>,
+) -> Result<Vec<Step>, String> {
+    let text = text.map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+    let waits = status == Status::WaitingForHuman;
+    let closed = status == Status::Closed;
+    let said = || text.clone().ok_or_else(|| "没有写内容".to_string());
+    match act {
+        _ if closed && act != Act::Refile => Err("这件事已经关了；要重做，点「还是要做」".into()),
+        Act::Ready | Act::Choose if !waits => Err("它已经不在等你了".into()),
+        Act::Ready => Ok(vec![Step::Ready]),
+        Act::Close => Ok(vec![Step::Close]),
+        Act::Comment => Ok(vec![Step::Comment(said()?)]),
+        Act::CommentReady => {
+            let mut steps = vec![Step::Comment(said()?)];
+            steps.extend(waits.then_some(Step::Ready));
+            Ok(steps)
+        }
+        Act::Choose => {
+            let label = label.unwrap_or_default();
+            let text = chose(label, options).ok_or_else(|| format!("问题里没有选项 {label}"))?;
+            Ok(vec![Step::Comment(text), Step::Ready])
+        }
+        Act::Refile if !closed => Err("它还开着，不用重开".into()),
+        Act::Refile => match refiled {
+            Some(new) => Err(format!("已经重开过了：{new}")),
+            None => Ok(vec![Step::Refile(text)]),
+        },
+        Act::Overrule => Err("这个操作只用于决定（D<n>）".into()),
+    }
+}
+
+/// What act `act` does to record `id`, whose `Options:` line lists `options`.
+pub fn on_record(
+    act: Act,
+    id: u64,
+    text: Option<&str>,
+    label: Option<&str>,
+    options: &[crate::decided::Labeled],
+) -> Result<Vec<Step>, String> {
+    match act {
+        Act::Overrule => match text.map(str::trim).filter(|t| !t.is_empty()) {
+            Some(t) => Ok(vec![Step::Overrule(id, t.into())]),
+            None => Err("没有写内容".into()),
+        },
+        Act::Choose => {
+            let label = label.unwrap_or_default();
+            let text = chose(label, options).ok_or_else(|| format!("{} 没有选项 {label}", crate::decided::name(id)))?;
+            Ok(vec![Step::Overrule(id, text)])
+        }
+        _ => Err(format!("这个操作不用于决定（{}）", act.name())),
+    }
+}
+
+/// The line of an issue filed again that names the closed one it was filed from: a closed
+/// issue takes no comment.
+pub fn refiled_from(closed: &str) -> String {
+    format!("Filed again from {closed}, closed, on the owner's answer on Feishu.")
+}

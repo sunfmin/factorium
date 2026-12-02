@@ -193,6 +193,12 @@ pub trait Programs: Send + Sync {
         Some(self.run(program, args))
     }
 
+    /// Starts `program` to run on beside the app, its stdin held open, each line it prints
+    /// read as it comes ([`crate::follow`]): a listener.
+    fn follow(&self, program: &str, args: &[&str]) -> Box<dyn crate::Followed> {
+        crate::follow::start(program, args)
+    }
+
     /// Whether `program` is found on `PATH`: a file there that may be run.
     fn found(&self, program: &str) -> bool {
         use std::os::unix::fs::PermissionsExt;

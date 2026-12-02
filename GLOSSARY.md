@@ -75,6 +75,9 @@ Each command's `--help` says how it works; the ADRs say why.
   waiting for him), a human item (his part of a watch report), or a part
   of the daily digest of Decided records; each sent once
   ([ADR 0040](docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md)).
+  The owner answers it there, by its buttons or a reply quoting it, each
+  answer applied once as his command
+  ([ADR 0041](docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md)).
 - **doctor**: not a concept of its own: the findings computed from the
   database and the host's readings, each with how to fix it. It is the
   watch's look and the operator's view.

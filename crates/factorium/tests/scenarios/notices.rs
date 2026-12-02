@@ -19,9 +19,12 @@ fn cards(w: &World) -> Vec<(String, Value)> {
     w.host.lark.lock().unwrap().cards.clone().into_iter().collect()
 }
 
-/// The `lark-cli` commands run, oldest first.
+/// The `lark-cli` commands run that send or replace a card, oldest first: not the listeners
+/// nor their listings of the owner's chat.
 fn lark_runs(w: &World) -> Vec<String> {
-    w.host.ran.lock().unwrap().iter().filter(|r| r.starts_with("lark-cli ")).cloned().collect()
+    let ran = w.host.ran.lock().unwrap();
+    let sends = |r: &&String| r.starts_with("lark-cli im +messages-send") || r.starts_with("lark-cli api PATCH");
+    ran.iter().filter(sends).cloned().collect()
 }
 
 /// Every value of a callback in `v`, wherever it is in the card.
