@@ -1,7 +1,7 @@
 {
-  "commit": "399af0c80978f23f3c607d5e4ebfd9c7b15a09d2",
-  "date": "2026-12-01",
-  "inputs": "cfa536dd40819a629604cad8e9552513201aa15bd7733118a9a7fe4053abb63a",
+  "commit": "03785704390a7f7102b9641552481ecd533755b3",
+  "date": "2026-12-02",
+  "inputs": "cba456563b6f8b2202ba60e4c0bf90b55da365fc58d440dd003efc97e9ab93a1",
   "result": "passes",
   "traces": {
     "accept": [
@@ -14,10 +14,22 @@
     ],
     "reject": [
       {
+        "breaks": "LandingAhead",
+        "file": ".truefit/traces/heavy-urgent/reject/older-before-landing.jsonl",
+        "result": "disallowed",
+        "step": 3
+      },
+      {
         "breaks": "UrgentAhead",
         "file": ".truefit/traces/heavy-urgent/reject/older-before-urgent.jsonl",
         "result": "disallowed",
         "step": 3
+      },
+      {
+        "breaks": "Halt",
+        "file": ".truefit/traces/heavy-urgent/reject/runs-on-through-halt.jsonl",
+        "result": "disallowed",
+        "step": 5
       }
     ]
   }
