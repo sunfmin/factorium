@@ -30,7 +30,9 @@ run in the same directory and their answers are replied on Feishu already.
   terminal or by replying to it on Feishu.
 - It queues nothing, says why and exits 0 (a hook must never fail its
   session) while `feishu_owner` is unset, for empty text, and when `<id>`
-  is an owner chat's own session, whose answer is replied already.
+  is an owner chat's session with a turn of the owner chat running, whose
+  answer is replied. A turn the owner typed in that session's terminal is
+  replied by no one, so its tell is queued as any session's.
 - A tell is a notice: doctor's `notices` counts it in `sent`, and one
   failing past `notice_bound` is a finding.
 - The owner's reply quoting a tell goes to the owner chat as an unquoted
