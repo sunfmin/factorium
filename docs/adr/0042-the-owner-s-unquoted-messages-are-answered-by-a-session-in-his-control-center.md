@@ -31,8 +31,9 @@ tab」 (2026-12-02). A tab only resuming it to watch goes stale each turn.
 - A turn's prompt, every message waiting, is typed through the session's
   outbox (ADR 0027) once no turn runs in it: a turn he types in the tab is
   his, replied nowhere, and a Feishu prompt waits for its end.
-- The turn's end and answer (the session's own text after that prompt) are
-  read from its session file; the answer is replied to the last message
+- The turn's end and answer (the text of its final message, not the
+  interim lines the session says while it works) are read from its session
+  file; the answer is replied to the last message
   given, markdown, split below 30 KB. A turn past `owner_chat_bound` is
   interrupted, its terminal left open, and he is told what it had said; one
   that fails is told him and is doctor's finding `owner_chat` until a turn
