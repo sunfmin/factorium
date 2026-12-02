@@ -1,0 +1,10 @@
+{
+  "tree": "c87ae4f87475e9d59f11031c5a44cbf1d12e2a2a+d1fba762150c532c",
+  "lines": 856,
+  "serves": "factorium#504",
+  "considered": "doctor.rs's asks loop (now read from the notices' ask_notices, one home), decided.rs's overrule_in and its follow-up title (reused, the title's head made one constant), when.rs's window parser (its HH:MM part made minute_of_day, shared), the settings! registry (text settings beside it), the Programs/Said shell for lark-cli (no SDK)",
+  "reviewer": "codex:01a23438-d9c4-73a3-89c2-e5dc9ce19841:default",
+  "author": "claude-code:5cce7010-3e65-5e5a-b7e7-4f17050b5b2b:opus",
+  "cut": "In crates/domain/src/notice.rs and crates/factorium/src/feishu.rs, derive option buttons from the stored question or Options text and the chosen marker from Chose, removing the duplicate persisted fields. In crates/domain/src/decided.rs, use match_indices and borrow the label before each closing parenthesis instead of allocating and reversing it twice. In crates/domain/src/settings.rs and crates/factorium/src/owner.rs, declare text settings through the existing settings registry and share the JSON row builder while retaining type-specific validation. In crates/domain/src/notice.rs, crates/factorium/src/notices.rs and crates/factorium/src/lib.rs, use one typed card-update command for ask outcomes and digest overrules, sharing change detection, failure clearing and command registration.",
+  "answer": "Made: options and the chosen label derived in feishu.rs from the stored question and the record's Options/Chose (Ask and Entry no longer persist them); labeled() on match_indices with borrowed labels; one shown() row builder in owner.rs; one Shown enum, NoticeShown event and RecordShown command for both an ask's outcome and a digest's overrules, with one show() path. Not made: folding the text settings into the settings! registry, as its rows, Settings::get and every caller are u64 in a unit; a typed value there costs more lines than the separate Text enum. Before the review I cut the Act enum to a one-line value builder, one failure path and one digest-time helper."
+}
