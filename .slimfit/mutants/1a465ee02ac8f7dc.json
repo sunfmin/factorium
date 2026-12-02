@@ -1,0 +1,16 @@
+{
+  "tree": "bc2c7f5232baac34d15b9b3f276281fa7f1088a9+d1fba762150c532c",
+  "picker": "codex:01a23438-1e4c-7a20-9342-7f1ca5aa2d79:default",
+  "author": "claude-code:b3c62c0f-73bb-58e0-b1db-0d29c340992e:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/doctor.rs:182:93: replace > with >= in App::decided",
+        "why": "A record timestamped exactly at the read cutoff would reappear in doctor, and the added scenarios only exercise lookup by ID.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 105
+}
