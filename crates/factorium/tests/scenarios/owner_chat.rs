@@ -340,6 +340,18 @@ async fn a_long_reply_is_sent_in_parts_each_within_what_a_feishu_post_holds() {
 }
 
 #[tokio::test]
+async fn a_reply_line_longer_than_a_post_is_cut_between_characters() {
+    let (w, dir) = chatting().await;
+    let line = "长".repeat(7_000);
+    say(&w, "om_m1", "一行写长", 1_000);
+    w.tick().await;
+    answers(&w, &dir, &line).await;
+    w.tick().await;
+    let (head, tail) = ("长".repeat(6_666), "长".repeat(334));
+    assert_eq!(replies(&w), vec![("om_m1".to_string(), head), ("om_m1".to_string(), tail)]);
+}
+
+#[tokio::test]
 async fn a_terminal_closed_while_its_turn_runs_fails_the_turn_and_the_next_message_opens_one_again() {
     let (w, dir) = chatting().await;
     say(&w, "om_m1", "看看", 1_000);
