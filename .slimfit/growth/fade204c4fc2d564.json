@@ -1,0 +1,10 @@
+{
+  "tree": "91b84b833da94d33acb6643646cf86f78c082fe3+d1fba762150c532c",
+  "lines": 57,
+  "serves": "factorium#549",
+  "considered": "issue::Ref (folded into link::IssueRef, so one type names an issue); follows.rs handle() and the four other rsplit_once('#') parses (deleted); notices.rs's Overrules cache and overrules() loader (deleted, App::overrules replaces it and doctor's overruled); answers.rs refiled() title-and-body scan (deleted, the tracker's filed_from answers it); the two Based-on filing paths in answers.rs refile and doctor.rs decided_overrule (one file_from_tip). The growth left is link.rs: the typed reference with its serde, the Filed link, and the prose fallback for issues opened before it was kept.",
+  "reviewer": "codex:01a23a60-deb2-78c1-9cc8-49735e52619b:default",
+  "author": "claude-code:d795e481-d566-53e0-9f43-4ea668c0a1f0:opus",
+  "cut": "In crates/factorium/src/answers.rs, match on (step, at), keep Overrule independent of the issue, and share one no_issue fallback across Ready, Close, Comment, and Refile. In crates/factorium/src/feishu.rs, escape the issue and decision text once and reuse them in both heading formats. In crates/factorium/src/notices.rs, remove the empty-iterator guard and let the loop handle it.",
+  "answer": "Made all three cuts as given (commit 'the growth reviewer's cuts'): steps matches (step, at) with Overrule first and one (_, None) no_issue arm; entry() escapes issue and what once; mark_digests has no empty guard. Net growth 99 -> 82 lines."
+}

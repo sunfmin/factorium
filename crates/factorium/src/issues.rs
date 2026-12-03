@@ -6,6 +6,7 @@ use factorium_domain::decided;
 use factorium_domain::issue::*;
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
+use factorium_domain::link::{Filed, IssueRef};
 use factorium_domain::tracker::{self, shown};
 use factorium_domain::when;
 use factorium_domain::worker::Workers;
@@ -103,6 +104,19 @@ impl App {
         let checkout = open.checkout.clone();
         let number = self.open_issue(open).await?;
         self.issue_show(&checkout, number).await
+    }
+
+    /// An issue filed from another as `filed` says, of its checkout, ready, from the proving
+    /// tip: `title`, and `body` after the line that names the tip. The one way an issue is
+    /// filed again or for an overrule.
+    pub(crate) async fn file_from_tip(&self, filed: Filed, title: &str, body: &str) -> Answer<IssueRef> {
+        let checkout = filed.from.checkout.clone();
+        let c = self.checkout(&checkout).await?;
+        let tip = self.host.git(&c.path).fetch(&c.proving).map_err(crate::fail("git"))?;
+        let body = format!("Based on {checkout} origin/{} {tip}.\n\n{body}", c.proving);
+        let open =
+            Open { checkout: checkout.clone(), title: title.into(), body, filed: Some(filed), ..Open::default() };
+        Ok(IssueRef::new(&checkout, self.open_issue(open).await?))
     }
 
     /// Whether `worker`'s issue is marked urgent now: none started, no.
@@ -430,7 +444,7 @@ impl App {
     }
 
     pub async fn issue_ready(&self, checkout: &str, number: u64) -> Answer {
-        self.submit::<ReadyIssue>(Ref { checkout: checkout.into(), number }).await?;
+        self.submit::<ReadyIssue>(IssueRef::new(checkout, number)).await?;
         self.issue_show(checkout, number).await
     }
 

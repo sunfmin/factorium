@@ -10,13 +10,14 @@
 
 use factorium_domain::decided::{self, labeled};
 use factorium_domain::issue;
+use factorium_domain::link::{self, Filed, IssueRef};
 use factorium_domain::notice::{self, Act, Key, Notice, NoticeLog, Notices, Reply, Sent, Step};
 use factorium_domain::settings::{Settings, Text, Time};
 use factorium_host::Followed;
 use serde_json::{Value, json};
 
 use crate::feishu::{self, Feishu, MESSAGES, Message, TAPS, Tap};
-use crate::{Answer, App};
+use crate::{Answer, App, Refusal};
 
 /// How often the owner's chat is listed for messages no listener heard, ms.
 const LIST_EVERY: i64 = 5 * 60 * 1000;
@@ -214,25 +215,22 @@ impl App {
         if let Some(n) = decided::parse(on).filter(|_| on.starts_with('D')) {
             let Ok(f) = self.record(n).await else { return Ok(Err(format!("没有这条决定 {on}"))) };
             let options = f.record.options.as_deref().map(labeled).unwrap_or_default();
-            return self.steps(on, (on, 0), notice::on_record(act, n, text, label, &options)).await;
+            return self.steps(on, None, notice::on_record(act, n, text, label, &options)).await;
         }
-        let Some((checkout, number)) = on.rsplit_once('#').and_then(|(c, n)| Some((c, n.parse().ok()?))) else {
-            return Ok(Err(format!("不认识 {on}")));
-        };
-        let Ok(i) = self.issue(checkout, number).await else { return Ok(Err(format!("没有这件事 {on}"))) };
+        let Ok(at) = IssueRef::parse(on) else { return Ok(Err(format!("不认识 {on}"))) };
+        let Ok(i) = self.issue(&at.checkout, at.number).await else { return Ok(Err(format!("没有这件事 {on}"))) };
         let options = labeled(issue::question(&i.body));
-        let refiled = self.refiled(&i).await?;
-        self.steps(on, (checkout, number), notice::on_issue(act, i.status, text, label, &options, refiled.as_deref()))
-            .await
+        let refiled = self.refiled(&at).await?.map(|r| r.to_string());
+        let steps = notice::on_issue(act, i.status, text, label, &options, refiled.as_deref());
+        self.steps(on, Some(&at), steps).await
     }
 
-    /// Runs `steps` on `on`, issue `number` of `checkout` if it is one, as the owner, in order:
-    /// what they did and the issue to follow (ADR 0043), or why none ran. A close leaves no
-    /// worker to follow.
+    /// Runs `steps` on `on`, issue `at` if it is one, as the owner, in order: what they did
+    /// and the issue to follow (ADR 0043), or why none ran. A close leaves no worker to follow.
     async fn steps(
         &self,
         on: &str,
-        (checkout, number): (&str, u64),
+        at: Option<&IssueRef>,
         steps: Result<Vec<Step>, String>,
     ) -> Answer<Result<Done, String>> {
         let steps = match steps {
@@ -242,23 +240,24 @@ impl App {
         let (mut done, mut followed) = (Vec::new(), None);
         let closes = steps.contains(&Step::Close);
         for step in steps {
-            let here = || Some(on.to_string());
-            let ran = match &step {
-                Step::Ready => self.issue_ready(checkout, number).await.map(|_| (format!("{on} 继续做"), here())),
-                Step::Close => {
-                    let closed = self.issue_close(checkout, number, "Felix said not to do it, on Feishu").await;
+            let ran = match (&step, at) {
+                (Step::Overrule(n, t), _) => self.decided_overrule(&decided::name(*n), t).await.map(|a| {
+                    let at = a["commented"].as_str().or(a["filed"].as_str()).unwrap_or_default();
+                    (format!("推翻 {}，{at}", decided::name(*n)), IssueRef::parse(at).ok())
+                }),
+                (_, None) => Err(Refusal::new("no_issue", format!("{on} is no issue"))),
+                (Step::Ready, Some(i)) => {
+                    self.issue_ready(&i.checkout, i.number).await.map(|_| (format!("{on} 继续做"), at.cloned()))
+                }
+                (Step::Close, Some(i)) => {
+                    let closed = self.issue_close(&i.checkout, i.number, "Felix said not to do it, on Feishu").await;
                     closed.map(|_| (format!("{on} 不做了"), None))
                 }
-                Step::Comment(t) => {
-                    self.issue_comment(checkout, number, t).await.map(|_| (format!("已转给 {on}"), here()))
+                (Step::Comment(t), Some(i)) => {
+                    self.issue_comment(&i.checkout, i.number, t).await.map(|_| (format!("已转给 {on}"), at.cloned()))
                 }
-                Step::Overrule(n, t) => self.decided_overrule(&decided::name(*n), t).await.map(|a| {
-                    let at = a["commented"].as_str().or(a["filed"].as_str()).unwrap_or_default().to_string();
-                    (format!("推翻 {}，{at}", decided::name(*n)), Some(at))
-                }),
-                Step::Refile(t) => {
-                    let new = self.refile(checkout, number, t.as_deref()).await;
-                    new.map(|new| (format!("重开为 {new}"), Some(new)))
+                (Step::Refile(t), Some(i)) => {
+                    self.refile(i, t.as_deref()).await.map(|new| (format!("重开为 {new}"), Some(new)))
                 }
             };
             match ran {
@@ -278,50 +277,35 @@ impl App {
         Ok(Ok(Done { said: done.join("；"), followed: followed.filter(|_| !closes) }))
     }
 
-    /// Files closed issue `number` of `checkout` again, ready, from the proving tip: its title,
-    /// its body, the owner's `text`, why, and the closed one it is filed from.
-    async fn refile(&self, checkout: &str, number: u64, text: Option<&str>) -> Answer<String> {
-        let (i, c) = (self.issue(checkout, number).await?, self.checkout(checkout).await?);
-        let tip = self.host.git(&c.path).fetch(&c.proving).map_err(crate::fail("git"))?;
+    /// Files closed issue `at` again, ready, from the proving tip: its title, its body, the
+    /// owner's `text`, why, and the closed one it is filed from.
+    async fn refile(&self, at: &IssueRef, text: Option<&str>) -> Answer<IssueRef> {
+        let i = self.issue(&at.checkout, at.number).await?;
         let body = i.body.lines().skip_while(|l| l.trim().is_empty() || l.starts_with("Based on ")).collect::<Vec<_>>();
         let said = text.map(|t| format!("\n\nThe owner, on Feishu: {}", t.trim())).unwrap_or_default();
         let why = match i.landed_as() {
             Some(_) => "Felix wants this changed after it landed.",
             None => "Felix reversed this issue's close.",
         };
-        let from = notice::refiled_from(&format!("{checkout}#{number}"));
-        let based = format!("Based on {checkout} origin/{} {tip}.", c.proving);
-        let body = format!("{based}\n\n{}{said}\n\n{why}\n{from}\n", body.join("\n"));
-        let added = self.issue_add(checkout, &i.title, &body, false, &[]).await?;
-        Ok(format!("{checkout}#{}", added["number"]))
+        let from = link::refiled_from(at);
+        let body = format!("{}{said}\n\n{why}\n{from}\n", body.join("\n"));
+        self.file_from_tip(Filed { from: at.clone(), overrules: None }, &i.title, &body).await
     }
 
-    /// The issue closed issue `i` was filed again as, if it was: one of its checkout's, of its
-    /// title, whose body names it.
-    async fn refiled(&self, i: &issue::Issue) -> Answer<Option<String>> {
-        let closed = format!("{}#{}", i.checkout, i.number);
-        for r in self.rows(factorium_domain::tracker::issues(Some(&i.checkout), true)).await? {
-            if r.number > i.number && r.title == i.title {
-                let body = self.issue(&r.checkout, r.number).await?.body;
-                if body.lines().any(|l| l == notice::refiled_from(&closed)) {
-                    return Ok(Some(format!("{}#{}", r.checkout, r.number)));
-                }
-            }
-        }
-        Ok(None)
+    /// The issue closed issue `at` was filed again as, if it was, as the tracker keeps it.
+    async fn refiled(&self, at: &IssueRef) -> Answer<Option<IssueRef>> {
+        let rows = self.rows(factorium_domain::tracker::filed_from(at)).await?;
+        Ok(rows.into_iter().find(|r| r.overrules.is_none()).map(|r| IssueRef::new(&r.checkout, r.number)))
     }
 
     /// The card `sent` is as what it shows stands now.
     async fn card_now(&self, feishu: &Feishu<'_>, sent: &Sent) -> Answer<Value> {
-        if let Notice::Ask(a) = &sent.notice
-            && let Some((checkout, number)) = a.issue.rsplit_once('#')
-        {
-            let history = self.issue_history(checkout, number.parse().unwrap_or_default()).await?;
+        if let Notice::Ask(a) = &sent.notice {
+            let history = self.issue_history(&a.issue.checkout, a.issue.number).await?;
             return Ok(feishu.ask_now(a, notice::outcome(history, a.since).as_ref()));
         }
         if let Notice::Digest(d) = &sent.notice {
-            let mut o = self.overrules().await?;
-            return Ok(feishu.digest(d, &self.overruled_on(&mut o, d).await?));
+            return Ok(feishu.digest(d, &self.overruled_on(d).await?));
         }
         Ok(json!({ "body": { "elements": [] } }))
     }
@@ -349,7 +333,7 @@ impl App {
                 None => Err(if told.is_some() { NO_CHAT } else { UNQUOTED }.to_string()),
             },
             Some(Sent { notice: Notice::Ask(a), .. }) => {
-                self.act(Act::CommentReady, &a.issue, Some(text), None).await?
+                self.act(Act::CommentReady, &a.issue.to_string(), Some(text), None).await?
             }
             Some(Sent { notice: Notice::Digest(d), .. }) => match d.entries.as_slice() {
                 [e] => self.act(Act::Overrule, &e.id, Some(text), None).await?,
@@ -403,13 +387,13 @@ impl App {
 /// What an answer did, to tell the owner, and the issue it acted on, to follow (ADR 0043).
 struct Done {
     said: String,
-    followed: Option<String>,
+    followed: Option<IssueRef>,
 }
 
 /// Whether `on` is what card `sent` is about: its ask's issue, or a record of its digest's.
 fn on_card(sent: &Sent, on: &str) -> bool {
     match &sent.notice {
-        Notice::Ask(a) => a.issue == on,
+        Notice::Ask(a) => a.issue.to_string() == on,
         Notice::Digest(d) => d.entries.iter().any(|e| e.id == on),
         _ => false,
     }

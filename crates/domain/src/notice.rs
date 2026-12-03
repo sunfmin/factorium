@@ -13,12 +13,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::command;
 use crate::issue::{Asker, IssueEvent, Status};
+use crate::link::IssueRef;
 
 /// An issue waiting for the owner, as it was when it started to.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ask {
-    /// checkout#number.
-    pub issue: String,
+    pub issue: IssueRef,
     pub title: String,
     pub why: Option<String>,
     pub question: String,
@@ -37,13 +37,12 @@ pub struct Human {
 }
 
 /// A Decided record as the digest lists it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// `D<n>`.
     pub id: String,
     pub checkout: String,
-    /// checkout#number.
-    pub issue: String,
+    pub issue: IssueRef,
     pub what: String,
     pub options: Option<String>,
     pub chose: Option<String>,
@@ -54,7 +53,7 @@ impl Entry {
     /// Record `r`, numbered `id`, of issue `number` of `checkout`, as the digest lists it.
     pub fn of(r: &crate::decided::Record, id: u64, checkout: &str, number: u64) -> Entry {
         let (options, chose, undo, what) = (r.options.clone(), r.chose.clone(), r.undo.clone(), r.what.clone());
-        let (id, issue) = (crate::decided::name(id), format!("{checkout}#{number}"));
+        let (id, issue) = (crate::decided::name(id), IssueRef::new(checkout, number));
         Entry { id, checkout: checkout.into(), issue, what, options, chose, undo }
     }
 }
@@ -606,12 +605,6 @@ pub fn on_record(
         Act::Choose => Ok(vec![Step::Overrule(id, chose(label, options, &format!("{} ", crate::decided::name(id)))?)]),
         _ => Err(format!("这个操作不用于决定（{}）", act.name())),
     }
-}
-
-/// The line of an issue filed again that names the closed one it was filed from: a closed
-/// issue takes no comment.
-pub fn refiled_from(closed: &str) -> String {
-    format!("Filed again from {closed}, closed, on the owner's answer on Feishu.")
 }
 
 /// The owner's answer `answer` followed on its issue from now: the command's params and the

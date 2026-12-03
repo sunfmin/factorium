@@ -369,3 +369,29 @@ async fn a_digest_card_is_replaced_at_each_overrule_of_a_record_on_it() {
     let t2 = text(&shown());
     assert!(t2.contains("已推翻</font> **D1**") && t2.contains("已推翻</font> **D2**"), "{t2}");
 }
+
+#[tokio::test]
+async fn an_overrule_comment_on_another_issue_overrules_the_record_neither_in_doctor_nor_on_the_digest() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.app
+        .issue_add("web", "One", "Decided (worker, for Felix): kept v1\nChose: v1\nUndo: use v2", false, &[])
+        .await
+        .unwrap();
+    w.app.issue_add("web", "Two", "body", false, &[]).await.unwrap();
+    owner_set(&w).await;
+    w.tick().await;
+    let (msg, _) = cards(&w)[0].clone();
+
+    // Written by hand on web#2, not D1's issue nor a follow-up filed for it.
+    w.app.issue_comment("web", 2, "Felix overrules D1: use v2").await.unwrap();
+    let t = w.tick().await;
+    let card = text(&w.host.lark.lock().unwrap().cards[&msg].clone());
+    let doctor = w.app.decided_view(false, Some("D1")).await.unwrap();
+    assert_eq!(
+        (doctor["overruled"].clone(), card.contains("已推翻")),
+        (json!([]), false),
+        "doctor and the digest agree: {doctor} {card} {:?}",
+        t.notices
+    );
+}
