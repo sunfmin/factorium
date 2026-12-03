@@ -118,9 +118,6 @@ impl OnEnded for Moving {
     fn dir(&self) -> &std::path::Path {
         &self.dir
     }
-    fn moves_line(&self) -> bool {
-        true
-    }
 }
 
 impl Moving {
@@ -234,8 +231,7 @@ impl App {
     /// green or red ([`App::layer_gated`]); a promotion recorded red, or the base fast-forwarded
     /// ([`App::promote_gated`]). Its work dir goes either way.
     async fn gate_finish(&self, moving: Moving, ended: GateEnded) -> Answer<Did> {
-        let (kind, dir) = (moving.kind(), moving.dir.clone());
-        let checkout = moving.checkout.clone();
+        let (kind, dir, checkout) = (moving.kind(), moving.dir.clone(), moving.checkout.clone());
         let did = self.gate_ended(moving, ended).await;
         let _ = self.work_dir_done(kind, &checkout, &dir);
         did

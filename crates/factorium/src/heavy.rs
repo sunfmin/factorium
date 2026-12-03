@@ -171,7 +171,9 @@ pub(crate) trait OnEnded: std::any::Any + Send {
     /// The work dir it runs in.
     fn dir(&self) -> &Path;
     /// Whether it moves a line: a restart waits until a tick collected it ([`crate::beside`]).
-    fn moves_line(&self) -> bool;
+    fn moves_line(&self) -> bool {
+        true
+    }
 }
 
 /// A run beside the ticks and what it is for, kept as one.
@@ -417,19 +419,14 @@ impl App {
         Ok(ended.into_iter().filter_map(|(of, e)| any(of).downcast::<F>().ok().map(|f| (*f, e))).collect())
     }
 
-    /// The daemon stops or is replaced: every job beside the ticks ends with it, what each was
-    /// for let go.
-    pub(crate) async fn beside_end(&self) {
-        let _ = self.beside_where(|_| true, false, true).await;
-    }
-
     /// Whether a job beside the ticks for an `F` that `pick` picks is kept, ended or not.
     pub(crate) fn beside_runs<F: OnEnded>(&self, pick: impl Fn(&F) -> bool) -> bool {
         self.beside_any::<Beside>(|b| b.of::<F>().is_some_and(&pick))
     }
 
-    /// [`App::beside`] of what `pick` picks; `end`: none may outlive the daemon.
-    async fn beside_where(
+    /// [`App::beside`] of what `pick` picks; `end`: the daemon stops or is replaced, and none may
+    /// outlive it.
+    pub(crate) async fn beside_where(
         &self,
         pick: impl Fn(&Beside) -> bool,
         busy: bool,

@@ -48,9 +48,6 @@ impl OnEnded for Cutting {
     fn dir(&self) -> &std::path::Path {
         &self.dir
     }
-    fn moves_line(&self) -> bool {
-        true
-    }
 }
 
 impl App {
@@ -96,8 +93,8 @@ impl App {
                 return Ok(Err(format!("a move of {} ended while it ran: {}", c.name, ended.unwrap_err())));
             };
             self.cut_ran(&c, cutting, rans).await
-        };
-        let did = did.await;
+        }
+        .await;
         let _ = self.work_dir_done(LineDir::Cut, &checkout, &dir);
         did
     }
