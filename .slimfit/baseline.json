@@ -2,8 +2,8 @@
   "suites": {
     "rust": {
       "prod_lines": 21256,
-      "test_lines": 21400,
-      "tests": 702,
+      "test_lines": 21733,
+      "tests": 703,
       "failures": 0,
       "test_seconds": 186.755,
       "covered_lines": 13109,
@@ -361,6 +361,78 @@
       "test": "factorium::scenarios::line::a_failed_cut_waits_for_a_newer_promotion",
       "hash": "9c6cbaca02224722",
       "reason": "Pure domain test that re-promoting the same commit keeps cut_failed and a new commit clears it; the scenario never re-promotes the failed commit. 4 ms: nothing to save."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_failed_cut_is_a_finding_and_waits_for_a_new_promotion",
+      "hash": "e7169d8815fb8205",
+      "reason": "its cut step fails on both tries (finding naming both tries, no third try, a new promotion cuts again); the other's step fails once and installs: a setup that fails always cannot also succeed on retry"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_that_ended_after_its_version_commit_and_tag_leaves_the_next_one_its_number",
+      "hash": "009ac8f036332c15",
+      "reason": "asserts the tag left in the checkout and that the next cut is v0.1.0 again in commit and tag; the work-dir test asserts only where the cut runs, with a different cut step"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_of_the_daemons_own_formula_asks_for_a_restart",
+      "hash": "2d3e39cf756ef99b",
+      "reason": "asserts the proof on a database copy, the old keg kept until the swap and removed after, and no restart for another formula; the relink test's stale_link fake removes the old keg, so folding them would change what 'kept for a link back' checks"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_checkout_is_idle_and_its_landings_unheld_whatever_another_checkout_s_workers_and_hold_do",
+      "hash": "96b342c491f16d8c",
+      "reason": "asserts per-checkout idleness and hold across two checkouts; the daemon tick test asserts only fetch and move timings on one checkout"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::promote_and_cut_by_hand_run_now_and_factorium_commits_as_the_hosts_identity_or_its_own",
+      "hash": "9f60be6c0fb8bd41",
+      "reason": "asserts promote/cut by hand and the commit author from the host's gitconfig or factorium's own; the daemon tick test asserts none of these"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_red_slow_gate_holds_the_base_and_is_a_finding_until_a_new_tip",
+      "hash": "22137b5596b12f23",
+      "reason": "asserts a red slow gate holds main, is a finding, is not regated on the same tip and promotes a new green tip; the cut-retry test checks a cut step, not the slow gate"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_gate_reading_tags_sees_origins_tags_in_the_line_s_work_dirs",
+      "hash": "2c77b1b3fd48d31a",
+      "reason": "asserts git describe --tags sees origin's tags in the line's work dirs; the mtime test's gate reads mtimes, not tags"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_promotion_of_a_tip_a_green_landing_pushed_runs_only_the_slow_steps_or_none_if_they_are_the_fast_gate",
+      "hash": "e250bc92e172f523",
+      "reason": "asserts which gates a promotion runs and doctor's gated record on a green slow gate; the other's slow gate is red, a conflicting factorium.toml"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_finding",
+      "hash": "1ead9e78f833c985",
+      "reason": "asserts the cut's retry wait, its install and no finding; the terminal test asserts only the landed worker's terminal is closed"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on",
+      "hash": "07196a5d9a8a7268",
+      "reason": "asserts a binary refused on the database copy: links put back, refusal finding, no second proof; the other fails on a relink, a conflicting fake brew/binary setup"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_from_the_cli_restarts_the_daemon_onto_the_new_binary",
+      "hash": "6b7a311fd25e9d54",
+      "reason": "asserts a busy checkout is not cut by the daemon and a cut by hand in another process makes the next tick restart; the relink test cuts on an idle tick with a stale link"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_factorium_turns_promotion_red_and_stays",
+      "hash": "5b27cf6e96d08c07",
+      "reason": "asserts promotion goes red when main moved outside factorium and main is not moved over; the other's slow gate is red by its own command, a different cause"
     }
   ],
   "kept_files": [
@@ -371,14 +443,6 @@
       "commits_90d": 34,
       "commits_total": 34,
       "reason": "deepened by factorium#93 (docs/adr/0003): one pass for the tick, two moves for the owner, the cut in line/cut.rs; no commit has touched it since, its churn predates that change"
-    },
-    {
-      "suite": "rust",
-      "file": "crates/domain/src/issue.rs",
-      "prod_lines": 608,
-      "commits_90d": 24,
-      "commits_total": 24,
-      "reason": "Deep already: one aggregate (Issue, its events, evolve) behind small commands; the 17 other files that use it go through commands and queries (waits_for, blocked_by, records, asked) and never name the events of waiting or numbering (BlockedBy/Unblocked/…Across/DecidedNumbered appear only here). Size is ~20 one-rule commands plus wait() and Decided placement, each needing Issue's state; splitting waits or numbering out would move code and widen the interface (Issue internals pub) without concentrating anything. Tests go through the public functions only."
     },
     {
       "suite": "rust",
@@ -427,6 +491,14 @@
       "commits_90d": 106,
       "commits_total": 106,
       "reason": "Kept again (factorium#518), smaller than at its last keep (230 prod lines, was 255). The tick is the composition root: pass() orders every step that moves without a command, and each step's rules live behind deeper modules (line.rs lines(), load.rs, swap.rs, daemon/start.rs start_one since #402, daemon/process.rs, notices/feishu hear/notify, upgrade.rs, domain admission/bump/worker/daemon Steps). Of the 106 commits in 90 days, nearly all touch 1-6 lines: one Tick field, its logged() line and its call in pass() for a new step (Feishu notices and answers, fetch timings, parked resume, urgent halt), which is exactly the order this file exists to hold; the big moves out already happened (#402 -128, process.rs -173). Interface stays small (tick, after, Tick::line; listed/live_workers are the shared reads 10+ modules use) and scenarios test through tick() only. Tick::logged() lists the fields that make a tick worth logging on purpose (closed, bumped, held, watch, restart are not), so it cannot be derived. bumps (one call) and resume_parked (one call) moving out would relocate private helpers, not add depth."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/issue.rs",
+      "prod_lines": 714,
+      "commits_90d": 48,
+      "commits_total": 48,
+      "reason": "Deep still: one aggregate (Issue, its events, evolve) behind ~20 one-rule commands and a few queries; every pub helper has callers outside (issues.rs, moved.rs, follows.rs, wait.rs, life.rs, doctor, watch), and blocked_by/blocked_across/waits_for each feed a distinct JSON field or CLI name. Growth since the last keep (608->714 lines) is new rules added in this one home: Doing (status as answered), filed links (typed issue reference), no_body, urgency, not a concept spread out. Waits and Decided numbering need Issue's state and its events; splitting them out moves code and widens Issue's interface without concentrating anything. Tests go through the commands and the CLI only."
     }
   ],
   "kept_levels": [
@@ -441,7 +513,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 276,
-      "test_seconds": 398.02
+      "test_seconds": 376.093
     }
   }
 }

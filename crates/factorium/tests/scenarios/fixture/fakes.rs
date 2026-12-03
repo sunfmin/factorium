@@ -976,7 +976,9 @@ impl FakeStablehand {
                     .map(|(n, a)| {
                         let limit = self.limits.get(n).filter(|l| l.is_none_or(|t| t > now));
                         let limit = limit.map(|l| json!({ "resets_at": l.map(factorium_domain::when::utc), "window": null }));
-                        let pace = if limit.is_some() { "used_up" } else { "steady" };
+                        // Stablehand: used up under a limit, else unknown with no fresh reading,
+                        // and the stand-in keeps none.
+                        let pace = if limit.is_some() { "used_up" } else { "unknown" };
                         json!({ "name": n, "engine": a.engine, "off": a.off, "pace": pace, "limit": limit, "windows": [], "balances": [] })
                     })
                     .collect();
@@ -1071,7 +1073,7 @@ impl FakeStablehand {
             if of.is_empty() {
                 let said = format!(
                     "no {engine} account is kept: skipped; add one with `stablehand account add <name> --engine {engine}`, \
-                     or `stablehand account scan --add`"
+                     or for its bound logins in homes here, `stablehand account scan --add`"
                 );
                 why.push(json!({ "engine": engine, "model": model, "account": null, "reason": "no_account", "why": said, "until": null }));
                 continue;
