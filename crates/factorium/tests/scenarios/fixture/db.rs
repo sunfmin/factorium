@@ -204,6 +204,29 @@ impl World {
         self.sql().query_row("SELECT count(*) FROM events WHERE kind = ?1", [kind], |r| r.get(0)).unwrap()
     }
 
+    /// Every row of every table, each table by name: two equal answers mean
+    /// nothing was stored between them.
+    pub fn stored(&self) -> String {
+        let db = self.sql();
+        let tables: Vec<String> = db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let mut all = String::new();
+        for table in tables {
+            let mut rows = db.prepare(&format!("SELECT * FROM \"{table}\"")).unwrap();
+            let n = rows.column_count();
+            let rows = rows.query_map([], |r| {
+                (0..n).map(|i| r.get::<_, rusqlite::types::Value>(i)).collect::<Result<Vec<_>, _>>()
+            });
+            all.push_str(&format!("{table}: {:?}\n", rows.unwrap().map(Result::unwrap).collect::<Vec<_>>()));
+        }
+        all
+    }
+
     /// An event the tracker cannot read: a checkout added with no data.
     pub fn a_dead_letter_for_the_tracker(&self) {
         let (event, stream) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());

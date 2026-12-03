@@ -110,6 +110,20 @@ fn the_owner_marks_an_issue_urgent_from_the_start_and_by_an_edit_either_way() {
     assert_eq!((list[0]["urgent"].clone(), list[1]["urgent"].clone()), (json!(false), json!(true)), "{list}");
 }
 
+/// Urgent is the owner's mark: `worker file` has no `--urgent`.
+#[test]
+fn a_worker_cannot_file_an_issue_urgent() {
+    let dir = Dir::new();
+    let out = bin(&dir)
+        .args(["worker", "file", "web", "Now", "--body-file", "-", "--urgent"])
+        .env("FACTORIUM_WORKER", "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{said}");
+    assert!(said.contains("unexpected argument '--urgent'"), "{said}");
+}
+
 #[test]
 fn the_owner_overrules_a_decided_record_from_the_cli() {
     let dir = Dir::new();

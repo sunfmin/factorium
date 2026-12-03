@@ -189,6 +189,8 @@ async fn a_failed_cut_is_a_finding_and_waits_for_a_new_promotion() {
     w.advance(15);
     assert!(w.tick().await.lines.is_empty(), "tried once more only");
     assert!(w.host.brewed().is_empty());
+    let remote = w.dir.join("remotes/web.git");
+    assert!(w.git(&remote, &["rev-parse", "v0.1.0"]).is_err(), "no tag before its steps pass");
     // The fix lands and is promoted: the settled line cuts again by itself (factorium#251).
     w.push_by_hand("web", "proving", "factorium.toml", "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"true\"]\n");
     w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();

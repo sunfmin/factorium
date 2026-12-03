@@ -1,0 +1,54 @@
+//! `packaging/release.sh build` at a tag (docs/adr/0004): the cut committed
+//! the version, so the build only checks Cargo.toml says the tag's; run on a
+//! copy of the script, with `cargo` stubbed to answer Cargo.toml's version
+//! and to log what it was asked.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// A repo whose Cargo.toml says 0.1.0, holding the release script, and a
+/// `cargo` stub on its PATH.
+fn repo() -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join("factorium-release").join(uuid::Uuid::now_v7().to_string());
+    std::fs::create_dir_all(dir.join("packaging")).unwrap();
+    std::fs::create_dir_all(dir.join("stubs")).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    std::fs::copy(root.join("packaging/release.sh"), dir.join("packaging/release.sh")).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "[workspace.package]\nversion = \"0.1.0\"\n").unwrap();
+    let cargo = "#!/bin/sh\necho \"$*\" >>cargo.log\n\
+                 [ \"$1\" = pkgid ] && echo \"path+file:///x#factorium@$(sed -n 's/^version = \"\\(.*\\)\"$/\\1/p' Cargo.toml)\"\n\
+                 exit 0\n";
+    for (stub, body) in [("cargo", cargo), ("rustup", "#!/bin/sh\n"), ("lipo", "#!/bin/sh\nexit 1\n")] {
+        std::fs::write(dir.join("stubs").join(stub), body).unwrap();
+        std::fs::set_permissions(dir.join("stubs").join(stub), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    dir
+}
+
+fn build(dir: &Path, tag: &str) -> Output {
+    let path = format!("{}:{}", dir.join("stubs").display(), std::env::var("PATH").unwrap());
+    Command::new("sh")
+        .args(["packaging/release.sh", "build", tag, "out"])
+        .current_dir(dir)
+        .env("PATH", path)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn build_at_a_tag_only_checks_cargo_toml_says_its_version() {
+    let dir = repo();
+    let other = build(&dir, "v9.9.9");
+    let said = String::from_utf8_lossy(&other.stderr);
+    assert_eq!(other.status.code(), Some(1), "{said}");
+    assert!(said.contains("Cargo.toml says 0.1.0, not 9.9.9"), "{said}");
+    let toml = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+    assert!(toml.contains("version = \"0.1.0\""), "the build sets no version: {toml}");
+    let log = std::fs::read_to_string(dir.join("cargo.log")).unwrap();
+    assert!(!log.contains("build"), "nothing is built at another version: {log}");
+    // At the version Cargo.toml says it goes on to build.
+    build(&dir, "v0.1.0");
+    let log = std::fs::read_to_string(dir.join("cargo.log")).unwrap();
+    assert!(log.contains("build --release"), "{log}");
+}
