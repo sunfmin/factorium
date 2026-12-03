@@ -38,6 +38,7 @@ use factorium_domain::line_id;
 use factorium_domain::outbox::Sender;
 use factorium_domain::settings::Setting;
 use factorium_domain::stack::{Stacks, stack_id};
+use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{self as w, Workers};
 use factorium_host::{Git, Lag, NoMerge, Ran};
 use factum::Uuid;
@@ -172,9 +173,10 @@ impl App {
     /// promotion and cut as its line says each is due, but none of a kind
     /// whose move of that checkout runs on ([`App::runs`]); then its local base following origin's
     /// as last fetched, whatever left it behind. Answers what landed, what else moved, each
-    /// fetch, and each move that took [`MOVE_KEPT_MS`] or more.
-    pub(crate) async fn lines(&self, checkouts: &[Checkout]) -> Answer<Pass> {
-        let fetched = self.fetch_lines(checkouts).await?;
+    /// fetch, and each move that took [`MOVE_KEPT_MS`] or more. `live`: the pass's live
+    /// workers, read again here once the landings changed them.
+    pub(crate) async fn lines(&self, checkouts: &[Checkout], live: &mut Vec<WorkerRow>) -> Answer<Pass> {
+        let fetched = self.fetch_lines(checkouts, live).await?;
         let listed = self.mutants_ended();
         let (mut landed, mut lines, mut moves) = (Vec::new(), Vec::new(), Steps::at(self.now()));
         for (moving, ended) in self.beside::<Moving>(|_| true, false).await? {
@@ -190,16 +192,19 @@ impl App {
         lines.extend(self.cuts_proven().await?);
         moves.ended("proven cuts", self.now());
         for c in checkouts {
-            landed.extend(self.landings(c).await?);
+            landed.extend(self.landings(c, live).await?);
             moves.ended(&format!("the landings of {}", c.name), self.now());
         }
+        // Read again: the landings ended the workers that landed and sent back to work those
+        // red; the landings waiting their turn and a checkout's idleness are judged by what is left.
+        *live = self.live_workers().await?;
         // Once proving moved: a landing not stacked that no longer merges onto the tip leaves the line.
-        landed.extend(self.check_waiting(checkouts).await?);
+        landed.extend(self.check_waiting(checkouts, live).await?);
         moves.ended("the landings waiting their turn", self.now());
         for c in checkouts {
             for mv in [Move::Promote, Move::Cut] {
                 if !self.runs(c, mv) {
-                    lines.extend(self.carry(c, mv, false).await?.ok());
+                    lines.extend(self.carry(c, mv, false, live).await?.ok());
                 }
                 let what = if mv == Move::Cut { "cut" } else { "promotion" };
                 moves.ended(&format!("the {what} of {}", c.name), self.now());
@@ -271,8 +276,8 @@ impl App {
         }
     }
 
-    /// Carries out `mv` on `c` if its line says it is due now.
-    async fn carry(&self, c: &Checkout, mv: Move, by_hand: bool) -> Answer<Did> {
+    /// Carries out `mv` on `c` if its line says it is due now, its `live` workers as they are.
+    async fn carry(&self, c: &Checkout, mv: Move, by_hand: bool, live: &[WorkerRow]) -> Answer<Did> {
         // One cut of a checkout at a time, across processes: its lock is held from before its
         // line is read, so a cut just recorded by another is seen, until it is recorded.
         let cut_lock = match mv {
@@ -290,7 +295,7 @@ impl App {
         if by_hand {
             self.fetch_now(std::slice::from_ref(c));
         }
-        let (l, look) = self.line_look(c, by_hand).await?;
+        let (l, look) = self.line_look(c, by_hand, live).await?;
         let git = self.host.git(&c.path);
         // Past when it falls due, the move goes ahead of workers' waiting heavy entries.
         let bound_at = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
@@ -308,9 +313,8 @@ impl App {
 
     /// Checks each landing that waits its turn (asked, not in its checkout's stack)
     /// for its merge onto its checkout's proving tip, unless its branch and the tip are as when
-    /// it last merged: red now, each that does not merge (factorium#307).
-    async fn check_waiting(&self, checkouts: &[Checkout]) -> Answer<Vec<Value>> {
-        let live = self.live_workers().await?;
+    /// it last merged: red now, each that does not merge (factorium#307). Those asking among `live`.
+    async fn check_waiting(&self, checkouts: &[Checkout], live: &[WorkerRow]) -> Answer<Vec<Value>> {
         let asks: Vec<_> = live.iter().filter(|w| w.state.status == w::Status::Landing).collect();
         let mut reds = Vec::new();
         for c in checkouts {
@@ -460,12 +464,17 @@ impl App {
     /// `factorium promote`: promotes now, whatever the bound or a red tip says.
     pub async fn promote(&self, checkout: &str) -> Answer {
         let c = self.checkout(checkout).await?;
-        Ok(self.carry(&c, Move::Promote, true).await?.unwrap_or_else(|why| json!({ "promoted": null, "why": why })))
+        let live = self.live_workers().await?;
+        Ok(self
+            .carry(&c, Move::Promote, true, &live)
+            .await?
+            .unwrap_or_else(|why| json!({ "promoted": null, "why": why })))
     }
 
     /// `factorium cut`: cuts now, whatever the bound or a failed cut says.
     pub async fn cut(&self, checkout: &str) -> Answer {
         let c = self.checkout(checkout).await?;
-        Ok(self.carry(&c, Move::Cut, true).await?.unwrap_or_else(|why| json!({ "cut": null, "why": why })))
+        let live = self.live_workers().await?;
+        Ok(self.carry(&c, Move::Cut, true, &live).await?.unwrap_or_else(|why| json!({ "cut": null, "why": why })))
     }
 }

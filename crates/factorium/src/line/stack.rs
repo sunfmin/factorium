@@ -17,6 +17,7 @@ use factorium_domain::line_id;
 use factorium_domain::stack::{
     Green, GreenLayer, LandStack, Layer, OfLayer, Red, RedLayer, StackLanding, Stacking, Stacks, Unstack, stack_id,
 };
+use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{self as w, Workers};
 use factorium_host::Git;
 use factum::Uuid;
@@ -32,10 +33,10 @@ impl App {
     /// worker that asks to land and is not stacked goes on top; then what is landable lands, a
     /// gate green already among it. Answers each red, and what landed. Each step's future is
     /// boxed: the tick's would otherwise outgrow a thread's stack.
-    pub(super) async fn landings(&self, c: &Checkout) -> Answer<Vec<Value>> {
+    pub(super) async fn landings(&self, c: &Checkout, live: &[WorkerRow]) -> Answer<Vec<Value>> {
         let git = self.host.git(&c.path);
         let mut did = Vec::new();
-        let asks = self.due_landings(c).await?;
+        let asks = self.due_landings(c, live).await?;
         if let Some(asks) = &asks {
             self.make_room_for_urgent(c, asks).await?;
         }
@@ -82,9 +83,9 @@ impl App {
         }
     }
 
-    /// Those that ask to land on `c`, in the order they stack, if landings are due.
-    async fn due_landings(&self, c: &Checkout) -> Answer<Option<Vec<Uuid>>> {
-        let (l, look) = self.line_look(c, false).await?;
+    /// Those of `live` that ask to land on `c`, in the order they stack, if landings are due.
+    async fn due_landings(&self, c: &Checkout, live: &[WorkerRow]) -> Answer<Option<Vec<Uuid>>> {
+        let (l, look) = self.line_look(c, false, live).await?;
         Ok(l.landings(&look).ok())
     }
 
@@ -278,6 +279,7 @@ impl App {
             return Ok(None);
         }
         let mut ahead_of = Vec::new();
+        // Read now, not the pass's: the layers pushed below it in this push have ended since.
         for o in self.live_workers().await?.into_iter().filter(|o| o.checkout == c.name) {
             if o.worker == layer.worker {
                 break;
@@ -315,16 +317,17 @@ impl App {
         Ok(())
     }
 
-    /// What `c`'s line holds and what the app sees of it now, for the line to judge.
+    /// What `c`'s line holds and what the app sees of it, its workers among `live`, for the line to judge.
     pub(super) async fn line_look(
         &self,
         c: &Checkout,
         by_hand: bool,
+        live: &[WorkerRow],
     ) -> Answer<(line::Line, factorium_domain::line::Look)> {
         let l = self.state::<Lines>(line_id(&c.name)).await?;
         let settings = self.settings().await?;
         let mut workers = Vec::new();
-        for w in self.live_workers().await?.into_iter().filter(|w| w.checkout == c.name) {
+        for w in live.iter().filter(|w| w.checkout == c.name) {
             let urgent = w.state.status == w::Status::Landing && self.issue(&w.checkout, w.number).await?.urgent;
             workers.push(line::Seen { worker: w.worker, number: w.number, status: w.state.status, urgent });
         }
