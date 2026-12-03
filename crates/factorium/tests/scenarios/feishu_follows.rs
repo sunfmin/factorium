@@ -114,6 +114,19 @@ async fn notices_and_follows_kept_before_each_notice_was_are_read_as_they_were()
 }
 
 #[tokio::test]
+async fn a_notices_snapshot_kept_before_each_notice_was_is_folded_again_from_the_events() {
+    let (w, card) = asked(true).await;
+    w.notices_snapshot_kept_before_each_notice_was();
+    let doctor = w.doctor().await;
+    assert!(doctor.get("unreadable").is_none(), "{doctor}");
+    assert_eq!(doctor["notices"]["sent"], json!(1), "{doctor}");
+    // The ask's card is still an ask's: a tap on it is applied.
+    w.feed(TAPS, &tap("e1", &card, json!({"act": "comment", "issue": "web#1"}), Some("one more")));
+    let t = w.tick().await;
+    assert!(t.heard.iter().any(|h| h["did"].as_str().is_some_and(|d| d.contains("web#1"))), "{:?}", t.heard);
+}
+
+#[tokio::test]
 async fn a_tap_that_closes_an_issue_gets_its_settled_card_and_nothing_more() {
     let (w, card) = asked(true).await;
     w.feed(TAPS, &tap("e1", &card, json!({"act": "close", "issue": "web#1"}), None));

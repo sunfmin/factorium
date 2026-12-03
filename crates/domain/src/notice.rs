@@ -430,6 +430,11 @@ impl Aggregate for NoticeLog {
             }
         }
     }
+
+    /// "2": each notice sent keeps its notice, and what is queued is kept by key.
+    fn code() -> &'static str {
+        "2"
+    }
 }
 
 /// The id of the host's one record of notices.
