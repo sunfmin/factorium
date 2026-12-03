@@ -116,3 +116,12 @@ fn a_chat_turn_replies_its_final_message_text_past_a_thinking_line() {
     assert_eq!(chatted(&home, "how is it", at), (String::new(), 5, 10, true));
     let _ = std::fs::remove_dir_all(&kept);
 }
+
+/// A prompt given at a time in milliseconds is taken by a line from a
+/// second before it on, in the seconds a session writes; never before 0.
+#[test]
+fn a_prompt_given_in_milliseconds_is_taken_from_the_second_before() {
+    assert_eq!(Given::at_ms("look", 1_800_000_000_500).since, 1_799_999_999);
+    assert_eq!(Given::at_ms("look", 1_800_000_001_000).since, 1_800_000_000);
+    assert_eq!(Given::at_ms("look", 400).since, 0);
+}
