@@ -1,0 +1,10 @@
+{
+  "tree": "158d026bf1fd6c6782437c8971a2209835755cda+d1fba762150c532c",
+  "lines": 102,
+  "serves": "factorium#548",
+  "considered": "Sent as the event payload (Record deleted); mark_digests matching its digest once; feishu.send's argument arrays passed whole; the listener key in hear built once; Key::ask and answer_of (inlined)",
+  "reviewer": "codex:01a23a35-11bb-7b00-ade8-6a8e078a08ff:default",
+  "author": "claude-code:3720069b-2f2c-520d-be37-f7dd58335c9b:opus",
+  "cut": "In crates/domain/src/notice.rs, use Sent as the event payload and normalize its optional notice and legacy ask/digest fields during replay, deleting Record and the parallel envelope. In crates/factorium/src/notices.rs, have mark_digests collect the matched Digest with its sent record so the loop does not match it again. In crates/factorium/src/feishu.rs, pass complete argument arrays directly to call and borrow the response for message ID extraction, deleting the concatenations and response clone. In crates/factorium/src/answers.rs, build each failing listener's key once and reuse it for the lookup and failure record.",
+  "answer": "Record kept: as Sent's payload it would put the Option ask/digest fields back on the kept Sent, which the issue removes (Sent keeps the notice itself); Record is where the events from before are read (ADR 0025). mark_digests: not cut, a filter_map yielding the digest is longer once rustfmt lays it out, and filtering by time alone would read every issue's overrules each tick a non-digest notice went out that week. feishu: the response is borrowed now (clone deleted); the arrays stay concatenated, since one whole array is laid out one word a line by rustfmt, longer. answers: done, the listener's key is built once."
+}
