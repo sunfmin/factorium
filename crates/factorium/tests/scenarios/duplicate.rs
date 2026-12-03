@@ -79,10 +79,10 @@ async fn naming_each_listed_issue_distinct_files_and_keeps_the_whys() {
     w.app.worker_file(web, "api", "second", "its own filings are not listed", Default::default()).await.unwrap();
 
     let one = [Distinct { number: 1, why: "another crate".into() }];
-    refused(
-        w.app.worker_file(docs, "api", "mine", "body", Filing { distinct: &one, ..Default::default() }).await,
-        "maybe_duplicate",
-    );
+    let r = w.app.worker_file(docs, "api", "mine", "body", Filing { distinct: &one, ..Default::default() }).await;
+    let r = r.unwrap_err();
+    assert_eq!(r.code, "maybe_duplicate", "{r}");
+    assert!(r.message.contains("api#2") && !r.message.contains("api#1"), "only the unnamed one listed: {}", r.message);
     let blank = [Distinct { number: 1, why: " ".into() }, Distinct { number: 2, why: "x".into() }];
     refused(
         w.app.worker_file(docs, "api", "mine", "body", Filing { distinct: &blank, ..Default::default() }).await,
@@ -96,6 +96,17 @@ async fn naming_each_listed_issue_distinct_files_and_keeps_the_whys() {
     let said = texts(&w.comments("api", 3).await);
     assert_eq!(said[1], "distinct from api#1: another crate\ndistinct from api#2: not a cargo error");
 
-    w.advance(6 * 60 + 1);
-    w.app.worker_file(web, "api", "later", "past the window", Default::default()).await.unwrap();
+    w.advance(6 * 60);
+    w.app.worker_file(web, "api", "later", "at the window's edge", Default::default()).await.unwrap();
+}
+
+/// An issue a person filed, whose first comment is a worker's note (here
+/// "also seen at …"), was not filed by a worker: it is not listed.
+#[tokio::test]
+async fn an_issue_a_person_filed_is_not_listed_whoever_comments_first() {
+    let w = World::new();
+    let (web, docs) = two_workers(&w).await;
+    w.app.issue_add("api", "templates", "filed by a person", false, &[]).await.unwrap();
+    w.app.worker_same_as(docs, "api", 1, "templates break cargo", "the same errors").await.unwrap();
+    w.app.worker_file(web, "api", "another", "body", Default::default()).await.unwrap();
 }
