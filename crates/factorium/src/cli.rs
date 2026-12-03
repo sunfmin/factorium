@@ -492,7 +492,7 @@ pub enum WorkerCmd {
         #[arg(long, value_name = "HH:MM-HH:MM", value_parser = when::window, verbatim_doc_comment)]
         between: Option<(u32, u32)>,
     },
-    /// Gives back your hold of a resource (`worker hold`).
+    /// Gives back your hold of a resource (`worker hold`). While your own commands still run inside it, it is releasing: it keeps its slot, starts none of yours anew inside it, and ends when the last of them ends; the answer's `waits_for` names them.
     #[command(verbatim_doc_comment)]
     Release {
         #[arg(value_name = "NAME")]

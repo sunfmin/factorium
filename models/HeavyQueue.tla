@@ -26,6 +26,8 @@
 (* declares none, read as `Default`), oldest first. A worker's hold, once  *)
 (* granted, stays held after its waiter answers, until released, and its   *)
 (* worker's own commands asking for what it holds take no slot of theirs.  *)
+(* Released (or given back) while some of them run inside it, it keeps its *)
+(* slot, covering no new one, and ends with the last of them.              *)
 (*                                                                         *)
 (* An owner's urgent mark (docs/adr/0015): an entry of an urgent issue's *)
 (* worker, or of its landing's gate, is marked so as it asks, and asked    *)
@@ -79,9 +81,10 @@ Max(a, b) == IF a >= b THEN a ELSE b
 
 \* An entry of the queue, as heavy::Entry holds it (what the rules read):
 \* `yields` is a worker's or a program's (worker.is_some() || program);
-\* `noted` is whether its session is noted (session.is_some()).
+\* `noted` is whether its session is noted (session.is_some()); `releasing`,
+\* whether a hold was given back while its worker's own commands ran inside.
 Absent == [in |-> FALSE, queued_at |-> None, started_at |-> None,
-           yields |-> FALSE, bound_at |-> None, noted |-> FALSE]
+           yields |-> FALSE, bound_at |-> None, noted |-> FALSE, releasing |-> FALSE]
 
 \* What entry i asks for, as heavy::Entry holds it besides: its resources,
 \* its declared hold (None: a command), its window's opening (None: any
@@ -144,10 +147,15 @@ IsHold(i) == ask[i].hold # None
 Stale == {i \in Waiting : waiter[i].rules < rules}
 
 \* `covered`: a worker's command asking for r inside its worker's running
-\* hold of r: the hold holds it, so it takes no slot of its own.
+\* hold of r: the hold holds it, so it takes no slot of its own. A releasing
+\* hold covers only those that run inside it already.
 Covered(i, r) ==
     /\ ~IsHold(i) /\ ask[i].worker # NoWorker
     /\ \E h \in Running : IsHold(h) /\ ask[h].worker = ask[i].worker /\ r \in Res(h)
+                         /\ (~q[h].releasing \/ q[i].started_at # None)
+\* `inside`: the worker's own commands running inside its running hold h.
+Inside(h) == {j \in Running : IsHold(h) /\ h \in Running /\ ~IsHold(j)
+                             /\ ask[j].worker = ask[h].worker /\ Res(j) \cap Res(h) # {}}
 \* `holders`: the running entries holding r, but those inside a hold of it.
 Holders(r) == {j \in Running : r \in Res(j) /\ ~Covered(j, r)}
 \* `full_for`: the waiting i asks for a named resource whose slots are all held.
@@ -297,7 +305,15 @@ Overheld(i, t) ==
 Times == now..(IF now + MaxStep > Horizon THEN Horizon ELSE now + MaxStep)
 Waiter(i, f, v) == waiter' = [waiter EXCEPT ![i][f] = v]
 Did(act, i, t) == last' = [act |-> act, i |-> i, t |-> t, room |-> FALSE, idle |-> FALSE, read |-> 0, since |-> last_start]
-Off(i) == q' = [q EXCEPT ![i] = Absent]
+\* heavy.end (EndHeavy) of i: off the queue. A hold with its worker's own
+\* commands still running inside is releasing instead; a releasing hold
+\* ends with the last of them. Broken (`release_at_once`), a hold ends at once.
+Off(i) ==
+    IF Bug = "release_at_once" THEN q' = [q EXCEPT ![i] = Absent]
+    ELSE q' = [k \in Ids |->
+                 IF k = i THEN IF Inside(i) # {} THEN [q[i] EXCEPT !.releasing = TRUE] ELSE Absent
+                 ELSE IF q[k].releasing /\ Inside(k) \subseteq {i} THEN Absent
+                 ELSE q[k]]
 \* A waiter that answered: only its answer, and whether it was unqueued, are kept.
 Ended(w, answer) == [NoWaiter EXCEPT !.phase = "done", !.answer = answer, !.unqueued = w.unqueued]
 \* A waiter whose waiting entry i leaves at t, its place kept for its asker
@@ -509,7 +525,8 @@ Unqueue(i) ==
     /\ UNCHANGED <<last_start, rules, ask, halt, halt_for>>
 
 \* A granted hold is given back (heavy.end): `worker release`, or its
-\* worker ended (`give_back`).
+\* worker ended (`give_back`); with its worker's own commands running
+\* inside, it is releasing until the last of them ends (Off).
 Release(i) ==
     /\ q[i].in /\ q[i].started_at # None /\ IsHold(i)
     /\ \E t \in Times : now' = t /\ Did("release", i, t)
@@ -796,6 +813,7 @@ BrokenVariants == [
     rejoins_at_back  |-> "KeptPlace",    \* asked again, it queues at the back (#193)
     full_holds       |-> "AtOnce",       \* one waiting for a full resource keeps its place (#284)
     no_slots         |-> "SlotsKept",    \* a named resource's slots are never full
+    release_at_once  |-> "SlotsKept",    \* a release ends a hold its own commands run inside
     no_cover         |-> "InsideHold",   \* a worker's command waits for a slot beside its hold
     no_window        |-> "InWindow",     \* a hold's window is not waited for (#286)
     by_age           |-> "InOrder",      \* declared holds are not read: oldest first

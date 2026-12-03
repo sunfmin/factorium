@@ -278,7 +278,9 @@ impl App {
         Ok(serde_json::json!({ "resources": resources, "held": held }))
     }
 
-    /// `worker release`: gives back `worker`'s holds of `name`; refused if it holds none.
+    /// `worker release`: gives back `worker`'s holds of `name`; refused if it holds none. One
+    /// its own commands still run inside is releasing: it ends when the last of them ends, and
+    /// the answer's `waits_for` names them.
     pub async fn worker_release(&self, worker: Uuid, name: &str) -> Answer {
         let q = self.state::<Heavy>(queue_id()).await?;
         let mine: Vec<_> =
@@ -290,7 +292,9 @@ impl App {
             self.submit::<EndHeavy>(End { id: e.ask.id, keeps: false, gone: None, outcome: None }).await?;
         }
         let released: Vec<_> = mine.iter().map(|e| e.ask.id).collect();
-        Ok(serde_json::json!({ "released": name, "entries": released }))
+        let waits_for: Vec<_> =
+            mine.iter().flat_map(|h| q.inside(h)).map(factorium_domain::heavy::Holding::from).collect();
+        Ok(serde_json::json!({ "released": name, "entries": released, "waits_for": waits_for }))
     }
 
     /// Runs `job` when its turn comes: how each step ran, up to the first that failed. A
