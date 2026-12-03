@@ -54,7 +54,7 @@ impl App {
             _ if wk.status == Status::Ended => Err(Refusal::new("ended", "this worker has ended")),
             Want::Working if waiting => Err(Refusal::new("waiting", "this worker waits for the watch")),
             _ => Ok(Live {
-                session: Self::worker_session(worker, &started)?,
+                session: self.worker_session(worker, &started)?,
                 started,
                 waiting,
                 on_limit,

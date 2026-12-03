@@ -36,7 +36,8 @@ pub(crate) struct Session {
     /// The worker it is, if it is a worker's.
     worker: Option<Uuid>,
     harness: Harness,
-    account: Option<String>,
+    /// Where it keeps its files, as its start decided ([`Harness::home`]).
+    home: Home,
     /// Its working directory, and the brief it was handed.
     cwd: String,
     brief: String,
@@ -48,10 +49,10 @@ pub(crate) struct Session {
 
 impl Session {
     /// The owner chat's session `id` of `harness`, in `terminal`, run in
-    /// `cwd`; its home is the host user's, whatever the account.
-    pub(crate) fn of_chat(terminal: &str, harness: Harness, cwd: &str, id: &str) -> Session {
+    /// `cwd`, keeping its files in `home`.
+    pub(crate) fn of_chat(terminal: &str, harness: Harness, home: Home, cwd: &str, id: &str) -> Session {
         let (terminal, cwd, id) = (terminal.into(), cwd.into(), Some(id.into()));
-        Session { terminal, worker: None, harness, account: None, cwd, brief: String::new(), id }
+        Session { terminal, worker: None, harness, home, cwd, brief: String::new(), id }
     }
 
     /// Its terminal's handle.
@@ -61,27 +62,37 @@ impl Session {
 }
 
 impl App {
-    /// Where a session of `harness` on `account` keeps its files: the home
-    /// this host keeps for its bound login, if it is one. One stablehand
-    /// cannot answer for is read as a portable login's.
-    pub(crate) fn session_home(&self, harness: Harness, account: Option<&str>) -> Home {
-        self.home_at(harness, account.and_then(|a| self.account_home(harness, a)).as_deref())
-    }
-
     /// Where a session of `harness` keeps its files, `account` the home this
-    /// host keeps for its account's bound login, if one.
+    /// host keeps for its account's bound login, if one: decided at its
+    /// start, and recorded there.
     pub(crate) fn home_at(&self, harness: Harness, account: Option<&std::path::Path>) -> Home {
         harness.home(&self.host.home(), account, &self.data().kept(harness.key()))
     }
 
+    /// Where a session started on `account` keeps its files: the home its
+    /// start record keeps, `recorded`. A record from before homes were
+    /// recorded has none, and its home is decided once more here, as its
+    /// start decided it, without asking stablehand: a bound login's
+    /// session was started in the directory this host keeps for the
+    /// account (`Data::kept_on`), so that directory, where it is there, is
+    /// its home. That reading serves only attempts started before the home
+    /// was recorded; once none is live, it is dead code to delete.
+    fn recorded_home(&self, harness: Harness, account: Option<&str>, recorded: Option<&str>) -> Home {
+        if let Some(home) = recorded {
+            return Home::recorded(home);
+        }
+        let kept = account.map(|a| self.data().kept_on(harness.key(), a)).filter(|d| d.is_dir());
+        self.home_at(harness, kept.as_deref())
+    }
+
     /// Worker `worker`'s session.
-    pub(crate) fn worker_session(worker: Uuid, st: &w::Started) -> Answer<Session> {
+    pub(crate) fn worker_session(&self, worker: Uuid, st: &w::Started) -> Answer<Session> {
         let harness = Harness::read(&st.harness).ok_or_else(|| Refusal::new("no_harness", st.harness.clone()))?;
         Ok(Session {
             terminal: st.terminal.clone(),
             worker: Some(worker),
             harness,
-            account: st.account.clone(),
+            home: self.recorded_home(harness, st.account.as_deref(), st.home.as_deref()),
             cwd: st.worktree.clone(),
             brief: st.brief.clone(),
             id: None,
@@ -90,13 +101,14 @@ impl App {
 
     /// The watch's session, if one was started.
     pub(crate) fn watch_session(&self, watch: &Watch) -> Option<Session> {
-        let (home, brief) = self.watch_home();
+        let (dir, brief) = self.watch_home();
+        let harness = watch.harness.as_deref().and_then(Harness::read)?;
         Some(Session {
             terminal: watch.terminal.clone()?,
             worker: None,
-            harness: watch.harness.as_deref().and_then(Harness::read)?,
-            account: watch.account.clone(),
-            cwd: home.to_string_lossy().into_owned(),
+            harness,
+            home: self.recorded_home(harness, watch.account.as_deref(), watch.home.as_deref()),
+            cwd: dir.to_string_lossy().into_owned(),
             brief: brief.to_string_lossy().into_owned(),
             id: None,
         })
@@ -156,7 +168,7 @@ impl App {
     /// its harness's files do not say, or none is there.
     pub(crate) fn spent(&self, st: &w::Started) -> Option<w::Tokens> {
         let harness = Harness::read(&st.harness)?;
-        let home = self.session_home(harness, st.account.as_deref());
+        let home = self.recorded_home(harness, st.account.as_deref(), st.home.as_deref());
         let (input, output) = harness.spent(&home, &st.worktree, &st.brief)?;
         Some(w::Tokens { input, output })
     }
@@ -179,16 +191,15 @@ impl App {
             }
             let wk = self.state::<w::Workers>(r.worker).await?;
             let Some(st) = wk.started.as_ref() else { continue };
-            let Ok(s) = App::worker_session(r.worker, st) else { continue };
+            let Ok(s) = self.worker_session(r.worker, st) else { continue };
             if self.turn(&s).is_some() {
                 continue;
             }
-            let home = self.session_home(s.harness, s.account.as_deref());
             found.push(factorium_domain::doctor::Unrecorded {
                 worker: r.worker.to_string(),
                 issue: format!("{}#{}", st.checkout, st.number),
                 harness: st.harness.clone(),
-                home: home.path().to_string_lossy().into_owned(),
+                home: s.home.path().to_string_lossy().into_owned(),
                 worktree: st.worktree.clone(),
             });
         }
@@ -197,19 +208,17 @@ impl App {
 
     /// The turn a session's files say it is in.
     pub(crate) fn turn(&self, s: &Session) -> Option<Turn> {
-        let home = self.session_home(s.harness, s.account.as_deref());
         match &s.id {
-            Some(id) => s.harness.chat_turn(&home, id),
-            None => s.harness.turn(&home, &s.cwd, &s.brief),
+            Some(id) => s.harness.chat_turn(&s.home, id),
+            None => s.harness.turn(&s.home, &s.cwd, &s.brief),
         }
     }
 
     /// Whether a session's files say it took `said` as a prompt at or after `since` (epoch s).
     fn prompted(&self, s: &Session, said: &str, since: u64) -> Option<bool> {
-        let home = self.session_home(s.harness, s.account.as_deref());
         match &s.id {
-            Some(id) => s.harness.chat_prompted(&home, id, said, since),
-            None => s.harness.prompted(&home, &s.cwd, &s.brief, said, since),
+            Some(id) => s.harness.chat_prompted(&s.home, id, said, since),
+            None => s.harness.prompted(&s.home, &s.cwd, &s.brief, said, since),
         }
     }
 

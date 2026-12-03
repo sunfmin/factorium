@@ -50,7 +50,7 @@ impl App {
             let _ = std::fs::remove_file(&path);
             return Ok(Vec::new());
         };
-        let files = ON.session_files(&self.session_home(ON, None), dir);
+        let files = ON.session_files(&self.home_at(ON, None), dir);
         let Some(mut marks) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Marks>(&b).ok()) else {
             let at = |f: &Path| std::fs::metadata(f).map_or(0, |m| m.len());
             let files = files.iter().map(|f| (f.to_string_lossy().into_owned(), Mark { read: at(f), chat: false }));

@@ -289,6 +289,7 @@ impl App {
             attempt,
             harness: pick.harness.key().into(),
             account: pick.account.clone(),
+            home: Some(opened.home),
             model: pick.model.clone(),
             worktree: path.to_string_lossy().into_owned(),
             branch,

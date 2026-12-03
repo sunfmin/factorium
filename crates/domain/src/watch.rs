@@ -85,6 +85,8 @@ pub struct Watch {
     pub harness: Option<String>,
     /// The account its session started on, if its harness takes one.
     pub account: Option<String>,
+    /// Where its session keeps its files ([`Started::home`]).
+    pub home: Option<String>,
     /// The hash of the rules its session was briefed with ([`Started::rules`]);
     /// `None`: briefed before rules were recorded.
     pub rules: Option<String>,
@@ -185,12 +187,15 @@ impl Aggregate for Watches {
 
     fn evolve(s: &mut Watch, event: WatchEvent) {
         match event {
-            WatchEvent::WatchStarted(Started { terminal, harness, account, rules }) => {
+            WatchEvent::WatchStarted(Started { terminal, harness, account, home, rules }) => {
                 kept(&mut s.opened, terminal.clone());
-                (s.terminal, s.harness, s.account, s.rules) = (Some(terminal), Some(harness), account, rules)
+                (s.terminal, s.harness, s.account, s.home, s.rules) =
+                    (Some(terminal), Some(harness), account, home, rules)
             }
             WatchEvent::BriefHanded | WatchEvent::RoundSent { .. } => {}
-            WatchEvent::WatchEnded => (s.terminal, s.harness, s.account, s.rules) = (None, None, None, None),
+            WatchEvent::WatchEnded => {
+                (s.terminal, s.harness, s.account, s.home, s.rules) = (None, None, None, None, None)
+            }
             WatchEvent::WatchCloseFailed { terminal, why } => {
                 s.unclosed.retain(|(t, _)| *t != terminal);
                 kept(&mut s.unclosed, (terminal, why));
@@ -240,6 +245,9 @@ pub struct Started {
     pub terminal: String,
     pub harness: String,
     pub account: Option<String>,
+    /// Where its session keeps its files, as `Harness::home` decided it at
+    /// its start; `None`: started before the home was recorded.
+    pub home: Option<String>,
     /// The hash of the rules its brief was written from: a binary whose
     /// rules hash otherwise restarts it between rounds.
     pub rules: Option<String>,

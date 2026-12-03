@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use factorium_harness::{Harness, RULES};
+use factorium_harness::{Harness, Home, RULES};
 
 use crate::fixture::{World, worker, write_session};
 use factorium::host::Host;
@@ -46,9 +46,10 @@ async fn each_harness_starts_with_its_line_and_its_turn_is_read_from_its_own_ses
         let cwd = wk["worktree"].as_str().unwrap();
         // A home its line points it nowhere at is the host user's own: the host keeps none for it.
         let kept = w.kept_home(key);
-        assert!(term.line.contains(&*kept.to_string_lossy()) || !kept.exists(), "{key}: {}", term.line);
+        let own = h.home(&w.host.home(), None, std::path::Path::new("/nowhere"));
+        assert!(term.line.contains(&*kept.to_string_lossy()) || kept == own.path(), "{key}: {}", term.line);
         let now = (w.app_now() / 1000) as u64;
-        write_session(&w, h, None, cwd, true, now);
+        write_session(&w, h, cwd, true, now);
         w.advance(45);
         w.tick().await;
         assert_eq!(worker(&w.app).await["status"], "working", "{key}: its open turn keeps it from silence");
@@ -56,8 +57,8 @@ async fn each_harness_starts_with_its_line_and_its_turn_is_read_from_its_own_ses
         // Its turn ends; another worktree's session, ended since, is not its:
         // read as its, it would be idle 15 min, not 35.
         let ended = (w.app_now() / 1000) as u64;
-        write_session(&w, h, None, cwd, false, ended);
-        write_session(&w, h, None, &format!("{cwd}-other"), false, ended + 20 * 60);
+        write_session(&w, h, cwd, false, ended);
+        write_session(&w, h, &format!("{cwd}-other"), false, ended + 20 * 60);
         w.advance(25);
         w.tick().await;
         assert_eq!(worker(&w.app).await["status"], "working", "{key}: idle since its turn ended, within the bound");
@@ -121,9 +122,7 @@ async fn each_harness_s_home_holds_its_guard_and_where_its_rules_are_before_its_
         w.git(&repo, &["push", "--quiet", "origin", "main"]).unwrap();
         w.app.checkout_add("web", &repo, "main", "proving", None).await.unwrap();
         let (wk, line, dir, env, args) = started(&w, h).await;
-        let kept = w.kept_home(key);
-        let account = (key != "claude-code").then_some(kept.as_path());
-        let home = h.home(&w.host.home(), account, &w.data().kept(key));
+        let home = Home::recorded(w.kept_home(key));
         let at = |path: &str| std::fs::canonicalize(path).unwrap();
         let (worktree, role) = (wk["worktree"].as_str().unwrap(), w.data().worker_role());
         let role = role.to_string_lossy();
@@ -158,7 +157,7 @@ async fn each_harness_s_home_holds_its_guard_and_where_its_rules_are_before_its_
         // What the host keeps for it is none of one session's: neither the
         // worker's nor the watch's, which started after it.
         let sessions = [worktree.to_string(), w.data().watch().to_string_lossy().into_owned()];
-        let mut files = vec![kept];
+        let mut files = vec![home.path().to_path_buf()];
         while let Some(path) = files.pop() {
             let kind = std::fs::symlink_metadata(&path).map(|m| m.file_type());
             if kind.as_ref().is_ok_and(|k| k.is_dir()) {
@@ -254,6 +253,7 @@ fn the_harness_crate_offers_only_what_factorium_uses() {
         "start.rs: const SKILLS",
         "start.rs: enum Kept",
         "start.rs: fn path",
+        "start.rs: fn recorded",
         "start.rs: struct Home",
         "start.rs: struct Launch",
         "start.rs: struct Start",

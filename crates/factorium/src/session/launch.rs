@@ -207,6 +207,9 @@ pub(crate) struct Opened {
     pub(crate) rules: Option<String>,
     /// A worker's with a role: what its role gave it ([`role_dir`]).
     pub(crate) role: Option<RoleRead>,
+    /// Where it keeps its files, as its start decided: its start record
+    /// keeps it for every reader of them.
+    pub(crate) home: String,
 }
 
 fn io(e: std::io::Error) -> Refusal {
@@ -372,7 +375,8 @@ impl App {
         };
         let (terminal, typed) = self.open_terminal(pick, &start, &worktree, &title)?;
         session.hand_over();
-        Ok(Opened { terminal, brief, typed, rules: rules_hash, role: role_read })
+        let home = home.path().to_string_lossy().into_owned();
+        Ok(Opened { terminal, brief, typed, rules: rules_hash, role: role_read, home })
     }
 
     /// A role changed under a live worker (factorium#273): its session read

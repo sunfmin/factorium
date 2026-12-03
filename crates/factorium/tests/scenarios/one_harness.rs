@@ -457,7 +457,7 @@ async fn silent_with(sessions: &[(&str, &[(bool, u64)])]) -> bool {
         std::fs::read_dir(dir).unwrap().flatten().next().unwrap().path()
     };
     let note = |start: bool, min: u64| {
-        write_session(&w, Harness::ClaudeCode, None, &cwd, start, t0 + min * 60);
+        write_session(&w, Harness::ClaudeCode, &cwd, start, t0 + min * 60);
         let text = std::fs::read_to_string(stand_in()).unwrap();
         text.lines().nth(usize::from(!start)).unwrap().to_string()
     };
@@ -513,7 +513,7 @@ async fn a_turn_s_end_is_read_to_the_second_on_any_day() {
         w.advance(((minute - 600 - (w.app_now() / 1000) as u64) / 60) as i64);
         w.tick().await;
         let wk = worker(&w.app).await;
-        write_session(&w, Harness::ClaudeCode, None, wk["worktree"].as_str().unwrap(), false, end);
+        write_session(&w, Harness::ClaudeCode, wk["worktree"].as_str().unwrap(), false, end);
         // The silent bound is 30 min: 47s short of it, then 13s past it.
         w.advance(40);
         w.tick().await;
@@ -538,7 +538,7 @@ async fn a_session_started_in_the_role_s_directory_is_known_by_its_brief_pointer
             let role = w.data().worker_role();
             let brief = w.data().brief(brief);
             let now = (w.app_now() / 1000) as u64;
-            write_session_in(&w, h, None, &role.to_string_lossy(), &brief.to_string_lossy(), true, now);
+            write_session_in(&w, h, &role.to_string_lossy(), &brief.to_string_lossy(), true, now);
             w.advance(45);
             w.tick().await;
             worker(&w.app).await["status"] == "working"

@@ -57,7 +57,7 @@ async fn an_issue_s_worker_starts_as_its_role_on_its_account_and_its_time_and_to
     // Live, its time runs to now and its tokens are what its session files say.
     let brief = w.data().brief("web-1-1").to_string_lossy().into_owned();
     let at = (w.app_now() / 1000) as u64;
-    write_session_in(&w, Harness::ClaudeCode, Some("guild"), &start.to_string_lossy(), &brief, false, at);
+    write_session_in(&w, Harness::ClaudeCode, &start.to_string_lossy(), &brief, false, at);
     w.advance(30);
     let spent = w.app.issue_show("web", 1).await.unwrap()["spent"].clone();
     assert_eq!((spent["ms"].clone(), spent["tokens"].clone()), (json!(1_800_000), json!({ "in": 15, "out": 11 })));

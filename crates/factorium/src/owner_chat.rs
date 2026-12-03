@@ -88,7 +88,7 @@ impl App {
         if let Some(Outcome::Missed { why }) = &m.outcome {
             return Ok(Some(Ended::failed(format!("its prompt was typed and not taken: {why}"), ms)));
         }
-        let home = self.session_home(ON, None);
+        let home = self.home_at(ON, None);
         let id = c.session.as_deref().unwrap_or_default();
         let said = ON.chatted(&home, id, &m.text, (m.at / 1000).saturating_sub(1) as u64);
         if let Some(said) = said.clone().filter(|c| c.ended) {
@@ -168,7 +168,7 @@ impl App {
             (None, Some(Ok((terminal, id)))) => {
                 let open = owner_chat::Open { chat: chat.into(), terminal: terminal.clone(), session: id.clone() };
                 self.submit::<owner_chat::OpenChat>(open).await?;
-                Session::of_chat(&terminal, ON, &chat_dir(settings), &id)
+                Session::of_chat(&terminal, ON, self.home_at(ON, None), &chat_dir(settings), &id)
             }
             (None, opened) => {
                 let why = opened.and_then(Result::err).map_or_else(|| "no terminal was opened".into(), |r| r.message);
@@ -194,7 +194,7 @@ impl App {
     /// Chat `c`'s session, as its terminal runs it; none while it has no terminal.
     fn chat_session(&self, settings: &Settings, c: &owner_chat::Chat) -> Option<Session> {
         let (terminal, id) = (c.terminal.as_deref()?, c.session.as_deref()?);
-        Some(Session::of_chat(terminal, ON, &chat_dir(settings), id))
+        Some(Session::of_chat(terminal, ON, self.home_at(ON, None), &chat_dir(settings), id))
     }
 
     /// A terminal opened in `owner_chat_dir` running Claude Code on the account stablehand

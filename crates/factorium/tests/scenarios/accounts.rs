@@ -127,7 +127,7 @@ async fn a_bound_login_s_sessions_start_in_a_home_of_their_own_its_login_linked_
 
     let cwd = wk["worktree"].as_str().unwrap();
     let now = (w.app_now() / 1000) as u64;
-    write_session(&w, Harness::Codex, Some("night"), cwd, true, now);
+    write_session(&w, Harness::Codex, cwd, true, now);
     w.advance(45);
     w.tick().await;
     assert_eq!(worker(&w.app).await["status"], "working", "its open turn, in the login's home, is read");
@@ -138,9 +138,34 @@ async fn a_bound_login_s_sessions_start_in_a_home_of_their_own_its_login_linked_
     assert_eq!(w.tick().await.watch.unwrap()["round"], json!(null), "its session is not up yet");
     let watch = w.data().watch();
     let at = (w.app_now() / 1000) as u64;
-    write_session(&w, Harness::Codex, Some("night"), &watch.to_string_lossy(), false, at);
+    write_session(&w, Harness::Codex, &watch.to_string_lossy(), false, at);
     w.advance(5);
     assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 1, "its idle turn, in the login's home, is read");
+}
+
+/// A session's home is its start's, kept on its start record: stablehand,
+/// failing after a bound login's worker started, does not move where its
+/// turn is read.
+#[tokio::test]
+async fn a_worker_s_turn_is_read_where_its_session_started_though_stablehand_fails_since() {
+    let w = World::new();
+    bound(&w, "night");
+    let wk = w.working("codex=codex", "t").await;
+    assert_eq!(wk["account"], "night");
+    let home = w.data().kept_on("codex", "night");
+    let brief = w.data().brief("web-1-1");
+    assert_eq!(w.recorded_home(Harness::Codex, &brief.to_string_lossy()), home, "its start recorded its home");
+
+    w.host.stablehand.lock().unwrap().fault = Some("its books are of a schema it cannot read".into());
+    let cwd = wk["worktree"].as_str().unwrap();
+    write_session(&w, Harness::Codex, cwd, true, (w.app_now() / 1000) as u64);
+    let asked_before = asked(&w).len();
+    w.advance(45);
+    w.tick().await;
+    assert_eq!(worker(&w.app).await["status"], "working", "its open turn, where it wrote it, is read");
+    let shown: Vec<String> =
+        asked(&w)[asked_before..].iter().filter(|a| a.starts_with("account show")).cloned().collect();
+    assert!(shown.is_empty(), "no reader of its session asks stablehand: {shown:?}");
 }
 
 #[tokio::test]
