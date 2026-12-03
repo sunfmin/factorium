@@ -269,19 +269,7 @@ impl World {
         while self.app.restart_held(false) {
             let n = self.tick_alone().await;
             bounded("what runs beside the ticks ending", self.app.held_ended()).await;
-            t.seen.extend(n.seen);
-            t.landed.extend(n.landed);
-            t.closed.extend(n.closed);
-            t.lines.extend(n.lines);
-            t.idle.extend(n.idle);
-            t.started = t.started.or(n.started);
-            t.resumed.extend(n.resumed);
-            t.bumped.extend(n.bumped);
-            t.work_dirs.extend(n.work_dirs);
-            t.heard.extend(n.heard);
-            t.fetched.extend(n.fetched);
-            t.moves.extend(n.moves);
-            (t.held, t.watch, t.restart, t.upgrade) = (n.held, n.watch.or(t.watch), n.restart, n.upgrade.or(t.upgrade));
+            t.then(n);
         }
         t
     }
