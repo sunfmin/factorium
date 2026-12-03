@@ -944,6 +944,19 @@ covers = [
   { action = "PromotedCut", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (CutMade)" },
 ]
 
+# line's mapping: a scenario's run (.truefit/traces/line-live/) under
+# line-live's constants, each worker running `done` once.
+[model.trace]
+status = '[w \in Workers |-> IF w <= Len(r.state.status) THEN r.state.status[w] ELSE "working"]'
+asks = 'r.state.asks'
+closed = '{r.state.closed[i] : i \in DOMAIN r.state.closed}'
+unpromoted = 'r.state.unpromoted'
+uncut = 'r.state.uncut'
+promoted = 'r.state.promoted'
+red = 'r.state.red'
+proving = 'r.state.proving'
+fast = '{r.state.fast[i] : i \in DOMAIN r.state.fast}'
+
 # The code's two steps for a worker's end, between which a daemon may die:
 # the next tick closes the issue its landed worker holds.
 [[model]]
