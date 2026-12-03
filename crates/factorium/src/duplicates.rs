@@ -33,34 +33,34 @@ impl std::str::FromStr for Distinct {
     }
 }
 
-/// Who files: a worker, from its issue, or a person (`issue add`).
-pub(crate) enum Filer {
-    Worker(IssueRef),
-    Person,
-}
-
 /// The lines of a listed issue's body it shows.
 const FIRST_LINES: usize = 3;
 
 impl App {
     /// Refuses `maybe_duplicate`, listing each, while `checkout` holds open
-    /// issues other workers filed within `duplicate_window` (not from
-    /// `filer`'s own issue) that `distinct` does not name with a why.
-    pub(crate) async fn not_duplicate(&self, checkout: &str, filer: &Filer, distinct: &[Distinct]) -> Answer<()> {
+    /// issues other workers filed within `duplicate_window` that `distinct`
+    /// does not name with a why. `from`: the issue of the worker that files,
+    /// whose own filings are not listed; none for a person (`issue add`).
+    pub(crate) async fn not_duplicate(
+        &self,
+        checkout: &str,
+        from: Option<&IssueRef>,
+        distinct: &[Distinct],
+    ) -> Answer<()> {
         let since = self.now() - self.settings().await?.ms(Time::DuplicateWindow);
         let mut listed = Vec::new();
         for row in self.rows(tracker::issues(Some(checkout), false)).await? {
             let i = self.issue(checkout, row.number).await?;
             let Some((worker, at)) = i.filed_by_worker().filter(|&(_, at)| at > since) else { continue };
-            let from = self.state::<Workers>(worker).await?.started.map(|s| IssueRef::new(&s.checkout, s.number));
+            let by = self.state::<Workers>(worker).await?.started.map(|s| IssueRef::new(&s.checkout, s.number));
             let named = distinct.iter().any(|d| d.number == i.number && !d.why.trim().is_empty());
-            if named || matches!(filer, Filer::Worker(own) if from.as_ref() == Some(own)) {
+            if named || (from.is_some() && by.as_ref() == from) {
                 continue;
             }
-            let from = from.map_or_else(|| format!("worker {worker}"), |f| f.to_string());
+            let by = by.map_or_else(|| format!("worker {worker}"), |f| f.to_string());
             let first: Vec<_> = i.body.lines().filter(|l| !l.trim().is_empty()).take(FIRST_LINES).collect();
             listed.push(format!(
-                "- {checkout}#{} \"{}\", filed {} from {from}:\n    {}",
+                "- {checkout}#{} \"{}\", filed {} from {by}:\n    {}",
                 i.number,
                 i.title,
                 when::utc(at),
@@ -70,12 +70,12 @@ impl App {
         if listed.is_empty() {
             return Ok(());
         }
-        let wait = match filer {
-            Filer::Worker(_) => {
+        let wait = match from {
+            Some(_) => {
                 "wait on it: the same command with `--same-as N` (your issue waits for it, and your title and \
                  body are added to it as a comment, \"also seen at <your issue>\"); or"
             }
-            Filer::Person => "comment on it instead (`issue comment`); or",
+            None => "comment on it instead (`issue comment`); or",
         };
         let why = format!(
             "{checkout} has open issues other workers filed in the last `duplicate_window`; one may be what you \

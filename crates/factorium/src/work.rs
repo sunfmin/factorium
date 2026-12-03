@@ -10,7 +10,7 @@ use factorium_domain::worker::{self as w, Started, Status, Workers};
 use factum::Uuid;
 use serde_json::json;
 
-use crate::duplicates::{Distinct, Filer};
+use crate::duplicates::Distinct;
 use crate::gate::At;
 use crate::heavy::{Asker, Exclusive};
 use crate::session::Session;
@@ -188,7 +188,7 @@ impl App {
     pub async fn worker_file(&self, worker: Uuid, checkout: &str, title: &str, body: &str, how: Filing<'_>) -> Answer {
         let st = self.live(worker, Want::Any).await?.started;
         self.checkout(checkout).await?;
-        self.not_duplicate(checkout, &Filer::Worker(IssueRef::new(&st.checkout, st.number)), how.distinct).await?;
+        self.not_duplicate(checkout, Some(&IssueRef::new(&st.checkout, st.number)), how.distinct).await?;
         let mut blocked_by = how.blocked_by.to_vec();
         if checkout == st.checkout && !how.independent {
             let why = format!("a follow-up its worker filed: it builds on #{}'s change", st.number);

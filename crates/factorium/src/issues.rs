@@ -13,7 +13,7 @@ use factorium_domain::{checkout_id, issue_id};
 use factum::{Aggregate, Command};
 use serde_json::json;
 
-use crate::duplicates::{Distinct, Filer};
+use crate::duplicates::Distinct;
 use crate::kept::Why;
 use crate::life::End;
 use crate::{Answer, App, Refusal};
@@ -90,7 +90,9 @@ impl App {
             on,
             ..Open::default()
         };
-        self.checked_file(open).await.map(|(_, shown)| shown)
+        let checkout = open.checkout.clone();
+        let number = self.checked_file(open).await?;
+        self.issue_show(&checkout, number).await
     }
 
     /// `issue add` as `open` says it, its urgent mark among it: checked as
@@ -101,22 +103,20 @@ impl App {
     pub async fn issue_file(&self, open: Open, distinct: &[Distinct]) -> Answer {
         let checkout = open.checkout.clone();
         self.checkout(&checkout).await?;
-        self.not_duplicate(&checkout, &Filer::Person, distinct).await?;
-        let (number, _) = self.checked_file(open).await?;
+        self.not_duplicate(&checkout, None, distinct).await?;
+        let number = self.checked_file(open).await?;
         self.note_distinct(&checkout, number, Author::Owner, distinct).await?;
         self.issue_show(&checkout, number).await
     }
 
-    /// `open` checked as [`App::issue_add_on`] and filed: its number, and it shown.
-    async fn checked_file(&self, open: Open) -> Answer<(u64, serde_json::Value)> {
+    /// `open` checked as [`App::issue_add_on`] and filed: its number.
+    async fn checked_file(&self, open: Open) -> Answer<u64> {
         self.checkout(&open.checkout).await?;
         self.on_here(&open.on)?;
         for w in &open.blocked_by {
             self.blocker(&open.checkout, w.by.clone()).await?;
         }
-        let checkout = open.checkout.clone();
-        let number = self.open_issue(open).await?;
-        Ok((number, self.issue_show(&checkout, number).await?))
+        self.open_issue(open).await
     }
 
     /// An issue filed from another as `filed` says, of its checkout, ready, from the proving
