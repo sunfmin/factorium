@@ -56,11 +56,6 @@ impl App {
         self.memory.lock().unwrap().listeners.values_mut().map(Listener::heard).filter(|h| *h).count() > 0
     }
 
-    /// No listener runs: `feishu_owner` is unset.
-    pub(crate) fn unlisten(&self) {
-        self.memory.lock().unwrap().listeners.clear();
-    }
-
     /// What the listeners printed since last asked, and their standing recorded, into `did`;
     /// each not running started, if `restart` (the tick's, never between ticks).
     pub(crate) async fn supervise(

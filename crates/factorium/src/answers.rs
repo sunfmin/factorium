@@ -43,7 +43,7 @@ impl App {
     ) -> Answer<Vec<Value>> {
         let mut did = Vec::new();
         let Some(feishu) = feishu else {
-            self.unlisten();
+            self.memory.lock().unwrap().listeners.clear();
             return Ok(did);
         };
         let heard = self.supervise(feishu, settings, restart, &mut did).await?;

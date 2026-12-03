@@ -1,0 +1,10 @@
+{
+  "tree": "f0f54f4c36e0b7d2c80924057e48f643a4f5bebe+f3a475e69914e673",
+  "lines": 51,
+  "serves": "factorium#550",
+  "considered": "Keeping listener supervision inside answers.rs (no new module) would save the module header and imports, but the issue asks to split listener supervision out of applying acts; read_sessions and the between-ticks chain replace what hear did inline; the Feishu builder replaces two struct literals.",
+  "reviewer": "codex:01a23a84-d727-7830-a084-720720a6cf40:default",
+  "author": "claude-code:91406eb6-1d98-5c1f-b819-1cb998b3a7fb:opus",
+  "cut": "In notices.rs, keep notify and send_queued on &Feishu and delete their separate None guards. In daemon.rs, call both inside one if let after reading sessions and keep the timing step unconditional. In daemon/process.rs, call send_queued inside the existing Feishu guard after chat_turns. In answers.rs, clear the listeners directly in the no-owner branch and delete the one-use unlisten wrapper from listeners.rs.",
+  "answer": "Made every cut as given: notify and send_queued take &Feishu, called inside one if let in the pass and inside the existing guard between ticks; unlisten deleted, listeners cleared in answers' no-owner branch. Remaining growth is the new listeners module's header, imports and docs the split asks for."
+}

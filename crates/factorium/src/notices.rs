@@ -52,11 +52,9 @@ impl App {
         Ok(history)
     }
 
-    /// The tick's cards: what it sent, replaced or failed to; none while `feishu_owner` is
-    /// unset (`feishu` none).
-    pub(crate) async fn notify(&self, feishu: Option<&Feishu<'_>>, settings: &Settings) -> Answer<Vec<Value>> {
+    /// The tick's cards: what it sent, replaced or failed to.
+    pub(crate) async fn notify(&self, feishu: &Feishu<'_>, settings: &Settings) -> Answer<Vec<Value>> {
         let mut did = Vec::new();
-        let Some(feishu) = feishu else { return Ok(did) };
         let (now, offset) = (feishu.now, feishu.offset);
         let mut log = self.state::<NoticeLog>(notice::notices_id()).await?;
         for a in self.ask_notices().await? {
@@ -146,12 +144,10 @@ impl App {
         self.submit::<notice::QueueNotices>(notice::Queue { parts }).await
     }
 
-    /// Each notice queued and not sent yet, sent ([`App::send_once`]); none while
-    /// `feishu_owner` is unset (`feishu` none).
-    pub(crate) async fn send_queued(&self, feishu: Option<&Feishu<'_>>) -> Answer<Vec<Value>> {
-        let mut did = Vec::new();
-        let Some(feishu) = feishu else { return Ok(did) };
+    /// Each notice queued and not sent yet, sent ([`App::send_once`]).
+    pub(crate) async fn send_queued(&self, feishu: &Feishu<'_>) -> Answer<Vec<Value>> {
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+        let mut did = Vec::new();
         for (key, n) in log.unsent() {
             self.send_once(feishu, &log, key.clone(), n.clone(), &mut did).await?;
         }

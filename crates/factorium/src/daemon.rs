@@ -253,8 +253,10 @@ impl App {
         steps.ended("the owner's answers", self.now());
         t.heard.extend(Box::pin(self.read_sessions(feishu.as_ref(), &settings)).await?);
         steps.ended("reading the owner's sessions", self.now());
-        t.heard.extend(self.send_queued(feishu.as_ref()).await?);
-        t.notices = self.notify(feishu.as_ref(), &settings).await?;
+        if let Some(f) = &feishu {
+            t.heard.extend(self.send_queued(f).await?);
+            t.notices = self.notify(f, &settings).await?;
+        }
         steps.ended("notices to the owner", self.now());
         t.upgrade = self.upgrade_from_tap(&checkouts, &settings).await?;
         steps.ended("upgrading from the tap", self.now());
