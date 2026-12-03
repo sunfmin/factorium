@@ -1,0 +1,10 @@
+# factorium is a tool made by hand, before `agent-cli new`: no skeleton, no
+# capability (`agent-cli help alignment`).
+name = "factorium"
+with = []
+release = true
+
+# Its crates carry no Flux specs: scenarios and mutation hold the rules.
+[[departure]]
+rule = "flux"
+adr = "docs/adr/0035-no-flux-scenarios-and-mutation-hold-the-rules.md"
