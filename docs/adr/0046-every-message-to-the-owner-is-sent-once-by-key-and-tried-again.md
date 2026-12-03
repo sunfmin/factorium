@@ -6,8 +6,9 @@ Status: accepted
 
 ADRs 0040 and 0043 keep each card and each follow's reply in the database
 by key, sent once, tried again each tick, a finding past `notice_bound`.
-That rule was written three times, once per kind, and two kinds skipped
-it: the owner chat's answer
+That rule was written three times, once per kind.
+
+Two kinds skipped it: the owner chat's answer
 ([ADR 0042](0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md))
 was replied once and, refused, lost, its turn marked failed; the bot's
 acknowledgement of an answer and a tap's answer
@@ -39,4 +40,5 @@ prefix that its readers matched by hand.
 - A new kind of message is a new key and notice, not a new map.
 - The owner gets the owner chat's answer once Feishu takes it, at most a
   tick late, not never.
-- Scenarios: `notices.rs`'s `fails_then_found`, used for each kind.
+- Scenarios: `fails_then_found` in
+  `crates/factorium/tests/scenarios/notices.rs`, used for each kind.
