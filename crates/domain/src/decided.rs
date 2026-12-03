@@ -286,9 +286,9 @@ pub fn overrule_titled(title: &str) -> Option<u64> {
     parse(title.strip_prefix(OVERRULE_TITLE)?.split_once(':')?.0)
 }
 
-/// The follow-up an overrule of record `id`, `r`, of `issue` (closed) files,
-/// from proving's tip as `based` says: its title and body.
-pub fn overrule_issue(id: u64, r: &Record, issue: &str, text: &str, based: &str) -> (String, String) {
+/// The follow-up an overrule of record `id`, `r`, of `issue` (closed) files:
+/// its title and body, to be filed from proving's tip.
+pub fn overrule_issue(id: u64, r: &Record, issue: &crate::link::IssueRef, text: &str) -> (String, String) {
     let (text, d) = (text.trim(), name(id));
     let title = format!("{OVERRULE_TITLE}{d}: {}", text.lines().next().unwrap_or_default().trim());
     let fields: String = [("Options", &r.options), ("Chose", &r.chose), ("Undo", &r.undo)]
@@ -296,8 +296,9 @@ pub fn overrule_issue(id: u64, r: &Record, issue: &str, text: &str, based: &str)
         .filter_map(|(k, v)| Some(format!("> {k}: {}\n", v.as_ref()?)))
         .collect();
     let quoted: String = text.lines().map(|l| format!("> {l}\n")).collect();
+    let made = crate::link::OVERRULED_IN;
     let body = format!(
-        "{based}\n\nThe owner overrules {d}, a decision made in {issue}, which has closed:\n\n> Decided by {}: {}\n{}\nThe owner's text:\n\n{quoted}\nUndo the decision as its Undo line says, then do what the owner's text says.\n",
+        "The owner overrules {d}{made}{issue}, which has closed:\n\n> Decided by {}: {}\n{}\nThe owner's text:\n\n{quoted}\nUndo the decision as its Undo line says, then do what the owner's text says.\n",
         r.who, r.what, fields,
     );
     (title, body)

@@ -25,6 +25,7 @@ fn the_last_wait_for_a_person_names_when_and_who() {
         on: On::default(),
         decided: Vec::new(),
         urgent: false,
+        filed: None,
     };
     let wait = || IssueEvent::IssueWaitingForHuman { reason: "why".into() };
     assert_eq!(asked([(opened(true), 5, watch)]), Some((5, Asker::Added)));
@@ -34,4 +35,16 @@ fn the_last_wait_for_a_person_names_when_and_who() {
     let commented = IssueEvent::IssueCommented { text: "x".into(), by: Author::Owner, at: None, decided: None };
     assert_eq!(asked([(opened(true), 1, owner), (commented, 2, watch)]), Some((1, Asker::Added)));
     assert_eq!(asked([(opened(true), 1, owner), (IssueEvent::IssueReadied, 2, owner)]), None);
+}
+
+#[test]
+fn an_issue_reference_reads_checkout_hash_number_and_refuses_anything_else() {
+    use factorium_domain::link::IssueRef;
+    let read = IssueRef::parse("web#app#12").unwrap();
+    assert_eq!((read.checkout.as_str(), read.number, read.to_string()), ("web#app", 12, "web#app#12".to_string()));
+    for bad in ["web", "web#", "web#0", "web#x", "#3", "web#-1"] {
+        let why = IssueRef::parse(bad).unwrap_err();
+        assert!(why.contains("checkout#n"), "{bad}: {why}");
+    }
+    assert!(serde_json::from_value::<IssueRef>(serde_json::json!("web#0")).is_err(), "never issue 0");
 }

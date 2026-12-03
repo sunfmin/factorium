@@ -6,6 +6,7 @@ use factorium_domain::issue::{self, Author, Status};
 use factorium_domain::kit::{Kits, kit_id};
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
+use factorium_domain::link::{Filed, IssueRef};
 use factorium_domain::stack::{Stacks, stack_id};
 use factorium_domain::tracker;
 use factorium_domain::{admission, daemon, decided, doctor, heavy, watch, worker};
@@ -186,7 +187,7 @@ impl App {
             let n = number(name)?;
             let f = self.record(n).await?;
             let mut one = shown(&f);
-            one["overruled"] = json!(self.overruled(&f, n).await?);
+            one["overruled"] = json!(self.overrules(n, &IssueRef::new(&f.checkout, f.number)).await?);
             return Ok(one);
         }
         if read {
@@ -355,18 +356,22 @@ impl App {
         found.ok_or_else(|| Refusal::new("no_record", format!("no Decided record is {}", decided::name(n))))
     }
 
-    /// Each overrule of record `n`, `f`, oldest first, read from the owner's
-    /// comments on its checkout's issues: on its own (`commented`), or on the
-    /// follow-up filed once it had closed (`filed`), as a closed issue takes none.
-    pub(crate) async fn overruled(&self, f: &Found, n: u64) -> Answer<Vec<Value>> {
+    /// Each overrule of record `n`, made in issue `of`, oldest first: the owner's overrule
+    /// comment on `of` (`commented`), or on the follow-up filed to carry it out once `of` had
+    /// closed (`filed`), as the tracker links it to `of`; a closed issue takes no comment. The
+    /// one answer to whether a record is overruled: `decided` and the digest's marks ask it.
+    pub(crate) async fn overrules(&self, n: u64, of: &IssueRef) -> Answer<Vec<Value>> {
+        let filed = self.rows(tracker::filed_from(of)).await?.into_iter().filter(|r| r.overrules == Some(n));
+        let mut on = vec![(of.clone(), "commented")];
+        on.extend(filed.map(|r| (IssueRef::new(&r.checkout, r.number), "filed")));
         let mut all = Vec::new();
-        for r in self.rows(factorium_domain::tracker::issues(Some(&f.checkout), true)).await? {
-            let on = format!("{}#{}", r.checkout, r.number);
-            let how = if r.number == f.number { "commented" } else { "filed" };
-            for c in self.issue(&r.checkout, r.number).await?.comments.into_iter().filter(|c| c.by == Author::Owner) {
+        for (at, how) in on {
+            let owner =
+                self.issue(&at.checkout, at.number).await?.comments.into_iter().filter(|c| c.by == Author::Owner);
+            for c in owner {
                 if let Some(text) = decided::overrule_in(n, &c.text) {
                     let utc = c.at.map(factorium_domain::when::utc);
-                    all.push(json!({ "at": c.at, "utc": utc, "text": text, how: on }));
+                    all.push(json!({ "at": c.at, "utc": utc, "text": text, how: at }));
                 }
             }
         }
@@ -385,7 +390,7 @@ impl App {
         let n = number(name)?;
         let f = self.record(n).await?;
         let (checkout, number, id) = (f.checkout.as_str(), f.number, decided::name(n));
-        let at = format!("{checkout}#{number}");
+        let at = IssueRef::new(checkout, number);
         let status = self.issue(checkout, number).await?.status;
         if status != Status::Closed {
             let shown =
@@ -396,12 +401,9 @@ impl App {
             let (delivery, undelivered) = (&shown["delivery"], shown.get("undelivered"));
             return Ok(json!({ "id": id, "commented": at, "delivery": delivery, "undelivered": undelivered }));
         }
-        let c = self.checkout(checkout).await?;
-        let tip = self.host.git(&c.path).fetch(&c.proving).map_err(crate::fail("git"))?;
-        let based = format!("Based on {checkout} origin/{} {tip}.", c.proving);
-        let (title, body) = decided::overrule_issue(n, &f.record, &at, text, &based);
-        let new = self.issue_add(checkout, &title, &body, false, &[]).await?["number"].as_u64().unwrap_or_default();
-        self.note(checkout, new, Author::Owner, &decided::overrule_comment(n, &f.record, text, true)).await?;
-        Ok(json!({ "id": id, "filed": format!("{checkout}#{new}"), "on": at }))
+        let (title, body) = decided::overrule_issue(n, &f.record, &at, text);
+        let new = self.file_from_tip(Filed { from: at.clone(), overrules: Some(n) }, &title, &body).await?;
+        self.note(checkout, new.number, Author::Owner, &decided::overrule_comment(n, &f.record, text, true)).await?;
+        Ok(json!({ "id": id, "filed": new, "on": at }))
     }
 }
