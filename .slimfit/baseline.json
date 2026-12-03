@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 21042,
-      "test_lines": 21270,
-      "tests": 698,
+      "prod_lines": 21256,
+      "test_lines": 21400,
+      "tests": 702,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 12965,
+      "covered_lines": 13109,
       "uncovered_lines": 107
     }
   },
@@ -52,6 +52,13 @@
       "from": 0.0,
       "to": 1.0,
       "reason": "doctor's bottom-layer 'green' (at == 0) is never observable: a tick that records a layer green lands the stack in the same tick or unstacks it, so no doctor read sees a green bottom layer (factorium#436)"
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 1.0,
+      "reason": "any_heard's '> 0' made '>= 0' only lets a quiet poll between ticks read the store and run the owner-side steps (hear, chat_turns, send_queued), which act on pending work alone and are idempotent, work the next tick does anyway: it changes cost and timing, not any outcome; the crate is tested only from its scenarios (ADR 0032), where no stand-in leaves work pending across a daemon's wait"
     }
   ],
   "kept": [
@@ -60,12 +67,6 @@
       "test": "factorium::scenarios::one_harness::of_several_sessions_in_a_worktree_the_turn_that_started_last_speaks",
       "hash": "8e2b10fbdf4749a0",
       "reason": "No assertion maps: this test checks which of several session files in a worktree speaks (start order, end order, both read orders), probed once at 60 min; admission::silence_counts_from_the_end_of_the_last_turn checks the silent bound's timing (30 min working, 31 min silent with its why) on one session. The shared lines are World::working and the session write; folding the 30/31 timeline into silent_with's single 60-min probe changes what each case checks."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_of_the_daemons_own_formula_asks_for_a_restart",
-      "hash": "786f1e91be3c9d18",
-      "reason": "the path-link test asserts the relink; this asserts the proof ran on a copy of the db, the copy is removed, and another formula's cut gives no restart: none of that is in the other"
     },
     {
       "suite": "rust",
@@ -78,12 +79,6 @@
       "test": "factorium::scenarios::line::a_cut_still_locked_past_the_bound_fails_naming_the_holder_and_is_cleared_once_installed_anyway",
       "hash": "f23cad60ae055834",
       "reason": "the upgrade-refused test fails at once; this asserts the lock bound, the holder named from ps, 7 tries, and read back once the holder installs: brew setups conflict (locked forever vs refused)"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on",
-      "hash": "b8872a73e3ff8d6e",
-      "reason": "the relink-fails test fails on the PATH link; this asserts a proof failing on the db column, the copy kept and named, and one proof per binary across processes: setups conflict"
     },
     {
       "suite": "rust",
@@ -437,8 +432,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 272,
-      "test_seconds": 401.644
+      "uncovered_lines": 276,
+      "test_seconds": 398.02
     }
   }
 }
