@@ -1,0 +1,10 @@
+{
+  "tree": "37812a6983ffce912a0239dcc1bee184ffa363c0+d1fba762150c532c",
+  "lines": 101,
+  "serves": "factorium#557",
+  "considered": "Brew::bin (deleted, unused once the proof reads the keg), Brew::linked's brew link --overwrite (links the newest keg, not the one the daemon runs, so cannot link back), Homebrew's own cleanup (deletes the keg before the proof can refuse), the rollback's kept binary copy (not a Homebrew keg, so not what PATH links)",
+  "reviewer": "codex:01a23a92-38ec-7f83-8e91-3abf1894424e:default",
+  "author": "claude-code:b4365bec-e42b-5492-9997-d7d81214135a:opus",
+  "cut": "In crates/factorium/src/line/cut.rs, resolve the version’s keg once and reuse it for proof and immediate pruning. In crates/factorium/src/swap.rs, compute the linked version once and reuse it in Swap and Refused. In crates/factorium/tests/scenarios/fixture/fakes.rs, put the existing command dispatch in run_env, have run delegate with an empty environment, and pass the cleanup flag directly to FakeBrew::answer, deleting the thread-local and its set/reset code.",
+  "answer": "Made all three: cut_ran looks the keg up once and passes it to proves_formula and prune; swapped computes the linked version once; FakeHost::run delegates to run_env, which passes the flag to FakeBrew::answer, thread-local gone. Before the review I also deleted Brew::bin and made prune answer nothing, one App::prune for daemon and cut."
+}
