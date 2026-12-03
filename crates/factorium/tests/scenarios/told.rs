@@ -147,6 +147,51 @@ async fn a_turn_the_owner_chat_typed_sends_nothing_its_answer_is_replied() {
     assert!(sent[0].1.contains("做完了"), "{}", sent[0].1);
 }
 
+/// The owner chat types while a turn someone else started runs: Claude Code takes it into that
+/// turn (a `queued_command` attachment), so the turn's end answers it. The owner chat replies
+/// it once; it is not told as well. Red before one reader answered both (a tell was sent).
+#[tokio::test]
+async fn a_prompt_the_owner_chat_queued_into_a_running_turn_is_replied_once_and_not_told() {
+    let (w, dir) = chatting().await;
+    say(&w, "om_m1", "看看", 1_000, None);
+    w.tick().await;
+    let session = chat(&w).await["session"].as_str().unwrap().to_string();
+    let queued = json!({ "type": "attachment", "attachment": { "type": "queued_command", "prompt": "看看", "commandMode": "prompt" } });
+    let lines = [
+        prompt("你在终端里问的"),
+        said("m1", "tool_use", text("still looking")),
+        queued,
+        said("m2", "end_turn", thinking()),
+        said("m2", "end_turn", text("看过了")),
+    ];
+    writes(&w, &dir, &session, &lines);
+    w.tick().await;
+    w.tick().await;
+    assert!(cards(&w).is_empty(), "{:?}", cards(&w));
+    assert_eq!(replies(&w), vec![("om_m1".to_string(), "看过了".to_string())]);
+}
+
+/// A final message whose first line holds no text, its text in the next: the owner chat replies,
+/// and a tell sends, that same text.
+#[tokio::test]
+async fn a_final_message_empty_then_its_text_reads_the_same_for_the_owner_chat_and_a_tell() {
+    let (w, dir) = chatting().await;
+    say(&w, "om_m1", "看看", 1_000, None);
+    w.tick().await;
+    let session = chat(&w).await["session"].as_str().unwrap().to_string();
+    let empty = json!({ "type": "assistant", "message": { "id": "m1", "role": "assistant", "stop_reason": "end_turn", "content": [] } });
+    writes(&w, &dir, &session, &[prompt("看看"), empty, said("m1", "end_turn", text("看过了"))]);
+    w.tick().await;
+    w.tick().await;
+    assert_eq!(replies(&w), vec![("om_m1".to_string(), "看过了".to_string())]);
+    assert!(cards(&w).is_empty(), "{:?}", cards(&w));
+    let m2 = json!({ "type": "assistant", "message": { "id": "m2", "role": "assistant", "stop_reason": "end_turn", "content": [] } });
+    writes(&w, &dir, &session, &[prompt("你在终端里问的"), m2, said("m2", "end_turn", text("也看过了"))]);
+    w.tick().await;
+    let sent = cards(&w);
+    assert!(sent.len() == 1 && sent[0].1.contains("也看过了"), "{sent:?}");
+}
+
 #[tokio::test]
 async fn turns_written_before_the_first_read_and_an_interrupted_turn_send_nothing() {
     let w = World::new();

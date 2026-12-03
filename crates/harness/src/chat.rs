@@ -5,8 +5,9 @@
 //! and no other session's in the same directory. Only Claude Code runs one.
 //!
 //! What any session run in a directory says to its user is read from its
-//! file too, a piece at a time ([`Spoke`]): each turn's prompt, its final
-//! message once it ended, and each question it asks.
+//! file too, a piece at a time, by the same reader ([`Turns`]): each turn's
+//! prompt, whether the owner chat typed it, its final message once it ended,
+//! and each question it asks.
 
 use std::io::Write;
 
@@ -30,29 +31,60 @@ pub struct Chat<'a> {
     pub resume: bool,
 }
 
-/// What a chat session said in the turn one prompt started, so far.
+/// A prompt the owner chat gave a session's terminal: its text, and the
+/// time (epoch seconds) from which a line taking it is its.
+#[derive(Debug, Clone, Copy)]
+pub struct Given<'a> {
+    pub text: &'a str,
+    pub since: u64,
+}
+
+impl<'a> Given<'a> {
+    /// The prompt `text` given at `ms` (epoch milliseconds): a line taking it
+    /// may carry a time up to a second before, as a session writes seconds
+    /// and the outbox milliseconds.
+    pub fn at_ms(text: &'a str, ms: i64) -> Given<'a> {
+        Given { text, since: (ms / 1000).saturating_sub(1).max(0) as u64 }
+    }
+}
+
+/// One turn of a session, as far as the piece of its file read holds it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Chatted {
+pub struct SessionTurn {
+    /// What its user typed to start it; `None`: it started before the piece.
+    pub prompt: Option<String>,
+    /// Whether the owner chat typed it: its prompt, or one queued into it,
+    /// is one the owner chat gave.
+    pub by_chat: bool,
     /// Its own text, each message a paragraph; a subagent's is not its own.
-    /// Once the turn ended, its final message's alone.
+    /// Once it ended with its final message, that message's alone.
     pub text: String,
+    /// How it ended; `None` while it runs.
+    pub ended: Option<Ending>,
+    /// Each question it asked its user.
+    pub asked: Vec<Asking>,
     /// Tokens read (cached ones among them) and written.
     pub tokens_in: u64,
     pub tokens_out: u64,
-    /// Whether the turn ended.
-    pub ended: bool,
 }
 
-/// What a session said to its user, read from lines of its file. Times are
-/// epoch seconds.
+/// How a turn ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Spoke {
-    /// A turn started: what its user typed.
-    Prompted { text: String, at: u64 },
-    /// A turn ended: its final message's id and text.
-    Ended { id: String, text: String, at: u64 },
-    /// It asks its user (Claude Code's AskUserQuestion): the call's id.
-    Asked { id: String, questions: Vec<Question>, at: u64 },
+pub enum Ending {
+    /// With its final message: its id, and when (epoch seconds) its last
+    /// line was written.
+    Final { id: String, at: u64 },
+    /// Its user stopped it.
+    Stopped,
+}
+
+/// A question call a turn made (Claude Code's AskUserQuestion): its id, its
+/// questions, and when (epoch seconds).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asking {
+    pub id: String,
+    pub questions: Vec<Question>,
+    pub at: u64,
 }
 
 /// One question it asks: its header, its text, each option's label and
@@ -65,12 +97,12 @@ pub struct Question {
     pub multi: bool,
 }
 
-/// What a piece of a session's file said, and how many of its bytes are
-/// read for good: whole lines only, short of a final message not yet whole,
-/// so that the next read starts there.
+/// The turns a piece of a session's file holds, and how many of its bytes
+/// are read for good: whole lines only, short of a final message not yet
+/// whole, so that the next read starts there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Read {
-    pub spoke: Vec<Spoke>,
+pub struct Turns {
+    pub turns: Vec<SessionTurn>,
     pub read: usize,
 }
 
@@ -92,10 +124,12 @@ impl Harness {
         self.chat_text(home, session).map(|text| claude_code::took(&text, said, since))
     }
 
-    /// What chat session `session` said in the turn `said`, taken at or
-    /// after `since` (epoch seconds), started. `None`: it did not take it.
-    pub fn chatted(self, home: &Home, session: &str, said: &str, since: u64) -> Option<Chatted> {
-        claude_code::chatted(&self.chat_text(home, session)?, said, since)
+    /// The turn chat session `session`, its files under `home`, took the
+    /// owner chat's prompt `given` in, as far as it went. `None`: its file is
+    /// not there, or it did not take it.
+    pub fn chat_given(self, home: &Home, session: &str, given: Given) -> Option<SessionTurn> {
+        let turns = claude_code::turns(&self.chat_text(home, session)?, &[given], false);
+        turns.turns.into_iter().find(|t| t.by_chat)
     }
 
     /// A stand-in chat session `session` run in `cwd` takes `said`, if any,
@@ -129,10 +163,12 @@ impl Harness {
         files
     }
 
-    /// What the piece `text` of a session's file said, read from a line's
-    /// start. `None`: it keeps no file to read.
-    pub fn spoke(self, text: &str) -> Option<Read> {
-        (self == Harness::ClaudeCode).then(|| claude_code::spoke(text))
+    /// The turns the piece `text` of a session's file holds, read from a
+    /// line's start: `given` the prompts the owner chat gave its terminal,
+    /// `running_by_chat` whether it typed the turn running where the piece
+    /// starts. `None`: it keeps no file to read.
+    pub fn turns(self, text: &str, given: &[Given], running_by_chat: bool) -> Option<Turns> {
+        (self == Harness::ClaudeCode).then(|| claude_code::turns(text, given, running_by_chat))
     }
 
     fn chat_text(self, home: &Home, session: &str) -> Option<String> {

@@ -186,6 +186,11 @@ pub struct Outbox {
 }
 
 impl Outbox {
+    /// The owner chat's prompt given last: the one its turn answers.
+    pub fn owners_last(&self) -> Option<&Message> {
+        self.messages.iter().rev().find(|m| m.from == Sender::Owner)
+    }
+
     /// Its brief, while it is still to be typed.
     pub fn held(&self) -> Option<&Message> {
         self.messages.iter().find(|m| m.from.holds() && m.pending())
