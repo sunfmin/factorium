@@ -1,0 +1,48 @@
+{
+  "tree": "959e1d9bb6dfc29e97b8646f7549fc4ff9a3d150+625c8c3c2af7f88c",
+  "picker": "codex:01a23a39-5ffc-7b22-afea-3c30a7d05409:default",
+  "author": "claude-code:351203aa-01cc-5552-aaf3-c048eb39cf2e:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/accounts.rs:169:27: replace match guard f.code.as_deref() == Some(\"bad_command\") with true in App::move_commands",
+        "why": "A transient stablehand failure would be recorded as a command refusal, which success and bad-command cases may both miss.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/mutants.rs:91:9: replace App::mutants_unread with ()",
+        "why": "If a promotion stops being due while its listing runs, the completed listing can linger and keep a restart on hold.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/line.rs:231:9: replace Owed::overdue -> bool with false",
+        "why": "Tests that assert when a promotion or cut becomes due can still pass while the line stops reporting moves past their full bound.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/harness/src/harness/store.rs:88:9: replace Which::brief -> Option<&str> with None",
+        "why": "Turn lookup can still pass while comments or role updates fail to reach a worker's brief before it is handed over.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/harness/src/chat.rs:43:34: replace / with % in Given<'a>::at_ms",
+        "why": "The parser tests supply the threshold directly, and a chat scenario with no older copy of the same prompt can pass even if the time cutoff is effectively erased.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/neutral.rs:76: the_neutral_parts_name_nothing_of_factorium",
+      "crates/factorium/tests/neutral.rs:89: each_kind_of_leak_is_found",
+      "crates/harness/tests/prompted.rs:25: a_chat_session_s_file_says_whether_it_took_a_text_since_a_time",
+      "crates/harness/tests/spoke.rs:68: an_interrupted_turn_ends_with_nothing_said"
+    ]
+  },
+  "added_lines": 1087
+}
