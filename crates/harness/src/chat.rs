@@ -2,17 +2,13 @@
 //! his own sessions in its directory run, and typed at from elsewhere too.
 //! Its session is named by its id from its start, fresh or resumed, so its
 //! turn, the prompts it took and what it said are read from that one file
-//! and no other session's in the same directory. Only Claude Code runs one.
+//! and no other session's in the same directory. Only Claude Code runs one:
+//! its module answers for it.
 //!
 //! What any session run in a directory says to its user is read from its
 //! file too, a piece at a time, by the same reader ([`Turns`]): each turn's
 //! prompt, whether the owner chat typed it, its final message once it ended,
 //! and each question it asks.
-
-use std::io::Write;
-
-use crate::harness::claude_code;
-use crate::{Harness, Home, Turn};
 
 /// One chat session's start.
 #[derive(Debug, Clone)]
@@ -104,74 +100,4 @@ pub struct Question {
 pub struct Turns {
     pub turns: Vec<SessionTurn>,
     pub read: usize,
-}
-
-impl Harness {
-    /// The line a terminal runs for the chat session `chat`; `None`: it runs none.
-    pub fn chat_line(self, chat: &Chat) -> Option<String> {
-        (self == Harness::ClaudeCode).then(|| claude_code::chat_line(chat))
-    }
-
-    /// The turn chat session `session`, its files under `home`, is in.
-    /// `None`: its file is not there, or records no turn.
-    pub fn chat_turn(self, home: &Home, session: &str) -> Option<Turn> {
-        claude_code::chat_turn(&self.chat_text(home, session)?)
-    }
-
-    /// Whether chat session `session` took `said` from its user at or after
-    /// `since` (epoch seconds). `None`: its file is not there.
-    pub fn chat_prompted(self, home: &Home, session: &str, said: &str, since: u64) -> Option<bool> {
-        self.chat_text(home, session).map(|text| claude_code::took(&text, said, since))
-    }
-
-    /// The turn chat session `session`, its files under `home`, took the
-    /// owner chat's prompt `given` in, as far as it went. `None`: its file is
-    /// not there, or it did not take it.
-    pub fn chat_given(self, home: &Home, session: &str, given: Given) -> Option<SessionTurn> {
-        let turns = claude_code::turns(&self.chat_text(home, session)?, &[given], false);
-        turns.turns.into_iter().find(|t| t.by_chat)
-    }
-
-    /// A stand-in chat session `session` run in `cwd` takes `said`, if any,
-    /// at `at` (epoch seconds), and says `answer`, if any, its turn ended if
-    /// `ended`: the lines its file under `home` gains.
-    pub fn chat_stand_in(
-        self,
-        home: &Home,
-        (cwd, session): (&str, &str),
-        said: Option<&str>,
-        answer: Option<&str>,
-        ended: bool,
-        at: u64,
-    ) -> std::io::Result<()> {
-        let file = claude_code::stand_in_file(home.path(), cwd, session);
-        std::fs::create_dir_all(file.parent().expect("a parent"))?;
-        let mut f = std::fs::File::options().create(true).append(true).open(file)?;
-        f.write_all(claude_code::chat_stand_in(cwd, said, answer, ended, at).as_bytes())
-    }
-
-    /// The files of the sessions run in `cwd`, their files under `home`,
-    /// each holding one session's main lines (a subagent's are its own).
-    pub fn session_files(self, home: &Home, cwd: &str) -> Vec<std::path::PathBuf> {
-        if self != Harness::ClaudeCode {
-            return Vec::new();
-        }
-        let dir = claude_code::project_dir(home.path(), cwd);
-        let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
-        let mut files: Vec<_> = files.filter(|f| f.extension().is_some_and(|e| e == "jsonl") && f.is_file()).collect();
-        files.sort();
-        files
-    }
-
-    /// The turns the piece `text` of a session's file holds, read from a
-    /// line's start: `given` the prompts the owner chat gave its terminal,
-    /// `running_by_chat` whether it typed the turn running where the piece
-    /// starts. `None`: it keeps no file to read.
-    pub fn turns(self, text: &str, given: &[Given], running_by_chat: bool) -> Option<Turns> {
-        (self == Harness::ClaudeCode).then(|| claude_code::turns(text, given, running_by_chat))
-    }
-
-    fn chat_text(self, home: &Home, session: &str) -> Option<String> {
-        (self == Harness::ClaudeCode).then(|| claude_code::session_text(home.path(), session)).flatten()
-    }
 }

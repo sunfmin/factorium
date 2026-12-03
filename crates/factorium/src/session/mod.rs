@@ -15,7 +15,7 @@ use factorium_domain::health::Sight;
 use factorium_domain::tracker;
 use factorium_domain::watch::{self, EndWatch, Watch, Watches, watch_id};
 use factorium_domain::worker::{self as w, Status};
-use factorium_harness::{Harness, Home, Stop, Turn};
+use factorium_harness::{Harness, Home, Stop, Turn, Which};
 use factorium_host::Term;
 use factum::Uuid;
 
@@ -38,21 +38,16 @@ pub(crate) struct Session {
     harness: Harness,
     /// Where it keeps its files, as its start decided ([`Harness::home`]).
     home: Home,
-    /// Its working directory, and the brief it was handed.
-    cwd: String,
-    brief: String,
-    /// Its harness session's own id, where it is known from its start (an
-    /// owner chat's): its turn and the prompts it took are read from that
-    /// session's file alone, not from every session of its directory.
-    id: Option<String>,
+    /// Which of its harness's sessions it is: what its turn and the prompts
+    /// it took are read from.
+    which: Which,
 }
 
 impl Session {
-    /// The owner chat's session `id` of `harness`, in `terminal`, run in
-    /// `cwd`, keeping its files in `home`.
-    pub(crate) fn of_chat(terminal: &str, harness: Harness, home: Home, cwd: &str, id: &str) -> Session {
-        let (terminal, cwd, id) = (terminal.into(), cwd.into(), Some(id.into()));
-        Session { terminal, worker: None, harness, home, cwd, brief: String::new(), id }
+    /// The owner chat's session `id` of `harness`, in `terminal`, keeping
+    /// its files in `home`.
+    pub(crate) fn of_chat(terminal: &str, harness: Harness, home: Home, id: &str) -> Session {
+        Session { terminal: terminal.into(), worker: None, harness, home, which: Which::Named(id.into()) }
     }
 
     /// Its terminal's handle.
@@ -93,9 +88,7 @@ impl App {
             worker: Some(worker),
             harness,
             home: self.recorded_home(harness, st.account.as_deref(), st.home.as_deref()),
-            cwd: st.worktree.clone(),
-            brief: st.brief.clone(),
-            id: None,
+            which: Which::Handed { cwd: st.worktree.clone(), brief: st.brief.clone() },
         })
     }
 
@@ -108,9 +101,10 @@ impl App {
             worker: None,
             harness,
             home: self.recorded_home(harness, watch.account.as_deref(), watch.home.as_deref()),
-            cwd: dir.to_string_lossy().into_owned(),
-            brief: brief.to_string_lossy().into_owned(),
-            id: None,
+            which: Which::Handed {
+                cwd: dir.to_string_lossy().into_owned(),
+                brief: brief.to_string_lossy().into_owned(),
+            },
         })
     }
 
@@ -208,18 +202,12 @@ impl App {
 
     /// The turn a session's files say it is in.
     pub(crate) fn turn(&self, s: &Session) -> Option<Turn> {
-        match &s.id {
-            Some(id) => s.harness.chat_turn(&s.home, id),
-            None => s.harness.turn(&s.home, &s.cwd, &s.brief),
-        }
+        s.harness.turn(&s.home, &s.which)
     }
 
     /// Whether a session's files say it took `said` as a prompt at or after `since` (epoch s).
     fn prompted(&self, s: &Session, said: &str, since: u64) -> Option<bool> {
-        match &s.id {
-            Some(id) => s.harness.chat_prompted(&s.home, id, said, since),
-            None => s.harness.prompted(&s.home, &s.cwd, &s.brief, said, since),
-        }
+        s.harness.prompted(&s.home, &s.which, said, since)
     }
 
     /// Refuses unless a session's harness is up in its terminal, ready to be

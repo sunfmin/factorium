@@ -70,19 +70,46 @@ impl Layout {
     }
 }
 
+/// Which of a harness's sessions one is, as its start knows it: what finds
+/// its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Which {
+    /// The one run in the worktree `cwd` and handed `brief`: known among
+    /// every session file of its harness by what the file says.
+    Handed { cwd: String, brief: String },
+    /// The one its id names, started under it (an owner chat's): its own
+    /// file alone. Only Claude Code files a session by its id.
+    Named(String),
+}
+
+impl Which {
+    /// The brief it was handed; `None`: it was handed none.
+    pub fn brief(&self) -> Option<&str> {
+        match self {
+            Which::Handed { brief, .. } => Some(brief),
+            Which::Named(_) => None,
+        }
+    }
+}
+
 impl Harness {
-    /// The turn its session files record for the worktree `cwd` of the
-    /// session handed `brief`, read under its `home`. `None`: no session says.
-    pub fn turn(self, home: &Home, cwd: &str, brief: &str) -> Option<Turn> {
-        each!(self, |K| turn::<K>(home.path(), cwd, brief))
+    /// The turn session `which`'s files record, read under its `home`.
+    /// `None`: no session says.
+    pub fn turn(self, home: &Home, which: &Which) -> Option<Turn> {
+        match which {
+            Which::Handed { cwd, brief } => each!(self, |K| turn::<K>(home.path(), cwd, brief)),
+            Which::Named(id) => self.named_turn(home, id),
+        }
     }
 
-    /// Whether the session of the worktree `cwd` handed `brief`, read under
-    /// its `home`, took `said` as a prompt at or after `since` (epoch
-    /// seconds): `Some(false)` when it holds it queued or has it not.
-    /// `None`: this harness's session files do not say.
-    pub fn prompted(self, home: &Home, cwd: &str, brief: &str, said: &str, since: u64) -> Option<bool> {
-        each!(self, |K| prompted::<K>(home.path(), cwd, brief, said, since))
+    /// Whether session `which`, read under its `home`, took `said` as a
+    /// prompt at or after `since` (epoch seconds): `Some(false)` when it
+    /// holds it queued or has it not. `None`: its files do not say.
+    pub fn prompted(self, home: &Home, which: &Which, said: &str, since: u64) -> Option<bool> {
+        match which {
+            Which::Handed { cwd, brief } => each!(self, |K| prompted::<K>(home.path(), cwd, brief, said, since)),
+            Which::Named(id) => self.named_prompted(home, id, said, since),
+        }
     }
 
     /// The tokens the session of the worktree `cwd` handed `brief` spent, as

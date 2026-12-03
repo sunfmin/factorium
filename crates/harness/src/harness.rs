@@ -143,7 +143,7 @@ harnesses! { $
 }
 
 mod agy;
-pub(crate) mod claude_code;
+mod claude_code;
 mod codex;
 mod dsh;
 mod grok;
@@ -154,6 +154,7 @@ mod session;
 mod store;
 
 use store::Layout;
+pub use store::Which;
 
 /// One tool call a session is about to make, as far as a hook judges it.
 #[derive(Debug, Clone, PartialEq, Eq)]

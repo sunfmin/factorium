@@ -190,8 +190,11 @@ impl App {
     fn try_one(&self, f: &Flushing, m: &Message) -> Outcome {
         let s = f.s;
         match (&f.blocked, &m.from) {
-            (Some((Sender::Brief, _)), Sender::Comment | Sender::Role) => add_to_brief(&s.brief, &m.text)
-                .map_or_else(|e| not_typed("io", format!("its brief {}: {e}", s.brief)), |()| Outcome::Brief),
+            (Some((Sender::Brief, _)), Sender::Comment | Sender::Role) => {
+                let brief = s.which.brief().unwrap_or_default();
+                add_to_brief(brief, &m.text)
+                    .map_or_else(|e| not_typed("io", format!("its brief {brief}: {e}")), |()| Outcome::Brief)
+            }
             // Its brief already holds the body as it is now.
             (Some((Sender::Brief, _)), Sender::Body) => Outcome::Brief,
             (Some((_, held)), _) => held.clone(),
