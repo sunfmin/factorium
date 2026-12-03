@@ -1,6 +1,6 @@
 # 2. The binary is the process edge; the command line and the guard each have one home
 
-Status: accepted (factorium#92, slimfit `deepen` of `crates/factorium/src/main.rs`)
+Status: accepted (landed 2026-11-19 as commit a61fa159, slimfit `deepen` of `crates/factorium/src/main.rs`)
 
 ## Context
 
@@ -13,8 +13,8 @@ holding three concepts in one file:
 - the guard hook: which harness asks, its tool call read from stdin, the
   line refused by `Caller::may_run_line`, and the exit code that harness
   refuses with. Half of this lived in `main.rs`, half in
-  `session/launch.rs`; factorium#99 (refuse what the guard cannot read)
-  had to change both;
+  `session/launch.rs`; making the guard refuse a tool call it cannot
+  read (commit 5d52f20e, 2026-11-18) had to change both;
 - the process: the runtime, the caller's permission, the daemon's signal
   handlers, printing the answer, the exit code.
 
