@@ -17,7 +17,7 @@ use factum::Uuid;
 use serde_json::json;
 
 use super::Session;
-use crate::beside::{Kind, Task};
+use crate::beside::{Kind, Task, Work};
 use crate::{Answer, App, Refusal};
 
 impl App {
@@ -69,7 +69,7 @@ impl App {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a tokio runtime");
             runtime.block_on(app.flush(&sessions.iter().map(|s| (s, None)).collect::<Vec<_>>())).map(drop)
         });
-        self.beside_add(Typing { terminals, run });
+        self.beside_add(Work::Typing(Typing { terminals, run }));
         Ok(())
     }
 

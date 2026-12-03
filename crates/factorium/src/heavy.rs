@@ -19,7 +19,7 @@ use factorium_domain::settings::Time;
 use factorium_host::{PLACE, Priority, Ran, run};
 use factum::Uuid;
 
-use crate::beside::Task;
+use crate::beside::{Task, Work};
 use crate::{Answer, App, Refusal};
 
 /// How often a waiting command asks for its turn, and a running one whether
@@ -337,7 +337,7 @@ impl App {
             if let Some(session) = run.sessions.recv().await {
                 self.submit::<NoteRun>(Runs { id, session }).await?;
             }
-            self.beside_add(Beside(run, of));
+            self.beside_add(Work::Heavy(Beside(run, of)));
             return Ok(Some(Vec::new()));
         }
         if job.hold_for.is_some() {
@@ -408,7 +408,7 @@ impl App {
             let looked = self.look_at(&mut b.0, busy || end).await;
             b.0.stop.fetch_or(end, Ordering::Relaxed);
             if !end && (looked.is_err() || (b.0.why.is_none() && !b.0.run.is_ended())) {
-                self.beside_add(b);
+                self.beside_add(Work::Heavy(b));
                 failed = failed.or(looked.err());
                 continue;
             }
@@ -419,7 +419,7 @@ impl App {
             let rans = match (self.submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome }).await, rans) {
                 (Ok(()), Ok(rans)) => rans,
                 (Err(e), _) | (_, Err(e)) => {
-                    picked.for_each(|b| self.beside_add(b));
+                    picked.for_each(|b| self.beside_add(Work::Heavy(b)));
                     return Err(e);
                 }
             };

@@ -11,7 +11,7 @@
 //! its own.
 
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use tokio::sync::watch;
 use tokio::task::{JoinError, JoinHandle};
@@ -99,12 +99,6 @@ macro_rules! kinds {
                     }
                 }
             }
-
-            impl From<$ty> for Work {
-                fn from(k: $ty) -> Work {
-                    Work::$kind(k)
-                }
-            }
         )*
 
         impl Work {
@@ -157,7 +151,7 @@ impl Work {
     }
 
     /// The work dir it runs in, which the sweep leaves.
-    fn dir(&self) -> Option<&Path> {
+    pub(crate) fn dir(&self) -> Option<&Path> {
         match self {
             Work::Heavy(b) => Some(b.dir()),
             Work::Listing(l) => Some(&l.dir),
@@ -168,8 +162,8 @@ impl Work {
 
 impl App {
     /// Registers `w` beside the ticks.
-    pub(crate) fn beside_add(&self, w: impl Into<Work>) {
-        self.memory.lock().unwrap().beside.push(w.into());
+    pub(crate) fn beside_add(&self, w: Work) {
+        self.memory.lock().unwrap().beside.push(w);
     }
 
     /// Takes each item of kind `K` that `pick` picks, ended or not.
@@ -190,11 +184,6 @@ impl App {
     /// What `f` answers of each item of kind `K` it answers of.
     pub(crate) fn beside_find<K: Kind, R>(&self, f: impl Fn(&K) -> Option<R>) -> Vec<R> {
         self.memory.lock().unwrap().beside.iter().filter_map(|w| K::peek(w).and_then(&f)).collect()
-    }
-
-    /// The work dirs what runs beside the ticks runs in: the sweep leaves them.
-    pub(crate) fn beside_dirs(&self) -> Vec<PathBuf> {
-        self.memory.lock().unwrap().beside.iter().filter_map(|w| w.dir().map(Path::to_path_buf)).collect()
     }
 
     /// Whether what runs beside the ticks holds a restart back now, as its kind's [`Restart`]
@@ -237,9 +226,6 @@ impl App {
     }
 
     fn take_where<K: Kind>(&self, pick: impl Fn(&Work) -> bool) -> Vec<K> {
-        let mut m = self.memory.lock().unwrap();
-        let (taken, kept): (Vec<Work>, Vec<Work>) = std::mem::take(&mut m.beside).into_iter().partition(|w| pick(w));
-        m.beside = kept;
-        taken.into_iter().filter_map(K::of).collect()
+        self.memory.lock().unwrap().beside.extract_if(.., |w| pick(w)).filter_map(K::of).collect()
     }
 }

@@ -20,7 +20,7 @@ use factorium_host::{Git, Said};
 use serde_json::{Value, json};
 
 use super::Did;
-use crate::beside::Task;
+use crate::beside::{Task, Work};
 use crate::{Answer, App, LineDir};
 
 /// slimfit's listing of a promotion's mutants, running beside the ticks: of which proving tip,
@@ -110,7 +110,7 @@ impl App {
         let said = Task::blocking(move || {
             host.programs().run("slimfit", &["check", "--repo", &dir, "--mutants", "--target", &target])
         });
-        self.beside_add(Listing { checkout: c.name.clone(), tip: tip.into(), dir: here.dir, said });
+        self.beside_add(Work::Listing(Listing { checkout: c.name.clone(), tip: tip.into(), dir: here.dir, said }));
         Ok(None)
     }
 }

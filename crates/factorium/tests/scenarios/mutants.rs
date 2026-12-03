@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 
-use crate::fixture::{CLAUDE, World, bounded, id};
+use crate::fixture::{CLAUDE, World, bounded, id, paused};
 
 /// slimfit.toml holding the record at the base.
 const HELD: &str = "[[suite]]\nname = \"rust\"\npreset = \"rust\"\n\n[check]\nmutants_target = \"origin/main\"\n";
@@ -152,19 +152,10 @@ async fn a_tick_awaits_the_mutants_listing_beside_it_and_ticks_none_while_it_run
     let w = World::new();
     held(&w).await;
     // The listing runs until the scenario lets it end, or drops its end while unwinding.
-    let (started, starts) = std::sync::mpsc::channel::<()>();
-    let (end, ends) = std::sync::mpsc::channel::<()>();
-    *w.host.while_listing.lock().unwrap() = Some(Box::new(move || {
-        let _ = started.send(());
-        let _ = ends.recv();
-    }));
+    let (hook, starts, end) = paused();
+    *w.host.while_listing.lock().unwrap() = Some(hook);
     let watching = async {
-        bounded("the listing starting", async {
-            while starts.try_recv().is_err() {
-                tokio::time::sleep(crate::fixture::LOOK).await;
-            }
-        })
-        .await;
+        bounded("the listing starting", starts).await.unwrap();
         // The tick that started it ends first.
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         let at = w.ticks.lock().unwrap().len();

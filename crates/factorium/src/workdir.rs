@@ -209,8 +209,9 @@ impl App {
     /// removed or kept, and why it failed to.
     pub(crate) fn sweep_work_dirs(&self) -> Vec<Value> {
         let used: BTreeSet<PathBuf> = {
-            let mut used = std::mem::take(&mut self.memory.lock().unwrap().work_dirs);
-            used.extend(self.beside_dirs());
+            let mut m = self.memory.lock().unwrap();
+            let mut used = std::mem::take(&mut m.work_dirs);
+            used.extend(m.beside.iter().filter_map(|w| w.dir().map(Path::to_path_buf)));
             used.extend(HELD.lock().unwrap().iter().cloned());
             used
         };

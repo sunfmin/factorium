@@ -9,7 +9,7 @@ use factorium_domain::daemon::{self, NoteUpgrade, Upgraded};
 use factorium_domain::settings::{Settings, Time};
 use serde_json::{Value, json};
 
-use crate::beside::Task;
+use crate::beside::{Task, Work};
 use crate::{Answer, App};
 
 /// The upgrade of the daemon's own formula from the tap, running beside the ticks: what brew
@@ -39,7 +39,7 @@ impl App {
         }
         let host = self.host.clone();
         let f = formula.clone();
-        self.beside_add(Upgrading(Task::blocking(move || host.brew().upgrade_newest(&f))));
+        self.beside_add(Work::Upgrade(Upgrading(Task::blocking(move || host.brew().upgrade_newest(&f)))));
         Ok(Some(json!({ "upgrading": formula })))
     }
 

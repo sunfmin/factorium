@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use factorium::Refusal;
 
-use crate::fixture::{LOOK, NEEDS_NEWER, OPENS, STUCK, World, bounded};
+use crate::fixture::{LOOK, NEEDS_NEWER, OPENS, STUCK, World, bounded, paused};
 
 /// Ticks until the upgrade from the tap that a tick started ends: what that tick answered of it.
 async fn upgraded(w: &World) -> Value {
@@ -119,20 +119,11 @@ async fn a_restart_due_while_the_upgrade_from_the_tap_runs_waits_until_a_tick_re
     let link = w.running_as(&w.app, "factorium").to_string_lossy().into_owned();
     w.host.brew.lock().unwrap().tap.insert("factorium".into(), "0.2.0".into());
     // The upgrade runs until the scenario lets it end, or drops its end while unwinding.
-    let (started, starts) = std::sync::mpsc::channel::<()>();
-    let (end, ends) = std::sync::mpsc::channel::<()>();
-    *w.host.while_upgrading.lock().unwrap() = Some(Box::new(move || {
-        let _ = started.send(());
-        let _ = ends.recv();
-    }));
+    let (hook, starts, end) = paused();
+    *w.host.while_upgrading.lock().unwrap() = Some(hook);
     let t = w.tick_alone().await;
     assert_eq!(t.upgrade.as_ref().map(|u| u["upgrading"].clone()), Some("factorium".into()), "{t:?}");
-    bounded("the upgrade starting", async {
-        while starts.try_recv().is_err() {
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await;
+    bounded("the upgrade starting", starts).await.unwrap();
 
     // A newer binary is linked by hand meanwhile: once proven, the restart after a failed tick is due.
     w.links_newer("factorium", OPENS);

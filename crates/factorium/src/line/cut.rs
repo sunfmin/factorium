@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use factorium_host::{Git, Ran};
 
 use super::{Did, Held, Moving, QUEUED, Then};
-use crate::beside::Task;
+use crate::beside::{Task, Work};
 use crate::heavy::{For, Job, Turn};
 use crate::{Answer, App, LineDir, fail};
 
@@ -102,7 +102,7 @@ impl App {
         let cut = line::Cut { checkout: c.name.clone(), version, commit, base, failed: None, in_step };
         let made = match (done.await, beside) {
             (Ok((tagged, Some((formula, Some(proof))))), Some(_lock)) => {
-                self.beside_add(Proving { cut, _lock, tagged, formula, proof: Task::spawn(proof) });
+                self.beside_add(Work::Proof(Proving { cut, _lock, tagged, formula, proof: Task::spawn(proof) }));
                 return Ok(Err("its installed binary is being proven beside the ticks".into()));
             }
             (Ok((tagged, Some((formula, Some(proof))))), None) => proof.await.map(|()| (tagged, Some(formula))),
@@ -149,8 +149,8 @@ impl App {
                 Err(e) => {
                     // Kept for the next tick, with what its proof said, and those not yet recorded.
                     let proof = Task::spawn(std::future::ready(proven));
-                    self.beside_add(Proving { cut, _lock, tagged, formula, proof });
-                    ended.for_each(|p| self.beside_add(p));
+                    self.beside_add(Work::Proof(Proving { cut, _lock, tagged, formula, proof }));
+                    ended.for_each(|p| self.beside_add(Work::Proof(p)));
                     return Err(e);
                 }
             }
