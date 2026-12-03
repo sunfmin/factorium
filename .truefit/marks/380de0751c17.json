@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/factorium/src/lib.rs was changed by 2 fixes in 180 days, and no registered promise's check covers it",
+  "why": "Both fixes touch lib.rs only as wiring: factorium#189 registers ClaimIssue/UnclaimIssue with the engine's model (the claim promise itself is model 'worktrees', whose covers name ClaimIssue, App::claimed, App::unclaim, App::clear_dead_claim in issue.rs/issues.rs/daemon.rs); factorium#107 hands the engine's clock to App for idle work's limit, a scenario's race with wall time fixed in the test, no state of the system's own it keeps."
+}

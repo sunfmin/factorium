@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A heavy command asks for one or more (`worker exclusive --resource <name> …`, `heavy run --resource <name> …`; none named is `host`), granted all at once or not at all: one waiting for a resource whose slots are all held is passed over in every queue, as a stale one is, so it holds none up and never holds one while it waits for another.",
+  "source": "SPEC.md:39"
+}

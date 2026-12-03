@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Linux tests and a Linux build still run only on the GitHub runner.",
+  "source": "docs/adr/0038-the-gate-checks-linux-too.md:48",
+  "why": "says what factorium's own gate runs (gate.sh, checks.sh), not what factorium does for a user; checks.sh holds it"
+}

@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "One of another checkout is `--blocked-by <checkout>#N`, met once it is closed (landed); `<checkout>#N@cut` is met only once a cut of that checkout holds its landing, and installed it where its `[cut]` names a formula, for a tool used from another repo.",
+  "source": "SPEC.md:56"
+}

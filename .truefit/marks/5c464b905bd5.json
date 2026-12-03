@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A named resource is declared in the host's settings (`settings --resource <name> --slots <n>`), never in a checkout's `factorium.toml`: a phone serves every checkout on the host.",
+  "source": "docs/adr/0011-resources-queue-shortest-hold-first.md:17",
+  "why": "where a setting is kept (the host's list or settings, not the repo); the command's --help and its refusals say it"
+}

@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "One host-wide queue starts each when the host has room — by the same readings as admission, nothing else — never starves the oldest (it starts at once when nothing runs), starts one beside what runs only on a reading taken `heavy_settle` after the last start (so the load a start brings is read before the next), and ends one that holds others up past the hold bound.",
+  "source": "SPEC.md:39"
+}

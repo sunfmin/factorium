@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "An issue that names no role takes its checkout's default role (§1.2); an issue's own role always wins over it, and `issue show` answers the role the next worker starts with as `role`, and as `role_from` whether it is the issue's own (`issue`) or the checkout's (`checkout`). The role is named at `issue add --role` or at `issue edit --role` (changed, or taken away with `--no-role`), each refused unless it is such a directory; a worker already started keeps the directory it started in, each attempt after the edit starts with the role as edited, and the edit is a comment on the issue saying from what to what (factorium#248). An account is one of §1.7, refused at `issue add` unless this host can use it.",
+  "source": "SPEC.md:33"
+}

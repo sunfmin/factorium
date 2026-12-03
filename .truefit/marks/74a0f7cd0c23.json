@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Promotion and cut (one per checkout, which the daemon orders itself), the issue claim and the accounts' windows are not resources: each could become a rule when a second need shows (factorium#284). The resource `host`: a command a worker runs through `factorium worker exclusive -- <cmd>`, one a program of the owner's that is not a worker (Guild's instances, guildd) runs through `factorium heavy run [--background] -- <cmd>` (its entry marked `program`), and every gate run.",
+  "source": "SPEC.md:39",
+  "why": "a description of the design, its scope or of another system (sunfmin/homebrew-tap, afkconvoy), not a promise a run of factorium could break"
+}

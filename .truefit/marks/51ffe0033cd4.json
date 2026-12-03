@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "**Where a checkout's issues spent their time**: `spent <checkout> [N|FROM..TO] [--since TIME]` reads those steps of every attempt of the issues named (all, open and closed, by default) and stores nothing.",
+  "source": "SPEC.md:374"
+}

@@ -1,6 +1,6 @@
 # 1. The owner's commands live with their concept, the model with the engine
 
-Status: accepted (factorium#91, slimfit `deepen` of `crates/factorium/src/owner.rs`)
+Status: accepted (landed 2026-11-19 as commit 5201b0e6, slimfit `deepen` of `crates/factorium/src/owner.rs`)
 
 ## Context
 

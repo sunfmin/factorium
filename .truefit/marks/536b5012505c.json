@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Each binary is proven once on the host, processes taking turns on its lock; a tick only starts it, beside the ticks, and swaps once it passed.",
+  "source": "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:16"
+}

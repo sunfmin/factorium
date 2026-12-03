@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Measured 2026-12-02: `lark-cli event consume card.action.trigger --as bot` (a websocket, no public URL) printed one NDJSON line a tap, its `token` updating the card at most twice within 30 minutes; answered through it at once (1.4 s from the line), the tapped card stayed settled, where a card replaced only by PATCH came back old in the owner's client and he tapped its old button.",
+  "source": "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:7",
+  "why": "a measurement of lark-cli and the Feishu client, another system's behaviour"
+}

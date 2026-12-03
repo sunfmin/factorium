@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The checkout's local base follows: fast-forwarded to the promoted tip, and on every tick to origin's base as last fetched, never further — in the tree it is checked out in, if that tree is clean.",
+  "source": "SPEC.md:43"
+}

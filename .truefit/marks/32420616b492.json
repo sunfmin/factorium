@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A cut's change (steps, tagging, the install) edits `line/cut.rs` only.",
+  "source": "docs/adr/0003-the-line-is-one-pass-and-its-moves.md:43"
+}

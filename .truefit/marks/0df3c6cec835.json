@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Only Claude Code sessions are read, as only they run there.",
+  "source": "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md:48",
+  "why": "a scope statement of which sessions are read, not a promise a check keeps"
+}

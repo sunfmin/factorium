@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The owner, 2026-12-02: 「我觉得每次回复之后，都得在飞书上给我一个回复，Agent 是怎么回复的？",
+  "source": "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:12",
+  "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+}

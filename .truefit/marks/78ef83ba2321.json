@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "An agent looking at every finding all the time would spend its model on what fixes itself, and a session briefed once keeps rules the next cut may change.",
+  "source": "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:8",
+  "why": "an ADR's context: why the decision was needed, no behaviour of factorium's"
+}

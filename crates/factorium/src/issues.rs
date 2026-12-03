@@ -6,7 +6,6 @@ use factorium_domain::decided;
 use factorium_domain::issue::*;
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
-use factorium_domain::link::{Filed, IssueRef};
 use factorium_domain::tracker::{self, shown};
 use factorium_domain::when;
 use factorium_domain::worker::Workers;

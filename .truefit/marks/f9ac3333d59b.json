@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Holding starts kept every other checkout from work it could do without the CPU (reading, writing code, waiting its turn in the queue), while the queue already keeps the CPU for the urgent issue (2026-11-26: urgent issues held the host from 22:06 on, and eight issues ready since then had no worker at 22:30). The owner: 「改成加急期间不挡新的 worker。」",
+  "source": "docs/adr/0015-an-urgent-issue-halts-the-host.md:33"
+}

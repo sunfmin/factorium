@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Feishu does not redeliver: as the message listener becomes ready, and every 5 minutes, the owner's chat is listed since the last handled.",
+  "source": "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:41"
+}

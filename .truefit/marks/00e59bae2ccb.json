@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A host may stay busy for days, so tasks have a bound: once a checkout's last run started more than `every` plus `tasks_bound` (a setting, a day by default) ago, or it never ran, its tasks line runs without an idle host, alone (not the steps), as a heavy command at background priority that yields to nothing but the hold bound; it is recorded as any run is.",
+  "source": "SPEC.md:46"
+}

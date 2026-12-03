@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "Urgent is the owner's mark on an issue, never a worker's: `worker file` cannot set it.",
+  "source": "docs/adr/0015-an-urgent-issue-halts-the-host.md:14",
+  "why": "ADR 0015 (urgent, rehomed from the old concepts table): the context line states the problem; the three decisions are held by tests/scenarios/urgent.rs"
+}

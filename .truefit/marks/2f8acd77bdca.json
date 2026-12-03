@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "factorium runs agents while nobody watches, and every concept it has is one more thing the watch, a worker and the operator must read the same way: in doctor's findings, in each command's `--help`, in the database.",
+  "source": "docs/adr/0007-the-concepts-are-fixed.md:8",
+  "why": "an ADR's context: why the decision was needed, no behaviour of factorium's"
+}

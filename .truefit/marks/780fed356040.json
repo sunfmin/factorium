@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A turn first ran headless (`claude -p`), out of his sight: 「这个 session 我这里 现在打开的是看不到的是吗」, then 「我觉得应该把那个 session 都用 orca 打开成一个 tab」 (2026-12-02). A tab only resuming it to watch goes stale each turn.",
+  "source": "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:14",
+  "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+}

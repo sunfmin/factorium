@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "So each kind has at most one open issue, no kind waits on another, and once one closes the next run files the next of its kind.",
+  "source": "SPEC.md:46"
+}

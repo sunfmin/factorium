@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "Its landing takes the next turn of its checkout's line, never cutting a running gate short.",
+  "source": "docs/adr/0015-an-urgent-issue-halts-the-host.md:22",
+  "why": "ADR 0015 (urgent, rehomed from the old concepts table): the context line states the problem; the three decisions are held by tests/scenarios/urgent.rs"
+}

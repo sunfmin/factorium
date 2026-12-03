@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "`issues.rs` is the tracker: every `issue …` command and the issue helpers other modules call (`issue`, `note`). An issue that leaves its worker (`close`, `wait-for-human`) does so through one private step that ends the worker with the reason and says whether its worktree is kept.",
+  "source": "docs/adr/0001-owner-commands-by-concept.md:35"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`[idle]` lives in the repo, so every host with a checkout of it would file the same tasks: `checkout edit --no-idle` turns it off on this host alone.",
+  "source": "docs/adr/0014-idle-work.md:23",
+  "why": "where a setting is kept (the host's list or settings, not the repo); the command's --help and its refusals say it"
+}

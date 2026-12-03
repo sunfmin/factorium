@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The operator's view first answers whether a daemon runs: its pid file names a live process that holds its lock, and that one ticked (`daemon.tick`) within five `tick_every`, never under two minutes.",
+  "source": "SPEC.md:50"
+}

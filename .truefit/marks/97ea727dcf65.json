@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "It queues nothing, says why and exits 0 (a hook must never fail its session) while `feishu_owner` is unset, for empty text, and when `<id>` is an owner chat's session with a turn of the owner chat running, whose answer is replied.",
+  "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:31",
+  "why": "ADR 0044 is superseded by ADR 0045: owner tell is removed, its promises are no longer the system's"
+}

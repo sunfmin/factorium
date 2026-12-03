@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A binary that cannot read the store would fail every tick with nobody there, and a newer one may write an event an older daemon cannot read.",
+  "source": "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:8"
+}

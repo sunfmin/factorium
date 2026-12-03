@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "It succeeds afkconvoy; what it left behind: [ADR 0037](docs/adr/0037-factorium-takes-from-afkconvoy-only-what-one-host-uses.md)",
+  "source": "README.md:11",
+  "why": "a description of what factorium took from afkconvoy and dropped, a scope of its design, not a behaviour a run could break"
+}

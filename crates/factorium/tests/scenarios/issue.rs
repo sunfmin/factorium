@@ -39,7 +39,7 @@ fn the_last_wait_for_a_person_names_when_and_who() {
 
 #[test]
 fn an_issue_reference_reads_checkout_hash_number_and_refuses_anything_else() {
-    use factorium_domain::link::IssueRef;
+    use factorium_domain::issue::IssueRef;
     let read = IssueRef::parse("web#app#12").unwrap();
     assert_eq!((read.checkout.as_str(), read.number, read.to_string()), ("web#app", 12, "web#app#12".to_string()));
     for bad in ["web", "web#", "web#0", "web#x", "#3", "web#-1"] {

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A base branch is what every host and every release builds from.",
+  "source": "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:7",
+  "why": "context, evidence or a reopen condition, not behaviour a check can hold"
+}

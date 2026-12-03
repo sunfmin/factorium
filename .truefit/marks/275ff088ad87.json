@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A piece of work in the host's tracker: title, body, the files it names, what blocks it, comments, and whether it is ready, waiting for a human (only a person's `issue ready` moves it again) or closed.",
+  "source": "SPEC.md:33"
+}

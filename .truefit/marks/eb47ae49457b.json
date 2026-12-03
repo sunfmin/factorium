@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Invariant, as slimfit's: **the Developer ID identity and the notary key live in sunfmin/homebrew-tap only, and only its `release` workflow signs.**",
+  "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:22"
+}

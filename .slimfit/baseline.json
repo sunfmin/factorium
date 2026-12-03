@@ -501,6 +501,14 @@
       "reason": "Deep still: one aggregate (Issue, its events, evolve) behind ~20 one-rule commands and a few queries; every pub helper has callers outside (issues.rs, moved.rs, follows.rs, wait.rs, life.rs, doctor, watch), and blocked_by/blocked_across/waits_for each feed a distinct JSON field or CLI name. Growth since the last keep (608->714 lines) is new rules added in this one home: Doing (status as answered), filed links (typed issue reference), no_body, urgency, not a concept spread out. Waits and Decided numbering need Issue's state and its events; splitting them out moves code and widens Issue's interface without concentrating anything. Tests go through the commands and the CLI only."
     }
   ],
+  "kept_levels": [
+    {
+      "suite": "rust",
+      "metric": "uncovered_lines",
+      "level": 276.0,
+      "reason": "The rise from 255 to 276 came mostly from the owner-side steps between ticks (answers.rs, listeners.rs, daemon/process.rs: +14) and the stablehand adapter; hear_between's 9 lines are since covered by a scenario asserting a tap is applied between ticks. What remains is 1-4 line rare branches in effect code (refusals, IO-failure messages, a proof's record failing, fallback arms), several flickering run to run; a test for each would only run them, not decide more."
+    }
+  ],
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {

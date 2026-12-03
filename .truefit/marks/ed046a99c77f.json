@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A worker's or a program's entry that leaves unstarted without the owner taking it off (its waiter refused and failing to exec, or gone) keeps its place for `heavy_keep`: the same worker (or program) asking the same command again within it takes that place, not the back; so a daemon restart or a client that gives up and asks again loses no turn (factorium#193).",
+  "source": "SPEC.md:39"
+}

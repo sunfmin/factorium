@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "So no look waits on it past Orca's window: it is given no grace after it, as other messages are (factorium#281). And no tick waits for its typing at all: the tick gives it to the outboxes of every worker it is owed and goes on, and it is typed at them at once beside the ticks, on a store connection of its own; the tick's `roles` answers each worker told, its changed files and its delivery as it stood when the tick ended (`queued` while it is typed), and the outbox records how it went.",
+  "source": "SPEC.md:317"
+}

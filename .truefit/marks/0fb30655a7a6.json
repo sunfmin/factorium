@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "An install or upgrade keeps the keg before (`HOMEBREW_NO_INSTALL_CLEANUP`). A link the daemon refuses is put back on the keg it runs (opt, PATH's links, Homebrew's linked record), so every `factorium` on PATH reads the store; the refusal names what it put back, and stands while the link names that version.",
+  "source": "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:25"
+}

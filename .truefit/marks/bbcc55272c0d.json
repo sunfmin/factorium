@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "It answers at once and never waits on Feishu: the daemon's next tick sends each part as a card, as the bot, once, kept in the notice log as every notice is.",
+  "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:26",
+  "why": "ADR 0044 is superseded by ADR 0045: owner tell is removed, its promises are no longer the system's"
+}

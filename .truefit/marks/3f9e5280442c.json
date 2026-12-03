@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "It queues nothing, says why and exits 0 (a hook must never fail its session) while `feishu_owner` is unset, for empty text, and when `<id>` is an owner chat's own session, whose answer is replied already.",
+  "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:31"
+}

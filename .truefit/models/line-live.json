@@ -1,10 +1,17 @@
 {
-  "commit": "db34d46b2d497540cbfb675070537f381adc454c",
-  "date": "2026-11-26",
-  "inputs": "ce32b63b045bd0481690bd23e7c4e694c4bba6dc8458da83ea358776b3db7feb",
+  "commit": "2e253721d81d50ee3b7fcd798b3cca22039b7cbe",
+  "date": "2026-12-03",
+  "inputs": "a42b454df9fcc97c8a1dfea795c1d8c0f8d89f3a4dc1326e0a4fd2d2a6ea6e03",
   "result": "passes",
   "traces": {
-    "accept": [],
+    "accept": [
+      {
+        "breaks": null,
+        "file": ".truefit/traces/line-live/accept/two-stacked-land-in-one-push.jsonl",
+        "result": "allowed",
+        "step": null
+      }
+    ],
     "reject": []
   }
 }

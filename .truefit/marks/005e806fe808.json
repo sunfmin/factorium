@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A command change touches `cli.rs` and the concept's module, not the process code; a guard change touches `session/launch.rs` only.",
+  "source": "docs/adr/0002-binary-is-the-process-edge.md:48"
+}

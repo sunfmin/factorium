@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A tick that waited for the typing would hold every other step behind one slow terminal.",
+  "source": "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:10"
+}

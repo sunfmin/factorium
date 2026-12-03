@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A command a worker runs through `factorium worker exclusive -- <cmd>`, one a program of the owner's that is not a worker (Guild's instances, guildd) runs through `factorium heavy run [--background] -- <cmd>` (its entry marked `program`), and every gate run.",
+  "source": "SPEC.md:39"
+}

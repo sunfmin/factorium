@@ -675,17 +675,17 @@ name = "heavy-starts"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyStarts.cfg"
 limit = 120
-commit = "be01d55c88c435c7c84f2f860747f4f0c63a4ea4"
+commit = "4ce7639c33f75eab1c3a6a6a896a8668318b8925"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::gate" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::heavy, App::take_turn (StartHeavy), App::as_installed" },
   { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, older, Queue::may_start, Queue::queue_of, Queue::passed_over" },
-  { action = "Ask", file = "crates/domain/src/neutral/queue.rs", function = "may_start, next, line, oldest, overdue" },
-  { action = "AtOnce", file = "crates/domain/src/neutral/queue.rs", function = "may_start" },
-  { action = "InOrder", file = "crates/domain/src/neutral/queue.rs", function = "line, next" },
-  { action = "LineAhead", file = "crates/domain/src/neutral/queue.rs", function = "line, next" },
-  { action = "Settled", file = "crates/domain/src/neutral/queue.rs", function = "may_start" },
+  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start, next, line, oldest, overdue" },
+  { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
+  { action = "InOrder", file = "crates/domain/src/heavy/queue.rs", function = "line, next" },
+  { action = "LineAhead", file = "crates/domain/src/heavy/queue.rs", function = "line, next" },
+  { action = "Settled", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
 ]
 
 # heavy-ends' shape, three entries (.truefit/traces/heavy-starts/): each
@@ -943,6 +943,19 @@ covers = [
   { action = "LandedCloses", file = "crates/domain/src/line.rs", function = "RecordLanding" },
   { action = "PromotedCut", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (CutMade)" },
 ]
+
+# line's mapping: a scenario's run (.truefit/traces/line-live/) under
+# line-live's constants, each worker running `done` once.
+[model.trace]
+status = '[w \in Workers |-> IF w <= Len(r.state.status) THEN r.state.status[w] ELSE "working"]'
+asks = 'r.state.asks'
+closed = '{r.state.closed[i] : i \in DOMAIN r.state.closed}'
+unpromoted = 'r.state.unpromoted'
+uncut = 'r.state.uncut'
+promoted = 'r.state.promoted'
+red = 'r.state.red'
+proving = 'r.state.proving'
+fast = '{r.state.fast[i] : i \in DOMAIN r.state.fast}'
 
 # The code's two steps for a worker's end, between which a daemon may die:
 # the next tick closes the issue its landed worker holds.
@@ -1505,7 +1518,7 @@ why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named re
 
 [[promise]]
 name = "hold-window-and-release"
-says = "with `--between 22:00-07:00` (the host's local time, every day; an overnight run on the charger) it is passed over outside its window, joining the line only inside it, its starve bound counted from the window's opening; granted, it outlives its waiter until `worker release <name>` or its worker ends, and the worker's own commands asking for what it holds run inside it, taking no slot of their own"
+says = "with `--between 22:00-07:00` (the host's local time, every day) it is passed over outside its window, joining the line only inside it, its starve bound counted from the window's opening; granted, it outlives its waiter until `worker release <name>` or its worker ends, and the worker's own commands asking for what it holds run inside it, taking no slot of their own"
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:24"
 check = ["test a_hold_with_a_window_starts_inside_it_only_and_joins_the_line_as_it_opens, a_release_while_own_commands_run_inside_the_hold_keeps_its_slot_until_the_last_ends, a_hold_whose_worker_ended_is_given_back_and_workers_show_holds"]
 
@@ -1837,3 +1850,33 @@ name = "tell-within-a-tick"
 says = "A tell reaches the owner within a tick of its line being written."
 source = "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md:47"
 check = ["test a_turn_ending_in_a_thinking_line_then_a_text_line_sends_that_text_once, an_ask_user_question_line_sends_one_question_with_its_options_at_once"]
+
+[[promise]]
+name = "red-idle-run-retried-once-the-base-moves"
+says = "A red run is retried on the next idle host once the base moves past its tip, without waiting for `every`."
+source = "docs/adr/0014-idle-work.md:31"
+check = ["test"]
+
+[[promise]]
+name = "refused-link-put-back-on-the-running-keg"
+says = "A link the daemon refuses is put back on the keg it runs (opt, PATH's links, Homebrew's linked record), so every `factorium` on PATH reads the store; the refusal names what it put back, and stands while the link names that version."
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:25"
+check = ["test"]
+
+[[promise]]
+name = "owner-chat-answer-is-the-final-message-each-part-sent-once"
+says = "The turn's end and answer (the text of its final message, not the interim lines the session says while it works) are read from its session file; the answer is replied to the last message given, markdown, split below 30 KB, each part sent once and tried again as every notice is"
+source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:34"
+check = ["test"]
+
+[[promise]]
+name = "owner-chat-turn-past-its-bound-interrupted"
+says = "A turn past `owner_chat_bound` is interrupted, its terminal left open, and he is told what it had said; one that fails is told him and is doctor's finding `owner_chat` until a turn goes well."
+source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:34"
+check = ["test"]
+
+[[promise]]
+name = "owner-chat-answer-at-most-a-tick-late"
+says = "The owner gets the owner chat's answer once Feishu takes it, at most a tick late, not never."
+source = "docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md:41"
+check = ["test"]

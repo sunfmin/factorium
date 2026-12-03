@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The fast gate ran clippy only for this host's target, macOS.",
+  "source": "docs/adr/0038-the-gate-checks-linux-too.md:7",
+  "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "What a control session says to the owner reaches him on Feishu within a tick, and a hook's turn waits only on a database write.",
+  "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:48",
+  "why": "ADR 0044 is superseded by ADR 0045: owner tell is removed, its promises are no longer the system's"
+}

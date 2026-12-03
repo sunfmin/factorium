@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Its worker deepens the crate; a target changes only with its reason in the issue that changes it.",
+  "source": "docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md:17",
+  "why": "a rule for whoever edits lines.sh, kept by review; nothing a run could break"
+}

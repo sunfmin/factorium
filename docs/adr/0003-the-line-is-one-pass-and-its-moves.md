@@ -1,6 +1,6 @@
 # 3. The proving line is one pass for the tick, two moves for the owner; the cut has its own file
 
-Status: accepted (factorium#93, slimfit `deepen` of `crates/factorium/src/line.rs`)
+Status: accepted (landed 2026-11-19 as commit 501aefaa, slimfit `deepen` of `crates/factorium/src/line.rs`)
 
 ## Context
 

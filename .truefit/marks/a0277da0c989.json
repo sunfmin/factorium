@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "What would reopen it: a landing that harms before review can catch it (secrets, data loss, something externally visible), and then a finding that holds promotion (`factorium hold`), not an approval on every landing; or measured evidence that findings after landing cost more than review before it.",
+  "source": "docs/adr/0036-a-landing-waits-for-no-review.md:20",
+  "why": "context, evidence or a reopen condition, not behaviour a check can hold"
+}

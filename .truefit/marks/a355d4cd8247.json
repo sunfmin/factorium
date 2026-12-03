@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The log is never rewritten; a change to what is kept is carried by the code that reads it:",
+  "source": "docs/adr/0025-everything-lives-in-one-database.md:25"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A refactor beneath `App` changes no test; a scenario fails only when what the CLI prints changes.",
+  "source": "docs/adr/0032-tests-only-at-the-outermost-layer.md:30",
+  "why": "how factorium's own tests are written, not what factorium does for a user; held by checks.sh and the scenarios' fixture"
+}

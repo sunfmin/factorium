@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Which host installs factorium, and when (factorium#269): a host one of whose checkouts declares the cut of the daemon's own formula (its base, as last fetched, names it in `[cut]`) installs it at that cut, and only then; every other host's daemon, Homebrew's, upgrades its formula from the tap itself, each `upgrade_every` (an hour) since its last try, while no line move runs beside the ticks: `brew update`, then `brew upgrade`, on a thread beside the ticks, recorded on the tick after it ended.",
+  "source": "SPEC.md:368"
+}

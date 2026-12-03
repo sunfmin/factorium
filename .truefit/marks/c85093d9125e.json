@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Claude Code, Codex, Grok and agy can be asked, each in a user directory of its own that holds only its login (agy's, its HOME, also an agent with no tools).",
+  "source": "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:14",
+  "why": "restates a registered promise beside it (pick-within-bound, never-a-pick-without-picker) or the harness crate's asked tests"
+}

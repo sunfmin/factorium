@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Its merge is checked from `done` on, not only at its turn (§1.12, factorium#307). A branch that does not merge onto the proving tip is not the second red when the red before was one onto an older tip, which the branch now holds: proving moved since the worker merged what it was told (factorium#171). It is told as for a first red, with what landed since that tip and the files that conflict; past `moved_reds_max` of these in a row, it counts.",
+  "source": "SPEC.md:112"
+}
