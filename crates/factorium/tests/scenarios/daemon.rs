@@ -613,7 +613,7 @@ async fn a_tick_past_half_the_hang_bound_is_a_finding_naming_its_longest_step() 
     assert!(doctor["slow_tick"]["at"].as_i64() > Some(first), "a newer slow tick: {}", doctor["slow_tick"]);
 }
 
-/// factorium#559: a tick whose pass fails charges the time it spent up to the
+/// A tick whose pass fails charges the time it spent up to the
 /// failure to the step it failed in, not to proving the binary after it; the slow
 /// tick's finding names that step and quotes the tick's error.
 #[tokio::test]
@@ -732,7 +732,7 @@ fn a_ticks_longest_step_is_the_first_that_took_longest() {
 }
 
 /// A step named as it begins ends when the next begins, or as failed when its work
-/// returns an error: its time is its own, not the next step's to end (factorium#559).
+/// returns an error: its time is its own, not the next step's to end.
 #[test]
 fn a_step_named_as_it_begins_is_charged_its_time_and_its_failure() {
     let mut s = Steps::at(100);

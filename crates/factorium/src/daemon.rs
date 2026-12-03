@@ -175,7 +175,7 @@ impl App {
         let mut done = self.pass(&mut steps).await;
         let error = done.as_ref().err().map(Refusal::to_string);
         if error.is_some() {
-            // The time since the last step ended is the failing step's, not the proof's (factorium#559).
+            // The time since the last step ended is the failing step's, not the proof's.
             steps.failed(self.now());
             steps.begin(PROVING, self.now());
         }

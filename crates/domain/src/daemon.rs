@@ -59,7 +59,7 @@ pub struct Step {
 /// named either as it ends ([`Steps::ended`]) or as it begins
 /// ([`Steps::begin`]): one named as it begins is the one that failed when its
 /// work returns an error, and its time is charged to it, not to the next step
-/// to end (factorium#559).
+/// to end: a 140 s settle that failed once read as a slow proof.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Steps {
     last: i64,
