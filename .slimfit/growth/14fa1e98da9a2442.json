@@ -1,0 +1,10 @@
+{
+  "tree": "614652eb9ce25755ad15a25cd67b2d13a7abb5cc+7710cbbc1d75fc70",
+  "lines": 77,
+  "serves": "factorium#551",
+  "considered": "Returning factorium_domain::kit::Picked from the adapter (host depending on domain); keeping App::stablehand's one Value-returning helper in accounts.rs instead of an adapter; folding Passed into a tuple",
+  "reviewer": "codex:01a23a27-1833-7742-b063-9a0be82b6f36:default",
+  "author": "claude-code:8a1e82dc-a949-5dc7-bb21-2bf407be442f:opus",
+  "cut": "In crates/host/src/stablehand.rs, return the existing factorium_domain::kit::Picked and build Unpicked entries directly, deleting the duplicate Pick and Passed types. In crates/factorium/src/accounts.rs, pass successful picks through and keep the no_order handling. In crates/host/src/lib.rs, use stablehand::Stablehand in the accessor and drop the redundant root re-export.",
+  "answer": "lib.rs: done, the accessor names stablehand::Stablehand and the root re-export is gone. Picked: not done. Neither effect crate (host, harness) depends on factorium-domain today; making host do so for one enum changes the crate graph, a boundary change this issue does not ask for, and the change would still be over the allowance after it. The adapter's own Pick keeps host free of the domain, as Orca's Term and Listed do, and accounts.rs maps it in 4 lines."
+}
