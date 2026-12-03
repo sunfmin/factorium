@@ -1,6 +1,11 @@
 //! The stand-in session each harness writes where its turn is read.
 
-use factorium_harness::{Harness, Turn};
+use factorium_harness::{Harness, Turn, Which};
+
+/// The session run in `cwd` and handed `brief`.
+fn handed(cwd: &str, brief: &str) -> Which {
+    Which::Handed { cwd: cwd.into(), brief: brief.into() }
+}
 
 /// A fresh, empty directory for one test.
 fn scratch(name: &str) -> std::path::PathBuf {
@@ -30,7 +35,7 @@ fn a_kimi_stand_in_names_itself_in_the_index_and_keeps_the_other_lines() {
     assert_eq!(lines.len(), 3, "{index}");
     assert!(lines[2].contains(r#""workDir":"/w""#), "{index}");
     assert_eq!(
-        kimi.turn(&home, "/w", "brief"),
+        kimi.turn(&home, &handed("/w", "brief")),
         Some(Turn::Closed { since: 1_800_000_000, started: Some(1_800_000_000) })
     );
     let _ = std::fs::remove_dir_all(&kept);
@@ -76,8 +81,12 @@ fn a_codex_session_handed_the_brief_as_its_goal_is_the_worktree_s() {
     std::fs::create_dir_all(kept.join("sessions/2027")).unwrap();
     std::fs::write(kept.join("sessions/2027/rollout-t.jsonl"), session).unwrap();
 
-    assert_eq!(codex.turn(&home, "/worktree", brief), Some(Turn::Open { since: 1_800_000_001 }));
-    assert_eq!(codex.turn(&home, "/worktree", "/briefs/web-1-1"), None, "a brief whose path begins the goal's");
+    assert_eq!(codex.turn(&home, &handed("/worktree", brief)), Some(Turn::Open { since: 1_800_000_001 }));
+    assert_eq!(
+        codex.turn(&home, &handed("/worktree", "/briefs/web-1-1")),
+        None,
+        "a brief whose path begins the goal's"
+    );
     let _ = std::fs::remove_dir_all(&kept);
 }
 
@@ -103,7 +112,7 @@ fn a_codex_turn_aborted_is_a_turn_ended() {
     let kept = scratch("codex-aborted");
     let home = codex.home(&kept, None, &kept);
     codex.write_session(&home, "/worktree", "brief", true, 1_800_000_000).unwrap();
-    assert_eq!(codex.turn(&home, "/worktree", "brief"), Some(Turn::Open { since: 1_800_000_000 }));
+    assert_eq!(codex.turn(&home, &handed("/worktree", "brief")), Some(Turn::Open { since: 1_800_000_000 }));
 
     let aborted = serde_json::json!({"timestamp": "2027-01-15T08:00:05Z", "type": "event_msg",
                                      "payload": {"type": "turn_aborted", "reason": "interrupted"}});
@@ -112,7 +121,7 @@ fn a_codex_turn_aborted_is_a_turn_ended() {
     std::fs::write(&file, format!("{session}{aborted}\n")).unwrap();
 
     assert_eq!(
-        codex.turn(&home, "/worktree", "brief"),
+        codex.turn(&home, &handed("/worktree", "brief")),
         Some(Turn::Closed { since: 1_800_000_005, started: Some(1_800_000_000) })
     );
     let _ = std::fs::remove_dir_all(&kept);
@@ -128,7 +137,7 @@ fn a_pi_turn_ends_at_a_reply_that_stops_or_errs_not_at_a_tool_call() {
     let home = pi.home(&kept, None, &kept);
     pi.write_session(&home, "/worktree", "brief", false, 1_800_000_000).unwrap();
     assert_eq!(
-        pi.turn(&home, "/worktree", "brief"),
+        pi.turn(&home, &handed("/worktree", "brief")),
         Some(Turn::Closed { since: 1_800_000_000, started: Some(1_800_000_000) })
     );
     let file = only_file(&kept);
@@ -142,10 +151,10 @@ fn a_pi_turn_ends_at_a_reply_that_stops_or_errs_not_at_a_tool_call() {
     append("user", None, 10);
     append("assistant", Some("toolUse"), 11);
     append("toolResult", None, 11);
-    assert_eq!(pi.turn(&home, "/worktree", "brief"), Some(Turn::Open { since: 1_800_000_010 }));
+    assert_eq!(pi.turn(&home, &handed("/worktree", "brief")), Some(Turn::Open { since: 1_800_000_010 }));
     append("assistant", Some("error"), 12);
     assert_eq!(
-        pi.turn(&home, "/worktree", "brief"),
+        pi.turn(&home, &handed("/worktree", "brief")),
         Some(Turn::Closed { since: 1_800_000_012, started: Some(1_800_000_010) })
     );
     let _ = std::fs::remove_dir_all(&kept);
@@ -284,7 +293,7 @@ fn an_agy_turn_is_read_from_the_transcript_its_brief_opened() {
     let home = agy.home(&kept, None, &kept);
     let brief = "/briefs/web-1-1.md";
     agy.write_session(&home, "/worktree", brief, true, 1_800_000_000).unwrap();
-    assert_eq!(agy.turn(&home, "/worktree", brief), Some(Turn::Open { since: 1_800_000_000 }));
+    assert_eq!(agy.turn(&home, &handed("/worktree", brief)), Some(Turn::Open { since: 1_800_000_000 }));
     let file = written(&kept);
     let append = |line: serde_json::Value| {
         let text = std::fs::read_to_string(&file).unwrap();
@@ -292,18 +301,26 @@ fn an_agy_turn_is_read_from_the_transcript_its_brief_opened() {
     };
     let at = |second: u32| format!("2027-01-15T08:00:{second:02}Z");
     append(json!({"type": "GENERIC", "status": "DONE", "created_at": at(2), "content": "Command exited with code 0."}));
-    assert_eq!(agy.turn(&home, "/worktree", brief), Some(Turn::Open { since: 1_800_000_000 }), "a tool's result");
+    assert_eq!(
+        agy.turn(&home, &handed("/worktree", brief)),
+        Some(Turn::Open { since: 1_800_000_000 }),
+        "a tool's result"
+    );
     append(json!({"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": at(3), "content": "Done."}));
     let closed = Some(Turn::Closed { since: 1_800_000_003, started: Some(1_800_000_000) });
-    assert_eq!(agy.turn(&home, "/worktree", brief), closed);
+    assert_eq!(agy.turn(&home, &handed("/worktree", brief)), closed);
     append(json!({"type": "USER_INPUT", "status": "DONE", "created_at": at(10),
         "content": "<USER_REQUEST>\ngo on\n</USER_REQUEST>"}));
-    assert_eq!(agy.turn(&home, "/worktree", brief), Some(Turn::Open { since: 1_800_000_010 }), "a later prompt");
+    assert_eq!(
+        agy.turn(&home, &handed("/worktree", brief)),
+        Some(Turn::Open { since: 1_800_000_010 }),
+        "a later prompt"
+    );
 
-    assert_eq!(agy.turn(&home, "/worktree", "/briefs/web-1-1"), None, "a brief whose path begins it");
-    assert_eq!(agy.turn(&home, "/worktree", "/briefs/web-2-1.md"), None, "another worktree's brief");
+    assert_eq!(agy.turn(&home, &handed("/worktree", "/briefs/web-1-1")), None, "a brief whose path begins it");
+    assert_eq!(agy.turn(&home, &handed("/worktree", "/briefs/web-2-1.md")), None, "another worktree's brief");
     std::fs::rename(&file, file.with_file_name("transcript_full.jsonl")).unwrap();
-    assert_eq!(agy.turn(&home, "/worktree", brief), None, "only the full transcript says it");
+    assert_eq!(agy.turn(&home, &handed("/worktree", brief)), None, "only the full transcript says it");
     assert_eq!(agy.spent(&home, "/worktree", brief), None);
     let _ = std::fs::remove_dir_all(&kept);
 }
@@ -332,14 +349,14 @@ fn a_second_look_at_an_unchanged_session_file_does_not_read_it() {
     let open = Some(Turn::Open { since: 1_800_000_000 });
     let shut = |mode: u32| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
     let other = "/briefs/w-2-1.md";
-    assert_eq!(claude.turn(&home, "/w", brief), open);
+    assert_eq!(claude.turn(&home, &handed("/w", brief)), open);
     assert_eq!(claude.spent(&home, "/w", brief), Some((0, 0)));
-    assert_eq!(claude.turn(&home, "/w", other), open, "another session's look at the same file");
+    assert_eq!(claude.turn(&home, &handed("/w", other)), open, "another session's look at the same file");
     shut(0o000);
     assert!(std::fs::read(&file).is_err(), "the file is shut to reading");
-    assert_eq!(claude.turn(&home, "/w", brief), open, "answered unread");
+    assert_eq!(claude.turn(&home, &handed("/w", brief)), open, "answered unread");
     assert_eq!(claude.spent(&home, "/w", brief), Some((0, 0)), "answered unread");
-    assert_eq!(claude.turn(&home, "/w", other), open, "answered unread");
+    assert_eq!(claude.turn(&home, &handed("/w", other)), open, "answered unread");
 
     shut(0o644);
     let end = serde_json::json!({"type": "assistant", "cwd": "/w", "isSidechain": false,
@@ -348,10 +365,10 @@ fn a_second_look_at_an_unchanged_session_file_does_not_read_it() {
     text.push_str(&format!("{end}\n"));
     std::fs::write(&file, &text).unwrap();
     let closed = Some(Turn::Closed { since: 1_800_000_005, started: Some(1_800_000_000) });
-    assert_eq!(claude.turn(&home, "/w", brief), closed);
+    assert_eq!(claude.turn(&home, &handed("/w", brief)), closed);
     assert_eq!(claude.spent(&home, "/w", brief), Some((2, 3)));
     shut(0o000);
-    assert_eq!(claude.turn(&home, "/w", brief), closed, "the grown file answered unread once read");
+    assert_eq!(claude.turn(&home, &handed("/w", brief)), closed, "the grown file answered unread once read");
     shut(0o644);
     let _ = std::fs::remove_dir_all(&kept);
 }
@@ -396,4 +413,44 @@ fn a_bound_claude_code_session_is_read_where_it_runs_the_host_user_s_own_home() 
     let Err(refused) = start(&elsewhere) else { panic!("a login kept elsewhere is refused") };
     assert!(refused.contains("other/.credentials.json"), "{refused}");
     let _ = std::fs::remove_dir_all(&user);
+}
+
+/// One reader answers a Claude Code session's turn, found by its worktree
+/// and brief or by its id: a turn its user interrupted ended there, for
+/// both, and a named session's lines are its own whatever directory they say.
+#[test]
+fn a_claude_code_turn_its_user_interrupts_ends_there_found_either_way() {
+    let claude = Harness::read("claude-code").unwrap();
+    let kept = scratch("interrupted");
+    let home = claude.home(&kept, None, &kept);
+    let brief = "/briefs/w-1-1.md";
+    claude.write_session(&home, "/w", brief, true, 1_800_000_000).unwrap();
+    claude.chat_stand_in(&home, ("/elsewhere", "chat-1"), Some("look"), None, false, 1_800_000_000).unwrap();
+    let stop = serde_json::json!({"type": "user", "cwd": "/w", "isSidechain": false, "interruptedMessageId": "m",
+        "timestamp": "2027-01-15T08:00:05Z", "message": {"role": "user", "content": "[Request interrupted by user]"}});
+    for file in [written_in(&kept, "factorium-"), written_in(&kept, "chat-1")] {
+        let mut text = std::fs::read_to_string(&file).unwrap();
+        text.push_str(&format!("{stop}\n"));
+        std::fs::write(&file, text).unwrap();
+    }
+    let closed = Some(Turn::Closed { since: 1_800_000_005, started: Some(1_800_000_000) });
+    assert_eq!(claude.turn(&home, &handed("/w", brief)), closed);
+    assert_eq!(claude.turn(&home, &Which::Named("chat-1".into())), closed);
+    assert_eq!(claude.turn(&home, &Which::Named("chat-2".into())), None, "no file of its id");
+    let _ = std::fs::remove_dir_all(&kept);
+}
+
+/// The one session file under `root` whose name starts with `name`.
+fn written_in(root: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for p in std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()) {
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.file_name().is_some_and(|f| f.to_string_lossy().starts_with(name)) {
+                return p;
+            }
+        }
+    }
+    panic!("no file {name} under {}", root.display())
 }
