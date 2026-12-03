@@ -161,14 +161,14 @@ impl Feishu<'_> {
     /// a reply in a message's thread, or a tap's answer through its token. Answers the message
     /// it is (none for a tap's answer), or lark-cli's answer.
     pub fn send(&self, notice: &Notice, key: &str) -> Result<String, String> {
-        let id = |out: Value| {
+        let id = |out: &Value| {
             [&out["data"]["message_id"], &out["message_id"]].into_iter().find_map(Value::as_str).map(str::to_string)
         };
         match notice {
             Notice::Reply(r) => {
                 let as_ = if r.markdown { "--markdown" } else { "--text" };
                 let args = ["im", "+messages-reply", "--as", "bot", "--message-id", &r.to, as_, &r.text];
-                Ok(id(self.call(&[&args[..], &["--idempotency-key", key]].concat())?).unwrap_or_default())
+                Ok(id(&self.call(&[&args[..], &["--idempotency-key", key]].concat())?).unwrap_or_default())
             }
             Notice::Tap(t) => {
                 let data = json!({ "token": t.token, "card": t.card }).to_string();
@@ -180,7 +180,7 @@ impl Feishu<'_> {
                 let args =
                     ["im", "+messages-send", "--as", "bot", "--user-id", self.owner, "--msg-type", "interactive"];
                 let out = self.call(&[&args[..], &["--content", &card, "--idempotency-key", key]].concat())?;
-                id(out.clone()).ok_or_else(|| format!("lark-cli answered no message_id: {out}"))
+                id(&out).ok_or_else(|| format!("lark-cli answered no message_id: {out}"))
             }
         }
     }

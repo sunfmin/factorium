@@ -85,14 +85,13 @@ impl App {
         let feishu = Feishu { programs: self.host.programs(), owner, offset: self.host.utc_offset(now), now };
         let heard = self.listened(&feishu, restart, settings.ms(Time::ListenBound));
         for (key, said) in heard.exited.iter().chain(&heard.unready) {
-            let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-            let failing = log.failing.contains_key(&Key::Listen(key.to_string()));
+            let (log, listen) = (self.state::<NoticeLog>(notice::notices_id()).await?, Key::Listen(key.to_string()));
+            let failing = log.failing.contains_key(&listen);
             if heard.exited.iter().any(|(k, _)| k == key) || !failing {
                 did.push(json!({ "listener": key, "down": said }));
             }
             if !failing {
-                let fail = notice::Fail { key: Key::Listen(key.to_string()), said: said.clone() };
-                self.submit::<notice::RecordFailed>(fail).await?;
+                self.submit::<notice::RecordFailed>(notice::Fail { key: listen, said: said.clone() }).await?;
             }
         }
         for key in &heard.ready {
