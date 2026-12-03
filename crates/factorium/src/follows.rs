@@ -7,7 +7,7 @@
 //! kept by it, so a restart sends none twice.
 
 use factorium_domain::follow::{self, Course, End, Follow, Part};
-use factorium_domain::link::IssueRef;
+use factorium_domain::issue::IssueRef;
 use factorium_domain::notice::{self, Key, Notice, Notices, Reply};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::{when, worker::Workers};

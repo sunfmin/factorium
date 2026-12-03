@@ -3,10 +3,10 @@
 
 use factorium_domain::idle::{Idles, idle_id};
 use factorium_domain::issue::{self, Author, Status};
+use factorium_domain::issue::{Filed, IssueRef};
 use factorium_domain::kit::{Kits, kit_id};
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
-use factorium_domain::link::{Filed, IssueRef};
 use factorium_domain::stack::{Stacks, stack_id};
 use factorium_domain::tracker;
 use factorium_domain::{admission, daemon, decided, doctor, heavy, watch, worker};
