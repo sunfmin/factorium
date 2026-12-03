@@ -374,34 +374,9 @@ impl Kind for ClaudeCode {
         recorded_turn(cwd, text, brief)
     }
 
-    /// The session a stand-in writes for this turn.
+    /// The session a stand-in writes for this turn: the brief its prompt.
     fn stand_in(cwd: &str, brief: &str, open: bool, at: u64) -> String {
-        let iso = session::format_iso(at);
-        let user = session::object(vec![
-            ("type", "user".into()),
-            ("timestamp", iso.clone().into()),
-            ("cwd", cwd.into()),
-            ("isSidechain", false.into()),
-            (
-                "message",
-                session::object(vec![("role", "user".into()), ("content", crate::brief::brief_pointer(brief).into())]),
-            ),
-        ]);
-        let mut body = format!("{user}\n");
-        if !open {
-            let end = session::object(vec![
-                ("type", "assistant".into()),
-                ("timestamp", iso.into()),
-                ("cwd", cwd.into()),
-                ("isSidechain", false.into()),
-                (
-                    "message",
-                    serde_json::json!({ "id": "msg_factorium", "role": "assistant", "stop_reason": "end_turn", "usage": {"input_tokens": 3, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 7, "output_tokens": 11} }),
-                ),
-            ]);
-            body.push_str(&format!("{end}\n"));
-        }
-        body
+        stand_in_turn(cwd, &crate::brief::brief_pointer(brief), open, at)
     }
 
     const SPENT: Option<super::ReadSpent> = Some(spent);
@@ -410,6 +385,38 @@ impl Kind for ClaudeCode {
     fn prompted(text: &str, said: &str, since: u64) -> Option<bool> {
         Some(took(text, said, since))
     }
+
+    fn took(cwd: &str, said: &str, at: u64) -> Option<String> {
+        Some(stand_in_turn(cwd, said, false, at))
+    }
+}
+
+/// The lines of a stand-in turn run in `cwd` at `at` (epoch seconds): its
+/// user's `prompt`, then, unless left `open`, its final message.
+fn stand_in_turn(cwd: &str, prompt: &str, open: bool, at: u64) -> String {
+    let iso = session::format_iso(at);
+    let user = session::object(vec![
+        ("type", "user".into()),
+        ("timestamp", iso.clone().into()),
+        ("cwd", cwd.into()),
+        ("isSidechain", false.into()),
+        ("message", session::object(vec![("role", "user".into()), ("content", prompt.into())])),
+    ]);
+    let mut body = format!("{user}\n");
+    if !open {
+        let end = session::object(vec![
+            ("type", "assistant".into()),
+            ("timestamp", iso.into()),
+            ("cwd", cwd.into()),
+            ("isSidechain", false.into()),
+            (
+                "message",
+                serde_json::json!({ "id": format!("msg_factorium_{at}"), "role": "assistant", "stop_reason": "end_turn", "usage": {"input_tokens": 3, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 7, "output_tokens": 11} }),
+            ),
+        ]);
+        body.push_str(&format!("{end}\n"));
+    }
+    body
 }
 
 /// The tokens a session file spent: each assistant message's `usage` once,

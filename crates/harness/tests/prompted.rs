@@ -36,3 +36,28 @@ fn a_chat_session_s_file_says_whether_it_took_a_text_since_a_time() {
     assert_eq!(claude.chat_prompted(&home, "chat-1", "goodbye", 0), Some(false));
     let _ = std::fs::remove_dir_all(&kept);
 }
+
+/// A stand-in session that took a prompt writes it as its harness would:
+/// where the harness's files say what it took, they say it took that text
+/// at that time, in a turn that ended then; where they do not, the stand-in
+/// writes nothing and its harness still does not say.
+#[test]
+fn a_stand_in_session_that_took_a_prompt_says_so_where_its_harness_s_files_do() {
+    let at = 1_800_000_000;
+    for &h in Harness::all() {
+        let kept = std::env::temp_dir().join(format!("factorium-took-{}-{}", h.key(), std::process::id()));
+        let _ = std::fs::remove_dir_all(&kept);
+        let home = h.home(&kept, None, &kept);
+        h.write_session(&home, "/w", "brief", true, at - 60).unwrap();
+        let wrote = h.write_took(&home, "/w", "brief", "use the v2 API", at).unwrap();
+        assert_eq!(wrote, h.prompted(&home, "/w", "brief", "use the v2 API", 0).is_some(), "{}", h.key());
+        if wrote {
+            assert_eq!(h.prompted(&home, "/w", "brief", "use the v2 API", at), Some(true), "{}", h.key());
+            assert_eq!(h.prompted(&home, "/w", "brief", "use the v2 API", at + 1), Some(false), "{}", h.key());
+            assert_eq!(h.prompted(&home, "/w", "brief", "something else", 0), Some(false), "{}", h.key());
+            let turn = h.turn(&home, "/w", "brief");
+            assert_eq!(turn, Some(factorium_harness::Turn::Closed { since: at, started: Some(at) }), "{}", h.key());
+        }
+        let _ = std::fs::remove_dir_all(&kept);
+    }
+}

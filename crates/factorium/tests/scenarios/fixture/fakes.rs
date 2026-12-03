@@ -40,10 +40,41 @@ pub struct Terminal {
     /// Orca answer held a tick 55 s); reads of other terminals are not
     /// held up by it.
     pub reads_take: Option<std::time::Duration>,
-    /// The session file its agent writes each prompt it takes to, as a user
-    /// line naming its worktree: where its harness really runs, whatever
-    /// home factorium reads.
-    pub records: Option<PathBuf>,
+    /// The session its agent runs, as the app recorded it at its start
+    /// (read by [`crate::fixture::World::run_of`] once a scenario first
+    /// moves it): what its busy and idle, and each prompt it takes, are
+    /// written to, by its harness's own stand-in.
+    pub run: Option<Run>,
+    /// Its agent writes each prompt it takes with Enter, idle and with no
+    /// dialog up, to its session: a turn that took it and ended then.
+    pub takes: bool,
+}
+
+/// The session a terminal's agent runs: its harness, the home the app
+/// recorded for it at its start, the directory it runs in and its brief.
+#[derive(Clone, Debug)]
+pub struct Run {
+    pub harness: factorium_harness::Harness,
+    pub home: PathBuf,
+    pub cwd: String,
+    pub brief: String,
+}
+
+impl Run {
+    fn home(&self) -> factorium_harness::Home {
+        factorium_harness::Home::recorded(&self.home)
+    }
+
+    /// Its turn is `open` or ended, at `at` (epoch seconds).
+    pub fn write(&self, open: bool, at: u64) {
+        self.harness.write_session(&self.home(), &self.cwd, &self.brief, open, at).unwrap();
+    }
+
+    /// It took `said` as its user's prompt at `at` (epoch seconds), in a turn
+    /// that ended then. Whether its harness's files say so.
+    pub fn took(&self, said: &str, at: u64) -> bool {
+        self.harness.write_took(&self.home(), &self.cwd, &self.brief, said, at).unwrap()
+    }
 }
 
 /// A terminal's screen at its shell's prompt, as zsh draws it.
@@ -153,7 +184,7 @@ impl FakeOrca {
         (args[..2] == ["terminal", "read"]).then(|| t.get(flag(args, "--terminal"))?.reads_take).flatten()
     }
 
-    fn answer(&self, root: &Path, args: &[&str]) -> Said {
+    fn answer(&self, root: &Path, args: &[&str], now_ms: i64) -> Said {
         if let Some(why) = &*self.down.lock().unwrap() {
             return Said { ok: false, out: String::new(), err: why.clone() };
         }
@@ -374,8 +405,10 @@ impl FakeOrca {
                                 (term.dialog, term.screen) = (false, vec![UP.into()]);
                             }
                         }
-                        if let Some(file) = term.records.as_ref().filter(|_| enter && !term.busy && !term.dialog) {
-                            took(file, &term.worktree, text);
+                        if let Some(run) =
+                            term.run.as_ref().filter(|_| term.takes && enter && !term.busy && !term.dialog)
+                        {
+                            run.took(text, (now_ms / 1000) as u64);
                         }
                         // A watched prompt that reaches an idle agent starts a turn.
                         let mut stages = vec!["input_accepted"];
@@ -397,21 +430,6 @@ impl FakeOrca {
             _ => error("unknown_command"),
         }
     }
-}
-
-/// The prompt `text` an agent in `worktree` took, appended to its session
-/// `file` as Claude Code writes one: stamped, and its file touched, in the
-/// next century, so it is newer than any look.
-fn took(file: &Path, worktree: &Path, text: &str) {
-    const NEXT_CENTURY_SECS: u64 = 4_102_444_800;
-    let line = json!({
-        "type": "user", "timestamp": "2100-01-01T00:00:00.000Z", "cwd": worktree, "isSidechain": false,
-        "message": { "role": "user", "content": text },
-    });
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let mut f = std::fs::File::options().create(true).append(true).open(file).unwrap();
-    std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()).unwrap();
-    f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(NEXT_CENTURY_SECS)).unwrap();
 }
 
 /// Homebrew as `brew` answers. Its tap holds, once `brew update` sees it,
@@ -1518,7 +1536,7 @@ impl Programs for FakeHost {
             return Said { ok: false, out: String::new(), err: format!("{program}: not found") };
         }
         match program {
-            "orca" => self.orca.answer(&self.root, args),
+            "orca" => self.orca.answer(&self.root, args, self.clock.now()),
             "brew" => self.brew.lock().unwrap().answer(&self.root, args),
             "stablehand" => self.stablehand.lock().unwrap().answer(args, self.clock.now()),
             "slimfit" => {

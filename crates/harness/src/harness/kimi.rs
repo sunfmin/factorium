@@ -293,4 +293,8 @@ impl Kind for Kimi {
     fn prompted(_text: &str, _said: &str, _since: u64) -> Option<bool> {
         None
     }
+
+    fn took(_cwd: &str, _said: &str, _at: u64) -> Option<String> {
+        None
+    }
 }

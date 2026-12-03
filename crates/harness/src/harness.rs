@@ -99,6 +99,11 @@ trait Kind {
     /// Whether the session file `text` took `said` as a prompt at or after
     /// `since` (epoch seconds). `None`: its session files do not say.
     fn prompted(text: &str, said: &str, since: u64) -> Option<bool>;
+    /// The lines a stand-in session in `cwd` adds to its file once it took
+    /// `said` as its user's prompt at `at` (epoch seconds), in a turn that
+    /// ended then: what `prompted` reads as taken. `None`: its session files
+    /// do not say what it took, as `prompted` answers.
+    fn took(cwd: &str, said: &str, at: u64) -> Option<String>;
 }
 
 /// What reads the tokens a session file's text says it spent, as (given,
