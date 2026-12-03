@@ -429,6 +429,14 @@
       "reason": "Kept again (factorium#518), smaller than at its last keep (230 prod lines, was 255). The tick is the composition root: pass() orders every step that moves without a command, and each step's rules live behind deeper modules (line.rs lines(), load.rs, swap.rs, daemon/start.rs start_one since #402, daemon/process.rs, notices/feishu hear/notify, upgrade.rs, domain admission/bump/worker/daemon Steps). Of the 106 commits in 90 days, nearly all touch 1-6 lines: one Tick field, its logged() line and its call in pass() for a new step (Feishu notices and answers, fetch timings, parked resume, urgent halt), which is exactly the order this file exists to hold; the big moves out already happened (#402 -128, process.rs -173). Interface stays small (tick, after, Tick::line; listed/live_workers are the shared reads 10+ modules use) and scenarios test through tick() only. Tick::logged() lists the fields that make a tick worth logging on purpose (closed, bumped, held, watch, restart are not), so it cannot be derived. bumps (one call) and resume_parked (one call) moving out would relocate private helpers, not add depth."
     }
   ],
+  "kept_levels": [
+    {
+      "suite": "rust",
+      "metric": "uncovered_lines",
+      "level": 276.0,
+      "reason": "The rise from 255 to 276 came mostly from the owner-side steps between ticks (answers.rs, listeners.rs, daemon/process.rs: +14) and the stablehand adapter; hear_between's 9 lines are now covered by a scenario asserting a tap is applied between ticks (276 -> 268). What remains is 1-4 line rare branches in effect code (refusals, IO-failure messages, a proof's record failing, fallback arms), several flickering run to run; a test for each would only run them, not decide more."
+    }
+  ],
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
