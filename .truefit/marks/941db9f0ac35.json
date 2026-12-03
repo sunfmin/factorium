@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A look (no model) every five minutes reads doctor's findings.",
+  "source": "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:17",
+  "why": "restates a registered promise beside it (admission-from-readings, shortest-hold-first, off-path-to-watch, no-finding-unlooked, idle-gives-way)"
+}

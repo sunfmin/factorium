@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Only after the step passes does the daemon tag, `brew upgrade` (its tap already holds the new formula, published by the run it waited for) and prove the new binary before switching to it.",
+  "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:45"
+}

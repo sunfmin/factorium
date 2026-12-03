@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Green: the issue closes, the worker ends, its worktree is removed unless it holds work that is nowhere else: the one test that also decides where its issue's next start begins (step 3). It is read against the last attempt that started, and only a worktree still on disk is resumed or discarded.",
+  "source": "SPEC.md:93"
+}

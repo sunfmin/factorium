@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Every block says why (factorium#285): `--blocked-by` and `issue block --by` are refused without `--why <text>` (one why serves all the `--blocked-by` of one `add`), kept with the block; `issue show` answers each thing it waits for in `waits`, with its why and how it was met, and doctor's `parked` names each unmet one with its why.",
+  "source": "SPEC.md:66"
+}

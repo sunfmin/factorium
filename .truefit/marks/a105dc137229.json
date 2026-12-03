@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A turn's prompt, every message waiting, is typed through the session's outbox (ADR 0027) once no turn runs in it: a turn he types in the tab is his, replied nowhere, and a Feishu prompt waits for its end.",
+  "source": "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:31"
+}

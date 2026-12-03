@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "**By hand**: `factorium idle <checkout>` runs it now, as `promote` and `cut` move the line now: the steps, then the tasks line, in its own clone at the base's tip, without waiting for an idle host or `every`. It takes the heavy queue's one path at background priority and, as the `tasks_bound` run, yields to nothing but the hold bound: a tick that finds the host busy does not end it, and `unqueue` ends it whole.",
+  "source": "SPEC.md:46"
+}

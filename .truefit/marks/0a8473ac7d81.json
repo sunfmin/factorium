@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A worker that wants room waits at most a tick for idle work.",
+  "source": "docs/adr/0014-idle-work.md:29",
+  "why": "restates a registered promise beside it (admission-from-readings, shortest-hold-first, off-path-to-watch, no-finding-unlooked, idle-gives-way)"
+}

@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The owner, 2026-11-22: 「把所有的工具都变成 universal。」「把公开的工具全部在 GitHub CI 上签。」「这个密钥的环境变量可以统一配置到账号上面吗？」 A personal account has no account-wide secrets; slimfit#100 put the one copy of them in sunfmin/homebrew-tap, whose `release` workflow signs every tool (its contract: the tap's `.github/workflows/README.md`).",
+  "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:14"
+}

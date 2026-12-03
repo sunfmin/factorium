@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A worker's worktree may hold commits not on proving or changes never committed: an attempt that went red, died or was stopped.",
+  "source": "docs/adr/0017-a-worktree-that-holds-work-is-kept.md:7",
+  "why": "an ADR's Context: why the decision was needed, not a promise of the system"
+}

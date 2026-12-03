@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Each `App` method keeps its signature: the CLI and the scenarios call the same interface, so the scenarios are the test of every step.",
+  "source": "docs/adr/0001-owner-commands-by-concept.md:42"
+}

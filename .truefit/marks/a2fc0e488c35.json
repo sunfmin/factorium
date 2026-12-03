@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "Its start goes before every other ready issue, held only by the memory and disk floors, never by the load.",
+  "source": "docs/adr/0015-an-urgent-issue-halts-the-host.md:18",
+  "why": "ADR 0015 (urgent, rehomed from the old concepts table): the context line states the problem; the three decisions are held by tests/scenarios/urgent.rs"
+}

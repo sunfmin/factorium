@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "truefit.toml was changed by 4 fixes in 180 days, and no registered promise's check covers it",
+  "why": "truefit.toml is truefit's own configuration, not code that keeps a promise: the fixes (factorium#186-189) only registered the line and worktrees models, named their covers, and moved each model's pinned commit. The promises those fixes keep are already registered with model checks (model line, line-live, worktrees) whose covers name the code they stand for."
+}

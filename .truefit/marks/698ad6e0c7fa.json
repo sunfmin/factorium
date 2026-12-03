@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A checkout may have a default role, kept in the host's checkout list and not in the repo's `factorium.toml`, since the path holds only on this host.",
+  "source": "docs/adr/0008-roles-and-waiting-issues.md:23",
+  "why": "where a setting is kept (the host's list or settings, not the repo); the command's --help and its refusals say it"
+}

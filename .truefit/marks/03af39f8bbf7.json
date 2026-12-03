@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "the daemon's tick drove the line move by move: every checkout's landing first, then each one's promotion and cut, then its local base following origin's.",
+  "source": "docs/adr/0003-the-line-is-one-pass-and-its-moves.md:12"
+}

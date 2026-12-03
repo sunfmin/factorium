@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Every checkout has a proving branch: one path for every repo.",
+  "source": "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:14",
+  "why": "structure: a checkout is registered with its proving branch; base-moved-only-by-promotion holds the rule"
+}

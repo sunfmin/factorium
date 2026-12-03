@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Every message to a session (a brief, a landing's red, a round, `watch tell` and `watch restart`, a comment, word that its role changed) goes through that session's outbox: one record of who it was from, the line typed, and how it went (`factorium outbox`).",
+  "source": "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:15"
+}

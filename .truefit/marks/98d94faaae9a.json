@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Each reaches the worker at most once: the line `tell` or `restart` types is its delivery, nothing types it again, and a worker's own escalation is typed back at no one.",
+  "source": "SPEC.md:211"
+}

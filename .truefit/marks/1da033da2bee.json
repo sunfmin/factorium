@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "`next` (its round), `report`, `restart`, `tell`, and every owner command but `stop` (it leaves an issue to a person with `issue wait-for-human`, releases a hold with `hold --release`)",
+  "source": "SPEC.md:182"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "On 2026-12-01 two cuts in 12 hours failed only because GitHub gave that job no runner: it ran no step and was cancelled after 15 minutes (\"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times\"). Each time a cut by hand minutes later went through.",
+  "source": "docs/adr/0039-a-cut-that-failed-in-a-step-tries-once-more.md:8",
+  "why": "context: what was seen on 2026-12-01, not a promise of the code"
+}

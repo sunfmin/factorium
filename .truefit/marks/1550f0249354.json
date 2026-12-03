@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "One sent while no listener ran (stopped 09:34:24, sent 09:34:33, the next ready by 09:35:00) never arrived; the chat's listing had it.",
+  "source": "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:17",
+  "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+}

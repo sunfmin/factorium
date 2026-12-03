@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Until factorium#240 a cut (`packaging/release.sh cut`) built on the cutting host, for aarch64 only, and published from there: the archive to the tap's release, the formula to the tap, `depends_on arch: :arm64`. The binary was only ad hoc signed; Intel Macs could not run it and Gatekeeper rejected a copy downloaded in a browser.",
+  "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:8"
+}

@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A line typed and lost leaves a worker waiting for word that never comes; a line typed twice makes it act twice.",
+  "source": "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:9"
+}

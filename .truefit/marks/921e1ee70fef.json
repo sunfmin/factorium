@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Its fast gate, which runs on every landing, spent 65 of its 138 seconds in Flux (measured on afkconvoy's gate when factorium was specified, 2026-11-17). factorium's rules are already held by its scenarios, run on the real binary, and by each change's mutants ([ADR 0032](0032-tests-only-at-the-outermost-layer.md)).",
+  "source": "docs/adr/0035-no-flux-scenarios-and-mutation-hold-the-rules.md:7",
+  "why": "context, evidence or a reopen condition, not behaviour a check can hold"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Every scenario drives `App` as the CLI does and reads only what the CLI could print (`crates/factorium/tests/scenarios/fixture.rs`).",
+  "source": "docs/adr/0032-tests-only-at-the-outermost-layer.md:15",
+  "why": "how factorium's own tests are written, not what factorium does for a user; held by checks.sh and the scenarios' fixture"
+}

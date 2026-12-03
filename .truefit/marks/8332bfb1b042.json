@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Any other tree a worker wants it makes with `orca worktree create --comment` and removes with `orca worktree rm`, never `git worktree add` or `git clone`.",
+  "source": "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:38"
+}

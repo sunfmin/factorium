@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A repo on the host's checkout list: its path, base branch, proving branch, its **default role**, if any, and what the repo declares (§4). The default role is a role directory as for an issue (§1.3), by its absolute path, kept in the host's list and not in the repo's `factorium.toml`, since the path holds only on this host; it is named at `checkout add --role`, changed with `checkout edit --role` or taken away with `checkout edit --no-role`, each refused unless it is such a directory (factorium#249).",
+  "source": "SPEC.md:32"
+}

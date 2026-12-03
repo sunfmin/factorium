@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A worker no second agent answers gets a refusal, never a pick of its own.",
+  "source": "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:23",
+  "why": "restates a registered promise beside it (pick-within-bound, never-a-pick-without-picker) or the harness crate's asked tests"
+}

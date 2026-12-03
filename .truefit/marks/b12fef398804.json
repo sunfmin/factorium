@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "One whose answer is no JSON object, or not one as asked, is asked once more in the same session (Claude Code and Grok by `--resume`, agy by `--conversation`; Codex's session is ephemeral, so it is not), told only what was wrong and the one form the answer takes; both asks' time and tokens count, and the record says it was \"answered as asked when asked again\".",
+  "source": "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:15",
+  "why": "restates a registered promise beside it (pick-within-bound, never-a-pick-without-picker) or the harness crate's asked tests"
+}

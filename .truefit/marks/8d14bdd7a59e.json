@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "One resident agent session, the watch, deals with every finding: escalations, failed, hot and silent workers, red promotions, red idle work, failed cuts, resource holds.",
+  "source": "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:15",
+  "why": "restates a registered promise beside it (admission-from-readings, shortest-hold-first, off-path-to-watch, no-finding-unlooked, idle-gives-way)"
+}

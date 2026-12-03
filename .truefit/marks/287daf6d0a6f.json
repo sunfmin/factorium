@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A **look** (no model) every five minutes, and on the next tick once a worker starts waiting for the watch, reads `doctor`'s findings; each condition is an **episode**, and an episode starts a **round**: a brief, an hour (`round_bound`), and a report the watch files with `factorium watch report`. No finding stays standing after its round with nobody looking at it: an episode still found `round_again` (30 min) after its round ended — reported, or past its bound — starts another, whose brief carries the last report (\"last time you reported …; the finding is still there\"), up to `rounds_max` (3) rounds; past them it starts none, and doctor lists it under `unresolved`, with its rounds and last report, for the owner, while it stands.",
+  "source": "SPEC.md:45"
+}

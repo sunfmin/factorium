@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`host`'s entries declare no hold, so its queue is oldest first; only the room test differs by rule, and a new kind of lock is a new rule and nothing else.",
+  "source": "SPEC.md:39",
+  "why": "a description of the design, its scope or of another system (sunfmin/homebrew-tap, afkconvoy), not a promise a run of factorium could break"
+}

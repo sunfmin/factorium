@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "What they said to him, their replies and the questions they ask (Claude Code's AskUserQuestion), stayed in the terminal: Feishu got only asks, human items and the digest ([ADR 0040](0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md)). On 2026-12-02 a control session asked him a question in the terminal and he said「你刚才给我发的这个问题，在飞书里面看不到啊」; asked what more should reach Feishu, he chose「控制中心终端里的回复」, not landings, full watch reports or files (control's ADR 0008).",
+  "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:8",
+  "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+}

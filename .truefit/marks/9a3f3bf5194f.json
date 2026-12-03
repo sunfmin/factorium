@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The queue holds the busy share near the limit, and the load it holds back shows only in its wait, which admission reads.",
+  "source": "docs/adr/0010-admission-and-the-heavy-queue.md:33",
+  "why": "restates a registered promise beside it (admission-from-readings, shortest-hold-first, off-path-to-watch, no-finding-unlooked, idle-gives-way)"
+}

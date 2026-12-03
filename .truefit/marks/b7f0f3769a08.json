@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "No tick waits for a heavy run: every gate and step a tick starts runs beside the ticks.",
+  "source": "SPEC.md:339"
+}

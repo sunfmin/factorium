@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A change to the daemon's lifecycle (lock, exec, stop, liveness) edits `daemon/process.rs` only.",
+  "source": "docs/adr/0005-the-tick-and-the-process-that-ticks.md:37",
+  "why": "ADR 0005 describes the module split (which code lives where, what a change edits); none is behaviour a run could break"
+}

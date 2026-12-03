@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "`slots = n`: n holders at most (1 is a mutex): a named resource, declared in the host's settings (`settings --resource <name> --slots <n> [--note <what it is>]`, `--remove`; a phone serves every checkout on the host, so no checkout's `factorium.toml` names it). `room`: as many as the host's readings allow: the resource `host`, which is never declared — the heavy queue, as below.",
+  "source": "SPEC.md:39"
+}

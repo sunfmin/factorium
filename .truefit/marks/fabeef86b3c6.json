@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "How many workers one checkout runs at once is the host's, not `factorium.toml`'s: the setting `workers_per_checkout` (`factorium settings workers_per_checkout <n>`, default 6, [ADR 0016](docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md)).",
+  "source": "README.md:66"
+}

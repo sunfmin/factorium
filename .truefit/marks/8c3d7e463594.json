@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "No crate has unit or doc tests (`[lib] test = false`; `checks.sh` fails one in `crates/domain`). The effect crates' tests (`crates/host/tests`, `crates/harness/tests`) hold only their edge: the real program, file or process.",
+  "source": "docs/adr/0032-tests-only-at-the-outermost-layer.md:15",
+  "why": "how factorium's own tests are written, not what factorium does for a user; held by checks.sh and the scenarios' fixture"
+}

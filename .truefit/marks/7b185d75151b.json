@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A Linux-only clippy error fails the landing and names its file.",
+  "source": "docs/adr/0038-the-gate-checks-linux-too.md:37",
+  "why": "says what factorium's own gate runs (gate.sh, checks.sh), not what factorium does for a user; checks.sh holds it"
+}

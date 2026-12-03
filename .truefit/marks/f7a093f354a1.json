@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "What a checkout declares under `[idle]` (§5): steps too slow for any gate (a long soak or load test), run in their own clone at the base's tip while the host is idle — no live worker works (each waits for the watch, or none lives), the heavy queue holds nothing, and the host has room — at most once per `every` (from the last run's start) and within `limit` for all the steps.",
+  "source": "SPEC.md:46"
+}

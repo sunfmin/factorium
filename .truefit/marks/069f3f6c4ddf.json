@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The crate stays within its budget (its target in `lines.sh`, ADR 0031).",
+  "source": "docs/adr/0003-the-line-is-one-pass-and-its-moves.md:37",
+  "why": "a module-split ADR's note on its own size; the line targets themselves are ADR 0031's"
+}

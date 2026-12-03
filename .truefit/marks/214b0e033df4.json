@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A worker learns what happened only from what reaches its session's prompt.",
+  "source": "docs/adr/0018-a-worker-hands-in-through-done.md:9",
+  "why": "an ADR's Context: why the decision was needed, not a promise of the system"
+}

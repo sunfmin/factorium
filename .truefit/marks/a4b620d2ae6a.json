@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Red: the worker is told why and goes on; red twice in a row goes to the watch, never to a second worker in a new worktree.",
+  "source": "docs/adr/0022-a-worker-hands-in-through-done.md:25"
+}

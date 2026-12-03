@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The owner learned of asks and decisions only from `factorium doctor`. On 2026-12-02 its `asks` held 5 issues waiting 132 to 226 hours (`factorium doctor | jq '.asks'`), its `decided` 1011 unread records; records came at 16 to 185 a day that week.",
+  "source": "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:7",
+  "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+}

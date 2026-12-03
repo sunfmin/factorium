@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A crate's target is a trend, not a gate (factorium#163): `./lines.sh`, which `checks.sh` runs, prints each crate's lines against its target here and an overage, and never fails.",
+  "source": "SPEC.md:264"
+}

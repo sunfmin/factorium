@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Each crate has a target for its source lines, so that one that only grows is seen and deepened.",
+  "source": "docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md:7",
+  "why": "the ADR's context: why a target exists and why it is not a gate"
+}
