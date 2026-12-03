@@ -212,9 +212,6 @@ impl App {
             .iter()
             .filter(|(_, s)| matches!(s.notice, Notice::Digest(_)) && s.at > self.now() - WEEK)
             .collect();
-        if recent.is_empty() {
-            return Ok(());
-        }
         for (key, sent) in recent {
             let Notice::Digest(d) = &sent.notice else { continue };
             let overruled = self.overruled_on(d).await?;

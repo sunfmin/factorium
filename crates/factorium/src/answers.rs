@@ -240,35 +240,25 @@ impl App {
         let (mut done, mut followed) = (Vec::new(), None);
         let closes = steps.contains(&Step::Close);
         for step in steps {
-            let here = || at.cloned();
-            let issue = || at.ok_or_else(|| Refusal::new("no_issue", format!("{on} is no issue")));
-            let ran = match &step {
-                Step::Ready => match issue() {
-                    Ok(i) => self.issue_ready(&i.checkout, i.number).await.map(|_| (format!("{on} 继续做"), here())),
-                    Err(r) => Err(r),
-                },
-                Step::Close => match issue() {
-                    Ok(i) => {
-                        let closed =
-                            self.issue_close(&i.checkout, i.number, "Felix said not to do it, on Feishu").await;
-                        closed.map(|_| (format!("{on} 不做了"), None))
-                    }
-                    Err(r) => Err(r),
-                },
-                Step::Comment(t) => match issue() {
-                    Ok(i) => {
-                        self.issue_comment(&i.checkout, i.number, t).await.map(|_| (format!("已转给 {on}"), here()))
-                    }
-                    Err(r) => Err(r),
-                },
-                Step::Overrule(n, t) => self.decided_overrule(&decided::name(*n), t).await.map(|a| {
+            let ran = match (&step, at) {
+                (Step::Overrule(n, t), _) => self.decided_overrule(&decided::name(*n), t).await.map(|a| {
                     let at = a["commented"].as_str().or(a["filed"].as_str()).unwrap_or_default();
                     (format!("推翻 {}，{at}", decided::name(*n)), IssueRef::parse(at).ok())
                 }),
-                Step::Refile(t) => match issue() {
-                    Ok(i) => self.refile(i, t.as_deref()).await.map(|new| (format!("重开为 {new}"), Some(new))),
-                    Err(r) => Err(r),
-                },
+                (_, None) => Err(Refusal::new("no_issue", format!("{on} is no issue"))),
+                (Step::Ready, Some(i)) => {
+                    self.issue_ready(&i.checkout, i.number).await.map(|_| (format!("{on} 继续做"), at.cloned()))
+                }
+                (Step::Close, Some(i)) => {
+                    let closed = self.issue_close(&i.checkout, i.number, "Felix said not to do it, on Feishu").await;
+                    closed.map(|_| (format!("{on} 不做了"), None))
+                }
+                (Step::Comment(t), Some(i)) => {
+                    self.issue_comment(&i.checkout, i.number, t).await.map(|_| (format!("已转给 {on}"), at.cloned()))
+                }
+                (Step::Refile(t), Some(i)) => {
+                    self.refile(i, t.as_deref()).await.map(|new| (format!("重开为 {new}"), Some(new)))
+                }
             };
             match ran {
                 Ok((d, f)) => {

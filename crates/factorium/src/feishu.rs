@@ -386,14 +386,10 @@ fn number(id: &str) -> u64 {
 /// option but the one chosen, marked; and the form that overrules it. One
 /// `overruled` is marked so, with no option to choose, and its form overrules it again.
 fn entry(e: &Entry, overruled: bool) -> Vec<Value> {
+    let (issue, what) = (esc(&e.issue.to_string()), esc(&e.what));
     let head = match overruled {
-        true => format!(
-            "<font color='red'>已推翻</font> **{}** · {}　~~{}~~",
-            e.id,
-            esc(&e.issue.to_string()),
-            esc(&e.what)
-        ),
-        false => format!("**{}** · {}　{}", e.id, esc(&e.issue.to_string()), esc(&e.what)),
+        true => format!("<font color='red'>已推翻</font> **{}** · {issue}　~~{what}~~", e.id),
+        false => format!("**{}** · {issue}　{what}", e.id),
     };
     let mut lines = vec![head];
     lines.extend(e.chose.as_deref().map(|c| format!("<font color='grey'>Chose</font>　{}", esc(c))));
