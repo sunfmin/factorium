@@ -36,7 +36,9 @@ async fn two_issues_one_green_after_a_wait_one_red_twice_on_a_conflict_answer_ea
     w.tick().await;
     w.advance(1);
 
+    let before = w.stored();
     let s = w.app.spent_of(Some("web"), None, None).await.unwrap();
+    assert_eq!(w.stored(), before, "spent stores nothing");
     let row = |n: u64| s["issues"].as_array().unwrap().iter().find(|r| r["number"] == n).cloned().unwrap();
     let (r1, r2) = (row(1), row(2));
     assert_eq!(r1["split"]["waits"], json!({ "ms": 4 * MIN, "by": { "a download": 4 * MIN } }), "{r1}");

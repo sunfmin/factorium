@@ -73,6 +73,7 @@ mod priority;
 mod program;
 mod proof;
 mod queue;
+mod release;
 mod resource;
 mod review;
 mod snapshot_codes;

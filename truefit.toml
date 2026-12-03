@@ -1054,30 +1054,31 @@ s = '[status |-> r.state.status, taken |-> r.state.taken, attempts |-> r.state.a
 # .truefit/promises.json).
 [promises]
 sources = ["README.md", "docs/adr/*.md"]
+tests = "cargo test --workspace -- --list"
 
 [[promise]]
 name = "waiting-moves-only-by-ready"
 says = "only a person's `issue ready` moves it again"
 source = "docs/adr/0008-roles-and-waiting-issues.md:33"
-check = ["test"]
+check = ["test blocked_issues_and_ones_waiting_for_a_human_wait_and_the_oldest_ready_one_starts_first, a_wait_for_human_during_a_start_wins_and_the_start_ends_its_worker"]
 
 [[promise]]
 name = "role-dir-never-written"
 says = "the role's directory read and never written"
 source = "docs/adr/0008-roles-and-waiting-issues.md:21"
-check = ["test"]
+check = ["test an_issue_s_worker_starts_as_its_role_on_its_account_and_its_time_and_tokens_are_read_back"]
 
 [[promise]]
 name = "used-up-account-waits"
 says = "its issue waits, behind ready issues that can start, and holds admission (`kit: …`, the pick's reasons) only when none can"
 source = "docs/adr/0009-accounts-are-stablehands.md:26"
-check = ["test"]
+check = ["test every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_start, while_the_pick_answers_none_the_issue_waits_until_its_until"]
 
 [[promise]]
 name = "admission-from-readings"
 says = "whether one more worker may start now, from the host's readings alone"
 source = "docs/adr/0010-admission-and-the-heavy-queue.md:15"
-check = ["test"]
+check = ["test nothing_starts_while_the_host_has_no_room_and_a_long_hold_goes_to_the_watch, memory_disk_and_the_workers_share_each_hold_admission, a_heavy_command_waiting_past_the_queue_wait_bound_holds_admission"]
 why = "admission is a function of one tick's readings and nothing else; admission.rs drives each reading, the queue's wait among them"
 
 [[promise]]
@@ -1121,7 +1122,7 @@ check = ["model heavy-ends"]
 name = "ended-whole"
 says = "A run is ended whole, by one path whoever ends it"
 source = "docs/adr/0010-admission-and-the-heavy-queue.md:22"
-check = ["test"]
+check = ["test unqueue_ends_a_running_entrys_whole_process_tree_and_its_waiter_says_so, the_hold_bound_ends_a_running_entrys_whole_process_tree, a_run_that_ignores_term_is_killed_after_the_grace"]
 
 [[promise]]
 name = "unqueued-run-answers"
@@ -1133,7 +1134,7 @@ check = ["model heavy-ends"]
 name = "gate-priority"
 says = "so the CPU goes to a gate before it"
 source = "docs/adr/0010-admission-and-the-heavy-queue.md:26"
-check = ["test"]
+check = ["test gates_run_at_factoriums_priority_and_a_cut_below_it, a_workers_background_command_runs_below_factoriums_priority, idle_work_runs_below_factoriums_priority"]
 
 [[promise]]
 name = "line-ahead"
@@ -1157,82 +1158,82 @@ check = ["model heavy-rules"]
 name = "gated-once-per-tree"
 says = "A green run is recorded against the tree it ran on, so the same tree is never gated twice."
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:14"
-check = ["test"]
+check = ["test a_promotion_of_a_tip_a_green_landing_pushed_runs_only_the_slow_steps_or_none_if_they_are_the_fast_gate"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); its scenarios drive each order the system can be in"
 
 [[promise]]
 name = "promotion-within-bound"
 says = "does not push the promotion past its bound"
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:24"
-check = ["test"]
+check = ["test a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entries_and_one_just_due_keeps_its_place"]
 
 [[promise]]
 name = "base-follows-never-further"
 says = "on every tick to origin's base as last fetched, never further"
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:25"
-check = ["test"]
+check = ["test a_local_base_left_behind_catches_up_on_the_next_tick, a_promotion_moves_the_checked_out_local_base_and_its_tree"]
 
 [[promise]]
 name = "base-never-reset-over-work"
 says = "One with commits of its own, or checked out over changes not committed, is never reset"
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:26"
-check = ["test"]
+check = ["test a_local_base_with_its_own_commits_or_changes_is_left_and_is_a_finding"]
 
 [[promise]]
 name = "one-round-per-episode"
 says = "an episode starts at most one **round**"
 source = "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:18"
-check = ["test"]
+check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch"]
 
 [[promise]]
 name = "rules-change-between-rounds"
 says = "closes that session between rounds, never in one"
 source = "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:22"
-check = ["test"]
+check = ["test a_watch_briefed_with_older_rules_gets_the_running_binary_s_before_its_next_round"]
 
 [[promise]]
 name = "idle-only-when-idle"
 says = "at most once per `every` (from the last run's start) and within `limit` for all the steps"
 source = "docs/adr/0014-idle-work.md:14"
-check = ["test"]
+check = ["test idle_work_runs_when_the_host_is_idle_and_not_again_within_every, idle_work_past_its_limit_ends_red_with_its_tail, idle_work_waits_while_a_worker_works_or_a_heavy_command_runs"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); its scenarios drive each order the system can be in; idle.rs runs it against a worker, a heavy command and its limit"
 
 [[promise]]
 name = "idle-gives-way"
 says = "so it never goes ahead of a promotion, a cut, a worker's start or a waiting heavy command"
 source = "docs/adr/0014-idle-work.md:15"
-check = ["test"]
+check = ["test idle_work_waits_while_a_worker_works_or_a_heavy_command_runs, idle_work_yields_to_a_heavy_command_queued_beside_it_and_runs_next_idle_window"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); its scenarios drive each order the system can be in; idle.rs queues a command beside running idle work"
 
 [[promise]]
 name = "one-open-per-kind"
 says = "So each kind has at most one open issue"
 source = "docs/adr/0014-idle-work.md:18"
-check = ["test"]
+check = ["test idle_work_files_each_kinds_next_task_once_none_of_its_kind_is_open"]
 
 [[promise]]
 name = "tasks-within-bound"
 says = "its tasks line runs without an idle host"
 source = "docs/adr/0014-idle-work.md:19"
-check = ["test"]
+check = ["test tasks_overdue_by_tasks_bound_are_filed_on_a_host_never_idle"]
 
 [[promise]]
 name = "cut-blocker-met-on-install"
 says = "`<checkout>#N@cut` is met only once a cut of that checkout holds its landing"
 source = "docs/adr/0020-an-issue-waits-with-a-why.md:18"
-check = ["test"]
+check = ["test an_issue_blocked_by_a_cut_starts_only_once_a_cut_holds_the_landing"]
 
 [[promise]]
 name = "typed-only-when-up"
 says = "Text is typed at a session only once its harness's own screen is up there"
 source = "docs/adr/0022-a-worker-hands-in-through-done.md:14"
-check = ["test"]
+check = ["test before_its_harness_is_up_the_brief_is_held_and_what_comes_after_waits_on_it, no_round_is_typed_before_the_watch_s_session_is_up_and_idle"]
 
 [[promise]]
 name = "worker-comment-changes-nothing"
 says = "a comment on its issue that changes nothing else and goes to no one"
 source = "docs/adr/0022-a-worker-hands-in-through-done.md:23"
-check = ["test"]
+check = ["test a_worker_s_own_comment_is_kept_and_changes_nothing_else"]
 
 [[promise]]
 name = "work-never-lost"
@@ -1250,7 +1251,7 @@ check = ["model worktrees"]
 name = "off-path-to-watch"
 says = "Off the path, everything goes to the watch"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:14"
-check = ["test"]
+check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch, a_worker_whose_terminal_is_gone_waits_for_the_watch, red_idle_work_is_a_finding_and_opens_an_episode"]
 
 [[promise]]
 name = "landing-moves"
@@ -1268,48 +1269,48 @@ check = ["model line-live"]
 name = "stalled-queue-found"
 says = "a heavy queue that starts nothing past `stall_bound`"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:17"
-check = ["test"]
+check = ["test a_heavy_queue_that_starts_nothing_past_the_stall_bound_is_a_finding_until_its_head_is_taken_off"]
 why = "the finding is read from the queue's records by one doctor pass; stall.rs holds the queue still and past the hold bound"
 
 [[promise]]
 name = "guard-worker-only"
 says = "the guard lets a worker run only"
 source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:19"
-check = ["test"]
+check = ["test the_guard_hook_refuses_a_worker_an_owner_command_and_a_push"]
 
 [[promise]]
 name = "promote-refused-while-running"
 says = "while a promotion of that checkout runs, the daemon's or another `promote`, it is refused"
 source = "docs/adr/0018-a-checkout-s-moves-run-apart.md:30"
-check = ["test"]
-why = "the refusal reads the promotion's one running record (Running::take); line.rs runs `promote` by hand beside the daemon's"
+check = ["test promote_by_hand_while_the_daemons_promotion_runs_is_refused_and_leaves_it_be, a_promotion_whose_lock_is_held_and_says_nothing_yet_is_refused_as_another"]
+why = "the refusal reads the promotion's one running record (Running::take); queue.rs runs `promote` by hand beside the daemon's"
 
 [[promise]]
 name = "nothing-ahead-of-brief"
 says = "Nothing is typed before the harness is up, nor ahead of the brief."
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:19"
-check = ["test"]
+check = ["test before_its_harness_is_up_the_brief_is_held_and_what_comes_after_waits_on_it"]
 why = "each session's outbox is one record, typed in order by one daemon; outbox.rs holds the brief and what comes after it"
 
 [[promise]]
 name = "comment-never-stops-turn"
 says = "never stopping its running turn"
 source = "docs/adr/0028-an-issue-s-comments-are-its-one-record.md:18"
-check = ["test"]
+check = ["test behind_a_running_turn_every_message_queues_and_only_now_stops_the_turn_first"]
 why = "delivery goes through the one outbox; outbox.rs and comment.rs type behind a running turn"
 
 [[promise]]
 name = "told-at-most-once"
 says = "Each reaches the worker at most once"
 source = "docs/adr/0028-an-issue-s-comments-are-its-one-record.md:19"
-check = ["test"]
+check = ["test what_the_watch_tells_a_worker_is_kept_on_its_issue_and_typed_once, what_the_watch_restarts_a_worker_with_is_kept_on_its_issue_and_typed_once"]
 why = "the line `tell` or `restart` types is its one delivery, written once; comment.rs checks each is typed once"
 
 [[promise]]
 name = "exec-only-proven"
 says = "once that binary is proven to open this host's database"
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:14"
-check = ["test"]
+check = ["test a_binary_proven_failing_on_the_host_leaves_the_next_version_to_be_proven, a_version_from_the_tap_that_fails_its_proof_leaves_the_old_one_running_and_is_a_finding"]
 
 [[promise]]
 name = "help-is-the-manual"
@@ -1327,25 +1328,25 @@ kept = "`./lines.sh` runs in every gate (checks.sh): one that failed would turn 
 name = "pick-within-bound"
 says = "within `pick_bound`, given only slimfit's goal"
 source = "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:13"
-check = ["test"]
+check = ["test a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_refused_and_nothing_is_kept, a_worker_s_mutants_are_picked_by_a_fresh_session_on_the_kit_s_other_harness"]
 
 [[promise]]
 name = "never-a-pick-without-picker"
 says = "when none is left the worker gets the last refusal, never a pick"
 source = "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:16"
-check = ["test"]
+check = ["test a_review_no_reviewer_answers_as_asked_is_refused_and_nothing_is_kept, a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_refused_and_nothing_is_kept"]
 
 [[promise]]
 name = "moved-reds-bounded"
 says = "`moved_reds_max` bounds how many in a row are let off."
 source = "docs/adr/0022-a-worker-hands-in-through-done.md:30"
-check = ["test"]
+check = ["test past_moved_reds_max_of_them_in_a_row_it_goes_to_the_watch"]
 
 [[promise]]
 name = "base-moved-only-by-promotion"
 says = "anything else that moves the base turns promotion red"
 source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:17"
-check = ["test"]
+check = ["test a_base_moved_outside_factorium_turns_promotion_red_and_stays"]
 
 [[promise]]
 name = "proving-only-gated"
@@ -1357,13 +1358,13 @@ check = ["model line"]
 name = "checkout-role-is-a-directory"
 says = "each refused unless it is such a directory"
 source = "docs/adr/0008-roles-and-waiting-issues.md:28"
-check = ["test"]
+check = ["test checkout_edit_names_or_clears_the_default_and_a_worker_then_starts_with_factorium_s_rules_alone, no_role_takes_the_role_away_and_a_missing_or_relative_dir_is_refused_as_at_add"]
 
 [[promise]]
 name = "issue-role-wins"
 says = "an issue's own role always wins over it"
 source = "docs/adr/0008-roles-and-waiting-issues.md:25"
-check = ["test"]
+check = ["test an_issue_s_own_role_wins_over_its_checkout_s_default"]
 
 [[promise]]
 name = "stale-holds-none"
@@ -1376,92 +1377,92 @@ why = "factorium has no `truefit sim`: the model checks every order the waiters 
 name = "regenerated-conflicts-not-red"
 says = "A merge whose only conflicts are records the gate regenerates (`[gate] regenerated` in `factorium.toml`) is not red"
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:17"
-check = ["test"]
+check = ["test a_landing_whose_only_conflicts_are_regenerated_records_takes_provings_and_lands_them_as_the_gate_wrote_them, a_conflict_only_in_a_regenerated_record_is_not_red_and_keeps_its_place, a_branch_merges_when_every_conflict_is_in_a_regenerated_path_and_not_when_one_is_not"]
 
 [[promise]]
 name = "other-conflicts-red"
 says = "Any other conflict is red, naming every conflicting file."
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:18"
-check = ["test"]
+check = ["test a_landing_with_a_conflict_outside_the_regenerated_records_is_red_naming_it, a_branch_merges_when_every_conflict_is_in_a_regenerated_path_and_not_when_one_is_not"]
 
 [[promise]]
 name = "idle-by-hand-outlasts-busy-tick"
 says = "a tick that finds the host busy does not end it, and `unqueue` ends it whole"
 source = "docs/adr/0014-idle-work.md:20"
-check = ["test"]
+check = ["test idle_by_hand_runs_now_on_a_busy_host_and_a_busy_tick_leaves_it_be, unqueue_ends_running_idle_work_and_its_whole_process_tree"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); idle.rs runs `idle` by hand on a busy host, a tick beside it, and `unqueue` of it"
 
 [[promise]]
 name = "idle-by-hand-one-open-task"
 says = "so it never files a second open issue of a kind"
 source = "docs/adr/0014-idle-work.md:21"
-check = ["test"]
+check = ["test idle_by_hand_files_tasks_by_the_one_rule_and_starts_every_again"]
 
 [[promise]]
 name = "daemon-runs-reading"
 says = "its pid file names a live process that holds its lock, and that one ticked (`daemon.tick`) within five `tick_every`, never under two minutes"
 source = "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:23"
-check = ["test"]
+check = ["test a_daemon_is_down_without_a_live_pid_its_lock_or_a_tick_within_the_bound, no_daemon_running_is_doctor_s_first_finding_and_commands_say_so"]
 
 [[promise]]
 name = "no-daemon-said-everywhere"
 says = "every other command but `run`, `stop` and `service` says so in one line on stderr"
 source = "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:24"
-check = ["test"]
+check = ["test no_daemon_running_is_doctor_s_first_finding_and_commands_say_so"]
 
 [[promise]]
 name = "doctor-asks-every-wait"
 says = "every issue of every checkout that waits for a person"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:26"
-check = ["test"]
+check = ["test doctor_asks_every_issue_left_to_a_person_oldest_first_until_readied_or_closed"]
 
 [[promise]]
 name = "decided-records-only-first-line"
 says = "a record only when its first line starts `Decided (`"
 source = "docs/adr/0024-decisions-are-decided-records.md:21"
-check = ["test"]
+check = ["test a_comment_is_a_record_only_when_its_first_line_is_one"]
 
 [[promise]]
 name = "decided-last-seven-days"
 says = "answers those of the last 7 days, read or not"
 source = "docs/adr/0024-decisions-are-decided-records.md:24"
-check = ["test"]
+check = ["test doctor_lists_every_decided_record_newest_first_until_read"]
 
 [[promise]]
 name = "old-records-numbered-once"
 says = "Records made before numbers were given take theirs once, oldest first by when they were made"
 source = "docs/adr/0024-decisions-are-decided-records.md:30"
-check = ["test"]
+check = ["test records_made_before_numbers_take_theirs_oldest_first"]
 
 [[promise]]
 name = "usage-read-once-by-id"
 says = "each assistant message's `usage` once, by its id"
 source = "docs/adr/0029-what-an-attempt-took-is-read-not-kept-twice.md:18"
-check = ["test"]
+check = ["test a_session_s_tokens_are_read_as_its_harness_writes_them"]
 
 [[promise]]
 name = "older-daemon-swaps-on-failed-tick"
 says = "a failed tick still starts that proof and swaps once it passed"
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:20"
-check = ["test"]
+check = ["test a_daemon_whose_ticks_fail_on_an_event_a_newer_binary_wrote_still_swaps_to_it"]
 
 [[promise]]
 name = "no-tick-waits-for-heavy"
 says = "No tick waits for a heavy run: every gate and step a tick starts runs beside the ticks."
 source = "docs/adr/0005-the-tick-and-the-process-that-ticks.md:34"
-check = ["test"]
+check = ["test a_worker_starts_while_a_promotions_slow_gate_runs_beside_the_ticks_and_it_then_promotes, a_worker_starts_while_a_cut_runs_beside_the_ticks_and_the_cut_is_then_made"]
 
 [[promise]]
 name = "slow-step-a-finding"
 says = "is kept, and for an hour is a finding naming how long it took and that step."
 source = "docs/adr/0005-the-tick-and-the-process-that-ticks.md:38"
-check = ["test"]
+check = ["test a_tick_past_half_the_hang_bound_is_a_finding_naming_its_longest_step, a_tick_past_half_the_hang_bound_is_slow_and_kept_until_a_slower_one"]
 
 [[promise]]
 name = "tick-line-in-daemon-log"
 says = "daemon.log has each one that did something, was slow or was its process's first, with when it started, how long it took, every step's ms in order, its longest step, and how many live workers it watched."
 source = "docs/adr/0005-the-tick-and-the-process-that-ticks.md:35"
-check = ["test"]
+check = ["test a_tick_is_logged_once_it_did_something_or_was_slow, a_tick_line_has_its_time_every_steps_ms_and_the_live_workers_it_watched"]
 
 [[promise]]
 name = "only-tap-signs"
@@ -1473,201 +1474,201 @@ kept = "where the secrets live is sunfmin/homebrew-tap's settings, which no run 
 name = "build-checks-cargo-version"
 says = "`build` at the tag only checks Cargo.toml says the tag's version"
 source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:26"
-check = ["test"]
+check = ["test build_at_a_tag_only_checks_cargo_toml_says_its_version"]
 
 [[promise]]
 name = "tag-only-after-signed-run"
 says = "Only after the step passes does the daemon tag"
 source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:32"
-check = ["test"]
+check = ["test a_failed_cut_is_a_finding_and_waits_for_a_new_promotion"]
 
 [[promise]]
 name = "shortest-hold-first"
 says = "the shortest declared hold first — a hold's `--for`; a command declares none and is read as `hold_default` — oldest first among equals; one waiting past `starve_bound` goes ahead of all that have not, oldest first, so a long one never starves"
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:15"
-check = ["test"]
+check = ["test a_five_minute_hold_asked_after_a_160_minute_one_goes_first, a_long_hold_past_the_starve_bound_goes_ahead_of_short_ones, a_five_minute_hold_asked_after_a_160_minute_one_takes_the_device_first"]
 why = "factorium has no `truefit sim`, and models/HeavyQueue.tla orders oldest first only; the order is one pure function (neutral/queue.rs next) of the entries one tick reads, and order.rs and resource.rs drive short, long and starved holds through it"
 
 [[promise]]
 name = "slots-at-most-n"
 says = "`slots = n`: n holders at most (1 is a mutex)"
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:19"
-check = ["test"]
+check = ["test a_resource_of_two_slots_takes_two_holders_and_the_oldest_waiting_next, two_asking_for_one_slot_run_one_after_the_other_while_a_third_with_none_runs_beside"]
 why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named resource; a start is decided by one tick under the daemon's lock from the held entries (neutral/queue.rs may_start), and resource.rs runs two asking for one slot one after the other"
 
 [[promise]]
 name = "resources-all-or-none"
 says = "granted all at once or not at all: one waiting for a resource whose slots are all held is passed over in every queue, as a stale one is, so it holds none up and never holds one while it waits for another"
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:23"
-check = ["test"]
+check = ["test one_asking_for_two_resources_never_holds_one_while_it_waits_for_the_other"]
 why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named resource; the grant is one decision of one tick over every resource asked for, and resource.rs runs one asking for two while another holds one of them"
 
 [[promise]]
 name = "hold-window-and-release"
 says = "with `--between 22:00-07:00` (the host's local time, every day; an overnight run on the charger) it is passed over outside its window, joining the line only inside it, its starve bound counted from the window's opening; granted, it outlives its waiter until `worker release <name>` or its worker ends, and the worker's own commands asking for what it holds run inside it, taking no slot of their own"
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:24"
-check = ["test"]
+check = ["test a_hold_with_a_window_starts_inside_it_only_and_joins_the_line_as_it_opens, a_release_while_own_commands_run_inside_the_hold_keeps_its_slot_until_the_last_ends, a_hold_whose_worker_ended_is_given_back_and_workers_show_holds"]
 
 [[promise]]
 name = "hold-never-cut-short"
 says = "A hold is never cut short, whatever the hold bound; past its declared until it is a finding for the watch, as a silent worker is."
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:25"
-check = ["test"]
+check = ["test a_declared_long_hold_is_not_cut_short_at_the_hold_bound_and_past_its_until_is_a_finding"]
 
 [[promise]]
 name = "failed-cut-holds-later-cuts"
 says = "A failed cut holds every later cut of its checkout until one of three"
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:30"
-check = ["test"]
+check = ["test a_failed_cut_waits_for_a_newer_promotion, a_failed_cut_is_a_finding_and_waits_for_a_new_promotion"]
 
 [[promise]]
 name = "no-finding-unlooked"
 says = "No finding stays standing after its round with nobody looking at it"
 source = "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:19"
-check = ["test"]
+check = ["test a_finding_still_standing_after_its_round_gets_another_carrying_the_last_report, past_its_rounds_a_finding_gets_none_more_and_doctor_shows_it_unresolved"]
 
 [[promise]]
 name = "tell-ends-the-wait"
 says = "a word that sends the worker back to work never leaves it waiting, its `done` refused"
 source = "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:20"
-check = ["test"]
+check = ["test a_waiting_worker_the_watch_s_tell_reaches_works_again_and_its_done_lands"]
 why = "`watch tell` to a waiting worker is one command that ends the wait and types the word in one step, whatever the daemon's ticks do; watch.rs tells a waiting worker and lands its `done`"
 
 [[promise]]
 name = "idle-by-hand-refused"
 says = "It is refused when the base declares no `[idle]`, and while idle work of any checkout runs or waits on the host, naming that entry and `factorium unqueue <id>`."
 source = "docs/adr/0014-idle-work.md:22"
-check = ["test"]
+check = ["test idle_by_hand_is_refused_without_idle_work_and_while_idle_work_runs"]
 
 [[promise]]
 name = "every-block-says-why"
 says = "`--blocked-by` and `issue block --by` are refused without `--why <text>`"
 source = "docs/adr/0020-an-issue-waits-with-a-why.md:19"
-check = ["test"]
+check = ["test a_block_without_a_why_is_refused_and_issue_show_answers_each_why"]
 
 [[promise]]
 name = "old-block-no-reason-given"
 says = "A block made before whys were asked for reads \"(no reason given)\"."
 source = "docs/adr/0020-an-issue-waits-with-a-why.md:20"
-check = ["test"]
+check = ["test a_block_without_a_why_is_refused_and_issue_show_answers_each_why"]
 
 [[promise]]
 name = "older-store-read-as-it-is"
 says = "A store written by an older binary is read by a newer one as it is: no script is run by hand"
 source = "docs/adr/0025-everything-lives-in-one-database.md:24"
-check = ["test"]
+check = ["test a_db_kept_with_parked_issues_reads_them_as_waiting_for_human_unrewritten, notices_and_follows_kept_before_each_notice_was_are_read_as_they_were"]
 
 [[promise]]
 name = "installs-only-at-its-cut"
 says = "a host one of whose checkouts declares the cut of the daemon's own formula (its base, as last fetched, names it in `[cut]`) installs it at that cut, and only then"
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:21"
-check = ["test"]
+check = ["test a_host_that_cuts_the_daemons_formula_installs_it_only_at_the_cut, a_cut_of_the_daemons_own_formula_asks_for_a_restart"]
 
 [[promise]]
 name = "command-loads-lost-service"
 says = "So the first `factorium` command run after the boot loads it, unless `factorium stop` stopped it."
 source = "README.md:26"
-check = ["test"]
+check = ["test a_command_loads_the_installed_service_launchd_lost_unless_it_was_stopped"]
 
 [[promise]]
 name = "without-stablehand-claude-code-alone"
 says = "With stablehand missing or failing, claude-code alone starts, by `claude --dangerously-skip-permissions` (built in, for that case only), on the host user's own login."
 source = "docs/adr/0009-accounts-are-stablehands.md:27"
-check = ["test"]
+check = ["test without_stablehand_a_worker_starts_on_claude_code_alone_on_the_host_s_own_login_and_doctor_says_why"]
 
 [[promise]]
 name = "merge-checked-from-done"
 says = "One that does not merge is red on that tick, in the words of the red at its turn (the conflicting files, and what landed since), and leaves the line; one that merges keeps its place."
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:20"
-check = ["test"]
+check = ["test a_landing_that_no_longer_merges_once_another_lands_is_told_on_that_tick_ahead_of_its_turn, done_on_a_branch_that_conflicts_with_the_tip_is_red_on_its_tick_while_another_landing_gates"]
 why = "factorium has no `truefit sim`, and models/Line.tla has no merge; each tick's check is one pass over the line under the daemon's lock, and in_line.rs drives a branch that stops merging once another lands, one that conflicts while another gates, and one conflicting only in a regenerated record"
 
 [[promise]]
 name = "moved-red-not-second-red"
 says = "A branch that does not merge onto the proving tip is not the second red when the red before was one onto an older tip, which the branch now holds"
 source = "docs/adr/0022-a-worker-hands-in-through-done.md:28"
-check = ["test"]
+check = ["test a_branch_that_merged_the_red_tip_and_conflicts_on_a_newer_one_is_told_again_not_sent_to_the_watch"]
 
 [[promise]]
 name = "no-tick-waits-for-typing"
 says = "And no tick waits for its typing at all"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:29"
-check = ["test"]
+check = ["test a_role_change_under_seven_busy_workers_adds_no_orca_window_to_the_tick_and_each_is_typed_once, a_held_message_tried_again_adds_no_orca_window_to_watching_workers"]
 why = "factorium has no `truefit sim`, and no model has the outboxes; the tick hands each note to an outbox and returns, and on.rs times ticks telling seven busy workers under a 3 s Orca window (under 1 s, each typed once), a retry of two missed in one window, and a tick that tries three missed again under one window (the retry typed beside it)"
 
 [[promise]]
 name = "typing-beside-ends-before-retry-or-swap"
 says = "A session typed at beside the ticks is not tried again by a look until that ended; the daemon lets it end before it stops, and swaps to a new binary only once none runs"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:30"
-check = ["test"]
+check = ["test a_role_change_under_seven_busy_workers_adds_no_orca_window_to_the_tick_and_each_is_typed_once, no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks"]
 why = "factorium has no `truefit sim`, and no model has the outboxes; on.rs ticks again while seven are typed (none typed twice) and holds the restart until the typing's outcome is recorded"
 
 [[promise]]
 name = "spent-stores-nothing"
 says = "`spent <checkout> [N|FROM..TO] [--since TIME]` reads those steps of every attempt of the issues named (all, open and closed, by default) and stores nothing."
 source = "docs/adr/0029-what-an-attempt-took-is-read-not-kept-twice.md:26"
-check = ["test"]
+check = ["test two_issues_one_green_after_a_wait_one_red_twice_on_a_conflict_answer_each_part_by_the_clock"]
 
 [[promise]]
 name = "urgent-only-the-owners"
 says = "Urgent is the owner's mark on an issue, never a worker's: `worker file` cannot set it."
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:14"
-check = ["test"]
+check = ["test a_worker_cannot_file_an_issue_urgent"]
 
 [[promise]]
 name = "urgent-start-held-only-by-floors"
 says = "Its start goes before every other ready issue, held only by the memory and disk floors, never by the load."
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:18"
-check = ["test"]
+check = ["test on_a_host_held_at_the_queue_wait_bound_only_an_urgent_start_goes_and_only_the_floors_hold_it, an_urgent_ready_issue_starts_first_past_the_load_and_a_blocked_one_waits_for_its_block"]
 
 [[promise]]
 name = "urgent-landing-next-never-cuts-a-gate"
 says = "Its landing takes the next turn of its checkout's line, never cutting a running gate short."
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:22"
-check = ["test"]
+check = ["test an_urgent_landing_lands_next_after_the_gate_already_running_before_the_others"]
 
 [[promise]]
 name = "cap-holds-no-mutants-issue"
 says = "A checkout at its `workers_per_checkout` does not hold that issue; admission's load rules do"
 source = "docs/adr/0006-mutants-are-owed-at-promotion.md:25"
-check = ["test"]
+check = ["test at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits"]
 
 [[promise]]
 name = "promotion-waits-at-most-mutants-bound"
 says = "The promotion waits for that issue at most `mutants_bound` from its filing."
 source = "docs/adr/0006-mutants-are-owed-at-promotion.md:28"
-check = ["test"]
+check = ["test past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_and_the_issue_stays_open"]
 
 [[promise]]
 name = "halt-holds-no-line-move"
 says = "The halt holds no line move: other landings, promotions and cuts, on every checkout, go on through the heavy queue as usual and are never cut short by it."
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:39"
-check = ["test"]
+check = ["test halted_workers_start_and_other_checkouts_land_promote_and_cut"]
 why = "factorium has no `truefit sim`; models/HeavyQueue.tla's `halted` never picks a line move's entry, but heavy-urgent checks no invariant of this name; the pick is one decision of one tick under the daemon's lock, and urgent.rs lands, promotes and cuts other checkouts during a halt, none failed"
 
 [[promise]]
 name = "cap-holds-no-mutants-issue-load-does"
 says = "It holds no promotion's mutants issue"
 source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:21"
-check = ["test"]
+check = ["test at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits"]
 
 [[promise]]
 name = "capped-names-only-held-issues"
 says = "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or one that starts ahead."
 source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:58"
-check = ["test"]
+check = ["test at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits, a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_issue_starts"]
 
 [[promise]]
 name = "worktrees-made-in-orca-removed-when-done"
 says = "every worktree factorium makes is made in Orca, saying what it is and what it is for, and removed once its job is done."
 source = "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:7"
-check = ["test"]
+check = ["test a_landing_runs_in_a_work_dir_named_for_its_issue_removed_once_it_lands, a_promotion_runs_in_a_work_dir_named_for_its_tip_removed_once_it_promotes, a_closed_issue_s_worktree_is_removed_through_orca_even_once_gone_from_disk"]
 
 [[promise]]
 name = "promotion-moves-base-to-the-tip-it-read"
 says = "A promotion's gate is on the tip it read, and the base fast-forwards only to that tip, however far proving moved meanwhile."
 source = "docs/adr/0018-a-checkout-s-moves-run-apart.md:33"
-check = ["test"]
+check = ["test a_worker_lands_while_a_promotions_slow_gate_runs_and_the_base_moves_to_the_tip_it_read"]
 
 [[promise]]
 name = "restart-only-once-no-move-runs"
@@ -1680,81 +1681,81 @@ kept_until = "2027-01-31"
 name = "every-landing-stacked-urgent-at-movable-bottom"
 says = "Every worker that asks to land is stacked: its branch merged onto the merge below it, the first onto the proving tip (T+A, T+A+B, T+A+B+C). An urgent one goes to the bottom of what can still move: below every merge whose gate has not started, which is stacked again above it; a merge whose gate runs or ended keeps its place."
 source = "docs/adr/0019-stacked-landing-gates.md:23"
-check = ["test"]
+check = ["test three_landings_gate_at_once_the_upper_green_first_wait_and_proving_moves_once_to_the_third_merge, an_urgent_landing_lands_next_after_the_gate_already_running_before_the_others"]
 
 [[promise]]
 name = "proving-moves-to-deepest-green"
 says = "Proving moves, in one push requiring the tip the stack's bottom merged onto, to the deepest merge whose gate and every gate below it are green."
 source = "docs/adr/0019-stacked-landing-gates.md:32"
-check = ["test"]
+check = ["test three_landings_gate_at_once_the_upper_green_first_wait_and_proving_moves_once_to_the_third_merge, the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_without_it"]
 
 [[promise]]
 name = "regenerated-conflict-takes-copy-below"
 says = "A merge's conflicts only in the records the gate regenerates take the copy below; its gate rewrites them, with those of the merges below, and they are amended into its merge."
 source = "docs/adr/0019-stacked-landing-gates.md:43"
-check = ["test"]
+check = ["test a_landing_whose_only_conflicts_are_regenerated_records_takes_provings_and_lands_them_as_the_gate_wrote_them, a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_its_own_merge"]
 
 [[promise]]
 name = "proving-holds-only-gated-commits"
 says = "Proving holds only commits a fast gate ran on, as before"
 source = "docs/adr/0019-stacked-landing-gates.md:52"
-check = ["test"]
+check = ["test a_red_landing_tells_the_worker_why_and_the_second_red_goes_to_the_watch, the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_without_it"]
 
 [[promise]]
 name = "second-red-goes-to-the-watch"
 says = "Red: the worker is told why and goes on; red twice in a row goes to the watch, never to a second worker in a new worktree."
 source = "docs/adr/0022-a-worker-hands-in-through-done.md:25"
-check = ["test"]
+check = ["test a_red_landing_tells_the_worker_why_and_the_second_red_goes_to_the_watch"]
 why = "factorium has no `truefit sim`, and no model has the landings' reds; a red is counted by one tick under the daemon's lock from the worker's records, and path.rs lands red twice and sees the second go to the watch"
 
 [[promise]]
 name = "log-never-rewritten"
 says = "The log is never rewritten"
 source = "docs/adr/0025-everything-lives-in-one-database.md:25"
-check = ["test"]
+check = ["test a_db_kept_with_parked_issues_reads_them_as_waiting_for_human_unrewritten"]
 
 [[promise]]
 name = "guard-refuses-stop-to-the-watch"
 says = "The watch runs every owner command too but `stop`: it lives under the daemon, so the guard refuses `stop` to it, as to workers."
 source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:20"
-check = ["test"]
+check = ["test neither_the_watch_nor_a_worker_stops_the_daemon, the_guard_hook_refuses_a_worker_an_owner_command_and_a_push"]
 
 [[promise]]
 name = "every-message-through-the-outbox"
 says = "Every message to a session (a brief, a landing's red, a round, `watch tell` and `watch restart`, a comment, word that its role changed) goes through that session's outbox"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:15"
-check = ["test"]
+check = ["test behind_a_running_turn_every_message_queues_and_only_now_stops_the_turn_first, a_known_dialog_is_dismissed_first_and_every_message_then_starts_a_turn_typed_once_as_its_sender_s"]
 why = "factorium has no `truefit sim`, and no model has the outboxes; each session's outbox is one record, typed in order by one daemon; outbox.rs and comment.rs send each kind behind a running turn, a dialog and a missed one, each typed once"
 
 [[promise]]
 name = "next-brief-carries-every-comment"
 says = "The next brief carries every comment."
 source = "docs/adr/0028-an-issue-s-comments-are-its-one-record.md:20"
-check = ["test"]
+check = ["test a_comment_that_cannot_be_typed_is_kept_for_the_next_brief, a_brief_carries_the_issue_s_comments_and_only_then_their_heading"]
 
 [[promise]]
 name = "attempt-answers-role-and-hash"
 says = "Each attempt answers the role it started with and `role_hash`: a hash of its rules and every file under its skills, read through the link, by path and bytes, taken at its start."
 source = "docs/adr/0029-what-an-attempt-took-is-read-not-kept-twice.md:19"
-check = ["test"]
+check = ["test each_attempt_answers_the_role_it_started_with_and_a_hash_of_what_that_role_gave_it"]
 
 [[promise]]
 name = "proof-on-a-copy"
 says = "The proof answers `doctor` on a copy (SQLite's `VACUUM INTO`), never the live file."
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:15"
-check = ["test"]
+check = ["test a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on, a_proof_on_a_database_written_to_all_the_time_ends_within_its_bound"]
 
 [[promise]]
 name = "binary-proven-once-swapped-once-passed"
 says = "Each binary is proven once on the host, processes taking turns on its lock; a tick only starts it, beside the ticks, and swaps once it passed."
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:16"
-check = ["test"]
+check = ["test a_swaps_proof_of_a_slow_binary_runs_beside_the_ticks, a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on"]
 
 [[promise]]
 name = "upgrade-failure-is-a-finding"
 says = "a failure is a finding (`daemon:upgrade`), as a link whose proof failed is (`daemon:refused:<version>`)."
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:22"
-check = ["test"]
+check = ["test a_failed_upgrade_is_a_finding_until_one_works, a_version_from_the_tap_that_fails_its_proof_leaves_the_old_one_running_and_is_a_finding"]
 
 [[promise]]
 name = "upgrade-only-while-no-move-runs"
@@ -1767,26 +1768,26 @@ kept_until = "2027-01-31"
 name = "asks-at-once-records-at-digest-at"
 says = "Asks and human items go at once; records only at `digest_at`"
 source = "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:24"
-check = ["test"]
+check = ["test an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time, a_human_item_of_a_report_is_sent_once, the_digest_is_sent_once_a_day_holding_exactly_the_records_since_the_last"]
 why = "factorium has no `truefit sim`, and no model has the notices; one tick sends what is due under the daemon's lock, and notices.rs sends an ask and a human item on the tick they come and holds the digest until `digest_at`, a minute before it and at it"
 
 [[promise]]
 name = "ask-heard-within-a-tick"
 says = "The owner hears of an ask within a tick, wherever he is."
 source = "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:42"
-check = ["test"]
+check = ["test an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time"]
 
 [[promise]]
 name = "feishu-answer-handled-once-only-the-owner-s"
 says = "Each tap and message is handled once, its event's or message's id kept in the database (ADR 0025). Only the owner's are; a tap's act is one of the seven the cards carry, else refused."
 source = "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:29"
-check = ["test"]
+check = ["test another_operator_a_repeated_event_an_unknown_act_and_a_stale_button_change_nothing, a_message_sent_while_no_listener_ran_is_handled_once_after_the_next_start"]
 
 [[promise]]
 name = "feishu-message-is-text-never-a-command"
 says = "A message is text, never a command: quoting an ask's card, a comment (and a ready while it waits); a one-record digest card, an overrule."
 source = "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:38"
-check = ["test"]
+check = ["test a_quoted_reply_answers_its_card_and_any_other_message_gets_told_how"]
 
 [[promise]]
 name = "owner-chat-listed-since-last-handled"
@@ -1799,40 +1800,40 @@ kept_until = "2027-01-31"
 name = "owner-chat-in-its-own-orca-terminal"
 says = "Each chat runs in an interactive Claude Code session in an Orca terminal of its own in that directory, titled `飞书 · <dir name>`, on the account stablehand picks (ADR 0009), with every setting source, as his own sessions there run."
 source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:23"
-check = ["test"]
+check = ["test an_unquoted_message_is_typed_into_a_session_in_an_orca_terminal_and_its_answer_replied"]
 
 [[promise]]
 name = "owner-chat-prompt-waits-for-the-turn-s-end"
 says = "A turn's prompt, every message waiting, is typed through the session's outbox (ADR 0027) once no turn runs in it: a turn he types in the tab is his, replied nowhere, and a Feishu prompt waits for its end."
 source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:31"
-check = ["test"]
+check = ["test a_turn_the_owner_types_in_the_tab_is_his_and_a_feishu_message_waits_for_its_end, messages_sent_while_a_turn_runs_are_given_together_to_the_next_turn"]
 
 [[promise]]
 name = "follow-reply-at-most-once"
 says = "Replies go to the message answered, each at most once, its key the idempotency key, kept as a notice's is"
 source = "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:32"
-check = ["test"]
+check = ["test a_quoted_reply_is_followed_to_its_worker_its_comment_and_its_landing_each_once_across_a_restart"]
 
 [[promise]]
 name = "follow-at-most-four-lines"
 says = "Comments after the first, and the steps between, stay doctor's and `issue show`'s: a follow is three or four lines at most."
 source = "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:52"
-check = ["test"]
+check = ["test a_quoted_reply_is_followed_to_its_worker_its_comment_and_its_landing_each_once_across_a_restart, an_issue_that_waits_for_the_owner_again_gets_one_line_to_the_new_card_and_the_follow_ends"]
 
 [[promise]]
 name = "reply-to-a-tell-goes-to-the-owner-chat"
 says = "The owner's reply quoting one goes to the owner chat, its prompt opening with「回复你在终端里说的：」and the quoted text"
 source = "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md:39"
-check = ["test"]
+check = ["test the_owner_s_reply_quoting_a_tell_goes_to_the_owner_chat_with_the_quoted_text_first"]
 
 [[promise]]
 name = "told-no-backlog"
 says = "what was written before is never sent"
 source = "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md:35"
-check = ["test"]
+check = ["test turns_written_before_the_first_read_and_an_interrupted_turn_send_nothing, what_is_written_while_owner_chat_dir_is_unset_is_never_sent"]
 
 [[promise]]
 name = "tell-within-a-tick"
 says = "A tell reaches the owner within a tick of its line being written."
 source = "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md:47"
-check = ["test"]
+check = ["test a_turn_ending_in_a_thinking_line_then_a_text_line_sends_that_text_once, an_ask_user_question_line_sends_one_question_with_its_options_at_once"]
