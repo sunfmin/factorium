@@ -127,14 +127,52 @@ async fn a_waiting_worker_with_nothing_unmet_to_wait_for_stays_the_watch_s() {
     w.tick().await;
     assert_eq!(status(&w, &wk).await, "waiting");
     assert_eq!(doctor(&w, &wk).await, (json!([]), true));
+    assert!(said(&w, "web", 1).await.is_empty());
+}
 
-    // Parked, then no longer blocked: back to the watch, not to work.
+#[tokio::test]
+async fn a_parked_worker_whose_last_block_is_undone_goes_back_to_work_by_itself() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.app.issue_add("web", "two", "body", false, &[]).await.unwrap();
+    w.app.worker_escalate(id(&wk), "stuck").await.unwrap();
     w.app.issue_block("web", 1, 2, Some("needs its change"), false).await.unwrap();
     assert!(!doctor(&w, &wk).await.1, "parked");
+    assert!(w.tick().await.resumed.is_empty(), "#2 is open");
+
+    // #2 is no longer needed: undone, it waits for nothing, and goes back to work.
     w.app.issue_block("web", 1, 2, None, true).await.unwrap();
-    assert!(w.tick().await.resumed.is_empty());
+    let t = w.tick().await;
+    assert_eq!(t.resumed.len(), 1, "{t:?}");
+    assert_eq!(t.resumed[0]["resumed"], true, "{t:?}");
+    assert_eq!(status(&w, &wk).await, "working");
+    let told = said(&w, "web", 1).await;
+    let [told] = told.as_slice() else { panic!("one comment: {told:?}") };
+    assert!(told.contains("was undone: it waits for nothing now"), "{told}");
+    assert!(told.contains("git merge origin/proving"), "{told}");
+    let sent = w.terminal(wk["terminal"].as_str().unwrap()).sent;
+    assert!(sent.last().unwrap().starts_with(&format!("factorium: {told}")), "{sent:?}");
+    assert_eq!(doctor(&w, &wk).await, (json!([]), false));
+    w.advance(1);
+    assert!(w.tick().await.resumed.is_empty(), "sent back once only");
+}
+
+#[tokio::test]
+async fn a_parked_worker_with_one_of_two_blocks_undone_stays_parked() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    for title in ["two", "three"] {
+        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
+    }
+    w.app.worker_escalate(id(&wk), "stuck").await.unwrap();
+    w.app.issue_block("web", 1, 2, Some("needs #2"), false).await.unwrap();
+    w.app.issue_block("web", 1, 3, Some("needs #3"), false).await.unwrap();
+    w.app.issue_block("web", 1, 2, None, true).await.unwrap();
+    assert!(w.tick().await.resumed.is_empty(), "#3 is open");
     assert_eq!(status(&w, &wk).await, "waiting");
-    assert_eq!(doctor(&w, &wk).await, (json!([]), true));
+    let (parked, found) = doctor(&w, &wk).await;
+    assert!(!found, "still parked: {parked}");
+    assert_eq!(parked[0]["waits_for"], json!([{ "on": "#3", "why": "needs #3" }]));
     assert!(said(&w, "web", 1).await.is_empty());
 }
 
