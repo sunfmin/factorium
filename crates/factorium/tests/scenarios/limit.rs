@@ -41,6 +41,8 @@ async fn an_agy_worker_at_its_quota_is_parked_until_the_reset_and_then_sent_back
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = crate::fixture::worker(&w.app).await;
+    // Its turn ended at the quota; the watch's session is idle.
+    w.set_busy(wk["terminal"].as_str().unwrap(), false, false);
     w.watch_session(false);
     let tree = worktree(&wk);
     w.commit(&tree, "RED", "x");

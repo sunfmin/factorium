@@ -428,7 +428,7 @@ async fn a_bound_claude_code_worker_is_read_where_its_session_runs_and_a_restart
     let doctor = w.app.doctor().await.unwrap();
     assert!(crate::fixture::findings(&doctor).iter().all(|f| f["key"] != key.as_str()), "{doctor}");
 
-    w.records_unseen(wk["terminal"].as_str().unwrap(), home.join("projects/-web-1-1/5552005e.jsonl"));
+    w.takes_unseen(wk["terminal"].as_str().unwrap());
     let said = w.app.watch_restart(crate::fixture::id(&wk), "use v2.", false).await.unwrap();
     assert_eq!((&said["delivery"], &said["resumed"]), (&json!("submitted"), &json!(true)), "{said}");
     assert_eq!(worker(&w.app).await["status"], "working");

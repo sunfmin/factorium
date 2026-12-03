@@ -244,6 +244,7 @@ fn the_harness_crate_offers_only_what_factorium_uses() {
         "harness/store.rs: fn spent",
         "harness/store.rs: fn turn",
         "harness/store.rs: fn write_session",
+        "harness/store.rs: fn write_took",
         "lib.rs: mod account",
         "lib.rs: use ask::{Ask, Asked}",
         "lib.rs: use chat::{Asking, Chat, Ending, Given, Question, SessionTurn, Turns}",

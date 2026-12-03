@@ -127,6 +127,16 @@ impl Harness {
     pub fn write_session(self, home: &Home, cwd: &str, brief: &str, open: bool, at: u64) -> std::io::Result<()> {
         each!(self, |K| write_session::<K>(home.path(), cwd, brief, open, at))
     }
+
+    /// The stand-in session of `cwd` handed `brief` took `said` as its
+    /// user's prompt at `at` (epoch seconds), in a turn that ended then: its
+    /// file under `home` gets the lines its harness writes for it, written
+    /// at `at`, where `prompted` reads them. Whether it wrote any: a harness
+    /// whose files do not say what it took (`prompted` answers `None`)
+    /// writes nothing.
+    pub fn write_took(self, home: &Home, cwd: &str, brief: &str, said: &str, at: u64) -> std::io::Result<bool> {
+        each!(self, |K| write_took::<K>(home.path(), cwd, brief, said, at))
+    }
 }
 
 fn turn<K: Kind>(root: &Path, cwd: &str, brief: &str) -> Option<Turn> {
@@ -180,6 +190,25 @@ fn write_session<K: Kind>(root: &Path, cwd: &str, brief: &str, open: bool, at: u
     } else {
         std::fs::write(&path, body)
     }
+}
+
+fn write_took<K: Kind>(root: &Path, cwd: &str, brief: &str, said: &str, at: u64) -> std::io::Result<bool> {
+    let Some(lines) = K::took(cwd, said, at) else { return Ok(false) };
+    let path = K::layout(cwd).stand_in(root, cwd)?;
+    if !path.exists() {
+        write_session::<K>(root, cwd, brief, false, at)?;
+    }
+    let mut text = read(&path).unwrap_or_default();
+    text.push_str(&lines);
+    let body = if compressed(&path) {
+        ruzstd::encoding::compress_to_vec(text.as_bytes(), ruzstd::encoding::CompressionLevel::Fastest)
+    } else {
+        text.into_bytes()
+    };
+    std::fs::write(&path, body)?;
+    let written = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at);
+    std::fs::File::options().write(true).open(&path)?.set_modified(written)?;
+    Ok(true)
 }
 
 fn files_under(dir: &Path, ext: &str, deep: bool, out: &mut Vec<PathBuf>) {

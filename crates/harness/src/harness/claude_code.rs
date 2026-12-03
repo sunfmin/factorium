@@ -393,6 +393,10 @@ impl Kind for ClaudeCode {
     fn prompted(text: &str, said: &str, since: u64) -> Option<bool> {
         Some(took(text, said, since))
     }
+
+    fn took(cwd: &str, said: &str, at: u64) -> Option<String> {
+        Some(stand_in_lines(cwd, Some(said), Some("done"), true, at))
+    }
 }
 
 /// The tokens a session file spent: each assistant message's `usage` once,

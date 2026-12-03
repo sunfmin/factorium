@@ -315,21 +315,14 @@ async fn a_tell_its_session_takes_just_after_orca_s_window_is_submitted_and_one_
         w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.tick().await;
         let wk = worker(&w.app).await;
-        let (handle, cwd) = (wk["terminal"].as_str().unwrap(), wk["worktree"].as_str().unwrap());
+        let handle = wk["terminal"].as_str().unwrap();
         // Idle, and Orca sees no turn start.
         w.set_busy(handle, false, true);
-        let file = w.host.home().join(".claude/projects/web/session.jsonl");
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        let now = std::time::UNIX_EPOCH + std::time::Duration::from_millis(w.app_now() as u64);
-        let took = json!({
-            "type": "user", "timestamp": NEXT_CENTURY, "cwd": cwd, "isSidechain": false,
-            "message": { "role": "user", "content": "factorium (the watch): look at the FIFO" },
-        });
         if takes {
             // The row lands while factorium waits, after Orca's window.
+            let (run, now) = (w.run_of(handle), (w.app_now() / 1000) as u64);
             *w.host.while_sleeping.lock().unwrap() = Some(Box::new(move || {
-                std::fs::write(&file, format!("{took}\n")).unwrap();
-                std::fs::File::options().write(true).open(&file).unwrap().set_modified(now).unwrap();
+                run.took("factorium (the watch): look at the FIFO", now);
             }));
         }
         let sleeps = || w.host.ran.lock().unwrap().iter().filter(|r| *r == "sleep 1").count();

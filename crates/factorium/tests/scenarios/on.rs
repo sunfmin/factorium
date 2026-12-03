@@ -9,7 +9,6 @@ use factorium_harness::{Harness, RULES, SKILLS};
 use serde_json::json;
 
 use crate::fixture::{CLAUDE, OPENS, World, id, refused, worker, write_session_in};
-use crate::watch::NEXT_CENTURY;
 
 /// A claude-code account `name` stablehand keeps, logged in by a token.
 fn account(w: &World, name: &str) {
@@ -425,7 +424,7 @@ async fn word_that_its_role_changed_an_idle_worker_takes_as_a_paste_is_submitted
         w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
         w.tick().await;
         let wk = w.worker_on("web", 1).await;
-        let (handle, cwd) = (wk["terminal"].as_str().unwrap(), wk["worktree"].as_str().unwrap());
+        let handle = wk["terminal"].as_str().unwrap();
         w.set_busy(handle, false, true);
         w.set_screen(handle, &footer);
         std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
@@ -436,15 +435,7 @@ async fn word_that_its_role_changed_an_idle_worker_takes_as_a_paste_is_submitted
         // Its session writes the paste it took.
         let typed = role_words(&w).await.pop().unwrap();
         let pasted = format!("\n\n<pasted_content id=\"571f\">\n{typed}\n</pasted_content id=\"571f\">\n");
-        let took = json!({
-            "type": "user", "timestamp": NEXT_CENTURY, "cwd": cwd, "isSidechain": false,
-            "message": { "role": "user", "content": pasted },
-        });
-        let file = w.host.home().join(".claude/projects/web/session.jsonl");
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, format!("{took}\n")).unwrap();
-        let now = std::time::UNIX_EPOCH + std::time::Duration::from_millis(w.app_now() as u64);
-        std::fs::File::options().write(true).open(&file).unwrap().set_modified(now).unwrap();
+        assert!(w.took(handle, &pasted, (w.app_now() / 1000) as u64));
         w.tick().await;
         assert_eq!(role_outcomes(&w, 1).await, vec![json!("submitted")], "{footer:?}");
         assert_eq!((role_words(&w).await.len(), worker(&w.app).await["status"].clone()), (1, json!("working")));
