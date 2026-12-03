@@ -11,6 +11,7 @@ use super::session::{self, json_lines};
 use super::store::Layout;
 use super::{Dialog, Kind, Link, Login, Stop};
 use crate::ask::{Asked, Headless};
+use crate::chat::{Asking, Ending, Given, SessionTurn, Turns};
 use crate::harness::{Call, Harness};
 use crate::line::Line;
 use crate::start::Start;
@@ -230,29 +231,17 @@ fn note(cwd: &str, entry: &Entry, named: bool) -> Option<Note> {
     }
 }
 
-/// One session line, read only as far as a typed prompt needs: a prompt's
-/// `message`, or the `attachment` text typed during a turn is taken as.
-#[derive(Deserialize)]
-struct Typed {
-    #[serde(rename = "type")]
-    kind: String,
-    timestamp: String,
-    message: Option<Said>,
-    attachment: Option<Queued>,
-}
-
-impl Typed {
-    /// The text this line says the session took from its user: a prompt of
-    /// its own (a tool's result is a `user` line too, but its content is no
-    /// string), or text queued into the running turn and read by it.
-    fn took(&self) -> Option<&str> {
-        match self.kind.as_str() {
-            "user" => self.message.as_ref()?.content.as_str(),
-            "attachment" => self.attachment.as_ref().filter(|a| a.kind == "queued_command")?.prompt.as_deref(),
-            _ => None,
-        }
-        .map(unpasted)
+/// The text the session line `v` says the session took from its user: a
+/// prompt of its own (a tool's result is a `user` line too, but its content
+/// is no string), or text typed during a turn, held, and read by it as a
+/// `queued_command` attachment (Claude Code 2.1.330).
+fn taken(v: &serde_json::Value) -> Option<&str> {
+    match v["type"].as_str()? {
+        "user" => v["message"]["content"].as_str(),
+        "attachment" if v["attachment"]["type"] == "queued_command" => v["attachment"]["prompt"].as_str(),
+        _ => None,
     }
+    .map(unpasted)
 }
 
 /// Text as it was typed, out of the block Claude Code writes a long paste
@@ -265,15 +254,6 @@ fn unpasted(text: &str) -> &str {
         return text;
     };
     body.strip_suffix(&format!("</pasted_content id=\"{id}\">")).map_or(text, str::trim)
-}
-
-/// An attachment to a turn; a `queued_command` holds the text typed during it
-/// that the turn read (Claude Code 2.1.330).
-#[derive(Deserialize)]
-struct Queued {
-    #[serde(rename = "type")]
-    kind: String,
-    prompt: Option<String>,
 }
 
 /// Claude Code asked one question headless (`claude -p`, read in Claude Code
@@ -309,11 +289,6 @@ fn asked_stand_in(a: &Asked) -> String {
     let usage = serde_json::json!({ "inputTokens": a.tokens_in, "outputTokens": a.tokens_out });
     let said = serde_json::json!({ "type": "result", "is_error": false, "session_id": a.session, "result": a.text, "modelUsage": { a.model.clone(): usage } });
     said.to_string()
-}
-
-#[derive(Deserialize)]
-struct Said {
-    content: serde_json::Value,
 }
 
 /// Claude Code, as a harness: what its module says of it.
@@ -519,59 +494,158 @@ fn interrupted(v: &serde_json::Value) -> bool {
 /// turn, as a `queued_command` attachment of it, or the next, as its `user`
 /// prompt.
 pub(crate) fn took(text: &str, said: &str, since: u64) -> bool {
-    text.lines().filter_map(|line| serde_json::from_str::<Typed>(line).ok()).any(|t| takes(&t, said, since))
+    json_lines(text).any(|v| takes(&v, &Given { text: said, since }))
 }
 
-/// Whether the session line `t` took `said` from its user at or after `since`.
-fn takes(t: &Typed, said: &str, since: u64) -> bool {
-    t.took().map(str::trim) == Some(said.trim()) && session::parse_iso(&t.timestamp).is_some_and(|at| at >= since)
+/// Whether the session line `v` took the prompt `given`: its text, at or
+/// after the time it was given from. The one rule of who typed a prompt.
+fn takes(v: &serde_json::Value, given: &Given) -> bool {
+    let at = v["timestamp"].as_str().and_then(session::parse_iso);
+    taken(v).map(str::trim) == Some(given.text.trim()) && at.is_some_and(|at| at >= given.since)
 }
 
-/// What a chat session's file `text` says of the turn `said`, taken at or
-/// after `since`, started: its text, its tokens, and whether it ended.
-/// `None`: it did not take it.
+/// Whether the session line `v` starts a turn: a prompt its user typed, not
+/// the line saying they stopped a turn, a compaction's summary, or a line
+/// Claude Code writes as theirs for its own (`isMeta`).
+fn prompts(v: &serde_json::Value) -> bool {
+    v["type"] == "user"
+        && v["message"]["content"].is_string()
+        && !interrupted(v)
+        && v["isCompactSummary"] != true
+        && v["isMeta"] != true
+}
+
+/// The turns the piece `text` of a session's file holds, read from a line's
+/// start, `given` the prompts the owner chat gave its terminal, and
+/// `running_by_chat` whether it typed the turn running there: the one
+/// reader of a session's turns, for the owner chat and for tells alike. A
+/// subagent's lines and a line not whole yet say nothing.
 ///
-/// Claude Code writes one message as several lines sharing its `id`, one
-/// per content block, each carrying the message's `stop_reason`. A turn
-/// ends with all the lines of its message whose `stop_reason` is
-/// `end_turn`: once a line after them follows, or they hold its text. Its
-/// text is then that message's alone (the earlier ones are the session at
-/// work); a turn its user stops, or not ended yet, says all it said so
-/// far. Tokens are the whole turn's.
-pub(crate) fn chatted(text: &str, said: &str, since: u64) -> Option<crate::chat::Chatted> {
-    let mut lines = json_lines(text).filter(|v| v["isSidechain"] != true);
-    lines.find(|v| serde_json::from_value::<Typed>(v.clone()).is_ok_and(|t| takes(&t, said, since)))?;
-    let (mut turn, mut last, mut followed, mut stopped) = (Vec::new(), None::<(usize, Option<String>)>, false, false);
-    for v in lines {
-        stopped = interrupted(&v);
-        if stopped {
-            break;
-        }
+/// A turn starts at its prompt; one running when the piece starts has none.
+/// The owner chat typed it if it took one of `given` (as [`takes`] reads
+/// it), its prompt or a prompt queued into it. Claude Code writes one
+/// message as several lines sharing its `id`, one per content block, each
+/// carrying the message's `stop_reason`. A turn ends with all the lines of
+/// its message whose `stop_reason` is `end_turn` (its final message): once
+/// a line after them follows, or they hold its text. Its text is then that
+/// message's alone (the earlier ones are the session at work); a turn its
+/// user stops ends there, and one not ended yet says all it said so far.
+/// The read stops before a final message whose text is not read yet, so the
+/// next read takes it whole.
+pub(crate) fn turns(text: &str, given: &[Given], running_by_chat: bool) -> Turns {
+    let mut read = Turns::default();
+    let mut on: Option<Reading> = None;
+    let mut start = 0;
+    for line in text.split_inclusive('\n').take_while(|l| l.ends_with('\n')) {
+        let (from, v) = (start, serde_json::from_str::<serde_json::Value>(line.trim()).ok());
+        start += line.len();
+        let Some(v) = v.filter(|v| v["isSidechain"] != true) else { continue };
+        let at = v["timestamp"].as_str().and_then(session::parse_iso).unwrap_or(0);
         let id = v["message"]["id"].as_str().map(str::to_string);
-        if let Some((_, end)) = &last {
-            followed = v["type"] == "user" || (v["type"] == "assistant" && (end.is_none() || id != *end));
-            if followed {
-                break;
-            }
+        let follows =
+            |end: &Final| v["type"] == "user" || (v["type"] == "assistant" && (end.id.is_none() || id != end.id));
+        if let Some(r) = on.take_if(|r| r.end.as_ref().is_some_and(follows)) {
+            read.turns.push(r.ended());
         }
+        if interrupted(&v) {
+            read.turns.extend(on.take().map(Reading::stopped));
+            continue;
+        }
+        let typed_by_chat = given.iter().any(|g| takes(&v, g));
+        if prompts(&v) {
+            read.turns.extend(on.take().map(|r| r.turn));
+            let by_chat = typed_by_chat;
+            let prompt = taken(&v).map(str::to_string);
+            on =
+                Some(Reading { turn: SessionTurn { prompt, by_chat, ..SessionTurn::default() }, ..Reading::default() });
+            continue;
+        }
+        if v["type"] != "assistant" && !typed_by_chat {
+            continue;
+        }
+        let r = on.get_or_insert_with(|| Reading::running(read.turns.last().map_or(running_by_chat, |t| t.by_chat)));
+        r.turn.by_chat |= typed_by_chat;
         if v["type"] != "assistant" {
             continue;
         }
-        if last.is_none() && v["message"]["stop_reason"] == "end_turn" {
-            last = Some((turn.len(), id));
+        let blocks = v["message"]["content"].as_array().into_iter().flatten();
+        for b in blocks.filter(|b| b["type"] == "tool_use" && b["name"] == ASK) {
+            let id = b["id"].as_str().unwrap_or_default().to_string();
+            r.turn.asked.push(Asking { id, questions: questions(&b["input"]), at });
         }
-        turn.push(v);
+        if r.end.is_none() && v["message"]["stop_reason"] == "end_turn" {
+            r.end = Some(Final { from, line: r.lines.len(), id: id.clone(), at });
+        }
+        if let Some(end) = &mut r.end {
+            end.at = at;
+        }
+        r.lines.push(v);
     }
-    let (text, ended) = match last {
-        Some((at, _)) if !stopped => {
-            let last = texts(&turn[at..]);
-            let ended = followed || !last.is_empty();
-            (if ended { last } else { texts(&turn) }, ended)
+    read.read = start;
+    if let Some(r) = on {
+        match &r.end {
+            Some(end) if texts(&r.lines[end.line..]).is_empty() => {
+                read.read = end.from;
+                read.turns.push(r.running_turn());
+            }
+            Some(_) => read.turns.push(r.ended()),
+            None => read.turns.push(r.running_turn()),
         }
-        _ => (texts(&turn), stopped),
-    };
-    let (tokens_in, tokens_out) = tokens(turn.into_iter());
-    Some(crate::chat::Chatted { text, tokens_in, tokens_out, ended })
+    }
+    read
+}
+
+/// A turn being read: what it says so far, its message lines, and its final
+/// message once one began.
+#[derive(Default)]
+struct Reading {
+    turn: SessionTurn,
+    lines: Vec<serde_json::Value>,
+    end: Option<Final>,
+}
+
+/// A turn's final message begun: the byte its first line starts at, that
+/// line's place among the turn's lines, its id, and its last line's time.
+struct Final {
+    from: usize,
+    line: usize,
+    id: Option<String>,
+    at: u64,
+}
+
+impl Reading {
+    /// A turn with no prompt in the piece, running on from the one before:
+    /// typed by the owner chat if that one was.
+    fn running(by_chat: bool) -> Reading {
+        Reading { turn: SessionTurn { by_chat, ..SessionTurn::default() }, ..Reading::default() }
+    }
+
+    fn counted(mut self, text: String, ended: Option<Ending>) -> SessionTurn {
+        (self.turn.tokens_in, self.turn.tokens_out) = tokens(self.lines.into_iter());
+        self.turn.text = text;
+        self.turn.ended = ended;
+        self.turn
+    }
+
+    /// It ended with its final message.
+    fn ended(self) -> SessionTurn {
+        let end = self.end.as_ref().expect("a final message");
+        let (text, ended) =
+            (texts(&self.lines[end.line..]), Ending::Final { id: end.id.clone().unwrap_or_default(), at: end.at });
+        self.counted(text, Some(ended))
+    }
+
+    /// Its user stopped it.
+    fn stopped(self) -> SessionTurn {
+        let text = texts(&self.lines);
+        self.counted(text, Some(Ending::Stopped))
+    }
+
+    /// It has not ended yet.
+    fn running_turn(self) -> SessionTurn {
+        let text = texts(&self.lines);
+        self.counted(text, None)
+    }
 }
 
 /// The text blocks of messages' `lines`, each a paragraph.
@@ -617,55 +691,6 @@ pub(crate) fn project_dir(root: &std::path::Path, cwd: &str) -> std::path::PathB
 
 /// The tool a session asks its user with.
 const ASK: &str = "AskUserQuestion";
-
-/// What the piece `text` of a session's file said: each prompt its user
-/// typed, each turn's final message with its text, each question asked; a
-/// subagent's lines and a line not whole yet say nothing.
-///
-/// A turn's final message is the one of its lines whose `stop_reason` is
-/// `end_turn`, read as [`chatted`] reads it: whole once a line of its text
-/// is read. One a line after it follows with no text said nothing, as a
-/// turn its user stopped writes no such line. The read stops before a final
-/// message whose text is not read yet.
-pub(crate) fn spoke(text: &str) -> crate::chat::Read {
-    use crate::chat::{Read, Spoke};
-    let mut read = Read::default();
-    // The final message read with no text yet: where its first line starts, and its id.
-    let mut last: Option<(usize, Option<String>)> = None;
-    let mut start = 0;
-    for line in text.split_inclusive('\n').take_while(|l| l.ends_with('\n')) {
-        let (from, v) = (start, serde_json::from_str::<serde_json::Value>(line.trim()).ok());
-        start += line.len();
-        if let Some(v) = v.filter(|v| v["isSidechain"] != true) {
-            let at = v["timestamp"].as_str().and_then(session::parse_iso).unwrap_or(0);
-            let id = v["message"]["id"].as_str().map(str::to_string);
-            last.take_if(|l| v["type"] == "user" || (v["type"] == "assistant" && l.1 != id));
-            if v["type"] == "user"
-                && !interrupted(&v)
-                && v["isCompactSummary"] != true
-                && let Some(typed) = v["message"]["content"].as_str()
-            {
-                read.spoke.push(Spoke::Prompted { text: unpasted(typed).to_string(), at });
-            }
-            let blocks = v["message"]["content"].as_array().into_iter().flatten();
-            for b in blocks.filter(|b| v["type"] == "assistant" && b["type"] == "tool_use" && b["name"] == ASK) {
-                let id = b["id"].as_str().unwrap_or_default().to_string();
-                read.spoke.push(Spoke::Asked { id, questions: questions(&b["input"]), at });
-            }
-            if v["type"] == "assistant" && v["message"]["stop_reason"] == "end_turn" {
-                let text = texts(std::slice::from_ref(&v));
-                if text.is_empty() {
-                    last.get_or_insert((from, id));
-                } else {
-                    last = None;
-                    read.spoke.push(Spoke::Ended { id: id.unwrap_or_default(), text, at });
-                }
-            }
-        }
-        read.read = last.as_ref().map_or(start, |l| l.0);
-    }
-    read
-}
 
 /// The questions of an AskUserQuestion call's `input`.
 fn questions(input: &serde_json::Value) -> Vec<crate::chat::Question> {

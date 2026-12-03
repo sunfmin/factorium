@@ -12,10 +12,10 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use factorium_domain::notice::{self, Tell};
-use factorium_domain::outbox::{Outboxes, Sender, outbox_id};
+use factorium_domain::outbox::{Outboxes, outbox_id};
 use factorium_domain::owner_chat::{self, Chats, OwnerChat};
 use factorium_domain::settings::{Settings, Text};
-use factorium_harness::{Harness, Question, Spoke};
+use factorium_harness::{Ending, Given, Harness, Question};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -64,29 +64,31 @@ impl App {
             let key = file.to_string_lossy().into_owned();
             let mut mark = marks.files.get(&key).copied().unwrap_or_default();
             let Some(text) = unread(file, &mut mark) else { continue };
-            let Some(read) = ON.spoke(&text) else { continue };
             let session = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            for s in read.spoke {
-                let (id, text, question, at) = match s {
-                    Spoke::Prompted { text, at } => {
-                        mark.chat = self.chat_typed(&chats, &session, &text, at).await?;
+            let given = self.given_by_chat(&chats, &session).await?;
+            let given: Vec<Given> = given.iter().map(|(text, at)| Given::at_ms(text, *at)).collect();
+            let Some(read) = ON.turns(&text, &given, mark.chat) else { continue };
+            mark.chat = read.turns.last().map_or(mark.chat, |t| t.by_chat);
+            for turn in read.turns.into_iter().filter(|t| !t.by_chat) {
+                let asked = turn.asked.into_iter().map(|a| (a.id, asked(&a.questions), true, a.at));
+                let ended = match turn.ended {
+                    Some(Ending::Final { id, at }) if !turn.text.is_empty() => Some((id, turn.text, false, at)),
+                    _ => None,
+                };
+                for (id, text, question, at) in asked.chain(ended) {
+                    if (at as i64) * 1000 < marks.since {
                         continue;
                     }
-                    Spoke::Ended { id, text, at } => (id, text, false, at),
-                    Spoke::Asked { id, questions, at } => (id, asked(&questions), true, at),
-                };
-                if mark.chat || (at as i64) * 1000 < marks.since {
-                    continue;
-                }
-                let id = format!("{session}/{id}");
-                let texts = owner_chat::parts(&text, crate::owner_chat::REPLY_BYTES);
-                let of = texts.len();
-                for (part, text) in texts.into_iter().enumerate() {
-                    let tell = Tell { session: session.clone(), text, question, part, of };
-                    parts.push((notice::tell_key(&id, part), tell));
-                }
-                if of > 0 {
-                    did.push(json!({ "told": id, "question": question, "parts": of }));
+                    let id = format!("{session}/{id}");
+                    let texts = owner_chat::parts(&text, crate::owner_chat::REPLY_BYTES);
+                    let of = texts.len();
+                    for (part, text) in texts.into_iter().enumerate() {
+                        let tell = Tell { session: session.clone(), text, question, part, of };
+                        parts.push((notice::tell_key(&id, part), tell));
+                    }
+                    if of > 0 {
+                        did.push(json!({ "told": id, "question": question, "parts": of }));
+                    }
                 }
             }
             mark.read += read.read as u64;
@@ -99,18 +101,18 @@ impl App {
         Ok(did)
     }
 
-    /// Whether the prompt `text`, taken at `at` (epoch seconds) in session `session`, is one
-    /// the owner chat typed there: the text it gave its chat's terminal last, given by then.
-    async fn chat_typed(&self, chats: &Chats, session: &str, text: &str, at: u64) -> Answer<bool> {
+    /// The prompts the owner chat gave the terminals of its chats on session `session`: the
+    /// text each gave its terminal last, and when (epoch ms).
+    async fn given_by_chat(&self, chats: &Chats, session: &str) -> Answer<Vec<(String, i64)>> {
         let terminals = chats.chats.values().filter(|c| c.session.as_deref() == Some(session));
+        let mut given = Vec::new();
         for terminal in terminals.filter_map(|c| c.terminal.as_deref()) {
             let outbox = self.state::<Outboxes>(outbox_id(terminal)).await?;
-            let given = outbox.messages.iter().rev().find(|m| m.from == Sender::Owner);
-            if given.is_some_and(|m| m.text.trim() == text.trim() && (at as i64) + 1 >= m.at / 1000) {
-                return Ok(true);
+            if let Some(m) = outbox.owners_last() {
+                given.push((m.text.clone(), m.at));
             }
         }
-        Ok(false)
+        Ok(given)
     }
 }
 

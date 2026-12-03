@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use factorium_domain::outbox::{Outcome, Sender};
 use factorium_domain::owner_chat::{self, Chats, OwnerChat, Said};
 use factorium_domain::settings::{Settings, Text, Time};
-use factorium_harness::{Chat, Chatted, Harness, Turn};
+use factorium_harness::{Chat, Given, Harness, SessionTurn, Turn};
 use serde_json::{Value, json};
 
 use crate::feishu::{Feishu, Message};
@@ -83,15 +83,16 @@ impl App {
             self.submit::<owner_chat::CloseChat>(owner_chat::Close { chat: chat.into() }).await?;
             return Ok(Some(Ended::failed("its terminal was closed while the turn ran; say it again".into(), ms)));
         }
-        let typed = self.outbox(&s).await?.messages.into_iter().rev().find(|m| m.from == Sender::Owner);
+        let outbox = self.outbox(&s).await?;
+        let typed = outbox.owners_last();
         let Some(m) = typed else { return Ok(Some(Ended::failed("its prompt was never given".into(), ms))) };
         if let Some(Outcome::Missed { why }) = &m.outcome {
             return Ok(Some(Ended::failed(format!("its prompt was typed and not taken: {why}"), ms)));
         }
         let home = self.session_home(ON, None);
         let id = c.session.as_deref().unwrap_or_default();
-        let said = ON.chatted(&home, id, &m.text, (m.at / 1000).saturating_sub(1) as u64);
-        if let Some(said) = said.clone().filter(|c| c.ended) {
+        let said = ON.chat_given(&home, id, Given::at_ms(&m.text, m.at));
+        if let Some(said) = said.clone().filter(|t| t.ended.is_some()) {
             return Ok(Some(Ended::answered(said, ms)));
         }
         let bound = settings.ms(Time::OwnerChatBound);
@@ -280,14 +281,14 @@ impl Ended {
     }
 
     /// A turn that ended in `ms`, having said `said`.
-    fn answered(said: Chatted, ms: u64) -> Ended {
+    fn answered(said: SessionTurn, ms: u64) -> Ended {
         let reply =
             if said.text.trim().is_empty() { "（这一轮没有文字回复）".to_string() } else { said.text };
         Ended { reply, ms, tokens: Some((said.tokens_in, said.tokens_out)), failed: None }
     }
 
     /// A turn interrupted past its bound `bound` (ms), having said `said`.
-    fn bounded(said: Chatted, ms: u64, bound: i64) -> Ended {
+    fn bounded(said: SessionTurn, ms: u64, bound: i64) -> Ended {
         let text = if said.text.trim().is_empty() { "（它还什么都没说）".to_string() } else { said.text };
         let span = if bound >= 60_000 { format!("{} 分钟", bound / 60_000) } else { format!("{} 秒", bound / 1000) };
         let reply = format!("这一轮超过 {span}，已停下。停下前它说了：\n\n{text}");
