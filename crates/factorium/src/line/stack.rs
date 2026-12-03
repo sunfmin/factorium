@@ -16,8 +16,8 @@ use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Lines};
 use factorium_domain::line_id;
 use factorium_domain::stack::{
-    Ask, Green, GreenLayer, LandStack, Layer, LayerSeen, Leaving, OfLayer, Push, Red, RedLayer, Seen, Stack,
-    StackLanding, Stacking, Stacks, Unstack, stack_id,
+    Green, GreenLayer, LandStack, Layer, LayerSeen, Leaving, OfLayer, Push, Red, RedLayer, Seen, Stack, StackLanding,
+    Stacking, Stacks, Unstack, stack_id,
 };
 use factorium_domain::worker::{self as w, Workers};
 use factorium_host::Git;
@@ -101,9 +101,9 @@ impl App {
             });
         }
         let (l, look, workers) = self.line_look(c, false).await?;
-        let urgent = |a: &Uuid| workers.iter().any(|w| w.worker == *a && w.urgent);
-        let asks = l.landings(&look).unwrap_or_default().into_iter().map(|a| Ask { worker: a, urgent: urgent(&a) });
-        Ok(Seen { layers, held: l.held.is_some(), asks: asks.collect() })
+        let asks = l.landings(&look).unwrap_or_default();
+        let urgent = workers.into_iter().filter(|w| w.urgent && asks.contains(&w.worker)).map(|w| w.worker).collect();
+        Ok(Seen { layers, held: l.held.is_some(), asks, urgent })
     }
 
     /// Whether the gate of `layer` of `checkout` runs beside the ticks.
@@ -270,7 +270,7 @@ impl App {
     /// Takes what is `leaving` off `checkout`'s stack: the gates of those that run end, the work
     /// dirs of those that wait go.
     async fn unstack(&self, checkout: &str, leaving: &Leaving) -> Answer<()> {
-        self.submit::<Unstack>(OfLayer { checkout: checkout.into(), worker: leaving.worker() }).await?;
+        self.submit::<Unstack>(OfLayer { checkout: checkout.into(), worker: leaving.worker }).await?;
         for layer in leaving.layers.iter().filter(|l| !l.gated()) {
             if self.gate_runs(checkout, layer) {
                 self.unqueue_beside::<Moving>(|m| of_layer(m, checkout, layer)).await?;

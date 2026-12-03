@@ -100,7 +100,7 @@ impl Stack {
         let at = |i: usize| seen.layers.get(i).cloned().unwrap_or_default();
         let waits = |i: usize| !ls[i].gated() && !at(i).gate_runs;
         let first_waiting = (0..ls.len()).find(|i| waits(*i));
-        let urgent = seen.asks.iter().any(|a| a.urgent && self.of(a.worker).is_none());
+        let urgent = seen.urgent.iter().any(|a| self.of(*a).is_none());
         let landable = self.landable().len();
         let why = |i: usize| {
             let s = at(i);
@@ -122,7 +122,11 @@ impl Stack {
         };
         let leave = (0..ls.len()).find_map(|i| why(i).map(|w| (i, w)));
         let cut = leave.map_or(ls.len(), |(i, _)| i);
-        let from = |i: usize, j: usize, why: Leave| Leaving { why, layers: ls[i..j].iter().rev().cloned().collect() };
+        let from = |i: usize, j: usize, why: Leave| Leaving {
+            why,
+            worker: ls[i].worker,
+            layers: ls[i..j].iter().rev().cloned().collect(),
+        };
         let lands = landable.min(cut);
         let push = (lands > 0).then(|| {
             let commit = ls[lands - 1].green.clone().expect("landable");
@@ -141,10 +145,10 @@ impl Stack {
         let mut taken: Vec<usize> = (lands..ls.len()).filter(busy).map(|i| ls[i].slot).collect();
         let stays = |w: Uuid| ls.iter().position(|l| l.worker == w).is_some_and(|i| i < kept || later(i));
         let mut stack = Vec::new();
-        for a in seen.asks.iter().filter(|a| !stays(a.worker)) {
+        for a in seen.asks.iter().filter(|a| !stays(**a)) {
             let slot = (0..).find(|s| !taken.contains(s)).expect("a free slot");
             taken.push(slot);
-            stack.push((a.worker, slot));
+            stack.push((*a, slot));
         }
         let below = (kept > lands).then(|| ls[kept - 1].clone());
         Decision { leaving: leave.map(|(i, why)| from(i, ls.len(), why)), push, tell, gate, below, stack }
@@ -164,23 +168,16 @@ pub struct LayerSeen {
     pub dir: bool,
 }
 
-/// A worker that asks to land on the checkout.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Ask {
-    pub worker: Uuid,
-    /// Its issue is urgent.
-    pub urgent: bool,
-}
-
 /// What the app sees of a checkout's stack and its line now: the one snapshot a pass decides on.
-#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
     /// Each layer's, bottom first, one per layer of the stack.
     pub layers: Vec<LayerSeen>,
     /// The checkout's landings are held.
     pub held: bool,
     /// Those that ask to land, in the order they stack; none while held.
-    pub asks: Vec<Ask>,
+    pub asks: Vec<Uuid>,
+    /// Those of them whose issue is urgent.
+    pub urgent: Vec<Uuid>,
 }
 
 /// Why a layer leaves the stack, with every layer above it.
@@ -205,22 +202,15 @@ pub enum Leave {
 }
 
 /// A layer that leaves the stack, and every layer above it.
-#[derive(Clone, Debug, PartialEq)]
 pub struct Leaving {
     pub why: Leave,
-    /// Top first; the last is the one that leaves, those above go with it.
+    /// The worker of the lowest layer that leaves.
+    pub worker: Uuid,
+    /// Top first; those above it go with it.
     pub layers: Vec<Layer>,
 }
 
-impl Leaving {
-    /// The worker of the lowest layer that leaves.
-    pub fn worker(&self) -> Uuid {
-        self.layers.last().expect("a layer leaves").worker
-    }
-}
-
 /// What lands: proving pushed, in one push requiring the tip the bottom merged onto.
-#[derive(Clone, Debug, PartialEq)]
 pub struct Push {
     /// Bottom first: each lands.
     pub layers: Vec<Layer>,
@@ -237,7 +227,6 @@ pub struct Push {
 /// A pass over a checkout's stack ([`Stack::decide`]), carried out in this order: what leaves,
 /// what lands (if refused, nothing more this pass), whose red is told, the gates asked for again,
 /// and those stacked on top.
-#[derive(Clone, Debug, PartialEq)]
 pub struct Decision {
     pub leaving: Option<Leaving>,
     pub push: Option<Push>,
