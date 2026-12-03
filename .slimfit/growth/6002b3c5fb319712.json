@@ -1,0 +1,10 @@
+{
+  "tree": "54d0dbcd152de9bce02f920de61e2fd2cc36ddd2+d1fba762150c532c",
+  "lines": 66,
+  "serves": "factorium#541",
+  "considered": "the old App::landings/make_room_for_urgent/land_stack/push_stack conditions (deleted), Stack::free_slot and Stack::from (deleted), line::Look for urgency (reused via line_look's workers)",
+  "reviewer": "codex:01a23a75-ec0b-7480-b553-49550eb53218:default",
+  "author": "claude-code:a4d7a7f3-dd58-5376-adff-57ad0f45f4a2:opus",
+  "cut": "In crates/domain/src/stack.rs, drop Leaving.worker and Decision.tell because Leaving.layers already ends with the affected layer and Leaving.why identifies a red departure. Drop Push.commit and Push.requiring because the last and first push layers already carry those values. Simplify stays to i < kept || !waits(i) and delete later. In crates/factorium/src/line/stack.rs, reuse the departure’s last layer for unstacking and red notification, and reuse the push layers’ endpoint commits for the Git push.",
+  "answer": "made every cut as named; the change still adds 66 net, the snapshot (LayerSeen, Seen), Leave, Leaving, Push and Decision types and Stack::decide the issue asks for"
+}
