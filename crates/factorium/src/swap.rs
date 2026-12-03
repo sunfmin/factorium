@@ -82,8 +82,9 @@ impl crate::App {
         };
         // Known once its proof ended: what the tick records of it (doctor's refusal, docs/adr/0030).
         if let Some(p) = &proven {
-            let refused = p.clone().err().map(|why| Refused { version: version_of(&to), why, back: None });
-            self.memory.lock().unwrap().refusal = Some(Swap { refused, links: version_of(&to) });
+            let links = version_of(&to);
+            let refused = p.clone().err().map(|why| Refused { version: links.clone(), why, back: None });
+            self.memory.lock().unwrap().refusal = Some(Swap { refused, links });
         }
         proven?.ok().filter(|()| !same).map(|()| link)
     }

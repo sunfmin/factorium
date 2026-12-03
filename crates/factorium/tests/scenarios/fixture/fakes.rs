@@ -1538,20 +1538,7 @@ impl FakeHost {
     }
 }
 
-thread_local! {
-    /// Whether the `brew` run now was asked to keep the keg before (`HOMEBREW_NO_INSTALL_CLEANUP`).
-    static KEEPS_KEG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 impl Programs for FakeHost {
-    fn run_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Said {
-        let keeps = env.iter().any(|&(k, v)| k == "HOMEBREW_NO_INSTALL_CLEANUP" && !v.is_empty());
-        KEEPS_KEG.set(keeps);
-        let said = self.run(program, args);
-        KEEPS_KEG.set(false);
-        said
-    }
-
     /// A screen read that takes past `limit` is waited for until `limit`,
     /// then given up, as the real one is ended.
     fn run_within(&self, program: &str, args: &[&str], limit: std::time::Duration) -> Option<Said> {
@@ -1564,6 +1551,10 @@ impl Programs for FakeHost {
     }
 
     fn run(&self, program: &str, args: &[&str]) -> Said {
+        self.run_env(program, args, &[])
+    }
+
+    fn run_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Said {
         self.ran.lock().unwrap().push(format!("{program} {}", args.join(" ")));
         if !self.found(program) {
             return Said { ok: false, out: String::new(), err: format!("{program}: not found") };
@@ -1575,7 +1566,8 @@ impl Programs for FakeHost {
                 if let Some(during) = during.flatten() {
                     during();
                 }
-                self.brew.lock().unwrap().answer(&self.root, args, KEEPS_KEG.get())
+                let keeps_keg = env.contains(&("HOMEBREW_NO_INSTALL_CLEANUP", "1"));
+                self.brew.lock().unwrap().answer(&self.root, args, keeps_keg)
             }
             "stablehand" => self.stablehand.lock().unwrap().answer(args, self.clock.now()),
             "slimfit" => {

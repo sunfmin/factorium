@@ -124,10 +124,11 @@ impl App {
             let up = tokio::task::spawn_blocking(move || host.brew().upgrade(&f, &v));
             let up = up.await.unwrap_or_else(|e| Err(format!("brew panicked: {e}")));
             up.map_err(|e| format!("installing {formula} failed: {e}"))?;
-            let proof = self.proves_formula(formula, version);
+            let keg = self.host.brew().keg(formula, version);
+            let proof = self.proves_formula(formula, keg.as_deref());
             if proof.is_none() {
                 // Nothing proves it, so nothing is linked back to: the kegs before it go now.
-                self.prune(self.host.brew().keg(formula, version)).await;
+                self.prune(keg).await;
             }
             Ok((tagged, Some((formula.clone(), proof))))
         };
@@ -199,14 +200,14 @@ impl App {
 
     /// Its factorium runs in the daemon's place only once it opens this
     /// host's database (factorium#141): else the cut failed, and the old one
-    /// runs on. The proof of its keg of `version`'s binary, if it has one: that keg's, whatever
+    /// runs on. The proof of the binary of `formula`'s `keg`, if it has one: that keg's, whatever
     /// the link names, as a refused one is linked back.
     fn proves_formula(
         &self,
         formula: &str,
-        version: &str,
+        keg: Option<&std::path::Path>,
     ) -> Option<impl Future<Output = Result<(), String>> + Send + 'static> {
-        let bin = Some(self.host.brew().keg(formula, version)?.join("bin/factorium")).filter(|b| b.is_file())?;
+        let bin = Some(keg?.join("bin/factorium")).filter(|b| b.is_file())?;
         let (proof, formula) = (self.proves(&bin), formula.to_string());
         Some(async move { proof.await.map_err(|e| format!("installed {formula}, but {e}")) })
     }
@@ -227,7 +228,7 @@ impl App {
             // Proven before it is linked: a refused keg, linked back from, is not linked again.
             let (host, f, v) = (self.host.clone(), formula.clone(), version.to_string());
             let has = tokio::task::spawn_blocking(move || host.brew().has(&f, &v)).await.unwrap_or(false);
-            let proven = match self.proves_formula(formula, version) {
+            let proven = match self.proves_formula(formula, self.host.brew().keg(formula, version).as_deref()) {
                 Some(proof) => proof.await.is_ok(),
                 None => true,
             };
