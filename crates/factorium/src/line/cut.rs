@@ -4,17 +4,17 @@
 //! beside the ticks too, ended.
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::heavy::LineJob;
+use factorium_domain::heavy::{Ends, LineJob};
 use factorium_domain::line::{self, Lines, next_version};
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use serde_json::{Value, json};
 
-use factorium_host::{Git, Ran};
+use factorium_host::Ran;
 
-use super::{Did, Held, Moving, QUEUED, Then};
+use super::{Did, Held, ran};
 use crate::beside::{Task, Work};
-use crate::heavy::{For, Job, Turn};
+use crate::heavy::{Job, OnEnded, Turn};
 use crate::{Answer, App, LineDir, fail};
 
 /// A cut tagged at `tagged` and its `formula` installed, whose binary's
@@ -28,6 +28,29 @@ pub(crate) struct Proving {
     tagged: String,
     formula: String,
     pub(crate) proof: Task<Result<(), String>>,
+}
+
+/// The cut of `version` of `checkout` from `base`, its `steps` run in the work dir `dir`, holding
+/// the checkout's cut lock: the same whether its steps are waited on (by hand) or run beside the
+/// daemon's ticks; [`App::cut_finish`] is its one end.
+#[derive(Clone)]
+pub(crate) struct Cutting {
+    pub(crate) checkout: String,
+    dir: std::path::PathBuf,
+    version: String,
+    base: String,
+    steps: Vec<String>,
+    by_hand: bool,
+    lock: Held,
+}
+
+impl OnEnded for Cutting {
+    fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+    fn moves_line(&self) -> bool {
+        true
+    }
 }
 
 impl App {
@@ -48,36 +71,45 @@ impl App {
         let here = self.work_dir(c, LineDir::Cut, 0, &format!("{} {version}", c.name), &about, &base)?;
         // The steps share the work dir, so they take one turn of the queue.
         let job = Job::cut(LineJob::Cut.of(&c.name), &here.dir, &cut.steps, &version, cut.limit).of(None, bound_at);
+        let key = format!("cut:{}:{version}:{base}", c.name);
+        let (checkout, dir, steps) = (c.name.clone(), here.dir.clone(), cut.steps.clone());
+        let cutting = Cutting { checkout, dir, version, base, steps, by_hand, lock };
         let turn = if by_hand {
             Turn::Wait
         } else {
-            let key = Some(format!("cut:{}:{version}:{base}", c.name));
-            let then = Then::Cut { version: version.clone(), base: base.clone(), steps: cut.steps.clone(), lock };
-            let moving = Moving { checkout: c.name.clone(), dir: here.dir.clone(), then };
-            Turn::Beside { key, yields: false, of: For::Line(Box::new(moving)) }
+            Turn::Beside { key: Some(key), yields: false, of: Box::new(cutting.clone()) }
         };
-        let Some(rans) = self.heavy(job, turn).await?.filter(|_| by_hand) else { return Ok(Err(QUEUED.into())) };
-        let did = self.cut_ran(c, &here, &version, &base, &cut.steps, rans, None).await;
-        let _ = self.work_dir_done(LineDir::Cut, &c.name, &here.dir);
+        match ran(self.heavy(job, turn).await?) {
+            Ok(rans) => self.cut_finish(cutting, Ok(rans)).await,
+            Err(why) => Ok(Err(why)),
+        }
+    }
+
+    /// The one end of `cutting`, whose steps ran so or were ended before ([`App::cut_ran`]). Its
+    /// work dir goes either way.
+    pub(super) async fn cut_finish(&self, cutting: Cutting, ended: Result<Vec<Ran>, Ends>) -> Answer<Did> {
+        let dir = cutting.dir.clone();
+        let checkout = cutting.checkout.clone();
+        let did = async {
+            let c = self.checkout(&checkout).await?;
+            let Ok(rans) = ended else {
+                return Ok(Err(format!("a move of {} ended while it ran: {}", c.name, ended.unwrap_err())));
+            };
+            self.cut_ran(&c, cutting, rans).await
+        };
+        let did = did.await;
+        let _ = self.work_dir_done(LineDir::Cut, &checkout, &dir);
         did
     }
 
-    /// Finishes the cut of `version` of `c` from `base`, whose `steps` ran in the work dir `here`
-    /// so: tagged and installed once they all passed, recorded made or failed. `beside`: the
-    /// daemon's, its cut lock, whose installed binary's proof runs beside the ticks ([`Proving`])
-    /// holding it, and a later tick records the cut once it ends ([`App::cuts_proven`]); else it
-    /// is waited for.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn cut_ran(
-        &self,
-        c: &Checkout,
-        here: &Git,
-        version: &str,
-        base: &str,
-        steps: &[String],
-        rans: Vec<Ran>,
-        beside: Option<Held>,
-    ) -> Answer<Did> {
+    /// Finishes `cutting` of `c`, whose steps ran so in its work dir: tagged and installed once
+    /// they all passed, recorded made or failed. The daemon's, its installed binary's proof runs
+    /// beside the ticks ([`Proving`]) holding its cut lock, and a later tick records the cut once
+    /// it ends ([`App::cuts_proven`]); by hand, it is waited for.
+    async fn cut_ran(&self, c: &Checkout, cutting: Cutting, rans: Vec<Ran>) -> Answer<Did> {
+        let Cutting { dir, version, base, steps, by_hand, lock, .. } = cutting;
+        let (here, beside) = (self.host.git(&c.path).at(&dir), (!by_hand).then_some(lock));
+        let (here, version, base) = (&here, version.as_str(), base.as_str());
         let declared = self.declared(here, base)?;
         let formula = declared.cut.and_then(|cut| cut.formula);
         // Each step after the queue, in turn; the first that fails is why the

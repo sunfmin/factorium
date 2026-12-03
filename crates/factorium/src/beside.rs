@@ -140,7 +140,7 @@ impl Work {
     /// Whether it is a move of a line: its steps, a cut's proof, or a promotion's mutants listed.
     fn moves_line(&self) -> bool {
         match self {
-            Work::Heavy(b) => matches!(b.1, crate::heavy::For::Line(_)),
+            Work::Heavy(b) => b.1.moves_line(),
             Work::Proof(_) | Work::Listing(_) => true,
             Work::Typing(_) | Work::Upgrade(_) => false,
         }
@@ -153,7 +153,7 @@ impl Work {
     /// The work dir it runs in, which the sweep leaves.
     pub(crate) fn dir(&self) -> Option<&Path> {
         match self {
-            Work::Heavy(b) => Some(b.dir()),
+            Work::Heavy(b) => Some(b.1.dir()),
             Work::Listing(l) => Some(&l.dir),
             _ => None,
         }

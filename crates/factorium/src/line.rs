@@ -30,7 +30,7 @@ pub(crate) use mutants::Listing;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::Steps;
-use factorium_domain::declared::{Gating, Kind};
+use factorium_domain::declared::Gating;
 use factorium_domain::doctor::Stuck;
 use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Due, Lines, Move, NotDue};
@@ -45,7 +45,7 @@ use serde_json::{Value, json};
 
 use crate::daemon::Tick;
 use crate::gate::{At, Gated};
-use crate::heavy::For;
+use crate::heavy::{OnEnded, Took};
 use crate::lock::{self, Taken};
 use crate::{Answer, App, LineDir, Want, fail};
 
@@ -92,45 +92,69 @@ fn hold(path: &std::path::Path, what: &str, checkout: &str, holder: &str) -> Res
     })
 }
 
-/// Why a move that is due did not run this tick.
-const QUEUED: &str = "waits its turn in the heavy-command queue, or runs beside the ticks";
+/// What a move's heavy turn ran, or why the move does not finish this tick.
+fn ran<T>(took: Took<T>) -> Result<T, String> {
+    match took {
+        Took::Ran(t) => Ok(t),
+        Took::Waits => Err("waits its turn in the heavy-command queue".into()),
+        Took::Beside => Err("runs beside the ticks: the tick that finds it ended finishes it".into()),
+    }
+}
 
-/// A line's move whose heavy command runs beside the daemon's ticks, of `checkout`, in the work
-/// dir `dir`: what is left to do once its steps end.
+/// A line's move whose heavy turn is its gate, a landing or a promotion, of `checkout`, in the
+/// work dir `dir`: what it gates (`rev`, as `gating` says), and what is left to do once its gate
+/// answered. The same whether its gate is waited on (by hand, or green already) or runs beside
+/// the daemon's ticks: [`App::gate_move`] starts it, [`App::gate_finish`] is its one end.
+#[derive(Clone)]
 pub(crate) struct Moving {
-    pub(crate) checkout: String,
-    pub(crate) dir: std::path::PathBuf,
+    checkout: String,
+    dir: std::path::PathBuf,
+    rev: String,
+    gating: Gating,
     then: Then,
+}
+
+impl OnEnded for Moving {
+    fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+    fn moves_line(&self) -> bool {
+        true
+    }
 }
 
 impl Moving {
     /// The kind of job it is.
-    pub(crate) fn kind(&self) -> LineDir {
+    fn kind(&self) -> LineDir {
         match &self.then {
             Then::Land { .. } => LineDir::Landing,
             Then::Promote { .. } => LineDir::Promotion,
-            Then::Cut { .. } => LineDir::Cut,
         }
     }
 
     /// The worker it lands, if it is a landing.
-    pub(crate) fn lands(&self) -> Option<Uuid> {
+    fn lands(&self) -> Option<Uuid> {
         match &self.then {
             Then::Land { layer } => Some(layer.worker),
-            _ => None,
+            Then::Promote { .. } => None,
         }
     }
 }
 
+#[derive(Clone)]
 enum Then {
     /// The stacked landing of a worker's branch, merged in the work dir.
     Land { layer: factorium_domain::stack::Layer },
-    /// The promotion of the proving `tip` over `base`, its gate run as `gating` says, holding
-    /// the checkout's promotion lock.
-    Promote { tip: String, base: String, gating: Gating, _lock: Held },
-    /// The cut of `version` from `base`, its `steps` run in the work dir, holding the checkout's
-    /// cut lock.
-    Cut { version: String, base: String, steps: Vec<String>, lock: Held },
+    /// The promotion of the proving tip (the move's `rev`) over `base`, holding the checkout's
+    /// promotion lock. `by_hand`: asked for by hand, which leaves its cut to one by hand.
+    Promote { base: String, by_hand: bool, _lock: Held },
+}
+
+/// How a move's gate ended: answered as it was asked (waited on, or green already), or its
+/// steps beside the ticks ran so, or were ended before.
+enum GateEnded {
+    Answered(Gated),
+    Beside(Result<Vec<Ran>, Ends>),
 }
 
 impl App {
@@ -145,11 +169,14 @@ impl App {
         t.fetched = self.fetch_lines(checkouts).await?;
         let listed = self.mutants_ended();
         let (landed, lines, mut moves) = (&mut t.landed, &mut t.lines, Steps::at(self.now()));
-        for (of, ended) in self.beside(|f| matches!(f, For::Line(_)), false, false).await? {
-            let For::Line(moving) = of else { continue };
-            let into = if matches!(moving.then, Then::Land { .. }) { &mut *landed } else { &mut *lines };
+        for (moving, ended) in self.beside::<Moving>(|_| true, false).await? {
             let what = format!("finishing the {} of {}", moving.kind().name(), moving.checkout);
-            into.extend(self.moved(*moving, ended).await?.ok());
+            lines.extend(self.gate_finish(moving, GateEnded::Beside(ended)).await?.ok());
+            moves.ended(&what, self.now());
+        }
+        for (cutting, ended) in self.beside::<cut::Cutting>(|_| true, false).await? {
+            let what = format!("finishing the cut of {}", cutting.checkout);
+            lines.extend(self.cut_finish(cutting, ended).await?.ok());
             moves.ended(&what, self.now());
         }
         lines.extend(self.cuts_proven().await?);
@@ -179,40 +206,61 @@ impl App {
     /// Whether a promotion or a cut of `c`, `mv`, runs on: its steps beside the ticks, or for a
     /// cut, its binary's proof. Moves of other kinds go on beside it.
     fn runs(&self, c: &Checkout, mv: Move) -> bool {
-        let kind = if mv == Move::Cut { LineDir::Cut } else { LineDir::Promotion };
-        self.beside_any::<crate::heavy::Beside>(|b| b.1.moves(&c.name, kind))
-            || (mv == Move::Cut && self.cut_proving(&c.name))
+        match mv {
+            Move::Promote => self.beside_runs::<Moving>(|m| m.checkout == c.name && m.kind() == LineDir::Promotion),
+            Move::Cut => self.beside_runs::<cut::Cutting>(|k| k.checkout == c.name) || self.cut_proving(&c.name),
+        }
     }
 
-    /// Finishes `moving`, whose steps ran beside the ticks and `ended` so: unqueued while they
-    /// ran, it is due again. Its work dir goes either way.
-    async fn moved(&self, moving: Moving, ended: Result<Vec<Ran>, Ends>) -> Answer<Did> {
-        let (kind, checkout, dir) = (moving.kind(), moving.checkout.clone(), moving.dir.clone());
-        let did = self.finish_moved(moving, ended).await;
+    /// Gates `moving` of `c` and, once its gate answered, finishes it ([`App::gate_finish`]): now, when
+    /// it is `waited` on or its tree is green already; else its gate runs beside the ticks, and the
+    /// tick that finds it ended finishes it. `bound_at`: when the move falls due however busy.
+    async fn gate_move(&self, c: &Checkout, moving: Moving, bound_at: Option<i64>, waited: bool) -> Answer<Did> {
+        let here = self.host.git(&c.path).at(&moving.dir);
+        let rev = &moving.rev;
+        let at = if waited {
+            At::Commit { rev, bound_at }
+        } else {
+            At::Beside { rev, bound_at, lands: moving.lands(), of: Box::new(moving.clone()) }
+        };
+        // Boxed, each: inline in a tick's pass, they would outgrow a thread's stack.
+        match ran(Box::pin(self.gate(&c.name, &here, at, moving.gating.clone())).await?) {
+            Ok(gated) => Box::pin(self.gate_finish(moving, GateEnded::Answered(gated))).await,
+            Err(why) => Ok(Err(why)),
+        }
+    }
+
+    /// The one end of a landing or a promotion, its gate `ended` so: a landing's layer recorded
+    /// green or red ([`App::layer_gated`]); a promotion recorded red, or the base fast-forwarded
+    /// ([`App::promote_gated`]). Its work dir goes either way.
+    async fn gate_finish(&self, moving: Moving, ended: GateEnded) -> Answer<Did> {
+        let (kind, dir) = (moving.kind(), moving.dir.clone());
+        let checkout = moving.checkout.clone();
+        let did = self.gate_ended(moving, ended).await;
         let _ = self.work_dir_done(kind, &checkout, &dir);
         did
     }
 
-    async fn finish_moved(&self, moving: Moving, ended: Result<Vec<Ran>, Ends>) -> Answer<Did> {
+    async fn gate_ended(&self, moving: Moving, ended: GateEnded) -> Answer<Did> {
         let c = self.checkout(&moving.checkout).await?;
-        if let Then::Land { layer } = moving.then {
-            self.landing_ran(&c, &self.host.git(&c.path).at(&moving.dir), layer, ended).await?;
-            return Ok(Err("a stacked landing's gate ended: it lands with the stack".to_string()));
-        }
-        let Ok(rans) = ended else {
-            return Ok(Err(format!("a move of {} ended while it ran: {}", c.name, ended.unwrap_err())));
+        let here = self.host.git(&c.path).at(&moving.dir);
+        let gated = match ended {
+            GateEnded::Answered(gated) => Ok(gated),
+            GateEnded::Beside(Ok(rans)) => {
+                let (kind, ran) = (moving.gating.kind(), rans.into_iter().next().expect("one step"));
+                Ok(self.gate_ran(&c.name, &here, &moving.rev, false, kind, ran).await?)
+            }
+            GateEnded::Beside(Err(ends)) => Err(ends),
         };
-        let dir = moving.dir;
         match moving.then {
-            Then::Land { .. } => unreachable!("finished above"),
-            Then::Promote { tip, base, gating, _lock } => {
-                let ran = rans.into_iter().next().expect("one step");
-                let gated = self.gate_ran(&c.name, &self.host.git(&dir), &tip, false, Kind::Slow, ran).await?;
-                self.promote_gated(&c, false, tip, base, &gating, gated).await
+            Then::Land { layer } => {
+                self.layer_gated(&c, &here, layer, gated).await?;
+                Ok(Err("a stacked landing's gate ended: it lands with the stack".to_string()))
             }
-            Then::Cut { version, base, steps, lock } => {
-                self.cut_ran(&c, &self.host.git(&dir), &version, &base, &steps, rans, Some(lock)).await
-            }
+            Then::Promote { base, by_hand, _lock } => match gated {
+                Ok(gated) => self.promote_gated(&c, by_hand, moving.rev, base, &moving.gating, gated).await,
+                Err(ends) => Ok(Err(format!("a move of {} ended while it ran: {ends}", c.name))),
+            },
         }
     }
 
@@ -241,13 +289,11 @@ impl App {
         let bound_at = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
         match l.due(mv, &look, || self.fetched(c, &git, &c.proving))? {
             // A failed cut whose steps hold now is made, without a new cut.
-            Err(not @ NotDue::CutFailed { .. }) => {
-                let NotDue::CutFailed { version, .. } = &not else { unreachable!() };
-                Ok(self.cut_read_back(c, version).await?.ok_or_else(|| line::why(not)))
+            Err(NotDue::CutFailed { version, why, retry_at }) => {
+                let read = self.cut_read_back(c, &version).await?;
+                Ok(read.ok_or_else(|| line::why(NotDue::CutFailed { version, why, retry_at })))
             }
             Err(not) => Ok(Err(line::why(not))),
-            // Landings stack in the tick's pass ([`App::landings`]), never one by one.
-            Ok(Due::Land(_)) => Ok(Err("landings are stacked by the tick's pass".into())),
             Ok(Due::Promote(tip)) => self.promote_tip(c, &git, tip, by_hand, bound_at).await,
             Ok(Due::Cut) => self.cut_base(c, by_hand, bound_at, cut_lock.expect("taken for a cut")).await,
         }
@@ -357,19 +403,10 @@ impl App {
             Some(l) => Gating::SlowOnly { by: format!("{}#{}", c.name, l.number) },
             None => Gating::Full,
         };
-        let here = self.promotion_dir(c, &tip)?;
-        let at = if by_hand {
-            At::Commit { rev: &tip, bound_at }
-        } else {
-            let _lock = running.clone();
-            let then = Then::Promote { tip: tip.clone(), base: base.clone(), gating: gating.clone(), _lock };
-            let moving = Moving { checkout: c.name.clone(), dir: here.dir.clone(), then };
-            At::Beside { rev: &tip, bound_at, moving: Box::new(moving) }
-        };
-        let Some(gated) = self.gate(&c.name, &here, at, gating.clone()).await? else { return Ok(Err(QUEUED.into())) };
-        let did = self.promote_gated(c, by_hand, tip, base, &gating, gated).await;
-        let _ = self.work_dir_done(LineDir::Promotion, &c.name, &here.dir);
-        did
+        let dir = self.promotion_dir(c, &tip)?.dir;
+        let then = Then::Promote { base, by_hand, _lock: running };
+        let moving = Moving { checkout: c.name.clone(), dir, rev: tip, gating, then };
+        self.gate_move(c, moving, bound_at, by_hand).await
     }
 
     /// The work dir of the promotion of `c`'s proving `tip`: its mutants' listing runs there, then

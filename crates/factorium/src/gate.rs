@@ -11,7 +11,7 @@ use factorium_host::{Git, Ran};
 use factum::Uuid;
 use std::path::PathBuf;
 
-use crate::heavy::{For, Job, Turn};
+use crate::heavy::{Job, OnEnded, Took, Turn};
 use crate::{Answer, App, fail};
 
 /// What a gate is run on.
@@ -19,10 +19,10 @@ pub(crate) enum At<'a> {
     /// A commit of the line's clone, gated by hand: it waits its turn. `bound_at`: when the move
     /// it is for falls due however busy.
     Commit { rev: &'a str, bound_at: Option<i64> },
-    /// A commit of the line's clone the daemon gates beside its ticks, for the line's move
-    /// `moving`: it asks once per tick and, let start, answers not yet until
-    /// [`App::gate_ran`] records how it ran.
-    Beside { rev: &'a str, bound_at: Option<i64>, moving: Box<crate::line::Moving> },
+    /// A commit of the line's clone the daemon gates beside its ticks, for what it is `of`, the
+    /// landing of `lands` if it is one: it asks once per tick, and the tick that finds it ended
+    /// records how it ran ([`App::gate_ran`]).
+    Beside { rev: &'a str, bound_at: Option<i64>, lands: Option<Uuid>, of: Box<dyn OnEnded> },
     /// A worker's worktree as it stands, waiting its turn. A dirty one is
     /// run but not recorded: its tree is no commit's.
     Worktree { worker: Uuid, number: u64 },
@@ -54,8 +54,9 @@ impl Gated {
 
 impl App {
     /// Runs what `gating` runs of `checkout` on `at` in `here`, unless that tree's `kind` gate
-    /// is green already. `None`: not its turn yet; ask again next tick.
-    pub(crate) async fn gate(&self, checkout: &str, here: &Git, at: At<'_>, gating: Gating) -> Answer<Option<Gated>> {
+    /// is green already, and answers it; or, [`At::Beside`], not its turn yet (ask again next
+    /// tick), or started beside the ticks.
+    pub(crate) async fn gate(&self, checkout: &str, here: &Git, at: At<'_>, gating: Gating) -> Answer<Took<Gated>> {
         let kind = gating.kind();
         let (rev, dirty) = match at {
             At::Commit { rev, .. } | At::Beside { rev, .. } => (rev, false),
@@ -63,18 +64,18 @@ impl App {
         };
         let tree = here.tree(rev).map_err(fail("git"))?;
         if !dirty && self.state::<Gates>(record_id(checkout, &tree, kind)).await?.green {
-            return Ok(Some(Gated { green: true, tree, recorded: true, ran: None, kept: String::new() }));
+            return Ok(Took::Ran(Gated { green: true, tree, recorded: true, ran: None, kept: String::new() }));
         }
         let gate = self.declared(here, rev)?.gate;
         let Some((cmd, limit)) = gate.of(&gating) else {
-            return Ok(Some(Gated { green: true, tree, recorded: false, ran: None, kept: String::new() }));
+            return Ok(Took::Ran(Gated { green: true, tree, recorded: false, ran: None, kept: String::new() }));
         };
         let holds = gate.holds();
         // A resource the host does not declare: red, the fix named, before it is queued.
         if let Err(m) = self.settings().await?.slots(&holds) {
             let tail = format!("factorium.toml's [gate] resources: {m}");
             let ran = Ran { ok: false, code: None, said: tail.clone(), tail, took_ms: 0, timed_out: false };
-            return Ok(Some(Gated { green: false, tree, recorded: false, ran: Some(ran), kept: String::new() }));
+            return Ok(Took::Ran(Gated { green: false, tree, recorded: false, ran: Some(ran), kept: String::new() }));
         }
         let steps = [cmd];
         let job = |what| Job::gate(what, &here.dir, &steps, limit, holds.clone());
@@ -82,19 +83,21 @@ impl App {
             At::Commit { bound_at, .. } => {
                 (job(heavy::LineJob::Gate(kind).of(checkout)).of(None, bound_at), Turn::Wait)
             }
-            At::Beside { bound_at, moving, .. } => {
-                let (key, lands) = (Some(record_key(checkout, &tree, kind)), moving.lands());
-                let turn = Turn::Beside { key, yields: false, of: For::Line(moving) };
+            At::Beside { bound_at, lands, of, .. } => {
+                let turn = Turn::Beside { key: Some(record_key(checkout, &tree, kind)), yields: false, of };
                 (job(heavy::LineJob::Gate(kind).of(checkout)).of(None, bound_at).landing(lands), turn)
             }
             At::Worktree { worker, number } => {
                 (job(heavy::LineJob::Gate(kind).of(&format!("{checkout}#{number}"))).of(Some(worker), None), Turn::Wait)
             }
         };
-        let beside = matches!(turn, Turn::Beside { .. });
-        let Some(mut rans) = self.heavy(job, turn).await?.filter(|_| !beside) else { return Ok(None) };
+        let mut rans = match self.heavy(job, turn).await? {
+            Took::Ran(rans) => rans,
+            Took::Waits => return Ok(Took::Waits),
+            Took::Beside => return Ok(Took::Beside),
+        };
         let ran = rans.pop().expect("one step");
-        self.gate_ran(checkout, here, rev, dirty, kind, ran).await.map(Some)
+        self.gate_ran(checkout, here, rev, dirty, kind, ran).await.map(Took::Ran)
     }
 
     /// Records how the `kind` gate of `checkout` ran on `rev` in `here` (unless `dirty`: its tree
