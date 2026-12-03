@@ -122,28 +122,22 @@ impl Stack {
         };
         let leave = (0..ls.len()).find_map(|i| why(i).map(|w| (i, w)));
         let cut = leave.map_or(ls.len(), |(i, _)| i);
-        let from = |i: usize, j: usize, why: Leave| Leaving {
-            why,
-            worker: ls[i].worker,
-            layers: ls[i..j].iter().rev().cloned().collect(),
-        };
+        let from = |i: usize, j: usize, why: Leave| Leaving { why, layers: ls[i..j].iter().rev().cloned().collect() };
         let lands = landable.min(cut);
         let push = (lands > 0).then(|| {
-            let commit = ls[lands - 1].green.clone().expect("landable");
-            let then = (lands < cut && ls[lands].on != commit).then(|| from(lands, cut, Leave::NotOnPushed));
-            let (layers, requiring) = (ls[..lands].to_vec(), ls[0].on.clone());
-            Push { layers, commit, requiring, refused: from(0, cut, Leave::TipMoved), then }
+            let pushed = ls[lands - 1].green.as_deref();
+            let then =
+                (lands < cut && Some(ls[lands].on.as_str()) != pushed).then(|| from(lands, cut, Leave::NotOnPushed));
+            Push { layers: ls[..lands].to_vec(), refused: from(0, cut, Leave::TipMoved), then }
         });
         // What is left once the decision is carried out, the push gone through: layers [lands, kept).
         let kept = if push.as_ref().is_some_and(|p| p.then.is_some()) { lands } else { cut };
-        let tell = leave.filter(|(_, why)| *why == Leave::Red).map(|(i, _)| ls[i].clone());
         let gate = (lands..kept).filter(|i| waits(*i)).map(|i| ls[i].clone()).collect();
         // A layer that left once its gate ran (its red told among them) is stacked again on the
         // next tick, its gate ended by then; the cache slot of one whose gate runs is held till then.
-        let later = |i: usize| i >= kept && !waits(i);
         let busy = |i: &usize| (*i < kept && !ls[*i].gated()) || (*i >= kept && at(*i).gate_runs);
         let mut taken: Vec<usize> = (lands..ls.len()).filter(busy).map(|i| ls[i].slot).collect();
-        let stays = |w: Uuid| ls.iter().position(|l| l.worker == w).is_some_and(|i| i < kept || later(i));
+        let stays = |w: Uuid| ls.iter().position(|l| l.worker == w).is_some_and(|i| i < kept || !waits(i));
         let mut stack = Vec::new();
         for a in seen.asks.iter().filter(|a| !stays(**a)) {
             let slot = (0..).find(|s| !taken.contains(s)).expect("a free slot");
@@ -151,7 +145,7 @@ impl Stack {
             stack.push((*a, slot));
         }
         let below = (kept > lands).then(|| ls[kept - 1].clone());
-        Decision { leaving: leave.map(|(i, why)| from(i, ls.len(), why)), push, tell, gate, below, stack }
+        Decision { leaving: leave.map(|(i, why)| from(i, ls.len(), why)), push, gate, below, stack }
     }
 }
 
@@ -204,20 +198,15 @@ pub enum Leave {
 /// A layer that leaves the stack, and every layer above it.
 pub struct Leaving {
     pub why: Leave,
-    /// The worker of the lowest layer that leaves.
-    pub worker: Uuid,
-    /// Top first; those above it go with it.
+    /// Top first; the last is the one that leaves, those above go with it.
     pub layers: Vec<Layer>,
 }
 
 /// What lands: proving pushed, in one push requiring the tip the bottom merged onto.
 pub struct Push {
-    /// Bottom first: each lands.
+    /// Bottom first: each lands; proving moves to the top one's green commit, requiring the
+    /// tip the bottom one merged onto.
     pub layers: Vec<Layer>,
-    /// The commit proving moves to: the top one's green commit.
-    pub commit: String,
-    /// The tip the push requires.
-    pub requiring: String,
     /// What leaves if the push is refused: every layer.
     pub refused: Leaving,
     /// What leaves once it is pushed, if any.
@@ -225,13 +214,11 @@ pub struct Push {
 }
 
 /// A pass over a checkout's stack ([`Stack::decide`]), carried out in this order: what leaves,
-/// what lands (if refused, nothing more this pass), whose red is told, the gates asked for again,
-/// and those stacked on top.
+/// what lands (if refused, nothing more this pass), the red told of what left for it, the gates
+/// asked for again, and those stacked on top.
 pub struct Decision {
     pub leaving: Option<Leaving>,
     pub push: Option<Push>,
-    /// The red layer whose worker is told; it left with `leaving`.
-    pub tell: Option<Layer>,
     /// The layers whose gates neither run nor ended: each is asked for again.
     pub gate: Vec<Layer>,
     /// The top of what is left, the first of `stack` merges onto; none, onto the proving tip.

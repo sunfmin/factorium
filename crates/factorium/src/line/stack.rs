@@ -16,8 +16,8 @@ use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Lines};
 use factorium_domain::line_id;
 use factorium_domain::stack::{
-    Green, GreenLayer, LandStack, Layer, LayerSeen, Leaving, OfLayer, Push, Red, RedLayer, Seen, Stack, StackLanding,
-    Stacking, Stacks, Unstack, stack_id,
+    Green, GreenLayer, LandStack, Layer, LayerSeen, Leave, Leaving, OfLayer, Push, Red, RedLayer, Seen, Stack,
+    StackLanding, Stacking, Stacks, Unstack, stack_id,
 };
 use factorium_domain::worker::{self as w, Workers};
 use factorium_host::Git;
@@ -62,7 +62,7 @@ impl App {
                 Err(retry) => return Ok((vec![retry], false)),
             }
         }
-        if let Some(layer) = d.tell {
+        if let Some(layer) = d.leaving.filter(|l| l.why == Leave::Red).and_then(|mut l| l.layers.pop()) {
             let (worker, (why, kind), files) = (layer.worker, layer.red.expect("red"), layer.regenerated);
             did.push(self.red(w::Red { worker, why, kind, files, tip: None, moved: false, moved_max: 0 }).await?);
         }
@@ -224,14 +224,15 @@ impl App {
     /// stack's bottom merged onto, to the deepest landable layer's commit, each of them recorded
     /// and its worker ended. Answers what landed, or, the push refused, why it is retried.
     async fn push_stack(&self, c: &Checkout, git: &Git, push: &Push) -> Answer<Result<Vec<Value>, Value>> {
-        if let Err(e) = git.push_requiring(&push.commit, &c.proving, Some(&push.requiring)) {
+        let (first, last) = (&push.layers[0], push.layers.last().expect("a layer lands"));
+        let pushed = last.green.clone().expect("landable");
+        if let Err(e) = git.push_requiring(&pushed, &c.proving, Some(&first.on)) {
             self.unstack(&c.name, &push.refused).await?;
             return Ok(Err(json!({ "stack": c.name, "retry": e })));
         }
-        let last = push.layers.last().expect("a layer lands");
         let mut did = Vec::new();
         for layer in &push.layers {
-            let commit = if layer.worker == last.worker { push.commit.clone() } else { layer.merged.clone() };
+            let commit = if layer.worker == last.worker { pushed.clone() } else { layer.merged.clone() };
             let urgent = self.went_ahead(c, layer).await?;
             let (checkout, number) = (c.name.clone(), layer.number);
             self.submit::<line::RecordLanding>(line::Landed { checkout, number, commit: commit.clone() }).await?;
@@ -270,7 +271,11 @@ impl App {
     /// Takes what is `leaving` off `checkout`'s stack: the gates of those that run end, the work
     /// dirs of those that wait go.
     async fn unstack(&self, checkout: &str, leaving: &Leaving) -> Answer<()> {
-        self.submit::<Unstack>(OfLayer { checkout: checkout.into(), worker: leaving.worker }).await?;
+        self.submit::<Unstack>(OfLayer {
+            checkout: checkout.into(),
+            worker: leaving.layers.last().expect("a layer leaves").worker,
+        })
+        .await?;
         for layer in leaving.layers.iter().filter(|l| !l.gated()) {
             if self.gate_runs(checkout, layer) {
                 self.unqueue_beside::<Moving>(|m| of_layer(m, checkout, layer)).await?;
