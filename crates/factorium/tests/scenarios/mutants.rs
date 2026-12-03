@@ -118,8 +118,11 @@ async fn a_tick_goes_on_while_the_mutants_listing_runs() {
     let quick = std::time::Duration::from_secs(20);
     let mut lines = Vec::new();
     for _ in 0..10 {
-        bounded("its line move ending", w.app.held_ended()).await;
+        // Until the listing starts, what runs beside is waited out; once it runs, the tick is not.
         let ran = listed(&w);
+        if ran == 0 {
+            bounded("its line move ending", w.app.held_ended()).await;
+        }
         let t = tokio::time::timeout(quick, w.tick_alone()).await.expect("a tick while the listing runs");
         lines.extend(t.lines);
         if ran == 1 {
