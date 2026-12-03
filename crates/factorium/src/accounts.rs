@@ -29,8 +29,6 @@ pub(crate) fn engine_commands(kept: &BTreeMap<String, String>) -> BTreeMap<Strin
 pub(crate) struct Shown {
     /// Its engine: a harness's key.
     pub(crate) engine: String,
-    /// Its bound login's home, where that login is; `None`: a portable login.
-    pub(crate) home: Option<PathBuf>,
     /// Why no session may start on it here, if none may.
     pub(crate) unusable: Option<String>,
 }
@@ -124,8 +122,6 @@ impl App {
         let shown = self.stablehand(&["account", "show", name])?;
         let a = &shown["account"];
         let engine = a["engine"].as_str().unwrap_or_default().to_string();
-        let bound = a["login"] == "bound";
-        let home = a["home"].as_str().filter(|_| bound).map(PathBuf::from);
         let here = factorium_harness::account::this_machine().ok();
         let machine = a["machine"].as_str();
         let unusable = if Harness::read(&engine).is_none() {
@@ -139,14 +135,7 @@ impl App {
         } else {
             None
         };
-        Ok(Shown { engine, home, unusable })
-    }
-
-    /// The home this host keeps for sessions of `harness` on `account`'s
-    /// bound login, where its login files are linked; `None`: a portable
-    /// login, or stablehand could not say.
-    pub(crate) fn account_home(&self, harness: Harness, account: &str) -> Option<PathBuf> {
-        self.kept_account(account).ok()?.home.map(|_| self.data().kept_on(harness.key(), account))
+        Ok(Shown { engine, unusable })
     }
 
     /// What a session on `account` is handed of its login (`stablehand

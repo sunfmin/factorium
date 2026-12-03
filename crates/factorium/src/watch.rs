@@ -50,11 +50,12 @@ impl App {
             Err(r) if r.code == "no_harness" => return Ok(None),
             Err(r) => return Err(r),
         };
-        let Opened { terminal, typed, rules, .. } = self.open_session(Role::Watch, &pick)?;
+        let Opened { terminal, typed, rules, home, .. } = self.open_session(Role::Watch, &pick)?;
         self.submit::<StartWatch>(watch::Started {
             terminal: terminal.clone(),
             harness: pick.harness.key().into(),
             account: pick.account.clone(),
+            home: Some(home),
             rules,
         })
         .await?;

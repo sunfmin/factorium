@@ -125,6 +125,12 @@ impl Home {
         Home { dir, text }
     }
 
+    /// The home a session's start record keeps: the one `Harness::home`
+    /// decided at its start, read back, never decided again.
+    pub fn recorded(dir: impl Into<PathBuf>) -> Home {
+        Home::new(dir.into())
+    }
+
     /// The directory itself.
     pub fn path(&self) -> &Path {
         &self.dir

@@ -33,6 +33,10 @@ pub struct Started {
     pub attempt: u32,
     pub harness: String,
     pub account: Option<String>,
+    /// Where its session keeps its files, as `Harness::home` decided it at
+    /// its start: every reader of its session files reads there. `None`:
+    /// started before the home was recorded.
+    pub home: Option<String>,
     pub model: Option<String>,
     pub worktree: String,
     pub branch: String,
