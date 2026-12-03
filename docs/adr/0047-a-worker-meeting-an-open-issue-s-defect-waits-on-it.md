@@ -17,7 +17,7 @@ Nothing at filing told a worker that an open issue for the same thing
 existed: `worker file` answered with no open issue of the target checkout,
 and the skill that files issues read open issues only to find blocks. A
 rule in a skill's prose is missed by the worker that needs it most, the one
-in a hurry to get back to its own issue.
+in a hurry.
 
 ## Decision
 
@@ -46,9 +46,7 @@ in a hurry to get back to its own issue.
 - The window is wide enough for one dependency moving under several
   checkouts on one afternoon (the source's five filings came within 4.5
   minutes; bumps of one library across checkouts come within hours), and
-  short enough that a busy checkout's listing stays a few lines. Issues
-  naming the same base commit are not matched apart: within the window the
-  listing already holds them.
+  short enough that a busy checkout's listing stays a few lines.
 
 ## Consequences
 
