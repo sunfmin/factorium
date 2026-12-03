@@ -294,3 +294,32 @@ async fn a_quoted_reply_applied_whose_reply_feishu_refuses_stands_and_is_not_app
     assert_eq!(comments(&w, 1).await, vec!["go on".to_string()], "applied once");
     assert_eq!(w.replies().len(), 1, "its reply sent once Feishu takes it: {:?}", w.replies());
 }
+
+/// A tap the running daemon hears between its ticks is applied, and its card answered, at
+/// once: in the wait after its first tick, before any second.
+#[tokio::test]
+async fn a_tap_heard_between_ticks_is_applied_and_answered_before_the_next_tick() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
+    w.app.settings_set(Some("tick_every"), Some(600)).await.unwrap();
+    let stop = AtomicBool::new(false);
+    let between = async {
+        // Its first tick done, it waits, asleep on the clock; the tap comes then.
+        w.until(async || w.clock.asleep() == 1).await;
+        assert!(w.feed(TAPS, &tap("e1", &msgs[0], json!({"act": "ready", "issue": "web#1"}), None)));
+        // A slice of the wait on, far short of the next tick.
+        w.clock.advance(100);
+        w.until(async || !w.host.lark.lock().unwrap().answered.is_empty()).await;
+        stop.store(true, Ordering::Relaxed);
+        w.clock.advance(100);
+    };
+    let (ran, ()) =
+        tokio::time::timeout(crate::fixture::STUCK, async { tokio::join!(w.app.run(&stop, None), between) })
+            .await
+            .expect("the tap is heard between ticks");
+    assert_eq!(ran.unwrap()["ticks"], 1, "no tick came after the one before the tap");
+    assert_eq!(issue(&w, 1).await["status"], "ready");
+    let (token, shown) = answered(&w);
+    assert_eq!(token, "c-e1");
+    assert!(shown.contains("✓ 已处理 · web#1"), "{shown}");
+}
