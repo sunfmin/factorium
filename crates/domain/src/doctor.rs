@@ -417,11 +417,12 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
         add(
             format!("daemon:slow-tick:{}", slow.longest.step),
             format!(
-                "a daemon tick took {} s, past half the hang bound, {} min ago; it spent {} s in {}",
+                "a daemon tick took {} s, past half the hang bound, {} min ago; it spent {} s in {}{}",
                 slow.took_ms / 1000,
                 (now - slow.at) / 60_000,
                 slow.longest.ms / 1000,
-                slow.longest.step
+                slow.longest.step,
+                slow.error.as_ref().map(|e| format!("; the tick failed: {e}")).unwrap_or_default()
             ),
             "find what that step waits for (a child process, the network, a lock: `sample` the daemon while it \
              runs) and move it beside the ticks, as the lines' gates are; twice as slow reads as a hung daemon",
@@ -439,11 +440,21 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
         );
     }
     if let Some(r) = &seen.daemon.refused {
+        let (links, runs) = match &r.back {
+            Some(back) => (
+                "which Homebrew linked",
+                format!(
+                    "Homebrew's link is put back to factorium {back}, which the daemon runs, and the keg of {} kept",
+                    r.version
+                ),
+            ),
+            None => ("which Homebrew links", "the old binary runs on".into()),
+        };
         add(
             format!("daemon:refused:{}", r.version),
-            format!("the daemon does not swap to factorium {}, which Homebrew links: {}", r.version, r.why),
+            format!("the daemon does not swap to factorium {}, {links}: {}", r.version, r.why),
             &format!(
-                "the old binary runs on; fix what the error names (the copy it names is kept for a look) and cut a \
+                "{runs}; fix what the error names (the copy it names is kept for a look) and cut a \
                  newer version; the daemon swaps to that once Homebrew links it and it proves, never to {}",
                 r.version
             ),

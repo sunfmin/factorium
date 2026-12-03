@@ -5,7 +5,8 @@
 //! ([`Stack::landable`]), and whose red is told now, the first above them
 //! ([`Stack::red`]): a merge stacked on a red one is red with it. The app
 //! merges, gates and pushes; the stack records each layer, how its gate
-//! ended, and what left it.
+//! ended, and what left it; each pass it decides from one look at the checkout what leaves, what
+//! lands, whose red is told and what is gated and stacked ([`Stack::decide`]).
 
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
@@ -83,18 +84,147 @@ impl Stack {
         self.layers.iter().find(|l| l.worker == worker)
     }
 
-    /// The lowest cache slot no layer whose gate has not ended holds: an
-    /// ended one's work dir is gone.
-    pub fn free_slot(&self) -> usize {
-        let held = |s: usize| self.layers.iter().any(|l| !l.gated() && l.slot == s);
-        (0..).find(|s| !held(*s)).expect("a free slot")
+    /// A pass over the stack, decided from what the app sees of it now (ADR 0019): which layer
+    /// leaves first, with every layer above it, and why; what lands, in one push; whose red is
+    /// told; whose gate is asked for again; and which landings go on top, each in which cache
+    /// slot. Every rule for a layer leaving the stack is here, the lowest one that holds wins:
+    /// - its worker no longer asks to land, or its branch moved since it merged;
+    /// - its gate is red, every gate below it green: its worker is told;
+    /// - the first whose gate neither runs nor ended, while landings are held, or while an
+    ///   urgent landing not stacked asks (it goes below it, those that left stacked above it);
+    /// - one whose gate waits its turn and whose work dir is gone (its gate ended early);
+    /// - every layer, when the push is refused: proving moved under the stack;
+    /// - the layer above those pushed, merged onto a commit that is not the one pushed.
+    pub fn decide(&self, seen: &Seen) -> Decision {
+        let ls = &self.layers;
+        let at = |i: usize| seen.layers.get(i).cloned().unwrap_or_default();
+        let waits = |i: usize| !ls[i].gated() && !at(i).gate_runs;
+        let first_waiting = (0..ls.len()).find(|i| waits(*i));
+        let urgent = seen.urgent.iter().any(|a| self.of(*a).is_none());
+        let landable = self.landable().len();
+        let why = |i: usize| {
+            let s = at(i);
+            if !s.landing {
+                Some(Leave::NotLanding)
+            } else if s.head.as_deref() != Some(ls[i].head.as_str()) {
+                Some(Leave::Moved)
+            } else if self.red().is_some_and(|r| r.worker == ls[i].worker) {
+                Some(Leave::Red)
+            } else if first_waiting == Some(i) && seen.held {
+                Some(Leave::Held)
+            } else if first_waiting == Some(i) && urgent {
+                Some(Leave::Urgent)
+            } else if waits(i) && !s.dir {
+                Some(Leave::NoWorkDir)
+            } else {
+                None
+            }
+        };
+        let leave = (0..ls.len()).find_map(|i| why(i).map(|w| (i, w)));
+        let cut = leave.map_or(ls.len(), |(i, _)| i);
+        let from = |i: usize, j: usize, why: Leave| Leaving { why, layers: ls[i..j].iter().rev().cloned().collect() };
+        let lands = landable.min(cut);
+        let push = (lands > 0).then(|| {
+            let pushed = ls[lands - 1].green.as_deref();
+            let then =
+                (lands < cut && Some(ls[lands].on.as_str()) != pushed).then(|| from(lands, cut, Leave::NotOnPushed));
+            Push { layers: ls[..lands].to_vec(), refused: from(0, cut, Leave::TipMoved), then }
+        });
+        // What is left once the decision is carried out, the push gone through: layers [lands, kept).
+        let kept = if push.as_ref().is_some_and(|p| p.then.is_some()) { lands } else { cut };
+        let gate = (lands..kept).filter(|i| waits(*i)).map(|i| ls[i].clone()).collect();
+        // A layer that left once its gate ran (its red told among them) is stacked again on the
+        // next tick, its gate ended by then; the cache slot of one whose gate runs is held till then.
+        let busy = |i: &usize| (*i < kept && !ls[*i].gated()) || (*i >= kept && at(*i).gate_runs);
+        let mut taken: Vec<usize> = (lands..ls.len()).filter(busy).map(|i| ls[i].slot).collect();
+        let stays = |w: Uuid| ls.iter().position(|l| l.worker == w).is_some_and(|i| i < kept || !waits(i));
+        let mut stack = Vec::new();
+        for a in seen.asks.iter().filter(|a| !stays(**a)) {
+            let slot = (0..).find(|s| !taken.contains(s)).expect("a free slot");
+            taken.push(slot);
+            stack.push((*a, slot));
+        }
+        let below = (kept > lands).then(|| ls[kept - 1].clone());
+        Decision { leaving: leave.map(|(i, why)| from(i, ls.len(), why)), push, gate, below, stack }
     }
+}
 
-    /// The layer of `worker` and those above it, top first: what leaves when it does.
-    pub fn from(&self, worker: Uuid) -> Vec<Layer> {
-        let at = self.layers.iter().position(|l| l.worker == worker).unwrap_or(self.layers.len());
-        self.layers[at..].iter().rev().cloned().collect()
-    }
+/// What the app sees of a stacked layer now, for [`Stack::decide`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LayerSeen {
+    /// Its worker still asks to land.
+    pub landing: bool,
+    /// Its worker's branch head now; none, unread.
+    pub head: Option<String>,
+    /// Its gate runs beside the ticks, or waits its turn there.
+    pub gate_runs: bool,
+    /// Its work dir is there.
+    pub dir: bool,
+}
+
+/// What the app sees of a checkout's stack and its line now: the one snapshot a pass decides on.
+pub struct Seen {
+    /// Each layer's, bottom first, one per layer of the stack.
+    pub layers: Vec<LayerSeen>,
+    /// The checkout's landings are held.
+    pub held: bool,
+    /// Those that ask to land, in the order they stack; none while held.
+    pub asks: Vec<Uuid>,
+    /// Those of them whose issue is urgent.
+    pub urgent: Vec<Uuid>,
+}
+
+/// Why a layer leaves the stack, with every layer above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leave {
+    /// Its worker no longer asks to land.
+    NotLanding,
+    /// Its worker's branch moved since it merged: it lands again.
+    Moved,
+    /// Its gate is red, every gate below it green: its worker is told.
+    Red,
+    /// Its gate waits its turn while landings are held.
+    Held,
+    /// Its gate waits its turn while an urgent landing goes below it.
+    Urgent,
+    /// Its gate waits its turn and its work dir is gone.
+    NoWorkDir,
+    /// The push was refused: proving moved since the stack's bottom merged onto it.
+    TipMoved,
+    /// It merged onto a commit that is not the one pushed (the layer below amended its records).
+    NotOnPushed,
+}
+
+/// A layer that leaves the stack, and every layer above it.
+pub struct Leaving {
+    pub why: Leave,
+    /// Top first; the last is the one that leaves, those above go with it.
+    pub layers: Vec<Layer>,
+}
+
+/// What lands: proving pushed, in one push requiring the tip the bottom merged onto.
+pub struct Push {
+    /// Bottom first: each lands; proving moves to the top one's green commit, requiring the
+    /// tip the bottom one merged onto.
+    pub layers: Vec<Layer>,
+    /// What leaves if the push is refused: every layer.
+    pub refused: Leaving,
+    /// What leaves once it is pushed, if any.
+    pub then: Option<Leaving>,
+}
+
+/// A pass over a checkout's stack ([`Stack::decide`]), carried out in this order: what leaves,
+/// what lands (if refused, nothing more this pass), the red told of what left for it, the gates
+/// asked for again, and those stacked on top.
+pub struct Decision {
+    pub leaving: Option<Leaving>,
+    pub push: Option<Push>,
+    /// The layers whose gates neither run nor ended: each is asked for again.
+    pub gate: Vec<Layer>,
+    /// The top of what is left, the first of `stack` merges onto; none, onto the proving tip.
+    pub below: Option<Layer>,
+    /// Each worker that goes on top, in order, and the cache slot its gate takes.
+    pub stack: Vec<(Uuid, usize)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -174,29 +304,33 @@ command!(StackLanding, "stack.push", Stacks, Stacking, |p| stack_id(&p.checkout)
 pub struct Green {
     pub checkout: String,
     pub worker: Uuid,
+    /// The merge its gate ran on.
+    pub merged: String,
     pub commit: String,
 }
 
+// A gate ended on a merge that left the stack while it ran is let be: nothing recorded.
 command!(GreenLayer, "stack.green", Stacks, Green, |p| stack_id(&p.checkout), |s, p, now| {
-    if s.of(p.worker).is_none() {
-        return no("not_stacked", "the worker's landing is not in the stack");
-    }
-    Ok(vec![StackEvent::LayerGreen { worker: p.worker, commit: p.commit.clone() }])
+    Ok(gated(s, p.worker, &p.merged, || StackEvent::LayerGreen { worker: p.worker, commit: p.commit.clone() }))
 });
+
+/// The event of a gate that ended on `merged` of `worker`'s layer, if the stack holds that merge.
+fn gated(s: &Stack, worker: Uuid, merged: &str, event: impl FnOnce() -> StackEvent) -> Vec<StackEvent> {
+    s.of(worker).filter(|l| l.merged == merged).map(|_| event()).into_iter().collect()
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Red {
     pub checkout: String,
     pub worker: Uuid,
+    /// The merge its gate ran on.
+    pub merged: String,
     pub why: String,
     pub kind: RedKind,
 }
 
 command!(RedLayer, "stack.red", Stacks, Red, |p| stack_id(&p.checkout), |s, p, now| {
-    if s.of(p.worker).is_none() {
-        return no("not_stacked", "the worker's landing is not in the stack");
-    }
-    Ok(vec![StackEvent::LayerRed { worker: p.worker, why: p.why.clone(), kind: p.kind }])
+    Ok(gated(s, p.worker, &p.merged, || StackEvent::LayerRed { worker: p.worker, why: p.why.clone(), kind: p.kind }))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

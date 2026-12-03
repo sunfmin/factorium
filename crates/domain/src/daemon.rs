@@ -37,6 +37,10 @@ pub struct RolledBack {
 pub struct Refused {
     pub version: String,
     pub why: String,
+    /// The version the daemon runs, which it linked back in this one's
+    /// place; `None`: the link was not put back.
+    #[serde(default)]
+    pub back: Option<String>,
 }
 
 /// The daemon's last try to install the newest version of its own formula
@@ -55,17 +59,42 @@ pub struct Step {
     pub ms: i64,
 }
 
-/// A tick's steps as each ends, on the app's clock, in order.
+/// A tick's steps as each ends, on the app's clock, in order. A step is
+/// named either as it ends ([`Steps::ended`]) or as it begins
+/// ([`Steps::begin`]): one named as it begins is the one that failed when its
+/// work returns an error, and its time is charged to it, not to the next step
+/// to end: a 140 s settle that failed once read as a slow proof.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Steps {
     last: i64,
+    running: Option<String>,
     pub all: Vec<Step>,
 }
 
 impl Steps {
     /// A tick that starts `now`.
     pub fn at(now: i64) -> Self {
-        Steps { last: now, all: Vec::new() }
+        Steps { last: now, running: None, all: Vec::new() }
+    }
+
+    /// `step` begins `now`; the one begun before, if any, ends.
+    pub fn begin(&mut self, step: &str, now: i64) {
+        self.end(now);
+        self.running = Some(step.into());
+    }
+
+    /// The step begun last, if it runs still, ends `now`.
+    pub fn end(&mut self, now: i64) {
+        if let Some(step) = self.running.take() {
+            self.ended(&step, now);
+        }
+    }
+
+    /// The step begun last, if it runs still, failed `now`: it ends as `<step> (failed)`.
+    pub fn failed(&mut self, now: i64) {
+        if let Some(step) = self.running.take() {
+            self.ended(&format!("{step} (failed)"), now);
+        }
     }
 
     /// `step` ended `now`.
@@ -91,13 +120,15 @@ impl Steps {
 pub const QUICK_TICKS_RESOLVE: u32 = 5;
 
 /// A tick that took past half the hang bound: when it ended, how long it
-/// took, ms, the step it spent most in, and the quick ticks in a row since,
-/// counted up to [`QUICK_TICKS_RESOLVE`].
+/// took, ms, the step it spent most in, why it failed, if it did, and the
+/// quick ticks in a row since, counted up to [`QUICK_TICKS_RESOLVE`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SlowTick {
     pub at: i64,
     pub took_ms: i64,
     pub longest: Step,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(default)]
     pub quick_since: u32,
 }
@@ -220,6 +251,7 @@ command!(NoteTick, "daemon.tick", Daemons, Ticked, |_p| daemon_id(), |s, p, now|
             at: now.0,
             took_ms: *took_ms,
             longest: longest.clone(),
+            error: p.error.clone(),
             quick_since: 0,
         })),
         None if s.slow.as_ref().is_some_and(SlowTick::stands) => events.push(DaemonEvent::TickQuick),
@@ -248,10 +280,16 @@ pub struct Swap {
     /// The linked binary whose proof failed; `None`: the link names this
     /// binary's version, or one that proved.
     pub refused: Option<Refused>,
+    /// The version the link names.
+    #[serde(default)]
+    pub links: String,
 }
 
+// A refusal the daemon linked back from stands while the link names the version it put back.
 command!(NoteSwap, "daemon.swap", Daemons, Swap, |_p| daemon_id(), |s, p, now| {
-    crate::only(p.refused != s.refused, DaemonEvent::SwapRefused(p.refused.clone()))
+    let back = s.refused.as_ref().and_then(|r| r.back.as_ref());
+    let put_back = p.refused.is_none() && back.is_some_and(|b| *b == p.links);
+    crate::only(p.refused != s.refused && !put_back, DaemonEvent::SwapRefused(p.refused.clone()))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

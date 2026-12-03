@@ -12,6 +12,7 @@ use factorium_domain::checkout::Checkout;
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::stack::{Stacks, stack_id};
+use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker as w;
 use factorium_host::Git;
 use serde::Serialize;
@@ -31,17 +32,16 @@ pub struct Fetched {
 }
 
 impl App {
-    /// Fetches each of `checkouts` whose line has work, at once; answers each fetch.
-    pub(super) async fn fetch_lines(&self, checkouts: &[Checkout]) -> Answer<Vec<Fetched>> {
-        let landing: Vec<String> = (self.live_workers().await?.into_iter())
-            .filter(|w| w.state.status == w::Status::Landing)
-            .map(|w| w.checkout)
-            .collect();
+    /// Fetches each of `checkouts` whose line has work, at once; answers each fetch. `live`: the
+    /// live workers, of whom those asking to land give their checkout work.
+    pub(super) async fn fetch_lines(&self, checkouts: &[Checkout], live: &[WorkerRow]) -> Answer<Vec<Fetched>> {
+        let landing: Vec<&str> =
+            live.iter().filter(|w| w.state.status == w::Status::Landing).map(|w| w.checkout.as_str()).collect();
         let mut due = Vec::new();
         for c in checkouts {
             let l = self.state::<Lines>(line_id(&c.name)).await?;
             let stacked = !self.state::<Stacks>(stack_id(&c.name)).await?.layers.is_empty();
-            if stacked || landing.contains(&c.name) || !l.unpromoted.is_empty() || !l.uncut.is_empty() {
+            if stacked || landing.contains(&c.name.as_str()) || !l.unpromoted.is_empty() || !l.uncut.is_empty() {
                 due.push(c.clone());
             }
         }

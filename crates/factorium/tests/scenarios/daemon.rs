@@ -613,6 +613,37 @@ async fn a_tick_past_half_the_hang_bound_is_a_finding_naming_its_longest_step() 
     assert!(doctor["slow_tick"]["at"].as_i64() > Some(first), "a newer slow tick: {}", doctor["slow_tick"]);
 }
 
+/// A tick whose pass fails charges the time it spent up to the
+/// failure to the step it failed in, not to proving the binary after it; the slow
+/// tick's finding names that step and quotes the tick's error.
+#[tokio::test]
+async fn a_slow_tick_whose_pass_fails_names_the_step_it_failed_in_and_its_error() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.done(&wk, "a.txt", "a\n").await;
+    w.gated().await;
+    // The landing's tick ends the worker: its terminal's close takes 70 s, and then
+    // the disk refuses to record it landed.
+    let clock = w.clock.clone();
+    *w.host.orca.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| clock.advance(70_000)));
+    w.disk_refuses("WorkerLanded", true);
+    let failed = w.app.tick().await.expect_err("the landing cannot be recorded");
+    assert!(failed.to_string().contains("disk I/O error"), "{failed}");
+    let doctor = w.app.doctor().await.unwrap();
+    let slow = &doctor["slow_tick"];
+    assert_eq!(slow["longest"]["step"], "the lines' moves (failed)", "{slow}");
+    assert!(slow["longest"]["ms"].as_i64().unwrap() >= 70_000, "{slow}");
+    let found = crate::fixture::findings(&doctor)
+        .iter()
+        .find(|f| f["key"] == "daemon:slow-tick:the lines' moves (failed)")
+        .unwrap_or_else(|| panic!("{doctor}"));
+    let what = found["what"].as_str().unwrap();
+    assert!(
+        what.contains("in the lines' moves (failed); the tick failed: ") && what.contains("disk I/O error"),
+        "{what}"
+    );
+}
+
 /// A tick's line in daemon.log says when it started, every step's ms in order,
 /// and how many live workers it watched, so a step past its bound is read from the log alone,
 /// not bounded by the tick's total less its longest; a process's first tick is logged always.
@@ -679,7 +710,7 @@ fn a_daemon_is_down_without_a_live_pid_its_lock_or_a_tick_within_the_bound() {
 #[test]
 fn a_refused_swap_stands_until_a_link_names_another() {
     let mut s = Daemon::default();
-    let r = Refused { version: "0.1.1".into(), why: "doctor failed".into() };
+    let r = Refused { version: "0.1.1".into(), why: "doctor failed".into(), back: None };
     Daemons::evolve(&mut s, DaemonEvent::SwapRefused(Some(r.clone())));
     Daemons::evolve(&mut s, DaemonEvent::TickDone);
     assert_eq!(s.refused, Some(r));
@@ -700,13 +731,30 @@ fn a_ticks_longest_step_is_the_first_that_took_longest() {
     assert_eq!(ms, [("a", 0), ("b", 30), ("c", 30), ("d", 10)], "every step's ms, in order");
 }
 
+/// A step named as it begins ends when the next begins, or as failed when its work
+/// returns an error: its time is its own, not the next step's to end.
+#[test]
+fn a_step_named_as_it_begins_is_charged_its_time_and_its_failure() {
+    let mut s = Steps::at(100);
+    s.begin("a", 100);
+    s.begin("b", 110);
+    s.failed(250);
+    s.begin("c", 250);
+    s.end(260);
+    s.end(270);
+    s.failed(280);
+    let ms: Vec<_> = s.all.iter().map(|s| (s.step.as_str(), s.ms)).collect();
+    assert_eq!(ms, [("a", 10), ("b (failed)", 140), ("c", 10)], "nothing runs after an end: {ms:?}");
+    assert_eq!(s.longest().step, "b (failed)");
+}
+
 #[test]
 fn a_tick_past_half_the_hang_bound_is_slow_and_kept_until_a_slower_one() {
     assert!(!slow(60_000, 10_000) && slow(60_001, 10_000), "half the two-minute floor");
     assert!(!slow(150_000, 60_000) && slow(150_001, 60_000), "half of five ticks");
     let mut s = Daemon::default();
     let step = Step { step: "lines".into(), ms: 90_000 };
-    let slow = SlowTick { at: 5, took_ms: 95_000, longest: step.clone(), quick_since: 0 };
+    let slow = SlowTick { at: 5, took_ms: 95_000, longest: step.clone(), error: None, quick_since: 0 };
     Daemons::evolve(&mut s, DaemonEvent::TickSlow(slow.clone()));
     Daemons::evolve(&mut s, DaemonEvent::TickDone);
     assert_eq!(s.slow, Some(slow), "a later tick does not clear it");

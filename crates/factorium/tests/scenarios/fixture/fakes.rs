@@ -476,7 +476,7 @@ impl FakeBrew {
         }
     }
 
-    fn answer(&mut self, root: &Path, args: &[&str]) -> Said {
+    fn answer(&mut self, root: &Path, args: &[&str], keeps_keg: bool) -> Said {
         let text =
             |ok: bool, out: String| Said { ok, out, err: if ok { String::new() } else { "Error: No such keg".into() } };
         let formula = args.last().copied().unwrap_or_default().to_string();
@@ -508,7 +508,7 @@ impl FakeBrew {
                 self.locked -= 1;
                 if let Some(v) = self.tap.get(&formula).filter(|_| self.holder_installs).cloned() {
                     self.installed.insert(formula.clone(), v.clone());
-                    link(root, &formula, &v, false);
+                    link(root, &formula, &v, Keg::Cleaned);
                 }
                 let cellar = root.join("brew/Cellar").join(&formula);
                 let err = format!(
@@ -524,7 +524,12 @@ impl FakeBrew {
             ["install" | "upgrade", _] => {
                 if let Some(v) = self.tap.get(&formula).filter(|_| !self.stuck) {
                     self.installed.insert(formula.clone(), v.clone());
-                    link(root, &formula, v, self.stale_link);
+                    let before = match (self.stale_link, keeps_keg) {
+                        (true, _) => Keg::Stale,
+                        (false, true) => Keg::Kept,
+                        (false, false) => Keg::Cleaned,
+                    };
+                    link(root, &formula, v, before);
                 }
                 text(true, format!("==> {} {formula}\n", args[0]))
             }
@@ -542,11 +547,21 @@ impl FakeBrew {
     }
 }
 
+/// What an install leaves of the keg before.
+#[derive(Clone, Copy, PartialEq)]
+enum Keg {
+    /// Removed, as Homebrew's install cleanup does.
+    Cleaned,
+    /// Kept, as with `HOMEBREW_NO_INSTALL_CLEANUP`.
+    Kept,
+    /// Removed, PATH's links left on it.
+    Stale,
+}
+
 /// Homebrew's layout, where a scenario made one for `formula`: version `v`
 /// in the cellar, its binaries copied from the version before, the opt link
-/// moved to it, and PATH's links to its binaries; or, `stale`, those left
-/// on the version before, which is removed.
-fn link(root: &Path, formula: &str, v: &str, stale: bool) {
+/// moved to it, and PATH's links to its binaries; the keg before as `before` says.
+fn link(root: &Path, formula: &str, v: &str, before: Keg) {
     let cellar = root.join("brew/Cellar").join(formula);
     let opt = root.join("brew/opt").join(formula);
     let Ok(was) = opt.canonicalize() else { return };
@@ -557,10 +572,11 @@ fn link(root: &Path, formula: &str, v: &str, stale: bool) {
         .unwrap();
     std::fs::remove_file(&opt).unwrap();
     std::os::unix::fs::symlink(cellar.join(v), &opt).unwrap();
-    if stale {
-        std::fs::remove_dir_all(was).unwrap();
-    } else {
+    if before != Keg::Stale {
         link_bin(root, formula);
+    }
+    if before != Keg::Kept && was != cellar.join(v).canonicalize().unwrap() {
+        std::fs::remove_dir_all(was).unwrap();
     }
 }
 
@@ -1542,6 +1558,10 @@ impl Programs for FakeHost {
     }
 
     fn run(&self, program: &str, args: &[&str]) -> Said {
+        self.run_env(program, args, &[])
+    }
+
+    fn run_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Said {
         self.ran.lock().unwrap().push(format!("{program} {}", args.join(" ")));
         if !self.found(program) {
             return Said { ok: false, out: String::new(), err: format!("{program}: not found") };
@@ -1553,7 +1573,8 @@ impl Programs for FakeHost {
                 if let Some(during) = during.flatten() {
                     during();
                 }
-                self.brew.lock().unwrap().answer(&self.root, args)
+                let keeps_keg = env.contains(&("HOMEBREW_NO_INSTALL_CLEANUP", "1"));
+                self.brew.lock().unwrap().answer(&self.root, args, keeps_keg)
             }
             "stablehand" => self.stablehand.lock().unwrap().answer(args, self.clock.now()),
             "slimfit" => {

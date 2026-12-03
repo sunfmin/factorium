@@ -4,7 +4,8 @@
 //! the watch's look. The host and the heavy queue are read once a pass
 //! ([`crate::load`]), after the lines' gates. No step waits for a heavy run:
 //! those run beside the ticks. Each tick is timed by its steps, and one past
-//! half the hang bound is kept for doctor, naming the step it spent most in.
+//! half the hang bound is kept for doctor, naming the step it spent most in:
+//! a tick that fails charges its time up to the failure to the step it failed in.
 //! The process that ticks, one per database, is [`process`].
 
 mod process;
@@ -117,7 +118,8 @@ tick! {
     watch: Option<Value> => merged quiet,
     /// Notices sent to the owner, cards replaced, and what failed.
     notices: Vec<Value> => merged logged,
-    /// The owner's answers on Feishu heard, applied or refused, and the listeners' standing.
+    /// The owner's answers on Feishu heard, applied or refused, and the listeners' standing;
+    /// the owner chat's turns and the tells read from the sessions; what those queued, sent.
     heard: Vec<Value> => merged logged,
     /// The binary to run in place of this one once the tick ends: Homebrew
     /// links another version of the daemon's own formula, whoever cut it.
@@ -153,6 +155,9 @@ impl Tick {
     }
 }
 
+/// A tick's last step: whether to swap to the linked binary, and its proof.
+const PROVING: &str = "proving the binary";
+
 impl App {
     pub(crate) async fn listed(&self) -> Answer<Vec<Checkout>> {
         self.rows(tracker::listed()).await
@@ -170,8 +175,13 @@ impl App {
         let mut steps = Steps::at(start);
         let mut done = self.pass(&mut steps).await;
         let error = done.as_ref().err().map(Refusal::to_string);
+        if error.is_some() {
+            // The time since the last step ended is the failing step's, not the proof's.
+            steps.failed(self.now());
+            steps.begin(PROVING, self.now());
+        }
         self.proving(error.as_deref()).await;
-        steps.ended("proving the binary", self.now());
+        steps.end(self.now());
         let took_ms = self.now() - start;
         let every = self.settings().await.unwrap_or_default().ms(Time::TickEvery);
         let longest = steps.longest();
@@ -193,63 +203,84 @@ impl App {
 
     async fn pass(&self, steps: &mut Steps) -> Answer<Tick> {
         let mut t = Tick::default();
+        steps.begin("settling the store", self.now());
         self.engine.settle().await?;
         let settings = self.settings().await?;
-        steps.ended("settling the store", self.now());
+        steps.begin("idle work's check and closing landed and finished issues", self.now());
+        // The live workers, read once here and handed to each step that reads them; read again
+        // only after a step that changes their statuses, before the steps that judge by them.
+        // Those that finish below without a landing are seen still by the lines' fetch and
+        // landings, which judge only those asking to land.
+        let mut live = self.live_workers().await?;
         // Idle work that ended, or yields: before the lines, so it never runs ahead of them.
-        t.idle.extend(self.idle_check().await?);
+        t.idle.extend(self.idle_check(&live).await?);
         t.closed = self.close_landed().await?;
         t.finished = self.finish_unlanded().await?;
         // Before the lines and the starts: which urgent issues halt heavy commands not urgent.
         self.note_halt().await?;
-        steps.ended("idle work's check and closing landed and finished issues", self.now());
+        steps.begin("the lines' moves", self.now());
         // The lines, as each says what is due.
         let checkouts = self.listed().await?;
-        let lines = self.asking_once(self.lines(&checkouts)).await?;
+        let lines = self.asking_once(self.lines(&checkouts, &mut live)).await?;
         (t.landed, t.lines, t.fetched, t.moves) = (lines.landed, lines.lines, lines.fetched, lines.moves);
-        steps.ended("the lines' moves", self.now());
+        steps.begin("bumps", self.now());
         t.bumped = self.bumps(&checkouts).await?;
-        steps.ended("bumps", self.now());
+        steps.begin("reading the host", self.now());
         // The host and the heavy queue, read once, after the lines' gates
         // ran: the workers' shares, admission and idle work all ask it.
         let load = self.load().await?;
         // A resource whose holder's waiter died is given back, on record.
         self.give_back(&load.queue, |pid| load.alive(pid)).await?;
-        steps.ended("reading the host", self.now());
+        steps.begin("watching workers", self.now());
         // Workers: their sessions, and their share of the host.
         let hold = settings.ms(Time::HoldBound);
-        let live = self.live_workers().await?;
         let workers: Vec<_> = live.iter().map(|w| w.worker).collect();
         t.live = workers.len();
         self.retry_workers(&workers).await?;
         t.seen = self.workers_health(&workers, |w| load.worker(w, self.now(), hold), &settings).await?;
-        steps.ended("watching workers", self.now());
-        t.roles = self.tell_role_changes().await?;
-        steps.ended("telling workers their role changed", self.now());
+        steps.begin("telling workers their role changed", self.now());
+        // Read again: watching ends a worker whose account is used up, and its observation
+        // sets others waiting or working; the start's cap and order count the live.
+        live = self.live_workers().await?;
+        t.roles = self.tell_role_changes(&live).await?;
+        steps.begin("starting a worker", self.now());
         // One start, if admission allows.
-        (t.started, t.held) = self.start_one(&load, &settings).await?;
-        steps.ended("starting a worker", self.now());
+        (t.started, t.held) = self.start_one(&load, &settings, &live).await?;
+        if t.started.is_some() {
+            // Read again: the worker it started keeps the host from idle.
+            live = self.live_workers().await?;
+        }
+        steps.begin("idle work's start", self.now());
         // Idle work, once the lines and the workers have what they need.
-        t.idle.extend(self.idle_start(&checkouts, &load, &settings).await?);
+        t.idle.extend(self.idle_start(&checkouts, &load, &settings, &live).await?);
         if admission::disk_short(&load.room(), &settings) {
             self.reclaim();
         }
-        steps.ended("idle work's start", self.now());
+        steps.begin("sweeping work dirs", self.now());
         // After every job this tick asked for asked: what none asked for is left over.
         t.work_dirs = self.sweep_work_dirs();
-        steps.ended("sweeping work dirs", self.now());
-        t.resumed = self.resume_parked().await?;
-        steps.ended("resuming parked workers", self.now());
+        steps.begin("resuming parked workers", self.now());
+        t.resumed = self.resume_parked(&live).await?;
+        steps.begin("the watch's look", self.now());
         t.watch = self.look_if_due(&settings).await?;
-        steps.ended("the watch's look", self.now());
-        // The owner's answers, then the notices: a card he answered is replaced this tick.
+        steps.begin("the owner's answers", self.now());
+        // The owner's side, each step on the one Feishu of this pass: his answers heard; then
+        // the sessions read, so that a message heard now starts its turn now; then what goes
+        // to him, what those queued first. After the look: the owner's part of a report it
+        // filed goes out this tick; and a card he answered is replaced this tick.
+        let feishu = self.feishu(&settings);
         // Boxed: its future, inline, would grow every tick's past a scenario thread's stack.
-        t.heard = Box::pin(self.hear(&settings, true)).await?;
-        // After the look: the owner's part of a report it filed goes out this tick.
-        t.notices = self.notify(&settings).await?;
-        steps.ended("notices to the owner", self.now());
+        t.heard = Box::pin(self.hear(feishu.as_ref(), &settings, true)).await?;
+        steps.begin("reading the owner's sessions", self.now());
+        t.heard.extend(Box::pin(self.read_sessions(feishu.as_ref(), &settings)).await?);
+        steps.begin("notices to the owner", self.now());
+        if let Some(f) = &feishu {
+            t.heard.extend(self.send_queued(f).await?);
+            t.notices = self.notify(f, &settings).await?;
+        }
+        steps.begin("upgrading from the tap", self.now());
         t.upgrade = self.upgrade_from_tap(&checkouts, &settings).await?;
-        steps.ended("upgrading from the tap", self.now());
+        steps.begin(PROVING, self.now());
         t.restart = self.swap_due(false).map(|b| b.to_string_lossy().into_owned());
         self.note_refusal().await?;
         Ok(t)
@@ -311,9 +342,10 @@ impl App {
     /// and to merge the proving tip;
     /// and each parked on its engine's limit, once it reset. Unparked
     /// first, so a restart that does not reach it leaves it to the watch.
-    async fn resume_parked(&self) -> Answer<Vec<Value>> {
+    /// Each of the `live` read as its state stands now: one ended since is not idle.
+    async fn resume_parked(&self, live: &[WorkerRow]) -> Answer<Vec<Value>> {
         let mut resumed = Vec::new();
-        for w in self.rows(tracker::workers(None, false)).await? {
+        for w in live {
             let wk = self.state::<Workers>(w.worker).await?;
             let idle = match wk.status {
                 WorkerStatus::Waiting => true,
