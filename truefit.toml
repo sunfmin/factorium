@@ -770,7 +770,7 @@ name = "heavy-release"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRelease.cfg"
 limit = 120
-commit = "COMMIT"
+commit = "3acf96e5711a9bb29e90181a0cc641a0ac83398e"
 covers = [
   { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
   { action = "Release", file = "crates/domain/src/heavy.rs", function = "EndHeavy, Queue::inside, Heavy::evolve (HeavyReleasing)" },
