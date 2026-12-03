@@ -19,6 +19,7 @@ use factorium_harness::{Ending, Given, Harness, Question};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::feishu::Feishu;
 use crate::{Answer, App, fail};
 
 /// The sessions run in `owner_chat_dir` that are read are Claude Code's: the owner's own, and
@@ -41,10 +42,21 @@ struct Mark {
 }
 
 impl App {
+    /// The sessions run in `owner_chat_dir` read, the tick's step: what they told the owner,
+    /// queued as tells ([`App::read_told`]); then each owner chat turn that ended replied and
+    /// each due started ([`App::chat_turns`]), while `feishu_owner` is set (`feishu` some).
+    pub(crate) async fn read_sessions(&self, feishu: Option<&Feishu<'_>>, settings: &Settings) -> Answer<Vec<Value>> {
+        let mut did = self.read_told(settings).await?;
+        if let Some(feishu) = feishu {
+            did.extend(self.chat_turns(feishu, settings).await?);
+        }
+        Ok(did)
+    }
+
     /// What the sessions run in `owner_chat_dir` said to the owner since the last tick, queued
     /// as tells; nothing while `feishu_owner` or `owner_chat_dir` is unset, and the marks
     /// dropped then, so that the next start sends nothing written before it.
-    pub(crate) async fn read_told(&self, settings: &Settings) -> Answer<Vec<Value>> {
+    async fn read_told(&self, settings: &Settings) -> Answer<Vec<Value>> {
         let path = self.data().told();
         let (Some(_), Some(dir)) = (settings.text(Text::FeishuOwner), settings.text(Text::OwnerChatDir)) else {
             let _ = std::fs::remove_file(&path);

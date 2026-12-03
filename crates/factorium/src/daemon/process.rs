@@ -8,7 +8,7 @@
 use factorium_domain::daemon::{self, Start, StartDaemon};
 use factorium_domain::doctor;
 use factorium_domain::settings::{Settings, Time};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::lock::{self, Taken};
 use crate::{Answer, App, Refusal};
@@ -215,6 +215,23 @@ impl App {
         };
         answer["watch_closed"] = json!(self.close_watch_session().await?);
         Ok(answer)
+    }
+
+    /// Between ticks: what the listeners printed, handled at once, as the tick's owner side
+    /// does, without restarting a listener or reading what the sessions told; nothing is read
+    /// of the store while they printed nothing to handle.
+    async fn hear_between(&self) -> Answer<Vec<Value>> {
+        if !self.any_heard() {
+            return Ok(Vec::new());
+        }
+        let settings = self.settings().await?;
+        let feishu = self.feishu(&settings);
+        let mut did = self.hear(feishu.as_ref(), &settings, false).await?;
+        if let Some(f) = &feishu {
+            did.extend(self.chat_turns(f, &settings).await?);
+        }
+        did.extend(self.send_queued(feishu.as_ref()).await?);
+        Ok(did)
     }
 }
 

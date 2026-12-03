@@ -52,18 +52,16 @@ impl App {
         Ok(history)
     }
 
-    /// The tick's notices: what it sent, replaced or failed to; none while
-    /// `feishu_owner` is unset.
-    pub(crate) async fn notify(&self, settings: &Settings) -> Answer<Vec<Value>> {
+    /// The tick's cards: what it sent, replaced or failed to; none while `feishu_owner` is
+    /// unset (`feishu` none).
+    pub(crate) async fn notify(&self, feishu: Option<&Feishu<'_>>, settings: &Settings) -> Answer<Vec<Value>> {
         let mut did = Vec::new();
-        let Some(owner) = settings.text(Text::FeishuOwner) else { return Ok(did) };
-        let now = self.now();
-        let offset = self.host.utc_offset(now);
-        let feishu = Feishu { programs: self.host.programs(), owner, offset, now };
+        let Some(feishu) = feishu else { return Ok(did) };
+        let (now, offset) = (feishu.now, feishu.offset);
         let mut log = self.state::<NoticeLog>(notice::notices_id()).await?;
         for a in self.ask_notices().await? {
             self.send_once(
-                &feishu,
+                feishu,
                 &log,
                 Key::Ask { issue: a.issue.to_string(), since: a.since },
                 Notice::Ask(a),
@@ -77,7 +75,7 @@ impl App {
         for r in w.reports.iter().filter(|r| r.at > now - DAY) {
             let Some(text) = r.human.clone() else { continue };
             let h = Human { round: r.round, episode: r.episode.clone(), text, at: r.at };
-            self.send_once(&feishu, &log, Key::Human(r.round), Notice::Human(h), &mut did).await?;
+            self.send_once(feishu, &log, Key::Human(r.round), Notice::Human(h), &mut did).await?;
         }
         let slot = digest_slot(settings, now, offset);
         if log.digest_due(slot) {
@@ -95,12 +93,12 @@ impl App {
                 let entries = parts.get(part).cloned().unwrap_or_default();
                 let d = Digest { until: cut.until, part, of: cut.parts, entries };
                 let key = Key::Digest { until: cut.until, part };
-                self.send_once(&feishu, &log, key, Notice::Digest(d), &mut did).await?;
+                self.send_once(feishu, &log, key, Notice::Digest(d), &mut did).await?;
             }
         }
-        self.settle_asks(&feishu, &log, &mut did).await?;
-        self.mark_digests(&feishu, &log, &mut did).await?;
-        self.follow_answers(&feishu, settings, &log, &mut did).await?;
+        self.settle_asks(feishu, &log, &mut did).await?;
+        self.mark_digests(feishu, &log, &mut did).await?;
+        self.follow_answers(feishu, settings, &log, &mut did).await?;
         Ok(did)
     }
 
@@ -148,10 +146,12 @@ impl App {
         self.submit::<notice::QueueNotices>(notice::Queue { parts }).await
     }
 
-    /// Each notice queued and not sent yet, sent ([`App::send_once`]).
-    pub(crate) async fn send_queued(&self, feishu: &Feishu<'_>) -> Answer<Vec<Value>> {
-        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+    /// Each notice queued and not sent yet, sent ([`App::send_once`]); none while
+    /// `feishu_owner` is unset (`feishu` none).
+    pub(crate) async fn send_queued(&self, feishu: Option<&Feishu<'_>>) -> Answer<Vec<Value>> {
         let mut did = Vec::new();
+        let Some(feishu) = feishu else { return Ok(did) };
+        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
         for (key, n) in log.unsent() {
             self.send_once(feishu, &log, key.clone(), n.clone(), &mut did).await?;
         }
