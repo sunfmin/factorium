@@ -1,0 +1,15 @@
+{
+  "code": "1",
+  "state": {
+    "chats": {
+      "oc_1": {
+        "session": "s1",
+        "terminal": "t1",
+        "waiting": [ { "id": "om_2", "text": "and this?", "at": 1100 } ],
+        "turn": { "given": [ { "id": "om_1", "text": "what runs?", "at": 1000 } ], "started": 1000 }
+      }
+    },
+    "took": [ { "at": 1000, "ms": 4000, "tokens_in": 100, "tokens_out": 20 } ],
+    "failed": { "at": 1200, "why": "the session ended" }
+  }
+}

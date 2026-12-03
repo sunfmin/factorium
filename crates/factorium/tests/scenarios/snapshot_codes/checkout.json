@@ -1,0 +1,4 @@
+{
+  "code": "1",
+  "state": { "name": "web", "path": "/repos/web", "base": "main", "proving": "proving", "listed": true, "role": "rust-cli", "idle_off": true }
+}

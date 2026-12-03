@@ -1,0 +1,8 @@
+{
+  "code": "1",
+  "state": {
+    "set": { "workers_max": 4 },
+    "texts": { "feishu_owner": "ou_1" },
+    "resources": { "phone": { "slots": 1, "note": "the test phone" } }
+  }
+}

@@ -75,6 +75,7 @@ mod proof;
 mod queue;
 mod resource;
 mod review;
+mod snapshot_codes;
 mod spent;
 mod stacked;
 mod stale;

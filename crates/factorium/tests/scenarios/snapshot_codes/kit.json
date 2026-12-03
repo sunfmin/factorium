@@ -1,0 +1,9 @@
+{
+  "code": "3",
+  "state": {
+    "commands": { "claude-code": "claude --dangerously-skip-permissions" },
+    "refused": { "codex": { "command": "codex", "why": "not on PATH" } },
+    "pins": { "web": "codex" },
+    "limits": { "claude-code": 2000 }
+  }
+}

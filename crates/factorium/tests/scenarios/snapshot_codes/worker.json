@@ -1,0 +1,27 @@
+{
+  "code": "1",
+  "state": {
+    "started": {
+      "checkout": "web", "number": 3, "attempt": 1, "harness": "claude", "account": "a1", "home": "/home/a1",
+      "model": "opus", "worktree": "/work/web-3-1", "branch": "factorium/web-3-1", "terminal": "t1",
+      "brief": "/briefs/web-3-1.md", "base": "b1", "at": 1000,
+      "role": { "dir": "/roles/rust-cli", "from": "checkout", "hash": "r1", "files": { "CLAUDE.md": "f1" } }
+    },
+    "status": "landing",
+    "reds": 1,
+    "red_tip": "b2",
+    "moved_reds": 1,
+    "why": "a test failed",
+    "since": 1000,
+    "landed": "b3",
+    "over_since": 1200,
+    "quiet": [3, 1300],
+    "heavy": true,
+    "freed_at": 1400,
+    "parked": true,
+    "spent": { "in": 100, "out": 20 },
+    "declared": { "why": "a download", "at": 1000, "until": 2000 },
+    "limit": { "said": "usage limit", "until": 3000, "at": 1000 },
+    "role_told": { "hash": "r2", "files": { "CLAUDE.md": "f2" } }
+  }
+}
