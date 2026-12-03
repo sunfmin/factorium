@@ -180,7 +180,7 @@ impl App {
     /// cut, its binary's proof. Moves of other kinds go on beside it.
     fn runs(&self, c: &Checkout, mv: Move) -> bool {
         let kind = if mv == Move::Cut { LineDir::Cut } else { LineDir::Promotion };
-        self.beside_any::<crate::heavy::Beside>(|b| b.of().moves(&c.name, kind))
+        self.beside_any::<crate::heavy::Beside>(|b| b.1.moves(&c.name, kind))
             || (mv == Move::Cut && self.cut_proving(&c.name))
     }
 

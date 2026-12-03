@@ -118,7 +118,7 @@ impl App {
             return Ok(json!({ "stopped": true, "ticks": ticks, "why": why }));
         }
         let _ = self.beside(|_| true, false, true).await;
-        self.exit_ended().await;
+        self.until_ended(|w| w.restart() == crate::beside::Restart::Ended).await;
         let _ = std::fs::remove_file(self.data().ticked());
         let _ = std::fs::remove_file(&pid);
         Ok(json!({ "stopped": true, "ticks": ticks }))

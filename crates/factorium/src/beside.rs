@@ -48,11 +48,7 @@ impl<T: Send + 'static> Task<T> {
 
     /// Whether it ended, though its handle may not show finished yet.
     pub(crate) fn is_ended(&self) -> bool {
-        self.run.is_finished() || self.ended.has_changed().is_err()
-    }
-
-    fn signal(&self) -> watch::Receiver<()> {
-        self.ended.clone()
+        self.ended.has_changed().is_err()
     }
 
     /// What it answered, once it ended.
@@ -74,19 +70,15 @@ pub(crate) enum Restart {
     Collected,
 }
 
-/// A kind of work beside the ticks, as its own module keeps it: its task, and the work dir it
-/// runs in, which the sweep leaves.
+/// A kind of work beside the ticks, as its own module keeps it.
 pub(crate) trait Kind: Sized {
-    fn ended(&self) -> watch::Receiver<()>;
-    fn is_ended(&self) -> bool;
-    fn dir(&self) -> Option<&Path>;
     fn of(w: Work) -> Option<Self>;
     fn peek(w: &Work) -> Option<&Self>;
 }
 
-/// Registers each kind: its variant of [`Work`], and how its module reads its [`Task`] and dir.
+/// Registers each kind: its variant of [`Work`], and where its module keeps its [`Task`].
 macro_rules! kinds {
-    ($($kind:ident($ty:ty) { task: |$k:ident| $task:expr, dir: |$d:ident| $dir:expr }),* $(,)?) => {
+    ($($kind:ident($ty:ty) => |$k:ident| $task:expr),* $(,)?) => {
         /// An item beside the ticks, by its kind.
         pub(crate) enum Work {
             $($kind($ty),)*
@@ -94,29 +86,15 @@ macro_rules! kinds {
 
         $(
             impl Kind for $ty {
-                fn ended(&self) -> watch::Receiver<()> {
-                    let $k = self;
-                    $task.signal()
-                }
-                fn is_ended(&self) -> bool {
-                    let $k = self;
-                    $task.is_ended()
-                }
-                fn dir(&self) -> Option<&Path> {
-                    let $d = self;
-                    $dir
-                }
                 fn of(w: Work) -> Option<Self> {
                     match w {
                         Work::$kind(k) => Some(k),
-                        #[allow(unreachable_patterns)]
                         _ => None,
                     }
                 }
                 fn peek(w: &Work) -> Option<&Self> {
                     match w {
                         Work::$kind(k) => Some(k),
-                        #[allow(unreachable_patterns)]
                         _ => None,
                     }
                 }
@@ -130,19 +108,10 @@ macro_rules! kinds {
         )*
 
         impl Work {
-            fn ended(&self) -> watch::Receiver<()> {
+            /// Its task's end.
+            fn ended(&self) -> &watch::Receiver<()> {
                 match self {
-                    $(Work::$kind(k) => k.ended(),)*
-                }
-            }
-            fn is_ended(&self) -> bool {
-                match self {
-                    $(Work::$kind(k) => k.is_ended(),)*
-                }
-            }
-            fn dir(&self) -> Option<&Path> {
-                match self {
-                    $(Work::$kind(k) => Kind::dir(k),)*
+                    $(Work::$kind($k) => &$task.ended,)*
                 }
             }
         }
@@ -150,11 +119,11 @@ macro_rules! kinds {
 }
 
 kinds! {
-    Heavy(crate::heavy::Beside) { task: |b| b.task(), dir: |b| Some(b.dir()) },
-    Proof(crate::line::Proving) { task: |p| p.task(), dir: |_p| None },
-    Listing(crate::line::Listing) { task: |l| l.task(), dir: |l| Some(l.dir.as_path()) },
-    Typing(crate::session::Typing) { task: |t| t.task(), dir: |_t| None },
-    Upgrade(crate::upgrade::Upgrading) { task: |u| &u.0, dir: |_u| None },
+    Heavy(crate::heavy::Beside) => |b| b.0.run,
+    Proof(crate::line::Proving) => |p| p.proof,
+    Listing(crate::line::Listing) => |l| l.said,
+    Typing(crate::session::Typing) => |t| t.run,
+    Upgrade(crate::upgrade::Upgrading) => |u| u.0,
 }
 
 impl Work {
@@ -162,7 +131,7 @@ impl Work {
     pub(crate) fn restart(&self) -> Restart {
         match self {
             // Idle work gives way to anything: the next daemon runs it again once due.
-            Work::Heavy(b) if !b.moves_line() => Restart::Ends,
+            Work::Heavy(_) if !self.moves_line() => Restart::Ends,
             // A line move's steps, a cut's proof and a promotion's mutants listed: what each did
             // moves the line once a tick reads it.
             Work::Heavy(_) | Work::Proof(_) | Work::Listing(_) => Restart::Collected,
@@ -177,9 +146,22 @@ impl Work {
     /// Whether it is a move of a line: its steps, a cut's proof, or a promotion's mutants listed.
     fn moves_line(&self) -> bool {
         match self {
-            Work::Heavy(b) => b.moves_line(),
+            Work::Heavy(b) => matches!(b.1, crate::heavy::For::Line(_)),
             Work::Proof(_) | Work::Listing(_) => true,
             Work::Typing(_) | Work::Upgrade(_) => false,
+        }
+    }
+
+    fn is_ended(&self) -> bool {
+        self.ended().has_changed().is_err()
+    }
+
+    /// The work dir it runs in, which the sweep leaves.
+    fn dir(&self) -> Option<&Path> {
+        match self {
+            Work::Heavy(b) => Some(b.dir()),
+            Work::Listing(l) => Some(&l.dir),
+            _ => None,
         }
     }
 }
@@ -197,12 +179,12 @@ impl App {
 
     /// Collects what ended: takes each item of kind `K` that `pick` picks, once it ended.
     pub(crate) fn beside_collect<K: Kind>(&self, pick: impl Fn(&K) -> bool) -> Vec<K> {
-        self.take_where(|w| K::peek(w).is_some_and(|k| k.is_ended() && pick(k)))
+        self.take_where(|w| w.is_ended() && K::peek(w).is_some_and(&pick))
     }
 
     /// Whether an item of kind `K` that `pick` picks is kept beside the ticks, ended or not.
     pub(crate) fn beside_any<K: Kind>(&self, pick: impl Fn(&K) -> bool) -> bool {
-        self.memory.lock().unwrap().beside.iter().any(|w| K::peek(w).is_some_and(&pick))
+        !self.beside_find::<K, _>(|k| pick(k).then_some(())).is_empty()
     }
 
     /// What `f` answers of each item of kind `K` it answers of.
@@ -242,18 +224,12 @@ impl App {
         self.until_ended(|_| true).await
     }
 
-    /// Until every item of kind `K` that `pick` picks has ended.
-    pub(crate) async fn beside_until<K: Kind>(&self, pick: impl Fn(&K) -> bool) {
-        self.until_ended(|w| K::peek(w).is_some_and(&pick)).await
-    }
-
-    /// Until the daemon may exit: every item a restart waits for to end has.
-    pub(crate) async fn exit_ended(&self) {
-        self.until_ended(|w| w.restart() == Restart::Ended).await
-    }
-
-    async fn until_ended(&self, pick: impl Fn(&Work) -> bool) {
-        let ended: Vec<_> = self.memory.lock().unwrap().beside.iter().filter(|w| pick(w)).map(Work::ended).collect();
+    /// Until every item beside the ticks that `pick` picks has ended.
+    pub(crate) async fn until_ended(&self, pick: impl Fn(&Work) -> bool) {
+        let ended: Vec<_> = {
+            let m = self.memory.lock().unwrap();
+            m.beside.iter().filter(|w| pick(w)).map(|w| w.ended().clone()).collect()
+        };
         for mut ended in ended {
             // Nothing is sent on it: it answers once its sender is dropped.
             let _ = ended.changed().await;
@@ -264,6 +240,6 @@ impl App {
         let mut m = self.memory.lock().unwrap();
         let (taken, kept): (Vec<Work>, Vec<Work>) = std::mem::take(&mut m.beside).into_iter().partition(|w| pick(w));
         m.beside = kept;
-        taken.into_iter().filter_map(|w| K::of(w)).collect()
+        taken.into_iter().filter_map(K::of).collect()
     }
 }

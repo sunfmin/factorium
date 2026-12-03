@@ -27,14 +27,7 @@ pub(crate) struct Proving {
     _lock: Held,
     tagged: String,
     formula: String,
-    proof: Task<Result<(), String>>,
-}
-
-impl Proving {
-    /// Its proof's task.
-    pub(crate) fn task(&self) -> &Task<Result<(), String>> {
-        &self.proof
-    }
+    pub(crate) proof: Task<Result<(), String>>,
 }
 
 impl App {

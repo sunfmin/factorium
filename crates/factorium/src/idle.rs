@@ -126,7 +126,7 @@ impl App {
         settings: &Settings,
     ) -> Answer<Option<Value>> {
         // One at a time: `factorium idle`'s too, run in a process of its own.
-        if self.beside_any::<crate::heavy::Beside>(|b| matches!(b.of(), For::Idle(_)))
+        if self.beside_any::<crate::heavy::Beside>(|b| matches!(&b.1, For::Idle(_)))
             || idle::queued(&load.queue).is_some()
         {
             return Ok(None);

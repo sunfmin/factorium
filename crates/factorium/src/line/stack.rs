@@ -94,7 +94,7 @@ impl App {
 
     /// Whether the gate of `layer` of `checkout` runs beside the ticks.
     fn gate_runs(&self, checkout: &str, layer: &Layer) -> bool {
-        self.beside_any::<crate::heavy::Beside>(|b| of_layer(b.of(), checkout, layer))
+        self.beside_any::<crate::heavy::Beside>(|b| of_layer(&b.1, checkout, layer))
     }
 
     /// Merges `worker`'s branch onto the top of `c`'s stack (the proving `tip`, empty) in a work

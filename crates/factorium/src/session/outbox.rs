@@ -17,7 +17,7 @@ use factum::Uuid;
 use serde_json::json;
 
 use super::Session;
-use crate::beside::Task;
+use crate::beside::{Kind, Task};
 use crate::{Answer, App, Refusal};
 
 impl App {
@@ -92,7 +92,7 @@ impl App {
 
     /// Until each typing beside the ticks at a terminal `at` picks ended.
     async fn after_typing(&self, at: impl Fn(&str) -> bool) {
-        self.beside_until::<Typing>(|t| t.terminals.iter().any(|h| at(h))).await
+        self.until_ended(|w| Typing::peek(w).is_some_and(|t| t.terminals.iter().any(|h| at(h)))).await
     }
 
     /// `factorium outbox`: what was passed to worker `worker`'s session, or
@@ -273,14 +273,7 @@ impl App {
 /// The typing beside the ticks at some sessions ([`App::flush_beside`]).
 pub(crate) struct Typing {
     terminals: Vec<String>,
-    run: Task<Answer<()>>,
-}
-
-impl Typing {
-    /// Its task.
-    pub(crate) fn task(&self) -> &Task<Answer<()>> {
-        &self.run
-    }
+    pub(crate) run: Task<Answer<()>>,
 }
 
 /// A session being flushed: what it has still to be tried this flush, what

@@ -161,7 +161,7 @@ impl For {
 }
 
 /// A run beside the ticks and what it is for, kept as one.
-pub(crate) struct Beside(Running, For);
+pub(crate) struct Beside(pub(crate) Running, pub(crate) For);
 
 impl Beside {
     /// The work dir it runs in.
@@ -170,21 +170,6 @@ impl Beside {
             For::Idle(idle) => idle.dir(),
             For::Line(moving) => &moving.dir,
         }
-    }
-
-    /// What it is for.
-    pub(crate) fn of(&self) -> &For {
-        &self.1
-    }
-
-    /// Whether it is a line's move, not idle work.
-    pub(crate) fn moves_line(&self) -> bool {
-        matches!(self.1, For::Line(_))
-    }
-
-    /// Its steps' task.
-    pub(crate) fn task(&self) -> &Task<Vec<Ran>> {
-        &self.0.run
     }
 }
 
@@ -198,7 +183,7 @@ pub(crate) struct Running {
     why: Option<Ends>,
     stop: Arc<AtomicBool>,
     sessions: tokio::sync::mpsc::UnboundedReceiver<u32>,
-    run: Task<Vec<Ran>>,
+    pub(crate) run: Task<Vec<Ran>>,
 }
 
 /// How `rans`, a run's steps up to the first that failed, ran; none: no step

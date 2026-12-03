@@ -20,7 +20,7 @@ use factorium_host::{Git, Said};
 use serde_json::{Value, json};
 
 use super::Did;
-use crate::beside::{Kind, Task};
+use crate::beside::Task;
 use crate::{Answer, App, LineDir};
 
 /// slimfit's listing of a promotion's mutants, running beside the ticks: of which proving tip,
@@ -29,14 +29,7 @@ pub(crate) struct Listing {
     checkout: String,
     tip: String,
     pub(crate) dir: PathBuf,
-    said: Task<Said>,
-}
-
-impl Listing {
-    /// Its task.
-    pub(crate) fn task(&self) -> &Task<Said> {
-        &self.said
-    }
+    pub(crate) said: Task<Said>,
 }
 
 impl App {
@@ -89,7 +82,7 @@ impl App {
 
     /// The checkouts whose mutants' listing had ended as the pass over the lines began.
     pub(super) fn mutants_ended(&self) -> Vec<String> {
-        self.beside_find::<Listing, _>(|l| l.is_ended().then(|| l.checkout.clone()))
+        self.beside_find::<Listing, _>(|l| l.said.is_ended().then(|| l.checkout.clone()))
     }
 
     /// Lets go each listing of `ended` that the pass did not read: its promotion is no longer
