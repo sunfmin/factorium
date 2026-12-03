@@ -8,6 +8,7 @@
 //! replaced as it settles. How a notice looks and goes is [`crate::feishu`]'s.
 
 use factorium_domain::issue::{self, IssueEvent, Issues};
+use factorium_domain::link::IssueRef;
 use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Key, Notice, NoticeLog, Notices, Shown};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::{decided, issue_id, tracker, watch, when};
@@ -19,13 +20,6 @@ use crate::{Answer, App, Caller};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
-/// What tells which records are overruled: the follow-ups filed for them, and, as read, the
-/// owner's comments on each issue.
-pub(crate) struct Overrules {
-    filed: std::collections::BTreeSet<u64>,
-    said: std::collections::BTreeMap<String, Vec<String>>,
-}
-
 impl App {
     /// Every issue that waits for a person, oldest wait first, as its notice asks it.
     pub(crate) async fn ask_notices(&self) -> Answer<Vec<Ask>> {
@@ -36,7 +30,7 @@ impl App {
             let watch = Caller::Watch.by();
             let (since, by) = issue::asked(history.into_iter().map(|(e, at, by)| (e, at, by == watch))).unzip();
             let question = issue::question(&i.body).to_string();
-            let (issue, title, why) = (format!("{}#{}", i.checkout, i.number), i.title.clone(), i.reason.clone());
+            let (issue, title, why) = (IssueRef::new(&i.checkout, i.number), i.title.clone(), i.reason.clone());
             asks.push(Ask { issue, title, why, question, since: since.unwrap_or_default(), by });
         }
         asks.sort_by_key(|a| a.since);
@@ -71,7 +65,7 @@ impl App {
             self.send_once(
                 &feishu,
                 &log,
-                Key::Ask { issue: a.issue.clone(), since: a.since },
+                Key::Ask { issue: a.issue.to_string(), since: a.since },
                 Notice::Ask(a),
                 &mut did,
             )
@@ -192,8 +186,7 @@ impl App {
     async fn settle_asks(&self, feishu: &Feishu<'_>, log: &Notices, did: &mut Vec<Value>) -> Answer<()> {
         for (key, sent) in &log.sent {
             let Notice::Ask(ask) = &sent.notice else { continue };
-            let Some((checkout, number)) = ask.issue.rsplit_once('#') else { continue };
-            let Ok(number) = number.parse() else { continue };
+            let (checkout, number) = (ask.issue.checkout.as_str(), ask.issue.number);
             let status = self.issue(checkout, number).await?.status;
             if matches!(&sent.shown, Some(Shown::Outcome(o)) if o.status == status && status != issue::Status::WaitingForHuman)
             {
@@ -219,13 +212,9 @@ impl App {
             .iter()
             .filter(|(_, s)| matches!(s.notice, Notice::Digest(_)) && s.at > self.now() - WEEK)
             .collect();
-        if recent.is_empty() {
-            return Ok(());
-        }
-        let mut o = self.overrules().await?;
         for (key, sent) in recent {
             let Notice::Digest(d) = &sent.notice else { continue };
-            let overruled = self.overruled_on(&mut o, d).await?;
+            let overruled = self.overruled_on(d).await?;
             if sent.shown.is_none() && overruled.is_empty() {
                 continue;
             }
@@ -237,29 +226,12 @@ impl App {
         Ok(())
     }
 
-    /// What tells which records are overruled ([`App::overruled_on`]): the follow-ups filed.
-    pub(crate) async fn overrules(&self) -> Answer<Overrules> {
-        let rows = self.rows(tracker::issues(None, true)).await?;
-        let filed = rows.iter().filter_map(|r| decided::overrule_titled(&r.title)).collect();
-        Ok(Overrules { filed, said: Default::default() })
-    }
-
-    /// The records of digest part `d` overruled: by the owner's comment on the record's issue
-    /// or, its issue closed, the follow-up it filed (`decided --overrule`).
-    pub(crate) async fn overruled_on(&self, o: &mut Overrules, d: &Digest) -> Answer<Vec<String>> {
+    /// The records of digest part `d` overruled, as [`App::overrules`] answers each.
+    pub(crate) async fn overruled_on(&self, d: &Digest) -> Answer<Vec<String>> {
         let mut overruled = Vec::new();
         for e in &d.entries {
             let Some(n) = decided::parse(&e.id) else { continue };
-            if !o.said.contains_key(&e.issue)
-                && let Some((checkout, number)) = e.issue.rsplit_once('#')
-            {
-                let i = self.issue(checkout, number.parse().unwrap_or_default()).await?;
-                let owner = i.comments.into_iter().filter(|c| c.by == issue::Author::Owner);
-                o.said.insert(e.issue.clone(), owner.map(|c| c.text).collect());
-            }
-            let commented =
-                o.said.get(&e.issue).is_some_and(|t| t.iter().any(|t| decided::overrule_in(n, t).is_some()));
-            if commented || o.filed.contains(&n) {
+            if !self.overrules(n, &e.issue).await?.is_empty() {
                 overruled.push(e.id.clone());
             }
         }

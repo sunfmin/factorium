@@ -691,6 +691,10 @@ pub struct FakeStablehand {
     pub commands: BTreeMap<String, String>,
     /// `limit` is refused as books it cannot write are (`limit-refused`).
     pub limit_refused: bool,
+    /// A fault `command set` alone answers, as stablehand does one it
+    /// cannot write its books through (`fault`, exit 1); its other
+    /// commands answer as ever.
+    pub set_fault: Option<String>,
 }
 
 /// The failures the stand-in stablehand answers when asked (truefit.toml's
@@ -916,6 +920,9 @@ impl FakeStablehand {
                 )
             }
             ["command", "show"] => ok(json!({ "commands": self.commands })),
+            ["command", "set", ..] if self.set_fault.is_some() => {
+                refused("fault", self.set_fault.clone().unwrap_or_default())
+            }
             ["command", "set", given @ ..] => {
                 let mut commands = self.commands.clone();
                 for g in given {

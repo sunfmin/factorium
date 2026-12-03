@@ -19,6 +19,7 @@ use factorium_domain::stack::{
     Green, GreenLayer, LandStack, Layer, LayerSeen, Leave, Leaving, OfLayer, Push, Red, RedLayer, Seen, Stack,
     StackLanding, Stacking, Stacks, Unstack, stack_id,
 };
+use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{self as w, Workers};
 use factorium_host::Git;
 use factum::Uuid;
@@ -35,23 +36,24 @@ impl App {
     /// lands; the red above it is told; each gate that waits its turn asks again; each worker that
     /// asks to land and is not stacked goes on top. Answers each red, and what landed. Each step's
     /// future is boxed: the tick's would otherwise outgrow a thread's stack.
-    pub(super) async fn landings(&self, c: &Checkout) -> Answer<Vec<Value>> {
+    pub(super) async fn landings(&self, c: &Checkout, live: &[WorkerRow]) -> Answer<Vec<Value>> {
         let git = self.host.git(&c.path);
-        let (mut did, asked) = self.stack_pass(c, &git, true).await?;
+        let (mut did, asked) = self.stack_pass(c, &git, live, true).await?;
         // A second look, only when this pass asked for a gate: one whose tree is green (or red)
         // already ended as it was asked, and lands (or is told) in this pass, as one that ran
-        // beside the ticks does. What it would gate or stack waits for the next tick.
+        // beside the ticks does. What it would gate or stack waits for the next tick, so it sees no
+        // asks: `live`, read before this pass landed or told any, is stale by now.
         if asked {
-            did.extend(self.stack_pass(c, &git, false).await?.0);
+            did.extend(self.stack_pass(c, &git, &[], false).await?.0);
         }
         Ok(did)
     }
 
     /// Looks at `c`'s stack once and carries out what it decides; with `ask`, also its gates and
     /// what it stacks. Answers what it did, and whether it asked for a gate.
-    async fn stack_pass(&self, c: &Checkout, git: &Git, ask: bool) -> Answer<(Vec<Value>, bool)> {
+    async fn stack_pass(&self, c: &Checkout, git: &Git, live: &[WorkerRow], ask: bool) -> Answer<(Vec<Value>, bool)> {
         let stack = self.state::<Stacks>(stack_id(&c.name)).await?;
-        let d = stack.decide(&self.stack_seen(c, git, &stack).await?);
+        let d = stack.decide(&self.stack_seen(c, git, &stack, live).await?);
         let mut did = Vec::new();
         if let Some(leaving) = &d.leaving {
             self.unstack(&c.name, leaving).await?;
@@ -89,7 +91,7 @@ impl App {
 
     /// What the app sees of `c`'s `stack` and line now, for the stack to decide on: each layer's
     /// worker, branch head, gate and work dir; whether landings are held; who asks to land.
-    async fn stack_seen(&self, c: &Checkout, git: &Git, stack: &Stack) -> Answer<Seen> {
+    async fn stack_seen(&self, c: &Checkout, git: &Git, stack: &Stack, live: &[WorkerRow]) -> Answer<Seen> {
         let mut layers = Vec::new();
         for l in &stack.layers {
             let wk = self.state::<Workers>(l.worker).await?;
@@ -100,7 +102,7 @@ impl App {
                 dir: std::path::Path::new(&l.dir).is_dir(),
             });
         }
-        let (l, look, workers) = self.line_look(c, false).await?;
+        let (l, look, workers) = self.line_look(c, false, live).await?;
         let asks = l.landings(&look).unwrap_or_default();
         let urgent = workers.into_iter().filter(|w| w.urgent && asks.contains(&w.worker)).map(|w| w.worker).collect();
         Ok(Seen { layers, held: l.held.is_some(), asks, urgent })
@@ -257,6 +259,7 @@ impl App {
             return Ok(None);
         }
         let mut ahead_of = Vec::new();
+        // Read now, not the pass's: the layers pushed below it in this push have ended since.
         for o in self.live_workers().await?.into_iter().filter(|o| o.checkout == c.name) {
             if o.worker == layer.worker {
                 break;
@@ -297,17 +300,18 @@ impl App {
         Ok(())
     }
 
-    /// What `c`'s line holds and what the app sees of it now, for the line to judge, with each
-    /// of its live workers as seen.
+    /// What `c`'s line holds and what the app sees of it, its workers among `live`, for the line
+    /// to judge, with each of them as seen.
     pub(super) async fn line_look(
         &self,
         c: &Checkout,
         by_hand: bool,
+        live: &[WorkerRow],
     ) -> Answer<(line::Line, line::Look, Vec<line::Seen>)> {
         let l = self.state::<Lines>(line_id(&c.name)).await?;
         let settings = self.settings().await?;
         let mut workers = Vec::new();
-        for w in self.live_workers().await?.into_iter().filter(|w| w.checkout == c.name) {
+        for w in live.iter().filter(|w| w.checkout == c.name) {
             let urgent = w.state.status == w::Status::Landing && self.issue(&w.checkout, w.number).await?.urgent;
             workers.push(line::Seen { worker: w.worker, number: w.number, status: w.state.status, urgent });
         }

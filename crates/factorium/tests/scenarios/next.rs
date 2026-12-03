@@ -21,6 +21,8 @@ fn ready(checkout: &str, number: u64, ready_at: i64) -> IssueRow {
         holder: Holder { taken: false, worker: None },
         urgent: false,
         ahead: false,
+        from: None,
+        overrules: None,
     }
 }
 

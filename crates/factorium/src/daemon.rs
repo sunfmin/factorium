@@ -26,82 +26,130 @@ use crate::{Answer, App, LineDir, Refusal};
 
 pub use process::handed_lock;
 
-/// What one tick did.
-#[derive(Debug, Default, Serialize)]
-pub struct Tick {
-    pub seen: Vec<Value>,
-    pub landed: Vec<Value>,
+/// How one outcome of a tick's step joins a later tick's, and whether it is something done.
+pub trait Outcome {
+    /// It did something: a tick with it is logged, if its field is.
+    fn did(&self) -> bool;
+    /// Joined by what a later tick's step answered.
+    fn then(&mut self, later: Self);
+}
+
+impl<T> Outcome for Vec<T> {
+    fn did(&self) -> bool {
+        !self.is_empty()
+    }
+    fn then(&mut self, later: Self) {
+        self.extend(later);
+    }
+}
+
+/// The latest there is.
+impl<T> Outcome for Option<T> {
+    fn did(&self) -> bool {
+        self.is_some()
+    }
+    fn then(&mut self, later: Self) {
+        if later.is_some() {
+            *self = later;
+        }
+    }
+}
+
+impl Outcome for bool {
+    fn did(&self) -> bool {
+        *self
+    }
+    fn then(&mut self, later: Self) {
+        *self |= later;
+    }
+}
+
+/// The tick's record, each field once: what a step answered, `merged` with a later tick's
+/// ([`Tick::then`]) or `kept` as the first's, and `logged` when its doing puts the tick in
+/// daemon.log ([`Tick::line`]) or `quiet`. A step's outcome is added here alone.
+macro_rules! tick {
+    ($($(#[$doc:meta])* $field:ident: $ty:ty => $join:ident $log:ident,)*) => {
+        /// What one tick did.
+        #[derive(Debug, Default, Serialize)]
+        pub struct Tick {
+            $($(#[$doc])* pub $field: $ty,)*
+        }
+
+        impl Tick {
+            fn logged(&self) -> bool {
+                false $(|| tick!(@$log self.$field))*
+            }
+
+            /// Joined by a later tick: what they did, as one.
+            pub fn then(&mut self, later: Tick) {
+                $(tick!(@$join self.$field, later.$field);)*
+            }
+        }
+    };
+    (@logged $e:expr) => { Outcome::did(&$e) };
+    (@quiet $e:expr) => { false };
+    (@merged $into:expr, $later:expr) => { Outcome::then(&mut $into, $later) };
+    (@kept $into:expr, $later:expr) => { let _ = $later; };
+}
+
+tick! {
+    seen: Vec<Value> => merged logged,
+    landed: Vec<Value> => merged logged,
     /// Issues closed whose worker landed: the close a dead daemon left undone.
-    pub closed: Vec<Value>,
+    closed: Vec<Value> => merged quiet,
     /// Issues closed whose worker finished without a landing (`worker done
     /// --no-landing`), with its evidence.
-    pub finished: Vec<Value>,
-    pub lines: Vec<Value>,
+    finished: Vec<Value> => merged quiet,
+    lines: Vec<Value> => merged logged,
     /// Idle work that ended, yielded or started.
-    pub idle: Vec<Value>,
-    pub started: Option<Value>,
+    idle: Vec<Value> => merged logged,
+    started: Option<Value> => merged logged,
     /// Parked workers sent back to work: what their issues waited for is met.
-    pub resumed: Vec<Value>,
+    resumed: Vec<Value> => merged logged,
     /// Workers told their role changed under them.
-    pub roles: Vec<Value>,
+    roles: Vec<Value> => merged logged,
     /// Issues filed to bump a pin of another checkout behind its base tip.
-    pub bumped: Vec<Value>,
+    bumped: Vec<Value> => merged quiet,
     /// Work dirs whose job no longer runs, removed.
-    pub work_dirs: Vec<Value>,
+    work_dirs: Vec<Value> => merged logged,
     /// Why nothing started, when something was ready.
-    pub held: Option<String>,
-    pub watch: Option<Value>,
+    held: Option<String> => merged quiet,
+    watch: Option<Value> => merged quiet,
     /// Notices sent to the owner, cards replaced, and what failed.
-    pub notices: Vec<Value>,
+    notices: Vec<Value> => merged logged,
     /// The owner's answers on Feishu heard, applied or refused, and the listeners' standing.
-    pub heard: Vec<Value>,
+    heard: Vec<Value> => merged logged,
     /// The binary to run in place of this one once the tick ends: Homebrew
     /// links another version of the daemon's own formula, whoever cut it.
-    pub restart: Option<String>,
+    restart: Option<String> => merged quiet,
     /// The upgrade of the daemon's own formula from the tap, started or ended.
-    pub upgrade: Option<Value>,
+    upgrade: Option<Value> => merged logged,
     /// When it started, ms since the epoch on the app's clock.
-    pub at: i64,
+    at: i64 => kept quiet,
     /// The first tick of this daemon process: logged whatever it did, so a
     /// restart's first tick is read from daemon.log.
-    pub first: bool,
+    first: bool => kept logged,
     /// How many live workers it watched.
-    pub live: usize,
+    live: usize => kept quiet,
     /// How long the tick took, ms on the app's clock.
-    pub took_ms: i64,
+    took_ms: i64 => kept quiet,
     /// Each checkout's fetch by the lines' pass, with its ms.
-    pub fetched: Vec<crate::line::Fetched>,
+    fetched: Vec<crate::line::Fetched> => merged quiet,
     /// Each line move that took 100 ms or more, with its ms, in order.
-    pub moves: Vec<Step>,
+    moves: Vec<Step> => merged quiet,
     /// Each step it ended and its ms, in order.
-    pub steps: Vec<Step>,
+    steps: Vec<Step> => kept quiet,
     /// The step it spent most in.
-    pub longest: Step,
+    longest: Step => kept quiet,
     /// Past half the hang bound.
-    pub slow: bool,
+    slow: bool => kept logged,
 }
 
 impl Tick {
-    /// Its line in daemon.log, if daemon.log has it: it was slow, its process's first, or did something (landed, moved
-    /// a line, saw, started, resumed or told a worker its role changed, or moved idle work).
+    /// Its line in daemon.log, if daemon.log has it: it was slow, its process's first, or did
+    /// something, as its fields say.
     pub fn line(&self) -> Option<String> {
         self.logged().then(|| serde_json::to_string(self).unwrap_or_default())
-    }
-
-    fn logged(&self) -> bool {
-        self.slow
-            || self.first
-            || self.started.is_some()
-            || !self.landed.is_empty()
-            || !self.lines.is_empty()
-            || !self.seen.is_empty()
-            || !self.idle.is_empty()
-            || !self.resumed.is_empty()
-            || !self.roles.is_empty()
-            || !self.work_dirs.is_empty()
-            || !self.notices.is_empty()
-            || !self.heard.is_empty()
-            || self.upgrade.is_some()
     }
 }
 
@@ -148,8 +196,13 @@ impl App {
         self.engine.settle().await?;
         let settings = self.settings().await?;
         steps.ended("settling the store", self.now());
+        // The live workers, read once here and handed to each step that reads them; read again
+        // only after a step that changes their statuses, before the steps that judge by them.
+        // Those that finish below without a landing are seen still by the lines' fetch and
+        // landings, which judge only those asking to land.
+        let mut live = self.live_workers().await?;
         // Idle work that ended, or yields: before the lines, so it never runs ahead of them.
-        t.idle.extend(self.idle_check().await?);
+        t.idle.extend(self.idle_check(&live).await?);
         t.closed = self.close_landed().await?;
         t.finished = self.finish_unlanded().await?;
         // Before the lines and the starts: which urgent issues halt heavy commands not urgent.
@@ -157,7 +210,8 @@ impl App {
         steps.ended("idle work's check and closing landed and finished issues", self.now());
         // The lines, as each says what is due.
         let checkouts = self.listed().await?;
-        self.asking_once(self.lines(&checkouts, &mut t)).await?;
+        let lines = self.asking_once(self.lines(&checkouts, &mut live)).await?;
+        (t.landed, t.lines, t.fetched, t.moves) = (lines.landed, lines.lines, lines.fetched, lines.moves);
         steps.ended("the lines' moves", self.now());
         t.bumped = self.bumps(&checkouts).await?;
         steps.ended("bumps", self.now());
@@ -169,19 +223,25 @@ impl App {
         steps.ended("reading the host", self.now());
         // Workers: their sessions, and their share of the host.
         let hold = settings.ms(Time::HoldBound);
-        let live = self.live_workers().await?;
         let workers: Vec<_> = live.iter().map(|w| w.worker).collect();
         t.live = workers.len();
         self.retry_workers(&workers).await?;
         t.seen = self.workers_health(&workers, |w| load.worker(w, self.now(), hold), &settings).await?;
         steps.ended("watching workers", self.now());
-        t.roles = self.tell_role_changes().await?;
+        // Read again: watching ends a worker whose account is used up, and its observation
+        // sets others waiting or working; the start's cap and order count the live.
+        live = self.live_workers().await?;
+        t.roles = self.tell_role_changes(&live).await?;
         steps.ended("telling workers their role changed", self.now());
         // One start, if admission allows.
-        (t.started, t.held) = self.start_one(&load, &settings).await?;
+        (t.started, t.held) = self.start_one(&load, &settings, &live).await?;
+        if t.started.is_some() {
+            // Read again: the worker it started keeps the host from idle.
+            live = self.live_workers().await?;
+        }
         steps.ended("starting a worker", self.now());
         // Idle work, once the lines and the workers have what they need.
-        t.idle.extend(self.idle_start(&checkouts, &load, &settings).await?);
+        t.idle.extend(self.idle_start(&checkouts, &load, &settings, &live).await?);
         if admission::disk_short(&load.room(), &settings) {
             self.reclaim();
         }
@@ -189,7 +249,7 @@ impl App {
         // After every job this tick asked for asked: what none asked for is left over.
         t.work_dirs = self.sweep_work_dirs();
         steps.ended("sweeping work dirs", self.now());
-        t.resumed = self.resume_parked().await?;
+        t.resumed = self.resume_parked(&live).await?;
         steps.ended("resuming parked workers", self.now());
         t.watch = self.look_if_due(&settings).await?;
         steps.ended("the watch's look", self.now());
@@ -262,9 +322,10 @@ impl App {
     /// and to merge the proving tip;
     /// and each parked on its engine's limit, once it reset. Unparked
     /// first, so a restart that does not reach it leaves it to the watch.
-    async fn resume_parked(&self) -> Answer<Vec<Value>> {
+    /// Each of the `live` read as its state stands now: one ended since is not idle.
+    async fn resume_parked(&self, live: &[WorkerRow]) -> Answer<Vec<Value>> {
         let mut resumed = Vec::new();
-        for w in self.rows(tracker::workers(None, false)).await? {
+        for w in live {
             let wk = self.state::<Workers>(w.worker).await?;
             let idle = match wk.status {
                 WorkerStatus::Waiting => true,

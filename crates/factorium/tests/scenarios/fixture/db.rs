@@ -73,6 +73,19 @@ impl World {
         ));
     }
 
+    /// The notices have a snapshot kept by code "1", before a notice sent
+    /// kept its notice: each ask's card by its ask alone (v0.1.176).
+    pub fn notices_snapshot_kept_before_each_notice_was(&self) {
+        self.migrate(
+            "INSERT OR REPLACE INTO snapshots (stream, version, code, state) \
+             SELECT stream, MAX(version), '1', json_object('sent', json((SELECT json_group_object(json_extract(data, '$.key'), \
+                 json_object('at', json_extract(data, '$.sent.at'), 'message_id', json_extract(data, '$.sent.message_id'), \
+                     'ask', json(json_extract(data, '$.sent.notice.Ask')))) \
+                 FROM events WHERE kind = 'NoticeSent' AND json_extract(data, '$.sent.notice.Ask') IS NOT NULL))) \
+             FROM events WHERE stream LIKE 'notices/%' GROUP BY stream;",
+        );
+    }
+
     /// Each line has a snapshot kept by code `code` that says it last moved
     /// at `moved`, ms, and holds nothing.
     pub fn line_snapshots_kept_by(&self, code: &str, moved: i64) {

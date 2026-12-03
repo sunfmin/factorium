@@ -10,10 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::issue::{IssueEvent, LANDED_AS};
 
 /// An answer followed: the issue it acted on, from where its events stood after the answer.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Follow {
-    /// checkout#number.
-    pub issue: String,
+    pub issue: crate::link::IssueRef,
     /// The message the replies go in the thread of: the owner's message, or the tapped card's.
     pub message_id: String,
     /// How many events the issue had once the answer was applied: what came after is followed.

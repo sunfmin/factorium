@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::decided::{self, Mark, Numbering};
 use crate::idle::Task;
+use crate::link::{Filed, IssueRef};
 use crate::{command, issue_id, named, no, only};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -421,6 +422,10 @@ pub enum IssueEvent {
         /// Marked urgent by the owner from the start.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         urgent: bool,
+        /// What it was filed from, if from an issue; none on an issue opened
+        /// before it was kept, whose title and body say it ([`Filed::read`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filed: Option<Box<Filed>>,
     },
     /// The owner marked it urgent, or took the mark away.
     UrgentMarked {
@@ -581,13 +586,6 @@ impl Aggregate for Issues {
     }
 }
 
-/// Which issue: a checkout and a number.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Ref {
-    pub checkout: String,
-    pub number: u64,
-}
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Open {
@@ -609,6 +607,8 @@ pub struct Open {
     pub decided: Vec<u64>,
     /// The owner's urgent mark, from the start (`issue add --urgent`).
     pub urgent: bool,
+    /// What it is filed from, if from an issue.
+    pub filed: Option<Filed>,
 }
 
 /// Why an issue is refused a body empty or only whitespace: a worker
@@ -642,6 +642,7 @@ command!(OpenIssue, "issue.open", Issues, Open, |p| issue_id(&p.checkout, p.numb
         on: p.on.clone(),
         decided,
         urgent: p.urgent,
+        filed: p.filed.clone().map(Box::new),
     }];
     let mut opened = Issue::default();
     Issues::evolve(&mut opened, events[0].clone());
@@ -753,7 +754,7 @@ on_issue!(WaitForHuman, "issue.wait_for_human", Because, |s, p, now| {
     only(s.status != Status::WaitingForHuman, IssueEvent::IssueWaitingForHuman { reason: p.reason.clone() })
 });
 
-on_issue!(ReadyIssue, "issue.ready", Ref, |s, p, now| {
+on_issue!(ReadyIssue, "issue.ready", IssueRef, |s, p, now| {
     only(s.status == Status::WaitingForHuman, IssueEvent::IssueReadied)
 });
 

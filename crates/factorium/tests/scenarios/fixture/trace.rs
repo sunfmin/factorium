@@ -74,7 +74,7 @@ impl World {
 }
 
 fn absent() -> Value {
-    json!({ "in": false, "queued_at": -1, "started_at": -1, "yields": false, "bound_at": -1, "noted": false })
+    json!({ "in": false, "queued_at": -1, "started_at": -1, "yields": false, "bound_at": -1, "noted": false, "releasing": false })
 }
 
 fn present(e: &Entry, rel: impl Fn(i64) -> i64) -> Value {
@@ -85,5 +85,6 @@ fn present(e: &Entry, rel: impl Fn(i64) -> i64) -> Value {
         "yields": e.yields(),
         "bound_at": e.ask.bound_at.map_or(-1, &rel),
         "noted": e.session.is_some(),
+        "releasing": e.releasing.is_some(),
     })
 }

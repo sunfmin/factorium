@@ -65,6 +65,12 @@ Each command's `--help` says how it works; the ADRs say why.
 
 - **Role**: a directory, by its absolute path, holding a role's rules
   (CLAUDE.md) and skills (.claude/skills), which a worker starts with.
+- **Issue reference**: an issue named as `checkout#n`, read in one place;
+  a malformed one is an error, never issue 0.
+- **Filed from**: the issue another was filed from, kept by the tracker
+  when it is added: filed again on the owner's answer, or to carry out
+  his overrule of a Decided record made there. The tracker answers an
+  issue's follow-ups and a record's overrules from it.
 - **Hold**: a worker's hold of a resource across commands (`worker hold`),
   until `worker release` or its worker ends.
 - **Look**: the watch's reading of doctor's findings, with no model.

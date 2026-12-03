@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use crate::checkout::{Add, Checkout, CheckoutEvent};
 use crate::heavy::{HeavyEvent, Outcome};
 use crate::issue::{IssueEvent, Standing, Status as IssueStatus};
+use crate::link::{Filed, IssueRef};
 use crate::worker::{self, Status as WorkerStatus, WorkerEvent};
 
 pub const TRACKER: &str = "tracker";
@@ -48,6 +49,12 @@ pub struct IssueRow {
     /// mutants issue (`crate::mutants::ahead`).
     #[serde(default)]
     pub ahead: bool,
+    /// The issue it was filed from ([`Filed`]), if one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<IssueRef>,
+    /// The Decided record whose overrule it was filed to carry out, if one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrules: Option<u64>,
 }
 
 /// The worker that holds an issue; `taken` is its queryable column.
@@ -177,6 +184,13 @@ pub fn asking() -> Rows<IssueRow> {
     Rows::of(Query::table(ISSUES).filter("status", Op::Eq, json!(IssueStatus::WaitingForHuman)))
 }
 
+/// The issues filed from issue `from` ([`Filed`]), by number: filed again, or
+/// to carry out an overrule of a record made in it.
+pub fn filed_from(from: &IssueRef) -> Rows<IssueRow> {
+    let q = Query::table(ISSUES).filter("checkout", Op::Eq, from.checkout.as_str());
+    Rows::of(q.filter("from", Op::Eq, from.to_string()).order_by("number", false))
+}
+
 /// The last-numbered issue of `checkout`.
 pub fn last_issue(checkout: &str) -> Rows<IssueRow> {
     Rows::of(Query::table(ISSUES).filter("checkout", Op::Eq, checkout).order_by("number", true).limit(1))
@@ -216,14 +230,17 @@ impl Projection for Tracker {
     /// "8": an issue's row holds its urgent mark.
     /// "9": and whether it starts ahead of the ordinary ones.
     /// "10": each issue's row keeps when it became ready, from the log.
+    /// "11": and what it was filed from, read from its title and body when
+    /// its event does not keep it.
     fn version(&self) -> u32 {
-        10
+        11
     }
 
     fn tables(&self) -> Vec<Table> {
         vec![
             Table::new(CHECKOUTS, &["name", "listed"]).index(&["name"]),
-            Table::new(ISSUES, &["checkout", "number", "status", "taken"]).index(&["checkout", "status", "number"]),
+            Table::new(ISSUES, &["checkout", "number", "status", "taken", "from"])
+                .index(&["checkout", "status", "number"]),
             Table::new(WORKERS, &["checkout", "number", "status", "since", "started_at"]).index(&["status"]),
             Table::new(RUNS, &["of", "asked_at"]).index(&["of"]),
         ]
@@ -247,14 +264,27 @@ impl Projection for Tracker {
                 let event: IssueEvent = decode(e)?;
                 let mut standing = event.standing();
                 let mut ops = match event {
-                    IssueEvent::IssueOpened { checkout, number, title, urgent, task, .. } => {
+                    IssueEvent::IssueOpened { checkout, number, title, body, urgent, task, filed, .. } => {
                         let (standing, holder) = (standing.take().unwrap_or_default(), Holder::of(None));
                         let ahead = crate::mutants::ahead(task.as_ref());
                         let ready_at = e.meta.now.0;
-                        put(
-                            ISSUES,
-                            row(IssueRow { checkout, number, title, ready_at, standing, holder, urgent, ahead }),
-                        )
+                        let (from, overrules) = match filed {
+                            Some(f) => (Some(f.from), f.overrules),
+                            None => Filed::read(&title, &body),
+                        };
+                        let r = IssueRow {
+                            checkout,
+                            number,
+                            title,
+                            ready_at,
+                            standing,
+                            holder,
+                            urgent,
+                            ahead,
+                            from,
+                            overrules,
+                        };
+                        put(ISSUES, row(r))
                     }
                     IssueEvent::UrgentMarked { urgent } => merge(ISSUES, json!({ "urgent": urgent })),
                     IssueEvent::IssueEdited { title, .. } => merge(ISSUES, json!({ "title": title })),
@@ -315,7 +345,8 @@ impl Projection for Tracker {
                     HeavyEvent::HeavyRuns(_)
                     | HeavyEvent::HeavyRules(_)
                     | HeavyEvent::HeavyMarked { .. }
-                    | HeavyEvent::HeavyHalted(_) => Vec::new(),
+                    | HeavyEvent::HeavyHalted(_)
+                    | HeavyEvent::HeavyReleasing { .. } => Vec::new(),
                 }
             }
             _ => Vec::new(),

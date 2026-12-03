@@ -108,3 +108,23 @@ async fn an_overrule_of_no_record_or_with_no_text_is_refused_and_changes_nothing
     assert_eq!(w.app.issue_show("web", 1).await.unwrap()["comments"].as_array().unwrap().len(), 1);
     assert_eq!(w.app.decided_view(false, Some("D1")).await.unwrap()["overruled"], json!([]));
 }
+
+#[tokio::test]
+async fn a_follow_up_filed_before_links_were_kept_is_read_from_its_title_and_body() {
+    let w = recorded().await;
+    w.app.issue_close("web", 1, "landed").await.unwrap();
+    // As an overrule's follow-up was filed before the tracker kept what it was filed from.
+    let body =
+        "Based on web origin/proving abc.\n\nThe owner overrules D1, a decision made in web#1, which has closed:\n";
+    w.app.issue_add("web", "Overrule D1: use v2", body, false, &[]).await.unwrap();
+    w.app
+        .issue_comment("web", 2, "Felix overrules D1: use v2\n\nIts issue had closed: this issue carries it out.")
+        .await
+        .unwrap();
+    let one = w.app.decided_view(false, Some("D1")).await.unwrap();
+    assert_eq!(
+        (one["overruled"][0]["filed"].clone(), one["overruled"][0]["text"].clone()),
+        (json!("web#2"), json!("use v2")),
+        "{one}"
+    );
+}

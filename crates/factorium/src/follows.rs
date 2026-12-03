@@ -7,6 +7,7 @@
 //! kept by it, so a restart sends none twice.
 
 use factorium_domain::follow::{self, Course, End, Follow, Part};
+use factorium_domain::link::IssueRef;
 use factorium_domain::notice::{self, Key, Notice, Notices, Reply};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::{when, worker::Workers};
@@ -20,11 +21,10 @@ const SHOWN: usize = 300;
 
 impl App {
     /// The owner's answer `answer`, replied to in message `message_id`'s thread, followed on
-    /// issue `on` (`checkout#n`) from its events now.
-    pub(crate) async fn follow_from(&self, answer: &str, message_id: &str, on: &str) -> Answer<()> {
-        let Some((checkout, number)) = handle(on) else { return Ok(()) };
-        let from = self.issue_history(checkout, number).await?.len();
-        let follow = Follow { issue: on.into(), message_id: message_id.into(), from, at: self.now() };
+    /// issue `on` from its events now.
+    pub(crate) async fn follow_from(&self, answer: &str, message_id: &str, on: &IssueRef) -> Answer<()> {
+        let from = self.issue_history(&on.checkout, on.number).await?.len();
+        let follow = Follow { issue: on.clone(), message_id: message_id.into(), from, at: self.now() };
         self.submit::<notice::RecordFollow>(notice::StartFollow { answer: answer.into(), follow }).await
     }
 
@@ -40,8 +40,11 @@ impl App {
         let bound = settings.ms(Time::FollowBound);
         for (answer, f) in &log.follows {
             let sent = |p| log.followed(answer, p);
-            let Some((checkout, number)) = handle(&f.issue).filter(|_| !sent(Part::End)) else { continue };
-            let history: Vec<_> = self.issue_history(checkout, number).await?.into_iter().map(|(e, ..)| e).collect();
+            if sent(Part::End) {
+                continue;
+            }
+            let history: Vec<_> =
+                self.issue_history(&f.issue.checkout, f.issue.number).await?.into_iter().map(|(e, ..)| e).collect();
             let course = follow::course(&history, f.from);
             for part in follow::due(&course, sent, feishu.now - f.at >= bound) {
                 let text = self.follow_text(f, part, &course, bound).await?;
@@ -58,7 +61,7 @@ impl App {
     /// What reply `part` of follow `f` says, its issue's course `c`.
     async fn follow_text(&self, f: &Follow, part: Part, c: &Course, bound: i64) -> Answer<String> {
         let on = &f.issue;
-        let (checkout, number) = handle(on).unwrap_or_default();
+        let (checkout, number) = (on.checkout.as_str(), on.number);
         Ok(match (part, &c.end) {
             (Part::Taken, _) => {
                 let id = c.taken.unwrap_or_default();
@@ -112,10 +115,4 @@ pub(crate) fn view(log: &Notices) -> Value {
     let ended = |answer: &String| log.followed(answer, Part::End);
     let open = log.follows.keys().filter(|k| !ended(k)).count();
     json!({ "open": open, "replies": replies })
-}
-
-/// `checkout#n` as its checkout and number.
-fn handle(on: &str) -> Option<(&str, u64)> {
-    let (checkout, number) = on.rsplit_once('#')?;
-    Some((checkout, number.parse().ok()?))
 }

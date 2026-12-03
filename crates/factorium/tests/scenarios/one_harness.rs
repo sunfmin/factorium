@@ -360,6 +360,18 @@ async fn the_kit_s_commands_move_to_stablehand_once_and_one_it_refuses_is_a_find
     w.stablehand_commands(&["codex=codex --fixed"]);
     assert!(w.finding("kit:unmoved:codex").await.is_none(), "stablehand keeps one now");
 
+    // A `command set` stablehand fails for a fault, not a refusal, moves
+    // nothing and keeps nothing for doctor: the next start moves it.
+    let w = World::new();
+    w.checkout("web").await;
+    w.app.kit_pin("web", Some("agy")).await.unwrap();
+    w.kit_as_code_before_306_set_it(&["agy=agy --dangerously-skip-permissions"]);
+    w.host.stablehand.lock().unwrap().set_fault = Some("stablehand.db: database is locked".into());
+    assert_eq!(w.app.daemon_start().await.unwrap()["moved"], serde_json::json!(null));
+    assert!(w.finding("kit:unmoved:agy").await.is_none(), "a fault is no refusal");
+    w.host.stablehand.lock().unwrap().set_fault = None;
+    assert_eq!(w.app.daemon_start().await.unwrap()["moved"]["moved"], serde_json::json!(["agy"]));
+
     // The kit as factorium once kept it, in order, moves each engine's first command.
     let w = World::new();
     w.checkout("web").await;

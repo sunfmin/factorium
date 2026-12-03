@@ -762,6 +762,22 @@ covers = [
   { action = "InsideHold", file = "crates/domain/src/heavy.rs", function = "Queue::covered" },
 ]
 
+# A release while a worker's own commands run inside its hold (ADR 0011):
+# the resources config narrowed to one resource asked for alone, deep enough
+# for the hold, two commands inside it and the release (SlotsKept).
+[[model]]
+name = "heavy-release"
+spec = "models/HeavyQueue.tla"
+config = "models/HeavyRelease.cfg"
+limit = 120
+commit = "3acf96e5711a9bb29e90181a0cc641a0ac83398e"
+covers = [
+  { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
+  { action = "Release", file = "crates/domain/src/heavy.rs", function = "EndHeavy, Queue::inside, Heavy::evolve (HeavyReleasing)" },
+  { action = "Done", file = "crates/domain/src/heavy.rs", function = "EndHeavy (the releasing hold's end)" },
+  { action = "SlotsKept", file = "crates/domain/src/heavy.rs", function = "Queue::covered, Queue::holders" },
+]
+
 [[model]]
 name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
@@ -843,7 +859,7 @@ covers = [
 # Each record's queue, in the model's units (500 ms); the waiters and the
 # last step are left free.
 [model.trace]
-q = '[i \in Ids |-> IF i > Len(r.state.q) THEN Absent ELSE LET e == r.state.q[i] IN [in |-> e.in, queued_at |-> e.queued_at \div 500, started_at |-> e.started_at \div 500, yields |-> e.yields, bound_at |-> e.bound_at \div 500, noted |-> e.noted]]'
+q = '[i \in Ids |-> IF i > Len(r.state.q) THEN Absent ELSE LET e == r.state.q[i] IN [in |-> e.in, queued_at |-> e.queued_at \div 500, started_at |-> e.started_at \div 500, yields |-> e.yields, bound_at |-> e.bound_at \div 500, noted |-> e.noted, releasing |-> e.releasing]]'
 last_start = 'r.state.last_start \div 500'
 rules = 'r.state.rules'
 now = 'r.now \div 500'

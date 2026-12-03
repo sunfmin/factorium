@@ -64,6 +64,18 @@ pub struct Entry {
     /// every process the step started, wherever it moved, so ending the
     /// entry from another process ends them all.
     pub session: Option<u32>,
+    /// A worker's hold given back while its own commands still ran inside
+    /// it: it ends when the last of them ends, and covers no new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub releasing: Option<Releasing>,
+}
+
+/// How a hold given back while its worker's own commands ran inside it
+/// ends, once the last of them ends.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Releasing {
+    /// Given back by factorium, not by its worker, and why.
+    pub gone: Option<String>,
 }
 
 /// A daily window, in the host's local time as it was asked: the minutes
@@ -209,14 +221,17 @@ pub struct Holding {
     /// It is an urgent issue's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub urgent: bool,
+    /// A hold given back, held until its worker's own commands inside it end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub releasing: bool,
 }
 
 impl From<&Entry> for Holding {
     fn from(e: &Entry) -> Holding {
         let (entry, what, worker, hold, until) = (e.ask.id, e.ask.what.clone(), e.ask.worker, e.is_hold(), e.until());
         let (declared, window, why, urgent) = (e.ask.hold_for, e.ask.window.map(|w| w.shown()), None, e.ask.urgent);
-        let since = e.started_at.unwrap_or(e.queued_at);
-        Holding { entry, what, worker, hold, since, until, declared, window, why, urgent }
+        let (since, releasing) = (e.started_at.unwrap_or(e.queued_at), e.releasing.is_some());
+        Holding { entry, what, worker, hold, since, until, declared, window, why, urgent, releasing }
     }
 }
 
@@ -308,11 +323,30 @@ impl Queue {
     }
 
     /// Whether `e` asks for `name` inside its worker's own hold of it: the
-    /// hold holds it, so the command takes no slot of its own.
+    /// hold holds it, so the command takes no slot of its own. A releasing
+    /// hold covers only those that run inside it already.
     fn covered(&self, e: &Entry, name: &str) -> bool {
         !e.is_hold()
             && e.ask.worker.is_some()
-            && self.running().any(|h| h.is_hold() && h.ask.worker == e.ask.worker && h.asks_for(name))
+            && self.running().any(|h| {
+                h.is_hold()
+                    && h.ask.worker == e.ask.worker
+                    && h.asks_for(name)
+                    && (h.releasing.is_none() || e.started_at.is_some())
+            })
+    }
+
+    /// The worker's own commands running inside the running hold `h`: those
+    /// asking for anything it holds.
+    pub fn inside<'a>(&'a self, h: &'a Entry) -> impl Iterator<Item = &'a Entry> {
+        let of = move |e: &&Entry| {
+            h.is_hold()
+                && h.started_at.is_some()
+                && !e.is_hold()
+                && e.ask.worker == h.ask.worker
+                && e.asks().iter().any(|r| h.asks_for(r))
+        };
+        self.running().filter(of)
     }
 
     /// The running entries holding `name`, but commands inside their worker's hold of it.
@@ -598,6 +632,12 @@ pub enum HeavyEvent {
         id: Uuid,
         at: i64,
     },
+    /// A running hold given back while its worker's own commands run
+    /// inside it: it ends when the last of them ends.
+    HeavyReleasing {
+        id: Uuid,
+        gone: Option<String>,
+    },
     HeavyEnded {
         id: Uuid,
         /// When it left unstarted with its place kept for its asker, ms;
@@ -678,6 +718,11 @@ impl Aggregate for Heavy {
                 }
                 s.entries.retain(|e| e.ask.id != id)
             }
+            HeavyEvent::HeavyReleasing { id, gone } => s
+                .entries
+                .iter_mut()
+                .filter(|e| e.ask.id == id)
+                .for_each(|e| e.releasing = Some(Releasing { gone: gone.clone() })),
             HeavyEvent::HeavyRuns(Runs { id, session }) => {
                 s.entries.iter_mut().filter(|e| e.ask.id == id).for_each(|e| e.session = Some(session))
             }
@@ -811,11 +856,22 @@ pub enum Outcome {
     TimedOut,
 }
 
+// A hold is never cut short, and the commands inside it took no slot of their own (ADR 0011): ended
+// while they run, it is releasing, and it ends with the last of them, so `slots = n` holds throughout.
 command!(EndHeavy, "heavy.end", Heavy, End, |_p| queue_id(), |s, p, now| {
+    let Some(e) = s.entries.iter().find(|e| e.ask.id == p.id) else { return Ok(Vec::new()) };
+    if s.inside(e).next().is_some() {
+        return crate::only(e.releasing.is_none(), HeavyEvent::HeavyReleasing { id: p.id, gone: p.gone.clone() });
+    }
     // Whether its place is kept (unstarted, a worker's or a program's) is evolve's.
     let (kept_at, gone) = (p.keeps.then_some(now.0), p.gone.clone().map(|why| (now.0, why)));
-    let ended = HeavyEvent::HeavyEnded { id: p.id, kept_at, gone, outcome: p.outcome };
-    crate::only(s.holds(p.id), ended)
+    let mut ended = vec![HeavyEvent::HeavyEnded { id: p.id, kept_at, gone, outcome: p.outcome }];
+    let last = |h: &&Entry| h.releasing.is_some() && s.inside(h).all(|c| c.ask.id == p.id);
+    for h in s.running().filter(last) {
+        let gone = h.releasing.as_ref().and_then(|r| r.gone.clone()).map(|why| (now.0, why));
+        ended.push(HeavyEvent::HeavyEnded { id: h.ask.id, kept_at: None, gone, outcome: None });
+    }
+    Ok(ended)
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
