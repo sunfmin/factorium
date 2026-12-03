@@ -634,7 +634,7 @@ async fn a_slow_tick_whose_pass_fails_names_the_step_it_failed_in_and_its_error(
     assert_eq!(slow["longest"]["step"], "the lines' moves (failed)", "{slow}");
     assert!(slow["longest"]["ms"].as_i64().unwrap() >= 70_000, "{slow}");
     let found = crate::fixture::findings(&doctor)
-        .into_iter()
+        .iter()
         .find(|f| f["key"] == "daemon:slow-tick:the lines' moves (failed)")
         .unwrap_or_else(|| panic!("{doctor}"));
     let what = found["what"].as_str().unwrap();
