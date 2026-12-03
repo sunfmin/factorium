@@ -38,6 +38,18 @@ pub async fn bounded<T>(what: &str, comes: impl Future<Output = T>) -> T {
     tokio::time::timeout(STUCK, Box::pin(comes)).await.unwrap_or_else(|_| panic!("{what} never came"))
 }
 
+/// A hook that holds whatever runs it until the end it answers is sent or dropped, and the
+/// start it signals once it runs.
+pub fn paused() -> (Box<dyn FnOnce() + Send>, tokio::sync::oneshot::Receiver<()>, std::sync::mpsc::Sender<()>) {
+    let (started, starts) = tokio::sync::oneshot::channel();
+    let (end, ends) = std::sync::mpsc::channel::<()>();
+    let hook = Box::new(move || {
+        let _ = started.send(());
+        let _ = ends.recv();
+    });
+    (hook, starts, end)
+}
+
 /// Until `path` is there; past [`STUCK`], a hang, it fails.
 pub async fn until_file(path: &Path) {
     let there = async {

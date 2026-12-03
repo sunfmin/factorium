@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use factorium_host::{Git, Ran};
 
 use super::{Did, Held, Moving, QUEUED, Then};
+use crate::beside::{Task, Work};
 use crate::heavy::{For, Job, Turn};
 use crate::{Answer, App, LineDir, fail};
 
@@ -26,7 +27,7 @@ pub(crate) struct Proving {
     _lock: Held,
     tagged: String,
     formula: String,
-    proven: tokio::sync::watch::Receiver<Option<Result<(), String>>>,
+    pub(crate) proof: Task<Result<(), String>>,
 }
 
 impl App {
@@ -101,9 +102,7 @@ impl App {
         let cut = line::Cut { checkout: c.name.clone(), version, commit, base, failed: None, in_step };
         let made = match (done.await, beside) {
             (Ok((tagged, Some((formula, Some(proof))))), Some(_lock)) => {
-                let (tx, proven) = tokio::sync::watch::channel(None);
-                tokio::spawn(async move { tx.send_replace(Some(proof.await)) });
-                self.memory.lock().unwrap().proving.push(Proving { cut, _lock, tagged, formula, proven });
+                self.beside_add(Work::Proof(Proving { cut, _lock, tagged, formula, proof: Task::spawn(proof) }));
                 return Ok(Err("its installed binary is being proven beside the ticks".into()));
             }
             (Ok((tagged, Some((formula, Some(proof))))), None) => proof.await.map(|()| (tagged, Some(formula))),
@@ -141,34 +140,27 @@ impl App {
     /// ended: what each did. One whose record fails is kept for the next tick.
     pub(crate) async fn cuts_proven(&self) -> Answer<Vec<Value>> {
         let mut did = Vec::new();
-        loop {
-            let p = {
-                let mut m = self.memory.lock().unwrap();
-                let Some(i) = m.proving.iter().position(|p| p.proven.borrow().is_some()) else { return Ok(did) };
-                m.proving.remove(i)
-            };
-            let proven = p.proven.borrow().clone().expect("ended");
-            match self.cut_recorded(p.cut.clone(), proven.map(|()| (p.tagged.clone(), Some(p.formula.clone())))).await {
+        let mut ended = self.beside_collect::<Proving>(|_| true).into_iter();
+        while let Some(Proving { cut, _lock, tagged, formula, proof }) = ended.next() {
+            let proven = proof.result().await.unwrap_or_else(|e| Err(format!("its proof panicked: {e}")));
+            match self.cut_recorded(cut.clone(), proven.clone().map(|()| (tagged.clone(), Some(formula.clone())))).await
+            {
                 Ok(d) => did.extend(d.ok()),
                 Err(e) => {
-                    self.memory.lock().unwrap().proving.push(p);
+                    // Kept for the next tick, with what its proof said, and those not yet recorded.
+                    let proof = Task::spawn(std::future::ready(proven));
+                    self.beside_add(Work::Proof(Proving { cut, _lock, tagged, formula, proof }));
+                    ended.for_each(|p| self.beside_add(Work::Proof(p)));
                     return Err(e);
                 }
             }
         }
+        Ok(did)
     }
 
     /// Whether a cut of `checkout` is being proven beside the ticks.
     pub(crate) fn cut_proving(&self, checkout: &str) -> bool {
-        self.memory.lock().unwrap().proving.iter().any(|p| p.cut.checkout == checkout)
-    }
-
-    /// Until each cut being proven beside the ticks now has its proof ended.
-    pub(crate) async fn cuts_proofs_ended(&self) {
-        let proving: Vec<_> = self.memory.lock().unwrap().proving.iter().map(|p| p.proven.clone()).collect();
-        for mut p in proving {
-            let _ = p.wait_for(Option::is_some).await;
-        }
+        self.beside_any::<Proving>(|p| p.cut.checkout == checkout)
     }
 
     /// Its factorium runs in the daemon's place only once it opens this

@@ -206,15 +206,11 @@ impl App {
         Ok(t)
     }
 
-    /// The linked binary to exec once proven; not while a message is typed
-    /// beside the ticks (the next daemon would type it again), nor, after a
-    /// good tick, while a line move runs beside them, which a restart would
-    /// end. After a `failed` one it would wait for ever: only a good tick
-    /// finds the move ended, so the restart ends it, and the newer binary
-    /// moves the line again.
+    /// The linked binary to exec once proven, unless what runs beside the ticks holds the
+    /// restart back after a `failed` tick or a good one, as each kind's registration says
+    /// ([`crate::beside::Restart`]).
     fn swap_due(&self, failed: bool) -> Option<std::path::PathBuf> {
-        let held = (!failed && self.moves_run()) || self.typing(|_| true);
-        (!held).then(|| self.swapped(false)).flatten()
+        (!self.restart_held(failed)).then(|| self.swapped(false)).flatten()
     }
 
     /// The binary to run in place of this one after a tick: a good tick's

@@ -17,6 +17,7 @@ use factum::Uuid;
 use serde_json::json;
 
 use super::Session;
+use crate::beside::{Kind, Task, Work};
 use crate::{Answer, App, Refusal};
 
 impl App {
@@ -63,14 +64,12 @@ impl App {
             return Ok(());
         }
         let app = self.alike()?;
-        let (done, ended) = tokio::sync::watch::channel(());
         let terminals = sessions.iter().map(|s| s.terminal.clone()).collect();
-        let run = tokio::task::spawn_blocking(move || {
-            let _done = done;
+        let run = Task::blocking(move || {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a tokio runtime");
             runtime.block_on(app.flush(&sessions.iter().map(|s| (s, None)).collect::<Vec<_>>())).map(drop)
         });
-        self.memory.lock().unwrap().typing.push(Typing { terminals, ended, run });
+        self.beside_add(Work::Typing(Typing { terminals, run }));
         Ok(())
     }
 
@@ -78,37 +77,22 @@ impl App {
     /// failure among them, so a tick that reads them fails as it would
     /// have typing itself.
     pub(crate) async fn typed_beside(&self) -> Answer<()> {
-        let ended: Vec<Typing> = self.memory.lock().unwrap().typing.extract_if(.., |t| t.run.is_finished()).collect();
         let mut failed = Ok(());
-        for t in ended {
-            let ran = t.run.await.unwrap_or_else(|e| Err(Refusal::new("panicked", e.to_string())));
+        for t in self.beside_collect::<Typing>(|_| true) {
+            let ran = t.run.result().await.unwrap_or_else(|e| Err(Refusal::new("panicked", e.to_string())));
             failed = failed.and(ran);
         }
         failed
     }
 
-    /// Until each typing beside the ticks that runs now ended: before the
-    /// daemon is replaced, and for a scenario to read how it went.
-    pub async fn typing_ended(&self) {
-        self.after_typing(|_| true).await
-    }
-
     /// Whether a session at a terminal `at` picks is typed at beside the ticks now.
     pub(crate) fn typing(&self, at: impl Fn(&str) -> bool) -> bool {
-        let m = self.memory.lock().unwrap();
-        m.typing.iter().any(|t| !t.run.is_finished() && t.terminals.iter().any(|h| at(h)))
+        self.beside_any::<Typing>(|t| !t.run.is_ended() && t.terminals.iter().any(|h| at(h)))
     }
 
     /// Until each typing beside the ticks at a terminal `at` picks ended.
     async fn after_typing(&self, at: impl Fn(&str) -> bool) {
-        let ended: Vec<_> = {
-            let m = self.memory.lock().unwrap();
-            m.typing.iter().filter(|t| t.terminals.iter().any(|h| at(h))).map(|t| t.ended.clone()).collect()
-        };
-        for mut ended in ended {
-            // Nothing is sent on it: it answers once its sender is dropped.
-            let _ = ended.changed().await;
-        }
+        self.until_ended(|w| Typing::peek(w).is_some_and(|t| t.terminals.iter().any(|h| at(h)))).await
     }
 
     /// `factorium outbox`: what was passed to worker `worker`'s session, or
@@ -292,9 +276,7 @@ impl App {
 /// The typing beside the ticks at some sessions ([`App::flush_beside`]).
 pub(crate) struct Typing {
     terminals: Vec<String>,
-    /// Closed once it ended.
-    ended: tokio::sync::watch::Receiver<()>,
-    run: tokio::task::JoinHandle<Answer<()>>,
+    pub(crate) run: Task<Answer<()>>,
 }
 
 /// A session being flushed: what it has still to be tried this flush, what

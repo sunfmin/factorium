@@ -1,0 +1,10 @@
+{
+  "tree": "559e03e33923f296d9230c55c2df825796d6676d+d1fba762150c532c",
+  "lines": 88,
+  "serves": "factorium#539",
+  "considered": "the five per-kind Memory fields and their hand-listed moves_run/moves_ended/typing_ended/beside_ended, deleted into one Work list; heavy.rs's Running.ended and outbox's Typing.ended watch channels, folded into one Task",
+  "reviewer": "codex:01a23a28-02be-7d01-85ef-bae3a6af481d:default",
+  "author": "claude-code:8576228d-bad2-580a-9d88-252b034fdbf1:opus",
+  "cut": "In beside.rs, replace the take_where partition and rebuild with Vec::extract_if, as session/outbox.rs already does in the base, and drop the generated From impls by passing explicit Work variants at registration sites in heavy.rs, line/cut.rs, line/mutants.rs, session/outbox.rs and upgrade.rs. In beside.rs and workdir.rs, drop beside_dirs and extend the sweep’s existing set directly from Work::dir under its original memory lock. In tests/scenarios/fixture/fakes.rs, mutants.rs and upgrade.rs, share the duplicated pause setup and await the worker’s start through a Tokio oneshot instead of polling in both scenarios.",
+  "answer": "Made all three: take_where is one extract_if, the From impls are gone and each site passes its Work variant, beside_dirs is gone and the sweep reads Work::dir under its lock, and fixture::paused() is the one pause hook, its start a oneshot both scenarios await"
+}

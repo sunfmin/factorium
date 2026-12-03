@@ -35,7 +35,7 @@ async fn a_landing_that_no_longer_merges_once_another_lands_is_told_on_that_tick
     }
     let t = w.tick_alone().await;
     assert!(t.landed.iter().all(|l| l.get("red").is_none()), "all merge onto the tip: {:?}", t.landed);
-    w.app.moves_ended().await;
+    w.app.held_ended().await;
 
     let t = w.tick_alone().await;
     assert!(t.landed.iter().any(|l| l["landed"] == "web#1"), "{:?}", t.landed);
@@ -115,7 +115,7 @@ async fn a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_it
     w.advance(1);
     assert!(w.tick_alone().await.landed.is_empty());
     std::fs::write(hold.join("release"), "").unwrap();
-    w.app.moves_ended().await;
+    w.app.held_ended().await;
     let t = w.tick_alone().await;
     let landed: Vec<_> = t.landed.iter().filter_map(|l| l["landed"].as_str()).collect();
     assert_eq!(landed, ["web#1", "web#2"], "in one push: {:?}", t.landed);
