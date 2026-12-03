@@ -1,0 +1,7 @@
+{
+  "tree": "703913ca3bd3825e8c5a78245b48c5e531839508+d1fba762150c532c",
+  "picker": "codex:01a23d5b-569b-7361-9d3e-43869a9fd374:default",
+  "author": "claude-code:e1084d16-cb04-54f5-ae74-28cd5e3bae2a:opus",
+  "none": "Every buildable candidate replaces the entire resume routine with a fixed result, and the new tests require both an empty result while a block remains and a successful resume when the last block is undone.",
+  "added_lines": 7
+}
