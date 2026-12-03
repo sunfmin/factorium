@@ -22,6 +22,14 @@ event an older daemon cannot read.
 - Every other host upgrades from the tap each `upgrade_every`, while no
   line move runs; a failure is a finding (`daemon:upgrade`), as a link
   whose proof failed is (`daemon:refused:<version>`).
+- An install or upgrade keeps the keg before (`HOMEBREW_NO_INSTALL_CLEANUP`).
+  A link the daemon refuses is put back on the keg it runs (opt, PATH's
+  links, Homebrew's linked record), so every `factorium` on PATH reads the
+  store; the refusal names what it put back, and stands while the link
+  names that version. A Homebrew binary's first good tick, once the link
+  names its keg, removes the formula's kegs of versions before it (a newer
+  one refused stays); a cut whose formula has no factorium to prove removes
+  them at once.
 - A binary's first good tick keeps a copy of it (`binary/<version>/bin/`).
   A linked binary whose ticks fail `tick_failures_max` in a row before its
   first good one execs the kept copy, reading no database to decide it;

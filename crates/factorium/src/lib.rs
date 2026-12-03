@@ -275,8 +275,9 @@ struct Memory {
     listeners: std::collections::BTreeMap<&'static str, answers::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).
     listed_at: Option<i64>,
-    /// The linked binary not swapped to, as its proof failed, or none; for the tick to record.
-    refusal: Option<Option<factorium_domain::daemon::Refused>>,
+    /// The linked binary not swapped to, as its proof failed, or none, and the version linked;
+    /// for the tick to record.
+    refusal: Option<factorium_domain::daemon::Swap>,
 }
 
 /// The host's clock, as the engine reads it.
