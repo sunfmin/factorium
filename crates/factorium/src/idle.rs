@@ -22,7 +22,7 @@ use factorium_host::Ran;
 use factum::Value;
 use serde_json::json;
 
-use crate::heavy::{For, Job, Turn};
+use crate::heavy::{Job, OnEnded, Took, Turn};
 use crate::load::Load;
 use crate::{Answer, App, LineDir, Refusal, fail};
 
@@ -40,10 +40,13 @@ pub(crate) struct Running {
     tasks: Option<std::path::PathBuf>,
 }
 
-impl Running {
-    /// Its work dir.
-    pub(crate) fn dir(&self) -> &std::path::Path {
+impl OnEnded for Running {
+    fn dir(&self) -> &std::path::Path {
         &self.dir
+    }
+    /// Idle work gives way to anything: the next daemon runs it again once due.
+    fn moves_line(&self) -> bool {
+        false
     }
 }
 
@@ -53,12 +56,11 @@ impl App {
     pub(crate) async fn idle_check(&self) -> Answer<Option<Value>> {
         let workers: Vec<_> = self.live_workers().await?.into_iter().map(|w| w.state.status).collect();
         let busy = host_idle(&workers, &Default::default(), Ok(())).is_err();
-        let Some((For::Idle(idle), ended)) = self.beside(|f| matches!(f, For::Idle(_)), busy, false).await?.pop()
-        else {
+        let Some((idle, ended)) = self.beside::<Running>(|_| true, busy).await?.pop() else {
             return Ok(None);
         };
         match ended {
-            Ok(rans) => self.idle_ran(*idle, rans).await.map(Some),
+            Ok(rans) => self.idle_ran(idle, rans).await.map(Some),
             Err(ends) => {
                 let _ = self.work_dir_done(LineDir::Idle, &idle.checkout, &idle.dir);
                 Ok(Some(json!({ "idle": idle.checkout, "tip": idle.tip, "yielded": ends.to_string() })))
@@ -126,9 +128,7 @@ impl App {
         settings: &Settings,
     ) -> Answer<Option<Value>> {
         // One at a time: `factorium idle`'s too, run in a process of its own.
-        if self.beside_any::<crate::heavy::Beside>(|b| matches!(&b.1, For::Idle(_)))
-            || idle::queued(&load.queue).is_some()
-        {
+        if self.beside_runs::<Running>(|_| true) || idle::queued(&load.queue).is_some() {
             return Ok(None);
         }
         let workers: Vec<_> = self.live_workers().await?.into_iter().map(|w| w.state.status).collect();
@@ -154,8 +154,8 @@ impl App {
         let (checkout, tip, dir, steps) =
             (idle.checkout.clone(), idle.tip.clone(), idle.dir.clone(), idle.steps.clone());
         let job = Job::idle(idle::job(&checkout), &dir, &steps, idle.limit);
-        let turn = Turn::Beside { key: None, yields: !overdue, of: For::Idle(Box::new(idle)) };
-        if self.heavy(job, turn).await?.is_none() {
+        let turn = Turn::Beside { key: None, yields: !overdue, of: Box::new(idle) };
+        if let Took::Waits = self.heavy(job, turn).await? {
             let _ = self.work_dir_done(LineDir::Idle, &checkout, &dir);
             return Ok(None);
         }
@@ -208,7 +208,7 @@ impl App {
             return Err(Refusal::new("no_idle", why));
         };
         let job = Job::idle(idle::job(&c.name), &idle.dir, &idle.steps, idle.limit);
-        let rans = self.heavy(job, Turn::Wait).await?.expect("a waited turn");
+        let rans = self.heavy(job, Turn::Wait).await?.waited();
         self.idle_ran(idle, rans).await
     }
 }

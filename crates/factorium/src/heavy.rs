@@ -144,32 +144,45 @@ pub(crate) enum Turn {
     /// a `key`, it keeps its place under it until a tick's [`App::asking_once`] does not ask
     /// again: a line's move. Without one, refused, it leaves the queue: idle work. One that
     /// `yields` gives way.
-    Beside { key: Option<String>, yields: bool, of: For },
+    Beside { key: Option<String>, yields: bool, of: Box<dyn OnEnded> },
 }
 
-/// What a run beside the ticks is for: what is left to do once its steps end.
-pub(crate) enum For {
-    Idle(Box<crate::idle::Running>),
-    Line(Box<crate::line::Moving>),
+/// What a turn answers: the job's steps ran, as a waited turn always answers; or, beside the
+/// ticks, not its turn yet, or started, its end read by a later tick's [`App::beside`].
+pub(crate) enum Took<T> {
+    Ran(T),
+    Waits,
+    Beside,
 }
 
-impl For {
-    /// Whether it is a move of `checkout`'s line, of the `kind` of job.
-    pub(crate) fn moves(&self, checkout: &str, kind: crate::LineDir) -> bool {
-        matches!(self, For::Line(m) if m.checkout == checkout && m.kind() == kind)
+impl<T> Took<T> {
+    /// What a waited turn ran.
+    pub(crate) fn waited(self) -> T {
+        match self {
+            Took::Ran(t) => t,
+            Took::Waits | Took::Beside => panic!("a waited turn runs"),
+        }
+    }
+}
+
+/// What a run beside the ticks is for, opaque to the queue: its own module's, what is left to do
+/// once its steps end, read back as its type by [`App::beside`].
+pub(crate) trait OnEnded: std::any::Any + Send {
+    /// The work dir it runs in.
+    fn dir(&self) -> &Path;
+    /// Whether it moves a line: a restart waits until a tick collected it ([`crate::beside`]).
+    fn moves_line(&self) -> bool {
+        true
     }
 }
 
 /// A run beside the ticks and what it is for, kept as one.
-pub(crate) struct Beside(pub(crate) Running, pub(crate) For);
+pub(crate) struct Beside(pub(crate) Running, pub(crate) Box<dyn OnEnded>);
 
 impl Beside {
-    /// The work dir it runs in.
-    pub(crate) fn dir(&self) -> &Path {
-        match &self.1 {
-            For::Idle(idle) => idle.dir(),
-            For::Line(moving) => &moving.dir,
-        }
+    /// What it is for, if it is an `F`.
+    fn of<F: OnEnded>(&self) -> Option<&F> {
+        (&*self.1 as &dyn std::any::Any).downcast_ref()
     }
 }
 
@@ -233,7 +246,7 @@ impl App {
             Asker::Worker(worker) => job.of(worker, None),
             Asker::Program => job.of_program(),
         };
-        let ran = self.heavy(job, Turn::Wait).await?.and_then(|mut r| r.pop()).expect("a waited turn");
+        let ran = self.heavy(job, Turn::Wait).await?.waited().pop().expect("one step");
         Ok(serde_json::json!({ "ok": ran.ok, "code": ran.code, "took_ms": ran.took_ms, "tail": ran.tail }))
     }
 
@@ -280,10 +293,10 @@ impl App {
         Ok(serde_json::json!({ "released": name, "entries": released }))
     }
 
-    /// Runs `job` when its turn comes: how each step ran, up to the first that failed. `None`:
-    /// [`Turn::Beside`], and not its turn yet. [`Turn::Beside`] answers no runs
-    /// once it started: a tick's [`App::beside`] answers how it ran, with what it is for.
-    pub(crate) async fn heavy(&self, job: Job<'_>, turn: Turn) -> Answer<Option<Vec<Ran>>> {
+    /// Runs `job` when its turn comes: how each step ran, up to the first that failed. A
+    /// [`Turn::Beside`] answers no runs: a tick's [`App::beside`] answers how it ran, with what it
+    /// is for.
+    pub(crate) async fn heavy(&self, job: Job<'_>, turn: Turn) -> Answer<Took<Vec<Ran>>> {
         // A waiter's own binary, noted before it waits: refused as stale, it finds what to exec (factorium#193).
         let _ = matches!(turn, Turn::Wait).then(|| self.exe());
         // `queued`: its entry was queued before this ask, so one the queue
@@ -319,13 +332,13 @@ impl App {
                 (false, Turn::Wait) => self.clock.sleep(POLL).await,
                 (false, Turn::Beside { key: Some(_), .. }) => {
                     self.memory.lock().unwrap().queued.insert(id);
-                    return Ok(None);
+                    return Ok(Took::Waits);
                 }
                 (false, Turn::Beside { key: None, .. }) => {
                     return self
                         .submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome: None })
                         .await
-                        .map(|()| None);
+                        .map(|()| Took::Waits);
                 }
             }
         }
@@ -338,17 +351,17 @@ impl App {
                 self.submit::<NoteRun>(Runs { id, session }).await?;
             }
             self.beside_add(Work::Heavy(Beside(run, of)));
-            return Ok(Some(Vec::new()));
+            return Ok(Took::Beside);
         }
         if job.hold_for.is_some() {
             // Granted: it is held until released, or its worker ends.
-            return Ok(Some(Vec::new()));
+            return Ok(Took::Ran(Vec::new()));
         }
         let ran = self.run_held(id, &job).await;
         self.memory.lock().unwrap().queued.remove(&id);
         let outcome = ran.as_deref().ok().and_then(outcome);
         self.submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome }).await?;
-        ran.map(Some)
+        ran.map(Took::Ran)
     }
 
     /// One tick's asks of the queue: `asks` asks with a keyed [`Turn::Beside`], and
@@ -393,16 +406,33 @@ impl App {
         Refusal::new("stale", format!("{}; and exec {}: {e}", stale.message, link.display()))
     }
 
-    /// The jobs beside the ticks that `pick` picks, once each ended, off the queue: what each is
-    /// for, and how its steps ran or why it was ended before. Those that run on are kept. `busy`:
-    /// one that yields gives way. `end`: the daemon stops or is replaced, and none may outlive it.
-    pub(crate) async fn beside(
+    /// The jobs beside the ticks for an `F` that `pick` picks, once each ended, off the queue: what
+    /// each is for, and how its steps ran or why it was ended before. Those that run on are kept.
+    /// `busy`: one that yields gives way.
+    pub(crate) async fn beside<F: OnEnded>(
         &self,
-        pick: impl Fn(&For) -> bool,
+        pick: impl Fn(&F) -> bool,
+        busy: bool,
+    ) -> Answer<Vec<(F, Result<Vec<Ran>, Ends>)>> {
+        let ended = self.beside_where(|b| b.of::<F>().is_some_and(&pick), busy, false).await?;
+        let any = |of: Box<dyn OnEnded>| -> Box<dyn std::any::Any> { of };
+        Ok(ended.into_iter().filter_map(|(of, e)| any(of).downcast::<F>().ok().map(|f| (*f, e))).collect())
+    }
+
+    /// Whether a job beside the ticks for an `F` that `pick` picks is kept, ended or not.
+    pub(crate) fn beside_runs<F: OnEnded>(&self, pick: impl Fn(&F) -> bool) -> bool {
+        self.beside_any::<Beside>(|b| b.of::<F>().is_some_and(&pick))
+    }
+
+    /// [`App::beside`] of what `pick` picks; `end`: the daemon stops or is replaced, and none may
+    /// outlive it.
+    pub(crate) async fn beside_where(
+        &self,
+        pick: impl Fn(&Beside) -> bool,
         busy: bool,
         end: bool,
-    ) -> Answer<Vec<(For, Result<Vec<Ran>, Ends>)>> {
-        let picked = self.beside_take::<Beside>(|b| pick(&b.1));
+    ) -> Answer<Vec<(Box<dyn OnEnded>, Result<Vec<Ran>, Ends>)>> {
+        let picked = self.beside_take::<Beside>(pick);
         let (mut ended, mut failed, mut picked) = (Vec::new(), None, picked.into_iter());
         while let Some(mut b) = picked.next() {
             let looked = self.look_at(&mut b.0, busy || end).await;
@@ -435,10 +465,10 @@ impl App {
         failed.map_or(Ok(ended), Err)
     }
 
-    /// Takes the jobs beside the ticks that `pick` picks off the queue, as an unqueue does: the
-    /// next tick's [`App::beside`] ends each, every process it started with it.
-    pub(crate) async fn unqueue_beside(&self, pick: impl Fn(&For) -> bool) -> Answer<()> {
-        for id in self.beside_find::<Beside, _>(|b| pick(&b.1).then_some(b.0.id)) {
+    /// Takes the jobs beside the ticks for an `F` that `pick` picks off the queue, as an unqueue
+    /// does: the next tick's [`App::beside`] ends each, every process it started with it.
+    pub(crate) async fn unqueue_beside<F: OnEnded>(&self, pick: impl Fn(&F) -> bool) -> Answer<()> {
+        for id in self.beside_find::<Beside, _>(|b| b.of::<F>().is_some_and(&pick).then_some(b.0.id)) {
             self.submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome: None }).await?;
         }
         Ok(())

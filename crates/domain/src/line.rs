@@ -133,19 +133,17 @@ impl Line {
     }
 }
 
-/// One of the line's three moves.
+/// One of the line's moves that is owed, not asked for: a landing is asked
+/// for ([`Line::landings`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Move {
-    Land,
     Promote,
     Cut,
 }
 
-/// What is due: the move, for landings those that ask, in the order they
-/// stack, and for a promotion the proving tip it was judged on.
+/// What is due: the move, and for a promotion the proving tip it was judged on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Due {
-    Land(Vec<Uuid>),
     Promote(String),
     Cut,
 }
@@ -244,11 +242,9 @@ impl Line {
     }
 
     /// What the line owes of `mv` at `now`: a promotion of its oldest
-    /// unpromoted landing, a cut of its oldest uncut promotion. A landing
-    /// is asked for, not owed.
+    /// unpromoted landing, a cut of its oldest uncut promotion.
     pub fn owed(&self, mv: Move, now: i64, bounds: &Bounds) -> Option<Owed> {
         let (since, bound) = match mv {
-            Move::Land => return None,
             Move::Promote => (self.unpromoted.first()?.at, bounds.promotion),
             Move::Cut => (self.uncut.first()?.at, bounds.cut),
         };
@@ -267,7 +263,6 @@ impl Line {
         tip: impl FnOnce() -> Result<String, E>,
     ) -> Result<Result<Due, NotDue>, E> {
         match mv {
-            Move::Land => Ok(self.landing(look)),
             Move::Promote => match self.promotable(look) {
                 Ok(()) => Ok(self.on_tip(look, tip()?)),
                 Err(why) => Ok(Err(why)),
@@ -276,15 +271,17 @@ impl Line {
         }
     }
 
-    fn landing(&self, look: &Look) -> Result<Due, NotDue> {
+    /// Those that ask to land, in the order they stack, if landings are due:
+    /// every one that asks, each stacked on the one before
+    /// (docs/adr/0019-stacked-landing-gates.md); or why not.
+    pub fn landings(&self, look: &Look) -> Result<Vec<Uuid>, NotDue> {
         if let Some(why) = &self.held {
             return Err(NotDue::Held(why.clone()));
         }
-        // Every one that asks, each stacked on the one before (docs/adr/0019-stacked-landing-gates.md).
         if look.asks.is_empty() {
             return Err(NotDue::NoAsk);
         }
-        Ok(Due::Land(look.asks.clone()))
+        Ok(look.asks.clone())
     }
 
     /// Whether a promotion is due on everything but the proving tip.
