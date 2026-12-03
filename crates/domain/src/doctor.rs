@@ -417,11 +417,12 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
         add(
             format!("daemon:slow-tick:{}", slow.longest.step),
             format!(
-                "a daemon tick took {} s, past half the hang bound, {} min ago; it spent {} s in {}",
+                "a daemon tick took {} s, past half the hang bound, {} min ago; it spent {} s in {}{}",
                 slow.took_ms / 1000,
                 (now - slow.at) / 60_000,
                 slow.longest.ms / 1000,
-                slow.longest.step
+                slow.longest.step,
+                slow.error.as_ref().map(|e| format!("; the tick failed: {e}")).unwrap_or_default()
             ),
             "find what that step waits for (a child process, the network, a lock: `sample` the daemon while it \
              runs) and move it beside the ticks, as the lines' gates are; twice as slow reads as a hung daemon",
