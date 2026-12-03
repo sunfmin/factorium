@@ -2,8 +2,8 @@
 //! docs/adr/0010-admission-and-the-heavy-queue.md and
 //! docs/adr/0011-resources-queue-shortest-hold-first.md hold:
 //! its stream, its entries and what each asks, each resource's line and
-//! why one waits, and the line jobs' names. The start rule is neutral:
-//! [`crate::neutral::queue`].
+//! why one waits, and the line jobs' names. The start rule:
+//! [`queue`].
 
 use std::collections::BTreeMap;
 
@@ -11,8 +11,10 @@ use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::declared::Kind;
-use crate::neutral::queue::{self, Queued};
 use crate::{command, id, no};
+
+pub mod queue;
+use queue::Queued;
 
 pub fn queue_id() -> Uuid {
     id("heavy")

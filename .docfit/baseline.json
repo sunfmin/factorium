@@ -17,9 +17,6 @@
   "crates/domain/src/needs.rs": {
     "local_refs": 1
   },
-  "crates/domain/src/neutral/landing.rs": {
-    "local_refs": 4
-  },
   "crates/domain/src/outbox.rs": {
     "local_refs": 2
   },

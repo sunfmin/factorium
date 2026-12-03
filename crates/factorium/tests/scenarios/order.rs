@@ -3,8 +3,8 @@
 //! inside it, and the host's queue in its old order where none declares a
 //! hold (factorium#286).
 
+use factorium_domain::heavy::queue::{self, Order};
 use factorium_domain::heavy::{Ask, Entry, HOST, Queue, Reading, Window};
-use factorium_domain::neutral::queue::{self, Order};
 use factum::Uuid;
 
 const MIN: i64 = 60_000;

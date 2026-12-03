@@ -6,8 +6,8 @@
 //! its slot, by the order of the ids (which breaks a tie of `queued_at`);
 //! rules are ranked oldest first, 0 for none.
 
+use factorium_domain::heavy::queue::Queued;
 use factorium_domain::heavy::{Entry, Heavy, Queue, older};
-use factorium_domain::neutral::queue::Queued;
 use factum::Aggregate;
 use serde_json::{Value, json};
 

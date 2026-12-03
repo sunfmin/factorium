@@ -236,8 +236,8 @@ impl Settings {
     }
 
     /// How each resource's queue is ordered: `starve_bound` and `hold_default`.
-    pub fn order(&self) -> crate::neutral::queue::Order {
-        crate::neutral::queue::Order { starve: self.ms(T::StarveBound), default: self.ms(T::HoldDefault) }
+    pub fn order(&self) -> crate::heavy::queue::Order {
+        crate::heavy::queue::Order { starve: self.ms(T::StarveBound), default: self.ms(T::HoldDefault) }
     }
 
     /// The slots of each named resource `names` asks for that is declared;

@@ -4,7 +4,7 @@ use serde_json::json;
 
 use factorium::LineDir;
 use factorium::host::Host;
-use factorium_domain::neutral::landing::{Bounds, Due, Line, LineEvent, Look, Move, NotDue};
+use factorium_domain::line::{Bounds, Due, Line, LineEvent, Look, Move, NotDue};
 
 use crate::fixture::{CLAUDE, NEEDS_NEWER, World, findings, id, proved, worker, worktree};
 

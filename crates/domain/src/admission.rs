@@ -1,6 +1,7 @@
-//! Admission as factorium asks it: the host's room (neutral:
-//! [`crate::neutral::admission`]), and for a worker, the workers under
-//! their share of the CPU and the heavy queue keeping up.
+//! Admission: whether the host has room for one more start, from its
+//! reading alone (no concurrency number: the reading says whether there is
+//! room), and for a worker, the workers under their share of the CPU and
+//! the heavy queue keeping up.
 //!
 //! Which ready issue starts next (ADR 0020): the one whose checkout
 //! has the fewest live workers; among those, the one ready longest; then
@@ -14,7 +15,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::heavy::Queue;
-use crate::neutral::admission::{self as neutral, Limits};
 use crate::settings::{Setting, Settings, Time};
 use crate::tracker::IssueRow;
 
@@ -28,11 +28,15 @@ pub struct Reading {
     pub workers_cpu: u64,
 }
 
-impl Reading {
-    fn host(&self) -> neutral::Reading {
-        neutral::Reading { cpu_busy: self.cpu_busy, memory_free: self.memory_free, disk_free: self.disk_free }
-    }
+/// Where the host stops having room.
+#[derive(Clone, Copy)]
+struct Limits {
+    cpu_busy_max: u64,
+    memory_free_min: u64,
+    disk_floor_gib: u64,
 }
+
+const GIB: u64 = 1 << 30;
 
 fn limits(s: &Settings) -> Limits {
     Limits {
@@ -42,9 +46,37 @@ fn limits(s: &Settings) -> Limits {
     }
 }
 
+/// Each way the host lacks room for one more start, the disk first: each
+/// reading beside its limit, in the limit's unit.
+fn short(r: &Reading, l: Limits) -> Vec<String> {
+    let mut why = Vec::new();
+    if r.disk_free < l.disk_floor_gib * GIB {
+        // In tenths cut, not rounded: a byte under the floor never reads as the floor.
+        let tenths = (r.disk_free as u128 * 10 / GIB as u128) as u64;
+        why.push(format!(
+            "disk: {}.{} GiB free, under the floor of {} GiB",
+            tenths / 10,
+            tenths % 10,
+            l.disk_floor_gib
+        ));
+    }
+    if r.cpu_busy > l.cpu_busy_max {
+        why.push(format!("cpu: {}% busy, over {}%", r.cpu_busy, l.cpu_busy_max));
+    }
+    if r.memory_free < l.memory_free_min {
+        why.push(format!("memory: {}% free, under {}%", r.memory_free, l.memory_free_min));
+    }
+    why
+}
+
+/// The first of `why`, if any: the start is held.
+fn first(why: Vec<String>) -> Result<(), String> {
+    why.into_iter().next().map_or(Ok(()), Err)
+}
+
 /// Whether the host has room for one more start; else why not.
 pub fn room(r: &Reading, s: &Settings) -> Result<(), String> {
-    neutral::room(&r.host(), &limits(s))
+    first(short(r, limits(s)))
 }
 
 /// Whether the reading is well under the busy limit, at most half of it:
@@ -62,12 +94,12 @@ pub fn idle(r: &Reading, s: &Settings) -> bool {
 /// that long is the load the reading cannot show, and another worker's
 /// would only wait behind it.
 pub fn admit(r: &Reading, queue: &Queue, now: i64, s: &Settings) -> Result<(), String> {
-    holds(r, queue, now, s).into_iter().next().map_or(Ok(()), Err)
+    first(holds(r, queue, now, s))
 }
 
 /// Every reason [`admit`] holds a start at `now`, in the order it asks.
 pub fn holds(r: &Reading, queue: &Queue, now: i64, s: &Settings) -> Vec<String> {
-    let mut why = neutral::short(&r.host(), &limits(s));
+    let mut why = short(r, limits(s));
     if r.workers_cpu > s.get(Setting::WorkersCpuShare) {
         why.push(format!("workers: {}% of the CPU, over their {}%", r.workers_cpu, s.get(Setting::WorkersCpuShare)));
     }
@@ -86,13 +118,12 @@ pub fn holds(r: &Reading, queue: &Queue, now: i64, s: &Settings) -> Vec<String> 
 /// more session on a busy host runs slower, one on a host out of memory or
 /// disk fails.
 pub fn admit_urgent(r: &Reading, s: &Settings) -> Result<(), String> {
-    let floors = Limits { cpu_busy_max: u64::MAX, ..limits(s) };
-    neutral::room(&r.host(), &floors)
+    first(short(r, Limits { cpu_busy_max: u64::MAX, ..limits(s) }))
 }
 
 /// Whether the disk is under its floor: the time to reclaim `target/`.
 pub fn disk_short(r: &Reading, s: &Settings) -> bool {
-    neutral::disk_short(&r.host(), &limits(s))
+    r.disk_free < s.get(Setting::DiskFloorGib) * GIB
 }
 
 /// How many live workers each checkout has, given the checkout of each.

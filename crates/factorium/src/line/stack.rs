@@ -342,7 +342,7 @@ impl App {
         &self,
         c: &Checkout,
         by_hand: bool,
-    ) -> Answer<(line::Line, factorium_domain::neutral::landing::Look)> {
+    ) -> Answer<(line::Line, factorium_domain::line::Look)> {
         let l = self.state::<Lines>(line_id(&c.name)).await?;
         let settings = self.settings().await?;
         let mut workers = Vec::new();

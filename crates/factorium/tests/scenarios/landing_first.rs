@@ -3,8 +3,8 @@
 //! behind a line move past its bound and an urgent issue's entry, oldest
 //! first among landings' gates; a running entry is never cut short for it.
 
+use factorium_domain::heavy::queue::{self, Order};
 use factorium_domain::heavy::{Ask, Entry, Queue, Reading};
-use factorium_domain::neutral::queue::{self, Order};
 use factum::Uuid;
 use serde_json::Value;
 
