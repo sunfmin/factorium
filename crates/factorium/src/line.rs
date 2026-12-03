@@ -295,7 +295,7 @@ impl App {
         if by_hand {
             self.fetch_now(std::slice::from_ref(c));
         }
-        let (l, look) = self.line_look(c, by_hand, live).await?;
+        let (l, look, _) = self.line_look(c, by_hand, live).await?;
         let git = self.host.git(&c.path);
         // Past when it falls due, the move goes ahead of workers' waiting heavy entries.
         let bound_at = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
