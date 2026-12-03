@@ -13,6 +13,7 @@ use factorium_domain::{checkout_id, issue_id};
 use factum::{Aggregate, Command};
 use serde_json::json;
 
+use crate::duplicates::{Distinct, Filer};
 use crate::kept::Why;
 use crate::life::End;
 use crate::{Answer, App, Refusal};
@@ -89,12 +90,25 @@ impl App {
             on,
             ..Open::default()
         };
-        self.issue_file(open).await
+        self.checked_file(open).await.map(|(_, shown)| shown)
     }
 
     /// `issue add` as `open` says it, its urgent mark among it: checked as
-    /// [`App::issue_add_on`], filed, and answered.
-    pub async fn issue_file(&self, open: Open) -> Answer {
+    /// [`App::issue_add_on`], refused `maybe_duplicate` while its checkout
+    /// holds open issues workers filed lately that `distinct` does not name
+    /// ([`App::not_duplicate`]), filed, the whys `distinct` gives kept on it
+    /// as the owner's comment, and answered.
+    pub async fn issue_file(&self, open: Open, distinct: &[Distinct]) -> Answer {
+        let checkout = open.checkout.clone();
+        self.checkout(&checkout).await?;
+        self.not_duplicate(&checkout, &Filer::Person, distinct).await?;
+        let (number, _) = self.checked_file(open).await?;
+        self.note_distinct(&checkout, number, Author::Owner, distinct).await?;
+        self.issue_show(&checkout, number).await
+    }
+
+    /// `open` checked as [`App::issue_add_on`] and filed: its number, and it shown.
+    async fn checked_file(&self, open: Open) -> Answer<(u64, serde_json::Value)> {
         self.checkout(&open.checkout).await?;
         self.on_here(&open.on)?;
         for w in &open.blocked_by {
@@ -102,7 +116,7 @@ impl App {
         }
         let checkout = open.checkout.clone();
         let number = self.open_issue(open).await?;
-        self.issue_show(&checkout, number).await
+        Ok((number, self.issue_show(&checkout, number).await?))
     }
 
     /// An issue filed from another as `filed` says, of its checkout, ready, from the proving

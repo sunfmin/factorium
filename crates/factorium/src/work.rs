@@ -5,11 +5,12 @@
 use std::path::Path;
 
 use factorium_domain::declared::Gating;
-use factorium_domain::issue::{Author, Wait};
+use factorium_domain::issue::{Author, FILED_BY, IssueRef, Wait};
 use factorium_domain::worker::{self as w, Started, Status, Workers};
 use factum::Uuid;
 use serde_json::json;
 
+use crate::duplicates::{Distinct, Filer};
 use crate::gate::At;
 use crate::heavy::{Asker, Exclusive};
 use crate::session::Session;
@@ -159,7 +160,19 @@ impl App {
         let said = "Not found silent before then. Past it, the watch is told what you said.";
         Ok(json!({ "waiting": d.why, "until": d.until, "minutes": mins, "said": said }))
     }
+}
 
+/// How `worker file` files, beside what: what it waits for from the start,
+/// whether it is independent of the worker's issue, and each listed issue it
+/// is named distinct from.
+#[derive(Default)]
+pub struct Filing<'a> {
+    pub blocked_by: &'a [Wait],
+    pub independent: bool,
+    pub distinct: &'a [Distinct],
+}
+
+impl App {
     /// Files an issue the worker's issue asks for, as `issue add` does (on
     /// any checkout on the list, waiting from the start for `blocked_by`),
     /// never waiting for a person: a decision only the owner makes is
@@ -168,27 +181,25 @@ impl App {
     /// issue the issue it filed. Filed on the worker's own checkout, it also
     /// waits for the worker's issue, whose unlanded change a follow-up
     /// usually builds on (factorium#184), unless `independent`, for that
-    /// why. Answers the filed issue, its blocks among it.
-    pub async fn worker_file(
-        &self,
-        worker: Uuid,
-        checkout: &str,
-        title: &str,
-        body: &str,
-        blocked_by: &[Wait],
-        independent: bool,
-    ) -> Answer {
+    /// why. Refused `maybe_duplicate` while the checkout holds open issues
+    /// other workers filed lately that `distinct` does not name
+    /// ([`App::not_duplicate`]); the whys it names are kept on the filed
+    /// issue. Answers the filed issue, its blocks among it.
+    pub async fn worker_file(&self, worker: Uuid, checkout: &str, title: &str, body: &str, how: Filing<'_>) -> Answer {
         let st = self.live(worker, Want::Any).await?.started;
-        let mut blocked_by = blocked_by.to_vec();
-        if checkout == st.checkout && !independent {
+        self.checkout(checkout).await?;
+        self.not_duplicate(checkout, &Filer::Worker(IssueRef::new(&st.checkout, st.number)), how.distinct).await?;
+        let mut blocked_by = how.blocked_by.to_vec();
+        if checkout == st.checkout && !how.independent {
             let why = format!("a follow-up its worker filed: it builds on #{}'s change", st.number);
             blocked_by.push(Wait::new(st.number, &why));
         }
         let filed = self.issue_add(checkout, title, body, false, &blocked_by).await?;
         let number = filed["number"].as_u64().expect("an issue shown has its number");
         let by = Author::Worker(worker);
-        let from = format!("filed by worker {worker}, working {}#{}", st.checkout, st.number);
+        let from = format!("{FILED_BY}{worker}, working {}#{}", st.checkout, st.number);
         self.note(checkout, number, by.clone(), &from).await?;
+        self.note_distinct(checkout, number, by.clone(), how.distinct).await?;
         self.note(&st.checkout, st.number, by, &format!("filed {checkout}#{number}")).await?;
         self.issue_show(checkout, number).await
     }

@@ -133,8 +133,16 @@ async fn a_worker_files_a_follow_up_on_another_checkout_that_waits_for_a_cut() {
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#2"));
     let worker = crate::fixture::id(&w.worker_on("web", 1).await);
-    let filed =
-        w.app.worker_file(worker, "factorium", "follow-up", "what web#1 left", &[wait("web#1@cut")], false).await;
+    let filed = w
+        .app
+        .worker_file(
+            worker,
+            "factorium",
+            "follow-up",
+            "what web#1 left",
+            factorium::Filing { blocked_by: &[wait("web#1@cut")], ..Default::default() },
+        )
+        .await;
     let filed = filed.unwrap();
     assert_eq!((filed["checkout"].clone(), filed["number"].clone()), (json!("factorium"), json!(1)));
     assert_eq!(
@@ -146,10 +154,10 @@ async fn a_worker_files_a_follow_up_on_another_checkout_that_waits_for_a_cut() {
     let from = json!(format!("filed by worker {worker}, working web#1"));
     assert_eq!(said(&w.comments("factorium", 1).await), [(from, by_worker.clone())]);
     assert_eq!(said(&w.comments("web", 1).await), [(json!("filed factorium#1"), by_worker)]);
-    refused(w.app.worker_file(worker, "factorium", " ", "body", &[], false).await, "no_title");
-    refused(w.app.worker_file(worker, "factorium", "x", "", &[], false).await, "no_body");
-    refused(w.app.worker_file(worker, "factorium", "x", " \n\t", &[], false).await, "no_body");
-    refused(w.app.worker_file(worker, "nowhere", "x", "body", &[], false).await, "no_checkout");
+    refused(w.app.worker_file(worker, "factorium", " ", "body", Default::default()).await, "no_title");
+    refused(w.app.worker_file(worker, "factorium", "x", "", Default::default()).await, "no_body");
+    refused(w.app.worker_file(worker, "factorium", "x", " \n\t", Default::default()).await, "no_body");
+    refused(w.app.worker_file(worker, "nowhere", "x", "body", Default::default()).await, "no_checkout");
 
     assert_eq!(started(&w.tick().await), None, "it waits for web#1's cut");
     let t = w.lands("web", 1, "a").await.tick;
@@ -170,11 +178,15 @@ async fn a_worker_files_a_follow_up_on_its_own_checkout_that_waits_for_its_issue
     w.app.issue_add("web", "change", "body", false, &[]).await.unwrap();
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
     let worker = crate::fixture::id(&w.worker_on("web", 1).await);
-    let filed = w.app.worker_file(worker, "web", "tests", "for web#1", &[], false).await.unwrap();
+    let filed = w.app.worker_file(worker, "web", "tests", "for web#1", Default::default()).await.unwrap();
     assert_eq!((filed["number"].clone(), filed["blocked_by"].clone()), (json!(2), json!([1])));
     assert_eq!(started(&w.tick().await), None, "web#2 waits while web#1 is open");
 
-    let alone = w.app.worker_file(worker, "web", "aside", "body", &[], true).await.unwrap();
+    let alone = w
+        .app
+        .worker_file(worker, "web", "aside", "body", factorium::Filing { independent: true, ..Default::default() })
+        .await
+        .unwrap();
     assert_eq!((alone["number"].clone(), alone["blocked_by"].clone()), (json!(3), json!([])));
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#3"), "independent is ready at once");
 

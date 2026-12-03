@@ -300,9 +300,23 @@ impl Outcome {
     }
 }
 
+/// What the first comment of an issue a worker filed (`worker file`) opens
+/// with, before the worker's id.
+pub const FILED_BY: &str = "filed by worker ";
+
 impl Issue {
     pub fn opened(&self) -> bool {
         self.number > 0
+    }
+
+    /// The worker that filed it (`worker file`) and when (ms), read from its
+    /// first comment; none for an issue a worker did not file.
+    pub fn filed_by_worker(&self) -> Option<(Uuid, i64)> {
+        let first = self.comments.first()?;
+        match first.by {
+            Author::Worker(id) if first.text.starts_with(FILED_BY) => Some((id, first.at?)),
+            _ => None,
+        }
     }
 
     /// The commit it landed as, if it closed so.
