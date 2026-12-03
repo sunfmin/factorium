@@ -17,7 +17,7 @@ use factorium_domain::heavy::{Heavy, queue_id};
 use factorium_domain::idle::{self, Idles, RecordIdle, Run, ToFile, host_idle, idle_id};
 use factorium_domain::issue::Open;
 use factorium_domain::settings::{Settings, Time};
-use factorium_domain::tracker;
+use factorium_domain::tracker::{self, WorkerRow};
 use factorium_host::Ran;
 use factum::Value;
 use serde_json::json;
@@ -52,9 +52,9 @@ impl OnEnded for Running {
 
 impl App {
     /// The running idle work, if any: recorded once it ended; unrecorded if
-    /// it was unqueued, or gave way as the host is no longer idle.
-    pub(crate) async fn idle_check(&self) -> Answer<Option<Value>> {
-        let workers: Vec<_> = self.live_workers().await?.into_iter().map(|w| w.state.status).collect();
+    /// it was unqueued, or gave way as the host is no longer idle, the `live` workers busy.
+    pub(crate) async fn idle_check(&self, live: &[WorkerRow]) -> Answer<Option<Value>> {
+        let workers: Vec<_> = live.iter().map(|w| w.state.status).collect();
         let busy = host_idle(&workers, &Default::default(), Ok(())).is_err();
         let Some((idle, ended)) = self.beside::<Running>(|_| true, busy).await?.pop() else {
             return Ok(None);
@@ -126,12 +126,13 @@ impl App {
         checkouts: &[Checkout],
         load: &Load,
         settings: &Settings,
+        live: &[WorkerRow],
     ) -> Answer<Option<Value>> {
         // One at a time: `factorium idle`'s too, run in a process of its own.
         if self.beside_runs::<Running>(|_| true) || idle::queued(&load.queue).is_some() {
             return Ok(None);
         }
-        let workers: Vec<_> = self.live_workers().await?.into_iter().map(|w| w.state.status).collect();
+        let workers: Vec<_> = live.iter().map(|w| w.state.status).collect();
         let idle = host_idle(&workers, &load.queue, admission::room(&load.room(), settings)).is_ok();
         // Due by what the base declared as last fetched: no fetch while none is due.
         let mut due = Vec::new();

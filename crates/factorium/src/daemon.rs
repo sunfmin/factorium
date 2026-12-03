@@ -196,8 +196,13 @@ impl App {
         self.engine.settle().await?;
         let settings = self.settings().await?;
         steps.ended("settling the store", self.now());
+        // The live workers, read once here and handed to each step that reads them; read again
+        // only after a step that changes their statuses, before the steps that judge by them.
+        // Those that finish below without a landing are seen still by the lines' fetch and
+        // landings, which judge only those asking to land.
+        let mut live = self.live_workers().await?;
         // Idle work that ended, or yields: before the lines, so it never runs ahead of them.
-        t.idle.extend(self.idle_check().await?);
+        t.idle.extend(self.idle_check(&live).await?);
         t.closed = self.close_landed().await?;
         t.finished = self.finish_unlanded().await?;
         // Before the lines and the starts: which urgent issues halt heavy commands not urgent.
@@ -205,7 +210,7 @@ impl App {
         steps.ended("idle work's check and closing landed and finished issues", self.now());
         // The lines, as each says what is due.
         let checkouts = self.listed().await?;
-        let lines = self.asking_once(self.lines(&checkouts)).await?;
+        let lines = self.asking_once(self.lines(&checkouts, &mut live)).await?;
         (t.landed, t.lines, t.fetched, t.moves) = (lines.landed, lines.lines, lines.fetched, lines.moves);
         steps.ended("the lines' moves", self.now());
         t.bumped = self.bumps(&checkouts).await?;
@@ -218,19 +223,25 @@ impl App {
         steps.ended("reading the host", self.now());
         // Workers: their sessions, and their share of the host.
         let hold = settings.ms(Time::HoldBound);
-        let live = self.live_workers().await?;
         let workers: Vec<_> = live.iter().map(|w| w.worker).collect();
         t.live = workers.len();
         self.retry_workers(&workers).await?;
         t.seen = self.workers_health(&workers, |w| load.worker(w, self.now(), hold), &settings).await?;
         steps.ended("watching workers", self.now());
-        t.roles = self.tell_role_changes().await?;
+        // Read again: watching ends a worker whose account is used up, and its observation
+        // sets others waiting or working; the start's cap and order count the live.
+        live = self.live_workers().await?;
+        t.roles = self.tell_role_changes(&live).await?;
         steps.ended("telling workers their role changed", self.now());
         // One start, if admission allows.
-        (t.started, t.held) = self.start_one(&load, &settings).await?;
+        (t.started, t.held) = self.start_one(&load, &settings, &live).await?;
+        if t.started.is_some() {
+            // Read again: the worker it started keeps the host from idle.
+            live = self.live_workers().await?;
+        }
         steps.ended("starting a worker", self.now());
         // Idle work, once the lines and the workers have what they need.
-        t.idle.extend(self.idle_start(&checkouts, &load, &settings).await?);
+        t.idle.extend(self.idle_start(&checkouts, &load, &settings, &live).await?);
         if admission::disk_short(&load.room(), &settings) {
             self.reclaim();
         }
@@ -238,7 +249,7 @@ impl App {
         // After every job this tick asked for asked: what none asked for is left over.
         t.work_dirs = self.sweep_work_dirs();
         steps.ended("sweeping work dirs", self.now());
-        t.resumed = self.resume_parked().await?;
+        t.resumed = self.resume_parked(&live).await?;
         steps.ended("resuming parked workers", self.now());
         t.watch = self.look_if_due(&settings).await?;
         steps.ended("the watch's look", self.now());
@@ -311,9 +322,10 @@ impl App {
     /// and to merge the proving tip;
     /// and each parked on its engine's limit, once it reset. Unparked
     /// first, so a restart that does not reach it leaves it to the watch.
-    async fn resume_parked(&self) -> Answer<Vec<Value>> {
+    /// Each of the `live` read as its state stands now: one ended since is not idle.
+    async fn resume_parked(&self, live: &[WorkerRow]) -> Answer<Vec<Value>> {
         let mut resumed = Vec::new();
-        for w in self.rows(tracker::workers(None, false)).await? {
+        for w in live {
             let wk = self.state::<Workers>(w.worker).await?;
             let idle = match wk.status {
                 WorkerStatus::Waiting => true,

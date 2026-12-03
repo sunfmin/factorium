@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use factorium_domain::issue::On;
 use factorium_domain::kit::{Ask, Choice, Kit, Kits, Picked, kit_id};
 use factorium_domain::outbox::Sender;
+use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{NoteRoleTold, RoleRead, TellRole, Workers};
 use factorium_harness::{Call, Harness, Kept, RULES, Start};
 use factum::{Uuid, Value};
@@ -390,10 +391,10 @@ impl App {
     /// beside the ticks: no tick waits on Orca's window (factorium#311).
     /// Answers each one told, its delivery as it stands now: `queued` while
     /// it is typed.
-    pub(crate) async fn tell_role_changes(&self) -> Answer<Vec<Value>> {
+    pub(crate) async fn tell_role_changes(&self, live: &[WorkerRow]) -> Answer<Vec<Value>> {
         self.typed_beside().await?;
         let mut owed = Vec::new();
-        for row in self.live_workers().await? {
+        for row in live {
             let wk = self.state::<Workers>(row.worker).await?;
             let Some(known) = wk.role_known() else { continue };
             let st = wk.started.as_ref().expect("a worker with a role started");
