@@ -1,0 +1,40 @@
+{
+  "tree": "bdc88adee4bb3a203903e905600e142f533a1d92+d1fba762150c532c",
+  "picker": "codex:01a23ab1-5e93-7982-b31d-97251c86659c:default",
+  "author": "claude-code:70cc86d6-cd5d-53bb-aac9-2dfa1328ba6e:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/stack.rs:138:36: replace < with <= in Stack::decide",
+        "why": "A waiting layer removed at the cut boundary would still reserve its cache slot, which final landing assertions could miss.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:74:25: delete ! in App::stack_pass",
+        "why": "A requeued gate that resolves immediately with no new layer stacked could miss its same-tick second pass and still land on the next tick.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/listeners.rs:56:104: replace > with >= in App::any_heard",
+        "why": "Quiet between-tick polls would enter the store and owner-chat path, which tests that assert eventual message delivery could miss.",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/listeners.rs:103:40: replace && with || in App::listened",
+        "why": "A healthy listener kept up past the readiness bound could be reported down while continuing to deliver messages.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:237:32: replace || with && in App::cut_read_back",
+        "why": "Read-back could accept an installed keg whose binary proves even though Homebrew fails to link it, a distinct case from the tested proof failure.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 525
+}
