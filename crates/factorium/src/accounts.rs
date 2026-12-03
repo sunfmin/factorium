@@ -39,11 +39,6 @@ fn refusal(f: stablehand::Failed) -> Refusal {
     Refusal::new("stablehand", f.why)
 }
 
-/// Whether stablehand refused with `code`.
-fn is(f: &stablehand::Failed, code: &str) -> bool {
-    f.code.as_deref() == Some(code)
-}
-
 impl App {
     /// How many sessions factorium runs on each account now: its live
     /// workers' and its watch's.
@@ -71,7 +66,7 @@ impl App {
                 Ok(Picked::None { until, why: why.collect() })
             }
             // An order not kept yet is stablehand's answer, not a fault: none starts.
-            Err(f) if is(&f, "no_order") => {
+            Err(f) if f.code.as_deref() == Some("no_order") => {
                 Ok(Picked::None { until: None, why: vec![Unpicked { account: None, why: f.why }] })
             }
             Err(f) => Err(f.why),
@@ -171,7 +166,7 @@ impl App {
         for (engine, command) in kit.commands.iter().filter(|(e, _)| !kept.contains_key(*e)) {
             match self.host.stablehand().set_command(engine, command) {
                 Ok(()) => moved.push(engine.clone()),
-                Err(f) if is(&f, "bad_command") => {
+                Err(f) if f.code.as_deref() == Some("bad_command") => {
                     refused.insert(engine.clone(), Refused { command: command.clone(), why: f.why });
                 }
                 Err(_) => return Ok(json!(null)),
