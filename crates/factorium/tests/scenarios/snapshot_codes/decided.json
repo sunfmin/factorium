@@ -1,0 +1,8 @@
+{
+  "code": "1",
+  "state": {
+    "last": 12,
+    "swept": true,
+    "placed": [ { "checkout": "web", "number": 4, "body": [ { "id": 3, "who": "worker", "what": "kept it" } ], "comments": [ [0, 4] ] } ]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "code": "2",
+  "state": {
+    "sent": {
+      "ask:web#1@1000": {
+        "at": 1100,
+        "message_id": "om_ask",
+        "notice": { "Ask": { "issue": "web#1", "title": "a title", "why": "why it waits", "question": "which one?", "since": 1000, "by": "watch" } },
+        "shown": { "Outcome": { "status": "closed", "by": "owner", "at": 1200, "reason": "landed" } }
+      },
+      "human:7": {
+        "at": 1100,
+        "message_id": "om_human",
+        "notice": { "Human": { "round": 7, "episode": "e1", "text": "look at this", "at": 1000 } },
+        "shown": { "Overruled": ["watch"] }
+      },
+      "digest:1000/0": {
+        "at": 1100,
+        "message_id": "om_digest",
+        "notice": { "Digest": { "until": 1000, "part": 0, "of": 1, "entries": [ { "id": "D1", "checkout": "web", "issue": "web#1", "what": "kept it", "options": "A) keep  B) drop", "chose": "A, because", "undo": "revert" } ] } }
+      },
+      "tell:s1/000": {
+        "at": 1100,
+        "message_id": "om_tell",
+        "notice": { "Tell": { "session": "s1", "text": "said", "question": true, "part": 0, "of": 1 } }
+      },
+      "chat:om_tell/0": {
+        "at": 1100,
+        "message_id": "om_reply",
+        "notice": { "Reply": { "to": "om_tell", "text": "a reply", "markdown": true } }
+      },
+      "ack:e1": {
+        "at": 1100,
+        "message_id": "om_tap",
+        "notice": { "Tap": { "token": "t1", "card": { "header": "done" } } }
+      }
+    },
+    "failing": { "listen:im.message": { "since": 1000, "tries": 2, "said": "refused" } },
+    "digest": { "from": 0, "until": 1000, "parts": 1 },
+    "heard": ["e1"],
+    "heard_until": 1000,
+    "follows": { "om_ask": { "issue": "web#1", "message_id": "om_ask", "from": 3, "at": 1000 } },
+    "queued": { "tell:s1/001": { "Tell": { "session": "s1", "text": "more", "question": false, "part": 1, "of": 2 } } }
+  }
+}

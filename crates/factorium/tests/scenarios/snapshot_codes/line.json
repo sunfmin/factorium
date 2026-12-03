@@ -1,0 +1,16 @@
+{
+  "code": "3",
+  "state": {
+    "unpromoted": [ { "number": 2, "commit": "b2", "at": 1100 } ],
+    "uncut": [ { "number": 1, "commit": "b1", "at": 1000 } ],
+    "promoted": "b1",
+    "gated": "b2",
+    "promoted_by_hand": true,
+    "red": ["b3", "a test failed"],
+    "version": "0.1.2",
+    "cut_failed": { "version": "0.1.3", "why": "notarize failed", "commit": "b1", "retry_from": 2000, "earlier": "first try failed" },
+    "held": "an urgent issue",
+    "moved": 1100,
+    "awaited": { "number": 5, "at": 1200 }
+  }
+}

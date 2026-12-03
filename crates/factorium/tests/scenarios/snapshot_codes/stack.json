@@ -1,0 +1,11 @@
+{
+  "code": "1",
+  "state": {
+    "layers": [
+      {
+        "worker": "01900000-0000-7000-8000-000000000001", "number": 3, "on": "b1", "head": "h3", "merged": "m3", "message": "Land web#3",
+        "regenerated": ["Cargo.lock"], "dir": "/work/web-1", "slot": 1, "green": "m3", "red": ["a test failed", "gate_red"]
+      }
+    ]
+  }
+}
