@@ -8,8 +8,7 @@
 //! owner chat's ([`crate::owner_chat`], ADR 0042) while `owner_chat_dir` is set.
 
 use factorium_domain::decided::{self, labeled};
-use factorium_domain::issue;
-use factorium_domain::link::{self, Filed, IssueRef};
+use factorium_domain::issue::{self, Filed, IssueRef};
 use factorium_domain::notice::{self, Act, Key, Notice, NoticeLog, Notices, Reply, Sent, Step};
 use factorium_domain::settings::Settings;
 use serde_json::{Value, json};
@@ -186,7 +185,7 @@ impl App {
             Some(_) => "Felix wants this changed after it landed.",
             None => "Felix reversed this issue's close.",
         };
-        let from = link::refiled_from(at);
+        let from = issue::refiled_from(at);
         let body = format!("{}{said}\n\n{why}\n{from}\n", body.join("\n"));
         self.file_from_tip(Filed { from: at.clone(), overrules: None }, &i.title, &body).await
     }

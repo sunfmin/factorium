@@ -7,8 +7,8 @@
 //! human item as it comes, the Decided records once a day in a digest, and each ask's card
 //! replaced as it settles. How a notice looks and goes is [`crate::feishu`]'s.
 
+use factorium_domain::issue::IssueRef;
 use factorium_domain::issue::{self, IssueEvent, Issues};
-use factorium_domain::link::IssueRef;
 use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Key, Notice, NoticeLog, Notices, Shown};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::{decided, issue_id, tracker, watch, when};

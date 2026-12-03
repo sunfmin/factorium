@@ -21,7 +21,6 @@ pub mod idle;
 pub mod issue;
 pub mod kit;
 pub mod line;
-pub mod link;
 pub mod mutants;
 pub mod needs;
 pub mod notice;

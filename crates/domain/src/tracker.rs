@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use crate::checkout::{Add, Checkout, CheckoutEvent};
 use crate::heavy::{HeavyEvent, Outcome};
-use crate::issue::{IssueEvent, Standing, Status as IssueStatus};
-use crate::link::{Filed, IssueRef};
+use crate::issue::{Filed, IssueEvent, IssueRef, Standing, Status as IssueStatus};
+
 use crate::worker::{self, Status as WorkerStatus, WorkerEvent};
 
 pub const TRACKER: &str = "tracker";
@@ -266,8 +266,7 @@ impl Projection for Tracker {
                 let mut ops = match event {
                     IssueEvent::IssueOpened { checkout, number, title, body, urgent, task, filed, .. } => {
                         let (standing, holder) = (standing.take().unwrap_or_default(), Holder::of(None));
-                        let ahead = crate::mutants::ahead(task.as_ref());
-                        let ready_at = e.meta.now.0;
+                        let (ahead, ready_at) = (crate::mutants::ahead(task.as_ref()), e.meta.now.0);
                         let (from, overrules) = match filed {
                             Some(f) => (Some(f.from), f.overrules),
                             None => Filed::read(&title, &body),

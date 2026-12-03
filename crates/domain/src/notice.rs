@@ -12,8 +12,7 @@ use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::command;
-use crate::issue::{Asker, IssueEvent, Status};
-use crate::link::IssueRef;
+use crate::issue::{Asker, IssueEvent, IssueRef, Status};
 
 /// An issue waiting for the owner, as it was when it started to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

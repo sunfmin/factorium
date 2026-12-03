@@ -105,13 +105,8 @@ impl Steps {
 
     /// The step it spent most in: the first of those that took as long.
     pub fn longest(&self) -> Step {
-        let mut longest: Option<&Step> = None;
-        for s in &self.all {
-            if longest.is_none_or(|l| s.ms > l.ms) {
-                longest = Some(s);
-            }
-        }
-        longest.cloned().unwrap_or_default()
+        // max_by_key keeps the last of equals: from the end, that is the first.
+        self.all.iter().rev().max_by_key(|s| s.ms).cloned().unwrap_or_default()
     }
 }
 
