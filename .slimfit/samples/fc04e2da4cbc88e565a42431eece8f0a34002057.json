@@ -1,0 +1,37 @@
+{
+  "tip": "fc04e2da4cbc88e565a42431eece8f0a34002057",
+  "from": "042a0c740df5526dd388bed30911f261322dc474",
+  "pool": 37,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/issues.rs:114:9: replace App::checked_file -> Answer<u64> with Answer::from(0)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:193:36: replace && with || in App::worker_file",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:317:35: replace match guard first.text.starts_with(FILED_BY) with false in Issue::filed_by_worker",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/duplicates.rs:98:9: replace App::note_distinct -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/duplicates.rs:57:22: replace || with && in App::not_duplicate",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:193:21: replace == with != in App::worker_file",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:315:9: replace Issue::filed_by_worker -> Option<(Uuid, i64)> with Some((Default::default(), 1))",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

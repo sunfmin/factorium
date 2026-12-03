@@ -1,0 +1,34 @@
+{
+  "tree": "fc04e2da4cbc88e565a42431eece8f0a34002057+6dbc5c30d8282788",
+  "picker": "codex:01a23cec-ec05-7130-92b3-3e09fe50ac04:default",
+  "author": "claude-code:5ed7da28-8e67-5789-be7a-65db520af2a5:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/duplicates.rs:56:58: replace == with != in App::not_duplicate",
+        "why": "The partial and blank-reason cases assert only that filing is refused, so swapping which issue remains listed can pass, and the two valid reasons can incorrectly exempt each other's issues.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/duplicates.rs:54:79: replace > with >= in App::not_duplicate",
+        "why": "The expiry test advances beyond six hours, leaving the exact cutoff and the zero-window case untested.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/duplicates.rs:61:59: delete ! in App::not_duplicate",
+        "why": "The refusal test checks a one-line body, so it could miss a listing that drops every nonblank preview line from a multiline body.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:317:35: replace match guard first.text.starts_with(FILED_BY) with true in Issue::filed_by_worker",
+        "why": "The scenarios use genuine filing comments and could miss an owner-filed issue whose first comment is an ordinary worker note being listed as a duplicate.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 171
+}
