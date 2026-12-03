@@ -39,7 +39,7 @@
     "local_refs": 1
   },
   "crates/factorium/tests/scenarios/across.rs": {
-    "local_refs": 13
+    "local_refs": 3
   },
   "crates/factorium/tests/scenarios/admission.rs": {
     "local_refs": 2
@@ -66,7 +66,7 @@
     "local_refs": 4
   },
   "crates/factorium/tests/scenarios/decided.rs": {
-    "local_refs": 2
+    "local_refs": 1
   },
   "crates/factorium/tests/scenarios/fixture/db.rs": {
     "local_refs": 8
@@ -126,7 +126,7 @@
     "local_refs": 4
   },
   "crates/factorium/tests/scenarios/parked.rs": {
-    "local_refs": 4
+    "local_refs": 3
   },
   "crates/factorium/tests/scenarios/pick.rs": {
     "local_refs": 3
@@ -168,7 +168,7 @@
     "local_refs": 1
   },
   "crates/factorium/tests/scenarios/tracker.rs": {
-    "local_refs": 4
+    "local_refs": 3
   },
   "crates/factorium/tests/scenarios/unqueue.rs": {
     "local_refs": 2
@@ -210,7 +210,6 @@
     "local_refs": 1
   },
   "docs/adr/0001-owner-commands-by-concept.md": {
-    "local_refs": 1,
     "pointers": [
       "doctor.rs",
       "issues.rs",
@@ -219,7 +218,6 @@
     ]
   },
   "docs/adr/0002-binary-is-the-process-edge.md": {
-    "local_refs": 2,
     "pointers": [
       "cli.rs",
       "main.rs",
@@ -228,7 +226,6 @@
     ]
   },
   "docs/adr/0003-the-line-is-one-pass-and-its-moves.md": {
-    "local_refs": 1,
     "pointers": [
       "daemon.rs",
       "doctor.rs",
