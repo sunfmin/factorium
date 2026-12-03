@@ -1,8 +1,8 @@
 //! The heavy queue's resources and the line's moves, by the domain's rule
 //! alone (factorium#304: once a never-built unit test of `heavy.rs`).
 
+use factorium_domain::heavy::queue;
 use factorium_domain::heavy::{Ask, Entry, HOST, Queue, Reading};
-use factorium_domain::neutral::queue;
 use factum::Uuid;
 
 fn at(read_at: i64) -> Reading {

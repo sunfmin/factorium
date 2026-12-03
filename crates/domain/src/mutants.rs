@@ -10,7 +10,7 @@
 use serde_json::Value;
 
 use crate::idle::Task;
-use crate::neutral::landing::Awaited;
+use crate::line::Awaited;
 
 /// The task kind of a promotion's mutants issue: it starts ahead of the
 /// ordinary ones ([`ahead`]), and one is open per checkout at a time.

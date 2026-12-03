@@ -5,8 +5,8 @@
 //! never cutting a running gate short. Blocks still hold it.
 
 use factorium_domain::admission::{self, Reading as Read};
+use factorium_domain::heavy::queue::{self, Order};
 use factorium_domain::heavy::{Ask, Ends, Entry, Heavy, HeavyEvent, Queue, Reading};
-use factorium_domain::neutral::queue::{self, Order};
 use factorium_domain::settings::Settings;
 use factum::Aggregate;
 use factum::Uuid;

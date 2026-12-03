@@ -3,18 +3,58 @@
 //! command, [`Observe`], records it and answers the verdict: wait for the
 //! watch and why, end it on a used-up account, or nothing. The rules (up,
 //! hot, hung, silent, quota, limit) and their fixed bounds are ADR 0023's,
-//! off the path; their clocks live here. Over and quiet are neutral:
-//! [`crate::neutral::hot`].
+//! off the path; their clocks live here. The hot rule:
+//! whether one session's processes hold more of the host than their
+//! share ([`Load::over`]), and whether they sit idle ([`quiet`]).
 
 use factum_core::{Event, Uuid};
 use serde::{Deserialize, Serialize};
 
-use crate::neutral::hot::Shares;
 use crate::settings::{Setting, Settings, Time};
 use crate::worker::{Limit, Status, Worker, WorkerEvent, Workers};
 use crate::{command, no};
 
-pub use crate::neutral::hot::{Load, quiet};
+/// What one session's processes held at one reading.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Load {
+    /// Percent of the whole CPU (all cores).
+    pub cpu: f64,
+    pub rss_kib: u64,
+    pub procs: u64,
+}
+
+/// Below this share of one core, a session's processes together use next
+/// to no CPU: a command blocked, not working.
+const QUIET_CPU: f64 = 2.0;
+
+impl Load {
+    /// What processes holding `core_percent` of one core, `rss_kib` and
+    /// `procs` hold on a host of `cores`.
+    pub fn of(core_percent: f64, rss_kib: u64, procs: u64, cores: usize) -> Load {
+        Load { cpu: core_percent / cores as f64, rss_kib, procs }
+    }
+
+    /// Which of one worker's shares of the host the load is past, if any.
+    pub fn over(&self, s: &Settings) -> Option<String> {
+        let (cpu, memory_gib, procs_max) =
+            (s.get(Setting::WorkerCpuShare), s.get(Setting::WorkerMemoryGib), s.get(Setting::WorkerProcsMax));
+        if self.cpu > cpu as f64 {
+            return Some(format!("cpu {:.0}% over its share of {cpu}%", self.cpu));
+        }
+        if self.rss_kib > memory_gib * (1 << 20) {
+            return Some(format!("memory {} GiB over {memory_gib} GiB", self.rss_kib >> 20));
+        }
+        if self.procs > procs_max {
+            return Some(format!("{} processes, over {procs_max}", self.procs));
+        }
+        None
+    }
+}
+
+/// Whether processes using `core_percent` of one core between them sit idle.
+pub fn quiet(core_percent: f64) -> bool {
+    core_percent < QUIET_CPU
+}
 
 /// How long a session's harness has to come up before its worker goes to
 /// the watch.
@@ -22,15 +62,6 @@ const UP_BOUND_MS: i64 = 5 * 60 * 1000;
 
 /// How long a used-up account is left alone: its screen gives no time.
 const QUOTA_REST_MS: i64 = 60 * 60 * 1000;
-
-/// One worker's share of the host, from the settings.
-fn shares(s: &Settings) -> Shares {
-    Shares {
-        cpu: s.get(Setting::WorkerCpuShare),
-        memory_gib: s.get(Setting::WorkerMemoryGib),
-        procs_max: s.get(Setting::WorkerProcsMax),
-    }
-}
 
 /// What a session is doing, seen from outside.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -137,7 +168,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
         _ => w.freed_at,
     };
     // Hot: over its share for `hot_for`.
-    let over = o.load.over(&shares(s));
+    let over = o.load.over(s);
     let over_since = match (&over, w.over_since) {
         (Some(_), None) => {
             events.push(WorkerEvent::WentOver { at: now });

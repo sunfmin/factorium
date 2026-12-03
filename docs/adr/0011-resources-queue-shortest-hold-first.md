@@ -12,7 +12,7 @@ knows how long it holds when it asks.
 ## Decision
 
 - A resource is a name and a capacity rule, with one queue each, the rule
-  of `crates/domain/src/neutral/queue.rs`: the shortest declared hold first — a hold's `--for`; a command declares none and is read as `hold_default` — oldest first among equals; one waiting past `starve_bound` goes ahead of all that have not, oldest first, so a long one never starves.
+  of `crates/domain/src/heavy/queue.rs`: the shortest declared hold first — a hold's `--for`; a command declares none and is read as `hold_default` — oldest first among equals; one waiting past `starve_bound` goes ahead of all that have not, oldest first, so a long one never starves.
   The order is the resource queue's, never the issue's.
 - A named resource is declared in the host's settings (`settings
   --resource <name> --slots <n>`), never in a checkout's `factorium.toml`:
