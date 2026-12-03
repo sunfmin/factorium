@@ -260,17 +260,15 @@ impl World {
         self.clock.now()
     }
 
-    /// A tick, and while a line move it started runs beside the ticks, once
-    /// that ended, the tick that finishes it: what they did, as one. Each
-    /// tick's typing beside the ticks is waited out: how each message went
-    /// is then in its outbox.
+    /// A tick, and while what it started beside the ticks holds a restart back, once that
+    /// ended, the tick that collects it: what they did, as one. Each tick's work beside the
+    /// ticks is waited out: how each message typed went is then in its outbox.
     pub async fn tick(&self) -> Tick {
         let mut t = self.tick_alone().await;
-        bounded("its typing ending", self.app.typing_ended()).await;
-        while self.app.moves_run() {
-            bounded("its line move ending", self.app.moves_ended()).await;
+        bounded("what runs beside the ticks ending", self.app.held_ended()).await;
+        while self.app.restart_held(false) {
             let n = self.tick_alone().await;
-            bounded("its typing ending", self.app.typing_ended()).await;
+            bounded("what runs beside the ticks ending", self.app.held_ended()).await;
             t.seen.extend(n.seen);
             t.landed.extend(n.landed);
             t.closed.extend(n.closed);
@@ -283,7 +281,7 @@ impl World {
             t.heard.extend(n.heard);
             t.fetched.extend(n.fetched);
             t.moves.extend(n.moves);
-            (t.held, t.watch, t.restart) = (n.held, n.watch.or(t.watch), n.restart);
+            (t.held, t.watch, t.restart, t.upgrade) = (n.held, n.watch.or(t.watch), n.restart, n.upgrade.or(t.upgrade));
         }
         t
     }
@@ -293,7 +291,7 @@ impl World {
     pub async fn gated(&self) {
         let t = self.tick_alone().await;
         assert!(t.landed.is_empty(), "the landing's gate runs beside the ticks: {t:?}");
-        bounded("its gate ending", self.app.moves_ended()).await;
+        bounded("its gate ending", self.app.held_ended()).await;
     }
 
     /// One tick, as the daemon ticks.

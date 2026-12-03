@@ -19,6 +19,7 @@ use factorium_domain::settings::Time;
 use factorium_host::{PLACE, Priority, Ran, run};
 use factum::Uuid;
 
+use crate::beside::Task;
 use crate::{Answer, App, Refusal};
 
 /// How often a waiting command asks for its turn, and a running one whether
@@ -170,6 +171,21 @@ impl Beside {
             For::Line(moving) => &moving.dir,
         }
     }
+
+    /// What it is for.
+    pub(crate) fn of(&self) -> &For {
+        &self.1
+    }
+
+    /// Whether it is a line's move, not idle work.
+    pub(crate) fn moves_line(&self) -> bool {
+        matches!(self.1, For::Line(_))
+    }
+
+    /// Its steps' task.
+    pub(crate) fn task(&self) -> &Task<Vec<Ran>> {
+        &self.0.run
+    }
 }
 
 /// A job's steps running on a thread of their own, as entry `id`: beside
@@ -182,17 +198,7 @@ pub(crate) struct Running {
     why: Option<Ends>,
     stop: Arc<AtomicBool>,
     sessions: tokio::sync::mpsc::UnboundedReceiver<u32>,
-    run: tokio::task::JoinHandle<Vec<Ran>>,
-    /// Closed once its steps ended: [`App::beside_ended`] waits on it.
-    ended: tokio::sync::watch::Receiver<()>,
-}
-
-impl Running {
-    /// Whether its steps ended: its thread dropped the sender of `ended` (what
-    /// [`App::beside_ended`] answers on), though the task may not show finished yet.
-    fn steps_ended(&self) -> bool {
-        self.run.is_finished() || self.ended.has_changed().is_err()
-    }
+    run: Task<Vec<Ran>>,
 }
 
 /// How `rans`, a run's steps up to the first that failed, ran; none: no step
@@ -346,7 +352,7 @@ impl App {
             if let Some(session) = run.sessions.recv().await {
                 self.submit::<NoteRun>(Runs { id, session }).await?;
             }
-            self.memory.lock().unwrap().beside.push(Beside(run, of));
+            self.beside_add(Beside(run, of));
             return Ok(Some(Vec::new()));
         }
         if job.hold_for.is_some() {
@@ -411,18 +417,13 @@ impl App {
         busy: bool,
         end: bool,
     ) -> Answer<Vec<(For, Result<Vec<Ran>, Ends>)>> {
-        let picked: Vec<Beside> = {
-            let mut m = self.memory.lock().unwrap();
-            let (picked, kept) = std::mem::take(&mut m.beside).into_iter().partition(|b| pick(&b.1));
-            m.beside = kept;
-            picked
-        };
+        let picked = self.beside_take::<Beside>(|b| pick(&b.1));
         let (mut ended, mut failed, mut picked) = (Vec::new(), None, picked.into_iter());
         while let Some(mut b) = picked.next() {
             let looked = self.look_at(&mut b.0, busy || end).await;
             b.0.stop.fetch_or(end, Ordering::Relaxed);
-            if !end && (looked.is_err() || (b.0.why.is_none() && !b.0.steps_ended())) {
-                self.memory.lock().unwrap().beside.push(b);
+            if !end && (looked.is_err() || (b.0.why.is_none() && !b.0.run.is_ended())) {
+                self.beside_add(b);
                 failed = failed.or(looked.err());
                 continue;
             }
@@ -433,7 +434,7 @@ impl App {
             let rans = match (self.submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome }).await, rans) {
                 (Ok(()), Ok(rans)) => rans,
                 (Err(e), _) | (_, Err(e)) => {
-                    self.memory.lock().unwrap().beside.extend(picked);
+                    picked.for_each(|b| self.beside_add(b));
                     return Err(e);
                 }
             };
@@ -452,47 +453,10 @@ impl App {
     /// Takes the jobs beside the ticks that `pick` picks off the queue, as an unqueue does: the
     /// next tick's [`App::beside`] ends each, every process it started with it.
     pub(crate) async fn unqueue_beside(&self, pick: impl Fn(&For) -> bool) -> Answer<()> {
-        let ids: Vec<Uuid> = self.memory.lock().unwrap().beside.iter().filter(|b| pick(&b.1)).map(|b| b.0.id).collect();
-        for id in ids {
+        for id in self.beside_find::<Beside, _>(|b| pick(&b.1).then_some(b.0.id)) {
             self.submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome: None }).await?;
         }
         Ok(())
-    }
-
-    /// Whether a job that `pick` picks runs beside the ticks.
-    pub(crate) fn beside_runs(&self, pick: impl Fn(&For) -> bool) -> bool {
-        self.memory.lock().unwrap().beside.iter().any(|b| pick(&b.1))
-    }
-
-    /// Until each job beside the ticks that runs now has ended its steps: the next tick's
-    /// [`App::beside`] finds it ended. A scenario waits on this, not on ticks in a loop.
-    pub async fn beside_ended(&self) {
-        self.ended_beside(|_| true).await
-    }
-
-    /// Until each line move beside the ticks that runs now has ended its steps, and each cut's
-    /// proof its own.
-    pub async fn moves_ended(&self) {
-        self.ended_beside(|f| matches!(f, For::Line(_))).await;
-        self.cuts_proofs_ended().await
-    }
-
-    /// Whether a line move runs beside the ticks: its steps, a cut's proof, or a promotion's
-    /// mutants listed, until the next pass over the lines reads it.
-    pub fn moves_run(&self) -> bool {
-        self.beside_runs(|f| matches!(f, For::Line(_))) || {
-            let m = self.memory.lock().unwrap();
-            !m.proving.is_empty() || !m.listings.is_empty()
-        }
-    }
-
-    async fn ended_beside(&self, pick: impl Fn(&For) -> bool) {
-        let ended: Vec<_> =
-            self.memory.lock().unwrap().beside.iter().filter(|b| pick(&b.1)).map(|b| b.0.ended.clone()).collect();
-        for mut ended in ended {
-            // Nothing is sent on it: it answers once its sender is dropped.
-            let _ = ended.changed().await;
-        }
     }
 
     /// Gives back each named resource whose holder is gone: a command's
@@ -618,9 +582,7 @@ impl App {
         let (stop, (session, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
         let (dir, steps, env, priority) = (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
         let (ended, clock, limit) = (stop.clone(), self.clock.clone(), deadline.map_or(job.limit, |_| Duration::MAX));
-        let (done, ended_rx) = tokio::sync::watch::channel(());
-        let run = tokio::task::spawn_blocking(move || {
-            let _done = done;
+        let run = Task::blocking(move || {
             let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.now() >= d);
             let (started, mut rans) = (|s| session.send(s).unwrap_or(()), Vec::<Ran>::new());
             while rans.len() < steps.len() && rans.last().is_none_or(|r| r.ok) {
@@ -628,7 +590,7 @@ impl App {
             }
             rans
         });
-        Ok(Running { id, yields, deadline, hold_ms, why: None, stop, sessions, run, ended: ended_rx })
+        Ok(Running { id, yields, deadline, hold_ms, why: None, stop, sessions, run })
     }
 
     /// Notes the sessions `r`'s steps started in, and ends the one running
@@ -642,7 +604,7 @@ impl App {
         let room = admission::room(&crate::load::Load::queue(&*self.host), &self.settings().await?);
         let ends = q.ends(r.id, self.now(), r.hold_ms, r.yields, room).or((r.yields && busy).then_some(Ends::GaveWay));
         // Steps that ended on their own keep how they ran: the halt cuts nothing that ended.
-        let ends = ends.filter(|e| *e != Ends::Halted || !r.steps_ended());
+        let ends = ends.filter(|e| *e != Ends::Halted || !r.run.is_ended());
         r.why = r.why.or(ends);
         r.stop.store(r.why.is_some(), Ordering::Relaxed);
         Ok(())
@@ -651,7 +613,7 @@ impl App {
     /// How `r`'s steps ran, once they ended: ended held, the last one's tail
     /// says so; past its deadline, it `timed_out`.
     async fn ran(&self, r: Running) -> Answer<Vec<Ran>> {
-        let mut rans = r.run.await.map_err(|e| Refusal::new("internal", e.to_string()))?;
+        let mut rans = r.run.result().await.map_err(|e| Refusal::new("internal", e.to_string()))?;
         if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
             if r.why == Some(Ends::Held) {
                 last.tail = format!("{}\nended: {} of {}s", last.tail, Ends::Held, r.hold_ms / 1000);

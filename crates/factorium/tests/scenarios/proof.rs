@@ -152,7 +152,7 @@ async fn cut_proven_beside_the_ticks(w: &World, script: &str) -> (Value, Option<
     let (_, t) = ticks_until(w, Duration::from_secs(3), |_| true).await;
     assert!(cut(&t).is_none() && w.app.moves_run(), "a tick while it is proven records nothing: {:?}", t.lines);
     let at = Instant::now();
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("its proof ends");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its proof ends");
     assert!(at.elapsed() >= Duration::from_secs(5), "the moves end with the proof: {:?}", at.elapsed());
     let t = w.tick_alone().await;
     (cut(&t).expect("the tick after its proof ended records the cut"), t.restart)

@@ -9,25 +9,25 @@ use factorium_domain::daemon::{self, NoteUpgrade, Upgraded};
 use factorium_domain::settings::{Settings, Time};
 use serde_json::{Value, json};
 
+use crate::beside::Task;
 use crate::{Answer, App};
+
+/// The upgrade of the daemon's own formula from the tap, running beside the ticks: what brew
+/// said, or why it failed.
+pub(crate) struct Upgrading(pub(crate) Task<Result<String, String>>);
 
 impl App {
     /// The tick's upgrade from the tap: one that ended is recorded, and
     /// answers what it did; else one due is started beside the ticks.
     pub(crate) async fn upgrade_from_tap(&self, checkouts: &[Checkout], settings: &Settings) -> Answer<Option<Value>> {
-        let ended = {
-            let mut m = self.memory.lock().unwrap();
-            match m.upgrading.as_ref().map(tokio::task::JoinHandle::is_finished) {
-                Some(true) => m.upgrading.take(),
-                Some(false) => return Ok(None),
-                None => None,
-            }
-        };
-        if let Some(ended) = ended {
-            let said = ended.await.unwrap_or_else(|e| Err(format!("brew panicked: {e}")));
+        if let Some(Upgrading(ended)) = self.beside_collect::<Upgrading>(|_| true).pop() {
+            let said = ended.result().await.unwrap_or_else(|e| Err(format!("brew panicked: {e}")));
             let failed = said.err();
             self.submit::<NoteUpgrade>(Upgraded { failed: failed.clone() }).await?;
             return Ok(Some(json!({ "upgraded": failed.is_none(), "failed": failed })));
+        }
+        if self.beside_any::<Upgrading>(|_| true) {
+            return Ok(None);
         }
         let Some(formula) = self.own_formula() else { return Ok(None) };
         let last = self.state::<daemon::Daemons>(daemon::daemon_id()).await?.upgrade;
@@ -39,8 +39,7 @@ impl App {
         }
         let host = self.host.clone();
         let f = formula.clone();
-        let up = tokio::task::spawn_blocking(move || host.brew().upgrade_newest(&f));
-        self.memory.lock().unwrap().upgrading = Some(up);
+        self.beside_add(Upgrading(Task::blocking(move || host.brew().upgrade_newest(&f))));
         Ok(Some(json!({ "upgrading": formula })))
     }
 

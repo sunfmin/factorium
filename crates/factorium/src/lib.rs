@@ -5,6 +5,7 @@
 
 mod accounts;
 mod answers;
+mod beside;
 mod daemon;
 mod data;
 mod doctor;
@@ -252,17 +253,14 @@ struct Memory {
     failed: u64,
     /// The kept binary to exec in place of this one, whose ticks all failed.
     fallback: Option<PathBuf>,
-    /// The heavy jobs running beside the ticks: idle work, one at a time, and
-    /// line moves, one of a checkout at a time.
-    beside: Vec<heavy::Beside>,
+    /// What runs beside the ticks, each item as the kind of work it is ([`beside`]).
+    beside: Vec<beside::Work>,
     /// The work dirs this process made that a job asked for since the last sweep
     /// ([`workdir`]): the sweep leaves them.
     work_dirs: std::collections::BTreeSet<PathBuf>,
     /// Whether this app ticks (the daemon's): the work dirs it makes are asked for tick by tick,
     /// not held until their job ends.
     ticks: bool,
-    /// The cuts whose installed binary is proven beside the ticks, recorded once it ends.
-    proving: Vec<line::Proving>,
     /// Each landing waiting its turn that merged onto the proving tip: that tip and its
     /// branch head then, not checked again until one of them moves (factorium#307). An entry
     /// is never wrong, so none is taken out: one per worker that waited, in this process.
@@ -270,15 +268,9 @@ struct Memory {
     /// Each checkout's proving tip slimfit found owes no record of its mutants: a promotion
     /// waiting its turn does not ask again of the same tip.
     owes_none: std::collections::BTreeMap<String, String>,
-    /// Each checkout's promotion's mutants, as slimfit lists them beside the ticks.
-    listings: std::collections::BTreeMap<String, line::Listing>,
     /// Each checkout whose fetch by the lines' pass failed, and why: its moves that read a tip
     /// are refused so.
     unfetched: std::collections::BTreeMap<String, String>,
-    /// The sessions whose messages are typed beside the ticks (factorium#311).
-    typing: Vec<session::Typing>,
-    /// The upgrade of the daemon's own formula from the tap, running beside the ticks.
-    upgrading: Option<tokio::task::JoinHandle<Result<String, String>>>,
     /// The listeners for the owner's answers on Feishu, by the event each hears ([`answers`]).
     listeners: std::collections::BTreeMap<&'static str, answers::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).

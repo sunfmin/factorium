@@ -20,14 +20,23 @@ use factorium_host::{Git, Said};
 use serde_json::{Value, json};
 
 use super::Did;
+use crate::beside::{Kind, Task};
 use crate::{Answer, App, LineDir};
 
 /// slimfit's listing of a promotion's mutants, running beside the ticks: of which proving tip,
 /// in which work dir, and what it says once it ends.
 pub(crate) struct Listing {
+    checkout: String,
     tip: String,
     pub(crate) dir: PathBuf,
-    said: tokio::task::JoinHandle<Said>,
+    said: Task<Said>,
+}
+
+impl Listing {
+    /// Its task.
+    pub(crate) fn task(&self) -> &Task<Said> {
+        &self.said
+    }
 }
 
 impl App {
@@ -80,39 +89,35 @@ impl App {
 
     /// The checkouts whose mutants' listing had ended as the pass over the lines began.
     pub(super) fn mutants_ended(&self) -> Vec<String> {
-        let m = self.memory.lock().unwrap();
-        m.listings.iter().filter(|(_, l)| l.said.is_finished()).map(|(c, _)| c.clone()).collect()
+        self.beside_find::<Listing, _>(|l| l.is_ended().then(|| l.checkout.clone()))
     }
 
     /// Lets go each listing of `ended` that the pass did not read: its promotion is no longer
     /// due. The sweep removes its work dir.
     pub(super) fn mutants_unread(&self, ended: &[String]) {
-        self.memory.lock().unwrap().listings.retain(|c, _| !ended.contains(c));
+        self.beside_take::<Listing>(|l| ended.contains(&l.checkout));
     }
 
     /// What slimfit's listing of `c`'s mutants at `tip` against `target` said once it ended, and
     /// the work dir it ran in, which the promotion's gate takes (it has its name); `None` while it
     /// runs beside the ticks, started now if none was. One of another tip is let go once it ends.
     async fn mutants_listed(&self, c: &Checkout, tip: &str, target: &str) -> Answer<Option<(Said, PathBuf)>> {
-        let ended = {
-            let mut m = self.memory.lock().unwrap();
-            match m.listings.get(&c.name) {
-                Some(l) if !l.said.is_finished() => return Ok(None),
-                _ => m.listings.remove(&c.name),
-            }
-        };
+        let ended = self.beside_collect::<Listing>(|l| l.checkout == c.name).pop();
+        if ended.is_none() && self.beside_any::<Listing>(|l| l.checkout == c.name) {
+            return Ok(None);
+        }
         if let Some(l) = ended {
             if l.tip == tip {
-                return Ok(Some((l.said.await.unwrap_or_default(), l.dir)));
+                return Ok(Some((l.said.result().await.unwrap_or_default(), l.dir)));
             }
             let _ = self.work_dir_done(LineDir::Promotion, &c.name, &l.dir);
         }
         let here = self.promotion_dir(c, tip)?;
         let (host, dir, target) = (self.host.clone(), here.dir.to_string_lossy().into_owned(), target.to_string());
-        let said = tokio::task::spawn_blocking(move || {
+        let said = Task::blocking(move || {
             host.programs().run("slimfit", &["check", "--repo", &dir, "--mutants", "--target", &target])
         });
-        self.memory.lock().unwrap().listings.insert(c.name.clone(), Listing { tip: tip.into(), dir: here.dir, said });
+        self.beside_add(Listing { checkout: c.name.clone(), tip: tip.into(), dir: here.dir, said });
         Ok(None)
     }
 }

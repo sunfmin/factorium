@@ -50,7 +50,7 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
         if t.lines.iter().any(|l| l["mutants"].is_string()) {
             break;
         }
-        bounded("its line move ending", w.app.moves_ended()).await;
+        bounded("its line move ending", w.app.held_ended()).await;
         before = listed(&w);
         let n = w.tick_alone().await;
         (t.lines, _) = (n.lines, t.landed.extend(n.landed));
@@ -118,7 +118,7 @@ async fn a_tick_goes_on_while_the_mutants_listing_runs() {
     let quick = std::time::Duration::from_secs(20);
     let mut lines = Vec::new();
     for _ in 0..10 {
-        bounded("its line move ending", w.app.moves_ended()).await;
+        bounded("its line move ending", w.app.held_ended()).await;
         let ran = listed(&w);
         let t = tokio::time::timeout(quick, w.tick_alone()).await.expect("a tick while the listing runs");
         lines.extend(t.lines);
@@ -134,12 +134,45 @@ async fn a_tick_goes_on_while_the_mutants_listing_runs() {
         if lines.iter().any(|l| l["mutants"].is_string()) {
             break;
         }
-        bounded("its line move ending", w.app.moves_ended()).await;
+        bounded("its line move ending", w.app.held_ended()).await;
         tokio::time::sleep(crate::fixture::LOOK).await;
         lines.extend(w.tick_alone().await.lines);
     }
     assert!(lines.iter().any(|l| l["mutants"] == "web#2"), "{lines:?}");
     assert_eq!(listed(&w), 1, "the one listing it waited for");
+}
+
+/// The world's tick awaits a mutants listing beside the ticks through its one wait for what a
+/// restart waits for: no tick runs while it lists, and the tick after it ended files the issue.
+#[tokio::test]
+async fn a_tick_awaits_the_mutants_listing_beside_it_and_ticks_none_while_it_runs() {
+    let w = World::new();
+    held(&w).await;
+    // The listing runs until the scenario lets it end, or drops its end while unwinding.
+    let (started, starts) = std::sync::mpsc::channel::<()>();
+    let (end, ends) = std::sync::mpsc::channel::<()>();
+    *w.host.while_listing.lock().unwrap() = Some(Box::new(move || {
+        let _ = started.send(());
+        let _ = ends.recv();
+    }));
+    let watching = async {
+        bounded("the listing starting", async {
+            while starts.try_recv().is_err() {
+                tokio::time::sleep(crate::fixture::LOOK).await;
+            }
+        })
+        .await;
+        // The tick that started it ends first.
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let at = w.ticks.lock().unwrap().len();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let during = w.ticks.lock().unwrap().len() - at;
+        end.send(()).unwrap();
+        during
+    };
+    let (t, during) = tokio::join!(w.tick(), watching);
+    assert_eq!(during, 0, "no tick while the listing runs");
+    assert!(t.lines.iter().any(|l| l["mutants"] == "web#2"), "{:?}", t.lines);
 }
 
 #[tokio::test]
