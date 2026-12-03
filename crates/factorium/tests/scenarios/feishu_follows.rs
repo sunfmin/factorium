@@ -70,6 +70,50 @@ async fn a_quoted_reply_is_followed_to_its_worker_its_comment_and_its_landing_ea
 }
 
 #[tokio::test]
+async fn notices_and_follows_kept_before_each_notice_was_are_read_as_they_were() {
+    let (w, card) = asked(true).await;
+    w.feed(MESSAGES, &message("om_m1", OWNER, Some(&card), "go on", 1));
+    w.tick().await;
+    let wk = taken(&w, 1).await;
+    w.tick().await;
+    assert_eq!(replied_to(&w, "om_m1").len(), 2, "the receipt and who took it");
+
+    // As a binary before this one kept them (docs/adr/0025): an ask's card by its ask alone, a
+    // follow's reply by its key alone, a follow by `follow:<answer>`; no snapshot to read.
+    let db = rusqlite::Connection::open(&w.db).unwrap();
+    let mut changed = 0;
+    for old in [
+        "UPDATE events SET data = json_remove(json_set(data, '$.sent.ask', json(json_extract(data, \
+         '$.sent.notice.Ask'))), '$.sent.notice') WHERE kind = 'NoticeSent' AND json_extract(data, \
+         '$.sent.notice.Ask') IS NOT NULL",
+        "UPDATE events SET data = json_remove(data, '$.sent.notice') WHERE kind = 'NoticeSent' AND \
+         json_extract(data, '$.key') LIKE 'follow:%'",
+        "UPDATE events SET data = json_set(data, '$.key', 'follow:' || json_extract(data, '$.key')) WHERE kind = \
+         'Followed'",
+    ] {
+        let n = db.execute(old, []).unwrap();
+        assert!(n > 0, "{old}");
+        changed += n;
+    }
+    db.execute("DELETE FROM snapshots", []).unwrap();
+    assert_eq!(changed, 3, "the card, the reply, the follow");
+
+    let again = w.run();
+    again.tick().await.unwrap();
+    assert_eq!(replied_to(&w, "om_m1").len(), 2, "nothing sent twice: {:?}", w.replies());
+    again.worker_comment(id(&wk), "on it").await.unwrap();
+    again.tick().await.unwrap();
+    let said = replied_to(&w, "om_m1");
+    assert!(said.len() == 3 && said[2].contains("on it"), "the follow goes on: {said:?}");
+    let notices = w.doctor().await["notices"].clone();
+    assert_eq!((notices["sent"].clone(), notices["follows"].clone()), (json!(1), json!({ "open": 1, "replies": 2 })));
+    // The ask's card is still an ask's: a tap on it is applied.
+    w.feed(TAPS, &tap("e1", &card, json!({"act": "comment", "issue": "web#1"}), Some("one more")));
+    let t = w.tick().await;
+    assert!(t.heard.iter().any(|h| h["did"].as_str().is_some_and(|d| d.contains("web#1"))), "{:?}", t.heard);
+}
+
+#[tokio::test]
 async fn a_tap_that_closes_an_issue_gets_its_settled_card_and_nothing_more() {
     let (w, card) = asked(true).await;
     w.feed(TAPS, &tap("e1", &card, json!({"act": "close", "issue": "web#1"}), None));
@@ -159,8 +203,5 @@ async fn a_follow_reply_that_fails_is_tried_each_tick_counted_in_doctor_and_past
     let failing: Vec<_> = notices["failing"].as_object().unwrap().keys().cloned().collect();
     assert_eq!(failing, ["follow:om_m1/not_taken"], "{notices}");
     assert_eq!(notices["follows"], json!({ "open": 1, "replies": 0 }));
-    w.advance(31);
-    w.tick().await;
-    let found = w.findings().await;
-    assert!(found.iter().any(|f| f["key"] == "notice:follow:om_m1/not_taken"), "{found:?}");
+    crate::notices::fails_then_found(&w, "notice:follow:om_m1/not_taken").await;
 }

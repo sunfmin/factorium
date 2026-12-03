@@ -73,8 +73,11 @@ Each command's `--help` says how it works; the ADRs say why.
   one episode.
 - **Notice**: what factorium sends the owner on Feishu: an ask (an issue
   waiting for him), a human item (his part of a watch report), a part
-  of the daily digest of Decided records, or a tell; each sent once
-  ([ADR 0040](docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md)).
+  of the daily digest of Decided records, or a tell; and a reply in a
+  message's thread or a tap's answer; each sent once by its key, tried
+  again until Feishu takes it
+  ([ADR 0040](docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md),
+  [ADR 0046](docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md)).
   The owner answers it there, by its buttons or a reply quoting it, each
   answer applied once as his command
   ([ADR 0041](docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md)).

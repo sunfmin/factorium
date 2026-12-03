@@ -388,7 +388,7 @@ async fn a_message_kept_whose_reaction_feishu_refuses_is_typed_all_the_same() {
 }
 
 #[tokio::test]
-async fn a_turn_ended_whose_reply_feishu_refuses_ends_failed_and_is_a_finding() {
+async fn a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once() {
     let (w, dir) = chatting().await;
     say(&w, "om_m1", "看看现在怎样", 1_000);
     w.tick().await;
@@ -396,17 +396,29 @@ async fn a_turn_ended_whose_reply_feishu_refuses_ends_failed_and_is_a_finding() 
     answers(&w, &dir, "都好").await;
     let t = w.tick().await;
     let ended = t.heard.iter().find(|c| c["turn"] == "om_m1").expect("the turn ended");
-    assert!(ended["unreplied"].is_string(), "{ended}");
-    assert!(ended["failed"].as_str().is_some_and(|f| f.contains("not replied on Feishu")), "{ended}");
+    assert!(ended["failed"].is_null(), "the turn itself went well: {ended}");
+    assert!(t.heard.iter().any(|h| h["failed"] == "chat:om_m1/0"), "{:?}", t.heard);
     assert!(replies(&w).is_empty());
-    assert!(w.finding("owner_chat").await.is_some(), "a reply he never got is a finding");
+    assert!(w.finding("owner_chat").await.is_none(), "the turn is no finding");
 
-    // The next turn that is replied clears it.
     w.host.lark.lock().unwrap().fault("reply-refused", false);
-    say(&w, "om_m2", "好了吗", 2_000);
+    let t = w.tick().await;
+    assert!(t.heard.iter().any(|h| h["sent"] == "chat:om_m1/0"), "{:?}", t.heard);
     w.tick().await;
-    answers(&w, &dir, "好了").await;
+    assert_eq!(replies(&w), vec![("om_m1".to_string(), "都好".to_string())], "sent once");
+    assert!(w.doctor().await["notices"]["failing"].as_object().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_turn_s_reply_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding() {
+    let (w, dir) = chatting().await;
+    say(&w, "om_m1", "看看现在怎样", 1_000);
     w.tick().await;
-    assert_eq!(replies(&w), vec![("om_m2".to_string(), "好了".to_string())]);
-    assert!(w.finding("owner_chat").await.is_none());
+    w.host.lark.lock().unwrap().fault("reply-refused", true);
+    answers(&w, &dir, "都好").await;
+    crate::notices::fails_then_found(&w, "notice:chat:om_m1/0").await;
+    w.host.lark.lock().unwrap().fault("reply-refused", false);
+    w.tick().await;
+    assert_eq!(replies(&w), vec![("om_m1".to_string(), "都好".to_string())]);
+    assert!(w.findings().await.iter().all(|f| f["key"] != "notice:chat:om_m1/0"), "sent: cleared");
 }

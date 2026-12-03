@@ -7,7 +7,7 @@
 //! kept by it, so a restart sends none twice.
 
 use factorium_domain::follow::{self, Course, End, Follow, Part};
-use factorium_domain::notice::{self, Notices};
+use factorium_domain::notice::{self, Key, Notice, Notices, Reply};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::{when, worker::Workers};
 use serde_json::{Value, json};
@@ -25,7 +25,7 @@ impl App {
         let Some((checkout, number)) = handle(on) else { return Ok(()) };
         let from = self.issue_history(checkout, number).await?.len();
         let follow = Follow { issue: on.into(), message_id: message_id.into(), from, at: self.now() };
-        self.submit::<notice::RecordFollow>(notice::StartFollow { key: follow::key(answer), follow }).await
+        self.submit::<notice::RecordFollow>(notice::StartFollow { answer: answer.into(), follow }).await
     }
 
     /// Each follow not ended, its replies due sent in order, each once; one that fails is
@@ -38,25 +38,17 @@ impl App {
         did: &mut Vec<Value>,
     ) -> Answer<()> {
         let bound = settings.ms(Time::FollowBound);
-        for (key, f) in &log.follows {
-            let sent = |p| log.sent.contains_key(&follow::part_key(key, p));
+        for (answer, f) in &log.follows {
+            let sent = |p| log.followed(answer, p);
             let Some((checkout, number)) = handle(&f.issue).filter(|_| !sent(Part::End)) else { continue };
             let history: Vec<_> = self.issue_history(checkout, number).await?.into_iter().map(|(e, ..)| e).collect();
             let course = follow::course(&history, f.from);
             for part in follow::due(&course, sent, feishu.now - f.at >= bound) {
                 let text = self.follow_text(f, part, &course, bound).await?;
-                let pk = follow::part_key(key, part);
-                match feishu.reply_as(&f.message_id, "--text", &text, &factorium_domain::id(&pk).to_string()) {
-                    Ok(message_id) => {
-                        did.push(json!({ "followed": pk, "replied": text }));
-                        let send = notice::Send { key: pk, message_id, ask: None, digest: None };
-                        self.submit::<notice::RecordSent>(send).await?;
-                    }
-                    Err(said) => {
-                        did.push(json!({ "failed": pk, "said": said }));
-                        self.submit::<notice::RecordFailed>(notice::Fail { key: pk, said }).await?;
-                        break;
-                    }
+                let key = Key::Follow { answer: answer.clone(), part };
+                let reply = Reply { to: f.message_id.clone(), text, markdown: false };
+                if !self.send_once(feishu, log, key, Notice::Reply(reply), did).await? {
+                    break;
                 }
             }
         }
@@ -116,8 +108,8 @@ impl App {
 
 /// Doctor's reading of the follows of `log`: how many run, and how many replies they sent.
 pub(crate) fn view(log: &Notices) -> Value {
-    let replies = log.sent.keys().filter(|k| follow::is_follow(k)).count();
-    let ended = |k: &String| log.sent.contains_key(&follow::part_key(k, Part::End));
+    let replies = log.follow_replies();
+    let ended = |answer: &String| log.followed(answer, Part::End);
     let open = log.follows.keys().filter(|k| !ended(k)).count();
     json!({ "open": open, "replies": replies })
 }

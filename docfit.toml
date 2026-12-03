@@ -51,4 +51,5 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md" = "adr"
 "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md" = "adr"
 "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md" = "adr"
+"docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md" = "adr"
 "GLOSSARY.md" = "glossary"

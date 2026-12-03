@@ -1,12 +1,14 @@
-//! The tick's notices to the owner (ADR 0040): each ask and each human
-//! item sent once as it comes, the Decided records once a day in a digest,
-//! and each ask's card replaced as it settles. What was sent is kept in the
-//! database, so a restart sends nothing twice; what fails is tried again
-//! each tick, and past `notice_bound` is a finding. How a notice looks and
-//! goes is [`crate::feishu`]'s.
+//! What factorium sends the owner (ADRs 0040, 0043, 0045): every kind, a card, a
+//! card's replacement, a reply in a message's thread, a tap's answer, goes through
+//! [`App::send_once`] under its typed key ([`Key`]), or, when nothing reads its text again,
+//! is queued first ([`App::queue`]) and sent by [`App::send_queued`]. Each is sent once, kept in
+//! the database by its key, so a restart sends nothing twice; what fails is tried again each
+//! tick, and past `notice_bound` is a finding. The tick's cards are here: each ask and each
+//! human item as it comes, the Decided records once a day in a digest, and each ask's card
+//! replaced as it settles. How a notice looks and goes is [`crate::feishu`]'s.
 
 use factorium_domain::issue::{self, IssueEvent, Issues};
-use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Notice, NoticeLog, Notices, Shown};
+use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Key, Notice, NoticeLog, Notices, Shown};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::{decided, issue_id, tracker, watch, when};
 use factum::{Aggregate, By, StreamId};
@@ -59,14 +61,14 @@ impl App {
     /// The tick's notices: what it sent, replaced or failed to; none while
     /// `feishu_owner` is unset.
     pub(crate) async fn notify(&self, settings: &Settings) -> Answer<Vec<Value>> {
-        let mut did = self.read_told(settings).await?;
+        let mut did = Vec::new();
         let Some(owner) = settings.text(Text::FeishuOwner) else { return Ok(did) };
         let now = self.now();
         let offset = self.host.utc_offset(now);
         let feishu = Feishu { programs: self.host.programs(), owner, offset, now };
         let mut log = self.state::<NoticeLog>(notice::notices_id()).await?;
         for a in self.ask_notices().await? {
-            self.send_once(&feishu, &log, Notice::Ask(a), &mut did).await?;
+            self.send_once(&feishu, &log, Key::ask(&a), Notice::Ask(a), &mut did).await?;
         }
         let w = self.state::<watch::Watches>(watch::watch_id()).await?;
         // Whether doctor showed it or not (the watch may run doctor too); a day back at most, so
@@ -74,7 +76,7 @@ impl App {
         for r in w.reports.iter().filter(|r| r.at > now - DAY) {
             let Some(text) = r.human.clone() else { continue };
             let h = Human { round: r.round, episode: r.episode.clone(), text, at: r.at };
-            self.send_once(&feishu, &log, Notice::Human(h), &mut did).await?;
+            self.send_once(&feishu, &log, Key::Human(r.round), Notice::Human(h), &mut did).await?;
         }
         let slot = digest_slot(settings, now, offset);
         if log.digest_due(slot) {
@@ -91,11 +93,9 @@ impl App {
             for part in unsent {
                 let entries = parts.get(part).cloned().unwrap_or_default();
                 let d = Digest { until: cut.until, part, of: cut.parts, entries };
-                self.send_once(&feishu, &log, Notice::Digest(d), &mut did).await?;
+                let key = Key::Digest { until: cut.until, part };
+                self.send_once(&feishu, &log, key, Notice::Digest(d), &mut did).await?;
             }
-        }
-        for (key, t) in log.tells_unsent() {
-            self.send_once(&feishu, &log, Notice::Tell(key.clone(), t.clone()), &mut did).await?;
         }
         self.settle_asks(&feishu, &log, &mut did).await?;
         self.mark_digests(&feishu, &log, &mut did).await?;
@@ -110,34 +110,58 @@ impl App {
         Ok(found.filter_map(|f| Some(Entry::of(&f.record, f.id?, &f.checkout, f.number))).collect())
     }
 
-    /// Sends `n` unless it was sent; records its message, or its failure.
-    async fn send_once(&self, feishu: &Feishu<'_>, log: &Notices, n: Notice, did: &mut Vec<Value>) -> Answer<()> {
-        let key = n.key();
+    /// Sends `n` under `key` unless `log` holds it sent; records its message, or its failure,
+    /// which is tried again each tick, its caller's or [`App::send_queued`]'s, and past `notice_bound`
+    /// is a finding. Whether it is sent, now or before.
+    pub(crate) async fn send_once(
+        &self,
+        feishu: &Feishu<'_>,
+        log: &Notices,
+        key: Key,
+        n: Notice,
+        did: &mut Vec<Value>,
+    ) -> Answer<bool> {
         if log.sent.contains_key(&key) {
-            return Ok(());
+            return Ok(true);
         }
-        let (ask, digest) = match &n {
-            Notice::Ask(a) => (Some(a.clone()), None),
-            Notice::Digest(d) => (None, Some(d.clone())),
-            Notice::Human(_) | Notice::Tell(..) => (None, None),
-        };
-        match feishu.send(&n, &factorium_domain::id(&key).to_string()) {
+        match feishu.send(&n, &factorium_domain::id(&key.to_string()).to_string()) {
             Ok(message_id) => {
                 did.push(json!({ "sent": key, "message_id": message_id }));
-                self.submit::<notice::RecordSent>(notice::Send { key, message_id, ask, digest }).await
+                self.submit::<notice::RecordSent>(notice::Send { key, message_id, notice: n }).await?;
+                Ok(true)
             }
             Err(said) => {
                 did.push(json!({ "failed": key, "said": said }));
-                self.submit::<notice::RecordFailed>(notice::Fail { key, said }).await
+                self.submit::<notice::RecordFailed>(notice::Fail { key, said }).await?;
+                Ok(false)
             }
         }
+    }
+
+    /// Notices whose text nothing reads again (a tell, a reply, a tap's answer), each under
+    /// its key, kept to be sent by [`App::send_queued`], each once.
+    pub(crate) async fn queue(&self, parts: Vec<(Key, Notice)>) -> Answer<()> {
+        if parts.is_empty() {
+            return Ok(());
+        }
+        self.submit::<notice::QueueNotices>(notice::Queue { parts }).await
+    }
+
+    /// Each notice queued and not sent yet, sent ([`App::send_once`]).
+    pub(crate) async fn send_queued(&self, feishu: &Feishu<'_>) -> Answer<Vec<Value>> {
+        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+        let mut did = Vec::new();
+        for (key, n) in log.unsent() {
+            self.send_once(feishu, &log, key.clone(), n.clone(), &mut did).await?;
+        }
+        Ok(did)
     }
 
     /// Whether `tried` replaced notice `key`'s card, `sent`, by one showing `shown`, recorded;
     /// none tried if it shows it already; one that failed is recorded failing.
     async fn show(
         &self,
-        key: &str,
+        key: &Key,
         sent: &notice::Sent,
         shown: Shown,
         tried: impl FnOnce() -> Result<(), String>,
@@ -147,12 +171,12 @@ impl App {
             return Ok(false);
         }
         if let Err(said) = tried() {
-            let key = notice::settle_key(key);
+            let key = Key::Settled(Box::new(key.clone()));
             did.push(json!({ "failed": key, "said": said }));
             self.submit::<notice::RecordFailed>(notice::Fail { key, said }).await?;
             return Ok(false);
         }
-        self.submit::<notice::RecordShown>(notice::Show { key: key.into(), shown }).await?;
+        self.submit::<notice::RecordShown>(notice::Show { key: key.clone(), shown }).await?;
         Ok(true)
     }
 
@@ -160,7 +184,7 @@ impl App {
     /// last replaced, replaced by one showing what became of it.
     async fn settle_asks(&self, feishu: &Feishu<'_>, log: &Notices, did: &mut Vec<Value>) -> Answer<()> {
         for (key, sent) in &log.sent {
-            let Some(ask) = &sent.ask else { continue };
+            let Notice::Ask(ask) = &sent.notice else { continue };
             let Some((checkout, number)) = ask.issue.rsplit_once('#') else { continue };
             let Ok(number) = number.parse() else { continue };
             let status = self.issue(checkout, number).await?.status;
@@ -183,13 +207,17 @@ impl App {
     /// records on it change, by one showing them overruled.
     async fn mark_digests(&self, feishu: &Feishu<'_>, log: &Notices, did: &mut Vec<Value>) -> Answer<()> {
         const WEEK: i64 = 7 * DAY;
-        let recent: Vec<_> = log.sent.iter().filter(|(_, s)| s.digest.is_some() && s.at > self.now() - WEEK).collect();
+        let recent: Vec<_> = log
+            .sent
+            .iter()
+            .filter(|(_, s)| matches!(s.notice, Notice::Digest(_)) && s.at > self.now() - WEEK)
+            .collect();
         if recent.is_empty() {
             return Ok(());
         }
         let mut o = self.overrules().await?;
         for (key, sent) in recent {
-            let Some(d) = &sent.digest else { continue };
+            let Notice::Digest(d) = &sent.notice else { continue };
             let overruled = self.overruled_on(&mut o, d).await?;
             if sent.shown.is_none() && overruled.is_empty() {
                 continue;
@@ -260,7 +288,7 @@ impl App {
     pub(crate) async fn notices_failing(
         &self,
         settings: &Settings,
-    ) -> Answer<std::collections::BTreeMap<String, notice::Failing>> {
+    ) -> Answer<std::collections::BTreeMap<Key, notice::Failing>> {
         if settings.text(Text::FeishuOwner).is_none() {
             return Ok(Default::default());
         }

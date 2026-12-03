@@ -157,14 +157,32 @@ pub(crate) struct Feishu<'a> {
 }
 
 impl Feishu<'_> {
-    /// Sends `notice` as a card, `key` its idempotency key; answers its message_id, or lark-cli's answer.
+    /// Sends `notice`, `key` its idempotency key (at most 50 characters): a card to the owner,
+    /// a reply in a message's thread, or a tap's answer through its token. Answers the message
+    /// it is (none for a tap's answer), or lark-cli's answer.
     pub fn send(&self, notice: &Notice, key: &str) -> Result<String, String> {
-        let card = self.card(notice).to_string();
-        let args = ["im", "+messages-send", "--as", "bot", "--user-id", self.owner, "--msg-type", "interactive"];
-        let args = [&args[..], &["--content", &card, "--idempotency-key", key]].concat();
-        let out = self.call(&args)?;
-        let id = [&out["data"]["message_id"], &out["message_id"]].into_iter().find_map(Value::as_str);
-        id.map(str::to_string).ok_or_else(|| format!("lark-cli answered no message_id: {out}"))
+        let id = |out: Value| {
+            [&out["data"]["message_id"], &out["message_id"]].into_iter().find_map(Value::as_str).map(str::to_string)
+        };
+        match notice {
+            Notice::Reply(r) => {
+                let as_ = if r.markdown { "--markdown" } else { "--text" };
+                let args = ["im", "+messages-reply", "--as", "bot", "--message-id", &r.to, as_, &r.text];
+                Ok(id(self.call(&[&args[..], &["--idempotency-key", key]].concat())?).unwrap_or_default())
+            }
+            Notice::Tap(t) => {
+                let data = json!({ "token": t.token, "card": t.card }).to_string();
+                self.call(&["api", "POST", "/open-apis/interactive/v1/card/update", "--as", "bot", "--data", &data])?;
+                Ok(String::new())
+            }
+            Notice::Ask(_) | Notice::Human(_) | Notice::Digest(_) | Notice::Tell(_) => {
+                let card = self.card(notice).to_string();
+                let args =
+                    ["im", "+messages-send", "--as", "bot", "--user-id", self.owner, "--msg-type", "interactive"];
+                let out = self.call(&[&args[..], &["--content", &card, "--idempotency-key", key]].concat())?;
+                id(out.clone()).ok_or_else(|| format!("lark-cli answered no message_id: {out}"))
+            }
+        }
     }
 
     /// Replaces the card of message `id`, the ask `ask`, by one showing `outcome`.
@@ -176,31 +194,6 @@ impl Feishu<'_> {
     /// the records `overruled` overruled.
     pub fn mark(&self, id: &str, d: &Digest, overruled: &[String]) -> Result<(), String> {
         self.patch(id, &self.digest(d, overruled))
-    }
-
-    /// Answers a tap through its `token`: its card replaced at once by `card`.
-    pub fn answer(&self, token: &str, card: &Value) -> Result<(), String> {
-        let data = json!({ "token": token, "card": card }).to_string();
-        self.call(&["api", "POST", "/open-apis/interactive/v1/card/update", "--as", "bot", "--data", &data]).map(drop)
-    }
-
-    /// Replies `text` to message `id`, once.
-    pub fn reply(&self, id: &str, text: &str) -> Result<(), String> {
-        self.reply_as(id, "--text", text, &format!("re-{id}")).map(drop)
-    }
-
-    /// Replies `markdown` to message `id`, once for `key` (at most 50 characters).
-    pub fn reply_markdown(&self, id: &str, markdown: &str, key: &str) -> Result<(), String> {
-        self.reply_as(id, "--markdown", markdown, key).map(drop)
-    }
-
-    /// Replies `body` to message `id` as `as_` says (`--text`, `--markdown`), once for `key` (at
-    /// most 50 characters): the reply's message_id.
-    pub fn reply_as(&self, id: &str, as_: &str, body: &str, key: &str) -> Result<String, String> {
-        let args = ["im", "+messages-reply", "--as", "bot", "--message-id", id, as_, body, "--idempotency-key", key];
-        let out = self.call(&args)?;
-        let got = [&out["data"]["message_id"], &out["message_id"]].into_iter().find_map(Value::as_str);
-        Ok(got.unwrap_or_default().to_string())
     }
 
     /// Puts reaction `emoji` (an `emoji_type`, e.g. `OnIt`) on message `id`.
@@ -264,7 +257,8 @@ impl Feishu<'_> {
             Notice::Ask(a) => self.ask(a),
             Notice::Human(h) => self.human(h),
             Notice::Digest(d) => self.digest(d, &[]),
-            Notice::Tell(_, t) => tell(t),
+            Notice::Tell(t) => tell(t),
+            Notice::Reply(_) | Notice::Tap(_) => Value::Null,
         }
     }
 

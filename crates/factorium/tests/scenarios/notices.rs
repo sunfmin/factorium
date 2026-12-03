@@ -271,30 +271,45 @@ async fn a_human_item_of_a_report_is_sent_once() {
     assert_eq!(cards(&w).iter().filter(|(_, c)| text(c).contains("buy more Codex credit")).count(), 1);
 }
 
+/// How many times the failing notice whose key opens with `key` was tried, if one fails.
+async fn tries(w: &World, key: &str) -> Option<u64> {
+    let failing = w.doctor().await["notices"]["failing"].clone();
+    failing.as_object()?.iter().find(|(k, _)| k.starts_with(key)).and_then(|(_, f)| f["tries"].as_u64())
+}
+
+/// The findings whose key opens with `key`.
+async fn found(w: &World, key: &str) -> Vec<Value> {
+    w.findings().await.into_iter().filter(|f| f["key"].as_str().unwrap().starts_with(key)).collect()
+}
+
+/// What every kind of notice keeps (a card, a tell, a follow's reply, the owner chat's reply):
+/// one whose send fails, from the next tick on, is tried once each tick, and past `notice_bound`
+/// is a finding, its key opening with `finding` (`notice:<the notice's key>`).
+pub(crate) async fn fails_then_found(w: &World, finding: &str) {
+    let key = finding.strip_prefix("notice:").unwrap();
+    w.tick().await;
+    let notices = w.doctor().await["notices"].clone();
+    let first = tries(w, key).await.unwrap_or_else(|| panic!("{key} fails: {notices}"));
+    assert!(found(w, finding).await.is_empty(), "not yet");
+    w.advance(10);
+    w.tick().await;
+    assert_eq!(tries(w, key).await, Some(first + 1), "tried once a tick");
+    w.advance(25);
+    w.tick().await;
+    let found = found(w, finding).await;
+    assert_eq!(found.len(), 1, "past its bound: {found:?}");
+    assert!(found[0]["what"].as_str().unwrap().contains("lark-cli answered"), "{found:?}");
+}
+
 #[tokio::test]
 async fn a_send_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding() {
     let w = World::new();
     w.checkout("web").await;
     w.app.settings_set_given(Some("feishu_owner"), Some("ou_nobody")).await.unwrap();
     w.app.issue_add("web", "Pick", "Which?", true, &[]).await.unwrap();
-    let t = w.tick().await;
-    assert!(t.notices[0]["said"].as_str().unwrap().contains("99992351"), "lark-cli's answer: {:?}", t.notices);
-    w.advance(10);
-    w.tick().await;
-    assert_eq!(lark_runs(&w).len(), 2, "tried again");
-    assert!(w.findings().await.iter().all(|f| !f["key"].as_str().unwrap().starts_with("notice:")), "not yet");
-    w.advance(25);
-    w.tick().await;
-    let found: Vec<_> = w
-        .findings()
-        .await
-        .into_iter()
-        .filter(|f| f["key"].as_str().unwrap().starts_with("notice:ask:web#1@"))
-        .collect();
-    assert_eq!(found.len(), 1);
-    assert!(found[0]["what"].as_str().unwrap().contains("99992351"), "{found:?}");
-    let failing = w.doctor().await["notices"]["failing"].clone();
-    assert_eq!(failing.as_object().unwrap().values().next().unwrap()["tries"], 3);
+    fails_then_found(&w, "notice:ask:web#1@").await;
+    assert_eq!(lark_runs(&w).len(), 3, "once a tick");
+    assert!(found(&w, "notice:ask:").await[0]["what"].as_str().unwrap().contains("99992351"), "lark-cli's answer");
     owner_set(&w).await;
     w.tick().await;
     assert!(w.findings().await.iter().all(|f| !f["key"].as_str().unwrap().starts_with("notice:")), "sent: cleared");

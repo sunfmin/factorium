@@ -1,9 +1,10 @@
 //! A notice: what factorium sends the owner, wherever he is — an issue that
 //! waits for him (an ask), the owner's part of a watch report (a human
 //! item), a part of the daily digest of Decided records, or a part of what a
-//! session of his control center said to him (a tell) — and the record
-//! of each one sent, so that none is sent twice (ADR 0040). How a notice is
-//! shown and sent is the effect crate's `feishu` module's alone.
+//! session of his control center said to him (a tell), a reply in a
+//! message's thread, a tap's answer — each named by its [`Key`], and the
+//! record of each one sent, or failing, so that none is sent twice (ADRs 0040,
+//! 0046). How a notice is shown and sent is the effect crate's `feishu` module's alone.
 
 use std::collections::BTreeMap;
 
@@ -84,42 +85,133 @@ pub struct Tell {
     pub of: usize,
 }
 
-/// The key of part `part` of tell `id`: once per tell, whatever reads it again.
-pub fn tell_key(id: &str, part: usize) -> String {
-    format!("tell:{id}/{part:03}")
+/// A reply in the thread of message `to`: a follow's (ADR 0043), the owner chat's (ADR 0042),
+/// or an answer's acknowledgement (ADR 0041).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reply {
+    pub to: String,
+    pub text: String,
+    /// Sent as markdown, not as plain text.
+    #[serde(default)]
+    pub markdown: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A tap answered through its token: its card replaced at once by `card`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Tap {
+    pub token: String,
+    pub card: serde_json::Value,
+}
+
+/// What factorium sends the owner, each once under its [`Key`]: a card, a reply, a tap's answer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Notice {
     Ask(Ask),
     Human(Human),
     Digest(Digest),
-    /// A tell's part, by its key ([`tell_key`]).
-    Tell(String, Tell),
+    Tell(Tell),
+    Reply(Reply),
+    Tap(Tap),
 }
 
 impl Notice {
-    /// What names it, once for ever: an ask by its issue and when it
-    /// started waiting, a human item by its round, a digest's part by the
-    /// digest's end.
-    pub fn key(&self) -> String {
-        match self {
-            Notice::Ask(a) => format!("ask:{}@{}", a.issue, a.since),
-            Notice::Human(h) => format!("human:{}", h.round),
-            Notice::Digest(d) => digest_key(d.until, d.part),
-            Notice::Tell(key, _) => key.clone(),
-        }
+    /// Whether it is a card the owner may tap or quote: an ask, a human item, a digest's part, a tell.
+    pub fn card(&self) -> bool {
+        matches!(self, Notice::Ask(_) | Notice::Human(_) | Notice::Digest(_) | Notice::Tell(_))
     }
 }
 
-/// The key of part `part` of the digest ending `until`.
-pub fn digest_key(until: i64, part: usize) -> String {
-    format!("digest:{until}/{part}")
+/// What names a thing sent, or tried, once for ever; also its idempotency key. Kept as its
+/// text, which only this module writes and reads; a text it does not know is [`Key::Other`].
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(into = "String", from = "String")]
+pub enum Key {
+    /// An ask, by its issue (`checkout#n`) and when it started waiting.
+    Ask { issue: String, since: i64 },
+    /// A human item, by its report's round.
+    Human(u64),
+    /// Part `part` of the digest ending `until`.
+    Digest { until: i64, part: usize },
+    /// Part `part` of tell `id` (`<session>/<its message>`).
+    Tell { id: String, part: usize },
+    /// Reply `part` of the follow of answer `answer` (a tap's event_id, a message's message_id).
+    Follow { answer: String, part: crate::follow::Part },
+    /// Part `part` of the owner chat's answer to message `to`.
+    Chat { to: String, part: usize },
+    /// The acknowledgement of the owner's answer `id`: a tap's, or a message's reply.
+    Ack(String),
+    /// The replacement of `.0`'s card, apart from its send.
+    Settled(Box<Key>),
+    /// Listener `event`'s readiness, or the listing of the owner's chat (`listing`).
+    Listen(String),
+    /// A key of a kind this code does not know.
+    Other(String),
 }
 
-/// The key a notice's settled card is tried under: its own, apart from its send's.
-pub fn settle_key(key: &str) -> String {
-    format!("{key} settled")
+impl Key {
+    /// Ask `a`'s.
+    pub fn ask(a: &Ask) -> Key {
+        Key::Ask { issue: a.issue.clone(), since: a.since }
+    }
+
+    /// Whether it is a listener's, not a notice's.
+    pub fn listener(&self) -> bool {
+        matches!(self, Key::Listen(_))
+    }
+
+    fn parse(text: &str) -> Option<Key> {
+        if let Some(k) = text.strip_suffix(" settled") {
+            return Some(Key::Settled(Box::new(Key::from(k.to_string()))));
+        }
+        let (kind, rest) = text.split_once(':')?;
+        let parted = || rest.rsplit_once('/').and_then(|(a, p)| Some((a.to_string(), p.parse::<usize>().ok()?)));
+        Some(match kind {
+            "ask" => {
+                rest.rsplit_once('@').and_then(|(i, s)| Some(Key::Ask { issue: i.into(), since: s.parse().ok()? }))?
+            }
+            "human" => Key::Human(rest.parse().ok()?),
+            "digest" => parted().and_then(|(u, part)| Some(Key::Digest { until: u.parse().ok()?, part }))?,
+            "tell" => parted().map(|(id, part)| Key::Tell { id, part })?,
+            "chat" => parted().map(|(to, part)| Key::Chat { to, part })?,
+            "ack" => Key::Ack(rest.into()),
+            "listen" => Key::Listen(rest.into()),
+            "follow" => {
+                let (answer, part) = rest.rsplit_once('/')?;
+                let part = serde_json::from_value(serde_json::Value::String(part.into())).ok()?;
+                Key::Follow { answer: answer.into(), part }
+            }
+            _ => return None,
+        })
+    }
+}
+
+impl From<String> for Key {
+    fn from(text: String) -> Key {
+        Key::parse(&text).unwrap_or(Key::Other(text))
+    }
+}
+
+impl From<Key> for String {
+    fn from(k: Key) -> String {
+        k.to_string()
+    }
+}
+
+impl std::fmt::Display for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Key::Ask { issue, since } => write!(f, "ask:{issue}@{since}"),
+            Key::Human(round) => write!(f, "human:{round}"),
+            Key::Digest { until, part } => write!(f, "digest:{until}/{part}"),
+            Key::Tell { id, part } => write!(f, "tell:{id}/{part:03}"),
+            Key::Follow { answer, part } => write!(f, "follow:{answer}/{}", crate::named(part)),
+            Key::Chat { to, part } => write!(f, "chat:{to}/{part}"),
+            Key::Ack(id) => write!(f, "ack:{id}"),
+            Key::Settled(k) => write!(f, "{k} settled"),
+            Key::Listen(event) => write!(f, "listen:{event}"),
+            Key::Other(text) => f.write_str(text),
+        }
+    }
 }
 
 /// What became of an ask once it stopped waiting: its issue's standing now,
@@ -144,20 +236,32 @@ pub fn outcome(history: impl IntoIterator<Item = (IssueEvent, i64, String)>, sin
     last.filter(|o| !(o.status == Status::WaitingForHuman && o.at == since))
 }
 
-/// A notice sent: when, the message it is, and, for an ask, what it asked
-/// and the outcome its card shows now, if it was replaced.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// A notice sent: when, the message it is (none for a tap's answer), the notice itself, and
+/// what its card shows now, if it was replaced.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sent {
     pub at: i64,
     pub message_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ask: Option<Ask>,
-    /// For a digest's part, what it holds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub digest: Option<Digest>,
+    pub notice: Notice,
     /// What its card shows now, if it was replaced.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub shown: Option<Shown>,
+}
+
+/// A notice sent as its event keeps it: the notice itself, or, from before it was kept
+/// (ADR 0025), an ask's or a digest part's alone, the rest known by its key.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Record {
+    pub at: i64,
+    pub message_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<Notice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ask: Option<Ask>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    digest: Option<Digest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shown: Option<Shown>,
 }
 
 /// What a card was replaced to show: an ask's outcome, or the records of a digest's part overruled.
@@ -167,8 +271,8 @@ pub enum Shown {
     Overruled(Vec<String>),
 }
 
-/// A send, or a card's replacement, that failed and is tried again each
-/// tick: since when, how many tries, and what the last one answered.
+/// A send, a card's replacement, or a listener, that fails and is tried again each tick:
+/// since when, how many tries, and what the last one answered.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Failing {
     pub since: i64,
@@ -188,20 +292,20 @@ pub struct Cut {
 #[serde(default)]
 pub struct Notices {
     /// Every notice sent, by key.
-    pub sent: BTreeMap<String, Sent>,
-    /// What fails, by key (a send's, or [`settle_key`]).
-    pub failing: BTreeMap<String, Failing>,
+    pub sent: BTreeMap<Key, Sent>,
+    /// What fails, by key.
+    pub failing: BTreeMap<Key, Failing>,
     pub digest: Option<Cut>,
     /// Each of the owner's answers handled: a tap's event_id, a message's message_id.
     pub heard: std::collections::BTreeSet<String>,
     /// The newest message of the owner's handled (ms), or when the first listener became
     /// ready: the owner's chat is listed from it for what no listener heard.
     pub heard_until: Option<i64>,
-    /// Each answer followed on its issue (ADR 0043), by its key ([`crate::follow::key`]); its
-    /// replies are kept in `sent` and `failing` under [`crate::follow::part_key`].
+    /// Each answer followed on its issue (ADR 0043), by the answer's id; its replies are sent
+    /// under [`Key::Follow`].
     pub follows: BTreeMap<String, crate::follow::Follow>,
-    /// Each tell's part queued (ADR 0045), by its key ([`tell_key`]): sent once `sent` holds it.
-    pub tells: BTreeMap<String, Tell>,
+    /// Each notice queued, whose text nothing reads again (a tell, a reply): sent once `sent` holds it.
+    pub queued: BTreeMap<Key, Notice>,
 }
 
 impl Notices {
@@ -213,34 +317,52 @@ impl Notices {
     /// The parts of the last digest not sent yet.
     pub fn digest_unsent(&self) -> Vec<usize> {
         let Some(c) = self.digest else { return Vec::new() };
-        (0..c.parts).filter(|p| !self.sent.contains_key(&digest_key(c.until, *p))).collect()
+        (0..c.parts).filter(|&part| !self.sent.contains_key(&Key::Digest { until: c.until, part })).collect()
     }
 
-    /// The tells' parts queued and not sent yet, oldest first.
-    pub fn tells_unsent(&self) -> impl Iterator<Item = (&String, &Tell)> {
-        self.tells.iter().filter(|(k, _)| !self.sent.contains_key(*k))
+    /// The notices queued and not sent yet, in their keys' order.
+    pub fn unsent(&self) -> impl Iterator<Item = (&Key, &Notice)> {
+        self.queued.iter().filter(|(k, _)| !self.sent.contains_key(*k))
     }
 
-    /// The tell's part message `id` is, if one is.
+    /// The tell message `id` is, if one is.
     pub fn told(&self, id: &str) -> Option<&Tell> {
-        self.sent.iter().find(|(_, s)| s.message_id == id).and_then(|(k, _)| self.tells.get(k))
+        self.cards().find_map(|s| match &s.notice {
+            Notice::Tell(t) if s.message_id == id => Some(t),
+            _ => None,
+        })
     }
 
-    /// The cards sent, by key: every notice but the follows' replies.
+    /// The cards sent: every notice but the replies and the taps' answers.
     pub fn cards(&self) -> impl Iterator<Item = &Sent> {
-        self.sent.iter().filter(|(k, _)| !crate::follow::is_follow(k)).map(|(_, s)| s)
+        self.sent.values().filter(|s| s.notice.card())
     }
+
+    /// Whether reply `part` of the follow of answer `answer` was sent.
+    pub fn followed(&self, answer: &str, part: crate::follow::Part) -> bool {
+        self.sent.contains_key(&Key::Follow { answer: answer.into(), part })
+    }
+
+    /// How many replies the follows sent.
+    pub fn follow_replies(&self) -> usize {
+        self.sent.keys().filter(|k| matches!(k, Key::Follow { .. })).count()
+    }
+}
+
+/// An answer followed under its key once kept as `follow:<answer>`: the answer's id.
+fn answer_of(key: &str) -> String {
+    key.strip_prefix("follow:").unwrap_or(key).to_string()
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum NoticeEvent {
     NoticeSent {
-        key: String,
-        sent: Box<Sent>,
+        key: Key,
+        sent: Box<Record>,
     },
     NoticeFailed {
-        key: String,
+        key: Key,
         at: i64,
         said: String,
     },
@@ -249,17 +371,22 @@ pub enum NoticeEvent {
     DigestCut(Cut),
     /// The owner's answer was handled.
     Heard(Hear),
-    /// Listener `key` ([`listen_key`]) is ready, at `at`.
+    /// Listener `key` is ready, at `at`.
     Listening {
-        key: String,
+        key: Key,
         at: i64,
     },
     /// The owner's answer is followed on its issue from now (ADR 0043).
     Followed(StartFollow),
-    /// A tell's part queued, to be sent (ADR 0045).
+    /// A tell's part queued, as kept before any notice was (ADR 0025).
     Told {
-        key: String,
+        key: Key,
         tell: Tell,
+    },
+    /// A notice queued, to be sent.
+    Queued {
+        key: Key,
+        notice: Notice,
     },
 }
 
@@ -273,15 +400,21 @@ impl Aggregate for NoticeLog {
     fn evolve(s: &mut Notices, event: NoticeEvent) {
         match event {
             NoticeEvent::NoticeSent { key, sent } => {
+                let Record { at, message_id, notice, ask, digest, shown } = *sent;
+                let notice = notice.or(ask.map(Notice::Ask)).or(digest.map(Notice::Digest));
+                let notice = notice.or_else(|| s.queued.get(&key).cloned()).unwrap_or_else(|| match &key {
+                    Key::Human(round) => Notice::Human(Human { round: *round, ..Human::default() }),
+                    _ => Notice::Reply(Reply::default()),
+                });
                 s.failing.remove(&key);
-                s.sent.insert(key, *sent);
+                s.sent.insert(key, Sent { at, message_id, notice, shown });
             }
             NoticeEvent::NoticeFailed { key, at, said } => {
                 let f = s.failing.entry(key).or_insert(Failing { since: at, ..Failing::default() });
                 (f.tries, f.said) = (f.tries + 1, said);
             }
             NoticeEvent::NoticeShown(Show { key, shown }) => {
-                s.failing.remove(&settle_key(&key));
+                s.failing.remove(&Key::Settled(Box::new(key.clone())));
                 if let Some(sent) = s.sent.get_mut(&key) {
                     sent.shown = Some(shown);
                 }
@@ -295,11 +428,14 @@ impl Aggregate for NoticeLog {
                 s.failing.remove(&key);
                 s.heard_until.get_or_insert(at);
             }
-            NoticeEvent::Followed(StartFollow { key, follow }) => {
-                s.follows.insert(key, follow);
+            NoticeEvent::Followed(StartFollow { answer, follow }) => {
+                s.follows.insert(answer_of(&answer), follow);
             }
             NoticeEvent::Told { key, tell } => {
-                s.tells.insert(key, tell);
+                s.queued.insert(key, Notice::Tell(tell));
+            }
+            NoticeEvent::Queued { key, notice } => {
+                s.queued.insert(key, notice);
             }
         }
     }
@@ -312,22 +448,20 @@ pub fn notices_id() -> Uuid {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Send {
-    pub key: String,
+    pub key: Key,
     pub message_id: String,
-    pub ask: Option<Ask>,
-    #[serde(default)]
-    pub digest: Option<Digest>,
+    pub notice: Notice,
 }
 
 command!(RecordSent, "notice.sent", NoticeLog, Send, |_p| notices_id(), |s, p, now| {
-    let (message_id, ask, digest) = (p.message_id.clone(), p.ask.clone(), p.digest.clone());
-    let sent = Sent { at: now.0, message_id, ask, digest, shown: None };
+    let (message_id, notice) = (p.message_id.clone(), Some(p.notice.clone()));
+    let sent = Record { at: now.0, message_id, notice, ..Record::default() };
     crate::only(!s.sent.contains_key(&p.key), NoticeEvent::NoticeSent { key: p.key.clone(), sent: Box::new(sent) })
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Fail {
-    pub key: String,
+    pub key: Key,
     pub said: String,
 }
 
@@ -338,7 +472,7 @@ command!(RecordFailed, "notice.failed", NoticeLog, Fail, |_p| notices_id(), |s, 
 /// A card replaced to show `shown`: the command's params and the event alike.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Show {
-    pub key: String,
+    pub key: Key,
     pub shown: Shown,
 }
 
@@ -351,19 +485,6 @@ command!(CutDigest, "notice.digest", NoticeLog, Cut, |_p| notices_id(), |s, p, n
     crate::only(s.digest.is_none_or(|c| c.until < p.until), NoticeEvent::DigestCut(*p))
 });
 
-/// What a listener's key opens with.
-const LISTEN: &str = "listen:";
-
-/// The key a listener's failure is kept under, beside the notices': `listen:<event key>`.
-pub fn listen_key(event: &str) -> String {
-    format!("{LISTEN}{event}")
-}
-
-/// Whether `key` is a listener's ([`listen_key`]), not a notice's.
-pub fn is_listener(key: &str) -> bool {
-    key.starts_with(LISTEN)
-}
-
 /// The owner's answer `id`, a message's sent at `at`, to be handled once: the command's params and the event alike.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Hear {
@@ -375,10 +496,10 @@ command!(RecordHeard, "notice.heard", NoticeLog, Hear, |_p| notices_id(), |s, p,
     crate::only(!s.heard.contains(&p.id), NoticeEvent::Heard(p.clone()))
 });
 
-/// Listener `key` ([`listen_key`]) is ready.
+/// Listener `key` ([`Key::Listen`]) is ready.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Listen {
-    pub key: String,
+    pub key: Key,
 }
 
 command!(RecordListening, "notice.listening", NoticeLog, Listen, |_p| notices_id(), |s, p, now| {
@@ -497,25 +618,26 @@ pub fn refiled_from(closed: &str) -> String {
     format!("Filed again from {closed}, closed, on the owner's answer on Feishu.")
 }
 
-/// The owner's answer followed on its issue from now, under `key` ([`crate::follow::key`]): the command's params
-/// and the event alike.
+/// The owner's answer `answer` followed on its issue from now: the command's params and the
+/// event alike. Kept once under `key` as `follow:<answer>`, read either way.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StartFollow {
-    pub key: String,
+    #[serde(rename = "key")]
+    pub answer: String,
     pub follow: crate::follow::Follow,
 }
 
 command!(RecordFollow, "notice.follow", NoticeLog, StartFollow, |_p| notices_id(), |s, p, now| {
-    crate::only(!s.follows.contains_key(&p.key), NoticeEvent::Followed(p.clone()))
+    crate::only(!s.follows.contains_key(&p.answer), NoticeEvent::Followed(p.clone()))
 });
 
-/// A tell's parts, each under its key ([`tell_key`]), to queue.
+/// Notices to queue, each under its key: sent by [`Notices::unsent`]'s reader, each once.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Queue {
-    pub parts: Vec<(String, Tell)>,
+    pub parts: Vec<(Key, Notice)>,
 }
 
-command!(QueueTell, "notice.tell", NoticeLog, Queue, |_p| notices_id(), |s, p, now| {
-    let new = p.parts.iter().filter(|(k, _)| !s.tells.contains_key(k));
-    Ok(new.map(|(key, tell)| NoticeEvent::Told { key: key.clone(), tell: tell.clone() }).collect())
+command!(QueueNotices, "notice.queue", NoticeLog, Queue, |_p| notices_id(), |s, p, now| {
+    let new = p.parts.iter().filter(|(k, _)| !s.queued.contains_key(k) && !s.sent.contains_key(k));
+    Ok(new.map(|(key, notice)| NoticeEvent::Queued { key: key.clone(), notice: notice.clone() }).collect())
 });

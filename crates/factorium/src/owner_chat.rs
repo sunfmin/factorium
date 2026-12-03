@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
+use factorium_domain::notice::{Key, Notice, Reply};
 use factorium_domain::outbox::{Outcome, Sender};
 use factorium_domain::owner_chat::{self, Chats, OwnerChat, Said};
 use factorium_domain::settings::{Settings, Text, Time};
@@ -56,7 +57,7 @@ impl App {
             let Some(turn) = &c.turn else { continue };
             if let Some(ended) = self.chat_watch(settings, chat, c, turn).await? {
                 let to = turn.given.last().map(|s| s.id.clone()).unwrap_or_default();
-                did.push(self.chat_ended(feishu, chat, &to, ended).await?);
+                did.push(self.chat_ended(chat, &to, ended).await?);
             }
         }
         let chats = self.state::<OwnerChat>(owner_chat::owner_chat_id()).await?;
@@ -110,16 +111,14 @@ impl App {
         Ok(None)
     }
 
-    /// Chat `chat`'s turn ended as `ended`: replied to message `to`, and recorded.
-    async fn chat_ended(&self, feishu: &Feishu<'_>, chat: &str, to: &str, mut ended: Ended) -> Answer<Value> {
+    /// Chat `chat`'s turn ended as `ended`: its reply to message `to` queued, each part sent once
+    /// ([`crate::notices`]), and the turn recorded.
+    async fn chat_ended(&self, chat: &str, to: &str, ended: Ended) -> Answer<Value> {
         let mut did = json!({ "chat": chat, "turn": to, "said": ended.reply });
-        for (n, part) in owner_chat::parts(&ended.reply, REPLY_BYTES).iter().enumerate() {
-            if let Err(said) = feishu.reply_markdown(to, part, &format!("re-{to}-{n}")) {
-                did["unreplied"] = json!(said);
-                ended.failed.get_or_insert(format!("its answer was not replied on Feishu: {said}"));
-                break;
-            }
-        }
+        let parts = owner_chat::parts(&ended.reply, REPLY_BYTES).into_iter().enumerate().map(|(part, text)| {
+            (Key::Chat { to: to.into(), part }, Notice::Reply(Reply { to: to.into(), text, markdown: true }))
+        });
+        self.queue(parts.collect()).await?;
         if let Some(why) = &ended.failed {
             did["failed"] = json!(why);
         }
@@ -160,8 +159,9 @@ impl App {
         self.submit::<owner_chat::StartTurn>(owner_chat::Start { chat: chat.into() }).await?;
         let mut did = Vec::new();
         for s in &fresh {
-            let replied = feishu.reply_markdown(&s.id, "好，开始新会话。", &format!("re-{}", s.id));
-            did.push(json!({ "chat": chat, "fresh": s.id, "unreplied": replied.err() }));
+            let ack = Reply { to: s.id.clone(), text: "好，开始新会话。".into(), markdown: true };
+            self.queue(vec![(Key::Ack(s.id.clone()), Notice::Reply(ack))]).await?;
+            did.push(json!({ "chat": chat, "fresh": s.id }));
         }
         let Some(to) = given.last().map(|s| s.id.clone()) else { return Ok(did) };
         let s = match (session, opened) {
@@ -173,7 +173,7 @@ impl App {
             }
             (None, opened) => {
                 let why = opened.and_then(Result::err).map_or_else(|| "no terminal was opened".into(), |r| r.message);
-                did.push(self.chat_ended(feishu, chat, &to, Ended::failed(why, 0)).await?);
+                did.push(self.chat_ended(chat, &to, Ended::failed(why, 0)).await?);
                 return Ok(did);
             }
         };

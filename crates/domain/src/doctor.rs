@@ -62,7 +62,7 @@ pub struct Seen {
     /// and why: a command's waiter died, or its worker ended.
     pub holders_gone: Vec<(factum_core::Uuid, String)>,
     /// Notices to the owner, and their cards' replacements, that fail to send, by key.
-    pub notices_failing: std::collections::BTreeMap<String, crate::notice::Failing>,
+    pub notices_failing: std::collections::BTreeMap<crate::notice::Key, crate::notice::Failing>,
     /// The owner chat's last turn, failed, until one goes well; none while it is off.
     pub owner_chat_failed: Option<crate::owner_chat::Failed>,
 }
@@ -316,7 +316,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
         );
     }
     for (key, failing) in &seen.notices_failing {
-        let (min, listener) = ((now - failing.since) / 60_000, crate::notice::is_listener(key));
+        let (min, listener) = ((now - failing.since) / 60_000, key.listener());
         if now - failing.since < s.ms(if listener { Time::ListenBound } else { Time::NoticeBound }) {
             continue;
         }
