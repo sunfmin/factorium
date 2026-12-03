@@ -9,6 +9,7 @@ mod beside;
 mod daemon;
 mod data;
 mod doctor;
+mod duplicates;
 mod feishu;
 mod follows;
 mod gate;
@@ -56,9 +57,11 @@ use serde::de::DeserializeOwned;
 
 pub use daemon::{Tick, handed_lock};
 pub use data::{Data, LineDir};
+pub use duplicates::Distinct;
 pub use factorium_host as host;
 pub use heavy::Exclusive;
 pub use session::{Caller, DB_ENV};
+pub use work::Filing;
 pub(crate) use work::{Live, Want};
 
 /// What a command answers instead of its answer: a code a script can match

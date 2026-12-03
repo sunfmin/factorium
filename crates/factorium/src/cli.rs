@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use factorium::{Answer, App, Caller, DB_ENV, Refusal};
+use factorium::{Answer, App, Caller, DB_ENV, Distinct, Filing, Refusal};
 use factorium_domain::issue::Until;
 use factorium_domain::issue::{Blocker, Wait};
 use factorium_domain::when::{self, Since};
@@ -234,7 +234,7 @@ pub enum CheckoutCmd {
 
 #[derive(Subcommand)]
 pub enum IssueCmd {
-    /// Makes an issue, numbered one past the checkout's last. Answers it. Refused: a title or body empty or only whitespace (`no_title`, `no_body`): a worker takes a ready issue at once and acts on its body alone, so it says what was seen, what to do and its acceptance.
+    /// Makes an issue, numbered one past the checkout's last. Answers it. Refused: a title or body empty or only whitespace (`no_title`, `no_body`): a worker takes a ready issue at once and acts on its body alone, so it says what was seen, what to do and its acceptance. Refused `maybe_duplicate`, as `worker file` is, while the checkout holds open issues workers filed (`worker file`) in the last `duplicate_window` (a setting, 6 h), listing each: comment on the one you meant instead (`issue comment`), or add it with `--distinct-from "N: why"` for each listed, kept on the new issue as your comment.
     #[command(group = clap::ArgGroup::new("waits").multiple(true).args(["waiting_for_human", "blocked_by"]), verbatim_doc_comment)]
     Add {
         checkout: String,
@@ -271,6 +271,9 @@ pub enum IssueCmd {
         /// Marks it urgent, the owner's mark (`worker file` cannot set it). Once nothing blocks it, it starts before every other ready issue, on the first tick the memory and disk floors allow (the CPU, the workers' share and `queue_wait_bound` do not hold it); its worker's heavy commands and its landing's gate go ahead of other workers' and programs' waiting entries, behind a line move past its bound; and its landing takes the next turn of its checkout's line. Among urgent issues the ordinary order holds. Blocks still hold it. From its first worker's start until it closes or `--no-urgent`, it halts the host for its heavy commands: a worker's or program's heavy command not urgent that runs is cut short once an urgent one waits with no room for a resource it holds (the host's reading finds no room, or a named resource's slots are all held: `ended: it was cut short: an urgent issue's command waits with no room for it`); with room the urgent one starts next and nothing is cut short; a `worker hold` is not cut short. The halt holds no command back: while no urgent one waits (its worker reading, writing code, or running a command of its own), heavy commands not urgent start by the ordinary order and room, and one waits `behind `fast gate of web#3`, an urgent issue's` only while an urgent one is next ahead of it. Line moves are not halted: other landings, promotions and cuts, on every checkout, go on through the queue as usual and are never cut short by it, since a line move delivers work already done and its gate is short; the urgent issue's own heavy commands still go ahead of a landing's waiting gate. The halt holds no worker's start: an issue not urgent starts as admission and the order allow at any other time, after the urgent ones, since holding starts kept every other checkout from work it could do without the CPU (reading, writing code, waiting its turn in the queue), while the queue already keeps the CPU for the urgent issue. doctor shows the halt as a finding naming the urgent issues. `issue list`, `issue show`, `workers` and doctor's `landing` and `heavy` show `urgent: true`; a tick's start or landing that went ahead for it says so (`urgent`). The mark stays once it closes.
         #[arg(long, verbatim_doc_comment)]
         urgent: bool,
+        /// A listed issue this one is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed.
+        #[arg(long, value_name = "N: WHY", verbatim_doc_comment)]
+        distinct_from: Vec<Distinct>,
     },
     /// Answers the open issues (with `--closed`, the closed too), of one checkout or, with none named, of every checkout, by checkout then number: what every checkout is doing and waiting on, in one call. Each row answers `issue show --brief`'s fields (among them `waits`, only those not met; `issue show` answers them all), and `ready_at` (ms: filed, or readied from waiting for a person) and `ahead` (a promotion's mutants issue, started before the ordinary ones). Its `status` (as `issue show`'s, with or without `--brief`) says what it is doing now: `ready` (no live worker holds it; it starts when what it waits for is met), `working` (a live worker is on it, waiting for the watch among it), `landing` (its worker ran `done`: its landing waits in line or its gate runs), `parked` (its worker is parked, behind what the issue waits for or until its engine's limit resets), `waiting_for_human` (it waits for the owner's answer: `issue ready` or `issue close`), `closed` (landed, or closed with its `reason`).
     #[command(verbatim_doc_comment)]
@@ -432,6 +435,8 @@ pub enum WorkerCmd {
         until: i64,
     },
     /// Files an issue your issue asks for (a follow-up), as `issue add` does, on any checkout on the list; your issue keeps the record ("filed <checkout>#<n>") and the filed one names you. Answers it, with the blocks it got. On your own checkout it also waits for your issue to land, unless `--independent`. An issue that needs the owner's decision is escalated instead. Refused, as at `issue add`: a title or body empty or only whitespace (`no_title`, `no_body`).
+    ///
+    /// Before it files, it looks for the defect filed already: while the checkout holds open issues other workers filed in the last `duplicate_window` (a setting, 6 h; not those filed from your own issue), it is refused `maybe_duplicate`, listing each (number, title, when and from which issue, its first lines). Answer it one of two ways. The same defect: run the same command with `--same-as N`; nothing is filed, your issue waits for that one to land (you are parked once idle), and your title and body are added to it as a comment, "also seen at <your issue>: …". A different one: run it again with `--distinct-from "N: why"` for each listed issue; it files as before, and the whys are kept on the new issue.
     #[command(verbatim_doc_comment)]
     File {
         checkout: String,
@@ -454,6 +459,12 @@ pub enum WorkerCmd {
         /// On your own checkout, does not wait for your issue: for a follow-up that does not need your change.
         #[arg(long, verbatim_doc_comment)]
         independent: bool,
+        /// Files nothing: your issue waits for issue N of the checkout, an open issue of the same defect, and your title and body are added to it as a comment. The answer to `maybe_duplicate`.
+        #[arg(long, value_name = "N", conflicts_with_all = ["blocked_by", "independent", "distinct_from", "not_before"], verbatim_doc_comment)]
+        same_as: Option<u64>,
+        /// A listed issue yours is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed. Kept on the new issue.
+        #[arg(long, value_name = "N: WHY", verbatim_doc_comment)]
+        distinct_from: Vec<Distinct>,
     },
     /// Has a second agent, a fresh session factorium starts, pick your change's mutants from slimfit's candidates, given slimfit's goal (`slimfit help picker`) and your diff. Answers the picks, or why none, by whom, and the commands that run and record them.
     #[command(verbatim_doc_comment)]
@@ -593,6 +604,7 @@ impl Top {
                     account,
                     model,
                     urgent,
+                    distinct_from,
                 } => {
                     let body = body_text(body, body_file)?.unwrap_or_default();
                     let on = factorium_domain::issue::On { role, account, model };
@@ -609,7 +621,7 @@ impl Top {
                         urgent,
                         ..Default::default()
                     };
-                    app.issue_file(open).await
+                    app.issue_file(open, &distinct_from).await
                 }
                 IssueCmd::List { checkout, closed } => app.issue_list(checkout.as_deref(), closed).await,
                 IssueCmd::Show { checkout, number, brief: true, .. } => app.issue_show_brief(&checkout, number).await,
@@ -691,11 +703,26 @@ impl Top {
                     app.worker_comment(worker_id()?, &text).await
                 }
                 WorkerCmd::Waiting { why, until } => app.worker_waiting(worker_id()?, &why, until).await,
-                WorkerCmd::File { checkout, title, body_file, blocked_by, why, after, not_before, independent } => {
+                WorkerCmd::File {
+                    checkout,
+                    title,
+                    body_file,
+                    blocked_by,
+                    why,
+                    after,
+                    not_before,
+                    independent,
+                    same_as,
+                    distinct_from,
+                } => {
                     let body = body_text(None, Some(body_file))?.unwrap_or_default();
+                    if let Some(n) = same_as {
+                        return app.worker_same_as(worker_id()?, &checkout, n, &title, &body).await;
+                    }
                     let (mut blocked_by, _) = waits(blocked_by, why, &after, false)?;
                     blocked_by.extend(not_before.map(|at| Wait { by: Blocker::NotBefore(at), why: None }));
-                    app.worker_file(worker_id()?, &checkout, &title, &body, &blocked_by, independent).await
+                    let how = Filing { blocked_by: &blocked_by, independent, distinct: &distinct_from };
+                    app.worker_file(worker_id()?, &checkout, &title, &body, how).await
                 }
                 WorkerCmd::Exclusive { background, resources, command } => {
                     let (dir, line) = (here()?, line(&command));

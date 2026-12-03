@@ -34,6 +34,7 @@ mod comment;
 mod daemon;
 mod decided;
 mod doing;
+mod duplicate;
 mod feishu_answers;
 mod feishu_follows;
 mod fits;

@@ -1,0 +1,10 @@
+{
+  "tree": "3d4907f2062b103e48c372eab5dbd6e469faaa5a+d1fba762150c532c",
+  "lines": 149,
+  "serves": "factorium#580",
+  "considered": "issue_add/issue_file and worker_file (reused: the check sits before their existing filing path, which is kept); issue_block for the --same-as wait and note for the comments (reused, not copied); the Refusal type (text-only, so the listing is in its message rather than a new structured error); tracker::issues rows for the open issues (reused)",
+  "reviewer": "codex:01a23ce6-60bf-7232-b9e8-020c747f19ce:default",
+  "author": "claude-code:a9253403-13b3-558f-b294-e7c81fd4c5aa:opus",
+  "cut": "In crates/factorium/src/issues.rs, have checked_file return only the issue number and let each caller show the issue once, after any distinctness comment is saved. In crates/factorium/src/duplicates.rs, replace Filer with Option<&IssueRef> and update the callers in issues.rs and work.rs, keeping the same-issue exemption only when a source issue is supplied.",
+  "answer": "Made both cuts: checked_file answers the number and each caller shows the issue once; Filer is gone, not_duplicate takes Option<&IssueRef>."
+}
