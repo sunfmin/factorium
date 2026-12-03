@@ -105,7 +105,8 @@ tick! {
     /// Idle work that ended, yielded or started.
     idle: Vec<Value> => merged logged,
     started: Option<Value> => merged logged,
-    /// Parked workers sent back to work: what their issues waited for is met.
+    /// Parked workers sent back to work: what their issues waited for is met,
+    /// or every block was undone.
     resumed: Vec<Value> => merged logged,
     /// Workers told their role changed under them.
     roles: Vec<Value> => merged logged,
@@ -367,12 +368,16 @@ impl App {
                         .into_iter()
                         .map(|w| Some(format!("{} ({})", w.on, w.met?)))
                         .collect();
-                    let Some(met) = met.filter(|m| !m.is_empty()) else { continue };
+                    let Some(met) = met else { continue };
+                    // Every block undone, it waits for nothing: as free as when all are met.
+                    let why = match met.is_empty() {
+                        true => "What your issue waited for was undone: it waits for nothing now".to_string(),
+                        false => format!("What your issue waited for is met: {}", met.join(", ")),
+                    };
                     let p = self.checkout(&w.checkout).await?.proving;
                     format!(
-                        "What your issue waited for is met: {}. Merge the proving tip into your branch \
-                         (`git fetch origin {p} && git merge origin/{p}`) before you gate again.",
-                        met.join(", ")
+                        "{why}. Merge the proving tip into your branch \
+                         (`git fetch origin {p} && git merge origin/{p}`) before you gate again."
                     )
                 }
             };

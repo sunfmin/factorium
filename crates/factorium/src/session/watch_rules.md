@@ -32,7 +32,8 @@ how to fix it. Then:
      from it>"`), whether it waits or still works: it is parked, no
      round of yours, and once it is idle (it waits, or is in a wait it
      declared) the first tick that finds them all met sends it back to work by itself,
-     told what landed and to merge the proving tip. To have it wait until
+     told what landed and to merge the proving tip; undoing its last block
+     (`--undo`) sends it back the same way. To have it wait until
      a time (a measurement that needs a span to pass), `issue block
      <checkout> <n> --until <time>` parks it the same way until then.
    - A block whose why is only a shared device or host (a phone, a build
