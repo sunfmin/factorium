@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Before this, in one day eight watch rounds only said \"merge the new tip\" (commit 2d19b762).",
+  "source": "docs/adr/0022-a-worker-hands-in-through-done.md:31",
+  "why": "context, evidence or a reopen condition, not behaviour a check can hold"
+}

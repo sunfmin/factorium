@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The proof answers `doctor` on a copy (SQLite's `VACUUM INTO`), never the live file.",
+  "source": "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:15"
+}

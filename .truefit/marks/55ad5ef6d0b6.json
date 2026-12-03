@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A worker's hold across commands (`worker hold <name> … --for <duration>`, a soak) waits as a command does; with `--between 22:00-07:00` (the host's local time, every day; an overnight run on the charger) it is passed over outside its window, joining the line only inside it, its starve bound counted from the window's opening; granted, it outlives its waiter until `worker release <name>` or its worker ends, and the worker's own commands asking for what it holds run inside it, taking no slot of their own.",
+  "source": "SPEC.md:39"
+}

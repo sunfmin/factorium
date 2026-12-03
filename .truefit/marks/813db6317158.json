@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The binary was only ad hoc signed; Intel Macs could not run it and Gatekeeper rejected a copy downloaded in a browser.",
+  "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:9",
+  "why": "history and a host prerequisite, rewordings of ADR 0004 sentences already marked not"
+}

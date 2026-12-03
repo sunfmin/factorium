@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The order is the resource queue's, never the issue's.",
+  "source": "docs/adr/0011-resources-queue-shortest-hold-first.md:16",
+  "why": "restates a registered promise beside it (admission-from-readings, shortest-hold-first, off-path-to-watch, no-finding-unlooked, idle-gives-way)"
+}

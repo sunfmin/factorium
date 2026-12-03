@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Workers finish at any hour, and a review before each landing would make every landing wait for a reviewer.",
+  "source": "docs/adr/0036-a-landing-waits-for-no-review.md:7",
+  "why": "context, evidence or a reopen condition, not behaviour a check can hold"
+}

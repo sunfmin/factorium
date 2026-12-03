@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "From this host's event log, 2026-11-17 to 2026-11-26, read-only: for factorium, each hour's average of live workers (from a worker's start to its landing or end) beside that hour's landings and red landings (a red gate or a branch that no longer merges). 215 hours, 393 workers, 349 landings.",
+  "source": "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:31"
+}

@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "gate.sh was changed by 2 fixes in 180 days, and no registered promise's check covers it",
+  "why": "Both fixes changed gate.sh only to add a step running a new model's trace check (worktrees-run, line-run), wiring, not behaviour; those steps now live in slow.sh. The promises those fixes keep are registered with model checks that cover the code (work-never-lost, no-start-over-under-worker: model worktrees; landing-moves, promotion-moves: model line-live)."
+}

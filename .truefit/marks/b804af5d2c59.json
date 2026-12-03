@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A check that can fail only where no one looks does not hold anything.",
+  "source": "docs/adr/0038-the-gate-checks-linux-too.md:12",
+  "why": "a principle the ADR argues from, advice to the reader"
+}

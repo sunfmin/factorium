@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The owner's reply quoting a tell goes to the owner chat as an unquoted message does, its prompt opening with「回复你在终端里说的：」and the quoted text: the terminal session may not be one factorium can type into, or may have ended, while the owner chat always runs.",
+  "source": "docs/adr/0044-a-control-center-terminal-session-tells-the-owner-on-feishu-through-factorium.md:38",
+  "why": "ADR 0044 is superseded by ADR 0045: owner tell is removed, its promises are no longer the system's"
+}

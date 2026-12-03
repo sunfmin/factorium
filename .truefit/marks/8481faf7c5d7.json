@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Asks and human items go at once; records only at `digest_at`, as at once they would bury the asks.",
+  "source": "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:24"
+}

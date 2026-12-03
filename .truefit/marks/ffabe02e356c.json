@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or one that starts ahead.",
+  "source": "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:58"
+}

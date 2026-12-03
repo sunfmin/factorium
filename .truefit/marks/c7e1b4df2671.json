@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "launchd does not load it by itself after a reboot: a boot loads no Background agent from ~/Library/LaunchAgents, at boot or at a login, and only root's jobs run before a login.",
+  "source": "README.md:26"
+}

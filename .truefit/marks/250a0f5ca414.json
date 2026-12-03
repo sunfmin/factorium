@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The worker runs `factorium worker gate` (the fast gate) as often as it likes, then `factorium worker done`. What it wants kept (a measurement) it records with `factorium worker comment`, a comment on its issue by it that changes nothing else and goes to no one: not the watch, which is for decisions (`worker escalate`). A follow-up its issue asks for it files with `factorium worker file <checkout> <title> --body-file <f> [--blocked-by …]`, as `issue add` files one (never waiting for a person); on its own checkout the filed one also waits for its issue to land, which a follow-up usually builds on, unless `--independent` (factorium#184). Both keep the record as its comments: its issue says \"filed <checkout>#<n>\", the filed one which issue and worker filed it.",
+  "source": "SPEC.md:73"
+}

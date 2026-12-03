@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "`watch tell` to a worker that waits for the watch is `watch restart`: it ends the wait, so a word that sends the worker back to work never leaves it waiting, its `done` refused (factorium#268). Escalations, failed workers, hot workers, red promotions, red idle work, failed cuts and resource holds all go to it.",
+  "source": "SPEC.md:45"
+}

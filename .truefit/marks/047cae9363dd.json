@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Whether one more worker may start now, from the host's readings alone: CPU busy share (less what runs in started heavy slots, the queue's to bound), free memory, the disk floor, factorium's own share caps, the accounts' windows, and the heavy queue keeping up — no heavy command waiting its turn past `queue_wait_bound` (the queue starts beside what runs only while the host has room, so it holds the busy share near the limit, and the load it holds back shows in no reading but that wait: factorium#194). No concurrency number.",
+  "source": "SPEC.md:38"
+}

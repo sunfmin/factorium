@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The rules are those of the daemon that runs, set as it starts (a newer binary swapped to, or an older one a rollback went back to), never by another process that asks: a newer binary whose proof failed does not run the daemon, which would else be refused its own gates (factorium#241). A waiter of an older binary is refused, and execs the installed one (its own binary found before it waits, so an upgrade meanwhile does not hide it), keeping its place; an entry waiting under replaced rules is passed over until its asker asks again under the daemon's, so it holds none up.",
+  "source": "SPEC.md:39"
+}

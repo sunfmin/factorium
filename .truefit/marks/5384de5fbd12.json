@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": ", and 「你只做飞书」.",
+  "source": "docs/adr/0040-the-owner-is-sent-asks-at-once-and-decisions-daily-on-feishu.md:12",
+  "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+}

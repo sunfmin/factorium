@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Replies go to the message answered, each at most once, its key the idempotency key, kept as a notice's is:",
+  "source": "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:32"
+}

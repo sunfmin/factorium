@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "What the worker that takes his answer then does reached him only through `factorium doctor` or `issue show`; nothing told him which worker was on it, or why none was.",
+  "source": "docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md:10",
+  "why": "the ADR's context: what happened or what the owner said before the decision, not what factorium does now"
+}

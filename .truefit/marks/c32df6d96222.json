@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Every worker that asks to land is stacked: its branch merged onto the merge below it, the first onto the proving tip (T+A, T+A+B, T+A+B+C). An urgent one goes to the bottom of what can still move: below every merge whose gate has not started, which is stacked again above it; a merge whose gate runs or ended keeps its place.",
+  "source": "docs/adr/0019-stacked-landing-gates.md:23"
+}

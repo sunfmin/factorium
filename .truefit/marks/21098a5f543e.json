@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Two issues that only use one device or host do not block each other: that is a resource ([ADR 0011](0011-resources-queue-shortest-hold-first.md)), which the watch turns such a block into.",
+  "source": "docs/adr/0016-an-issue-waits-with-a-why.md:21",
+  "why": "a rule for whoever files a block (issue add --help, the watch's brief), not a behaviour of the system a check could break"
+}

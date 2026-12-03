@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "With stablehand missing or failing, claude-code alone starts, by `claude --dangerously-skip-permissions` (built in, for that case only), on the host user's own login.",
+  "source": "SPEC.md:36"
+}

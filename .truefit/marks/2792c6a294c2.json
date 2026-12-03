@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A concept added in passing, to fit one change, is a word only that change knows, and the next reader guesses at it.",
+  "source": "docs/adr/0007-the-concepts-are-fixed.md:11",
+  "why": "an ADR's context: why the decision was needed, no behaviour of factorium's"
+}

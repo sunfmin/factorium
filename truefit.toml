@@ -1504,7 +1504,7 @@ why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named re
 
 [[promise]]
 name = "hold-window-and-release"
-says = "with `--between 22:00-07:00` (the host's local time, every day; an overnight run on the charger) it is passed over outside its window, joining the line only inside it, its starve bound counted from the window's opening; granted, it outlives its waiter until `worker release <name>` or its worker ends, and the worker's own commands asking for what it holds run inside it, taking no slot of their own"
+says = "with `--between 22:00-07:00` (the host's local time, every day) it is passed over outside its window, joining the line only inside it, its starve bound counted from the window's opening; granted, it outlives its waiter until `worker release <name>` or its worker ends, and the worker's own commands asking for what it holds run inside it, taking no slot of their own"
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:24"
 check = ["test"]
 
@@ -1835,4 +1835,34 @@ check = ["test"]
 name = "tell-within-a-tick"
 says = "A tell reaches the owner within a tick of its line being written."
 source = "docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md:47"
+check = ["test"]
+
+[[promise]]
+name = "red-idle-run-retried-once-the-base-moves"
+says = "A red run is retried on the next idle host once the base moves past its tip, without waiting for `every`."
+source = "docs/adr/0014-idle-work.md:31"
+check = ["test"]
+
+[[promise]]
+name = "refused-link-put-back-on-the-running-keg"
+says = "A link the daemon refuses is put back on the keg it runs (opt, PATH's links, Homebrew's linked record), so every `factorium` on PATH reads the store; the refusal names what it put back, and stands while the link names that version."
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:25"
+check = ["test"]
+
+[[promise]]
+name = "owner-chat-answer-is-the-final-message-each-part-sent-once"
+says = "The turn's end and answer (the text of its final message, not the interim lines the session says while it works) are read from its session file; the answer is replied to the last message given, markdown, split below 30 KB, each part sent once and tried again as every notice is"
+source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:34"
+check = ["test"]
+
+[[promise]]
+name = "owner-chat-turn-past-its-bound-interrupted"
+says = "A turn past `owner_chat_bound` is interrupted, its terminal left open, and he is told what it had said; one that fails is told him and is doctor's finding `owner_chat` until a turn goes well."
+source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:34"
+check = ["test"]
+
+[[promise]]
+name = "owner-chat-answer-at-most-a-tick-late"
+says = "The owner gets the owner chat's answer once Feishu takes it, at most a tick late, not never."
+source = "docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md:41"
 check = ["test"]

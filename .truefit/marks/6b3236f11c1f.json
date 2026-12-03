@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "`packaging/release.sh build <vX.Y.Z> <outdir>` builds `aarch64-apple-darwin` and `x86_64-apple-darwin`, checks the binary says the version, `lipo -create`s them, and leaves the universal `factorium` and `factorium.rb` (url and sha256 `@URL@` / `@SHA256@`, no `depends_on arch`) in `<outdir>`. Unlike slimfit, factorium's version is Cargo.toml's: the cut commits it (`factorium X.Y.Z`) and the tag goes on that commit, so `build` at the tag only checks Cargo.toml says the tag's version.",
+  "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:26"
+}

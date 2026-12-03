@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Every other host upgrades from the tap each `upgrade_every`, while no line move runs; a failure is a finding (`daemon:upgrade`), as a link whose proof failed is (`daemon:refused:<version>`).",
+  "source": "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:22"
+}

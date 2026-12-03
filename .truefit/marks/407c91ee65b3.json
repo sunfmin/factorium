@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A target that failed the gate would hold every landing up on lines that a later landing could take away, and turn a worker's change into one about the budget instead of its issue.",
+  "source": "docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md:8",
+  "why": "the ADR's context: why a target exists and why it is not a gate"
+}

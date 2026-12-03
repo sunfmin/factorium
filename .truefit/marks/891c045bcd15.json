@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "`issue comment` records the comment and reaches the live worker on the issue at once, through the same outbox as `watch tell`, never stopping its running turn: a working worker gets one line typed at its session (`delivery: submitted`, `queued`, or `missed`); one whose brief is not yet handed gets it in that brief (`brief`); a waiting one is not typed at, its watch episode carries it (`watch`); with no worker, or when delivery fails (`undelivered` says why), `none`. The next brief carries every comment.",
+  "source": "SPEC.md:198"
+}

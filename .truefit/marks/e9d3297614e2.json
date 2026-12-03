@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "In the ordinary order it waits behind admission's load reading, the heavy queue and its checkout's line, each fair to every issue and none knowing this one matters more.",
+  "source": "docs/adr/0015-an-urgent-issue-halts-the-host.md:8",
+  "why": "ADR 0015 (urgent, rehomed from the old concepts table): the context line states the problem; the three decisions are held by tests/scenarios/urgent.rs"
+}

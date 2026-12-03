@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The load that hurts comes from heavy commands (builds, test suites, gates), and a time a gate compares (slimfit's test time) is only true if every gate is measured alike.",
+  "source": "docs/adr/0010-admission-and-the-heavy-queue.md:9",
+  "why": "an ADR's context: why the decision was needed, no behaviour of factorium's"
+}

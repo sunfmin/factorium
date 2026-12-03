@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "launchd does not load it by itself after a reboot: a boot loads no Background agent from ~/Library/LaunchAgents, at boot or at a login, and only root's jobs run before a login (factorium#287). So the first `factorium` command run after the boot loads it, unless `factorium stop` stopped it.",
+  "source": "README.md:26"
+}

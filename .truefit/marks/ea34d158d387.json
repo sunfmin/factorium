@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "`App`'s interface is unchanged: the scenarios and the CLI keep calling the same methods, and `tests/scenarios/binary.rs` tests the binary end to end, so every step is tested as it lands.",
+  "source": "docs/adr/0002-binary-is-the-process-edge.md:41"
+}

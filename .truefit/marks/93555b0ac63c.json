@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Each tap and message is handled once, its event's or message's id kept in the database (ADR 0025). Only the owner's are; a tap's act is one of the seven the cards carry, else refused.",
+  "source": "docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md:29"
+}

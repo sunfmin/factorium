@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A worker that dies, hangs or goes quiet, or a line that stops moving, tells nobody unless a check makes it a finding; one found while it only waits for what it was told to wait for spends the watch on nothing.",
+  "source": "docs/adr/0019-off-the-path-everything-goes-to-the-watch.md:7",
+  "why": "an ADR's Context: why the decision was needed, not a promise of the system"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A landing over its crate's target is green; the crate's growth is filed once, by idle work, not argued at every landing.",
+  "source": "docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md:22",
+  "why": "restates lines-never-fail and the idle tasks line's filing (ADR 0014)"
+}

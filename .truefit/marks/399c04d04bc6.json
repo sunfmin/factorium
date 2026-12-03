@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A word used inside a concept (a role, a hold, an episode) is listed under \"Words within them\": it adds no concept.",
+  "source": "docs/adr/0007-the-concepts-are-fixed.md:19",
+  "why": "an ADR's context: why the decision was needed, no behaviour of factorium's"
+}

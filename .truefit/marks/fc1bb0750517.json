@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Doctor answers `decided`: every record, in any issue body or comment (a comment is one only when its first line starts `Decided (`; a line inside a fenced code block, ``` or ~~~, quotes the shape and is none) of any checkout, made since the owner last ran `decided --read`, newest first, each with its checkout and number, who, what, options, chose, undo and when.",
+  "source": "SPEC.md:213"
+}

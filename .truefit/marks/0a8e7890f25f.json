@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "`owner.rs` was the binary's biggest, busiest file (459 lines, 35 commits in 90 days). Its history shows why: most of those commits only added a line to `model()`, the list of every aggregate and command the engine runs.",
+  "source": "docs/adr/0001-owner-commands-by-concept.md:7"
+}

@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A red run is retried on the next idle host once the base moves past its tip, without waiting for `every`.",
+  "source": "docs/adr/0014-idle-work.md:31"
+}

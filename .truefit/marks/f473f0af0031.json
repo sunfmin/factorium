@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "That directory's path holds only on this host.",
+  "source": "docs/adr/0008-roles-and-waiting-issues.md:10",
+  "why": "an ADR's context: why the decision was needed, no behaviour of factorium's"
+}
