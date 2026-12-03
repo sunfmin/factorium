@@ -148,3 +148,55 @@ fn a_path_entry_missing_or_not_a_link_is_named_as_such() {
     let why = Brew(&brew).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap_err();
     assert!(why.contains(&format!("`{}` is not a link", link.display())), "{why}");
 }
+
+/// Homebrew with factorium 0.1.176 and 0.1.177 in its cellar, 0.1.177 linked
+/// as `brew link` links it.
+fn two_kegs(name: &str) -> (Stale, std::path::PathBuf) {
+    let brew = Stale::new(name, true);
+    let root = brew.root.clone();
+    let _ = std::fs::remove_dir_all(root.join("Cellar/factorium"));
+    for v in ["0.1.176", "0.1.177"] {
+        std::fs::create_dir_all(root.join("Cellar/factorium").join(v).join("bin")).unwrap();
+        std::fs::write(root.join("Cellar/factorium").join(v).join("bin/factorium"), "#!/bin/sh\n").unwrap();
+    }
+    let relink = |link: &str, to: &str| {
+        let _ = std::fs::remove_file(root.join(link));
+        std::fs::create_dir_all(root.join(link).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(to, root.join(link)).unwrap();
+    };
+    relink("opt/factorium", "../Cellar/factorium/0.1.177");
+    relink("bin/factorium", "../Cellar/factorium/0.1.177/bin/factorium");
+    relink("var/homebrew/linked/factorium", "../../../Cellar/factorium/0.1.177");
+    let old = root.join("Cellar/factorium/0.1.176").canonicalize().unwrap();
+    (brew, old)
+}
+
+#[test]
+fn a_refused_version_is_linked_back_to_the_keg_before_as_brew_links() {
+    let (brew, old) = two_kegs("back");
+    Brew(&brew).link_back(&old).unwrap();
+    let root = &brew.root;
+    for (link, to) in [
+        ("opt/factorium", "../Cellar/factorium/0.1.176"),
+        ("bin/factorium", "../Cellar/factorium/0.1.176/bin/factorium"),
+        ("var/homebrew/linked/factorium", "../../../Cellar/factorium/0.1.176"),
+    ] {
+        assert_eq!(std::fs::read_link(root.join(link)).unwrap(), std::path::Path::new(to), "{link}");
+        assert!(root.join(link).canonicalize().unwrap().starts_with(&old), "{link} resolves into the keg");
+    }
+    assert!(root.join("Cellar/factorium/0.1.177").exists(), "the refused keg stays");
+}
+
+#[test]
+fn the_kegs_before_go_only_once_the_link_names_the_keg_kept() {
+    let (brew, old) = two_kegs("prune");
+    let new = brew.root.join("Cellar/factorium/0.1.177").canonicalize().unwrap();
+    Brew(&brew).prune(&old).unwrap();
+    assert!(old.exists() && new.exists(), "the link names another");
+    Brew(&brew).link_back(&old).unwrap();
+    Brew(&brew).prune(&old).unwrap();
+    assert!(old.exists() && new.exists(), "a newer keg, refused, stays");
+    Brew(&brew).link_back(&new).unwrap();
+    Brew(&brew).prune(&new).unwrap();
+    assert!(!old.exists() && new.exists());
+}

@@ -63,9 +63,10 @@ async fn an_issue_goes_from_ready_to_landed_promoted_and_cut() {
     assert!(w.git(&w.dir.join("remotes/web.git"), &["rev-parse", "v0.1.0"]).is_ok());
     // The first cut installs it, Homebrew is asked what it has once done,
     // where its keg is, to check PATH links into it (it has no programs),
-    // and where its factorium is, to prove it on the database (it has none).
+    // to prove its factorium on the database, or else remove the kegs
+    // before it (it has none).
     let installs =
-        ["update --quiet", "list --formula web", "install web", "list --versions web", "--cellar web", "--prefix web"];
+        ["update --quiet", "list --formula web", "install web", "list --versions web", "--cellar web", "--cellar web"];
     assert_eq!(w.host.brewed(), installs);
 }
 

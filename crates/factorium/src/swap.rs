@@ -82,17 +82,41 @@ impl crate::App {
         };
         // Known once its proof ended: what the tick records of it (doctor's refusal, docs/adr/0030).
         if let Some(p) = &proven {
-            self.memory.lock().unwrap().refusal =
-                Some(p.clone().err().map(|why| Refused { version: version_of(&to), why }));
+            let links = version_of(&to);
+            let refused = p.clone().err().map(|why| Refused { version: links.clone(), why, back: None });
+            self.memory.lock().unwrap().refusal = Some(Swap { refused, links });
         }
         proven?.ok().filter(|()| !same).map(|()| link)
     }
 
     /// Records the linked binary the daemon does not swap to, as its proof
-    /// failed, or that none is, as [`Self::swapped`] last found it.
+    /// failed, or that none is, as [`Self::swapped`] last found it. A
+    /// refused one is linked back to the keg the daemon runs,
+    /// so every `factorium` on PATH runs what reads the store.
     pub(crate) async fn note_refusal(&self) -> crate::Answer<()> {
-        let Some(refused) = self.memory.lock().unwrap().refusal.take() else { return Ok(()) };
-        self.submit::<NoteSwap>(Swap { refused }).await
+        let Some(mut swap) = self.memory.lock().unwrap().refusal.take() else { return Ok(()) };
+        let me = self.memory.lock().unwrap().running.clone().map(|(me, _)| me);
+        let runs = me.as_deref().map(version_of).unwrap_or_default();
+        let keg = me.filter(|me| !self.is_kept(me)).and_then(|me| me.parent()?.parent().map(Path::to_path_buf));
+        if let (Some(r), Some(keg)) = (swap.refused.as_mut(), keg) {
+            let host = self.host.clone();
+            let back = tokio::task::spawn_blocking(move || host.brew().link_back(&keg)).await;
+            match back.unwrap_or_else(|e| Err(format!("linking back panicked: {e}"))) {
+                Ok(()) => r.back = Some(runs.clone()),
+                Err(e) => r.why = format!("{}\nputting factorium {runs} back on PATH failed: {e}", r.why),
+            }
+        }
+        self.submit::<NoteSwap>(swap).await
+    }
+
+    /// Removes the kegs of versions before `keg`, once the link names it: kept by the install
+    /// that brought it, to link back to, no longer needed ([`factorium_host::Brew::prune`]).
+    pub(crate) async fn prune(&self, keg: Option<PathBuf>) {
+        let host = self.host.clone();
+        let pruned = tokio::task::spawn_blocking(move || keg.map_or(Ok(()), |k| host.brew().prune(&k))).await;
+        if let Ok(Err(e)) = pruned {
+            eprintln!("removing the kegs before: {e}");
+        }
     }
 
     /// The kept binary to exec in place of this one, once its ticks all failed.
@@ -118,6 +142,9 @@ impl crate::App {
         };
         let Some(error) = error else {
             let _ = self.keep(&me).inspect_err(|e| eprintln!("keep {}: {e}", me.display()));
+            if !self.is_kept(&me) {
+                self.prune(me.parent().and_then(Path::parent).map(Path::to_path_buf)).await;
+            }
             // The kept binary runs only as a rollback execs it, handed the rollback to record.
             let rolled_back = self.is_kept(&me).then(|| self.handoff().map(|h| h.rolled_back)).flatten();
             let back = rolled_back.is_some();

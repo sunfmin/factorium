@@ -679,7 +679,7 @@ fn a_daemon_is_down_without_a_live_pid_its_lock_or_a_tick_within_the_bound() {
 #[test]
 fn a_refused_swap_stands_until_a_link_names_another() {
     let mut s = Daemon::default();
-    let r = Refused { version: "0.1.1".into(), why: "doctor failed".into() };
+    let r = Refused { version: "0.1.1".into(), why: "doctor failed".into(), back: None };
     Daemons::evolve(&mut s, DaemonEvent::SwapRefused(Some(r.clone())));
     Daemons::evolve(&mut s, DaemonEvent::TickDone);
     assert_eq!(s.refused, Some(r));

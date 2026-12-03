@@ -185,6 +185,13 @@ impl Said {
 pub trait Programs: Send + Sync {
     fn run(&self, program: &str, args: &[&str]) -> Said;
 
+    /// As [`Programs::run`], with each `(name, value)` of `env` set in its
+    /// environment. A stand-in that reads no environment needs no other way.
+    fn run_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Said {
+        let _ = env;
+        self.run(program, args)
+    }
+
     /// As [`Programs::run`], but answers by `limit`: `None` when the
     /// program had not ended by then, and it is ended. One whose answers
     /// come at once (a stand-in that holds none up) needs no other way.
@@ -216,7 +223,11 @@ pub struct System;
 
 impl Programs for System {
     fn run(&self, program: &str, args: &[&str]) -> Said {
-        match Command::new(program).args(args).stdin(Stdio::null()).output() {
+        self.run_env(program, args, &[])
+    }
+
+    fn run_env(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Said {
+        match Command::new(program).args(args).envs(env.iter().copied()).stdin(Stdio::null()).output() {
             Ok(out) => Said {
                 ok: out.status.success(),
                 out: String::from_utf8_lossy(&out.stdout).into_owned(),

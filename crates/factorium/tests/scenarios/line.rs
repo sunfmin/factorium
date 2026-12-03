@@ -306,6 +306,14 @@ async fn a_cut_of_the_daemons_own_formula_asks_for_a_restart() {
     assert_eq!(proved.len(), 1, "once, the cut's proof the swap takes: {proved:?}");
     assert!(proved[0] != w.db && proved[0].starts_with(w.data().root()), "{proved:?}");
     assert!(!proved[0].exists(), "a proven copy is not kept");
+    // The keg before is kept until the daemon swapped and its new binary ticked well.
+    let old = w.dir.join("brew/Cellar/web/0.0.9");
+    assert!(old.exists(), "kept for a link back");
+    let swapped = w.run();
+    swapped.runs_as(&w.dir.join("brew/Cellar/web/0.1.0/bin/factorium").canonicalize().unwrap());
+    swapped.tick().await.unwrap();
+    assert!(!old.exists(), "removed once the swap is proven");
+    assert!(w.dir.join("brew/Cellar/web/0.1.0").exists());
     let w = World::new();
     w.running_as(&w.app, "other");
     let t = cut_one(&w).await;
@@ -396,6 +404,20 @@ async fn a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one
     let finding = w.findings().await[0]["what"].as_str().unwrap().to_string();
     assert!(finding.contains("cutting v0.1.0 failed") && finding.contains("no such column: handed_back"), "{finding}");
     assert!(finding.contains(&*copy.to_string_lossy()), "it names the copy: {finding}");
+    // Homebrew's links are put back on the keg the daemon runs, kept by the install:
+    // every `factorium` on PATH reads the store. The refused keg stays.
+    let (old, new) = (w.dir.join("brew/Cellar/web/0.0.9"), w.dir.join("brew/Cellar/web/0.1.0"));
+    let on = |link: &str| w.dir.join(link).canonicalize().unwrap();
+    assert_eq!(on("brew/opt/web"), old.canonicalize().unwrap());
+    assert_eq!(on("brew/bin/factorium"), old.join("bin/factorium").canonicalize().unwrap());
+    assert!(new.exists(), "the refused keg is kept");
+    let refused = w.finding("daemon:refused:0.1.0").await.expect("doctor reports the refusal");
+    assert!(refused["fix"].as_str().unwrap().contains("put back to factorium 0.0.9"), "{refused}");
+    // Ticks on: the refusal stands while the link names what was put back, and it is not linked again.
+    let t = w.tick().await;
+    assert_eq!(t.restart, None);
+    assert_eq!(on("brew/opt/web"), old.canonicalize().unwrap(), "read back does not relink it");
+    assert!(w.finding("daemon:refused:0.1.0").await.is_some());
     // Another process on the old binary (the daemon, restarted) reads how it was proven, and
     // does not swap: one proof per binary on the host (factorium#241).
     let daemon = w.run();

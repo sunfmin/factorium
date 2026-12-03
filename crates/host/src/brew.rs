@@ -10,12 +10,23 @@ use crate::shell::Programs;
 /// formula's lock. 90s in all.
 const TAP_WAITS: [u64; 7] = [0, 2, 4, 8, 16, 30, 30];
 
+/// What an install or upgrade runs with: Homebrew keeps the keg before
+///, so a version whose proof fails is linked back to it;
+/// [`Brew::prune`] removes it once what replaced it is proven.
+const KEEP_KEG: [(&str, &str); 1] = [("HOMEBREW_NO_INSTALL_CLEANUP", "1")];
+
 /// Homebrew, reached through the programs the host runs.
 pub struct Brew<'a>(pub &'a dyn Programs);
 
 impl Brew<'_> {
     fn brew(&self, args: &[&str]) -> Result<String, String> {
         self.0.run("brew", args).result("brew", args)
+    }
+
+    /// `brew <verb> <formula>`, an install or upgrade, keeping the keg before.
+    fn install(&self, verb: &str, formula: &str) -> Result<String, String> {
+        let args = [verb, formula];
+        self.0.run_env("brew", &args, &KEEP_KEG).result("brew", &args)
     }
 
     /// Installs or upgrades `formula` to `version` (a tag such as `v0.1.1`);
@@ -28,9 +39,9 @@ impl Brew<'_> {
             let _ = self.brew(&["update", "--quiet"]);
             // The first cut installs it: `brew upgrade` refuses a formula not installed.
             if self.brew(&["list", "--formula", formula]).is_err() {
-                return self.brew(&["install", formula]);
+                return self.install("install", formula);
             }
-            self.brew(&["upgrade", formula])
+            self.install("upgrade", formula)
         };
         // `brew update` may see the tap seconds before its new formula; then
         // the upgrade has nothing to do and succeeds. Wait, backing off, up
@@ -66,7 +77,66 @@ impl Brew<'_> {
     /// why it failed. A tap with nothing newer is no failure.
     pub fn upgrade_newest(&self, formula: &str) -> Result<String, String> {
         self.brew(&["update", "--quiet"])?;
-        self.brew(&["upgrade", formula])
+        self.install("upgrade", formula)
+    }
+
+    /// `formula`'s keg of `version` (a tag such as `v0.1.1`), canonical, if
+    /// Homebrew has it: what a cut of that version proves and keeps,
+    /// whatever the links name.
+    pub fn keg(&self, formula: &str, version: &str) -> Option<PathBuf> {
+        let cellar = self.brew(&["--cellar", formula]).ok()?;
+        Path::new(cellar.trim()).join(version.strip_prefix('v').unwrap_or(version)).canonicalize().ok()
+    }
+
+    /// Links `keg` (canonical, `<cellar>/<formula>/<version>`) back in
+    /// place of the version Homebrew links, as `brew link` would: the opt
+    /// link, PATH's link to each of its programs, and Homebrew's record of
+    /// the linked keg, each moved in one rename. Answers
+    /// why, naming the link, when one is not moved.
+    pub fn link_back(&self, keg: &Path) -> Result<(), String> {
+        let name = keg.parent().and_then(Path::file_name).ok_or_else(|| format!("{} is no keg", keg.display()))?;
+        let prefix = PathBuf::from(self.brew(&["--prefix"])?.trim());
+        // Relative, as Homebrew links: `up` levels from the link's dir to the prefix.
+        let rel = keg.strip_prefix(prefix.canonicalize().unwrap_or_default()).unwrap_or(keg).to_path_buf();
+        let to = |up: usize, rest: &Path| (0..up).fold(PathBuf::new(), |p, _| p.join("..")).join(&rel).join(rest);
+        let mut links = vec![(prefix.join("opt").join(name), to(1, Path::new("")))];
+        let programs = std::fs::read_dir(keg.join("bin")).map_err(|e| format!("{}: {e}", keg.join("bin").display()))?;
+        for p in programs.flatten() {
+            links.push((prefix.join("bin").join(p.file_name()), to(1, &Path::new("bin").join(p.file_name()))));
+        }
+        let linked = prefix.join("var/homebrew/linked");
+        if linked.is_dir() {
+            links.push((linked.join(name), to(3, Path::new(""))));
+        }
+        for (link, to) in links {
+            let part = link.with_extension("factorium-part");
+            let _ = std::fs::remove_file(&part);
+            let moved = std::os::unix::fs::symlink(&to, &part).and_then(|()| std::fs::rename(&part, &link));
+            moved.map_err(|e| format!("linking `{}` to `{}`: {e}", link.display(), to.display()))?;
+        }
+        Ok(())
+    }
+
+    /// Removes each keg of `keg`'s formula of a version before `keg`'s
+    /// (canonical, `<cellar>/<formula>/<version>`), once the opt link names
+    /// it: what an install kept to link back to, no longer needed. A newer
+    /// one, refused and linked back from, stays; nothing goes while the opt
+    /// link names another.
+    pub fn prune(&self, keg: &Path) -> Result<(), String> {
+        let Some(kegs) = keg.parent() else { return Ok(()) };
+        let name = kegs.file_name().unwrap_or_default();
+        let prefix = PathBuf::from(self.brew(&["--prefix"])?.trim());
+        if prefix.join("opt").join(name).canonicalize().ok().as_deref() != Some(keg) {
+            return Ok(());
+        }
+        let mine = numbers(&keg.file_name().unwrap_or_default().to_string_lossy());
+        for other in std::fs::read_dir(kegs).map_err(|e| format!("{}: {e}", kegs.display()))?.flatten() {
+            let path = other.path();
+            if path.is_dir() && numbers(&other.file_name().to_string_lossy()) < mine {
+                std::fs::remove_dir_all(&path).map_err(|e| format!("removing {}: {e}", path.display()))?;
+            }
+        }
+        Ok(())
     }
 
     /// Whether Homebrew has `version` (a tag such as `v0.1.1`) of `formula`
@@ -136,12 +206,6 @@ impl Brew<'_> {
             .collect()
     }
 
-    /// The program `name` that `formula`, as Homebrew links it now, has, if it has one.
-    pub fn bin(&self, formula: &str, name: &str) -> Option<PathBuf> {
-        let prefix = self.brew(&["--prefix", formula]).ok()?;
-        Some(Path::new(prefix.trim()).join("bin").join(name)).filter(|b| b.is_file())
-    }
-
     /// Where Homebrew links the program `me` (a path canonical, as
     /// `<cellar>/<formula>/<version>/bin/<name>`), if Homebrew installed
     /// it: the opt link, which follows whichever version is installed, `me`'s
@@ -152,6 +216,11 @@ impl Brew<'_> {
         let bin = Path::new(prefix.trim()).join("bin").join(me.file_name()?);
         (bin.canonicalize().ok()?.parent()?.parent()?.parent()? == kegs).then_some(bin)
     }
+}
+
+/// A keg's version as its numbers in order, to compare: `0.1.80_1` is `[0, 1, 80, 1]`.
+fn numbers(version: &str) -> Vec<u64> {
+    version.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
 }
 
 /// Whether `brew list --versions` output names `version` (its leading v aside).
