@@ -1,22 +1,20 @@
 //! The owner's answers on Feishu (ADR 0041): his taps on the cards of
-//! [`crate::notices`] and his replies quoting them, heard by two `lark-cli
-//! event consume` listeners the daemon keeps running while `feishu_owner` is
-//! set, and applied as his commands against each issue's or record's
-//! standing now. Each is handled once, kept in the database by its event's or
-//! message's id; what Feishu sent while no listener ran is listed from his
-//! chat. A tap is answered at once through its token; the settled card then
-//! comes from the notices' replacement. A message quoting no card is the
+//! [`crate::notices`] and his replies quoting them, heard by the listeners of
+//! [`crate::listeners`], and applied as his commands against each issue's or
+//! record's standing now. Each is handled once, kept in the database by its
+//! event's or message's id; what Feishu sent while no listener ran is listed
+//! from his chat. A tap is answered at once through its token; the settled card
+//! then comes from the notices' replacement. A message quoting no card is the
 //! owner chat's ([`crate::owner_chat`], ADR 0042) while `owner_chat_dir` is set.
 
 use factorium_domain::decided::{self, labeled};
 use factorium_domain::issue;
 use factorium_domain::link::{self, Filed, IssueRef};
 use factorium_domain::notice::{self, Act, Key, Notice, NoticeLog, Notices, Reply, Sent, Step};
-use factorium_domain::settings::{Settings, Text, Time};
-use factorium_host::Followed;
+use factorium_domain::settings::Settings;
 use serde_json::{Value, json};
 
-use crate::feishu::{self, Feishu, MESSAGES, Message, TAPS, Tap};
+use crate::feishu::{self, Feishu, MESSAGES, Message, Tap};
 use crate::{Answer, App, Refusal};
 
 /// How often the owner's chat is listed for messages no listener heard, ms.
@@ -33,139 +31,40 @@ const TOLD: &str = "回复你在终端里说的：";
 /// What the bot replies to a reply quoting a tell while `owner_chat_dir` is unset.
 const NO_CHAT: &str = "没有开飞书会话（owner_chat_dir 未设置），这条回复无处可去；请在终端里回答";
 
-/// A listener the daemon runs: since when, whether it said it is ready, the last it said, and
-/// what it printed not handled yet.
-pub(crate) struct Listener {
-    follow: Box<dyn Followed>,
-    started: i64,
-    ready: bool,
-    said: Vec<String>,
-    printed: factorium_host::Printed,
-}
-
-impl Listener {
-    fn start(feishu: &Feishu<'_>, key: &str) -> Listener {
-        let (ready, said, printed) = Default::default();
-        Listener { follow: feishu.listen(key), started: feishu.now, ready, said, printed }
-    }
-
-    /// Whether it printed what is to be handled now: a line, or that it is ready.
-    fn heard(&mut self) -> bool {
-        let p = self.follow.take();
-        self.printed.out.extend(p.out);
-        self.printed.err.extend(p.err);
-        !self.printed.out.is_empty() || (!self.ready && self.printed.err.iter().any(|e| feishu::ready(e)))
-    }
-}
-
-/// What the listeners heard, to handle.
-#[derive(Default)]
-struct Heard {
-    taps: Vec<String>,
-    messages: Vec<String>,
-    /// The listeners that said they are ready since last asked.
-    ready: Vec<&'static str>,
-    /// The listeners that exited, with what they said last.
-    exited: Vec<(&'static str, String)>,
-    /// The listeners not ready since longer than `listen_bound`.
-    unready: Vec<(&'static str, String)>,
-}
-
 impl App {
-    /// The listeners heard, handled: their lines, each once; a listener that exited started
-    /// again (`restart`: the tick's, never between ticks); the owner's chat listed when due.
-    /// None run while `feishu_owner` is unset.
-    pub(crate) async fn hear(&self, settings: &Settings, restart: bool) -> Answer<Vec<Value>> {
-        // The tick reads what the control center's sessions told the owner, sent as every queued notice is.
-        let mut did = if restart { self.read_told(settings).await? } else { Vec::new() };
-        let Some(owner) = settings.text(Text::FeishuOwner) else {
+    /// What the listeners heard, handled: their lines, each once, and their standing; the
+    /// owner's chat listed when due. A listener that exited is started again if `restart` (the
+    /// tick's, never between ticks). None run while `feishu_owner` is unset (`feishu` none).
+    pub(crate) async fn hear(
+        &self,
+        feishu: Option<&Feishu<'_>>,
+        settings: &Settings,
+        restart: bool,
+    ) -> Answer<Vec<Value>> {
+        let mut did = Vec::new();
+        let Some(feishu) = feishu else {
             self.memory.lock().unwrap().listeners.clear();
             return Ok(did);
         };
-        let now = self.now();
-        let feishu = Feishu { programs: self.host.programs(), owner, offset: self.host.utc_offset(now), now };
-        let heard = self.listened(&feishu, restart, settings.ms(Time::ListenBound));
-        for (key, said) in heard.exited.iter().chain(&heard.unready) {
-            let (log, listen) = (self.state::<NoticeLog>(notice::notices_id()).await?, Key::Listen(key.to_string()));
-            let failing = log.failing.contains_key(&listen);
-            if heard.exited.iter().any(|(k, _)| k == key) || !failing {
-                did.push(json!({ "listener": key, "down": said }));
-            }
-            if !failing {
-                self.submit::<notice::RecordFailed>(notice::Fail { key: listen, said: said.clone() }).await?;
-            }
-        }
-        for key in &heard.ready {
-            did.push(json!({ "listener": key, "ready": true }));
-            self.submit::<notice::RecordListening>(notice::Listen { key: Key::Listen(key.to_string()) }).await?;
-        }
+        let heard = self.supervise(feishu, settings, restart, &mut did).await?;
         let mut taps: Vec<Tap> = heard.taps.iter().filter_map(|l| feishu::tap(l)).collect();
         taps.sort_by_key(|t| t.at);
         for t in taps {
-            did.push(self.tapped(&feishu, t).await?);
+            did.push(self.tapped(feishu, t).await?);
         }
         for m in heard.messages.iter().filter_map(|l| feishu::message(l)) {
-            did.extend(self.replied(&feishu, m).await?);
+            did.extend(self.replied(feishu, m).await?);
         }
-        let due = {
-            let m = self.memory.lock().unwrap();
-            let listening = m.listeners.get(MESSAGES).is_some_and(|l| l.ready);
-            listening && (heard.ready.contains(&MESSAGES) || m.listed_at.is_none_or(|at| now - at >= LIST_EVERY))
+        let now = feishu.now;
+        let due = self.messages_listening() && {
+            let listed_at = self.memory.lock().unwrap().listed_at;
+            heard.ready.contains(&MESSAGES) || listed_at.is_none_or(|at| now - at >= LIST_EVERY)
         };
         if due {
             self.memory.lock().unwrap().listed_at = Some(now);
-            did.extend(self.list_missed(&feishu).await?);
+            did.extend(self.list_missed(feishu).await?);
         }
-        // Boxed, as the tick boxes this: inline, its future grows past a scenario thread's stack.
-        did.extend(Box::pin(self.chat_turns(&feishu, settings)).await?);
-        // What this pass queued, and what failed before: each tried once a pass.
-        did.extend(self.send_queued(&feishu).await?);
         Ok(did)
-    }
-
-    /// Between ticks: what the listeners printed, handled at once ([`App::hear`]); nothing
-    /// is read of the store while they printed nothing to handle.
-    pub(crate) async fn hear_between(&self) -> Answer<Vec<Value>> {
-        // Every listener's taken, not only up to the first that heard something.
-        let heard = self.memory.lock().unwrap().listeners.values_mut().map(Listener::heard).filter(|h| *h).count();
-        if heard == 0 {
-            return Ok(Vec::new());
-        }
-        self.hear(&self.settings().await?, false).await
-    }
-
-    /// What the listeners printed since last asked; each not running started, if `restart`.
-    fn listened(&self, feishu: &Feishu<'_>, restart: bool, bound: i64) -> Heard {
-        let mut heard = Heard::default();
-        let mut m = self.memory.lock().unwrap();
-        for key in [TAPS, MESSAGES] {
-            if let Some(l) = m.listeners.get_mut(key) {
-                l.heard();
-                let printed = std::mem::take(&mut l.printed);
-                let lines = if key == TAPS { &mut heard.taps } else { &mut heard.messages };
-                lines.extend(printed.out);
-                if !l.ready && printed.err.iter().any(|e| feishu::ready(e)) {
-                    l.ready = true;
-                    heard.ready.push(key);
-                }
-                l.said.extend(printed.err.into_iter().filter(|e| !feishu::ready(e)));
-                let keep = l.said.len().saturating_sub(5);
-                l.said.drain(..keep);
-                if !l.ready && restart && feishu.now - l.started >= bound {
-                    let said = format!("not ready after {} s: {}", bound / 1000, l.said.join("\n"));
-                    heard.unready.push((key, said));
-                }
-                if let Some(code) = l.follow.exited() {
-                    let code = code.map_or("a signal".to_string(), |c| format!("exit {c}"));
-                    heard.exited.push((key, format!("exited ({code}): {}", l.said.join("\n"))));
-                    m.listeners.remove(key);
-                }
-            }
-            if restart && !m.listeners.contains_key(key) {
-                m.listeners.insert(key, Listener::start(feishu, key));
-            }
-        }
-        heard
     }
 
     /// The owner's tap `t`, handled once, applied, and answered through its token.

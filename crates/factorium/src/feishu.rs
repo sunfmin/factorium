@@ -12,6 +12,7 @@ use std::time::Duration;
 use factorium_domain::decided::{Labeled, chosen, labeled};
 use factorium_domain::issue::Status;
 use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Tell};
+use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when;
 use factorium_host::{Followed, Programs};
 use serde_json::{Value, json};
@@ -493,4 +494,14 @@ pub(crate) fn noted(mut card: Value, note: &str, refused: bool) -> Value {
         els.insert(0, line);
     }
     card
+}
+
+impl crate::App {
+    /// The owner on Feishu for this pass, built once and handed to each of its owner-side
+    /// steps; none while `feishu_owner` is unset.
+    pub(crate) fn feishu<'a>(&'a self, settings: &'a Settings) -> Option<Feishu<'a>> {
+        let owner = settings.text(Text::FeishuOwner)?;
+        let now = self.now();
+        Some(Feishu { programs: self.host.programs(), owner, offset: self.host.utc_offset(now), now })
+    }
 }

@@ -117,7 +117,8 @@ tick! {
     watch: Option<Value> => merged quiet,
     /// Notices sent to the owner, cards replaced, and what failed.
     notices: Vec<Value> => merged logged,
-    /// The owner's answers on Feishu heard, applied or refused, and the listeners' standing.
+    /// The owner's answers on Feishu heard, applied or refused, and the listeners' standing;
+    /// the owner chat's turns and the tells read from the sessions; what those queued, sent.
     heard: Vec<Value> => merged logged,
     /// The binary to run in place of this one once the tick ends: Homebrew
     /// links another version of the daemon's own formula, whoever cut it.
@@ -253,11 +254,20 @@ impl App {
         steps.ended("resuming parked workers", self.now());
         t.watch = self.look_if_due(&settings).await?;
         steps.ended("the watch's look", self.now());
-        // The owner's answers, then the notices: a card he answered is replaced this tick.
+        // The owner's side, each step on the one Feishu of this pass: his answers heard; then
+        // the sessions read, so that a message heard now starts its turn now; then what goes
+        // to him, what those queued first. After the look: the owner's part of a report it
+        // filed goes out this tick; and a card he answered is replaced this tick.
+        let feishu = self.feishu(&settings);
         // Boxed: its future, inline, would grow every tick's past a scenario thread's stack.
-        t.heard = Box::pin(self.hear(&settings, true)).await?;
-        // After the look: the owner's part of a report it filed goes out this tick.
-        t.notices = self.notify(&settings).await?;
+        t.heard = Box::pin(self.hear(feishu.as_ref(), &settings, true)).await?;
+        steps.ended("the owner's answers", self.now());
+        t.heard.extend(Box::pin(self.read_sessions(feishu.as_ref(), &settings)).await?);
+        steps.ended("reading the owner's sessions", self.now());
+        if let Some(f) = &feishu {
+            t.heard.extend(self.send_queued(f).await?);
+            t.notices = self.notify(f, &settings).await?;
+        }
         steps.ended("notices to the owner", self.now());
         t.upgrade = self.upgrade_from_tap(&checkouts, &settings).await?;
         steps.ended("upgrading from the tap", self.now());
