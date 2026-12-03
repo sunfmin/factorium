@@ -1,7 +1,7 @@
 {
-  "commit": "2e253721d81d50ee3b7fcd798b3cca22039b7cbe",
+  "commit": "cb9623cf2eddd6402c465225ba564a35e805e9ce",
   "date": "2026-12-03",
-  "inputs": "a42b454df9fcc97c8a1dfea795c1d8c0f8d89f3a4dc1326e0a4fd2d2a6ea6e03",
+  "inputs": "a452d08daba0e6c2c8abd2b728b4d6801b2dd9af847b92b4745f8aa6c75447bb",
   "result": "passes",
   "traces": {
     "accept": [
@@ -12,6 +12,19 @@
         "step": null
       }
     ],
-    "reject": []
+    "reject": [
+      {
+        "breaks": "PromotionMoves",
+        "file": ".truefit/traces/line-live/reject/promotion-record-drops-landings.jsonl",
+        "result": "disallowed",
+        "step": 18
+      },
+      {
+        "breaks": "LandingMoves",
+        "file": ".truefit/traces/line-live/reject/red-untold-stays-asking.jsonl",
+        "result": "disallowed",
+        "step": 9
+      }
+    ]
   }
 }
