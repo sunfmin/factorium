@@ -1,0 +1,13 @@
+{"event":"Done","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":1}
+{"event":"StackOn","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":2}
+{"event":"StackGate","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":3}
+{"event":"StackRed","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":4}
+{"event":"TellRed","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":5}
+{"event":"StackOn","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":6}
+{"event":"StackGate","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":7}
+{"event":"StackRed","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":8}
+{"event":"TellRed","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":9}
+{"event":"StackOn","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":10}
+{"event":"StackGate","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":11}
+{"event":"StackRed","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":12}
+{"event":"TellRed","state":{"asks":[1],"closed":[],"fast":[],"promoted":[0],"proving":[],"red":[0],"status":["landing"],"uncut":[],"unpromoted":[]},"step":13}
