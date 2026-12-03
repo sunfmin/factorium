@@ -48,6 +48,10 @@ pub fn waits(filed: Awaited, startable: bool, now: i64, bound: i64) -> Option<i6
     (startable && now < until).then_some(until)
 }
 
+/// How many mutants of a promotion's range its mutants issue samples,
+/// unpicked, beside the picks (`slimfit help sample`).
+pub const SAMPLE: usize = 5;
+
 /// The mutants issue of the promotion of `proving` at `tip`, owing the
 /// record of the range `from..tip` against `target`: its title, body and
 /// task.
@@ -64,12 +68,17 @@ pub fn issue(proving: &str, target: &str, from: &str, tip: &str) -> (String, Str
          by its base, `--target {from}`:\n\n\
          1. `factorium worker pick-mutants --target {from}`: a second agent picks over the range's diff and \
          candidates, and it answers the commands that run and record the picks.\n\
-         2. Run the picks as it answers, through `factorium worker exclusive --background`.\n\
-         3. For each survivor, add a fast test that kills it, or loosen it with its reason (`slimfit ratchet \
-         --loosen survived_mutants --reason \"<why>\" --target {from}`); then the `slimfit ratchet --target {from}` \
-         it answers.\n\
-         4. Commit the tests and `.slimfit/`, and land them with `factorium worker done`, as any change (its fast \
-         gate).\n"
+         2. Run the picks as it answers, through `factorium worker exclusive --background`; beside them, the \
+         sample of the range, mutants nobody picked (`slimfit help sample`): `factorium worker exclusive \
+         --background -- slimfit check --sample {SAMPLE} --target {target}` (the sample takes the range by its \
+         branch, which starts at `{from}`; its verdict stays red until the range's record is written).\n\
+         3. For each survivor, the picks' and the sample's (`sampled`), add a fast test that kills it, or loosen \
+         it with its reason (`slimfit ratchet --loosen survived_mutants --reason \"<why>\" --target {from}`; a \
+         sampled one that is equivalent, `slimfit keep --mutant <name> --reason \"<why>\"`); then the `slimfit \
+         ratchet --target {from}` it answers, which writes the sample's record, `.slimfit/samples/<tip>.json`, \
+         beside the range's.\n\
+         4. Commit the tests and `.slimfit/` (its `samples/` too), and land them with `factorium worker done`, \
+         as any change (its fast gate).\n"
     );
     (title, body, Task { kind: KIND.into(), files: Vec::new() })
 }
