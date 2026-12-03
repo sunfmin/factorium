@@ -29,7 +29,9 @@ binaries as it is.
     a snapshot);
   - an event whose data changed in shape takes a factum upcast;
   - an aggregate's state that changed in shape takes a new `code()`, so a
-    snapshot kept by other code is folded again;
+    snapshot kept by other code is folded again (held by
+    `crates/factorium/tests/scenarios/snapshot_codes.rs`, against a pinned
+    state per aggregate);
   - a projection whose rows hold a changed value takes a new `version()`,
     so its rows are rebuilt from the log.
 - What a repo declares about itself (its gate commands and limits, its cut

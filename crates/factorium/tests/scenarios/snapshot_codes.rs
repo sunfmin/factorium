@@ -20,8 +20,9 @@ fn pins() -> PathBuf {
 
 /// How to mend a pin whose aggregate changed its State's shape.
 const MEND: &str = "a snapshot kept before this change no longer reads as it was kept: \
-    bump the aggregate's `code()` (or keep the old shape readable, as a serde alias or default), \
-    then write the pin's \"code\" and its \"state\" as the new code keeps it";
+    bump the aggregate's `code()`, so such a snapshot is folded again, and write the pin's \"code\" \
+    and \"state\" as the new code keeps it; only where every snapshot kept before reads right \
+    (a serde alias, or a default right for each), keep the code and write the pin's \"state\" alone";
 
 /// What is wrong with `A`'s pin, if anything.
 fn misfit<A: Aggregate>() -> Option<String> {
