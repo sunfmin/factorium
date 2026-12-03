@@ -1,0 +1,33 @@
+{
+  "tip": "abe2dcc3ef971990b8b893239fe1db038b0c4a33",
+  "from": "4568b5056674e6af5aa11030ab75dab10f6383d4",
+  "pool": 26,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/issue.rs:1040:5: replace refiled_from -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/decided.rs:292:5: replace overrule_issue -> (String, String) with (\"xyzzy\".into(), \"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/decided.rs:292:5: replace overrule_issue -> (String, String) with (String::new(), \"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/decided.rs:292:5: replace overrule_issue -> (String, String) with (\"xyzzy\".into(), String::new())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:1023:9: replace Filed::read -> (Option<IssueRef>, Option<u64>) with (Some(Default::default()), None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:1005:9: replace <impl From<IssueRef> for String>::from -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

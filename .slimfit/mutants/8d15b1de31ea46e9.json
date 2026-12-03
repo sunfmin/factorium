@@ -1,0 +1,22 @@
+{
+  "tree": "abe2dcc3ef971990b8b893239fe1db038b0c4a33+d1fba762150c532c",
+  "picker": "codex:01a23c39-6ea4-74c3-94d7-368d7bfd3b5c:default",
+  "author": "claude-code:a02ece81-07f7-51bb-b489-c9f906673998:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/issue.rs:1023:9: replace Filed::read -> (Option<IssueRef>, Option<u64>) with (None, None)",
+        "why": "Older issue events can lose both provenance fields while tests that create issues with explicit Filed data still pass.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:1040:5: replace refiled_from -> String with String::new()",
+        "why": "A refiled issue can still point to its predecessor in structured output while its body silently loses the provenance line.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 69
+}

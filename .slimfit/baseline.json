@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 21256,
-      "test_lines": 21733,
-      "tests": 703,
+      "prod_lines": 21241,
+      "test_lines": 21837,
+      "tests": 706,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 13109,
+      "covered_lines": 13111,
       "uncovered_lines": 107
     }
   },
@@ -364,12 +364,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::line::a_failed_cut_is_a_finding_and_waits_for_a_new_promotion",
-      "hash": "e7169d8815fb8205",
-      "reason": "its cut step fails on both tries (finding naming both tries, no third try, a new promotion cuts again); the other's step fails once and installs: a setup that fails always cannot also succeed on retry"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::line::a_cut_that_ended_after_its_version_commit_and_tag_leaves_the_next_one_its_number",
       "hash": "009ac8f036332c15",
       "reason": "asserts the tag left in the checkout and that the next cut is v0.1.0 again in commit and tag; the work-dir test asserts only where the cut runs, with a different cut step"
@@ -512,8 +506,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 276,
-      "test_seconds": 376.093
+      "uncovered_lines": 268,
+      "test_seconds": 384.752
     }
   }
 }
