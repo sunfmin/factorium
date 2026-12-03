@@ -34,7 +34,8 @@ tab」 (2026-12-02). A tab only resuming it to watch goes stale each turn.
 - The turn's end and answer (the text of its final message, not the
   interim lines the session says while it works) are read from its session
   file; the answer is replied to the last message
-  given, markdown, split below 30 KB. A turn past `owner_chat_bound` is
+  given, markdown, split below 30 KB, each part sent once and tried again
+  as every notice is ([ADR 0046](0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md)). A turn past `owner_chat_bound` is
   interrupted, its terminal left open, and he is told what it had said; one
   that fails is told him and is doctor's finding `owner_chat` until a turn
   goes well.

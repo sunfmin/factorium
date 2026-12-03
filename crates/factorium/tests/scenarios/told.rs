@@ -234,12 +234,7 @@ async fn a_tell_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding() 
     let (w, dir) = chatting().await;
     w.app.settings_set_given(Some("feishu_owner"), Some("ou_nobody")).await.unwrap();
     writes(&w, &dir, "sess-1", &turn("好了吗", "m1", "好了"));
-    w.tick().await;
-    assert!(w.findings().await.iter().all(|f| !f["key"].as_str().unwrap().starts_with("notice:tell:")), "not yet");
-    w.advance(35);
-    w.tick().await;
-    let found = w.findings().await;
-    assert!(found.iter().any(|f| f["key"].as_str().unwrap().starts_with("notice:tell:")), "{found:?}");
+    crate::notices::fails_then_found(&w, "notice:tell:").await;
 }
 
 #[tokio::test]

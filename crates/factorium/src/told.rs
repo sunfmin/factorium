@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use factorium_domain::notice::{self, Tell};
+use factorium_domain::notice::{Key, Notice, Tell};
 use factorium_domain::outbox::{Outboxes, outbox_id};
 use factorium_domain::owner_chat::{self, Chats, OwnerChat};
 use factorium_domain::settings::{Settings, Text};
@@ -84,7 +84,7 @@ impl App {
                     let of = texts.len();
                     for (part, text) in texts.into_iter().enumerate() {
                         let tell = Tell { session: session.clone(), text, question, part, of };
-                        parts.push((notice::tell_key(&id, part), tell));
+                        parts.push((Key::Tell { id: id.clone(), part }, Notice::Tell(tell)));
                     }
                     if of > 0 {
                         did.push(json!({ "told": id, "question": question, "parts": of }));
@@ -94,9 +94,7 @@ impl App {
             mark.read += read.read as u64;
             marks.files.insert(key, mark);
         }
-        if !parts.is_empty() {
-            self.submit::<notice::QueueTell>(notice::Queue { parts }).await?;
-        }
+        self.queue(parts).await?;
         write(&path, &marks)?;
         Ok(did)
     }

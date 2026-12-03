@@ -10,7 +10,7 @@
 
 use factorium_domain::decided::{self, labeled};
 use factorium_domain::issue;
-use factorium_domain::notice::{self, Act, NoticeLog, Notices, Sent, Step};
+use factorium_domain::notice::{self, Act, Key, Notice, NoticeLog, Notices, Reply, Sent, Step};
 use factorium_domain::settings::{Settings, Text, Time};
 use factorium_host::Followed;
 use serde_json::{Value, json};
@@ -75,28 +75,28 @@ impl App {
     /// again (`restart`: the tick's, never between ticks); the owner's chat listed when due.
     /// None run while `feishu_owner` is unset.
     pub(crate) async fn hear(&self, settings: &Settings, restart: bool) -> Answer<Vec<Value>> {
+        // The tick reads what the control center's sessions told the owner, sent as every queued notice is.
+        let mut did = if restart { self.read_told(settings).await? } else { Vec::new() };
         let Some(owner) = settings.text(Text::FeishuOwner) else {
             self.memory.lock().unwrap().listeners.clear();
-            return Ok(Vec::new());
+            return Ok(did);
         };
         let now = self.now();
         let feishu = Feishu { programs: self.host.programs(), owner, offset: self.host.utc_offset(now), now };
         let heard = self.listened(&feishu, restart, settings.ms(Time::ListenBound));
-        let mut did = Vec::new();
         for (key, said) in heard.exited.iter().chain(&heard.unready) {
-            let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-            let failing = log.failing.contains_key(&notice::listen_key(key));
+            let (log, listen) = (self.state::<NoticeLog>(notice::notices_id()).await?, Key::Listen(key.to_string()));
+            let failing = log.failing.contains_key(&listen);
             if heard.exited.iter().any(|(k, _)| k == key) || !failing {
                 did.push(json!({ "listener": key, "down": said }));
             }
             if !failing {
-                let fail = notice::Fail { key: notice::listen_key(key), said: said.clone() };
-                self.submit::<notice::RecordFailed>(fail).await?;
+                self.submit::<notice::RecordFailed>(notice::Fail { key: listen, said: said.clone() }).await?;
             }
         }
         for key in &heard.ready {
             did.push(json!({ "listener": key, "ready": true }));
-            self.submit::<notice::RecordListening>(notice::Listen { key: notice::listen_key(key) }).await?;
+            self.submit::<notice::RecordListening>(notice::Listen { key: Key::Listen(key.to_string()) }).await?;
         }
         let mut taps: Vec<Tap> = heard.taps.iter().filter_map(|l| feishu::tap(l)).collect();
         taps.sort_by_key(|t| t.at);
@@ -117,6 +117,8 @@ impl App {
         }
         // Boxed, as the tick boxes this: inline, its future grows past a scenario thread's stack.
         did.extend(Box::pin(self.chat_turns(&feishu, settings)).await?);
+        // What this pass queued, and what failed before: each tried once a pass.
+        did.extend(self.send_queued(&feishu).await?);
         Ok(did)
     }
 
@@ -194,9 +196,8 @@ impl App {
         did[if refused { "refused" } else { "did" }] = json!(note);
         if let (Some(token), Some(c)) = (&t.token, card) {
             let shown = feishu::noted(self.card_now(feishu, c).await?, &note, refused);
-            if let Err(said) = feishu.answer(token, &shown) {
-                did["unanswered"] = json!(said);
-            }
+            let tap = notice::Tap { token: token.clone(), card: shown };
+            self.queue(vec![(Key::Ack(t.event_id.clone()), Notice::Tap(tap))]).await?;
         }
         Ok(did)
     }
@@ -312,13 +313,13 @@ impl App {
 
     /// The card `sent` is as what it shows stands now.
     async fn card_now(&self, feishu: &Feishu<'_>, sent: &Sent) -> Answer<Value> {
-        if let Some(a) = &sent.ask
+        if let Notice::Ask(a) = &sent.notice
             && let Some((checkout, number)) = a.issue.rsplit_once('#')
         {
             let history = self.issue_history(checkout, number.parse().unwrap_or_default()).await?;
             return Ok(feishu.ask_now(a, notice::outcome(history, a.since).as_ref()));
         }
-        if let Some(d) = &sent.digest {
+        if let Notice::Digest(d) = &sent.notice {
             let mut o = self.overrules().await?;
             return Ok(feishu.digest(d, &self.overruled_on(&mut o, d).await?));
         }
@@ -347,8 +348,10 @@ impl App {
                 Some(kept) => return Ok(Some(kept)),
                 None => Err(if told.is_some() { NO_CHAT } else { UNQUOTED }.to_string()),
             },
-            Some(Sent { ask: Some(a), .. }) => self.act(Act::CommentReady, &a.issue, Some(text), None).await?,
-            Some(Sent { digest: Some(d), .. }) => match d.entries.as_slice() {
+            Some(Sent { notice: Notice::Ask(a), .. }) => {
+                self.act(Act::CommentReady, &a.issue, Some(text), None).await?
+            }
+            Some(Sent { notice: Notice::Digest(d), .. }) => match d.entries.as_slice() {
                 [e] => self.act(Act::Overrule, &e.id, Some(text), None).await?,
                 es => Err(format!("这张卡片有 {} 条决定，请写在要推翻的那条下面的「推翻」表单里", es.len())),
             },
@@ -361,10 +364,9 @@ impl App {
             Ok(done) => (format!("已收到：{}", done.said), false),
             Err(why) => (why.clone(), true),
         };
-        let mut did = json!({ "message": m.id, "quoted": m.quoted, if refused { "refused" } else { "did" }: reply });
-        if let Err(said) = feishu.reply(&m.id, &reply) {
-            did["unreplied"] = json!(said);
-        }
+        let did = json!({ "message": m.id, "quoted": m.quoted, if refused { "refused" } else { "did" }: reply });
+        let ack = Reply { to: m.id.clone(), text: reply.clone(), markdown: false };
+        self.queue(vec![(Key::Ack(m.id.clone()), Notice::Reply(ack))]).await?;
         Ok(Some(did))
     }
 
@@ -375,7 +377,7 @@ impl App {
         let (Some(from), Some(card)) = (log.heard_until, log.cards().max_by_key(|s| s.at)) else {
             return Ok(Vec::new());
         };
-        let key = notice::listen_key("listing");
+        let key = Key::Listen("listing".into());
         let listed = match feishu.since(&card.message_id, from - LIST_SLACK) {
             Ok(listed) => listed,
             Err(said) => {
@@ -406,6 +408,9 @@ struct Done {
 
 /// Whether `on` is what card `sent` is about: its ask's issue, or a record of its digest's.
 fn on_card(sent: &Sent, on: &str) -> bool {
-    sent.ask.as_ref().is_some_and(|a| a.issue == on)
-        || sent.digest.as_ref().is_some_and(|d| d.entries.iter().any(|e| e.id == on))
+    match &sent.notice {
+        Notice::Ask(a) => a.issue == on,
+        Notice::Digest(d) => d.entries.iter().any(|e| e.id == on),
+        _ => false,
+    }
 }
