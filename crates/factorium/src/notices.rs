@@ -68,7 +68,14 @@ impl App {
         let feishu = Feishu { programs: self.host.programs(), owner, offset, now };
         let mut log = self.state::<NoticeLog>(notice::notices_id()).await?;
         for a in self.ask_notices().await? {
-            self.send_once(&feishu, &log, Key::ask(&a), Notice::Ask(a), &mut did).await?;
+            self.send_once(
+                &feishu,
+                &log,
+                Key::Ask { issue: a.issue.clone(), since: a.since },
+                Notice::Ask(a),
+                &mut did,
+            )
+            .await?;
         }
         let w = self.state::<watch::Watches>(watch::watch_id()).await?;
         // Whether doctor showed it or not (the watch may run doctor too); a day back at most, so

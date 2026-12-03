@@ -149,11 +149,6 @@ pub enum Key {
 }
 
 impl Key {
-    /// Ask `a`'s.
-    pub fn ask(a: &Ask) -> Key {
-        Key::Ask { issue: a.issue.clone(), since: a.since }
-    }
-
     /// Whether it is a listener's, not a notice's.
     pub fn listener(&self) -> bool {
         matches!(self, Key::Listen(_))
@@ -349,11 +344,6 @@ impl Notices {
     }
 }
 
-/// An answer followed under its key once kept as `follow:<answer>`: the answer's id.
-fn answer_of(key: &str) -> String {
-    key.strip_prefix("follow:").unwrap_or(key).to_string()
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum NoticeEvent {
@@ -429,7 +419,8 @@ impl Aggregate for NoticeLog {
                 s.heard_until.get_or_insert(at);
             }
             NoticeEvent::Followed(StartFollow { answer, follow }) => {
-                s.follows.insert(answer_of(&answer), follow);
+                // Kept once as `follow:<answer>`.
+                s.follows.insert(answer.strip_prefix("follow:").unwrap_or(&answer).into(), follow);
             }
             NoticeEvent::Told { key, tell } => {
                 s.queued.insert(key, Notice::Tell(tell));
