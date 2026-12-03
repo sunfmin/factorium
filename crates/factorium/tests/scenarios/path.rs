@@ -65,15 +65,8 @@ async fn an_issue_goes_from_ready_to_landed_promoted_and_cut() {
     // where its keg is, to check PATH links into it (it has no programs),
     // to prove its factorium on the database, or else remove the kegs
     // before it (it has none).
-    let installs = [
-        "update --quiet",
-        "list --formula web",
-        "install web",
-        "list --versions web",
-        "--cellar web",
-        "--cellar web",
-        "--cellar web",
-    ];
+    let installs =
+        ["update --quiet", "list --formula web", "install web", "list --versions web", "--cellar web", "--cellar web"];
     assert_eq!(w.host.brewed(), installs);
 }
 
