@@ -29,7 +29,7 @@ pub(crate) use fetch::Fetched;
 pub(crate) use mutants::Listing;
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::Steps;
+use factorium_domain::daemon::{Step, Steps};
 use factorium_domain::declared::Gating;
 use factorium_domain::doctor::Stuck;
 use factorium_domain::heavy::Ends;
@@ -43,7 +43,6 @@ use factorium_host::{Git, Lag, NoMerge, Ran};
 use factum::Uuid;
 use serde_json::{Value, json};
 
-use crate::daemon::Tick;
 use crate::gate::{At, Gated};
 use crate::heavy::{OnEnded, Took};
 use crate::lock::{self, Taken};
@@ -147,6 +146,18 @@ enum Then {
     Promote { base: String, by_hand: bool, _lock: Held },
 }
 
+/// What the tick's pass over the lines did ([`App::lines`]).
+pub(crate) struct Pass {
+    /// What landed, or left the line.
+    pub landed: Vec<Value>,
+    /// Every other move that finished, was carried or failed, and each base that followed.
+    pub lines: Vec<Value>,
+    /// Each checkout's fetch, with its ms.
+    pub fetched: Vec<Fetched>,
+    /// Each move that took [`MOVE_KEPT_MS`] or more, with its ms, in order.
+    pub moves: Vec<Step>,
+}
+
 /// How a move's gate ended: answered as it was asked (waited on, or green already), or its
 /// steps beside the ticks ran so, or were ended before.
 enum GateEnded {
@@ -160,12 +171,12 @@ impl App {
     /// and ended, finished; each checkout's landing stack, then each one's
     /// promotion and cut as its line says each is due, but none of a kind
     /// whose move of that checkout runs on ([`App::runs`]); then its local base following origin's
-    /// as last fetched, whatever left it behind. Keeps in `t` what landed, what else moved, each
+    /// as last fetched, whatever left it behind. Answers what landed, what else moved, each
     /// fetch, and each move that took [`MOVE_KEPT_MS`] or more.
-    pub(crate) async fn lines(&self, checkouts: &[Checkout], t: &mut Tick) -> Answer<()> {
-        t.fetched = self.fetch_lines(checkouts).await?;
+    pub(crate) async fn lines(&self, checkouts: &[Checkout]) -> Answer<Pass> {
+        let fetched = self.fetch_lines(checkouts).await?;
         let listed = self.mutants_ended();
-        let (landed, lines, mut moves) = (&mut t.landed, &mut t.lines, Steps::at(self.now()));
+        let (mut landed, mut lines, mut moves) = (Vec::new(), Vec::new(), Steps::at(self.now()));
         for (moving, ended) in self.beside::<Moving>(|_| true, false).await? {
             let what = format!("finishing the {} of {}", moving.kind().name(), moving.checkout);
             lines.extend(self.gate_finish(moving, GateEnded::Beside(ended)).await?.ok());
@@ -196,8 +207,8 @@ impl App {
             lines.extend(follow_base(c, &self.host.git(&c.path), &c.fetched_base()));
         }
         self.mutants_unread(&listed);
-        t.moves = moves.all.into_iter().filter(|m| m.ms >= MOVE_KEPT_MS).collect();
-        Ok(())
+        let moves = moves.all.into_iter().filter(|m| m.ms >= MOVE_KEPT_MS).collect();
+        Ok(Pass { landed, lines, fetched, moves })
     }
 
     /// Whether a promotion or a cut of `c`, `mv`, runs on: its steps beside the ticks, or for a
