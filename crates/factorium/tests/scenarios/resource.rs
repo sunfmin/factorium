@@ -391,3 +391,43 @@ async fn a_gate_naming_a_resource_the_host_does_not_declare_is_red_with_the_fix(
     assert!(red.contains("[gate] resources: the host declares no resource MAC"), "{red}");
     assert!(red.contains("factorium settings --resource MAC --slots 1"), "{red}");
 }
+
+/// `slots = n` across a release (ADR 0011): the worker's own commands inside its hold took no
+/// slot of their own, so the hold keeps its slot until the last of them ends.
+#[tokio::test]
+async fn a_release_while_own_commands_run_inside_the_hold_keeps_its_slot_until_the_last_ends() {
+    let w = World::new();
+    declare(&w, &["FMGG"]).await;
+    let (me, other) = (Uuid::now_v7(), Uuid::now_v7());
+    w.app.worker_hold(me, &["FMGG".into()], 60 * 60_000, None).await.unwrap();
+    let dirs = [w.dir.join("first"), w.dir.join("second")];
+    let lines = dirs.clone().map(|d| w.holds(&d));
+    let clis: [_; 2] = std::array::from_fn(|_| w.run());
+    let first = clis[0].worker_exclusive_as(Some(me), &w.dir, &lines[0], on(&["FMGG"]));
+    let second = clis[1].worker_exclusive_as(Some(me), &w.dir, &lines[1], on(&["FMGG"]));
+    let looks = async {
+        for d in &dirs {
+            until_file(&d.join("started")).await;
+        }
+        let released = w.app.worker_release(me, "FMGG").await.unwrap();
+        assert_eq!(whats(&resource(&w, "FMGG").await["holders"]), ["hold of FMGG"], "one holder");
+        let mut waits = released["waits_for"].as_array().map(|c| whats(&Value::Array(c.clone()))).unwrap_or_default();
+        waits.sort();
+        let mut both = lines.to_vec();
+        both.sort();
+        assert_eq!(waits, both, "it is releasing, waiting for both: {released}");
+        std::fs::write(dirs[0].join("release"), "").unwrap();
+        w.gone(&lines[0]).await;
+        assert_eq!(whats(&resource(&w, "FMGG").await["holders"]), ["hold of FMGG"], "held for the second");
+        std::fs::write(dirs[1].join("release"), "").unwrap();
+        w.gone(&lines[1]).await;
+        assert!(resource(&w, "FMGG").await["holders"].as_array().unwrap().is_empty(), "the slot is free");
+        let held = w.app.worker_hold(other, &["FMGG".into()], 60_000, None).await.unwrap();
+        assert_eq!(held["held"]["worker"], other.to_string(), "{held}");
+    };
+    let (first, second, ()) =
+        tokio::time::timeout(STUCK, async { tokio::join!(first, second, looks) }).await.expect("both end");
+    for r in [first, second] {
+        assert_eq!(r.unwrap()["ok"], true);
+    }
+}
