@@ -108,17 +108,13 @@ impl crate::App {
         self.submit::<NoteSwap>(swap).await
     }
 
-    /// Removes the kegs of versions before the one `me` (canonical) runs
-    /// from, once the link names it: kept by the install that brought it,
-    /// no longer needed once it ticked well.
-    async fn prune(&self, me: &Path) {
-        let Some(keg) = me.parent().and_then(Path::parent).map(Path::to_path_buf) else { return };
+    /// Removes the kegs of versions before `keg`, once the link names it: kept by the install
+    /// that brought it, to link back to, no longer needed ([`factorium_host::Brew::prune`]).
+    pub(crate) async fn prune(&self, keg: Option<PathBuf>) {
         let host = self.host.clone();
-        let pruned = tokio::task::spawn_blocking(move || host.brew().prune(&keg)).await;
-        match pruned.unwrap_or_else(|e| Err(format!("pruning panicked: {e}"))) {
-            Ok(gone) if gone.is_empty() => {}
-            Ok(gone) => eprintln!("removed the kegs of {} before it: {}", me.display(), gone.join(", ")),
-            Err(e) => eprintln!("prune {}: {e}", me.display()),
+        let pruned = tokio::task::spawn_blocking(move || keg.map_or(Ok(()), |k| host.brew().prune(&k))).await;
+        if let Ok(Err(e)) = pruned {
+            eprintln!("removing the kegs before: {e}");
         }
     }
 
@@ -146,7 +142,7 @@ impl crate::App {
         let Some(error) = error else {
             let _ = self.keep(&me).inspect_err(|e| eprintln!("keep {}: {e}", me.display()));
             if !self.is_kept(&me) {
-                self.prune(&me).await;
+                self.prune(me.parent().and_then(Path::parent).map(Path::to_path_buf)).await;
             }
             // The kept binary runs only as a rollback execs it, handed the rollback to record.
             let rolled_back = self.is_kept(&me).then(|| self.handoff().map(|h| h.rolled_back)).flatten();

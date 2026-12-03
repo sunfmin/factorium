@@ -127,11 +127,7 @@ impl App {
             let proof = self.proves_formula(formula, version);
             if proof.is_none() {
                 // Nothing proves it, so nothing is linked back to: the kegs before it go now.
-                let (host, f, v) = (self.host.clone(), formula.clone(), version.to_string());
-                let prune = move || host.brew().keg(&f, &v).map(|keg| host.brew().prune(&keg));
-                if let Some(Err(e)) = tokio::task::spawn_blocking(prune).await.ok().flatten() {
-                    eprintln!("removing the kegs before {formula} {version}: {e}");
-                }
+                self.prune(self.host.brew().keg(formula, version)).await;
             }
             Ok((tagged, Some((formula.clone(), proof))))
         };

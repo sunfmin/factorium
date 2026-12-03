@@ -96,12 +96,9 @@ impl Brew<'_> {
     pub fn link_back(&self, keg: &Path) -> Result<(), String> {
         let name = keg.parent().and_then(Path::file_name).ok_or_else(|| format!("{} is no keg", keg.display()))?;
         let prefix = PathBuf::from(self.brew(&["--prefix"])?.trim());
-        let root = prefix.canonicalize().unwrap_or_else(|_| prefix.clone());
-        // Relative, as Homebrew links, where the keg is under the prefix: `up` levels from the link's dir.
-        let to = |up: usize, rest: &Path| match keg.strip_prefix(&root) {
-            Ok(rel) => (0..up).fold(PathBuf::new(), |p, _| p.join("..")).join(rel).join(rest),
-            Err(_) => keg.join(rest),
-        };
+        // Relative, as Homebrew links: `up` levels from the link's dir to the prefix.
+        let rel = keg.strip_prefix(prefix.canonicalize().unwrap_or_default()).unwrap_or(keg).to_path_buf();
+        let to = |up: usize, rest: &Path| (0..up).fold(PathBuf::new(), |p, _| p.join("..")).join(&rel).join(rest);
         let mut links = vec![(prefix.join("opt").join(name), to(1, Path::new("")))];
         let programs = std::fs::read_dir(keg.join("bin")).map_err(|e| format!("{}: {e}", keg.join("bin").display()))?;
         for p in programs.flatten() {
@@ -123,29 +120,23 @@ impl Brew<'_> {
     /// Removes each keg of `keg`'s formula of a version before `keg`'s
     /// (canonical, `<cellar>/<formula>/<version>`), once the opt link names
     /// it: what an install kept to link back to, no longer needed. A newer
-    /// one, refused and linked back from, stays. Answers the versions
-    /// removed; none while the opt link names another.
-    pub fn prune(&self, keg: &Path) -> Result<Vec<String>, String> {
-        let (Some(kegs), Some(name)) = (keg.parent(), keg.parent().and_then(Path::file_name)) else {
-            return Ok(Vec::new());
-        };
+    /// one, refused and linked back from, stays; nothing goes while the opt
+    /// link names another.
+    pub fn prune(&self, keg: &Path) -> Result<(), String> {
+        let Some(kegs) = keg.parent() else { return Ok(()) };
+        let name = kegs.file_name().unwrap_or_default();
         let prefix = PathBuf::from(self.brew(&["--prefix"])?.trim());
         if prefix.join("opt").join(name).canonicalize().ok().as_deref() != Some(keg) {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let mine = numbers(&keg.file_name().unwrap_or_default().to_string_lossy());
-        let mut removed = Vec::new();
         for other in std::fs::read_dir(kegs).map_err(|e| format!("{}: {e}", kegs.display()))?.flatten() {
             let path = other.path();
-            let before = numbers(&other.file_name().to_string_lossy()) < mine;
-            if !before || path.canonicalize().ok().as_deref() == Some(keg) || !path.is_dir() {
-                continue;
+            if path.is_dir() && numbers(&other.file_name().to_string_lossy()) < mine {
+                std::fs::remove_dir_all(&path).map_err(|e| format!("removing {}: {e}", path.display()))?;
             }
-            std::fs::remove_dir_all(&path).map_err(|e| format!("removing {}: {e}", path.display()))?;
-            removed.push(other.file_name().to_string_lossy().into_owned());
         }
-        removed.sort();
-        Ok(removed)
+        Ok(())
     }
 
     /// Whether Homebrew has `version` (a tag such as `v0.1.1`) of `formula`
@@ -213,12 +204,6 @@ impl Brew<'_> {
             .filter(|l| l.contains("brew") && l.split_whitespace().any(|w| w.rsplit('/').next() == Some(name)))
             .map(|l| format!("; held by {l}"))
             .collect()
-    }
-
-    /// The program `name` that `formula`, as Homebrew links it now, has, if it has one.
-    pub fn bin(&self, formula: &str, name: &str) -> Option<PathBuf> {
-        let prefix = self.brew(&["--prefix", formula]).ok()?;
-        Some(Path::new(prefix.trim()).join("bin").join(name)).filter(|b| b.is_file())
     }
 
     /// Where Homebrew links the program `me` (a path canonical, as

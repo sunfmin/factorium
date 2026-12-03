@@ -191,12 +191,12 @@ fn a_refused_version_is_linked_back_to_the_keg_before_as_brew_links() {
 fn the_kegs_before_go_only_once_the_link_names_the_keg_kept() {
     let (brew, old) = two_kegs("prune");
     let new = brew.root.join("Cellar/factorium/0.1.177").canonicalize().unwrap();
-    assert_eq!(Brew(&brew).prune(&old).unwrap(), Vec::<String>::new(), "the link names another");
-    assert!(new.exists());
+    Brew(&brew).prune(&old).unwrap();
+    assert!(old.exists() && new.exists(), "the link names another");
     Brew(&brew).link_back(&old).unwrap();
-    assert_eq!(Brew(&brew).prune(&old).unwrap(), Vec::<String>::new(), "a newer keg, refused, stays");
-    assert!(new.exists());
+    Brew(&brew).prune(&old).unwrap();
+    assert!(old.exists() && new.exists(), "a newer keg, refused, stays");
     Brew(&brew).link_back(&new).unwrap();
-    assert_eq!(Brew(&brew).prune(&new).unwrap(), ["0.1.176"]);
+    Brew(&brew).prune(&new).unwrap();
     assert!(!old.exists() && new.exists());
 }
