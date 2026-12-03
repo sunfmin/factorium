@@ -46,7 +46,7 @@ fn a_chat_turn_its_user_interrupts_ends_with_what_it_said_so_far() {
     text.extend(rest.iter().map(|l| format!("{l}\n")));
     std::fs::write(&file, text).unwrap();
 
-    assert_eq!(chatted(&home, "look", at), ("looking".into(), 1000, 50, true));
+    assert_eq!(chatted(&home, "look", at), ("looking".into(), 15, 11, true));
     let _ = std::fs::remove_dir_all(&kept);
 }
 

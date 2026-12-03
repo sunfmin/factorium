@@ -53,7 +53,7 @@ async fn starts_while_it_runs(w: &World, dir: &Path, kind: &str) -> Vec<Value> {
     assert!(w.app.moves_run() && !dir.join("release").exists());
     assert_eq!(w.recorded(kind), 0, "not before its steps end");
     std::fs::write(dir.join("release"), "").unwrap();
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("its steps end");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
     let t = w.tick_alone().await;
     assert_eq!(w.recorded(kind), 1, "the tick after its steps ended records it: {:?}", t.lines);
     assert!(!w.app.moves_run());
@@ -143,7 +143,7 @@ async fn a_worker_lands_while_a_promotions_slow_gate_runs_and_the_base_moves_to_
     assert_eq!(w.remote_tip("web", "main"), main, "the base waits for the slow gate");
     assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "no second promotion of web starts beside it");
     std::fs::write(dir.join("release"), "").unwrap();
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("its gate ends");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its gate ends");
     let t = w.tick_alone().await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == read.as_str()), "{:?}", t.lines);
     assert_eq!(w.remote_tip("web", "main"), read, "the base moves to the tip it read, not past it");
@@ -170,7 +170,7 @@ async fn two_workers_land_while_a_cut_waits_on_its_remote_step_and_their_promoti
     assert!(w.app.moves_run() && !dir.join("release").exists(), "the cut runs on");
     assert_eq!(queued_of_web(&w).await, ["cut of web"], "no second cut of web starts beside it");
     std::fs::write(dir.join("release"), "").unwrap();
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("its steps end");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
     let t = w.tick_alone().await;
     let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("the cut: {:?}", t.lines));
     assert_eq!((&cut["version"], &cut["commit"]), (&"v0.1.0".into(), &one.as_str().into()), "of the base it read");

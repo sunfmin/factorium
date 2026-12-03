@@ -1,0 +1,231 @@
+//! What runs beside the daemon's ticks, kept in one place: each item registered as the kind of
+//! work it is ([`Work`]), which says what a restart does about it ([`Restart`]). The questions
+//! over all of them are answered here, once: may the daemon restart now
+//! ([`App::restart_held`]), until every one has ended ([`App::held_ended`],
+//! [`App::beside_ended`]), and collect what ended ([`App::beside_collect`]). What an item did is
+//! read by its kind's own module.
+//!
+//! Not registered, as nothing of theirs ends in this process: an owner's chat turn runs in its
+//! session, which outlives the daemon, and the next daemon reads its end from the store; the
+//! Feishu listeners run for the daemon's life, a restart ends them and the next daemon starts
+//! its own.
+
+use std::future::Future;
+use std::path::Path;
+
+use tokio::sync::watch;
+use tokio::task::{JoinError, JoinHandle};
+
+use crate::App;
+
+/// A task beside the ticks: what it answers once it ends, and its end, which can be waited on.
+pub(crate) struct Task<T> {
+    run: JoinHandle<T>,
+    /// Closed once it ended: nothing is sent on it.
+    ended: watch::Receiver<()>,
+}
+
+impl<T: Send + 'static> Task<T> {
+    /// `f`, run on a thread of its own.
+    pub(crate) fn blocking(f: impl FnOnce() -> T + Send + 'static) -> Self {
+        let (done, ended) = watch::channel(());
+        let run = tokio::task::spawn_blocking(move || {
+            let _done = done;
+            f()
+        });
+        Task { run, ended }
+    }
+
+    /// `f`, run on the runtime.
+    pub(crate) fn spawn(f: impl Future<Output = T> + Send + 'static) -> Self {
+        let (done, ended) = watch::channel(());
+        let run = tokio::spawn(async move {
+            let _done = done;
+            f.await
+        });
+        Task { run, ended }
+    }
+
+    /// Whether it ended, though its handle may not show finished yet.
+    pub(crate) fn is_ended(&self) -> bool {
+        self.ended.has_changed().is_err()
+    }
+
+    /// What it answered, once it ended.
+    pub(crate) async fn result(self) -> Result<T, JoinError> {
+        self.run.await
+    }
+}
+
+/// What a restart of the daemon does about an item beside the ticks: said per kind where it is
+/// registered ([`Work::restart`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Restart {
+    /// A restart ends it; the next daemon starts it again if it is still due.
+    Ends,
+    /// A restart waits until it ended, after any tick: else the next daemon would do it again.
+    Ended,
+    /// A restart waits until a tick collected what it did. After a failed tick it does not wait,
+    /// as only a good tick collects: the restart ends it, and the next binary does it again.
+    Collected,
+}
+
+/// A kind of work beside the ticks, as its own module keeps it.
+pub(crate) trait Kind: Sized {
+    fn of(w: Work) -> Option<Self>;
+    fn peek(w: &Work) -> Option<&Self>;
+}
+
+/// Registers each kind: its variant of [`Work`], and where its module keeps its [`Task`].
+macro_rules! kinds {
+    ($($kind:ident($ty:ty) => |$k:ident| $task:expr),* $(,)?) => {
+        /// An item beside the ticks, by its kind.
+        pub(crate) enum Work {
+            $($kind($ty),)*
+        }
+
+        $(
+            impl Kind for $ty {
+                fn of(w: Work) -> Option<Self> {
+                    match w {
+                        Work::$kind(k) => Some(k),
+                        _ => None,
+                    }
+                }
+                fn peek(w: &Work) -> Option<&Self> {
+                    match w {
+                        Work::$kind(k) => Some(k),
+                        _ => None,
+                    }
+                }
+            }
+        )*
+
+        impl Work {
+            /// Its task's end.
+            fn ended(&self) -> &watch::Receiver<()> {
+                match self {
+                    $(Work::$kind($k) => &$task.ended,)*
+                }
+            }
+        }
+    };
+}
+
+kinds! {
+    Heavy(crate::heavy::Beside) => |b| b.0.run,
+    Proof(crate::line::Proving) => |p| p.proof,
+    Listing(crate::line::Listing) => |l| l.said,
+    Typing(crate::session::Typing) => |t| t.run,
+    Upgrade(crate::upgrade::Upgrading) => |u| u.0,
+}
+
+impl Work {
+    /// What a restart does about it, by its kind.
+    pub(crate) fn restart(&self) -> Restart {
+        match self {
+            // Idle work gives way to anything: the next daemon runs it again once due.
+            Work::Heavy(_) if !self.moves_line() => Restart::Ends,
+            // A line move's steps, a cut's proof and a promotion's mutants listed: what each did
+            // moves the line once a tick reads it.
+            Work::Heavy(_) | Work::Proof(_) | Work::Listing(_) => Restart::Collected,
+            // Messages typed at sessions: the next daemon would type them again.
+            Work::Typing(_) => Restart::Ended,
+            // The upgrade from the tap: its record keeps the next `upgrade_every` away, and what
+            // it links is swapped to once recorded; ended halfway, brew may leave a keg half made.
+            Work::Upgrade(_) => Restart::Collected,
+        }
+    }
+
+    /// Whether it is a move of a line: its steps, a cut's proof, or a promotion's mutants listed.
+    fn moves_line(&self) -> bool {
+        match self {
+            Work::Heavy(b) => matches!(b.1, crate::heavy::For::Line(_)),
+            Work::Proof(_) | Work::Listing(_) => true,
+            Work::Typing(_) | Work::Upgrade(_) => false,
+        }
+    }
+
+    fn is_ended(&self) -> bool {
+        self.ended().has_changed().is_err()
+    }
+
+    /// The work dir it runs in, which the sweep leaves.
+    pub(crate) fn dir(&self) -> Option<&Path> {
+        match self {
+            Work::Heavy(b) => Some(b.dir()),
+            Work::Listing(l) => Some(&l.dir),
+            _ => None,
+        }
+    }
+}
+
+impl App {
+    /// Registers `w` beside the ticks.
+    pub(crate) fn beside_add(&self, w: Work) {
+        self.memory.lock().unwrap().beside.push(w);
+    }
+
+    /// Takes each item of kind `K` that `pick` picks, ended or not.
+    pub(crate) fn beside_take<K: Kind>(&self, pick: impl Fn(&K) -> bool) -> Vec<K> {
+        self.take_where(|w| K::peek(w).is_some_and(&pick))
+    }
+
+    /// Collects what ended: takes each item of kind `K` that `pick` picks, once it ended.
+    pub(crate) fn beside_collect<K: Kind>(&self, pick: impl Fn(&K) -> bool) -> Vec<K> {
+        self.take_where(|w| w.is_ended() && K::peek(w).is_some_and(&pick))
+    }
+
+    /// Whether an item of kind `K` that `pick` picks is kept beside the ticks, ended or not.
+    pub(crate) fn beside_any<K: Kind>(&self, pick: impl Fn(&K) -> bool) -> bool {
+        !self.beside_find::<K, _>(|k| pick(k).then_some(())).is_empty()
+    }
+
+    /// What `f` answers of each item of kind `K` it answers of.
+    pub(crate) fn beside_find<K: Kind, R>(&self, f: impl Fn(&K) -> Option<R>) -> Vec<R> {
+        self.memory.lock().unwrap().beside.iter().filter_map(|w| K::peek(w).and_then(&f)).collect()
+    }
+
+    /// Whether what runs beside the ticks holds a restart back now, as its kind's [`Restart`]
+    /// says: after a `failed` tick, only what must end first.
+    pub fn restart_held(&self, failed: bool) -> bool {
+        self.memory.lock().unwrap().beside.iter().any(|w| match w.restart() {
+            Restart::Ends => false,
+            Restart::Ended => !w.is_ended(),
+            Restart::Collected => !failed,
+        })
+    }
+
+    /// Whether a line moves beside the ticks: its steps, a cut's proof, or a promotion's mutants
+    /// listed, until the next pass over the lines reads it.
+    pub fn moves_run(&self) -> bool {
+        self.memory.lock().unwrap().beside.iter().any(Work::moves_line)
+    }
+
+    /// Until every item beside the ticks that a restart waits for has ended, as it runs now:
+    /// the next tick collects what it did. A scenario waits on this, not on ticks in a loop.
+    pub async fn held_ended(&self) {
+        self.until_ended(|w| w.restart() != Restart::Ends).await
+    }
+
+    /// Until every item beside the ticks has ended, idle work too.
+    pub async fn beside_ended(&self) {
+        self.until_ended(|_| true).await
+    }
+
+    /// Until every item beside the ticks that `pick` picks has ended.
+    pub(crate) async fn until_ended(&self, pick: impl Fn(&Work) -> bool) {
+        let ended: Vec<_> = {
+            let m = self.memory.lock().unwrap();
+            m.beside.iter().filter(|w| pick(w)).map(|w| w.ended().clone()).collect()
+        };
+        for mut ended in ended {
+            // Nothing is sent on it: it answers once its sender is dropped.
+            let _ = ended.changed().await;
+        }
+    }
+
+    fn take_where<K: Kind>(&self, pick: impl Fn(&Work) -> bool) -> Vec<K> {
+        self.memory.lock().unwrap().beside.extract_if(.., |w| pick(w)).filter_map(K::of).collect()
+    }
+}

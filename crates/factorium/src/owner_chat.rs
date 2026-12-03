@@ -76,7 +76,7 @@ impl App {
         turn: &owner_chat::Turn,
     ) -> Answer<Option<Ended>> {
         let ms = (self.now() - turn.started).max(0) as u64;
-        let Some(s) = self.chat_session(settings, c) else {
+        let Some(s) = self.chat_session(c) else {
             return Ok(Some(Ended::failed("its session has no terminal; say it again".into(), ms)));
         };
         if self.gone(&s) == Ok(true) {
@@ -140,7 +140,7 @@ impl App {
         c: &owner_chat::Chat,
     ) -> Answer<Vec<Value>> {
         let (fresh, given) = owner_chat::next(&c.waiting);
-        let mut session = self.chat_session(settings, c);
+        let mut session = self.chat_session(c);
         if let Some(s) = session.take_if(|_| !fresh.is_empty()) {
             let _ = self.close_terminal(s.terminal());
         }
@@ -169,7 +169,7 @@ impl App {
             (None, Some(Ok((terminal, id)))) => {
                 let open = owner_chat::Open { chat: chat.into(), terminal: terminal.clone(), session: id.clone() };
                 self.submit::<owner_chat::OpenChat>(open).await?;
-                Session::of_chat(&terminal, ON, self.home_at(ON, None), &chat_dir(settings), &id)
+                Session::of_chat(&terminal, ON, self.home_at(ON, None), &id)
             }
             (None, opened) => {
                 let why = opened.and_then(Result::err).map_or_else(|| "no terminal was opened".into(), |r| r.message);
@@ -193,9 +193,9 @@ impl App {
     }
 
     /// Chat `c`'s session, as its terminal runs it; none while it has no terminal.
-    fn chat_session(&self, settings: &Settings, c: &owner_chat::Chat) -> Option<Session> {
+    fn chat_session(&self, c: &owner_chat::Chat) -> Option<Session> {
         let (terminal, id) = (c.terminal.as_deref()?, c.session.as_deref()?);
-        Some(Session::of_chat(terminal, ON, self.home_at(ON, None), &chat_dir(settings), id))
+        Some(Session::of_chat(terminal, ON, self.home_at(ON, None), id))
     }
 
     /// A terminal opened in `owner_chat_dir` running Claude Code on the account stablehand

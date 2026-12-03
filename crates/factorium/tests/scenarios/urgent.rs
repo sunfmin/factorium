@@ -174,7 +174,7 @@ async fn an_urgent_landing_lands_next_after_the_gate_already_running_before_the_
     let line: Vec<_> =
         rows(&landing).iter().map(|l| (l["issue"].clone(), l["place"].clone(), l["urgent"].clone())).collect();
     assert_eq!(line[0], (Value::from("web#4"), Value::from(1), Value::from(true)), "{landing}");
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("#1's gate ends");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("#1's gate ends");
     let mut order = Vec::new();
     let mut went = Value::Null;
     while order.len() < 4 {

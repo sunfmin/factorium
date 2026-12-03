@@ -42,7 +42,7 @@ async fn cut_by_hand_while_the_daemons_cut_runs_is_refused_and_one_version_commi
     let why = refused["why"].as_str().unwrap();
     assert!(why.starts_with("a cut of web runs: the daemon's cut, pid "), "{why}");
     std::fs::write(dir.join("release"), "").unwrap();
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("its steps end");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
     let t = w.tick_alone().await;
     let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("the cut: {:?}", t.lines));
     assert_eq!(cut["version"], "v0.1.0", "{cut}");
@@ -74,7 +74,7 @@ async fn the_daemon_starts_no_cut_while_cut_by_hand_runs() {
     let (cut, t) = tokio::time::timeout(STUCK, async { tokio::join!(by_hand, ticks) }).await.expect("ends");
     assert!(!t.lines.iter().any(|l| l["cut"] == "web"), "{:?}", t.lines);
     assert_eq!(cut.unwrap()["version"], "v0.1.0");
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("nothing runs on");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("nothing runs on");
     assert_eq!(runs(&dir), 1, "one cut ran its steps");
     assert!(!w.tick().await.lines.iter().any(|l| l["cut"] == "web"), "nothing left to cut");
 }

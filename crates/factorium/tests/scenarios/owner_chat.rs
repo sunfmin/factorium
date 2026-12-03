@@ -144,7 +144,7 @@ async fn an_unquoted_message_is_typed_into_a_session_in_an_orca_terminal_and_its
     let d = w.doctor().await;
     assert_eq!(
         d["owner_chat"]["last_day"],
-        json!({ "turns": 1, "ms": d["owner_chat"]["last_day"]["ms"], "tokens_in": 1000, "tokens_out": 50 })
+        json!({ "turns": 1, "ms": d["owner_chat"]["last_day"]["ms"], "tokens_in": 15, "tokens_out": 11 })
     );
     assert!(w.finding("owner_chat").await.is_none());
 }

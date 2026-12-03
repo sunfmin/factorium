@@ -5,7 +5,9 @@
 
 use serde_json::Value;
 
-use crate::fixture::{LOOK, NEEDS_NEWER, STUCK, World};
+use factorium::Refusal;
+
+use crate::fixture::{LOOK, NEEDS_NEWER, OPENS, STUCK, World, bounded, paused};
 
 /// Ticks until the upgrade from the tap that a tick started ends: what that tick answered of it.
 async fn upgraded(w: &World) -> Value {
@@ -106,4 +108,41 @@ async fn a_host_that_cuts_the_daemons_formula_installs_it_only_at_the_cut() {
         w.advance(61);
     }
     assert!(!w.host.brewed().iter().any(|b| b.starts_with("upgrade")), "{:?}", w.host.brewed());
+}
+
+/// A restart falls due while the upgrade from the tap runs beside the ticks: as the upgrade's
+/// kind is registered, a restart after a good tick waits until a tick recorded it; after a
+/// failed tick it does not wait.
+#[tokio::test]
+async fn a_restart_due_while_the_upgrade_from_the_tap_runs_waits_until_a_tick_recorded_it() {
+    let w = World::new();
+    let link = w.running_as(&w.app, "factorium").to_string_lossy().into_owned();
+    w.host.brew.lock().unwrap().tap.insert("factorium".into(), "0.2.0".into());
+    // The upgrade runs until the scenario lets it end, or drops its end while unwinding.
+    let (hook, starts, end) = paused();
+    *w.host.while_upgrading.lock().unwrap() = Some(hook);
+    let t = w.tick_alone().await;
+    assert_eq!(t.upgrade.as_ref().map(|u| u["upgrading"].clone()), Some("factorium".into()), "{t:?}");
+    bounded("the upgrade starting", starts).await.unwrap();
+
+    // A newer binary is linked by hand meanwhile: once proven, the restart after a failed tick is due.
+    w.links_newer("factorium", OPENS);
+    let failed = || w.app.after(&Err(Refusal::new("internal", "a failed tick")));
+    bounded("the proof ending", async {
+        while failed().is_none() {
+            w.tick_alone().await;
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await;
+    assert_eq!(failed(), Some(link.clone().into()), "after a failed tick the restart ends the upgrade");
+    let t = w.tick_alone().await;
+    assert_eq!((t.upgrade, t.restart), (None, None), "after a good tick it waits for the upgrade");
+
+    end.send(()).unwrap();
+    bounded("the upgrade ending", w.app.held_ended()).await;
+    let t = w.tick_alone().await;
+    assert_eq!(t.upgrade.as_ref().map(|u| u["upgraded"].clone()), Some(true.into()), "{t:?}");
+    // What it linked is proven, as any link is, and swapped to.
+    assert_eq!(restart(&w).await, Some(link), "due once the upgrade is recorded");
 }

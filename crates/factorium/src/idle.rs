@@ -126,7 +126,9 @@ impl App {
         settings: &Settings,
     ) -> Answer<Option<Value>> {
         // One at a time: `factorium idle`'s too, run in a process of its own.
-        if self.beside_runs(|f| matches!(f, For::Idle(_))) || idle::queued(&load.queue).is_some() {
+        if self.beside_any::<crate::heavy::Beside>(|b| matches!(&b.1, For::Idle(_)))
+            || idle::queued(&load.queue).is_some()
+        {
             return Ok(None);
         }
         let workers: Vec<_> = self.live_workers().await?.into_iter().map(|w| w.state.status).collect();

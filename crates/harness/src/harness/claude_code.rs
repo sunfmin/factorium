@@ -11,10 +11,10 @@ use super::session::{self, json_lines};
 use super::store::Layout;
 use super::{Dialog, Kind, Link, Login, Stop};
 use crate::ask::{Asked, Headless};
-use crate::chat::{Asking, Ending, Given, SessionTurn, Turns};
+use crate::chat::{Asking, Chat, Ending, Given, SessionTurn, Turns};
 use crate::harness::{Call, Harness};
 use crate::line::Line;
-use crate::start::Start;
+use crate::start::{Home, Start};
 use crate::turn::{Marker, Note, Turn};
 
 /// The field holding an account's token, which `claude setup-token` made:
@@ -134,10 +134,14 @@ fn added_settings(guard: &str, report: &str) -> String {
     settings
 }
 
-/// The turn for `cwd`, or for the session its initial brief pointer names
-/// when Claude Code starts in a start directory. A sidechain is a child session.
-fn recorded_turn(cwd: &str, text: &str, brief: &str) -> Option<Turn> {
-    let named = names_brief(text, brief);
+/// The turn a session file's `text` records: of the lines run in `cwd`, or
+/// of all of them when the file is `own` the session's (its initial brief
+/// pointer names it, Claude Code started in a start directory; or its id
+/// does). `None`: none of it is the session's, or it holds no turn. A
+/// sidechain is a child session; a turn its user interrupted ended there
+/// (Claude Code 2.1.332 writes a user line naming the message it stopped,
+/// `interruptedMessageId`, and no end).
+fn recorded_turn(cwd: &str, text: &str, own: bool) -> Option<Turn> {
     // Each line is read once, into only what a turn needs: a long session
     // is tens of megabytes of tool output nobody looks at here.
     let mut entries: Vec<Entry> = Vec::new();
@@ -153,10 +157,10 @@ fn recorded_turn(cwd: &str, text: &str, brief: &str) -> Option<Turn> {
     let here = entries
         .iter()
         .any(|entry| !entry.sidechain() && entry.cwd().is_some_and(|recorded| session::same_cwd(recorded, cwd)));
-    if !here && !named {
+    if !here && !own {
         return None;
     }
-    let notes: Vec<Note> = entries.iter().filter_map(|entry| note(cwd, entry, named)).collect();
+    let notes: Vec<Note> = entries.iter().filter_map(|entry| note(cwd, entry, own)).collect();
     crate::turn::latest(&notes)
 }
 
@@ -175,6 +179,8 @@ struct Entry {
     kind: Option<serde_json::Value>,
     #[serde(rename = "isCompactSummary", default)]
     compact: Option<serde_json::Value>,
+    #[serde(rename = "interruptedMessageId", default)]
+    interrupted: Option<serde_json::Value>,
     #[serde(default)]
     message: Option<Message>,
 }
@@ -223,6 +229,7 @@ fn note(cwd: &str, entry: &Entry, named: bool) -> Option<Note> {
         // A compaction's summary is written as the user's, but nobody asked
         // anything: compacted while idle, the session stays at its prompt.
         "user" if entry.compact == Some(serde_json::Value::Bool(true)) => None,
+        "user" if entry.interrupted.is_some() => Some(Note { marker: Marker::End, at, child }),
         "user" => Some(Note { marker: Marker::Start, at, child }),
         "assistant" if entry.message.as_ref()?.stop_reason.as_ref()?.as_str() == Some("end_turn") => {
             Some(Note { marker: Marker::End, at, child })
@@ -371,12 +378,13 @@ impl Kind for ClaudeCode {
     }
 
     fn recorded_turn(cwd: &str, text: &str, brief: &str) -> Option<Turn> {
-        recorded_turn(cwd, text, brief)
+        recorded_turn(cwd, text, names_brief(text, brief))
     }
 
-    /// The session a stand-in writes for this turn: the brief its prompt.
+    /// The session a stand-in writes for this turn: its brief pointer, then,
+    /// unless `open`, its end.
     fn stand_in(cwd: &str, brief: &str, open: bool, at: u64) -> String {
-        stand_in_turn(cwd, &crate::brief::brief_pointer(brief), open, at)
+        stand_in_lines(cwd, Some(&crate::brief::brief_pointer(brief)), (!open).then_some("done"), true, at)
     }
 
     const SPENT: Option<super::ReadSpent> = Some(spent);
@@ -387,36 +395,8 @@ impl Kind for ClaudeCode {
     }
 
     fn took(cwd: &str, said: &str, at: u64) -> Option<String> {
-        Some(stand_in_turn(cwd, said, false, at))
+        Some(stand_in_lines(cwd, Some(said), Some("done"), true, at))
     }
-}
-
-/// The lines of a stand-in turn run in `cwd` at `at` (epoch seconds): its
-/// user's `prompt`, then, unless left `open`, its final message.
-fn stand_in_turn(cwd: &str, prompt: &str, open: bool, at: u64) -> String {
-    let iso = session::format_iso(at);
-    let user = session::object(vec![
-        ("type", "user".into()),
-        ("timestamp", iso.clone().into()),
-        ("cwd", cwd.into()),
-        ("isSidechain", false.into()),
-        ("message", session::object(vec![("role", "user".into()), ("content", prompt.into())])),
-    ]);
-    let mut body = format!("{user}\n");
-    if !open {
-        let end = session::object(vec![
-            ("type", "assistant".into()),
-            ("timestamp", iso.into()),
-            ("cwd", cwd.into()),
-            ("isSidechain", false.into()),
-            (
-                "message",
-                serde_json::json!({ "id": format!("msg_factorium_{at}"), "role": "assistant", "stop_reason": "end_turn", "usage": {"input_tokens": 3, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 7, "output_tokens": 11} }),
-            ),
-        ]);
-        body.push_str(&format!("{end}\n"));
-    }
-    body
 }
 
 /// The tokens a session file spent: each assistant message's `usage` once,
@@ -443,6 +423,81 @@ fn tokens(lines: impl Iterator<Item = serde_json::Value>) -> (u64, u64) {
     by_id.values().fold((0, 0), |(i, o), (gi, go)| (i + gi, o + go))
 }
 
+/// What only Claude Code does: run a chat session (`crate::chat`), and read
+/// a session by its id.
+impl Harness {
+    /// The line a terminal runs for the chat session `chat`; `None`: it runs none.
+    pub fn chat_line(self, chat: &Chat) -> Option<String> {
+        (self == Harness::ClaudeCode).then(|| chat_line(chat))
+    }
+
+    /// The turn session `id`, its file under `home`, is in. `None`: its file
+    /// is not there, or records no turn.
+    pub(super) fn named_turn(self, home: &Home, id: &str) -> Option<Turn> {
+        recorded_turn("", &self.named_text(home, id)?, true)
+    }
+
+    /// Whether session `id`, its file under `home`, took `said` from its
+    /// user at or after `since` (epoch seconds). `None`: its file is not there.
+    pub(super) fn named_prompted(self, home: &Home, id: &str, said: &str, since: u64) -> Option<bool> {
+        self.named_text(home, id).map(|text| took(&text, said, since))
+    }
+
+    /// The turn chat session `session`, its files under `home`, took the
+    /// owner chat's prompt `given` in, as far as it went. `None`: its file is
+    /// not there, or it did not take it.
+    pub fn chat_given(self, home: &Home, session: &str, given: Given) -> Option<SessionTurn> {
+        let turns = turns(&self.named_text(home, session)?, &[given], false);
+        turns.turns.into_iter().find(|t| t.by_chat)
+    }
+
+    /// A stand-in chat session `session` run in `cwd` takes `said`, if any,
+    /// at `at` (epoch seconds), and says `answer`, if any, its turn ended if
+    /// `ended`: the lines its file under `home` gains.
+    pub fn chat_stand_in(
+        self,
+        home: &Home,
+        (cwd, session): (&str, &str),
+        said: Option<&str>,
+        answer: Option<&str>,
+        ended: bool,
+        at: u64,
+    ) -> std::io::Result<()> {
+        use std::io::Write;
+        let file = stand_in_file(home.path(), cwd, session);
+        std::fs::create_dir_all(file.parent().expect("a parent"))?;
+        let mut f = std::fs::File::options().create(true).append(true).open(file)?;
+        f.write_all(stand_in_lines(cwd, said, answer, ended, at).as_bytes())
+    }
+
+    /// The files of the sessions run in `cwd`, their files under `home`,
+    /// each holding one session's main lines (a subagent's are its own).
+    pub fn session_files(self, home: &Home, cwd: &str) -> Vec<std::path::PathBuf> {
+        if self != Harness::ClaudeCode {
+            return Vec::new();
+        }
+        let dir = project_dir(home.path(), cwd);
+        let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+        let mut files: Vec<_> = files.filter(|f| f.extension().is_some_and(|e| e == "jsonl") && f.is_file()).collect();
+        files.sort();
+        files
+    }
+
+    /// The turns the piece `text` of a session's file holds, read from a
+    /// line's start: `given` the prompts the owner chat gave its terminal,
+    /// `running_by_chat` whether it typed the turn running where the piece
+    /// starts. `None`: it keeps no file to read.
+    pub fn turns(self, text: &str, given: &[Given], running_by_chat: bool) -> Option<Turns> {
+        (self == Harness::ClaudeCode).then(|| turns(text, given, running_by_chat))
+    }
+
+    /// The text of session `id`'s file under `home`. `None`: it is not
+    /// there, or this harness files no session by its id.
+    fn named_text(self, home: &Home, id: &str) -> Option<String> {
+        (self == Harness::ClaudeCode).then(|| session_text(home.path(), id)).flatten()
+    }
+}
+
 /// Claude Code's flag that resumes the session it names, keeping its id.
 const RESUME: &str = "--resume";
 /// Claude Code's flag that starts a fresh session under the id it names.
@@ -452,7 +507,7 @@ const SESSION_ID: &str = "--session-id";
 /// directory, every setting source its owner's sessions there load, the
 /// launch command's permission mode, its session resumed or started under
 /// its id, so its file is known before it writes one.
-pub(crate) fn chat_line(chat: &crate::chat::Chat) -> String {
+fn chat_line(chat: &crate::chat::Chat) -> String {
     let line = Line::new().fixed("cd ").word(chat.dir).fixed(" && export").set("PATH", chat.path).fixed(" && ");
     let line = line.launch(&super::command::<ClaudeCode>(chat.command)).flag_if(MODEL, chat.model);
     let line = line.flag(if chat.resume { RESUME } else { SESSION_ID }, chat.session).done();
@@ -471,23 +526,8 @@ fn session_file(root: &std::path::Path, id: &str) -> Option<std::path::PathBuf> 
 }
 
 /// The text of session `id`'s file under the home `root`.
-pub(crate) fn session_text(root: &std::path::Path, id: &str) -> Option<String> {
+fn session_text(root: &std::path::Path, id: &str) -> Option<String> {
     std::fs::read_to_string(session_file(root, id)?).ok()
-}
-
-/// The turn a chat session's file `text` is in: every line is its own,
-/// whatever directory it says it ran in, and a turn its user interrupted
-/// ended there (Claude Code 2.1.332 writes a user line naming the message it
-/// stopped, `interruptedMessageId`, and no end).
-pub(crate) fn chat_turn(text: &str) -> Option<Turn> {
-    let notes: Vec<Note> = json_lines(text)
-        .filter_map(|v| {
-            let interrupted = interrupted(&v);
-            let n = note("", &serde_json::from_value(v).ok()?, true)?;
-            Some(if interrupted { Note { marker: Marker::End, ..n } } else { n })
-        })
-        .collect();
-    crate::turn::latest(&notes)
 }
 
 /// Whether a session line says its user stopped the turn.
@@ -500,7 +540,7 @@ fn interrupted(v: &serde_json::Value) -> bool {
 /// `queue-operation`, held, and is taken once a turn reads it: the running
 /// turn, as a `queued_command` attachment of it, or the next, as its `user`
 /// prompt.
-pub(crate) fn took(text: &str, said: &str, since: u64) -> bool {
+fn took(text: &str, said: &str, since: u64) -> bool {
     json_lines(text).any(|v| takes(&v, &Given { text: said, since }))
 }
 
@@ -539,7 +579,7 @@ fn prompts(v: &serde_json::Value) -> bool {
 /// user stops ends there, and one not ended yet says all it said so far.
 /// The read stops before a final message whose text is not read yet, so the
 /// next read takes it whole.
-pub(crate) fn turns(text: &str, given: &[Given], running_by_chat: bool) -> Turns {
+fn turns(text: &str, given: &[Given], running_by_chat: bool) -> Turns {
     let mut read = Turns::default();
     let mut on: Option<Reading> = None;
     let mut start = 0;
@@ -662,10 +702,10 @@ fn texts(lines: &[serde_json::Value]) -> String {
     texts.collect::<Vec<_>>().join("\n\n")
 }
 
-/// The lines a stand-in chat session run in `cwd` writes at `at` for one
-/// turn: its prompt `said`, if any, then, if it answered, `answer`, its turn
-/// ended if `ended`.
-pub(crate) fn chat_stand_in(cwd: &str, said: Option<&str>, answer: Option<&str>, ended: bool, at: u64) -> String {
+/// The lines a stand-in session run in `cwd` writes at `at` for one turn:
+/// its prompt `said`, if any, then, if it answered, `answer`, its turn ended
+/// if `ended`.
+fn stand_in_lines(cwd: &str, said: Option<&str>, answer: Option<&str>, ended: bool, at: u64) -> String {
     let iso = session::format_iso(at);
     let line = |kind: &str, message: serde_json::Value| {
         let line =
@@ -674,7 +714,7 @@ pub(crate) fn chat_stand_in(cwd: &str, said: Option<&str>, answer: Option<&str>,
     };
     let mut lines = said.map(|s| line("user", serde_json::json!({ "role": "user", "content": s }))).unwrap_or_default();
     if let Some(answer) = answer {
-        let usage = serde_json::json!({ "input_tokens": 10, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 990, "output_tokens": 50 });
+        let usage = serde_json::json!({ "input_tokens": 3, "cache_creation_input_tokens": 5, "cache_read_input_tokens": 7, "output_tokens": 11 });
         let stop = if ended { "end_turn" } else { "tool_use" };
         let content = serde_json::json!([{ "type": "text", "text": answer }]);
         let message = serde_json::json!({ "id": format!("msg_{at}_{}", lines.len()), "role": "assistant", "stop_reason": stop, "usage": usage, "content": content });
@@ -684,14 +724,14 @@ pub(crate) fn chat_stand_in(cwd: &str, said: Option<&str>, answer: Option<&str>,
 }
 
 /// Where a stand-in chat session `id` run in `cwd` keeps its file under the home `root`.
-pub(crate) fn stand_in_file(root: &std::path::Path, cwd: &str, id: &str) -> std::path::PathBuf {
+fn stand_in_file(root: &std::path::Path, cwd: &str, id: &str) -> std::path::PathBuf {
     project_dir(root, cwd).join(format!("{id}.jsonl"))
 }
 
 /// Where the sessions run in `cwd` keep their files under the home `root`:
 /// Claude Code names the directory by `cwd`, each character but a letter or
 /// a digit a `-`.
-pub(crate) fn project_dir(root: &std::path::Path, cwd: &str) -> std::path::PathBuf {
+fn project_dir(root: &std::path::Path, cwd: &str) -> std::path::PathBuf {
     let name: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     root.join("projects").join(name)
 }

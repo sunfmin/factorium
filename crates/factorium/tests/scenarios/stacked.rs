@@ -143,7 +143,7 @@ async fn three_landings_gate_at_once_the_upper_green_first_wait_and_proving_move
     let waits = Value::from("green, waits for the gates below it");
     assert_eq!(gates, [Value::from("its gate runs"), waits.clone(), waits], "{doctor}");
     hold(&dir, 1, false);
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("#1's gate ends");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("#1's gate ends");
     let ticks = ticks_until(&w, 3).await;
     assert_eq!(ticks.len(), 1, "one tick, one push: they land with #1: {ticks:?}");
     let landed = &ticks[0];
@@ -227,7 +227,7 @@ async fn two_stacked_the_upper_green_first_land_in_one_push() {
     w.advance(1);
     assert!(w.tick_alone().await.landed.is_empty(), "#2 waits for #1's gate");
     hold(&dir, 1, false);
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("#1's gate ends");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("#1's gate ends");
     let ticks = ticks_until(&w, 2).await;
     assert_eq!(ticks.len(), 1, "one push: {ticks:?}");
     assert_eq!(issues(&ticks[0]), ["web#1", "web#2"]);
@@ -279,7 +279,7 @@ async fn stacked_gates_holding_a_one_slot_resource_run_in_turn_and_the_wait_is_n
     assert_eq!(gates, [json!("its gate runs"), json!("its gate waits for MAC")], "{doctor}");
     assert_eq!(logged(&log), ["start f1 "], "the second has not started");
     hold(&dir, 1, false);
-    tokio::time::timeout(STUCK, w.app.moves_ended()).await.expect("#1's gate ends");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("#1's gate ends");
     // #2's gate has waited longer than its limit before it may start.
     tokio::time::sleep((since + limit + Duration::from_millis(500)).saturating_duration_since(Instant::now())).await;
     let landed: Vec<Value> = ticks_until(&w, 2).await.concat();

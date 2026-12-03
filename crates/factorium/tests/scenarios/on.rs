@@ -531,7 +531,7 @@ async fn a_role_change_under_seven_busy_workers_adds_no_orca_window_to_the_tick_
     w.tick_alone().await;
     assert!(started.elapsed() < window, "{:?}", started.elapsed());
     let started = std::time::Instant::now();
-    w.app.typing_ended().await;
+    w.app.held_ended().await;
     let typed = started.elapsed();
     assert!(typed < window * 2, "all seven at once, one window: {typed:?}");
     for (n, handle) in (1..=7).zip(&handles) {
@@ -575,7 +575,7 @@ async fn a_held_message_tried_again_adds_no_orca_window_to_watching_workers() {
     let took = started.elapsed();
     eprintln!("the tick that tried 3 missed notes again took {} ms", took.as_millis());
     assert!(took < window, "the tick waited on Orca's window: {took:?}");
-    w.app.typing_ended().await;
+    w.app.held_ended().await;
     for (n, handle) in (1..=3).zip(&handles) {
         let typed = w.terminal(handle).sent.iter().filter(|s| s.contains("your role changed")).count();
         assert_eq!((n, typed), (n, 2), "tried again once, beside the tick");
@@ -606,7 +606,7 @@ async fn no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks() {
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
     let t = w.tick_alone().await;
     assert_eq!((t.roles.len(), t.restart), (1, None), "typed beside the ticks still");
-    w.app.typing_ended().await;
+    w.app.held_ended().await;
     assert!(w.tick_alone().await.restart.is_some(), "due again once its outcome is recorded");
 }
 

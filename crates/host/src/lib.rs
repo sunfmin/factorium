@@ -15,6 +15,7 @@ pub mod procs;
 pub mod proof;
 pub mod reading;
 pub mod shell;
+pub mod stablehand;
 
 pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
@@ -59,6 +60,11 @@ impl dyn Host + '_ {
     /// Homebrew.
     pub fn brew(&self) -> Brew<'_> {
         Brew(self.programs())
+    }
+
+    /// The engine accounts' one home.
+    pub fn stablehand(&self) -> stablehand::Stablehand<'_> {
+        stablehand::Stablehand(self.programs())
     }
 }
 

@@ -1391,6 +1391,9 @@ pub struct FakeHost {
     /// Runs, once, inside the next `check --mutants` listing, before it answers: a listing that
     /// takes as long as this does.
     pub while_listing: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Runs, once, inside the next `brew upgrade`, before Homebrew is asked: an upgrade that
+    /// takes as long as this does.
+    pub while_upgrading: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// rolesmith: what each project's roles lack of this host.
     pub rolesmith: Mutex<FakeRolesmith>,
     /// Programs not found on PATH.
@@ -1438,7 +1441,7 @@ impl FakeHost {
         let (stablehand, slimfit, missing, service, ran, while_sleeping, gone) = Default::default();
         let (sleeps_take, ssh_runs_left, while_listing) = Default::default();
         let (lingers, dropping, hosts, rolesmith, slimfit_function_refused) = Default::default();
-        let (bootstrap_refused, lark) = Default::default();
+        let (bootstrap_refused, lark, while_upgrading) = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
             orca,
@@ -1450,6 +1453,7 @@ impl FakeHost {
             slimfit,
             slimfit_function_refused,
             while_listing,
+            while_upgrading,
             rolesmith,
             missing,
             hosts,
@@ -1537,7 +1541,13 @@ impl Programs for FakeHost {
         }
         match program {
             "orca" => self.orca.answer(&self.root, args, self.clock.now()),
-            "brew" => self.brew.lock().unwrap().answer(&self.root, args),
+            "brew" => {
+                let during = (args.first() == Some(&"upgrade")).then(|| self.while_upgrading.lock().unwrap().take());
+                if let Some(during) = during.flatten() {
+                    during();
+                }
+                self.brew.lock().unwrap().answer(&self.root, args)
+            }
             "stablehand" => self.stablehand.lock().unwrap().answer(args, self.clock.now()),
             "slimfit" => {
                 if args.contains(&"--function") && *self.slimfit_function_refused.lock().unwrap() {
