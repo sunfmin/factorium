@@ -37,6 +37,10 @@ pub struct RolledBack {
 pub struct Refused {
     pub version: String,
     pub why: String,
+    /// The version the daemon runs, which it linked back in this one's
+    /// place; `None`: the link was not put back.
+    #[serde(default)]
+    pub back: Option<String>,
 }
 
 /// The daemon's last try to install the newest version of its own formula
@@ -276,10 +280,16 @@ pub struct Swap {
     /// The linked binary whose proof failed; `None`: the link names this
     /// binary's version, or one that proved.
     pub refused: Option<Refused>,
+    /// The version the link names.
+    #[serde(default)]
+    pub links: String,
 }
 
+// A refusal the daemon linked back from stands while the link names the version it put back.
 command!(NoteSwap, "daemon.swap", Daemons, Swap, |_p| daemon_id(), |s, p, now| {
-    crate::only(p.refused != s.refused, DaemonEvent::SwapRefused(p.refused.clone()))
+    let back = s.refused.as_ref().and_then(|r| r.back.as_ref());
+    let put_back = p.refused.is_none() && back.is_some_and(|b| *b == p.links);
+    crate::only(p.refused != s.refused && !put_back, DaemonEvent::SwapRefused(p.refused.clone()))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

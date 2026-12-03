@@ -440,11 +440,21 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
         );
     }
     if let Some(r) = &seen.daemon.refused {
+        let (links, runs) = match &r.back {
+            Some(back) => (
+                "which Homebrew linked",
+                format!(
+                    "Homebrew's link is put back to factorium {back}, which the daemon runs, and the keg of {} kept",
+                    r.version
+                ),
+            ),
+            None => ("which Homebrew links", "the old binary runs on".into()),
+        };
         add(
             format!("daemon:refused:{}", r.version),
-            format!("the daemon does not swap to factorium {}, which Homebrew links: {}", r.version, r.why),
+            format!("the daemon does not swap to factorium {}, {links}: {}", r.version, r.why),
             &format!(
-                "the old binary runs on; fix what the error names (the copy it names is kept for a look) and cut a \
+                "{runs}; fix what the error names (the copy it names is kept for a look) and cut a \
                  newer version; the daemon swaps to that once Homebrew links it and it proves, never to {}",
                 r.version
             ),

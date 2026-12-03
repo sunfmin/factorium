@@ -124,7 +124,13 @@ impl App {
             let up = tokio::task::spawn_blocking(move || host.brew().upgrade(&f, &v));
             let up = up.await.unwrap_or_else(|e| Err(format!("brew panicked: {e}")));
             up.map_err(|e| format!("installing {formula} failed: {e}"))?;
-            Ok((tagged, Some((formula.clone(), self.proves_formula(formula)))))
+            let keg = self.host.brew().keg(formula, version);
+            let proof = self.proves_formula(formula, keg.as_deref());
+            if proof.is_none() {
+                // Nothing proves it, so nothing is linked back to: the kegs before it go now.
+                self.prune(keg).await;
+            }
+            Ok((tagged, Some((formula.clone(), proof))))
         };
         let (version, commit, base) = (version.to_string(), base.to_string(), Some(base.to_string()));
         let in_step = rans.last().is_some_and(|r| !r.ok);
@@ -194,9 +200,14 @@ impl App {
 
     /// Its factorium runs in the daemon's place only once it opens this
     /// host's database (factorium#141): else the cut failed, and the old one
-    /// runs on. The proof of its binary, if it has one.
-    fn proves_formula(&self, formula: &str) -> Option<impl Future<Output = Result<(), String>> + Send + 'static> {
-        let bin = self.host.brew().bin(formula, "factorium")?;
+    /// runs on. The proof of the binary of `formula`'s `keg`, if it has one: that keg's, whatever
+    /// the link names, as a refused one is linked back.
+    fn proves_formula(
+        &self,
+        formula: &str,
+        keg: Option<&std::path::Path>,
+    ) -> Option<impl Future<Output = Result<(), String>> + Send + 'static> {
+        let bin = Some(keg?.join("bin/factorium")).filter(|b| b.is_file())?;
         let (proof, formula) = (self.proves(&bin), formula.to_string());
         Some(async move { proof.await.map_err(|e| format!("installed {formula}, but {e}")) })
     }
@@ -214,14 +225,16 @@ impl App {
         let Ok(tagged) = git.sha(&format!("refs/tags/{version}")) else { return Ok(None) };
         let Some(cut) = self.declared(&git, &tagged).ok().and_then(|d| d.cut) else { return Ok(None) };
         if let Some(formula) = &cut.formula {
+            // Proven before it is linked: a refused keg, linked back from, is not linked again.
             let (host, f, v) = (self.host.clone(), formula.clone(), version.to_string());
-            let has = move || host.brew().has(&f, &v) && host.brew().linked(&f, &v).is_ok();
-            let has = tokio::task::spawn_blocking(has).await.unwrap_or(false);
-            let proven = match self.proves_formula(formula) {
+            let has = tokio::task::spawn_blocking(move || host.brew().has(&f, &v)).await.unwrap_or(false);
+            let proven = match self.proves_formula(formula, self.host.brew().keg(formula, version).as_deref()) {
                 Some(proof) => proof.await.is_ok(),
                 None => true,
             };
-            if !has || !proven {
+            let (host, f, v) = (self.host.clone(), formula.clone(), version.to_string());
+            let linked = move || host.brew().linked(&f, &v).is_ok();
+            if !has || !proven || !tokio::task::spawn_blocking(linked).await.unwrap_or(false) {
                 return Ok(None);
             }
         }

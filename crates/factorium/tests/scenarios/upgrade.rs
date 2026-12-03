@@ -74,11 +74,22 @@ async fn a_version_from_the_tap_that_fails_its_proof_leaves_the_old_one_running_
     let what = found["what"].as_str().unwrap();
     assert!(what.contains("factorium 0.1.0") && what.contains("no such column: handed_back"), "{what}");
 
-    // Linked back to the running binary (by hand): nothing is refused.
+    // Linked back to the running binary's keg, which the upgrade kept: the
+    // refusal stands, naming it, and no swap follows.
+    let old = w.dir.join("brew/Cellar/factorium/0.0.9").canonicalize().unwrap();
+    assert_eq!(w.dir.join("brew/opt/factorium").canonicalize().unwrap(), old);
+    assert_eq!(w.dir.join("brew/bin/factorium").canonicalize().unwrap(), old.join("bin/factorium"));
+    assert_eq!(w.tick().await.restart, None, "no swap to the binary that runs");
+    let found = w.finding("daemon:refused:0.1.0").await.expect("the refusal stands");
+    assert!(found["fix"].as_str().unwrap().contains("put back to factorium 0.0.9"), "{found}");
+
+    // A newer version that proves is linked: the refusal ends.
+    let keg = w.dir.join("brew/Cellar/factorium/0.2.0");
+    crate::fixture::program(&keg.join("bin/factorium"), crate::fixture::OPENS);
     let opt = w.dir.join("brew/opt/factorium");
     std::fs::remove_file(&opt).unwrap();
-    std::os::unix::fs::symlink(w.dir.join("brew/Cellar/factorium/0.0.9"), &opt).unwrap();
-    assert_eq!(w.tick().await.restart, None, "no swap to the binary that runs");
+    std::os::unix::fs::symlink(&keg, &opt).unwrap();
+    restart(&w).await.expect("it swaps to the newer one");
     assert_eq!(w.finding("daemon:refused:0.1.0").await, None);
 }
 

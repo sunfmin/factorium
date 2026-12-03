@@ -18,6 +18,7 @@ mod issues;
 mod kept;
 mod life;
 mod line;
+mod listeners;
 mod load;
 mod lock;
 mod moved;
@@ -271,12 +272,13 @@ struct Memory {
     /// Each checkout whose fetch by the lines' pass failed, and why: its moves that read a tip
     /// are refused so.
     unfetched: std::collections::BTreeMap<String, String>,
-    /// The listeners for the owner's answers on Feishu, by the event each hears ([`answers`]).
-    listeners: std::collections::BTreeMap<&'static str, answers::Listener>,
+    /// The listeners for the owner's answers on Feishu, by the event each hears ([`listeners`]).
+    listeners: std::collections::BTreeMap<&'static str, listeners::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).
     listed_at: Option<i64>,
-    /// The linked binary not swapped to, as its proof failed, or none; for the tick to record.
-    refusal: Option<Option<factorium_domain::daemon::Refused>>,
+    /// The linked binary not swapped to, as its proof failed, or none, and the version linked;
+    /// for the tick to record.
+    refusal: Option<factorium_domain::daemon::Swap>,
 }
 
 /// The host's clock, as the engine reads it.
