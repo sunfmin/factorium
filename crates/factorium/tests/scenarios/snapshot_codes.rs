@@ -1,5 +1,5 @@
 //! Each aggregate's snapshot `code()` pinned beside its State's shape
-//! (ADR 0025, factorium#558): a snapshot kept by one version of an
+//! (ADR 0025): a snapshot kept by one version of an
 //! aggregate's code is read by the next, or ignored because its `code()`
 //! changed. Each pin, `snapshot_codes/<NAME>.json`, holds the code and a
 //! snapshot's state that code keeps, with every collection holding one entry
@@ -8,8 +8,8 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::{
-    checkout, daemon, decided, gate, heavy, idle, issue, kit, line, notice, outbox, owner_chat, settings, stack,
-    watch, worker,
+    checkout, daemon, decided, gate, heavy, idle, issue, kit, line, notice, outbox, owner_chat, settings, stack, watch,
+    worker,
 };
 use factum::Aggregate;
 use serde_json::{Value, json};
@@ -49,21 +49,26 @@ fn misfit<A: Aggregate>() -> Option<String> {
     }
     let unfilled = unfilled(state, "");
     (!unfilled.is_empty()).then(|| {
-        format!("{name}: its pin leaves {} empty, so a change of their shape is not seen: fill each", unfilled.join(", "))
+        format!(
+            "{name}: its pin leaves {} empty, so a change of their shape is not seen: fill each",
+            unfilled.join(", ")
+        )
     })
 }
 
 /// The first path where `read` is not `kept`, with what each holds there.
 fn first_change(kept: &Value, read: &Value, at: &str) -> Option<String> {
     match (kept, read) {
-        (Value::Object(k), Value::Object(r)) => k.keys().chain(r.keys().filter(|f| !k.contains_key(*f))).find_map(|f| {
-            let path = format!("{at}/{f}");
-            match (k.get(f), r.get(f)) {
-                (Some(k), Some(r)) => first_change(k, r, &path),
-                (Some(_), None) => Some(format!("{path} (kept, no longer written)")),
-                _ => Some(format!("{path} (written, never kept)")),
-            }
-        }),
+        (Value::Object(k), Value::Object(r)) => {
+            k.keys().chain(r.keys().filter(|f| !k.contains_key(*f))).find_map(|f| {
+                let path = format!("{at}/{f}");
+                match (k.get(f), r.get(f)) {
+                    (Some(k), Some(r)) => first_change(k, r, &path),
+                    (Some(_), None) => Some(format!("{path} (kept, no longer written)")),
+                    _ => Some(format!("{path} (written, never kept)")),
+                }
+            })
+        }
         (Value::Array(k), Value::Array(r)) if k.len() == r.len() => {
             k.iter().zip(r).enumerate().find_map(|(i, (k, r))| first_change(k, r, &format!("{at}/{i}")))
         }
@@ -115,7 +120,8 @@ fn each_aggregate_s_snapshot_code_changes_with_its_state_s_shape() {
     let lib = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).unwrap();
     let mut run: Vec<&str> = lib.split(".aggregate::<").skip(1).filter_map(|s| s.split(">()").next()).collect();
     let mut pinned: Vec<&str> = checked.iter().map(|(a, _)| *a).collect();
-    (run.sort(), pinned.sort());
+    run.sort();
+    pinned.sort();
     assert_eq!(pinned, run, "the aggregates checked here are those model() runs: add or remove each here");
     let misfits: Vec<String> = checked.into_iter().filter_map(|(_, m)| m).collect();
     assert!(misfits.is_empty(), "\n{}\n", misfits.join("\n"));
