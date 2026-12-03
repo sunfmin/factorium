@@ -15,6 +15,7 @@ pub mod procs;
 pub mod proof;
 pub mod reading;
 pub mod shell;
+pub mod stablehand;
 
 pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
@@ -24,6 +25,7 @@ pub use orca::{Delivery, Listed, Orca, Term};
 pub use procs::Proc;
 pub use reading::Reading;
 pub use shell::{PLACE, Priority, Programs, Ran, Said, System, end, run};
+pub use stablehand::Stablehand;
 
 /// What the app asks of the machine beyond git and the shell.
 pub trait Host: Send + Sync {
@@ -59,6 +61,11 @@ impl dyn Host + '_ {
     /// Homebrew.
     pub fn brew(&self) -> Brew<'_> {
         Brew(self.programs())
+    }
+
+    /// The engine accounts' one home.
+    pub fn stablehand(&self) -> Stablehand<'_> {
+        Stablehand(self.programs())
     }
 }
 

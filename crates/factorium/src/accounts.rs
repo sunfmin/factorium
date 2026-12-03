@@ -7,14 +7,13 @@
 //! command it keeps (`stablehand command show`). It keeps no
 //! account of its own.
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-
 use factorium_domain::kit::{Ask, Kits, MoveCommands, Moved, Picked, Refused, Unpicked, kit_id};
 use factorium_domain::watch::{Watches, watch_id};
 use factorium_domain::worker::Workers;
 use factorium_harness::Harness;
-use serde_json::{Value, json};
+use factorium_host::stablehand::{self, Pick};
+use serde_json::json;
+use std::collections::BTreeMap;
 
 use crate::{Answer, App, Refusal};
 
@@ -33,33 +32,19 @@ pub(crate) struct Shown {
     pub(crate) unusable: Option<String>,
 }
 
-/// What a session on an account is handed of its login.
-pub(crate) struct Credential {
-    /// A portable login's variables (its token), for the secrets file.
-    pub(crate) env: Vec<(String, String)>,
-    /// A bound login's files: where the session's home holds each, and the
-    /// file in the account's home it links to.
-    pub(crate) files: Vec<(String, PathBuf)>,
+pub(crate) use factorium_host::stablehand::Credential;
+
+/// A stablehand call that failed, as the app refuses it.
+fn refusal(f: stablehand::Failed) -> Refusal {
+    Refusal::new("stablehand", f.why)
+}
+
+/// Whether stablehand refused with `code`.
+fn is(f: &stablehand::Failed, code: &str) -> bool {
+    f.code.as_deref() == Some(code)
 }
 
 impl App {
-    /// What `stablehand <args>` answered, one JSON object; refused
-    /// `stablehand` with its refusal's text and code, or why it could not
-    /// be run or read.
-    fn stablehand(&self, args: &[&str]) -> Answer<Value> {
-        let said = self.host.programs().run("stablehand", args);
-        let line = format!("stablehand {}", args.join(" "));
-        let out: Option<Value> = serde_json::from_str(&said.out).ok();
-        match out {
-            Some(v) if said.ok && v.get("error").is_none() => Ok(v),
-            Some(v) if v.get("error").is_some() => {
-                let (error, code) = (v["error"].as_str().unwrap_or_default(), v["code"].as_str().unwrap_or_default());
-                Err(Refusal::new("stablehand", format!("{line}: {error} ({code})")))
-            }
-            _ => Err(Refusal::new("stablehand", format!("{line}: {}", said.err.trim()))),
-        }
-    }
-
     /// How many sessions factorium runs on each account now: its live
     /// workers' and its watch's.
     pub(crate) async fn running(&self) -> Answer<BTreeMap<String, u32>> {
@@ -79,58 +64,39 @@ impl App {
     /// on each account (`stablehand pick`), its walk narrowed by `ask`.
     pub(crate) fn picked(&self, ask: &Ask, running: &BTreeMap<String, u32>) -> Result<Picked, String> {
         let machine = factorium_harness::account::this_machine()?;
-        let mut args = vec!["pick", "--machine", &machine];
-        for engine in &ask.engines {
-            args.extend(["--engine", engine]);
-        }
-        if let Some(model) = &ask.model {
-            args.extend(["--model", model]);
-        }
-        let counts: Vec<String> = running.iter().map(|(a, n)| format!("{a}={n}")).collect();
-        let counts = counts.join(",");
-        if !counts.is_empty() {
-            args.extend(["--running", &counts]);
-        }
-        let answer = match self.stablehand(&args) {
-            Ok(answer) => answer,
-            // An order not kept yet is stablehand's answer, not a fault: none starts.
-            Err(r) if r.message.ends_with("(no_order)") => {
-                return Ok(Picked::None { until: None, why: vec![Unpicked { account: None, why: r.message }] });
+        match self.host.stablehand().pick(&machine, &ask.engines, ask.model.as_deref(), running) {
+            Ok(Pick::On { engine, model, account }) => Ok(Picked::On { engine, model, account }),
+            Ok(Pick::None { until, why }) => {
+                let why = why.into_iter().map(|p| Unpicked { account: p.account, why: p.why });
+                Ok(Picked::None { until, why: why.collect() })
             }
-            Err(r) => return Err(r.message),
-        };
-        let text = |v: &Value, k: &str| v[k].as_str().map(str::to_string);
-        if let (Some(engine), Some(account)) = (text(&answer, "engine"), text(&answer, "account")) {
-            return Ok(Picked::On { engine, model: text(&answer, "model"), account });
+            // An order not kept yet is stablehand's answer, not a fault: none starts.
+            Err(f) if is(&f, "no_order") => {
+                Ok(Picked::None { until: None, why: vec![Unpicked { account: None, why: f.why }] })
+            }
+            Err(f) => Err(f.why),
         }
-        let why = answer["why"].as_array().into_iter().flatten();
-        let why = why.map(|u| Unpicked { account: text(u, "account"), why: text(u, "why").unwrap_or_default() });
-        Ok(Picked::None { until: text(&answer, "until"), why: why.collect() })
     }
 
     /// The engines' commands stablehand keeps (`stablehand command show`),
     /// only those with one kept.
     pub(crate) fn kept_commands(&self) -> Answer<BTreeMap<String, String>> {
-        let shown = self.stablehand(&["command", "show"])?;
-        serde_json::from_value(shown["commands"].clone())
-            .map_err(|e| Refusal::new("stablehand", format!("stablehand command show: {e}")))
+        self.host.stablehand().commands().map_err(refusal)
     }
 
     /// The account `name` as stablehand keeps it (`stablehand account
     /// show`), and whether a session may start on it here.
     pub(crate) fn kept_account(&self, name: &str) -> Answer<Shown> {
-        let shown = self.stablehand(&["account", "show", name])?;
-        let a = &shown["account"];
-        let engine = a["engine"].as_str().unwrap_or_default().to_string();
+        let a = self.host.stablehand().account(name).map_err(refusal)?;
+        let engine = a.engine;
         let here = factorium_harness::account::this_machine().ok();
-        let machine = a["machine"].as_str();
         let unusable = if Harness::read(&engine).is_none() {
             Some(format!("its engine `{engine}` is no harness factorium starts"))
-        } else if !a["off"].is_null() {
-            Some(format!("it is off ({})", a["off"]))
-        } else if let Some(m) = machine.filter(|m| here.as_deref().is_none_or(|h| !m.eq_ignore_ascii_case(h))) {
+        } else if let Some(off) = &a.off {
+            Some(format!("it is off ({off})"))
+        } else if let Some(m) = a.machine.filter(|m| here.as_deref().is_none_or(|h| !m.eq_ignore_ascii_case(h))) {
             Some(format!("its login is bound to `{m}`, not this machine"))
-        } else if shown["logged_in"] != true {
+        } else if !a.logged_in {
             Some(format!("it is not logged in: `stablehand account login {name}`"))
         } else {
             None
@@ -143,12 +109,7 @@ impl App {
     /// login's files, each as (where the session's home holds it, the file
     /// in the account's home).
     pub(crate) fn credential(&self, account: &str) -> Answer<Credential> {
-        let answer = self.stablehand(&["credential", account, "--json"])?;
-        let env = answer["env"].as_object().into_iter().flatten();
-        let env = env.filter_map(|(name, v)| Some((name.clone(), v.as_str()?.to_string())));
-        let files = answer["files"].as_array().into_iter().flatten();
-        let files = files.filter_map(|f| Some((f["as"].as_str()?.to_string(), PathBuf::from(f["path"].as_str()?))));
-        Ok(Credential { env: env.collect(), files: files.collect() })
+        self.host.stablehand().credential(account).map_err(refusal)
     }
 
     /// Tells stablehand a session on `account` met its limit
@@ -163,21 +124,13 @@ impl App {
     ) -> Result<(), String> {
         // Rounded up to the second, so the time named is never past.
         let at = resets_at.map(|ms| factorium_domain::when::utc(ms + 999));
-        let mut args = vec!["limit", account];
-        if let Some(at) = &at {
-            args.extend(["--resets-at", at]);
-        }
-        if let Some(window) = window {
-            args.extend(["--window", window]);
-        }
-        self.stablehand(&args).map(|_| ()).map_err(|r| r.message)
+        self.host.stablehand().limit(account, at.as_deref(), window).map_err(|f| f.why)
     }
 
     /// The engine accounts as stablehand's books say now (`stablehand
     /// status`): its `accounts`.
     pub async fn accounts(&self) -> Answer {
-        let mut status = self.stablehand(&["status"])?;
-        Ok(status["accounts"].take())
+        self.host.stablehand().status().map_err(refusal)
     }
 }
 
@@ -216,11 +169,10 @@ impl App {
         let Ok(kept) = self.kept_commands() else { return Ok(json!(null)) };
         let (mut moved, mut refused) = (Vec::new(), BTreeMap::new());
         for (engine, command) in kit.commands.iter().filter(|(e, _)| !kept.contains_key(*e)) {
-            let line = format!("{engine}={command}");
-            match self.stablehand(&["command", "set", &line]) {
-                Ok(_) => moved.push(engine.clone()),
-                Err(r) if r.message.ends_with("(bad_command)") => {
-                    refused.insert(engine.clone(), Refused { command: command.clone(), why: r.message });
+            match self.host.stablehand().set_command(engine, command) {
+                Ok(()) => moved.push(engine.clone()),
+                Err(f) if is(&f, "bad_command") => {
+                    refused.insert(engine.clone(), Refused { command: command.clone(), why: f.why });
                 }
                 Err(_) => return Ok(json!(null)),
             }
