@@ -15,7 +15,7 @@ factorium-host = { path = "crates/host" }
 factum = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
 factum-core = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
 factum-sqlite = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
-agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "d57a6d1677d34754fc51cbe6d32e351c11d58d31" }
+agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "e9e9ab0355e636cce03e25111e2e26b31294df4f" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v5", "v7", "serde"] }
