@@ -389,16 +389,14 @@ fn a_grown_session_file_that_named_another_session_is_searched_only_where_it_gre
     claude.write_session(&home, "/wa", brief, true, 1_800_000_000).unwrap();
     claude.write_session(&their_home, "/wb", other, true, 1_800_000_000).unwrap();
     let (file, b) = (written(&kept), std::fs::read_to_string(written(&theirs)).unwrap());
+    assert_eq!(claude.turn(&home, &handed("/wb", other)), None, "it names /wa alone");
     // A line of /wa's as long as /wb's session, which will be written over it.
-    let line = |len: usize| {
-        let empty = serde_json::json!({"type": "progress", "cwd": "/wa", "pad": ""}).to_string();
-        format!("{}\n", serde_json::json!({"type": "progress", "cwd": "/wa", "pad": "x".repeat(len - empty.len() - 1)}))
-    };
+    let line = |len: usize| wa_line(len, "");
     // Then one more, where a look at what was added starts searching back from.
     let padding = line(b.len()) + &line(200);
     let at = std::fs::metadata(&file).unwrap().len();
     std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(padding.as_bytes()).unwrap();
-    assert_eq!(claude.turn(&home, &handed("/wb", other)), None, "it names /wa alone");
+    assert_eq!(claude.turn(&home, &handed("/wb", other)), None, "grown by /wa's lines, it names /wa alone");
 
     // Written over what was read, which a session file never is, and grown by a line of /wa's.
     let mut f = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
@@ -412,6 +410,71 @@ fn a_grown_session_file_that_named_another_session_is_searched_only_where_it_gre
     f.write_all(b.as_bytes()).unwrap();
     assert_eq!(claude.turn(&home, &handed("/wb", other)), open, "grown by what names /wb, it is read whole");
     assert_eq!(claude.turn(&home, &handed("/wa", brief)), open, "its own session's look reads it whole");
+    let _ = std::fs::remove_dir_all(&kept);
+    let _ = std::fs::remove_dir_all(&theirs);
+}
+
+/// A line of /wa's session `len` bytes long, its newline in, ending with
+/// `tail` in place of its end when that is given.
+fn wa_line(len: usize, tail: &str) -> String {
+    let empty = serde_json::json!({"type": "progress", "cwd": "/wa", "pad": ""}).to_string();
+    let line = format!(
+        "{}\n",
+        serde_json::json!({"type": "progress", "cwd": "/wa", "pad": "x".repeat(len - empty.len() - 1)})
+    );
+    if tail.is_empty() { line } else { format!("{}{tail}", &line[..len - tail.len()]) }
+}
+
+/// A grown session file is searched only where it grew while it stays the
+/// file that was read: one that got shorter on its inode was written anew,
+/// and is read whole.
+#[test]
+fn a_session_file_written_anew_shorter_is_read_whole() {
+    use std::io::Write;
+    let claude = Harness::read("claude-code").unwrap();
+    let (kept, theirs) = (scratch("anew"), scratch("anew-theirs"));
+    let (home, their_home) = (claude.home(&kept, None, &kept), claude.home(&theirs, None, &theirs));
+    let other = "/briefs/b-1-1.md";
+    claude.write_session(&home, "/wa", "/briefs/a-1-1.md", true, 1_800_000_000).unwrap();
+    claude.write_session(&their_home, "/wb", other, true, 1_800_000_000).unwrap();
+    let (file, b) = (written(&kept), std::fs::read_to_string(written(&theirs)).unwrap());
+    std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(wa_line(300, "").as_bytes()).unwrap();
+    assert_eq!(claude.turn(&home, &handed("/wb", other)), None, "it names /wa alone");
+
+    std::fs::write(&file, &b).unwrap();
+    let open = Some(Turn::Open { since: 1_800_000_000 });
+    assert_eq!(claude.turn(&home, &handed("/wb", other)), open, "shorter on its inode, it is read whole");
+    let _ = std::fs::remove_dir_all(&kept);
+    let _ = std::fs::remove_dir_all(&theirs);
+}
+
+/// A name cut where the file ended at the last look, its rest added since,
+/// makes the file the session's: what was added is searched from far
+/// enough back to hold the whole name.
+#[test]
+fn a_brief_named_across_where_the_file_grew_makes_it_read_whole() {
+    use std::io::{Seek, SeekFrom, Write};
+    let claude = Harness::read("claude-code").unwrap();
+    let (kept, theirs) = (scratch("cut"), scratch("cut-theirs"));
+    let (home, their_home) = (claude.home(&kept, None, &kept), claude.home(&theirs, None, &theirs));
+    let other = "/briefs/b-1-1.md";
+    claude.write_session(&home, "/wa", "/briefs/a-1-1.md", true, 1_800_000_000).unwrap();
+    claude.write_session(&their_home, "/wb", other, true, 1_800_000_000).unwrap();
+    let (file, b) = (written(&kept), std::fs::read_to_string(written(&theirs)).unwrap());
+    // A line of /wa's as long as /wb's session, then one cut short in /wb's brief, all but ".md".
+    let at = std::fs::metadata(&file).unwrap().len();
+    let padding = wa_line(b.len(), "") + &wa_line(200, &other[..other.len() - 3]);
+    std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(padding.as_bytes()).unwrap();
+    assert_eq!(claude.turn(&home, &handed("/wb", other)), None, "it names /wa alone");
+
+    // /wb's session written over the first line, which a look at what was added does not reach.
+    let mut f = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+    f.seek(SeekFrom::Start(at)).unwrap();
+    f.write_all(b.as_bytes()).unwrap();
+    f.seek(SeekFrom::End(0)).unwrap();
+    f.write_all(format!(".md\"}}\n{}", wa_line(200, "")).as_bytes()).unwrap();
+    let open = Some(Turn::Open { since: 1_800_000_000 });
+    assert_eq!(claude.turn(&home, &handed("/wb", other)), open, "grown into its brief's name, it is read whole");
     let _ = std::fs::remove_dir_all(&kept);
     let _ = std::fs::remove_dir_all(&theirs);
 }

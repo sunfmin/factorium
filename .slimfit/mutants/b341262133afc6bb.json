@@ -1,0 +1,40 @@
+{
+  "tree": "9ce6511dd8e5b90c0b375f8c171fb4f319de8dcf+12a0121e945391f7",
+  "picker": "codex:01a24105-23a6-73e0-8544-04442e82a955:default",
+  "author": "claude-code:afc700fa-335f-56fc-92e4-a26594510a21:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy/queue.rs:163:62: replace - with + in may_start",
+        "why": "The new scenario queues the oldest entry at time zero, where addition and subtraction agree. A later queue timestamp could let the head start prematurely.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/harness/src/harness/seen.rs:73:99: delete field stamp from struct Seen expression in fact",
+        "why": "The append scenario checks the resulting turn but may miss a stale stamp that makes later polls rescan bytes already checked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/harness/src/harness/seen.rs:81:20: replace >= with < in fact",
+        "why": "Clearing the cache below capacity can evict another session's result, and the scenario does not revisit both cached sessions to check retention.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/harness/src/harness/seen.rs:90:21: replace && with || in grew",
+        "why": "The append scenario keeps the inode and grows the file, leaving inode replacement and truncation untested as reasons to rescan the whole file.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/harness/src/harness/store.rs:154:44: replace + with - in fact",
+        "why": "The matching transcript is appended whole, so the scenario may miss a shortened overlap that loses a worktree or brief name split across the append boundary.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 65
+}
