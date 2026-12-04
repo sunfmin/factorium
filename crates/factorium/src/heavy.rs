@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use factorium_domain::admission;
 use factorium_domain::heavy::{
-    Ask, Begin, End, EndHeavy, Ends, Enqueue, EnqueueHeavy, Entry, Heavy, NoteRules, NoteRun, Outcome, Queue, Reading,
-    Rules, Runs, StartHeavy, Window, queue_id,
+    Ask, Begin, End, EndHeavy, Ends, Enqueue, EnqueueHeavy, Entry, Heavy, HostLoad, Loads, NoteRules, NoteRun, Outcome,
+    Queue, Reading, Rules, Runs, StartHeavy, Window, queue_id,
 };
 use factorium_domain::settings::Time;
 use factorium_host::{PLACE, Priority, Ran, run};
@@ -176,6 +176,14 @@ pub(crate) trait OnEnded: std::any::Any + Send {
     }
 }
 
+/// A job's steps as they ran, up to the first that failed, and the host's readings at its start
+/// and its end.
+#[derive(Default)]
+pub(crate) struct Done {
+    pub rans: Vec<Ran>,
+    pub load: Loads,
+}
+
 /// A run beside the ticks and what it is for, kept as one.
 pub(crate) struct Beside(pub(crate) Running, pub(crate) Box<dyn OnEnded>);
 
@@ -246,8 +254,11 @@ impl App {
             Asker::Worker(worker) => job.of(worker, None),
             Asker::Program => job.of_program(),
         };
-        let ran = self.heavy(job, Turn::Wait).await?.waited().pop().expect("one step");
-        Ok(serde_json::json!({ "ok": ran.ok, "code": ran.code, "took_ms": ran.took_ms, "tail": ran.tail }))
+        let Done { mut rans, load } = self.heavy(job, Turn::Wait).await?.waited();
+        let ran = rans.pop().expect("one step");
+        Ok(
+            serde_json::json!({ "ok": ran.ok, "code": ran.code, "took_ms": ran.took_ms, "tail": ran.tail, "load": load }),
+        )
     }
 
     /// `worker hold`: waits until `worker` holds `resources`, all at once, for `hold_for` ms by
@@ -289,7 +300,7 @@ impl App {
             return Err(Refusal::new("not_held", format!("you hold no {name}")));
         }
         for e in &mine {
-            self.submit::<EndHeavy>(End { id: e.ask.id, keeps: false, gone: None, outcome: None }).await?;
+            self.end_heavy(End { id: e.ask.id, ..End::default() }).await?;
         }
         let released: Vec<_> = mine.iter().map(|e| e.ask.id).collect();
         let waits_for: Vec<_> =
@@ -300,7 +311,7 @@ impl App {
     /// Runs `job` when its turn comes: how each step ran, up to the first that failed. A
     /// [`Turn::Beside`] answers no runs: a tick's [`App::beside`] answers how it ran, with what it
     /// is for.
-    pub(crate) async fn heavy(&self, job: Job<'_>, turn: Turn) -> Answer<Took<Vec<Ran>>> {
+    pub(crate) async fn heavy(&self, job: Job<'_>, turn: Turn) -> Answer<Took<Done>> {
         // A waiter's own binary, noted before it waits: refused as stale, it finds what to exec (factorium#193).
         let _ = matches!(turn, Turn::Wait).then(|| self.exe());
         // `queued`: its entry was queued before this ask, so one the queue
@@ -323,7 +334,7 @@ impl App {
                 Err(r) if r.code == "stale" => match &turn {
                     Turn::Wait => {
                         let r = self.as_installed(id, r);
-                        self.submit::<EndHeavy>(End { id, keeps: true, gone: None, outcome: None }).await?;
+                        self.end_heavy(End { id, keeps: true, ..End::default() }).await?;
                         return Err(r);
                     }
                     // The daemon execs the installed binary after this tick.
@@ -339,10 +350,7 @@ impl App {
                     return Ok(Took::Waits);
                 }
                 (false, Turn::Beside { key: None, .. }) => {
-                    return self
-                        .submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome: None })
-                        .await
-                        .map(|()| Took::Waits);
+                    return self.end_heavy(End { id, ..End::default() }).await.map(|_| Took::Waits);
                 }
             }
         }
@@ -359,13 +367,13 @@ impl App {
         }
         if job.hold_for.is_some() {
             // Granted: it is held until released, or its worker ends.
-            return Ok(Took::Ran(Vec::new()));
+            return Ok(Took::Ran(Done::default()));
         }
         let ran = self.run_held(id, &job).await;
         self.memory.lock().unwrap().queued.remove(&id);
         let outcome = ran.as_deref().ok().and_then(outcome);
-        self.submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome }).await?;
-        ran.map(Took::Ran)
+        let load = self.end_heavy(End { id, outcome, ..End::default() }).await?;
+        ran.map(|rans| Took::Ran(Done { rans, load }))
     }
 
     /// One tick's asks of the queue: `asks` asks with a keyed [`Turn::Beside`], and
@@ -382,7 +390,7 @@ impl App {
             gone
         };
         for id in gone {
-            self.submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome: None }).await?;
+            self.end_heavy(End { id, ..End::default() }).await?;
         }
         Ok(done)
     }
@@ -417,7 +425,7 @@ impl App {
         &self,
         pick: impl Fn(&F) -> bool,
         busy: bool,
-    ) -> Answer<Vec<(F, Result<Vec<Ran>, Ends>)>> {
+    ) -> Answer<Vec<(F, Result<Done, Ends>)>> {
         let ended = self.beside_where(|b| b.of::<F>().is_some_and(&pick), busy, false).await?;
         let any = |of: Box<dyn OnEnded>| -> Box<dyn std::any::Any> { of };
         Ok(ended.into_iter().filter_map(|(of, e)| any(of).downcast::<F>().ok().map(|f| (*f, e))).collect())
@@ -435,7 +443,7 @@ impl App {
         pick: impl Fn(&Beside) -> bool,
         busy: bool,
         end: bool,
-    ) -> Answer<Vec<(Box<dyn OnEnded>, Result<Vec<Ran>, Ends>)>> {
+    ) -> Answer<Vec<(Box<dyn OnEnded>, Result<Done, Ends>)>> {
         let picked = self.beside_take::<Beside>(pick);
         let (mut ended, mut failed, mut picked) = (Vec::new(), None, picked.into_iter());
         while let Some(mut b) = picked.next() {
@@ -450,8 +458,8 @@ impl App {
             let (id, why, rans) = (r.id, r.why, self.ran(r).await);
             let outcome = rans.as_deref().ok().and_then(outcome);
             // Failing, those not yet looked at are kept for the next tick.
-            let rans = match (self.submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome }).await, rans) {
-                (Ok(()), Ok(rans)) => rans,
+            let done = match (self.end_heavy(End { id, outcome, ..End::default() }).await, rans) {
+                (Ok(load), Ok(rans)) => Done { rans, load },
                 (Err(e), _) | (_, Err(e)) => {
                     picked.for_each(|b| self.beside_add(Work::Heavy(b)));
                     return Err(e);
@@ -461,8 +469,8 @@ impl App {
                 of,
                 match why {
                     Some(w @ (Ends::Unqueued | Ends::Halted)) => Err(w),
-                    Some(w @ Ends::GaveWay) if rans.iter().any(|r| !r.ok) => Err(w),
-                    _ => Ok(rans),
+                    Some(w @ Ends::GaveWay) if done.rans.iter().any(|r| !r.ok) => Err(w),
+                    _ => Ok(done),
                 },
             ));
         }
@@ -473,7 +481,7 @@ impl App {
     /// does: the next tick's [`App::beside`] ends each, every process it started with it.
     pub(crate) async fn unqueue_beside<F: OnEnded>(&self, pick: impl Fn(&F) -> bool) -> Answer<()> {
         for id in self.beside_find::<Beside, _>(|b| b.of::<F>().is_some_and(&pick).then_some(b.0.id)) {
-            self.submit::<EndHeavy>(End { id, keeps: false, gone: None, outcome: None }).await?;
+            self.end_heavy(End { id, ..End::default() }).await?;
         }
         Ok(())
     }
@@ -483,7 +491,7 @@ impl App {
     /// worker ended. On record, a finding for doctor (factorium#284).
     pub(crate) async fn give_back(&self, q: &Queue, alive: impl Fn(u32) -> bool) -> Answer<()> {
         for (id, why) in self.gone_holders(q, alive).await? {
-            self.submit::<EndHeavy>(End { id, keeps: false, gone: Some(why.into()), outcome: None }).await?;
+            self.end_heavy(End { id, gone: Some(why.into()), ..End::default() }).await?;
         }
         Ok(())
     }
@@ -511,6 +519,17 @@ impl App {
         Ok(gone)
     }
 
+    /// Ends heavy entry `end.id` (an [`EndHeavy`]), a started one with the host's reading now, as
+    /// the queue reads it ([`crate::load::Load::queue`]): answers its readings, at its start as the
+    /// queue held them and at its end; none for one that never started.
+    pub(crate) async fn end_heavy(&self, end: End) -> Answer<Loads> {
+        let q = self.state::<Heavy>(queue_id()).await?;
+        let started = q.running().find(|e| e.ask.id == end.id).map(|e| e.load);
+        let load = started.map(|_| HostLoad::from(&crate::load::Load::queue(&*self.host)));
+        self.submit::<EndHeavy>(End { load, ..end }).await?;
+        Ok(started.map_or_else(Loads::default, |s| Loads { end_load: load, ..s }))
+    }
+
     /// Records that the rules this app asks under are the queue's: the daemon's, as it starts.
     pub(crate) async fn note_rules(&self) -> Answer<()> {
         self.submit::<NoteRules>(Rules { version: self.rules.clone() }).await
@@ -534,7 +553,7 @@ impl App {
         };
         for e in q.entries.iter().filter(dead) {
             let gone = e.started_at.is_some().then(|| "its waiter died".to_string());
-            self.submit::<EndHeavy>(End { id: e.ask.id, keeps: true, gone, outcome: None }).await?;
+            self.end_heavy(End { id: e.ask.id, keeps: true, gone, ..End::default() }).await?;
         }
         if !q.holds(id) && queued {
             return Err(Refusal::new("unqueued", format!("`{}` was unqueued while it waited: it never ran", job.what)));
@@ -563,7 +582,8 @@ impl App {
         let (settle, settle_idle) = (settings.ms(Time::HeavySettle), settings.ms(Time::HeavySettleIdle));
         let (rules, order, wait) = (self.rules.clone(), settings.order(), settings.ms(Time::QueueWaitBound));
         let at = Reading { read_at, settle, settle_idle, idle, wait, order };
-        match self.submit::<StartHeavy>(Begin { id, room, calm, at, rules }).await {
+        let load = Some(HostLoad::from(&reading));
+        match self.submit::<StartHeavy>(Begin { id, room, calm, at, rules, load }).await {
             Ok(()) => Ok(true),
             Err(r) if r.code == "wait" => Ok(false),
             Err(r) => Err(r),

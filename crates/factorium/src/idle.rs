@@ -60,7 +60,7 @@ impl App {
             return Ok(None);
         };
         match ended {
-            Ok(rans) => self.idle_ran(idle, rans).await.map(Some),
+            Ok(done) => self.idle_ran(idle, done.rans).await.map(Some),
             Err(ends) => {
                 let _ = self.work_dir_done(LineDir::Idle, &idle.checkout, &idle.dir);
                 Ok(Some(json!({ "idle": idle.checkout, "tip": idle.tip, "yielded": ends.to_string() })))
@@ -209,7 +209,7 @@ impl App {
             return Err(Refusal::new("no_idle", why));
         };
         let job = Job::idle(idle::job(&c.name), &idle.dir, &idle.steps, idle.limit);
-        let rans = self.heavy(job, Turn::Wait).await?.waited();
+        let rans = self.heavy(job, Turn::Wait).await?.waited().rans;
         self.idle_ran(idle, rans).await
     }
 }

@@ -74,6 +74,7 @@ mod priority;
 mod program;
 mod proof;
 mod queue;
+mod readings;
 mod release;
 mod resource;
 mod review;

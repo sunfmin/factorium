@@ -68,6 +68,55 @@ pub struct Entry {
     /// it: it ends when the last of them ends, and covers no new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub releasing: Option<Releasing>,
+    /// The host's readings at its start, once started.
+    #[serde(flatten)]
+    pub load: Loads,
+}
+
+/// The host's reading as the heavy queue reads it ([`crate::admission::Reading`]):
+/// its load (the last minute's load average, in percent of the cores, as
+/// `load_max` bounds it) and the CPU's busy share, in percent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostLoad {
+    pub load: u64,
+    pub cpu_busy: u64,
+}
+
+impl From<&crate::admission::Reading> for HostLoad {
+    fn from(r: &crate::admission::Reading) -> HostLoad {
+        HostLoad { load: r.load, cpu_busy: r.cpu_busy }
+    }
+}
+
+impl std::fmt::Display for HostLoad {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "load {}% of the cores, cpu {}% busy", self.load, self.cpu_busy)
+    }
+}
+
+/// The host's readings around an entry's run: at its start, and whether
+/// that start came past `load_max`, once the oldest had waited out
+/// `queue_wait_bound` with nothing holding the host; and at its end. Kept
+/// with the entry while it runs, and with its run in the tracker's
+/// `heavy_runs` after.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Loads {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_load: Option<HostLoad>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub waited_out: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_load: Option<HostLoad>,
+}
+
+impl std::fmt::Display for Loads {
+    /// `start: load 120% of the cores, cpu 40% busy (past load_max, by queue_wait_bound); end: …`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let shown = |l: Option<HostLoad>| l.map_or("not read".to_string(), |l| l.to_string());
+        let past = if self.waited_out { " (past load_max, by queue_wait_bound)" } else { "" };
+        write!(f, "start: {}{past}; end: {}", shown(self.start_load), shown(self.end_load))
+    }
 }
 
 /// How a hold given back while its worker's own commands ran inside it
@@ -506,6 +555,14 @@ impl Queue {
         !self.halt.is_empty() && e.yields() && !self.urgent(e) && !e.is_hold() && self.waiting().any(wants)
     }
 
+    /// Whether `id` asks for [`HOST`] on its own, not inside its worker's
+    /// hold of it. Started on a reading past `load_max`, such a one came by
+    /// `queue_wait_bound`: beside anything holding the host a start needs
+    /// room, which that reading denies ([`Queue::may_start`]).
+    pub fn asks_host(&self, id: Uuid) -> bool {
+        self.entries.iter().any(|e| e.ask.id == id && e.asks_for(HOST) && !self.covered(e, HOST))
+    }
+
     /// Whether `e` waits under rules older than the queue's.
     pub fn stale(&self, e: &Entry) -> bool {
         e.started_at.is_none() && older(&e.ask.rules, &self.rules)
@@ -642,13 +699,17 @@ pub enum HeavyEvent {
     HeavyStarted {
         id: Uuid,
         at: i64,
+        /// The host's reading the start was decided on: none, one started
+        /// before readings were kept.
+        #[serde(default)]
+        load: Option<HostLoad>,
+        /// It started past `load_max`, by `queue_wait_bound`.
+        #[serde(default)]
+        waited_out: bool,
     },
     /// A running hold given back while its worker's own commands run
     /// inside it: it ends when the last of them ends.
-    HeavyReleasing {
-        id: Uuid,
-        gone: Option<String>,
-    },
+    HeavyReleasing { id: Uuid, gone: Option<String> },
     HeavyEnded {
         id: Uuid,
         /// When it left unstarted with its place kept for its asker, ms;
@@ -660,6 +721,9 @@ pub enum HeavyEvent {
         /// How its steps ran, if they ran: none for one that left
         /// unstarted, a hold, or one ended before factorium#308.
         outcome: Option<Outcome>,
+        /// The host's reading as it ended: none, one ended before readings were kept.
+        #[serde(default)]
+        load: Option<HostLoad>,
     },
     /// A started entry's step runs in session `session`.
     HeavyRuns(Runs),
@@ -668,10 +732,7 @@ pub enum HeavyEvent {
     /// The urgent issues that halt heavy commands not urgent now: none, it runs as usual.
     HeavyHalted(Halt),
     /// A waiting entry's issue was marked urgent, or no longer, since it was queued.
-    HeavyMarked {
-        id: Uuid,
-        urgent: bool,
-    },
+    HeavyMarked { id: Uuid, urgent: bool },
 }
 
 pub struct Heavy;
@@ -691,10 +752,11 @@ impl Aggregate for Heavy {
                 s.left.retain(|l| !l.of(&ask.what, ask.worker, ask.program));
                 s.entries.push(Entry { ask, queued_at: place.unwrap_or(at), ..Entry::default() })
             }
-            HeavyEvent::HeavyStarted { id, at } => {
+            HeavyEvent::HeavyStarted { id, at, load, waited_out } => {
                 let mut host = false;
                 for e in s.entries.iter_mut().filter(|e| e.ask.id == id) {
                     (e.started_at, host) = (Some(at), e.asks_for(HOST));
+                    e.load = Loads { start_load: load, waited_out, end_load: None };
                 }
                 if host {
                     s.last_start = at;
@@ -831,6 +893,9 @@ pub struct Begin {
     /// The rules it asks under: [`RULES`] of the binary that asks.
     #[serde(default)]
     pub rules: String,
+    /// The host's reading `room` and `calm` were read from, kept as the start's.
+    #[serde(default)]
+    pub load: Option<HostLoad>,
 }
 
 /// A start asked before the load bound was read: calm.
@@ -844,12 +909,15 @@ command!(StartHeavy, "heavy.start", Heavy, Begin, |_p| queue_id(), |s, p, now| {
         return no("stale", why);
     }
     match s.may_start(p.id, p.room.clone(), p.calm.clone(), p.at, now.0) {
-        Ok(()) => Ok(vec![HeavyEvent::HeavyStarted { id: p.id, at: now.0 }]),
+        Ok(()) => {
+            let waited_out = p.calm.is_err() && s.asks_host(p.id);
+            Ok(vec![HeavyEvent::HeavyStarted { id: p.id, at: now.0, load: p.load, waited_out }])
+        }
         Err(why) => no("wait", why),
     }
 });
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct End {
     pub id: Uuid,
     /// Whether its place is kept for its asker, if it leaves unstarted: its
@@ -862,6 +930,9 @@ pub struct End {
     pub gone: Option<String>,
     /// How its steps ran, if they ran.
     pub outcome: Option<Outcome>,
+    /// The host's reading as it ends.
+    #[serde(default)]
+    pub load: Option<HostLoad>,
 }
 
 /// How a heavy command's steps ran: every one exited 0 (`green`), one did
@@ -884,11 +955,11 @@ command!(EndHeavy, "heavy.end", Heavy, End, |_p| queue_id(), |s, p, now| {
     }
     // Whether its place is kept (unstarted, a worker's or a program's) is evolve's.
     let (kept_at, gone) = (p.keeps.then_some(now.0), p.gone.clone().map(|why| (now.0, why)));
-    let mut ended = vec![HeavyEvent::HeavyEnded { id: p.id, kept_at, gone, outcome: p.outcome }];
+    let mut ended = vec![HeavyEvent::HeavyEnded { id: p.id, kept_at, gone, outcome: p.outcome, load: p.load }];
     let last = |h: &&Entry| h.releasing.is_some() && s.inside(h).all(|c| c.ask.id == p.id);
     for h in s.running().filter(last) {
         let gone = h.releasing.as_ref().and_then(|r| r.gone.clone()).map(|why| (now.0, why));
-        ended.push(HeavyEvent::HeavyEnded { id: h.ask.id, kept_at: None, gone, outcome: None });
+        ended.push(HeavyEvent::HeavyEnded { id: h.ask.id, kept_at: None, gone, outcome: None, load: p.load });
     }
     Ok(ended)
 });

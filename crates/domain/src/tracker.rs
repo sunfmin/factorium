@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::checkout::{Add, Checkout, CheckoutEvent};
-use crate::heavy::{HeavyEvent, Outcome};
+use crate::heavy::{HeavyEvent, Loads, Outcome};
 use crate::issue::{Filed, IssueEvent, IssueRef, Standing, Status as IssueStatus};
 
 use crate::worker::{self, Status as WorkerStatus, WorkerEvent};
@@ -114,6 +114,9 @@ pub struct RunRow {
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
     pub outcome: Option<Outcome>,
+    /// The host's readings at its start and at its end.
+    #[serde(flatten)]
+    pub load: Loads,
 }
 
 /// Every heavy command of `worker`'s, and each gate of its landings, as asked.
@@ -337,9 +340,11 @@ impl Projection for Tracker {
                                 "hold": ask.hold_for.is_some(), "asked_at": place.unwrap_or(at) }),
                         )
                     }
-                    HeavyEvent::HeavyStarted { id, at } => merge_run(id, json!({ "started_at": at })),
-                    HeavyEvent::HeavyEnded { id, outcome, .. } => {
-                        merge_run(id, json!({ "ended_at": at, "outcome": outcome }))
+                    HeavyEvent::HeavyStarted { id, at, load, waited_out } => {
+                        merge_run(id, json!({ "started_at": at, "start_load": load, "waited_out": waited_out }))
+                    }
+                    HeavyEvent::HeavyEnded { id, outcome, load, .. } => {
+                        merge_run(id, json!({ "ended_at": at, "outcome": outcome, "end_load": load }))
                     }
                     HeavyEvent::HeavyRuns(_)
                     | HeavyEvent::HeavyRules(_)

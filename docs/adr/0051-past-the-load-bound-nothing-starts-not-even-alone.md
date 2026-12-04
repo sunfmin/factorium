@@ -30,3 +30,8 @@ at once then, with no reading at all.
   cores, unless a load outside factorium outlasts `queue_wait_bound`.
 - A test of the queue on the real host lifts `load_max`: the host's load is
   not what it checks.
+- Each heavy entry keeps the host's reading (`load`, `cpu_busy`) at its
+  start and at its end, and a start past `load_max` by `queue_wait_bound`
+  is marked `waited_out`: whether a gate started or ran past the bound is
+  read from factorium's own records, shown with the entry and with the
+  gate's result.

@@ -40,12 +40,12 @@ use factorium_domain::settings::Setting;
 use factorium_domain::stack::{Stacks, stack_id};
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{self as w, Workers};
-use factorium_host::{Git, Lag, NoMerge, Ran};
+use factorium_host::{Git, Lag, NoMerge};
 use factum::Uuid;
 use serde_json::{Value, json};
 
 use crate::gate::{At, Gated};
-use crate::heavy::{OnEnded, Took};
+use crate::heavy::{Done, OnEnded, Took};
 use crate::lock::{self, Taken};
 use crate::{Answer, App, LineDir, Want, fail};
 
@@ -163,7 +163,7 @@ pub(crate) struct Pass {
 /// steps beside the ticks ran so, or were ended before.
 enum GateEnded {
     Answered(Gated),
-    Beside(Result<Vec<Ran>, Ends>),
+    Beside(Result<Done, Ends>),
 }
 
 impl App {
@@ -186,7 +186,7 @@ impl App {
         }
         for (cutting, ended) in self.beside::<cut::Cutting>(|_| true, false).await? {
             let what = format!("finishing the cut of {}", cutting.checkout);
-            lines.extend(self.cut_finish(cutting, ended).await?.ok());
+            lines.extend(self.cut_finish(cutting, ended.map(|d| d.rans)).await?.ok());
             moves.ended(&what, self.now());
         }
         lines.extend(self.cuts_proven().await?);
@@ -258,9 +258,9 @@ impl App {
         let here = self.host.git(&c.path).at(&moving.dir);
         let gated = match ended {
             GateEnded::Answered(gated) => Ok(gated),
-            GateEnded::Beside(Ok(rans)) => {
-                let (kind, ran) = (moving.gating.kind(), rans.into_iter().next().expect("one step"));
-                Ok(self.gate_ran(&c.name, &here, &moving.rev, false, kind, ran).await?)
+            GateEnded::Beside(Ok(done)) => {
+                let (kind, ran) = (moving.gating.kind(), done.rans.into_iter().next().expect("one step"));
+                Ok(self.gate_ran(&c.name, &here, &moving.rev, false, kind, ran, Some(done.load)).await?)
             }
             GateEnded::Beside(Err(ends)) => Err(ends),
         };
@@ -445,12 +445,12 @@ impl App {
     ) -> Answer<Did> {
         let git = &self.host.git(&c.path);
         let (behind, said) = (git.is_ancestor(&base, &tip), gating.said());
-        let red = (!gated.green).then(|| format!("{said}: {}", gated.why()));
+        let (red, load) = ((!gated.green).then(|| format!("{said}: {}", gated.why())), gated.load);
         let (checkout, gated) = (c.name.clone(), said);
         let promotion = line::Promotion { checkout, tip: tip.clone(), base: base.clone(), red, behind, gated, by_hand };
         if let Some(why) = promotion.red() {
             self.submit::<line::Promote>(promotion).await?;
-            return Ok(Ok(json!({ "promotion": c.name, "red": why })));
+            return Ok(Ok(json!({ "promotion": c.name, "red": why, "load": load })));
         }
         let gated = promotion.gated.clone();
         if let Err(e) = git.push_requiring(&tip, &c.base, Some(&base)) {
@@ -458,7 +458,7 @@ impl App {
         }
         self.submit::<line::Promote>(promotion).await?;
         let local = follow_base(c, git, &tip);
-        Ok(Ok(json!({ "promoted": c.name, "tip": tip, "gated": gated, "local": local })))
+        Ok(Ok(json!({ "promoted": c.name, "tip": tip, "gated": gated, "local": local, "load": load })))
     }
 
     /// `factorium promote`: promotes now, whatever the bound or a red tip says.
