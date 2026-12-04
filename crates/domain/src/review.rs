@@ -66,7 +66,7 @@ pub fn answer(reviewed: &Reviewed, serves: &str, t: &Taken, quote: fn(&str) -> S
     let mut said = t.said("reviewer");
     said[field] = verdict.as_str().into();
     said["next"] = format!(
-        "{first}factorium worker exclusive -- slimfit ratchet --serves {} --considered \"<the code you weighed reusing \
+        "{first}slimfit record-growth --serves {} --considered \"<the code you weighed reusing \
          or deleting>\" {flags} --reviewer {} --author {}; commit .slimfit/ with the change",
         quote(serves),
         quote(&t.id()),

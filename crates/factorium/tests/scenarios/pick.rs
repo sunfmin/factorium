@@ -76,7 +76,13 @@ async fn a_worker_s_mutants_are_picked_by_a_fresh_session_on_the_kit_s_other_har
         assert_eq!(answer["tokens"], json!({ "in": 1200, "out": 80 }));
         let next = answer["next"].as_str().unwrap();
         assert!(next.contains(&format!("slimfit check --mutants '{KILLS}' --why 'the one decision'")), "{next}");
-        assert!(next.contains(&format!("slimfit ratchet --picker '{picker_id}' --author")), "{next}");
+        assert!(
+            next.contains(&format!(
+                "slimfit ratchet; factorium worker exclusive -- slimfit record-mutants --picker '{picker_id}' --author"
+            )),
+            "{next}"
+        );
+        assert!(next.contains("kill any survivor (or loosen it: factorium worker exclusive -- slimfit ratchet --loosen survived_mutants"), "{next}");
 
         // Asked the goal, the diff and the candidates, headless, with
         // nothing of the worker's session in its environment.
@@ -112,7 +118,7 @@ async fn picked_against_a_target_the_diff_listing_and_commands_are_of_the_range_
     let answer = w.app.worker_pick_mutants(id(&wk), Some(base)).await.unwrap();
     let next = answer["next"].as_str().unwrap();
     assert!(next.contains(&format!("slimfit check --target '{base}' --mutants '{KILLS}'")), "{next}");
-    assert!(next.contains(&format!("slimfit ratchet --target '{base}' --picker")), "{next}");
+    assert!(next.contains(&format!("slimfit ratchet --target '{base}'; factorium worker exclusive -- slimfit record-mutants --target '{base}' --picker")), "{next}");
     let ran = w.host.ran.lock().unwrap().join("\n");
     assert!(ran.contains(&format!("--mutants --target {base}")), "{ran}");
     let (asked, _, _) = picker.asked();
@@ -191,7 +197,7 @@ async fn a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_
         assert_ne!(picker_id, author);
         let next = answer["next"].as_str().unwrap();
         let ratchet = format!(
-            "slimfit ratchet --picker '{picker_id}' --author '{author}' --no-mutants 'a bound on a return type: nothing a mutant can flip'"
+            "slimfit ratchet; factorium worker exclusive -- slimfit record-mutants --picker '{picker_id}' --author '{author}' --no-mutants 'a bound on a return type: nothing a mutant can flip'"
         );
         assert!(next.contains(&ratchet), "{next}");
         let kept = kept(&w).await;
@@ -419,7 +425,7 @@ async fn a_worker_s_growth_is_judged_on_the_kit_s_other_harness_and_the_record_n
     // The command that writes the growth record names the reviewer, its harness and model, and the issue.
     let next = answer["next"].as_str().unwrap();
     let ids = format!("--as-is 'a new function nothing else does' --reviewer '{reviewer_id}' --author '{author}'");
-    assert!(next.contains("slimfit ratchet --serves 'web#1' --considered ") && next.contains(&ids), "{next}");
+    assert!(next.starts_with("slimfit record-growth --serves 'web#1' --considered ") && next.contains(&ids), "{next}");
 
     // Given the goal and the diff, nothing of slimfit's candidates nor of the worker's.
     let (asked, _, env) = reviewer.asked();
