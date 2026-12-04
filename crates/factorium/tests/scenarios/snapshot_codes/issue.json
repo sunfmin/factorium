@@ -16,6 +16,7 @@
     "decided": [ { "id": 4, "who": "worker", "what": "kept it" } ],
     "task": { "kind": "crate-lines", "files": ["src/lib.rs"] },
     "on": { "role": "rust-cli", "account": "a1", "model": "opus" },
-    "urgent": true
+    "urgent": true,
+    "moved_from": "mini web#3"
   }
 }
