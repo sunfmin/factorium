@@ -1,0 +1,40 @@
+{
+  "tree": "04dbd0c305c0b295673818a219af79b8ad3755a4+d1fba762150c532c",
+  "picker": "codex:01a240aa-c3bf-7cb3-95e8-b6230712c27b:default",
+  "author": "claude-code:c1a2f7a4-332e-5489-bfc9-a65af35f28c9:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:469:48: replace match guard done.rans.iter().any(|r| !r.ok) with true in App::beside_where",
+        "why": "A background job can finish successfully just as it is asked to give way, and tests that only exercise interrupted jobs would miss discarding that success.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:353:49: delete field id from struct End expression in App::heavy",
+        "why": "An unkeyed background ask can report that it is waiting while leaving its own entry queued, so checking the immediate reply can miss the failed cleanup.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:391:34: delete field id from struct End expression in App::asking_once",
+        "why": "The tick that stops asking for a keyed job can leave its stale entry behind, which may only become visible when later work tries to start.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:72:12: delete ! in App::gate",
+        "why": "A dirty worktree with a green record for HEAD could reuse that record and skip both execution and load readings, a combination the worker-gate reading scenario does not exercise.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:447:29: delete ! in App::promote_gated",
+        "why": "The red-landing assertion exercises a different path, so it leaves open whether promotion tests catch a failed gate being treated as green.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 124
+}

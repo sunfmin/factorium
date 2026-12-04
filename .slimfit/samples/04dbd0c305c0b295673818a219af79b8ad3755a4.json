@@ -1,0 +1,49 @@
+{
+  "tip": "04dbd0c305c0b295673818a219af79b8ad3755a4",
+  "from": "765eb36ae40f01a3a16fc9aab71d1f0045dfbace",
+  "pool": 114,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:480:9: replace App::unqueue_beside -> Answer<()> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:316:9: replace App::heavy -> Answer<Took<Done>> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:66:9: replace App::gate -> Answer<Took<Gated>> with Answer::from_iter([Took::new()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:523:9: replace App::end_heavy -> Answer<Loads> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:469:73: delete ! in App::beside_where",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:66:9: replace App::gate -> Answer<Took<Gated>> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:549:9: replace App::take_turn -> Answer<bool> with Answer::from(true)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:316:9: replace App::heavy -> Answer<Took<Done>> with Answer::from(Took::new())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:549:9: replace App::take_turn -> Answer<bool> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:316:9: replace App::heavy -> Answer<Took<Done>> with Answer::from(Took::from(Default::default()))",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
