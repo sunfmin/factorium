@@ -232,8 +232,11 @@ fn main() {
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect();
-    let state =
-        if fake { dir.clone() } else { factorium::default_db(|k| std::env::var_os(k)).parent().unwrap().into() };
+    let state = if fake {
+        dir.clone()
+    } else {
+        factorium::store(&agent_help::Db::default(), |k| std::env::var_os(k)).unwrap().parent().unwrap().into()
+    };
     kept.insert("scratch".into(), state.join("factorium-truefit").display().to_string());
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
