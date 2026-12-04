@@ -72,7 +72,7 @@ CONSTANTS
     Opens,      \* when a hold's window may open (`--between`); it stays open
     Starve,     \* starve_bound
     Wait,       \* queue_wait_bound: how long the oldest, with nothing holding
-                \* "host", waits for a calm reading (-1: every reading is calm)
+                \* "host", waits for a calm reading (0: never, so every reading is calm)
     Default,    \* hold_default: what a command, which declares none, is read to hold
     Urgent,     \* whether issues are marked urgent, and halt the queue, and a
                 \* landing's gate is told from other line moves
@@ -417,12 +417,12 @@ Unqueued(i) ==
 \* (memory, disk) is told as one without; under a config whose two settles
 \* are one, being well under tells nothing. Room is read with the load, so
 \* a reading that is not calm has none; under a config with no wait
-\* (`Wait` < 0) every reading is calm. Beside what holds "host" only room
+\* (`Wait` = 0) every reading is calm. Beside what holds "host" only room
 \* is read, so one not calm decides as one without room: it is read only
 \* while nothing started holds "host" (no hold holds it, so none covers it).
 Readings == {<<FALSE, FALSE, TRUE>>, <<TRUE, FALSE, TRUE>>}
             \cup (IF SettleIdle # Settle THEN {<<TRUE, TRUE, TRUE>>} ELSE {})
-            \cup (IF Wait >= 0 /\ ~\E j \in Running : "host" \in Res(j) THEN {<<FALSE, FALSE, FALSE>>} ELSE {})
+            \cup (IF Wait > 0 /\ ~\E j \in Running : "host" \in Res(j) THEN {<<FALSE, FALSE, FALSE>>} ELSE {})
 
 \* heavy.start (take_turn): i asks on a reading taken at `read`, which
 \* found room or not, and was well under the busy limit (`idle`) or not.

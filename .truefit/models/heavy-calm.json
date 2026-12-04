@@ -1,0 +1,30 @@
+{
+  "commit": "79e32cc7f92317a33100799a15af3ee0e3e2d2e0",
+  "date": "2026-12-04",
+  "inputs": "36d88b46f9b1390481c4d68883980bc3e985a8e707065810f68cfdc4b2ddb2e9",
+  "result": "passes",
+  "traces": {
+    "accept": [
+      {
+        "breaks": null,
+        "file": ".truefit/traces/heavy-calm/accept/overloaded-oldest-waits-then-starts.jsonl",
+        "result": "allowed",
+        "step": null
+      }
+    ],
+    "reject": [
+      {
+        "breaks": "Calm",
+        "file": ".truefit/traces/heavy-calm/reject/overloaded-starts-at-once.jsonl",
+        "result": "disallowed",
+        "step": 2
+      },
+      {
+        "breaks": "AtOnce",
+        "file": ".truefit/traces/heavy-calm/reject/overloaded-waits-past-bound.jsonl",
+        "result": "disallowed",
+        "step": 6
+      }
+    ]
+  }
+}
