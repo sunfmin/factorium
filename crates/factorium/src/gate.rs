@@ -29,6 +29,7 @@ pub(crate) enum At<'a> {
 }
 
 /// A gate's answer.
+#[derive(Default)]
 pub(crate) struct Gated {
     pub green: bool,
     /// The tree it is of: the commit's, or the worktree's `HEAD`.
@@ -52,7 +53,7 @@ impl Gated {
         let Some(ran) = &self.ran else { return String::new() };
         let tail = if ran.timed_out { format!("past its limit\n{}", ran.tail) } else { ran.tail.clone() };
         // The file that keeps the whole output stays last: its readers take the path from the end.
-        let load = self.load.map_or(String::new(), |l| format!("\nthe host as it ran: {l}"));
+        let load = self.load.map_or(String::new(), |l| format!("\nthe host as it ran: {}", serde_json::json!(l)));
         format!("{tail}{load}\n{}", self.kept)
     }
 }
@@ -69,39 +70,18 @@ impl App {
         };
         let tree = here.tree(rev).map_err(fail("git"))?;
         if !dirty && self.state::<Gates>(record_id(checkout, &tree, kind)).await?.green {
-            return Ok(Took::Ran(Gated {
-                green: true,
-                tree,
-                recorded: true,
-                ran: None,
-                kept: String::new(),
-                load: None,
-            }));
+            return Ok(Took::Ran(Gated { green: true, tree, recorded: true, ..Gated::default() }));
         }
         let gate = self.declared(here, rev)?.gate;
         let Some((cmd, limit)) = gate.of(&gating) else {
-            return Ok(Took::Ran(Gated {
-                green: true,
-                tree,
-                recorded: false,
-                ran: None,
-                kept: String::new(),
-                load: None,
-            }));
+            return Ok(Took::Ran(Gated { green: true, tree, recorded: false, ..Gated::default() }));
         };
         let holds = gate.holds();
         // A resource the host does not declare: red, the fix named, before it is queued.
         if let Err(m) = self.settings().await?.slots(&holds) {
             let tail = format!("factorium.toml's [gate] resources: {m}");
             let ran = Ran { ok: false, code: None, said: tail.clone(), tail, took_ms: 0, timed_out: false };
-            return Ok(Took::Ran(Gated {
-                green: false,
-                tree,
-                recorded: false,
-                ran: Some(ran),
-                kept: String::new(),
-                load: None,
-            }));
+            return Ok(Took::Ran(Gated { green: false, tree, recorded: false, ran: Some(ran), ..Gated::default() }));
         }
         let steps = [cmd];
         let job = |what| Job::gate(what, &here.dir, &steps, limit, holds.clone());
@@ -123,13 +103,12 @@ impl App {
             Took::Beside => return Ok(Took::Beside),
         };
         let ran = rans.pop().expect("one step");
-        self.gate_ran(checkout, here, rev, dirty, kind, ran, Some(load)).await.map(Took::Ran)
+        let gated = self.gate_ran(checkout, here, rev, dirty, kind, ran).await?;
+        Ok(Took::Ran(Gated { load: Some(load), ..gated }))
     }
 
     /// Records how the `kind` gate of `checkout` ran on `rev` in `here` (unless `dirty`: its tree
-    /// is no commit's), the host's readings at its start and end (`load`) with it, and keeps its
-    /// whole output; answers what it says.
-    #[allow(clippy::too_many_arguments)]
+    /// is no commit's), and keeps its whole output; answers what it says.
     pub(crate) async fn gate_ran(
         &self,
         checkout: &str,
@@ -138,7 +117,6 @@ impl App {
         dirty: bool,
         kind: Kind,
         ran: Ran,
-        load: Option<Loads>,
     ) -> Answer<Gated> {
         let (tree, recorded) = (here.tree(rev).map_err(fail("git"))?, !dirty);
         if recorded {
@@ -149,7 +127,6 @@ impl App {
                 green: ran.ok,
                 took_ms: ran.took_ms,
                 tail: ran.tail.clone(),
-                load,
             };
             self.submit::<RecordGate>(record).await?;
         }
@@ -157,7 +134,7 @@ impl App {
         let kept = commit.and_then(|commit| self.keep_output(checkout, kind, &commit, &ran.said));
         let kept =
             kept.map_or_else(|e| format!("whole output not kept: {e}"), |p| format!("whole output: {}", p.display()));
-        Ok(Gated { green: ran.ok, tree, recorded, ran: Some(ran), kept, load })
+        Ok(Gated { green: ran.ok, tree, recorded, ran: Some(ran), kept, load: None })
     }
 
     /// Keeps `said`, the whole output of `checkout`'s `kind` gate on

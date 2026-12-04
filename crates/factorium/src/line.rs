@@ -260,7 +260,8 @@ impl App {
             GateEnded::Answered(gated) => Ok(gated),
             GateEnded::Beside(Ok(done)) => {
                 let (kind, ran) = (moving.gating.kind(), done.rans.into_iter().next().expect("one step"));
-                Ok(self.gate_ran(&c.name, &here, &moving.rev, false, kind, ran, Some(done.load)).await?)
+                let gated = self.gate_ran(&c.name, &here, &moving.rev, false, kind, ran).await?;
+                Ok(Gated { load: Some(done.load), ..gated })
             }
             GateEnded::Beside(Err(ends)) => Err(ends),
         };

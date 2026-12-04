@@ -88,12 +88,6 @@ impl From<&crate::admission::Reading> for HostLoad {
     }
 }
 
-impl std::fmt::Display for HostLoad {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "load {}% of the cores, cpu {}% busy", self.load, self.cpu_busy)
-    }
-}
-
 /// The host's readings around an entry's run: at its start, and whether
 /// that start came past `load_max`, once the oldest had waited out
 /// `queue_wait_bound` with nothing holding the host; and at its end. Kept
@@ -108,15 +102,6 @@ pub struct Loads {
     pub waited_out: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_load: Option<HostLoad>,
-}
-
-impl std::fmt::Display for Loads {
-    /// `start: load 120% of the cores, cpu 40% busy (past load_max, by queue_wait_bound); end: …`.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let shown = |l: Option<HostLoad>| l.map_or("not read".to_string(), |l| l.to_string());
-        let past = if self.waited_out { " (past load_max, by queue_wait_bound)" } else { "" };
-        write!(f, "start: {}{past}; end: {}", shown(self.start_load), shown(self.end_load))
-    }
 }
 
 /// How a hold given back while its worker's own commands ran inside it
@@ -555,14 +540,6 @@ impl Queue {
         !self.halt.is_empty() && e.yields() && !self.urgent(e) && !e.is_hold() && self.waiting().any(wants)
     }
 
-    /// Whether `id` asks for [`HOST`] on its own, not inside its worker's
-    /// hold of it. Started on a reading past `load_max`, such a one came by
-    /// `queue_wait_bound`: beside anything holding the host a start needs
-    /// room, which that reading denies ([`Queue::may_start`]).
-    pub fn asks_host(&self, id: Uuid) -> bool {
-        self.entries.iter().any(|e| e.ask.id == id && e.asks_for(HOST) && !self.covered(e, HOST))
-    }
-
     /// Whether `e` waits under rules older than the queue's.
     pub fn stale(&self, e: &Entry) -> bool {
         e.started_at.is_none() && older(&e.ask.rules, &self.rules)
@@ -910,7 +887,10 @@ command!(StartHeavy, "heavy.start", Heavy, Begin, |_p| queue_id(), |s, p, now| {
     }
     match s.may_start(p.id, p.room.clone(), p.calm.clone(), p.at, now.0) {
         Ok(()) => {
-            let waited_out = p.calm.is_err() && s.asks_host(p.id);
+            // Holding the host, past `load_max` it starts only once it waited out `queue_wait_bound`:
+            // beside anything holding the host a start needs room, which that reading denies.
+            let host = |e: &Entry| e.ask.id == p.id && e.asks_for(HOST) && !s.covered(e, HOST);
+            let waited_out = p.calm.is_err() && s.entries.iter().any(host);
             Ok(vec![HeavyEvent::HeavyStarted { id: p.id, at: now.0, load: p.load, waited_out }])
         }
         Err(why) => no("wait", why),

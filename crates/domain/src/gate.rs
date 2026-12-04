@@ -49,10 +49,6 @@ pub struct Ran {
     pub green: bool,
     pub took_ms: u64,
     pub tail: String,
-    /// The host's readings at its start and end, as the heavy queue read them: none, one
-    /// recorded before they were kept, or run outside the queue.
-    #[serde(default)]
-    pub load: Option<crate::heavy::Loads>,
 }
 
 command!(RecordGate, "gate.record", Gates, Ran, |p| record_id(&p.checkout, &p.tree, p.kind), |s, p, now| {
