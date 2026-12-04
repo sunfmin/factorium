@@ -1,0 +1,7 @@
+{
+  "tree": "5b020c43a38362ff8a94abe731f4b421d783088b+d1fba762150c532c",
+  "picker": "codex:01a24034-6c9b-7401-93d7-be1b722e05ea:default",
+  "author": "claude-code:9cd40de0-64e4-569b-ab79-9615ab00d400:opus",
+  "none": "All four candidates use replacement expressions that cannot construct the Result returned by store.",
+  "added_lines": 3
+}

@@ -1,0 +1,25 @@
+{
+  "tip": "5b020c43a38362ff8a94abe731f4b421d783088b",
+  "from": "71d6f20b60bf219becd1f16acfca5b00b218d778",
+  "pool": 4,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/lib.rs:122:5: replace store -> Answer<PathBuf> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:122:5: replace store -> Answer<PathBuf> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:122:5: replace store -> Answer<PathBuf> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:122:5: replace store -> Answer<PathBuf> with Answer::new()",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
