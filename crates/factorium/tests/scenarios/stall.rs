@@ -405,7 +405,7 @@ async fn check_snapshots(w: &World) {
     w.line_snapshots_kept_by("2", 0);
     assert_eq!(stalls().await, 0, "folded again, the line moved 6 min ago");
     // Kept by this code, it is read as kept: the line has not moved since 0.
-    w.line_snapshots_kept_by("3", 0);
+    w.line_snapshots_kept_by(<factorium_domain::line::Lines as factum::Aggregate>::code(), 0);
     assert_eq!(stalls().await, 2, "as kept, the line has not moved since they asked");
 }
 

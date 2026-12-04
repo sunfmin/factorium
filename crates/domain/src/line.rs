@@ -36,7 +36,8 @@ pub struct Line {
     pub promoted_by_hand: bool,
     /// The proving tip whose slow gate went red, while it is the tip.
     pub red: Option<(String, String)>,
-    pub version: Option<String>,
+    /// The last cut made.
+    pub cut: Option<Made>,
     /// The cut that failed, until a cut succeeds or a newer commit is promoted.
     pub cut_failed: Option<CutFailure>,
     /// Landings held, and why.
@@ -45,6 +46,13 @@ pub struct Line {
     pub moved: Option<i64>,
     /// The last work asked for that a promotion waits for first, before its slow gate.
     pub awaited: Option<Awaited>,
+}
+
+/// A cut made: its version, and the commit it tagged.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Made {
+    pub version: String,
+    pub commit: String,
 }
 
 /// Work a promotion waits for first: its number, and when it was asked for (ms),
@@ -114,13 +122,13 @@ impl Line {
                 (s.promoted, s.red, s.moved, s.gated) = (Some(tip), None, Some(at), gated);
                 s.promoted_by_hand = by_hand == Some(true);
             }
-            LineEvent::CutMade { version, at, base, .. } => {
+            LineEvent::CutMade { version, commit, at, base, .. } => {
                 // The promotions up to the base it was cut from are cut; one made while it ran
                 // is owed a cut of its own (models/Line.tla, PromotedCut).
                 let n = base.and_then(|b| s.uncut.iter().position(|l| l.commit == b));
                 s.uncut.drain(..n.map_or(s.uncut.len(), |i| i + 1));
                 s.moved = s.moved.max(at);
-                (s.version, s.cut_failed) = (Some(version), None);
+                (s.cut, s.cut_failed) = (Some(Made { version, commit }), None);
             }
             LineEvent::CutFailed { version, why, commit, retry_from } => {
                 let earlier = commit.as_deref().and_then(|c| s.retrying(c)).map(|f| f.why.clone());
@@ -335,7 +343,7 @@ impl Aggregate for Lines {
 
     /// "3": the line keeps when it last moved.
     fn code() -> &'static str {
-        "3"
+        "4"
     }
 }
 

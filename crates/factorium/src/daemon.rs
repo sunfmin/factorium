@@ -16,6 +16,8 @@ use factorium_domain::bump;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{self, NoteTick, Step, Steps, Ticked};
 use factorium_domain::issue::Author;
+use factorium_domain::line::Lines;
+use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use factorium_domain::tracker::{self, WorkerRow};
 use factorium_domain::worker::{Of, Status as WorkerStatus, Unpark, Workers};
@@ -110,7 +112,7 @@ tick! {
     resumed: Vec<Value> => merged logged,
     /// Workers told their role changed under them.
     roles: Vec<Value> => merged logged,
-    /// Issues filed to bump a pin of another checkout behind its base tip.
+    /// Issues filed to bump a pin of another checkout behind its latest cut, or its base tip.
     bumped: Vec<Value> => merged quiet,
     /// Work dirs whose job no longer runs, removed.
     work_dirs: Vec<Value> => merged logged,
@@ -307,8 +309,9 @@ impl App {
     }
 
     /// One issue to bump, in each checkout whose proving tip pins another
-    /// checkout by git rev behind that one's base tip, while none is open
-    /// (factorium#127). Read from refs as last fetched: no fetch of its own.
+    /// checkout by git rev behind what [`bump::target`] moves it to (that
+    /// one's latest cut, where it declares a cut; else its base tip), while
+    /// none is open. Read from refs as last fetched: no fetch of its own.
     async fn bumps(&self, checkouts: &[Checkout]) -> Answer<Vec<Value>> {
         let mut filed = Vec::new();
         for c in checkouts {
@@ -326,11 +329,14 @@ impl App {
                     continue;
                 };
                 let Ok(tip) = git.sha(&d.fetched_base()) else { continue };
-                let landings = git.landings(&pin.rev, &tip).unwrap_or_default();
-                if landings.is_empty() || !git.is_ancestor(&pin.rev, &tip) {
+                let Ok(declared) = self.declared(&git, &tip) else { continue };
+                let latest = self.state::<Lines>(line_id(&d.name)).await?.cut;
+                let Some(to) = bump::target(&pin.rev, &tip, declared.cut.is_some(), latest.as_ref()) else { continue };
+                let landings = git.landings(&pin.rev, to.commit()).unwrap_or_default();
+                if landings.is_empty() || !git.is_ancestor(&pin.rev, to.commit()) {
                     continue;
                 }
-                let (title, body) = bump::issue(&d.name, &pin.rev, &tip, &landings);
+                let (title, body) = bump::issue(&d.name, &pin.rev, &to, &landings);
                 filed.push(self.issue_add(&c.name, &title, &body, false, &[]).await?);
             }
         }

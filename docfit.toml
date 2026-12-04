@@ -55,4 +55,5 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0047-a-worker-meeting-an-open-issue-s-defect-waits-on-it.md" = "adr"
 "docs/adr/0048-factorium-carries-no-transport.md" = "adr"
 "docs/adr/0049-the-move-pipe-reads-each-answer-by-its-kind-and-version.md" = "adr"
+"docs/adr/0050-a-dependency-that-cuts-is-followed-at-its-cuts.md" = "adr"
 "GLOSSARY.md" = "glossary"
