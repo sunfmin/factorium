@@ -1,0 +1,16 @@
+{
+  "tree": "0929f057acf7358acb076f936f7cae64d2d051d3+d1fba762150c532c",
+  "picker": "codex:01a23f31-cc5f-79f0-994d-662be9caff42:default",
+  "author": "claude-code:8af201c7-4b3c-5c78-9cd6-ac9e0e48fe3c:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/cli.rs:861:5: replace stdin -> Result<String, Refusal> with Ok(String::new())",
+        "why": "The move-pipe tests now read through given directly, so they would miss an empty result for other commands that still call stdin.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 72
+}

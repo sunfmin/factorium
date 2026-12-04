@@ -725,7 +725,7 @@ impl Top {
                 WorkerCmd::Comment { text } => {
                     let text = match text {
                         Some(t) => t,
-                        None => stdin()?,
+                        None => given(PathBuf::from("-"))?,
                     };
                     app.worker_comment(worker_id()?, &text).await
                 }
@@ -854,11 +854,6 @@ fn body_text(body: Option<String>, file: Option<PathBuf>) -> Result<Option<Strin
     String::from_utf8(bytes)
         .map(Some)
         .map_err(|_| Refusal::new("not_utf8", format!("{} is not UTF-8 text", file.display())))
-}
-
-/// What stdin holds, as UTF-8 text.
-fn stdin() -> Result<String, Refusal> {
-    given(PathBuf::from("-"))
 }
 
 /// What the file `path` holds, or stdin for `-`, as UTF-8 text.
