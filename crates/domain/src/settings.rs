@@ -64,7 +64,7 @@ macro_rules! settings {
 #[rustfmt::skip]
 settings! {
     CpuBusyMax "cpu_busy_max" 75 Percent "admission and the queue start nothing while the CPU is busier than this";
-    LoadMax "load_max" 100 Percent "nor while the last minute's load average is past this share of the cores: the queue then starts nothing, not even alone, until its oldest has waited `queue_wait_bound`";
+    LoadMax "load_max" 100 Percent "nor while the last minute's load average is past this share of the cores with the CPU busier than half of `cpu_busy_max` (with half the CPU idle, that load waits on no core): the queue then starts nothing, not even alone, until its oldest has waited `queue_wait_bound`";
     MemoryFreeMin "memory_free_min" 15 Percent "nor while less memory than this is free";
     DiskFloorGib "disk_floor_gib" 20 Gib "nor while less disk than this is free; worktrees' target/ are reclaimed";
     WorkersCpuShare "workers_cpu_share" 80 Percent "workers together may hold this much of the CPU";

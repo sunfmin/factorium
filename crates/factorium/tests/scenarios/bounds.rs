@@ -40,11 +40,15 @@ async fn each_admission_bound_has_room_at_its_value_and_none_past_it() {
         },
         async { assert_eq!(held(Reading { cpu_busy: 75, ..ROOM }, vec![]).await, None) },
         async { assert_eq!(held(Reading { cpu_busy: 76, ..ROOM }, vec![]).await.unwrap(), "cpu: 76% busy, over 75%") },
-        async { assert_eq!(held(Reading { load: 100, ..ROOM }, vec![]).await, None) },
+        // The load holds only while the CPU is busier than half of `cpu_busy_max`.
+        async { assert_eq!(held(Reading { load: 100, cpu_busy: 38, ..ROOM }, vec![]).await, None) },
         async {
-            let load = held(Reading { load: 101, ..ROOM }, vec![]).await.unwrap();
-            assert_eq!(load, "load: 101% of the cores, over 100%");
+            let load = held(Reading { load: 101, cpu_busy: 38, ..ROOM }, vec![]).await.unwrap();
+            assert_eq!(load, "load: 101% of the cores, over 100%, with the CPU 38% busy, over half of 75%");
         },
+        async { assert_eq!(held(Reading { load: 101, cpu_busy: 37, ..ROOM }, vec![]).await, None) },
+        // Seen 2026-12-04 on 18 cores: a load of 26 with the CPU 87% idle waits for no core.
+        async { assert_eq!(held(Reading { load: 146, cpu_busy: 13, ..ROOM }, vec![]).await, None) },
         async { assert_eq!(held(Reading { memory_free: 15, ..ROOM }, vec![]).await, None) },
         async {
             let memory = held(Reading { memory_free: 14, ..ROOM }, vec![]).await.unwrap();

@@ -67,7 +67,7 @@ fn short(r: &Reading, l: Limits) -> Vec<String> {
     if r.cpu_busy > l.cpu_busy_max {
         why.push(format!("cpu: {}% busy, over {}%", r.cpu_busy, l.cpu_busy_max));
     }
-    why.extend(overloaded(r, l.load_max));
+    why.extend(overloaded(r, l));
     if r.memory_free < l.memory_free_min {
         why.push(format!("memory: {}% free, under {}%", r.memory_free, l.memory_free_min));
     }
@@ -75,9 +75,20 @@ fn short(r: &Reading, l: Limits) -> Vec<String> {
 }
 
 /// Why the host is overloaded, if it is: its load past `load_max` of the
-/// cores, which the busy share, stopping at 100%, cannot show.
-fn overloaded(r: &Reading, load_max: u64) -> Option<String> {
-    (r.load > load_max).then(|| format!("load: {}% of the cores, over {}%", r.load, load_max))
+/// cores, which the busy share, stopping at 100%, cannot show, while the
+/// CPU is busier than half of `cpu_busy_max`. A thread waiting for a core
+/// leaves no core idle; with half the CPU idle, a load past the cores is
+/// threads waiting on no core (on I/O, in a kernel wait), which crowd no gate.
+fn overloaded(r: &Reading, l: Limits) -> Option<String> {
+    (r.load > l.load_max && !idle_under(r, l.cpu_busy_max)).then(|| {
+        let (load, max, busy, cpu_max) = (r.load, l.load_max, r.cpu_busy, l.cpu_busy_max);
+        format!("load: {load}% of the cores, over {max}%, with the CPU {busy}% busy, over half of {cpu_max}%")
+    })
+}
+
+/// Whether the CPU is busy at most half of `cpu_busy_max`.
+fn idle_under(r: &Reading, cpu_busy_max: u64) -> bool {
+    r.cpu_busy * 2 <= cpu_busy_max
 }
 
 /// The first of `why`, if any: the start is held.
@@ -90,19 +101,20 @@ pub fn room(r: &Reading, s: &Settings) -> Result<(), String> {
     first(short(r, limits(s)))
 }
 
-/// Whether the host is under its load bound, else why not: the heavy
+/// Whether the host is under its load bound (no load past `load_max`
+/// with the CPU busier than half of `cpu_busy_max`), else why not: the heavy
 /// queue starts its oldest with nothing running only so (or once it has
 /// waited `queue_wait_bound`), as a gate started on an overloaded host times
 /// what else runs, not itself.
 pub fn calm(r: &Reading, s: &Settings) -> Result<(), String> {
-    overloaded(r, s.get(Setting::LoadMax)).map_or(Ok(()), Err)
+    overloaded(r, limits(s)).map_or(Ok(()), Err)
 }
 
 /// Whether the reading is well under the busy limit, at most half of it:
 /// the heavy queue starts the next beside what runs on a shorter settle
 /// (`heavy_settle_idle`).
 pub fn idle(r: &Reading, s: &Settings) -> bool {
-    r.cpu_busy * 2 <= s.get(Setting::CpuBusyMax)
+    idle_under(r, s.get(Setting::CpuBusyMax))
 }
 
 /// Whether one more worker may start at `now`: room, the workers under

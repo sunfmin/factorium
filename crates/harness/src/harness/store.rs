@@ -146,12 +146,18 @@ fn turn<K: Kind>(root: &Path, cwd: &str, brief: &str) -> Option<Turn> {
 }
 
 /// What the session file `path` records for the session of `cwd` handed
-/// `brief`: read only when it changed since the last look (`seen`).
+/// `brief`: read only when it changed since the last look, and only where
+/// it grew while it names another session (`seen`).
 fn fact<K: Kind>(path: &Path, cwd: &str, brief: &str) -> Option<seen::Fact> {
-    seen::fact(path, (std::any::type_name::<K>(), cwd, brief), || {
+    let may_be = |text: &str| K::could_record(cwd, text, brief);
+    // A name cut by where the added part starts is searched whole, from a char boundary.
+    let back = (cwd.len().max(brief.len()) + 4) as u64;
+    let added = |from: u64| Some(may_be(&read_from(path, from.saturating_sub(back))?));
+    seen::fact(path, (std::any::type_name::<K>(), cwd, brief), added, || {
         let text = read(path)?;
-        let turn = K::could_record(cwd, &text, brief).then(|| K::recorded_turn(cwd, &text, brief)).flatten();
-        Some(seen::Fact { turn, spent: turn.and(K::SPENT).map(|read_spent| read_spent(&text)) })
+        let may_be = may_be(&text);
+        let turn = may_be.then(|| K::recorded_turn(cwd, &text, brief)).flatten();
+        Some((seen::Fact { turn, spent: turn.and(K::SPENT).map(|read_spent| read_spent(&text)) }, may_be))
     })
 }
 
@@ -228,6 +234,19 @@ fn files_under(dir: &Path, ext: &str, deep: bool, out: &mut Vec<PathBuf>) {
 /// Whether a session file at `path` is stored as zstd.
 fn compressed(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "zstd" || e == "zst")
+}
+
+/// A session file's text from byte `from` on, a char cut there read as a
+/// replacement; a zstd file's, none: it cannot be read from the middle.
+fn read_from(path: &Path, from: u64) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    if compressed(path) {
+        return None;
+    }
+    let (mut file, mut bytes) = (std::fs::File::open(path).ok()?, Vec::new());
+    file.seek(SeekFrom::Start(from)).ok()?;
+    file.read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// A session file's text; a zstd file decompressed.

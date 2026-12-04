@@ -373,6 +373,49 @@ fn a_second_look_at_an_unchanged_session_file_does_not_read_it() {
     let _ = std::fs::remove_dir_all(&kept);
 }
 
+/// Every look at every live session goes through each session file that
+/// grew since (seen 2026-12-04: ten transcripts growing under one tree,
+/// read whole and searched twice for each live worker, held a core 2.7 s of
+/// every 20). A session file only grows: once a look found it names
+/// neither a worktree nor its brief, a later look at it grown searches only
+/// what was added, and reads it whole only once that names them.
+#[test]
+fn a_grown_session_file_that_named_another_session_is_searched_only_where_it_grew() {
+    use std::io::{Seek, SeekFrom, Write};
+    let claude = Harness::read("claude-code").unwrap();
+    let (kept, theirs) = (scratch("grown"), scratch("grown-theirs"));
+    let (home, their_home) = (claude.home(&kept, None, &kept), claude.home(&theirs, None, &theirs));
+    let (brief, other) = ("/briefs/a-1-1.md", "/briefs/b-1-1.md");
+    claude.write_session(&home, "/wa", brief, true, 1_800_000_000).unwrap();
+    claude.write_session(&their_home, "/wb", other, true, 1_800_000_000).unwrap();
+    let (file, b) = (written(&kept), std::fs::read_to_string(written(&theirs)).unwrap());
+    // A line of /wa's as long as /wb's session, which will be written over it.
+    let line = |len: usize| {
+        let empty = serde_json::json!({"type": "progress", "cwd": "/wa", "pad": ""}).to_string();
+        format!("{}\n", serde_json::json!({"type": "progress", "cwd": "/wa", "pad": "x".repeat(len - empty.len() - 1)}))
+    };
+    // Then one more, where a look at what was added starts searching back from.
+    let padding = line(b.len()) + &line(200);
+    let at = std::fs::metadata(&file).unwrap().len();
+    std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(padding.as_bytes()).unwrap();
+    assert_eq!(claude.turn(&home, &handed("/wb", other)), None, "it names /wa alone");
+
+    // Written over what was read, which a session file never is, and grown by a line of /wa's.
+    let mut f = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+    f.seek(SeekFrom::Start(at)).unwrap();
+    f.write_all(b.as_bytes()).unwrap();
+    f.seek(SeekFrom::End(0)).unwrap();
+    f.write_all(line(200).as_bytes()).unwrap();
+    assert_eq!(claude.turn(&home, &handed("/wb", other)), None, "what was read is not searched again");
+
+    let open = Some(Turn::Open { since: 1_800_000_000 });
+    f.write_all(b.as_bytes()).unwrap();
+    assert_eq!(claude.turn(&home, &handed("/wb", other)), open, "grown by what names /wb, it is read whole");
+    assert_eq!(claude.turn(&home, &handed("/wa", brief)), open, "its own session's look reads it whole");
+    let _ = std::fs::remove_dir_all(&kept);
+    let _ = std::fs::remove_dir_all(&theirs);
+}
+
 /// A Claude Code session runs in the host user's `~/.claude` whatever its
 /// account: its line points it nowhere else. So the home its
 /// session files are read under is that one, a bound account's kept
