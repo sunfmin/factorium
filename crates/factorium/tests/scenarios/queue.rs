@@ -467,7 +467,7 @@ async fn a_waiter_under_rules_a_newer_binary_replaced_does_not_start() {
 /// and went red on timing. With nothing running, the oldest starts only on
 /// a reading under `load_max` (100% of the cores), room or not, or once it
 /// has waited `queue_wait_bound`, so a load the queue cannot end never holds
-/// it for ever.
+/// it for ever. A start past it is marked so with its reading.
 #[tokio::test]
 async fn with_nothing_running_past_the_load_bound_the_oldest_waits_for_the_load_or_the_wait_bound() {
     let w = World::new();
@@ -495,6 +495,10 @@ async fn with_nothing_running_past_the_load_bound_the_oldest_waits_for_the_load_
             w.poll(1).await;
         };
         let ran = async { tokio::join!(cli.worker_exclusive(None, &w.dir, what), body).0 };
-        assert_eq!(tokio::time::timeout(STUCK, ran).await.expect(what).unwrap()["ok"], true, "{what}");
+        let ran = tokio::time::timeout(STUCK, ran).await.expect(what).unwrap();
+        assert_eq!(ran["ok"], true, "{what}");
+        let (load, waited_out) = if calms { (100, json!(null)) } else { (101, json!(true)) };
+        assert_eq!(ran["load"]["start_load"], json!({ "load": load, "cpu_busy": 99 }), "{what}: {ran}");
+        assert_eq!(ran["load"]["waited_out"], waited_out, "{what}: {ran}");
     }
 }

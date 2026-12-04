@@ -6,7 +6,8 @@
         "id": "01900000-0000-7000-8000-000000000001", "what": "fast gate of web", "pid": 4304, "worker": "01900000-0000-7000-8000-000000000002", "program": true, "bound_at": 900,
         "rules": "0.1.0", "resources": ["phone"], "slots": { "phone": 1 }, "hold_for": 60000,
         "window": { "from": 1320, "to": 420, "offset": 540 }, "lands": "01900000-0000-7000-8000-000000000003", "urgent": true,
-        "queued_at": 1000, "started_at": 1100, "session": 7, "releasing": { "gone": "its session ended" }
+        "queued_at": 1000, "started_at": 1100, "session": 7, "releasing": { "gone": "its session ended" },
+        "start_load": { "load": 120, "cpu_busy": 40 }, "waited_out": true, "end_load": { "load": 90, "cpu_busy": 35 }
       }
     ],
     "last_start": 1100,

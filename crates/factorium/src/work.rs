@@ -84,7 +84,7 @@ impl App {
             return Ok(json!({ "green": g.green, "tree": g.tree, "recorded": g.recorded, "ran": false }));
         };
         Ok(
-            json!({ "green": ran.ok, "tree": g.tree, "recorded": g.recorded, "took_ms": ran.took_ms, "tail": ran.tail, "timed_out": ran.timed_out }),
+            json!({ "green": ran.ok, "tree": g.tree, "recorded": g.recorded, "took_ms": ran.took_ms, "tail": ran.tail, "timed_out": ran.timed_out, "load": g.load }),
         )
     }
 

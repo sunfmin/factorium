@@ -5,13 +5,13 @@
 
 use factorium_domain::declared::{Gating, Kind};
 use factorium_domain::gate::{Gates, Ran as GateRan, RecordGate, record_id, record_key};
-use factorium_domain::heavy;
+use factorium_domain::heavy::{self, Loads};
 use factorium_domain::named;
 use factorium_host::{Git, Ran};
 use factum::Uuid;
 use std::path::PathBuf;
 
-use crate::heavy::{Job, OnEnded, Took, Turn};
+use crate::heavy::{Done, Job, OnEnded, Took, Turn};
 use crate::{Answer, App, fail};
 
 /// What a gate is run on.
@@ -29,6 +29,7 @@ pub(crate) enum At<'a> {
 }
 
 /// A gate's answer.
+#[derive(Default)]
 pub(crate) struct Gated {
     pub green: bool,
     /// The tree it is of: the commit's, or the worktree's `HEAD`.
@@ -38,17 +39,22 @@ pub(crate) struct Gated {
     pub ran: Option<Ran>,
     /// Where the run's whole output is kept, or why it is not: empty when it did not run.
     pub kept: String,
+    /// The host's readings at the run's start and end, as the heavy queue read them: none when
+    /// it did not run through the queue.
+    pub load: Option<Loads>,
 }
 
 /// How many gate runs' whole outputs a checkout keeps, the newest.
 pub(crate) const OUTPUTS_KEPT: usize = 20;
 
 impl Gated {
-    /// Why it is red: the tail of its run, and the file that keeps all of it.
+    /// Why it is red: the tail of its run, the host's readings as it ran, and the file that keeps all of it.
     pub fn why(&self) -> String {
         let Some(ran) = &self.ran else { return String::new() };
         let tail = if ran.timed_out { format!("past its limit\n{}", ran.tail) } else { ran.tail.clone() };
-        format!("{tail}\n{}", self.kept)
+        // The file that keeps the whole output stays last: its readers take the path from the end.
+        let load = self.load.map_or(String::new(), |l| format!("\nthe host as it ran: {}", serde_json::json!(l)));
+        format!("{tail}{load}\n{}", self.kept)
     }
 }
 
@@ -64,18 +70,18 @@ impl App {
         };
         let tree = here.tree(rev).map_err(fail("git"))?;
         if !dirty && self.state::<Gates>(record_id(checkout, &tree, kind)).await?.green {
-            return Ok(Took::Ran(Gated { green: true, tree, recorded: true, ran: None, kept: String::new() }));
+            return Ok(Took::Ran(Gated { green: true, tree, recorded: true, ..Gated::default() }));
         }
         let gate = self.declared(here, rev)?.gate;
         let Some((cmd, limit)) = gate.of(&gating) else {
-            return Ok(Took::Ran(Gated { green: true, tree, recorded: false, ran: None, kept: String::new() }));
+            return Ok(Took::Ran(Gated { green: true, tree, recorded: false, ..Gated::default() }));
         };
         let holds = gate.holds();
         // A resource the host does not declare: red, the fix named, before it is queued.
         if let Err(m) = self.settings().await?.slots(&holds) {
             let tail = format!("factorium.toml's [gate] resources: {m}");
             let ran = Ran { ok: false, code: None, said: tail.clone(), tail, took_ms: 0, timed_out: false };
-            return Ok(Took::Ran(Gated { green: false, tree, recorded: false, ran: Some(ran), kept: String::new() }));
+            return Ok(Took::Ran(Gated { green: false, tree, recorded: false, ran: Some(ran), ..Gated::default() }));
         }
         let steps = [cmd];
         let job = |what| Job::gate(what, &here.dir, &steps, limit, holds.clone());
@@ -91,17 +97,16 @@ impl App {
                 (job(heavy::LineJob::Gate(kind).of(&format!("{checkout}#{number}"))).of(Some(worker), None), Turn::Wait)
             }
         };
-        let mut rans = match self.heavy(job, turn).await? {
-            Took::Ran(rans) => rans,
+        let done = match self.heavy(job, turn).await? {
+            Took::Ran(done) => done,
             Took::Waits => return Ok(Took::Waits),
             Took::Beside => return Ok(Took::Beside),
         };
-        let ran = rans.pop().expect("one step");
-        self.gate_ran(checkout, here, rev, dirty, kind, ran).await.map(Took::Ran)
+        self.gate_ran(checkout, here, rev, dirty, kind, done).await.map(Took::Ran)
     }
 
     /// Records how the `kind` gate of `checkout` ran on `rev` in `here` (unless `dirty`: its tree
-    /// is no commit's), and keeps its whole output; answers what it says.
+    /// is no commit's), and keeps its whole output; answers what it says, with the host's readings.
     pub(crate) async fn gate_ran(
         &self,
         checkout: &str,
@@ -109,8 +114,9 @@ impl App {
         rev: &str,
         dirty: bool,
         kind: Kind,
-        ran: Ran,
+        done: Done,
     ) -> Answer<Gated> {
+        let (ran, load) = (done.rans.into_iter().next().expect("one step"), Some(done.load));
         let (tree, recorded) = (here.tree(rev).map_err(fail("git"))?, !dirty);
         if recorded {
             let record = GateRan {
@@ -127,7 +133,7 @@ impl App {
         let kept = commit.and_then(|commit| self.keep_output(checkout, kind, &commit, &ran.said));
         let kept =
             kept.map_or_else(|e| format!("whole output not kept: {e}"), |p| format!("whole output: {}", p.display()));
-        Ok(Gated { green: ran.ok, tree, recorded, ran: Some(ran), kept })
+        Ok(Gated { green: ran.ok, tree, recorded, ran: Some(ran), kept, load })
     }
 
     /// Keeps `said`, the whole output of `checkout`'s `kind` gate on

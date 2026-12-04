@@ -77,7 +77,7 @@ impl App {
             Turn::Beside { key: Some(key), yields: false, of: Box::new(cutting.clone()) }
         };
         match ran(self.heavy(job, turn).await?) {
-            Ok(rans) => self.cut_finish(cutting, Ok(rans)).await,
+            Ok(done) => self.cut_finish(cutting, Ok(done.rans)).await,
             Err(why) => Ok(Err(why)),
         }
     }
