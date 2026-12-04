@@ -574,6 +574,18 @@ StepView == <<q, last_start, rules, now, waiter, ask, halt, halt_for, last.act, 
 \* A bound on the steps a model check explores (TLCGet("level")).
 CONSTANT Depth
 Shallow == TLCGet("level") < Depth
+\* Constraints that leave out states differing only in what no step or
+\* property of the config reads, each a no-op under a config that reads it.
+\* Under one rules (MaxRules 1) no waiter is ever stale, so the daemon
+\* noting its rules changes nothing.
+OneRules == MaxRules > 1 \/ rules = 0
+\* With no line move (BoundLag 0), no urgent mark or halt, no keep, no
+\* unqueue and one rules (no place kept), an entry's `yields` is read only
+\* as a worker's entry must yield: one of no worker is taken as a
+\* program's that does not.
+WorkersYield ==
+    \/ BoundLag > 0 \/ Urgent \/ Keep > 0 \/ Unqueues \/ MaxRules > 1
+    \/ \A i \in Ids : q[i].yields => ask[i].worker # NoWorker
 
 -----------------------------------------------------------------------------
 (* The properties, in ADR 0010's words. An action property reads,          *)
