@@ -118,6 +118,7 @@ kinds! {
     Listing(crate::line::Listing) => |l| l.said,
     Typing(crate::session::Typing) => |t| t.run,
     Upgrade(crate::upgrade::Upgrading) => |u| u.0,
+    Repair(crate::probe::Repairing) => |r| r.1,
 }
 
 impl Work {
@@ -134,6 +135,8 @@ impl Work {
             // The upgrade from the tap: its record keeps the next `upgrade_every` away, and what
             // it links is swapped to once recorded; ended halfway, brew may leave a keg half made.
             Work::Upgrade(_) => Restart::Collected,
+            // A down resource's repair (a VM's restart): ended halfway, it may leave the VM half up.
+            Work::Repair(_) => Restart::Ended,
         }
     }
 
@@ -142,7 +145,7 @@ impl Work {
         match self {
             Work::Heavy(b) => b.1.moves_line(),
             Work::Proof(_) | Work::Listing(_) => true,
-            Work::Typing(_) | Work::Upgrade(_) => false,
+            Work::Typing(_) | Work::Upgrade(_) | Work::Repair(_) => false,
         }
     }
 

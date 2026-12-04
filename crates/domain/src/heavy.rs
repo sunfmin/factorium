@@ -209,6 +209,31 @@ pub struct Queue {
     /// The live workers of those issues: their entries are urgent however they were queued.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub halt_for: Vec<Uuid>,
+    /// The named resources whose probe failed at the last tick, by name: an
+    /// entry asking for one is passed over until it is up again.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub down: BTreeMap<String, Down>,
+}
+
+/// A named resource down: its probe failed (`settings --resource --probe`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Down {
+    /// When its probe first failed in this episode, ms.
+    pub since: i64,
+    /// What its probe last said.
+    pub why: String,
+    /// Its repair, once one started in this episode: one at most.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repair: Option<Repair>,
+}
+
+/// A down resource's repair: when it started, and how it ended once it did.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Repair {
+    pub at: i64,
+    /// Ended: whether it exited 0, and the last of what it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<(bool, String)>,
 }
 
 /// A named resource given back by factorium, not by its holder.
@@ -395,6 +420,12 @@ impl Queue {
         e.started_at.is_none().then(|| e.asks().into_iter().find(|r| self.full(e, r))).flatten()
     }
 
+    /// The down resource the waiting `e` asks for, if one is.
+    pub fn down_for<'q>(&'q self, e: &Entry) -> Option<(&'q str, &'q Down)> {
+        let down = |r: &str| self.down.get_key_value(r).map(|(n, d)| (n.as_str(), d));
+        e.started_at.is_none().then(|| e.asks().into_iter().find_map(down)).flatten()
+    }
+
     /// Whether named resource `name`'s slots are all held, for `e`: none
     /// is, inside its worker's hold of it, nor ever [`HOST`].
     fn full(&self, e: &Entry, name: &str) -> bool {
@@ -412,6 +443,9 @@ impl Queue {
     fn passed_over(&self, e: &Entry, now: i64) -> Option<String> {
         if self.stale(e) {
             return Some(format!("it asks under the rules of {}, which {} replaced", e.ask.rules, self.rules));
+        }
+        if let Some((name, d)) = self.down_for(e) {
+            return Some(format!("waits for {name}, which is down: {}", d.why));
         }
         if let Some(name) = self.full_for(e) {
             let by: Vec<String> =
@@ -708,6 +742,8 @@ pub enum HeavyEvent {
     HeavyRules(Rules),
     /// The urgent issues that halt heavy commands not urgent now: none, it runs as usual.
     HeavyHalted(Halt),
+    /// The named resources down now, as the tick's probes found them: none, all are up.
+    HeavyDown(Downs),
     /// A waiting entry's issue was marked urgent, or no longer, since it was queued.
     HeavyMarked { id: Uuid, urgent: bool },
 }
@@ -778,6 +814,7 @@ impl Aggregate for Heavy {
             }
             HeavyEvent::HeavyRules(Rules { version }) => s.rules = version,
             HeavyEvent::HeavyHalted(Halt { by, workers }) => (s.halt, s.halt_for) = (by, workers),
+            HeavyEvent::HeavyDown(Downs { down }) => s.down = down,
             HeavyEvent::HeavyMarked { id, urgent } => {
                 s.entries.iter_mut().filter(|e| e.ask.id == id).for_each(|e| e.ask.urgent = urgent)
             }
@@ -966,6 +1003,16 @@ pub struct Halt {
 
 command!(NoteHalt, "heavy.halt", Heavy, Halt, |_p| queue_id(), |s, p, _now| {
     crate::only(s.halt != p.by || s.halt_for != p.workers, HeavyEvent::HeavyHalted(p.clone()))
+});
+
+/// The named resources down now, by name.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Downs {
+    pub down: BTreeMap<String, Down>,
+}
+
+command!(NoteDown, "heavy.down", Heavy, Downs, |_p| queue_id(), |s, p, _now| {
+    crate::only(s.down != p.down, HeavyEvent::HeavyDown(p.clone()))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

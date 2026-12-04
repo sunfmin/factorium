@@ -253,7 +253,7 @@ async fn a_host_with_room_for_one_gate_runs_one_stacked_gate_at_a_time_and_lands
 #[tokio::test]
 async fn stacked_gates_holding_a_one_slot_resource_run_in_turn_and_the_wait_is_not_their_limit() {
     let w = World::new();
-    w.app.resource_declare("MAC", Some(Resource { slots: 1, note: None }), false).await.unwrap();
+    w.app.resource_declare("MAC", Some(Resource { slots: 1, ..Resource::default() }), false).await.unwrap();
     let dir = w.dir.join("gates");
     hold(&dir, 1, true);
     let limit = Duration::from_secs(3);

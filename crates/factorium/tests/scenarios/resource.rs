@@ -18,7 +18,7 @@ use crate::fixture::{CLAUDE, LOOK, POLL, STUCK, World, finding_keys, id, until_f
 async fn declare(w: &World, names: &[&str]) {
     for name in names {
         let note = Some(format!("{name}, as the owner names it"));
-        w.app.resource_declare(name, Some(Resource { slots: 1, note }), false).await.unwrap();
+        w.app.resource_declare(name, Some(Resource { slots: 1, note, ..Resource::default() }), false).await.unwrap();
     }
 }
 
@@ -286,7 +286,7 @@ async fn a_resource_the_host_does_not_declare_is_refused_and_host_is_not_held() 
     );
     let host = w.app.worker_hold(Uuid::now_v7(), &["host".into()], 60_000, None).await.expect_err("host is not held");
     assert_eq!(host.code, "host_hold");
-    let declared = w.app.resource_declare("host", Some(Resource { slots: 1, note: None }), false).await;
+    let declared = w.app.resource_declare("host", Some(Resource { slots: 1, ..Resource::default() }), false).await;
     assert_eq!(declared.expect_err("host is not declared").code, "host_resource");
     assert!(w.queued().await.is_empty(), "nothing was queued");
     let cli = w.run();

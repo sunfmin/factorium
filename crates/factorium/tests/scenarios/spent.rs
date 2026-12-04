@@ -126,7 +126,7 @@ async fn a_hold_then_a_command_by_hand_then_a_park_are_each_its_own_part() {
     let w = World::new();
     let wk = w.working(CLAUDE, "a").await;
     let name = "PHONE".to_string();
-    w.app.resource_declare(&name, Some(Resource { slots: 1, note: None }), false).await.unwrap();
+    w.app.resource_declare(&name, Some(Resource { slots: 1, ..Resource::default() }), false).await.unwrap();
     // Held for 2.
     w.app.worker_hold(id(&wk), std::slice::from_ref(&name), 60 * MIN, None).await.unwrap();
     w.advance(2);
