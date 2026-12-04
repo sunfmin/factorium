@@ -15,8 +15,9 @@ DIST=.slimfit/out/dist packaging/release.sh dry
 # issue's worktrees, models/Worktrees.tla; a checkout's line,
 # models/Line.tla) hold their properties, and allow the scenario runs kept
 # as their traces (`models/heavy.sh`, `models/worktrees.sh`,
-# `models/line.sh` for the rest).
-truefit model
+# `models/line.sh` for the rest), each within half its limit
+# (models/margin.sh), so a model's growth is caught before it times out.
+models/margin.sh
 truefit model heavy-run --trace models/heavy-run.jsonl
 truefit model worktrees-run --trace models/worktrees-run.jsonl
 truefit model line-run --trace models/line-run.jsonl
