@@ -36,7 +36,7 @@ struct Moving {
     /// Its body there, as [`moved_body`] builds it, its comments quoted in it.
     body: String,
     comments: Vec<Value>,
-    /// Why it waited for a person here (empty: none given), if it did.
+    /// Why it waits for a person there, if it waited for one here.
     waited: Option<String>,
     branch: Option<String>,
     commit: Option<String>,
@@ -62,10 +62,11 @@ impl App {
         // It waits for a person there as it did here: no worker there takes
         // it before one decides (factorium#276). A move tried again finds it
         // waiting for the move, not for a person.
-        let waited = match (issue.status, issue.reason.as_deref()) {
-            (Status::WaitingForHuman, Some(MOVING)) => None,
-            (Status::WaitingForHuman, r) => Some(r.unwrap_or_default().to_string()),
-            _ => None,
+        let waited = match issue.reason.as_deref() {
+            _ if issue.status != Status::WaitingForHuman => None,
+            Some(MOVING) => None,
+            Some(r) => Some(format!("it waited for a person at `{from}`: {r}")),
+            None => Some(format!("it waited for a person at `{from}`")),
         };
         if issue.status != Status::WaitingForHuman {
             self.issue_wait_for_human(checkout, number, MOVING).await.map_err(|r| partly(&done, r))?;
@@ -92,11 +93,11 @@ impl App {
     /// waiting for a person if it waited there; a second take of the same
     /// issue answers the one filed and files none.
     pub async fn issue_take(&self, input: &str) -> Answer {
-        let m = moving(input)?;
+        let bad =
+            |e: serde_json::Error| Refusal::new("bad_move", format!("stdin is not what `issue move` prints ({e})"));
+        let m: Moving = serde_json::from_value(piped(input, "bad_move")?).map_err(bad)?;
         let Ok(c) = self.checkout(&m.checkout).await else {
-            let names: Vec<String> = self.rows(tracker::listed()).await?.into_iter().map(|c| c.name).collect();
-            let names = if names.is_empty() { "none".to_string() } else { names.join(", ") };
-            let why = format!("this host's factorium has no checkout {} (it lists: {names})", m.checkout);
+            let why = format!("this host's factorium has no checkout {}", m.checkout);
             return Err(Refusal::new("no_checkout", why));
         };
         let ours = self.host.git(&c.path).origin().map_err(fail("git"))?;
@@ -108,16 +109,10 @@ impl App {
         let number = match self.moved_here(&m.checkout, &m.from).await? {
             Some(n) => n,
             None => {
-                let open = Open {
-                    checkout: m.checkout.clone(),
-                    title: m.title.clone(),
-                    body: m.body.clone(),
-                    waiting_for_human: m.waited.is_some(),
-                    why: m.waited.as_deref().map(|r| waited_at(&m.from, r)),
-                    moved_from: Some(m.from.clone()),
-                    ..Open::default()
-                };
-                self.open_issue(open).await?
+                let (checkout, title, body) = (m.checkout.clone(), m.title.clone(), m.body.clone());
+                let (waiting_for_human, why, moved_from) = (m.waited.is_some(), m.waited.clone(), Some(m.from.clone()));
+                self.open_issue(Open { checkout, title, body, waiting_for_human, why, moved_from, ..Open::default() })
+                    .await?
             }
         };
         Ok(json!({
@@ -136,7 +131,10 @@ impl App {
     /// for this issue.
     pub async fn issue_moved(&self, checkout: &str, number: u64, answer: &str) -> Answer {
         let issue = self.issue(checkout, number).await?;
-        let taken = taken(answer)?;
+        let taken = piped(answer, "not_taken")?;
+        let (Some(named), Some(there)) = (taken["moved_to"].as_str(), taken["number"].as_u64()) else {
+            return Err(Refusal::new("not_taken", format!("`issue take` answered no issue: {taken}")));
+        };
         let from = format!("{} {checkout}#{number}", this_host());
         if taken["from"] != json!(from) {
             let why = format!("take's answer is for {}, not `{from}`", taken["from"]);
@@ -145,14 +143,13 @@ impl App {
         if issue.status == Status::Closed {
             return Err(Refusal::new("closed", format!("{checkout}#{number} is closed already")));
         }
-        let named = taken["moved_to"].as_str().unwrap_or_default();
         let work = match (taken["branch"].as_str(), taken["commit"].as_str()) {
             (Some(b), Some(c)) => format!(", its work on origin's `{b}` at {c}"),
             _ => String::new(),
         };
         self.note(checkout, number, Author::Factorium, &format!("Moved to `{named}`{work}: it goes on there.")).await?;
         let shown = self.close(checkout, number, &format!("moved to {named}"), true).await?;
-        Ok(json!({ "moved_to": named, "number": taken["number"], "issue": shown }))
+        Ok(json!({ "moved_to": named, "number": there, "issue": shown }))
     }
 
     /// The number of the issue of `checkout` here, open or closed, moved
@@ -187,41 +184,15 @@ fn this_host() -> String {
     factorium_harness::account::this_machine().unwrap_or_else(|_| "this host".into())
 }
 
-/// Why an issue that waited for a person at `from`, for `reason` (empty:
-/// none given), waits for one here.
-fn waited_at(from: &str, reason: &str) -> String {
-    match reason {
-        "" => format!("it waited for a person at `{from}`"),
-        r => format!("it waited for a person at `{from}`: {r}"),
+/// What the command before this one in the pipe printed, `input`; refused
+/// `code` for no JSON (an empty stdin among it) or a refusal of its.
+fn piped(input: &str, code: &str) -> Answer<Value> {
+    let none = |e| Refusal::new(code, format!("stdin holds no answer ({e}): {input:?}; it waits for a person here"));
+    let v: Value = serde_json::from_str(input).map_err(none)?;
+    match v.get("error") {
+        Some(e) => Err(Refusal::new(code, format!("the command before it in the pipe refused: {e}"))),
+        None => Ok(v),
     }
-}
-
-/// The issue `input` holds, as `issue move` printed it; refused `bad_move`
-/// for anything else, a refusal of the move's among it.
-fn moving(input: &str) -> Answer<Moving> {
-    let bad = |why: String| Refusal::new("bad_move", why);
-    let v: Value = serde_json::from_str(input).map_err(|e| bad(format!("stdin holds no JSON ({e}): {input:?}")))?;
-    if let Some(e) = v.get("error") {
-        return Err(bad(format!("the move was refused: {e}")));
-    }
-    serde_json::from_value(v).map_err(|e| bad(format!("stdin is not what `issue move` prints ({e})")))
-}
-
-/// Take's answer in `answer`; refused `not_taken` for none, a refusal, or
-/// an answer that names no issue there.
-fn taken(answer: &str) -> Answer<Value> {
-    let no = |why: String| Refusal::new("not_taken", format!("{why}; it waits for a person here"));
-    if answer.trim().is_empty() {
-        return Err(no("stdin is empty: no answer of `issue take` reached it".into()));
-    }
-    let v: Value = serde_json::from_str(answer).map_err(|e| no(format!("stdin holds no JSON ({e}): {answer:?}")))?;
-    if let Some(e) = v.get("error") {
-        return Err(no(format!("`issue take` refused it: {e}")));
-    }
-    if v["moved_to"].as_str().is_none() || v["number"].as_u64().is_none() {
-        return Err(no(format!("`issue take` answered no issue: {v}")));
-    }
-    Ok(v)
 }
 
 /// Whether two origin URLs name one repo: the same host and path, whatever

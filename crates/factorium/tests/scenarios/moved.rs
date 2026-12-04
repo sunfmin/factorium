@@ -134,7 +134,7 @@ async fn a_move_the_other_host_cannot_take_files_nothing_there_and_waits_here_un
     let (none, other) = (World::new(), World::new());
     other.checkout("web").await;
     let cases = [
-        (&none, "no_checkout", "this host's factorium has no checkout web (it lists: none)"),
+        (&none, "no_checkout", "this host's factorium has no checkout web"),
         (&other, "other_origin", "this host's web ("),
     ];
     for (there, code, said) in cases {
@@ -209,8 +209,10 @@ async fn a_move_run_again_files_it_there_once_and_as_it_was() {
     let moved = moved.unwrap();
     assert_eq!(moved["commit"], first["commit"], "the same work, pushed again");
     assert_eq!(moved["waited"], json!(null), "waiting for the move is not waiting for a person");
-    assert_eq!(taken.unwrap()["number"], json!(1));
+    let taken = taken.unwrap();
+    assert_eq!(taken["number"], json!(1));
     closed.unwrap();
+    assert_eq!(w.app.issue_moved("web", 1, &taken.to_string()).await.unwrap_err().code, "closed", "moved once");
 
     let filed = there.app.issue_list(None, true).await.unwrap();
     assert_eq!(filed.as_array().map(Vec::len), Some(1), "filed there once: {filed:#}");
