@@ -17,11 +17,11 @@ use std::sync::atomic::AtomicBool;
 
 use cli::{Cli, HeavyCmd, IssueCmd, Top, WorkerCmd};
 use factorium::host::Machine;
-use factorium::{Answer, App, Caller, Refusal, default_db};
+use factorium::{Answer, App, Caller, Refusal, store};
 use serde_json::json;
 
 async fn run(cli: Cli, caller: Caller) -> Answer {
-    let db = cli.db.db.unwrap_or_else(|| default_db(|name| std::env::var_os(name)));
+    let db = store(&cli.db, |name| std::env::var_os(name))?;
     let data = factorium::Data::of(&db).root().to_path_buf();
     let app = App::open(&db, caller.by(), Arc::new(Machine::new(data)))?;
     // Whoever runs factorium first after a boot loads the service launchd

@@ -84,19 +84,23 @@ fn run(dir: &Dir, args: &[&str]) -> (bool, Value) {
 
 /// With no `--db`, the database is the file `FACTORIUM_DB` names, else it
 /// lives under `XDG_DATA_HOME`, else under `HOME`'s `.local/share` (a Mac's
-/// usual case), else here.
+/// usual case); an empty one counts as unset, and with none of them there is
+/// no store, never one in the working directory.
 #[test]
 fn the_default_database_is_under_xdg_data_home_else_under_home_s_local_share() {
     let env = |vars: &'static [(&'static str, &'static str)]| {
         move |name: &str| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| (*v).into())
     };
-    let named = env(&[("FACTORIUM_DB", "/x/f.db"), ("XDG_DATA_HOME", "/x/data")]);
-    assert_eq!(factorium::default_db(named), Path::new("/x/f.db"));
-    let both = env(&[("FACTORIUM_DB", ""), ("XDG_DATA_HOME", "/x/data"), ("HOME", "/x/home")]);
-    assert_eq!(factorium::default_db(both), Path::new("/x/data/factorium/factorium.db"));
-    let home = env(&[("HOME", "/x/home")]);
-    assert_eq!(factorium::default_db(home), Path::new("/x/home/.local/share/factorium/factorium.db"));
-    assert_eq!(factorium::default_db(env(&[])), Path::new("./factorium/factorium.db"));
+    let none = agent_help::Db::default();
+    let store = |vars| factorium::store(&none, env(vars)).map_err(|r| r.code);
+    assert_eq!(store(&[("FACTORIUM_DB", "/x/f.db"), ("XDG_DATA_HOME", "/x/data")]), Ok("/x/f.db".into()));
+    let both = &[("FACTORIUM_DB", ""), ("XDG_DATA_HOME", "/x/data"), ("HOME", "/x/home")];
+    assert_eq!(store(both), Ok("/x/data/factorium/factorium.db".into()));
+    let home = &[("XDG_DATA_HOME", ""), ("HOME", "/x/home")];
+    assert_eq!(store(home), Ok("/x/home/.local/share/factorium/factorium.db".into()));
+    assert_eq!(store(&[]), Err("no_store_path".to_string()));
+    let given = agent_help::Db { db: Some("/x/given.db".into()) };
+    assert_eq!(factorium::store(&given, env(&[("FACTORIUM_DB", "/x/f.db")])).ok(), Some("/x/given.db".into()));
 }
 
 #[test]
