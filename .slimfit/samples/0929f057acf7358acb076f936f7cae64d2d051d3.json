@@ -1,0 +1,49 @@
+{
+  "tip": "0929f057acf7358acb076f936f7cae64d2d051d3",
+  "from": "cb7d7e5c348a2152b0e0a768d97a9c198369ea8b",
+  "pool": 13,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/moved.rs:233:5: replace piped -> Answer<T> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:866:5: replace given -> Result<String, Refusal> with Ok(\"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/moved.rs:233:5: replace piped -> Answer<T> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/moved.rs:134:9: replace App::issue_take -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:861:5: replace stdin -> Result<String, Refusal> with Ok(\"xyzzy\".into())",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/moved.rs:233:5: replace piped -> Answer<T> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:861:5: replace stdin -> Result<String, Refusal> with Ok(String::new())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/moved.rs:176:9: replace App::issue_moved -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/moved.rs:90:9: replace App::issue_move -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:595:9: replace Top::answer -> Answer with Default::default()",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
