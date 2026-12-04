@@ -115,18 +115,13 @@ fn fail(code: &str) -> impl Fn(String) -> Refusal + '_ {
 
 /// Where the database lives, as `--db`'s help says: agent-cli-runtime's
 /// [`store_path`](agent_cli_runtime::store_path), the rule's one home, with
-/// `var` reading the environment (`std::env::var_os`); refused
-/// `no_store_path` when neither `--db`, [`DB_ENV`], `XDG_DATA_HOME` nor
-/// `HOME` says.
+/// `var` reading the environment (`std::env::var_os`) and `HOME` the home
+/// directory; refused `no_store_path` when neither `--db`, [`DB_ENV`],
+/// `XDG_DATA_HOME` nor `HOME` says.
 pub fn store(db: &agent_help::Db, var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Answer<PathBuf> {
-    let (env_db, xdg, home) = (var(DB_ENV), var("XDG_DATA_HOME"), var("HOME"));
-    let places = agent_cli_runtime::Places {
-        env_db: env_db.as_deref().map(Path::new),
-        xdg_data_home: xdg.as_deref().map(Path::new),
-        home: home.as_deref().map(Path::new),
-    };
-    agent_cli_runtime::store_path("factorium", db.db.as_deref(), places)
-        .map_err(|r| Refusal::new(r.code(), r.message()))
+    let home = var("HOME").map(PathBuf::from);
+    let places = agent_cli_runtime::Places::read("factorium", var, home);
+    agent_cli_runtime::store_path("factorium", db, &places).map_err(|r| Refusal::new(r.code(), r.message()))
 }
 
 /// Every aggregate, command and projection the engine runs: a new domain
