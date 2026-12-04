@@ -2,6 +2,7 @@
 //! each attempt's steps: the parts its time is cut into, the reds and the
 //! files that conflicted.
 
+use factorium::host::Host;
 use factorium_domain::settings::Resource;
 use factorium_domain::when::Since;
 use serde_json::{Value, json};
@@ -181,4 +182,31 @@ async fn a_landing_still_open_is_neither_green_nor_red() {
 /// The ms of a part.
 fn ms(v: &Value) -> i64 {
     v["ms"].as_i64().unwrap_or_else(|| panic!("ms in {v}"))
+}
+
+/// An ended attempt's tokens are recorded once, as it ends, landed or
+/// finished without a landing: `spent` answers them from that record, its
+/// session files gone.
+#[tokio::test]
+async fn an_ended_attempt_s_tokens_are_read_from_its_record_not_its_session_files() {
+    let w = World::new();
+    w.two_at_work().await;
+    let start = w.app_now();
+    let (one, two) = (w.worker_on("web", 1).await, w.worker_on("web", 2).await);
+    for wk in [&one, &two] {
+        w.claude_session(wk["worktree"].as_str().unwrap(), false, (start / 1000) as u64);
+    }
+    w.advance(2);
+    w.done(&one, "one.txt", "x\n").await;
+    w.app.worker_done(id(&two), Some("measured: 3 runs")).await.unwrap();
+    w.advance(1);
+    let t = w.tick().await;
+    assert_eq!((t.landed.len(), t.finished.len()), (1, 1), "{:?} {:?}", t.landed, t.finished);
+    std::fs::remove_dir_all(w.host.home().join(".claude/projects")).unwrap();
+
+    let s = w.app.spent_of(Some("web"), None, Some(Since::Ago(7 * 24 * 60 * MIN))).await.unwrap();
+    for r in s["issues"].as_array().unwrap() {
+        assert_eq!(r["tokens"], json!({ "in": 15, "out": 11 }), "{r}");
+    }
+    assert_eq!(s["totals"]["tokens"], json!({ "in": 30, "out": 22 }), "{s}");
 }

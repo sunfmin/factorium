@@ -250,7 +250,7 @@ impl App {
             "doing": doing,
             "waits": waits,
             "comments": last.into_iter().collect::<Vec<_>>(),
-            "spent": { "ms": self.issue_spent(i, false).await?["ms"] },
+            "spent": { "ms": self.issue_ms(i).await? },
         }))
     }
 

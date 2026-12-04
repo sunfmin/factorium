@@ -24,6 +24,13 @@ struct Attempt {
     tokens: Option<Tokens>,
 }
 
+impl Attempt {
+    /// Its time, from its start to its end, in ms.
+    fn took(&self) -> i64 {
+        (self.end - self.st.at).max(0)
+    }
+}
+
 impl App {
     /// `spent`: where the time of `checkout`'s issues went, those numbered
     /// within `numbers` (none: all of them), each attempt's from `since` on
@@ -57,7 +64,7 @@ impl App {
         for r in rows.iter().filter(|r| numbers.is_none_or(|(from, to)| from <= r.number && r.number <= to)) {
             let i = self.issue(checkout, r.number).await?;
             let mut attempts = Vec::new();
-            for a in self.attempts(&i).await? {
+            for a in self.attempts(&i, true).await? {
                 let from = since.map_or(a.st.at, |s| s.max(a.st.at));
                 if a.end >= from {
                     let steps = self.attempt_steps(a.worker, &a.st).await?;
@@ -80,8 +87,8 @@ impl App {
     /// with `steps`, where its time went.
     pub(crate) async fn issue_spent(&self, i: &Issue, steps: bool) -> Answer<serde_json::Value> {
         let (mut ms, mut tokens, mut attempts) = (0, None::<Tokens>, Vec::new());
-        for a in self.attempts(i).await? {
-            let (st, took) = (&a.st, (a.end - a.st.at).max(0));
+        for a in self.attempts(i, true).await? {
+            let (st, took) = (&a.st, a.took());
             (ms, tokens) = (ms + took, Tokens::summed(tokens, a.tokens));
             let mut shown = json!({ "attempt": a.attempt, "worker": a.worker, "harness": st.harness,
                 "account": st.account, "ended": a.ended, "ms": took, "tokens": a.tokens,
@@ -95,15 +102,26 @@ impl App {
         Ok(json!({ "ms": ms, "tokens": tokens, "attempts": attempts }))
     }
 
-    /// Issue `i`'s attempts that started, first first.
-    async fn attempts(&self, i: &Issue) -> Answer<Vec<Attempt>> {
+    /// The time issue `i` took, in ms: what [`App::issue_spent`] answers as
+    /// `ms`, without opening a live attempt's session files.
+    pub(crate) async fn issue_ms(&self, i: &Issue) -> Answer<i64> {
+        Ok(self.attempts(i, false).await?.iter().map(Attempt::took).sum())
+    }
+
+    /// Issue `i`'s attempts that started, first first; a live one's tokens
+    /// read from its session files only with `live_tokens` (none without).
+    async fn attempts(&self, i: &Issue, live_tokens: bool) -> Answer<Vec<Attempt>> {
         let mut all = Vec::new();
         for attempt in 1..=i.attempts {
             let worker = factorium_domain::worker_id(&i.checkout, i.number, attempt);
             let wk = self.state::<Workers>(worker).await?;
             let Some(st) = wk.started else { continue };
             let ended = wk.status == WorkerStatus::Ended;
-            let (end, tokens) = if ended { (wk.since, wk.spent) } else { (self.now(), self.spent(&st)) };
+            let (end, tokens) = match (ended, live_tokens) {
+                (true, _) => (wk.since, wk.spent),
+                (false, true) => (self.now(), self.spent(&st)),
+                (false, false) => (self.now(), None),
+            };
             all.push(Attempt { attempt, worker, st, ended, end, tokens });
         }
         Ok(all)
