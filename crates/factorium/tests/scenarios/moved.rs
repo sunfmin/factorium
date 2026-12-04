@@ -65,6 +65,8 @@ async fn a_worker_moves_with_its_commits_and_its_changes_and_goes_on_there() {
 
     let [moved, taken, closed] = pipe(&w, &there, 1).await;
     let (moved, taken, closed) = (moved.unwrap(), taken.unwrap(), closed.unwrap());
+    assert_eq!((&moved["kind"], &moved["version"]), (&json!("factorium.moved"), &json!(1)), "{moved:#}");
+    assert_eq!((&taken["kind"], &taken["version"]), (&json!("factorium.taken"), &json!(1)), "{taken:#}");
     assert_eq!(moved["from"], json!(format!("{} web#1", here().unwrap())), "{moved:#}");
     assert_eq!(moved["branch"], json!(BRANCH));
     assert_eq!(moved["comments"][0]["text"], json!("Use the small screen: it's quicker."), "{moved:#}");
@@ -152,9 +154,15 @@ async fn a_move_the_other_host_cannot_take_files_nothing_there_and_waits_here_un
         assert!(!w.remote_tip("web", BRANCH).is_empty(), "{code}: its work is on origin");
         // Nothing on stdin (the pipe broke before take answered), or what is
         // not take's answer: refused, nothing changed here.
-        for answer in ["", "  \n", "not json", r#"{"moved_to": "x"}"#] {
+        let answers = [
+            ("", "bad_input"),
+            ("  \n", "bad_input"),
+            ("not json", "bad_input"),
+            (r#"{"moved_to": "x"}"#, "unknown_kind"),
+        ];
+        for (answer, code) in answers {
             let r = w.app.issue_moved("web", 1, answer).await.unwrap_err();
-            assert_eq!(r.code, "not_taken", "{answer:?}: {r}");
+            assert_eq!(r.code, code, "{answer:?}: {r}");
         }
         assert_eq!(shown(&w).await, waits, "{code}: nothing changed here");
 
@@ -171,14 +179,39 @@ async fn what_is_not_a_move_is_refused_there_and_an_answer_for_another_issue_her
     issue(&w, false).await;
     w.app.issue_add("web", "Another", "body", false, &[]).await.unwrap();
     there.checkout_of(&w, "web").await;
-    for input in ["", "[]", r#"{"from": "x"}"#, r#"{"error": {"code": "closed", "message": "web#1 is closed"}}"#] {
+    let refused = r#"{"error": {"code": "closed", "message": "web#1 is closed"}}"#;
+    for (input, code) in
+        [("", "bad_input"), ("[]", "bad_input"), (r#"{"from": "x"}"#, "unknown_kind"), (refused, "bad_move")]
+    {
         let r = there.app.issue_take(input).await.unwrap_err();
-        assert_eq!(r.code, "bad_move", "{input:?}: {r}");
+        assert_eq!(r.code, code, "{input:?}: {r}");
     }
     assert_eq!(there.app.issue_list(None, true).await.unwrap(), json!([]), "nothing was filed there");
 
     let moved = w.app.issue_move("web", 2).await.unwrap();
+    // Move's answer of another kind, of another version (another host's
+    // factorium), and with a field it has not: refused, filing nothing.
+    let with = |key: &str, value: Value| {
+        let mut m = moved.clone();
+        m[key] = value;
+        m.to_string()
+    };
+    let cases = [
+        (with("kind", json!("factorium.taken")), "unknown_kind", "factorium.taken"),
+        (with("version", json!(2)), "unknown_version", "2"),
+        (with("priority", json!("high")), "unknown_field", "priority"),
+    ];
+    for (input, code, said) in cases {
+        let r = there.app.issue_take(&input).await.unwrap_err();
+        assert!(r.code == code && r.message.contains(said), "{code}, {said:?}: {r}");
+    }
+    assert_eq!(there.app.issue_list(None, true).await.unwrap(), json!([]), "nothing was filed there");
+
     let taken = there.app.issue_take(&moved.to_string()).await.unwrap();
+    let mut newer = taken.clone();
+    newer["version"] = json!(2);
+    let r = w.app.issue_moved("web", 2, &newer.to_string()).await.unwrap_err();
+    assert_eq!(r.code, "unknown_version", "take's answer of another version: {r}");
     let r = w.app.issue_moved("web", 1, &taken.to_string()).await.unwrap_err();
     assert_eq!(r.code, "other_issue", "{r}");
     assert_eq!(w.app.issue_show("web", 1).await.unwrap()["status"], json!("ready"), "web#1 is left as it was");

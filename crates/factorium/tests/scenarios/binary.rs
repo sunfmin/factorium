@@ -1323,12 +1323,13 @@ fn a_move_goes_through_a_pipe_of_the_three_commands_and_a_broken_pipe_closes_not
         let text = String::from_utf8(out.stdout).unwrap();
         (out.status.success(), serde_json::from_str::<Value>(&text).unwrap_or_else(|e| panic!("{e}: {text:?}")))
     };
-    let (ok, closed) = piped(r#""$F" issue move web 1 | "$F" issue take | "$F" issue moved web 1"#);
+    let (ok, closed) = piped(r#""$F" issue move web 1 | "$F" issue take - | "$F" issue moved web 1 -"#);
     assert!(ok, "{closed}");
     assert_eq!((closed["number"].clone(), closed["issue"]["status"].clone()), (json!(3), json!("closed")), "{closed}");
     assert_eq!(run(&dir, &["issue", "show", "web", "3"]).1["title"], json!("Move me"));
 
+    // The answer is read from stdin with no `-` too; nothing on stdin is no answer.
     let (ok, refused) = piped(r#""$F" issue move web 2 | true | "$F" issue moved web 2"#);
-    assert_eq!((ok, refused["error"]["code"].clone()), (false, json!("not_taken")), "{refused}");
+    assert_eq!((ok, refused["error"]["code"].clone()), (false, json!("bad_input")), "{refused}");
     assert_eq!(run(&dir, &["issue", "show", "web", "2"]).1["status"], json!("waiting_for_human"));
 }

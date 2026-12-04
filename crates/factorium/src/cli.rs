@@ -352,25 +352,35 @@ pub enum IssueCmd {
     Ready { checkout: String, number: u64 },
     /// Moves an issue to another host's factorium, the first of three commands joined by a pipe of your choosing; factorium carries no transport:
     ///
-    ///   factorium issue move <checkout> <n> | ssh other factorium issue take | factorium issue moved <checkout> <n>
+    ///   factorium issue move <checkout> <n> | ssh other factorium issue take - | factorium issue moved <checkout> <n> -
     ///
-    /// (`ssh other` is one pipe; a file carried by hand is another.) Its worker here ends, its worktree kept, and it waits for a person here (why: it is being moved); what that worktree holds that origin does not (its commits, and its changes not committed as one commit on top) is pushed to origin's `factorium/move/<checkout>-<n>`. Prints one JSON object, for `issue take`: where it came from (`from`, `<host> <checkout>#<n>`), the checkout's name and origin, title, body (its body, where it came from, the branch to merge first, its comments with who and when; its role, account and blockers, this host's, are named, not carried), comments, why it waited for a person (`waited`, null if it did not), and the branch and commit. Changes nothing else here. A step that fails answers what was done before it. Until `issue moved` closes it, it waits here, and `issue ready` takes it back up.
+    /// (`ssh other` is one pipe; a file carried by hand is another.) Its worker here ends, its worktree kept, and it waits for a person here (why: it is being moved); what that worktree holds that origin does not (its commits, and its changes not committed as one commit on top) is pushed to origin's `factorium/move/<checkout>-<n>`. Prints one JSON object, for `issue take`: `"kind": "factorium.moved"` and its format's `version` (`agent-cli help compose`), where it came from (`from`, `<host> <checkout>#<n>`), the checkout's name and origin, title, body (its body, where it came from, the branch to merge first, its comments with who and when; its role, account and blockers, this host's, are named, not carried), comments (`text`, `by`, `at`), why it waited for a person (`waited`, null if it did not), and the branch and commit. Changes nothing else here. A step that fails answers what was done before it. Until `issue moved` closes it, it waits here, and `issue ready` takes it back up.
+    ///
+    /// The two hosts may run other versions of factorium. One whose `factorium.moved` or `factorium.taken` format is of another version refuses the other's answer (`unknown_version`), filing or closing nothing: bring both hosts to one version of factorium, then run the pipe again.
     #[command(verbatim_doc_comment)]
     Move { checkout: String, number: u64 },
-    /// Files, on this host, an issue another host's `issue move` printed, read on stdin; the middle of the pipe:
+    /// Files, on this host, an issue another host's `issue move` printed, read from the file `ANSWER`, or from stdin for `-` (the default); the middle of the pipe:
     ///
-    ///   factorium issue move <checkout> <n> | ssh other factorium issue take | factorium issue moved <checkout> <n>
+    ///   factorium issue move <checkout> <n> | ssh other factorium issue take - | factorium issue moved <checkout> <n> -
     ///
-    /// Refused, filing nothing: `no_checkout` when no checkout of its name is on this host's list, `other_origin` when that checkout's origin is not the same repo (the same host and path, whatever the scheme or user), `bad_move` for stdin that is not what `issue move` prints (a refusal of the move among it). Else filed: waiting for a person, its why naming where it waited and why, when it waited there, so no worker here takes it before a person decides; ready otherwise. A second take of the same `<host> <checkout>#<n>` answers the issue already filed and files none. Answers `moved_to` (`<this host> <checkout>#<m>`), `number`, `from`, the branch and commit, and the issue, for `issue moved`.
+    /// Refused, filing nothing: `bad_input` for what is not one JSON object, `unknown_kind` for an answer that is not move's `factorium.moved`, `unknown_version` for one of another format version (the other host runs another version of factorium), `unknown_field` for a field move's answer has not, `bad_move` when the move printed a refusal, `no_checkout` when no checkout of its name is on this host's list, `other_origin` when that checkout's origin is not the same repo (the same host and path, whatever the scheme or user). Else filed: waiting for a person, its why naming where it waited and why, when it waited there, so no worker here takes it before a person decides; ready otherwise. A second take of the same `<host> <checkout>#<n>` answers the issue already filed and files none. Answers `"kind": "factorium.taken"`, its `version`, `moved_to` (`<this host> <checkout>#<m>`), `number`, `from`, the branch and commit, and the issue, for `issue moved`.
     #[command(verbatim_doc_comment)]
-    Take,
-    /// Closes, as moved, an issue that `issue take` filed on another host, its answer read on stdin; the end of the pipe:
+    Take {
+        #[arg(default_value = "-")]
+        answer: PathBuf,
+    },
+    /// Closes, as moved, an issue that `issue take` filed on another host, its answer read from the file `ANSWER`, or from stdin for `-` (the default); the end of the pipe:
     ///
-    ///   factorium issue move <checkout> <n> | ssh other factorium issue take | factorium issue moved <checkout> <n>
+    ///   factorium issue move <checkout> <n> | ssh other factorium issue take - | factorium issue moved <checkout> <n> -
     ///
-    /// Notes "Moved to …" (the issue there and the branch its work is on) and closes it here. Refused, changing nothing, on empty stdin, a refusal of take's, or an answer for another issue: it stays waiting here, its worktree kept, and `issue ready` takes it back up (or run the pipe again: take files it once).
+    /// Notes "Moved to …" (the issue there and the branch its work is on) and closes it here. Refused, changing nothing: `bad_input`, `unknown_kind`, `unknown_version` or `unknown_field` for what is not take's `factorium.taken` answer of this version (an empty stdin among it), `not_taken` when take printed a refusal, `other_issue` for take's answer for another issue. It stays waiting here then, its worktree kept, and `issue ready` takes it back up (or run the pipe again: take files it once).
     #[command(verbatim_doc_comment)]
-    Moved { checkout: String, number: u64 },
+    Moved {
+        checkout: String,
+        number: u64,
+        #[arg(default_value = "-")]
+        answer: PathBuf,
+    },
     /// Starts an issue over: removes the worktree its last attempt kept, so the next start begins from proving; the old branch is kept as `<branch>-abandoned` and named in a comment with the why. Refused while a worker is on it (leave it to a person first); ready or waiting for a person stays as it is.
     #[command(verbatim_doc_comment)]
     StartOver {
@@ -659,8 +669,10 @@ impl Top {
                 }
                 IssueCmd::Ready { checkout, number } => app.issue_ready(&checkout, number).await,
                 IssueCmd::Move { checkout, number } => app.issue_move(&checkout, number).await,
-                IssueCmd::Take => app.issue_take(&stdin()?).await,
-                IssueCmd::Moved { checkout, number } => app.issue_moved(&checkout, number, &stdin()?).await,
+                IssueCmd::Take { answer } => app.issue_take(&given(answer)?).await,
+                IssueCmd::Moved { checkout, number, answer } => {
+                    app.issue_moved(&checkout, number, &given(answer)?).await
+                }
                 IssueCmd::StartOver { checkout, number, why } => app.issue_start_over(&checkout, number, &why).await,
                 IssueCmd::Comment { checkout, number, text } => app.issue_comment(&checkout, number, &text).await,
                 IssueCmd::Block { checkout, number, by, why, until, undo } => {
@@ -846,7 +858,12 @@ fn body_text(body: Option<String>, file: Option<PathBuf>) -> Result<Option<Strin
 
 /// What stdin holds, as UTF-8 text.
 fn stdin() -> Result<String, Refusal> {
-    Ok(body_text(None, Some(PathBuf::from("-")))?.unwrap_or_default())
+    given(PathBuf::from("-"))
+}
+
+/// What the file `path` holds, or stdin for `-`, as UTF-8 text.
+fn given(path: PathBuf) -> Result<String, Refusal> {
+    Ok(body_text(None, Some(path))?.unwrap_or_default())
 }
 
 /// The directory this process runs in: where a heavy command run by hand runs.

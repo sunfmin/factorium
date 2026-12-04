@@ -27,6 +27,7 @@ serde_json.workspace = true
 uuid.workspace = true
 clap.workspace = true
 agent-help.workspace = true
+agent-cli-runtime.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]
