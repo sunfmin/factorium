@@ -164,3 +164,26 @@ fn beside_what_runs_a_reading_well_under_the_limit_settles_shorter() {
     assert_eq!(starts(29_999, false), unsettled);
     assert_eq!(starts(30_000, false), Ok(()));
 }
+
+/// Seen 2026-12-04 20:31-20:32: with nothing running and the load past
+/// `load_max`, `cargo clippy` had waited 397s, past `queue_wait_bound`
+/// (300s), while the head of the line was a cut past its bound queued
+/// 115s before: the queue started nothing. With nothing running, the
+/// head starts once the oldest waiting has waited `queue_wait_bound`, the
+/// head's own wait aside: a load the queue cannot end holds the line no
+/// longer than that.
+#[test]
+fn past_the_load_bound_with_nothing_running_the_head_starts_once_the_oldest_waited_out_the_bound() {
+    let (wait, s) = (300_000, 1_000);
+    let oldest = with(entry(1, 0), |a| a.worker = Some(Uuid::from_u128(9)));
+    let cut = with(entry(2, 282 * s), |a| a.bound_at = Some(MIN));
+    let q = Queue { entries: vec![oldest.clone(), cut.clone()], ..Queue::default() };
+    let load = Err("load: 214% of the cores, over 100%".to_string());
+    let starts = |id, now| {
+        let at = Reading { read_at: now, wait, order: ORDER, ..Reading::default() };
+        q.may_start(id, Ok(()), load.clone(), at, now)
+    };
+    assert_eq!(starts(cut.ask.id, 300 * s), load, "the oldest has waited the bound, not past it");
+    assert_eq!(starts(cut.ask.id, 397 * s), Ok(()), "the oldest waited past the bound: the head starts");
+    assert_eq!(starts(oldest.ask.id, 397 * s).unwrap_err(), "waits behind 2");
+}

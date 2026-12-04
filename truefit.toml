@@ -677,6 +677,7 @@ covers = [
   { action = "Calm", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
   { action = "Calm", file = "crates/domain/src/admission.rs", function = "calm, overloaded" },
   { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
+  { action = "OutWaited", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
 ]
 
 [model.trace]

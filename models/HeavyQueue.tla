@@ -265,17 +265,21 @@ NextIn(r, t) ==
 
 \* neutral `may_start` on "host"'s queue, after heavy.start's rules check:
 \* the settle is SettleIdle on a reading well under the busy limit (`idle`).
-\* With nothing holding "host" the oldest starts on a calm reading (the
-\* load under `load_max`), room or not, or once it has waited `Wait`.
+\* With nothing holding "host" the first of its line starts on a calm
+\* reading (the load under `load_max`), room or not, or once the oldest
+\* waiting has waited `Wait`, however recent the first.
 \* Broken: the calm not read (`calm_ignored`); no wait
-\* bound (`calm_forever`).
+\* bound (`calm_forever`); the first's own wait read (`head_waits`).
 SettleOf(idle) == IF idle \/ Bug = "idle_near" THEN SettleIdle ELSE Settle
+\* Whether the oldest waiting for "host" at t, i among them, waited past `Wait`.
+WaitedOut(i, t) == t - q[OldestOf(LineOf("host", t) \cup {i})].queued_at > Wait
 HostMay(i, room, idle, calm, read, t) ==
     IF i # NextIn("host", t) THEN FALSE
     ELSE IF Bug = "room_first" /\ ~room THEN FALSE
     ELSE IF RunningIn("host", t) = {} THEN
         \/ calm \/ Bug = "calm_ignored"
-        \/ t - q[i].queued_at > Wait /\ Bug # "calm_forever"
+        \/ /\ Bug # "calm_forever"
+           /\ IF Bug = "head_waits" THEN t - q[i].queued_at > Wait ELSE WaitedOut(i, t)
     ELSE IF ~room THEN FALSE
     ELSE IF Bug = "no_settle" THEN TRUE
     ELSE IF Bug = "settle_at_ask" /\ t - last_start >= SettleOf(idle) THEN TRUE
@@ -710,11 +714,21 @@ LandingAhead ==
             \A r \in Res(i) : Covered(i, r) \/ ~\E j \in InLine(r, last.t) : ask[j].lands
 
 \* With nothing else holding "host", one asking for it starts only on a
-\* calm reading, the load under its bound, or once it has waited `Wait`: a
-\* gate is not started into an overloaded host.
+\* calm reading, the load under its bound, or once the oldest waiting has
+\* waited `Wait`: a gate is not started into an overloaded host.
 Calm ==
     \A i \in Ids :
-        (StartedBy(i) /\ "host" \in Res(i) /\ IdleBut(i)) => last.calm \/ last.t - q[i].queued_at > Wait
+        (StartedBy(i) /\ "host" \in Res(i) /\ IdleBut(i)) => last.calm \/ WaitedOut(i, last.t)
+
+\* With nothing holding "host", the first of its line is not told to wait
+\* once the oldest waiting has waited `Wait`, however recent the first (a
+\* line move past its bound): the load holds the line no longer than that.
+OutWaited ==
+    \A i \in Ids :
+        ~(/\ AskedBy(i) /\ i \in Waiting
+          /\ Res(i) = {"host"} /\ HostIdle /\ waiter[i].rules >= rules
+          /\ i \in InLine("host", last.t) /\ i = NextIn("host", last.t)
+          /\ WaitedOut(i, last.t))
 
 \* It starts one beside what holds "host" only when the host has room, on a
 \* reading taken heavy_settle after the last start of one holding it, or
@@ -831,7 +845,7 @@ KeptPlace ==
 \* `read`, `since`), which View and StepView leave out: whether each holds
 \* tells states apart too. Where none fails it is View, state for state; a
 \* state that breaks one is never taken for one seen that does not.
-StartView == <<View, AtOnce, Calm, LineAhead, UrgentAhead, LandingAhead, Settled, CutOnlyWithoutRoom, Halt>>
+StartView == <<View, AtOnce, Calm, OutWaited, LineAhead, UrgentAhead, LandingAhead, Settled, CutOnlyWithoutRoom, Halt>>
 
 \* The broken variants, each of the code as it could break, and the
 \* property it breaks (`./models/heavy.sh broken`).
@@ -839,6 +853,7 @@ BrokenVariants == [
     room_first       |-> "AtOnce",       \* the room read before "nothing runs"
     calm_ignored     |-> "Calm",         \* with nothing running, the load is not read
     calm_forever     |-> "AtOnce",       \* with nothing running, no wait bound on the load
+    head_waits       |-> "OutWaited",    \* the wait bound read on the first of the line, not the oldest
     by_id            |-> "InOrder",      \* the first by id, not by when it was queued
     no_line_ahead    |-> "LineAhead",    \* `next` is just the oldest
     no_settle        |-> "Settled",      \* no settle interval beside what runs
