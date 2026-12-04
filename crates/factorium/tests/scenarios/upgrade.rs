@@ -157,3 +157,34 @@ async fn a_restart_due_while_the_upgrade_from_the_tap_runs_waits_until_a_tick_re
     // What it linked is proven, as any link is, and swapped to.
     assert_eq!(restart(&w).await, Some(link), "due once the upgrade is recorded");
 }
+
+/// The installed binary taken while the daemon runs on it, keg and links, as
+/// a `brew cleanup` another brew ran took them: the next tick
+/// installs it again, on a host that cuts the daemon's formula too and before
+/// `upgrade_every`, and the daemon runs on, swapping to nothing.
+#[tokio::test]
+async fn an_installed_binary_taken_while_the_daemon_runs_is_installed_again_the_next_tick() {
+    let w = World::new();
+    w.checkout("web").await;
+    let link = w.running_as(&w.app, "web");
+    w.host.brew.lock().unwrap().tap.insert("web".into(), "0.0.9".into());
+    assert_eq!(w.tick().await.upgrade, None, "a host that cuts it does not upgrade it");
+    // What the tap's archive holds: the binary it runs.
+    let archive = w.dir.join("archive/bin");
+    std::fs::create_dir_all(&archive).unwrap();
+    std::fs::copy(link.canonicalize().unwrap(), archive.join("factorium")).unwrap();
+    w.host.brew.lock().unwrap().fresh.insert("web".into(), archive);
+
+    for gone in ["brew/Cellar/web", "brew/opt/web", "brew/bin/factorium"] {
+        let gone = w.dir.join(gone);
+        std::fs::remove_dir_all(&gone).or_else(|_| std::fs::remove_file(&gone)).unwrap();
+    }
+    w.host.brew.lock().unwrap().installed.remove("web");
+    let u = upgraded(&w).await;
+    assert_eq!(u["upgraded"], true, "{u}");
+    assert!(w.host.brewed().iter().any(|b| b == "install web"), "{:?}", w.host.brewed());
+    assert!(link.is_file(), "{} is there again", link.display());
+    assert!(w.dir.join("brew/bin/factorium").is_file(), "PATH finds it again");
+    assert_eq!(restart(&w).await, None, "the version it runs: no swap");
+    assert_eq!(w.tick().await.upgrade, None, "once there, nothing more");
+}

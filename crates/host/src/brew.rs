@@ -72,12 +72,14 @@ impl Brew<'_> {
         }
     }
 
-    /// Upgrades `formula`, installed, to the newest version its tap has once
-    /// `brew update` sees it (factorium#269): answers what brew printed, or
+    /// Upgrades `formula` to the newest version its tap has once `brew
+    /// update` sees it (factorium#269), or installs it, not installed (its
+    /// keg taken by another brew's cleanup): answers what brew printed, or
     /// why it failed. A tap with nothing newer is no failure.
     pub fn upgrade_newest(&self, formula: &str) -> Result<String, String> {
         self.brew(&["update", "--quiet"])?;
-        self.install("upgrade", formula)
+        let installed = self.brew(&["list", "--formula", formula]).is_ok();
+        self.install(if installed { "upgrade" } else { "install" }, formula)
     }
 
     /// `formula`'s keg of `version` (a tag such as `v0.1.1`), canonical, if
