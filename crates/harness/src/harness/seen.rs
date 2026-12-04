@@ -5,7 +5,12 @@
 //! transcript on the host, gigabytes of them (factorium#221). What one look
 //! found of a file for a session is kept here, by the file's size, its
 //! modification time and its inode; a later look at the file unchanged
-//! answers from it and reads nothing. A file that changed is read again.
+//! answers from it and reads nothing. A file that changed is read again,
+//! but for one a look found names neither the session's worktree nor its
+//! brief: a session file only grows, so once grown on the same inode only
+//! what was added is searched. Read whole for every live session at every
+//! tick, the few transcripts growing under the tree held a core 2.7 s of
+//! every 20.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
@@ -28,8 +33,17 @@ pub(super) struct Fact {
 /// A file as it was when it was read: its size, modification time, inode.
 type Stamp = (u64, SystemTime, u64);
 
-/// What looks found of each file as it was, by the session asked about.
-type Kept = HashMap<PathBuf, (Stamp, HashMap<u64, Fact>)>;
+/// What a look found of a file for one session, and whether the file may
+/// be that session's: `false`, it names neither its worktree nor its brief.
+#[derive(Clone, Copy)]
+struct Seen {
+    stamp: Stamp,
+    fact: Fact,
+    may_be: bool,
+}
+
+/// What looks found of each file, by the session asked about.
+type Kept = HashMap<PathBuf, HashMap<u64, Seen>>;
 static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
 
 /// So many sessions kept of one file before they are forgotten. A file gone
@@ -38,25 +52,40 @@ const SESSIONS: usize = 256;
 
 /// What `path` records for the session `asked` names (its harness, worktree
 /// and brief): what an earlier look found when the file is unchanged since,
-/// else what `find` makes of it now, kept. `None`: the file is not there or
-/// `find` could not read it.
-pub(super) fn fact(path: &Path, asked: (&str, &str, &str), find: impl FnOnce() -> Option<Fact>) -> Option<Fact> {
+/// or only grew and `added` (whether what was added past a byte may make it
+/// the session's; `None`: it cannot say) says it still names another
+/// session; else what `whole` makes of all of it now (and whether it may be
+/// the session's), kept. `None`: the file is not there or could not be read.
+pub(super) fn fact(
+    path: &Path,
+    asked: (&str, &str, &str),
+    added: impl FnOnce(u64) -> Option<bool>,
+    whole: impl FnOnce() -> Option<(Fact, bool)>,
+) -> Option<Fact> {
     static HASH: std::sync::OnceLock<RandomState> = std::sync::OnceLock::new();
     let session = HASH.get_or_init(RandomState::new).hash_one(asked);
     let meta = std::fs::metadata(path).ok()?;
     let stamp = (meta.len(), meta.modified().ok()?, meta.ino());
-    let found =
-        |kept: &Kept| kept.get(path).filter(|(s, _)| *s == stamp).and_then(|(_, facts)| facts.get(&session).copied());
-    if let Some(fact) = KEPT.lock().unwrap_or_else(PoisonError::into_inner).as_ref().and_then(found) {
-        return Some(fact);
-    }
-    let fact = find()?;
+    let before =
+        KEPT.lock().unwrap_or_else(PoisonError::into_inner).as_ref().and_then(|k| k.get(path)?.get(&session).copied());
+    let seen = match before {
+        Some(s) if s.stamp == stamp => return Some(s.fact),
+        Some(s) if !s.may_be && grew(s.stamp, stamp) && added(s.stamp.0) == Some(false) => Seen { stamp, ..s },
+        _ => {
+            let (fact, may_be) = whole()?;
+            Seen { stamp, fact, may_be }
+        }
+    };
     let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-    let kept = kept.get_or_insert_with(HashMap::new);
-    let (s, facts) = kept.entry(path.to_path_buf()).or_insert_with(|| (stamp, HashMap::new()));
-    if *s != stamp || facts.len() >= SESSIONS {
-        (*s, *facts) = (stamp, HashMap::new());
+    let facts = kept.get_or_insert_with(HashMap::new).entry(path.to_path_buf()).or_default();
+    if facts.len() >= SESSIONS && !facts.contains_key(&session) {
+        facts.clear();
     }
-    facts.insert(session, fact);
-    Some(fact)
+    facts.insert(session, seen);
+    Some(seen.fact)
+}
+
+/// Whether the file went from `then` to `now` by growing: the same inode, no shorter.
+fn grew(then: Stamp, now: Stamp) -> bool {
+    then.2 == now.2 && then.0 <= now.0
 }

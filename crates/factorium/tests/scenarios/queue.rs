@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use factorium::host::Reading;
 use factorium_domain::settings::{Settings, Time};
 use serde_json::json;
 
@@ -340,24 +341,36 @@ async fn the_daemon_starts_no_promotion_while_promote_by_hand_runs() {
 #[tokio::test]
 async fn beside_what_runs_asks_in_one_second_start_one_per_settled_reading() {
     // Room near the busy limit: the whole `heavy_settle`.
-    one_per_settled_reading(60, Settings::default().ms(Time::HeavySettle)).await;
+    one_per_settled_reading(60, 0, Settings::default().ms(Time::HeavySettle)).await;
 }
 
 /// On a reading well under the busy limit (at most half of it), a start's
 /// load leaves room to spare: the next starts `heavy_settle_idle` after it.
 #[tokio::test]
 async fn beside_what_runs_on_an_idle_reading_start_one_per_shorter_settle() {
-    one_per_settled_reading(10, Settings::default().ms(Time::HeavySettleIdle)).await;
+    one_per_settled_reading(10, 0, Settings::default().ms(Time::HeavySettleIdle)).await;
+}
+
+/// Seen 2026-12-04 on 18 cores: a load of 26 (146% of the cores) with the
+/// CPU 87% idle, other users' sessions and daemons waiting on no core, held
+/// nine heavy commands for minutes. A load past `load_max` with the CPU at
+/// most half of `cpu_busy_max` busy waits for no core: the queue starts beside
+/// what runs as on any idle reading, one per `heavy_settle_idle`.
+#[tokio::test]
+async fn beside_what_runs_a_load_past_the_bound_with_the_cpu_idle_starts_one_per_shorter_settle() {
+    one_per_settled_reading(13, 146, Settings::default().ms(Time::HeavySettleIdle)).await;
 }
 
 /// Three ask in the same second beside a running entry, on a reading of
-/// `cpu_busy`: one starts per reading taken `settle` ms after the last start.
-async fn one_per_settled_reading(cpu_busy: u64, settle: i64) {
+/// `cpu_busy` and `load`: one starts per reading taken `settle` ms after the
+/// last start.
+async fn one_per_settled_reading(cpu_busy: u64, load: u64, settle: i64) {
     let w = World::new();
     w.running_on().await;
     // The running one started a settle interval ago; the host has room.
     w.clock.advance(settle);
-    w.host.reading.lock().unwrap().cpu_busy = cpu_busy;
+    let r = *w.host.reading.lock().unwrap();
+    *w.host.reading.lock().unwrap() = Reading { cpu_busy, load, ..r };
     let dirs: Vec<_> = (0..3).map(|k| w.dir.join(format!("ask{k}"))).collect();
     let lines: Vec<_> = dirs.iter().map(|d| w.holds(d)).collect();
     let clis: Vec<_> = (0..3).map(|_| w.run()).collect();
@@ -397,6 +410,20 @@ async fn with_nothing_running_the_oldest_starts_at_once_however_recent_the_last_
         let ran = tokio::time::timeout(STUCK, w.run().worker_exclusive(None, &w.dir, line)).await;
         assert_eq!(ran.expect("starts at once").unwrap()["ok"], true, "{line}");
     }
+}
+
+/// With nothing running, a load past `load_max` on an idle CPU (the reading
+/// of 2026-12-04: 146% of the cores, 13% busy) is calm: the oldest starts
+/// at once, not after `queue_wait_bound`.
+#[tokio::test]
+async fn with_nothing_running_a_load_past_the_bound_with_the_cpu_idle_starts_the_oldest_at_once() {
+    let w = World::new();
+    let r = *w.host.reading.lock().unwrap();
+    *w.host.reading.lock().unwrap() = Reading { cpu_busy: 13, load: 146, ..r };
+    let ran = tokio::time::timeout(STUCK, w.run().worker_exclusive(None, &w.dir, "echo one")).await;
+    let ran = ran.expect("starts at once").unwrap();
+    assert_eq!(ran["load"]["start_load"], json!({ "load": 146, "cpu_busy": 13 }), "{ran}");
+    assert_eq!(ran["load"]["waited_out"], json!(null), "{ran}");
 }
 
 /// Seen 2026-11-18 (factorium#106): two `worker exclusive` of binaries older
