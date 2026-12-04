@@ -561,18 +561,8 @@ impl Aggregate for Issues {
             IssueEvent::IssueOpened {
                 checkout, number, title, body, task, on, decided, urgent, moved_from, ..
             } => {
-                *s = Issue {
-                    checkout,
-                    number,
-                    title,
-                    body,
-                    task,
-                    on,
-                    decided,
-                    urgent,
-                    moved_from: moved_from.map(|m| *m),
-                    ..Issue::default()
-                };
+                *s = Issue { checkout, number, title, body, task, on, decided, urgent, ..Issue::default() };
+                s.moved_from = moved_from.map(|m| *m);
             }
             IssueEvent::UrgentMarked { urgent } => s.urgent = urgent,
             IssueEvent::IssueEdited { title, body, decided } => (s.title, s.body, s.decided) = (title, body, decided),

@@ -18,7 +18,6 @@ use crate::{Answer, App, Refusal, fail};
 const MOVING: &str = "it is being moved to another host (`issue move`); `issue ready` takes it back up here";
 
 /// The work an issue carried: its branch on origin and that branch's tip.
-#[derive(Serialize, Deserialize)]
 struct Carried {
     branch: String,
     commit: String,
@@ -109,10 +108,16 @@ impl App {
         let number = match self.moved_here(&m.checkout, &m.from).await? {
             Some(n) => n,
             None => {
-                let (checkout, title, body) = (m.checkout.clone(), m.title.clone(), m.body.clone());
-                let (waiting_for_human, why, moved_from) = (m.waited.is_some(), m.waited.clone(), Some(m.from.clone()));
-                self.open_issue(Open { checkout, title, body, waiting_for_human, why, moved_from, ..Open::default() })
-                    .await?
+                let open = Open {
+                    checkout: m.checkout.clone(),
+                    title: m.title,
+                    body: m.body,
+                    waiting_for_human: m.waited.is_some(),
+                    why: m.waited,
+                    moved_from: Some(m.from.clone()),
+                    ..Open::default()
+                };
+                self.open_issue(open).await?
             }
         };
         Ok(json!({

@@ -7,6 +7,7 @@
 use factorium::Refusal;
 use factorium::host::Host;
 use factorium_domain::issue;
+use factorium_harness::account::this_machine as here;
 use serde_json::{Value, json};
 
 use crate::fixture::{World, comments, worker, worktree};
@@ -43,12 +44,6 @@ async fn pipe(w: &World, there: &World, n: u64) -> [Result<Value, Refusal>; 3] {
     [moved, taken, closed]
 }
 
-/// This host, as `hostname -s` names it.
-fn here() -> String {
-    let out = std::process::Command::new("hostname").arg("-s").output().unwrap();
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
 /// What `web`'s issue 1 shows here, but its `spent` (which moves with the clock).
 async fn shown(w: &World) -> Value {
     let mut shown = w.app.issue_show("web", 1).await.unwrap();
@@ -70,10 +65,10 @@ async fn a_worker_moves_with_its_commits_and_its_changes_and_goes_on_there() {
 
     let [moved, taken, closed] = pipe(&w, &there, 1).await;
     let (moved, taken, closed) = (moved.unwrap(), taken.unwrap(), closed.unwrap());
-    assert_eq!(moved["from"], json!(format!("{} web#1", here())), "{moved:#}");
+    assert_eq!(moved["from"], json!(format!("{} web#1", here().unwrap())), "{moved:#}");
     assert_eq!(moved["branch"], json!(BRANCH));
     assert_eq!(moved["comments"][0]["text"], json!("Use the small screen: it's quicker."), "{moved:#}");
-    assert_eq!(taken["moved_to"], json!(format!("{} web#1", here())), "{taken:#}");
+    assert_eq!(taken["moved_to"], json!(format!("{} web#1", here().unwrap())), "{taken:#}");
     assert_eq!(closed["moved_to"], taken["moved_to"]);
 
     let tip = w.remote_tip("web", BRANCH);
@@ -91,7 +86,7 @@ async fn a_worker_moves_with_its_commits_and_its_changes_and_goes_on_there() {
     let shown_here = w.app.issue_show("web", 1).await.unwrap();
     assert_eq!(shown_here["status"], json!("closed"));
     let said = comments(&shown_here).last().unwrap()["text"].as_str().unwrap().to_string();
-    assert!(said.contains(&format!("`{} web#1`", here())) && said.contains(BRANCH), "{said}");
+    assert!(said.contains(&format!("`{} web#1`", here().unwrap())) && said.contains(BRANCH), "{said}");
 
     let filed = there.app.issue_show("web", 1).await.unwrap();
     assert_eq!(filed["status"], json!("ready"), "{filed:#}");
@@ -99,7 +94,7 @@ async fn a_worker_moves_with_its_commits_and_its_changes_and_goes_on_there() {
     let body = filed["body"].as_str().unwrap();
     for part in [
         "Run `scripts/screen-tests.sh`.",
-        &format!("Moved here from `{} web#1` by `factorium issue move`", here()),
+        &format!("Moved here from `{} web#1` by `factorium issue move`", here().unwrap()),
         &format!("`{BRANCH}`, at {tip}: merge it into your branch first"),
         "owner, ",
         "> Use the small screen: it's quicker.",
@@ -247,7 +242,9 @@ async fn origins_that_name_one_repo_in_other_forms_are_one_and_others_are_not() 
         }
         let [_, taken, _] = pipe(&w, &there, 1).await;
         match refused {
-            None => assert_eq!(taken.unwrap()["moved_to"], json!(format!("{} web#1", here())), "{ours} = {theirs}"),
+            None => {
+                assert_eq!(taken.unwrap()["moved_to"], json!(format!("{} web#1", here().unwrap())), "{ours} = {theirs}")
+            }
             Some(code) => assert_eq!(taken.unwrap_err().code, code, "{ours} ≠ {theirs}"),
         }
     }
@@ -264,7 +261,7 @@ async fn an_issue_that_waits_for_a_person_here_waits_for_one_there_and_a_ready_o
     pipe(&w, &there, 1).await[2].as_ref().unwrap();
     let filed = there.app.issue_show("web", 1).await.unwrap();
     assert_eq!(filed["status"], json!("waiting_for_human"), "{filed:#}");
-    let why = format!("it waited for a person at `{} web#1`: slimfit found it too big: split it?", here());
+    let why = format!("it waited for a person at `{} web#1`: slimfit found it too big: split it?", here().unwrap());
     assert_eq!(filed["reason"], json!(why), "{filed:#}");
     let asks = there.app.doctor().await.unwrap()["asks"].clone();
     assert_eq!(asks[0]["issue"], json!("web#1"), "{asks:#}");
@@ -278,7 +275,7 @@ async fn an_issue_that_waits_for_a_person_here_waits_for_one_there_and_a_ready_o
     pipe(&w, &there, 3).await[2].as_ref().unwrap();
     let filed = there.app.issue_show("web", 3).await.unwrap();
     assert_eq!(filed["status"], json!("waiting_for_human"), "{filed:#}");
-    assert_eq!(filed["reason"], json!(format!("it waited for a person at `{} web#3`", here())), "{filed:#}");
+    assert_eq!(filed["reason"], json!(format!("it waited for a person at `{} web#3`", here().unwrap())), "{filed:#}");
 }
 
 #[test]
