@@ -65,7 +65,7 @@ async fn a_red_landing_is_told_the_hosts_reading_as_its_gate_ran() {
     };
     let t = tokio::time::timeout(STUCK, ticks).await.expect("the gate ends");
     let red = t.landed[0]["red"].as_str().unwrap();
-    let reading = r#"{"load":80,"cpu_busy":90}"#;
+    let reading = r#"{"cpu_busy":90,"load":80}"#;
     let said = format!(r#"the host as it ran: {{"end_load":{reading},"start_load":{reading}}}"#);
     assert!(red.contains(&said), "{red}");
 }
