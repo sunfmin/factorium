@@ -322,6 +322,9 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     let named = issue(&["edit", "web", "3", "--role", role, "--title", "Recount it"]);
     assert_eq!((named["role"].clone(), named["title"].clone()), (json!(role), json!("Recount it")), "{named}");
     assert_eq!(issue(&["edit", "web", "3", "--no-role"])["role"], json!(null));
+    // A role named at filing is kept on the issue filed.
+    let filed = issue(&["add", "web", "Roled", "--body-file", "body", "--role", role, "--waiting-for-human"]);
+    assert_eq!(filed["role"], json!(role), "{filed}");
     issue(&["close", "web", "3", "--reason", "only shown"]);
     let wall = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
     let before = wall();
