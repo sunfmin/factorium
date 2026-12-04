@@ -178,9 +178,13 @@ impl App {
     /// own. Answers why its terminal is not closed, if it is not.
     async fn finish(&self, worker: Uuid, st: &Started, status: Option<Status>, end: End) -> Answer<Option<String>> {
         let unclosed = self.close_worker_session(worker, st).await?;
-        // What it spent, read once it stopped spending and kept: its session
-        // files are the harness's, which may clear them.
-        if let (Some(Status::Working | Status::Landing | Status::Waiting), Some(tokens)) = (status, self.spent(st)) {
+        // What it spent, read once it stopped spending and kept, however it
+        // ends: its session files are the harness's, which may clear them,
+        // and this record is the one every reader answers an ended attempt's
+        // tokens from.
+        if status.is_some_and(|s| s != Status::Ended)
+            && let Some(tokens) = self.spent(st)
+        {
             self.submit::<w::NoteSpent>(w::Spend { worker, tokens }).await?;
         }
         match (&end, status) {
