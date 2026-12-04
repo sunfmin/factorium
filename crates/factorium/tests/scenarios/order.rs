@@ -31,7 +31,7 @@ fn hold(n: u128, queued_at: i64, min: i64, name: &str) -> Entry {
 }
 
 fn starts(q: &Queue, id: Uuid, now: i64) -> Result<(), String> {
-    q.may_start(id, Ok(()), Reading { read_at: now, settle: 0, order: ORDER, ..Reading::default() }, now)
+    q.may_start(id, Ok(()), Ok(()), Reading { read_at: now, settle: 0, order: ORDER, ..Reading::default() }, now)
 }
 
 /// Why each waiting for resource `name` at `now` is not next, in the order they start.
@@ -153,9 +153,10 @@ fn beside_what_runs_a_reading_well_under_the_limit_settles_shorter() {
         settle: 30_000,
         settle_idle: 5_000,
         idle,
+        wait: 0,
         order: ORDER,
     };
-    let starts = |after: i64, idle: bool| q.may_start(next.ask.id, Ok(()), at(after, idle), MIN + after);
+    let starts = |after: i64, idle: bool| q.may_start(next.ask.id, Ok(()), Ok(()), at(after, idle), MIN + after);
     assert_eq!(starts(5_000, true), Ok(()), "well under the limit, the shorter settle");
     let unsettled = Err("one start per reading settled after the last start".to_string());
     assert_eq!(starts(4_999, true), unsettled);

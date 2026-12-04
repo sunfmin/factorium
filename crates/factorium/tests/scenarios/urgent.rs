@@ -48,7 +48,7 @@ fn on_a_host_held_at_the_queue_wait_bound_only_an_urgent_start_goes_and_only_the
     let s = Settings::default();
     let q = Queue { entries: vec![workers(1, 0, false)], ..Queue::default() };
     let now = 301_000;
-    let room = Read { cpu_busy: 95, memory_free: 60, disk_free: 500 << 30, workers_cpu: 0 };
+    let room = Read { cpu_busy: 95, load: 0, memory_free: 60, disk_free: 500 << 30, workers_cpu: 0 };
     let held = admission::admit(&room, &q, now, &s).unwrap_err();
     assert!(held.starts_with("cpu"), "{held}");
     let why = admission::holds(&room, &q, now, &s);
@@ -67,8 +67,8 @@ fn an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_p
     let q = Queue { entries: vec![a.clone(), b.clone(), u.clone()], ..Queue::default() };
     assert_eq!(ids(queue::line(&q.entries, 3 * MIN, ORDER)), [3, 1, 2]);
     let at = Reading { read_at: 3 * MIN, settle: 0, order: ORDER, ..Reading::default() };
-    assert_eq!(q.may_start(u.ask.id, Ok(()), at, 3 * MIN), Ok(()));
-    assert_eq!(q.may_start(a.ask.id, Ok(()), at, 3 * MIN).unwrap_err(), "waits behind 3");
+    assert_eq!(q.may_start(u.ask.id, Ok(()), Ok(()), at, 3 * MIN), Ok(()));
+    assert_eq!(q.may_start(a.ask.id, Ok(()), Ok(()), at, 3 * MIN).unwrap_err(), "waits behind 3");
     let host = &q.resources(3 * MIN, ORDER)[0];
     assert_eq!(host.waiting[1].why.as_deref(), Some("behind `3`, an urgent issue's"));
     assert!(host.waiting[0].urgent && !host.waiting[1].urgent);
@@ -287,9 +287,9 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
     let at = Reading { read_at: now, settle: 0, order: ORDER, ..Reading::default() };
     let (room, none): (Result<(), String>, _) = (Ok(()), Err("cpu: 95% busy".to_string()));
     // The urgent entry starts next: the landing's gate and the rest wait behind it.
-    assert_eq!(q.may_start(urgent.ask.id, room.clone(), at, now), Ok(()));
+    assert_eq!(q.may_start(urgent.ask.id, room.clone(), Ok(()), at, now), Ok(()));
     for e in [&gate, &exclusive, &program] {
-        assert_eq!(q.may_start(e.ask.id, room.clone(), at, now).unwrap_err(), "waits behind 3");
+        assert_eq!(q.may_start(e.ask.id, room.clone(), Ok(()), at, now).unwrap_err(), "waits behind 3");
     }
     let whys: Vec<_> = q.resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
     let behind = Some("behind `3`, an urgent issue's".to_string());
@@ -310,14 +310,18 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
     let quiet =
         Queue { entries: q.entries.iter().filter(|e| e.ask.id != urgent.ask.id).cloned().collect(), ..q.clone() };
     assert_eq!(ends(&quiet, &running, &none), None, "no urgent entry waits: it runs on");
-    assert_eq!(quiet.may_start(gate.ask.id, room.clone(), at, now), Ok(()), "no urgent entry waits: the gate starts");
+    assert_eq!(
+        quiet.may_start(gate.ask.id, room.clone(), Ok(()), at, now),
+        Ok(()),
+        "no urgent entry waits: the gate starts"
+    );
     let idle = Queue { entries: quiet.entries.iter().filter(|e| e.ask.id != gate.ask.id).cloned().collect(), ..quiet };
     assert_eq!(
-        idle.may_start(exclusive.ask.id, room.clone(), at, now),
+        idle.may_start(exclusive.ask.id, room.clone(), Ok(()), at, now),
         Ok(()),
         "a command not urgent starts with room"
     );
-    assert!(idle.may_start(exclusive.ask.id, none.clone(), at, now).is_err(), "and waits for room as ever");
+    assert!(idle.may_start(exclusive.ask.id, none.clone(), Ok(()), at, now).is_err(), "and waits for room as ever");
     let q = Queue { halt: Vec::new(), halt_for: Vec::new(), ..q };
     assert_eq!(ends(&q, &running, &none), None, "lifted, nothing is cut");
     assert_eq!(ids(queue::line(&q.entries, now, ORDER)), [3, 2, 1, 7], "lifted: as before");

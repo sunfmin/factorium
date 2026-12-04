@@ -451,7 +451,14 @@ impl Queue {
     /// queues by `order`, all at once, by each one's rule — for [`HOST`],
     /// whether the host has room, when the reading was taken, and how long a
     /// start takes to show; for slots, one free. Else why not.
-    pub fn may_start(&self, id: Uuid, room: Result<(), String>, at: Reading, now: i64) -> Result<(), String> {
+    pub fn may_start(
+        &self,
+        id: Uuid,
+        room: Result<(), String>,
+        calm: Result<(), String>,
+        at: Reading,
+        now: i64,
+    ) -> Result<(), String> {
         let Some(e) = self.waiting().find(|e| e.ask.id == id) else { return Err("not waiting".into()) };
         if let Some(why) = self.passed_over(e, now) {
             return Err(why);
@@ -460,9 +467,10 @@ impl Queue {
             let q = self.queue_of(name, now);
             match self.rule(name) {
                 Rule::Room => {
-                    let starts = queue::Starts { last: self.last_start, settle: at.settle, idle: at.settle_idle };
+                    let (last, settle, idle, wait) = (self.last_start, at.settle, at.settle_idle, at.wait);
+                    let starts = queue::Starts { last, settle, idle, wait };
                     let room = room.clone().map(|()| if at.idle { queue::Room::Idle } else { queue::Room::Near });
-                    queue::may_start(&q, starts, id, room, at.read_at, now, at.order)?
+                    queue::may_start(&q, starts, id, room, calm.clone(), at.read_at, now, at.order)?
                 }
                 Rule::Slots(_) => match queue::next(&q, now, at.order) {
                     Some(n) if n.ask.id == id => {}
@@ -558,6 +566,9 @@ pub struct Reading {
     /// Whether the reading was well under the busy limit
     /// ([`crate::admission::idle`]).
     pub idle: bool,
+    /// How long the oldest, with nothing running, waits for a calm host
+    /// ([`crate::admission::calm`]), ms: `queue_wait_bound`.
+    pub wait: i64,
     /// How the line is ordered: none, the oldest first.
     pub order: queue::Order,
 }
@@ -812,6 +823,9 @@ pub struct Begin {
     pub id: Uuid,
     /// Whether the host had room, and why not.
     pub room: Result<(), String>,
+    /// Whether the host was calm, under its load bound, and why not.
+    #[serde(default = "calm")]
+    pub calm: Result<(), String>,
     #[serde(flatten)]
     pub at: Reading,
     /// The rules it asks under: [`RULES`] of the binary that asks.
@@ -819,12 +833,17 @@ pub struct Begin {
     pub rules: String,
 }
 
+/// A start asked before the load bound was read: calm.
+fn calm() -> Result<(), String> {
+    Ok(())
+}
+
 command!(StartHeavy, "heavy.start", Heavy, Begin, |_p| queue_id(), |s, p, now| {
     if older(&p.rules, &s.rules) {
         let why = format!("asks under the rules of {}, which {} replaced", p.rules, s.rules);
         return no("stale", why);
     }
-    match s.may_start(p.id, p.room.clone(), p.at, now.0) {
+    match s.may_start(p.id, p.room.clone(), p.calm.clone(), p.at, now.0) {
         Ok(()) => Ok(vec![HeavyEvent::HeavyStarted { id: p.id, at: now.0 }]),
         Err(why) => no("wait", why),
     }

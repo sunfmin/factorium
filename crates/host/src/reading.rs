@@ -1,5 +1,6 @@
-//! The host's reading: CPU busy share over the last minute, free memory and
-//! free disk. Admission and the heavy-command queue decide on nothing else.
+//! The host's reading: CPU busy share over the last minute, the load
+//! average of the last minute, free memory and free disk. Admission and the
+//! heavy-command queue decide on nothing else.
 
 use std::path::Path;
 use std::time::Instant;
@@ -10,6 +11,9 @@ use serde::{Deserialize, Serialize};
 pub struct Reading {
     /// Percent of the CPU busy, over up to the last minute.
     pub cpu_busy: u64,
+    /// The load average of the last minute, in percent of the cores: what
+    /// waits for a core shows here, past the 100% the busy share stops at.
+    pub load: u64,
     /// Percent of memory free.
     pub memory_free: u64,
     /// Bytes free on the disk factorium keeps its data on.
@@ -26,7 +30,20 @@ pub struct Cpu {
 
 pub fn read(cpu: &mut Cpu, data: &Path) -> Reading {
     let (disk_free, disk_total) = disk(data).unwrap_or((0, 0));
-    Reading { cpu_busy: cpu.busy(), memory_free: memory_free().unwrap_or(100), disk_free, disk_total }
+    let (cpu_busy, load) = (cpu.busy(), load().unwrap_or(0));
+    Reading { cpu_busy, load, memory_free: memory_free().unwrap_or(100), disk_free, disk_total }
+}
+
+/// The last minute's load average, in percent of the cores; unread, none.
+#[allow(unsafe_code)]
+fn load() -> Option<u64> {
+    let mut avg = [0f64; 1];
+    // SAFETY: getloadavg writes at most the 1 sample asked for into `avg`.
+    if unsafe { libc::getloadavg(avg.as_mut_ptr(), 1) } != 1 {
+        return None;
+    }
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+    Some((avg[0] * 100.0 / cores).round() as u64)
 }
 
 impl Cpu {

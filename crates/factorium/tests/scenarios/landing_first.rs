@@ -66,8 +66,8 @@ fn a_landings_gate_queued_after_workers_starts_next_behind_an_urgent_entry_and_a
     let q = Queue { entries: vec![a.clone(), b, gate.clone()], ..Queue::default() };
     let now = 3 * MIN;
     let at = Reading { read_at: now, settle: 0, order: ORDER, ..Reading::default() };
-    assert_eq!(q.may_start(gate.ask.id, Ok(()), at, now), Ok(()));
-    assert_eq!(q.may_start(a.ask.id, Ok(()), at, now).unwrap_err(), "waits behind fast gate of web");
+    assert_eq!(q.may_start(gate.ask.id, Ok(()), Ok(()), at, now), Ok(()));
+    assert_eq!(q.may_start(a.ask.id, Ok(()), Ok(()), at, now).unwrap_err(), "waits behind fast gate of web");
     let whys: Vec<_> = q.resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
     assert_eq!(whys[0], None, "{whys:?}");
     assert_eq!(whys[1].as_deref(), Some("behind `fast gate of web`, a landing's gate"));
@@ -80,11 +80,11 @@ fn a_landings_gate_queued_after_workers_starts_next_behind_an_urgent_entry_and_a
     let q = Queue { entries: [q.entries.clone(), vec![urgent.clone(), late.clone()]].concat(), ..Queue::default() };
     let now = 5 * MIN;
     let at = Reading { read_at: now, settle: 0, order: ORDER, ..Reading::default() };
-    assert_eq!(q.may_start(late.ask.id, Ok(()), at, now), Ok(()));
+    assert_eq!(q.may_start(late.ask.id, Ok(()), Ok(()), at, now), Ok(()));
     let without =
         |id: Uuid| Queue { entries: q.entries.iter().filter(|e| e.ask.id != id).cloned().collect(), ..q.clone() };
-    assert_eq!(without(late.ask.id).may_start(urgent.ask.id, Ok(()), at, now), Ok(()));
-    assert_eq!(q.may_start(gate.ask.id, Ok(()), at, now).unwrap_err(), "waits behind slow gate of web");
+    assert_eq!(without(late.ask.id).may_start(urgent.ask.id, Ok(()), Ok(()), at, now), Ok(()));
+    assert_eq!(q.may_start(gate.ask.id, Ok(()), Ok(()), at, now).unwrap_err(), "waits behind slow gate of web");
     let whys: Vec<_> = without(late.ask.id).resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
     assert_eq!(whys[1].as_deref(), Some("behind `4`, an urgent issue's"), "{whys:?}");
 }

@@ -43,7 +43,7 @@ async fn memory_disk_and_the_workers_share_each_hold_admission() {
     w.host.reading.lock().unwrap().memory_free = 5;
     assert!(w.tick().await.held.unwrap().starts_with("memory"));
     *w.host.reading.lock().unwrap() =
-        factorium::host::Reading { cpu_busy: 10, memory_free: 60, disk_free: 5 * GIB, disk_total: 100 * GIB };
+        factorium::host::Reading { cpu_busy: 10, load: 0, memory_free: 60, disk_free: 5 * GIB, disk_total: 100 * GIB };
     assert!(w.tick().await.held.unwrap().starts_with("disk"));
     w.host.reading.lock().unwrap().disk_free = 500 * GIB;
     let cores = std::thread::available_parallelism().unwrap().get() as f64;
@@ -148,10 +148,12 @@ async fn load_the_heavy_queue_granted_does_not_hold_admission_and_load_outside_i
         until_file(&dir.join("started")).await;
         *w.host.procs.lock().unwrap() = vec![sweep.clone()];
         w.host.reading.lock().unwrap().cpu_busy = 95;
+        w.host.reading.lock().unwrap().load = 150;
         let t = w.tick().await;
         assert!(t.started.is_some(), "the slot's load is the queue's to bound: {:?}", t.held);
         let doctor = w.app.doctor().await.unwrap();
         assert_eq!(doctor["reading"]["cpu_busy"], 5, "doctor reads as admission does: {doctor}");
+        assert_eq!(doctor["reading"]["load"], 60, "the slot's cores leave the load too: {doctor}");
         std::fs::write(dir.join("release"), "").unwrap();
     };
     let cli = w.run();
@@ -164,6 +166,7 @@ async fn load_the_heavy_queue_granted_does_not_hold_admission_and_load_outside_i
     assert!(t.started.is_none() && t.held.as_deref().unwrap().starts_with("cpu: 95%"), "{:?}", t.held);
     let doctor = w.app.doctor().await.unwrap();
     assert_eq!(doctor["reading"]["cpu_busy"], 95, "doctor reads as admission does: {doctor}");
+    assert_eq!(doctor["reading"]["load"], 150, "doctor reads as admission does: {doctor}");
 }
 
 /// Seen 2026-11-21 (factorium#194): one entry ran, twelve waited, and
@@ -319,7 +322,7 @@ async fn settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_th
     let w = World::new();
     let all = w.app.settings_set(None, None).await.unwrap();
     let all = all.as_array().unwrap();
-    assert_eq!(all.len(), 41, "every setting is listed, the text ones among them");
+    assert_eq!(all.len(), 42, "every setting is listed, the text ones among them");
     let unsaid: Vec<_> = all.iter().filter(|s| s["what"].as_str().is_none_or(str::is_empty)).collect();
     assert!(unsaid.is_empty(), "every setting says what it bounds: {unsaid:?}");
     let held = all.iter().find(|s| s["name"] == "held_for").unwrap();
@@ -476,6 +479,7 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
     // 18.5 GiB free under the floor of 20, and the CPU over its limit: each named, in its setting's unit.
     *w.host.reading.lock().unwrap() = factorium::host::Reading {
         cpu_busy: 90,
+        load: 0,
         memory_free: 60,
         disk_free: 18 * GIB + GIB / 2,
         disk_total: 100 * GIB,
@@ -497,8 +501,13 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
     assert_eq!(d["unstarted"], json!(["disk: 18.5 GiB free, under the floor of 20 GiB", "cpu: 90% busy, over 75%"]));
 
     // An issue could start: no such field.
-    *w.host.reading.lock().unwrap() =
-        factorium::host::Reading { cpu_busy: 10, memory_free: 60, disk_free: 500 * GIB, disk_total: 1000 * GIB };
+    *w.host.reading.lock().unwrap() = factorium::host::Reading {
+        cpu_busy: 10,
+        load: 0,
+        memory_free: 60,
+        disk_free: 500 * GIB,
+        disk_total: 1000 * GIB,
+    };
     assert!(w.doctor().await.get("unstarted").is_none());
     assert!(w.tick().await.started.is_some());
     // Nothing ready: none either, however full the host.
@@ -535,7 +544,7 @@ fn every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_star
         Entry { ask: Ask { what: "cargo test".into(), ..Ask::default() }, queued_at: 1_000_000, ..Entry::default() };
     let seen = Seen {
         ready: vec![used("web#1"), used("web#2")],
-        reading: Reading { cpu_busy: 10, memory_free: 3, disk_free: 500 * GIB, workers_cpu: 90 },
+        reading: Reading { cpu_busy: 10, load: 0, memory_free: 3, disk_free: 500 * GIB, workers_cpu: 90 },
         queue: Queue { entries: vec![queued], ..Queue::default() },
         ..Seen::default()
     };

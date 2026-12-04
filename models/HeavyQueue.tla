@@ -71,6 +71,8 @@ CONSTANTS
     Holds,      \* the holds a worker's hold may declare (`--for`)
     Opens,      \* when a hold's window may open (`--between`); it stays open
     Starve,     \* starve_bound
+    Wait,       \* queue_wait_bound: how long the oldest, with nothing holding
+                \* "host", waits for a calm reading (0: never, so every reading is calm)
     Default,    \* hold_default: what a command, which declares none, is read to hold
     Urgent,     \* whether issues are marked urgent, and halt the queue, and a
                 \* landing's gate is told from other line moves
@@ -131,7 +133,7 @@ Init ==
     /\ ask = [i \in Ids |-> NoAsk]
     /\ halt = FALSE
     /\ halt_for = {}
-    /\ last = [act |-> "init", i |-> 0, t |-> 0, room |-> FALSE, idle |-> FALSE, read |-> 0, since |-> None]
+    /\ last = [act |-> "init", i |-> 0, t |-> 0, room |-> FALSE, idle |-> FALSE, calm |-> FALSE, read |-> 0, since |-> None]
 
 -----------------------------------------------------------------------------
 (* The queue as heavy.rs's Queue and neutral/queue.rs read it.            *)
@@ -263,11 +265,17 @@ NextIn(r, t) ==
 
 \* neutral `may_start` on "host"'s queue, after heavy.start's rules check:
 \* the settle is SettleIdle on a reading well under the busy limit (`idle`).
+\* With nothing holding "host" the oldest starts on a calm reading (the
+\* load under `load_max`), room or not, or once it has waited `Wait`.
+\* Broken: the calm not read (`calm_ignored`); no wait
+\* bound (`calm_forever`).
 SettleOf(idle) == IF idle \/ Bug = "idle_near" THEN SettleIdle ELSE Settle
-HostMay(i, room, idle, read, t) ==
+HostMay(i, room, idle, calm, read, t) ==
     IF i # NextIn("host", t) THEN FALSE
     ELSE IF Bug = "room_first" /\ ~room THEN FALSE
-    ELSE IF RunningIn("host", t) = {} THEN TRUE
+    ELSE IF RunningIn("host", t) = {} THEN
+        \/ calm \/ Bug = "calm_ignored"
+        \/ t - q[i].queued_at > Wait /\ Bug # "calm_forever"
     ELSE IF ~room THEN FALSE
     ELSE IF Bug = "no_settle" THEN TRUE
     ELSE IF Bug = "settle_at_ask" /\ t - last_start >= SettleOf(idle) THEN TRUE
@@ -277,17 +285,17 @@ HostMay(i, room, idle, read, t) ==
 \* Queue::may_start: "start", or "wait": not passed over, and next in each
 \* of its resources' queues it is not covered in, all at once, by each
 \* one's rule: "host"'s room; a named one's slots (a full one is passed over).
-MayStart(i, room, idle, read, t) ==
+MayStart(i, room, idle, calm, read, t) ==
     IF PassedOver(i, t) \/ (Bug = "full_holds" /\ FullC(i)) THEN "wait"
     ELSE IF \A r \in Res(i) : CoveredC(i, r)
-                \/ (r = "host" /\ HostMay(i, room, idle, read, t))
+                \/ (r = "host" /\ HostMay(i, room, idle, calm, read, t))
                 \/ (r # "host" /\ NextIn(r, t) = i)
     THEN "start" ELSE "wait"
 
 \* heavy.start: a binary older than the daemon's is refused.
-Decide(i, room, idle, read, t) ==
+Decide(i, room, idle, calm, read, t) ==
     IF waiter[i].rules < rules /\ Bug # "no_stale" THEN "stale"
-    ELSE MayStart(i, room, idle, read, t)
+    ELSE MayStart(i, room, idle, calm, read, t)
 
 \* `overheld`: the running i, holding "host", holds others in its queue up
 \* past the hold bound at t. A named resource is never cut short.
@@ -304,7 +312,8 @@ Overheld(i, t) ==
 
 Times == now..(IF now + MaxStep > Horizon THEN Horizon ELSE now + MaxStep)
 Waiter(i, f, v) == waiter' = [waiter EXCEPT ![i][f] = v]
-Did(act, i, t) == last' = [act |-> act, i |-> i, t |-> t, room |-> FALSE, idle |-> FALSE, read |-> 0, since |-> last_start]
+Did(act, i, t) == last' = [act |-> act, i |-> i, t |-> t, room |-> FALSE, idle |-> FALSE, calm |-> FALSE, read |-> 0,
+                           since |-> last_start]
 \* heavy.end (EndHeavy) of i: off the queue. A hold with its worker's own
 \* commands still running inside is releasing instead; a releasing hold
 \* ends with the last of them. Broken (`release_at_once`), a hold ends at once.
@@ -403,10 +412,17 @@ Unqueued(i) ==
     /\ UNCHANGED <<last_start, rules, ask, halt, halt_for>>
 
 
-\* What a reading finds: room or not, and well under the busy limit or not;
-\* one well under it without room (memory, disk) is told as one without;
-\* under a config whose two settles are one, being well under tells nothing.
-Readings == {<<FALSE, FALSE>>, <<TRUE, FALSE>>} \cup (IF SettleIdle # Settle THEN {<<TRUE, TRUE>>} ELSE {})
+\* What a reading finds: room or not, well under the busy limit or not, and
+\* calm (the load under its bound) or not; one well under it without room
+\* (memory, disk) is told as one without; under a config whose two settles
+\* are one, being well under tells nothing. Room is read with the load, so
+\* a reading that is not calm has none; under a config with no wait
+\* (`Wait` = 0) every reading is calm. Beside what holds "host" only room
+\* is read, so one not calm decides as one without room: it is read only
+\* while nothing started holds "host" (no hold holds it, so none covers it).
+Readings == {<<FALSE, FALSE, TRUE>>, <<TRUE, FALSE, TRUE>>}
+            \cup (IF SettleIdle # Settle THEN {<<TRUE, TRUE, TRUE>>} ELSE {})
+            \cup (IF Wait > 0 /\ ~\E j \in Running : "host" \in Res(j) THEN {<<FALSE, FALSE, FALSE>>} ELSE {})
 
 \* heavy.start (take_turn): i asks on a reading taken at `read`, which
 \* found room or not, and was well under the busy limit (`idle`) or not.
@@ -423,10 +439,12 @@ Ask(i) ==
     /\ \E t \in Times, rd \in Readings : \E read \in Max(0, t - ReadLag)..t :
         LET room == rd[1]
             idle == rd[2]
-            d == Decide(i, room, idle, read, t) IN
+            calm == rd[3]
+            d == Decide(i, room, idle, calm, read, t) IN
         /\ now' = t
         /\ last' = [act |-> IF d = "stale" THEN "stale" ELSE "ask",
-                    i |-> i, t |-> t, room |-> room, idle |-> idle, read |-> read, since |-> last_start]
+                    i |-> i, t |-> t, room |-> room, idle |-> idle, calm |-> calm, read |-> read,
+                    since |-> last_start]
         /\ \/ /\ d = "start"
               /\ q' = [q EXCEPT ![i].started_at = t]
               /\ last_start' = IF "host" \in Res(i) THEN t ELSE last_start
@@ -493,7 +511,8 @@ Look(i) ==
                    ELSE IF Bug = "line_cuts_short" /\ \E j \in Waiting : Overdue(j, t) THEN "gaveway"
                    ELSE ""
         IN /\ now' = t
-           /\ last' = [act |-> "look", i |-> i, t |-> t, room |-> room, idle |-> FALSE, read |-> 0, since |-> last_start]
+           /\ last' = [act |-> "look", i |-> i, t |-> t, room |-> room, idle |-> FALSE, calm |-> FALSE, read |-> 0,
+                       since |-> last_start]
            /\ Waiter(i, "stop", why)
     /\ UNCHANGED <<q, last_start, rules, ask, halt, halt_for>>
 
@@ -617,8 +636,9 @@ StartedBy(i) == AskedBy(i) /\ q[i].started_at # None
 IdleBut(i) == ~\E j \in Running \ {i} : "host" \in Res(j)
 
 \* It never starves the oldest: with nothing holding "host", the oldest
-\* entry in its line, asking for it alone, starts at once when it asks,
-\* whatever the reading (no line move past its bound waiting ahead of it,
+\* entry in its line, asking for it alone, starts when it asks on a calm
+\* reading, room or not, or on any once it has waited `Wait` (no line move
+\* past its bound waiting ahead of it,
 \* nor, unless it is marked urgent, one marked so, nor, unless it is
 \* marked or a landing's gate, a landing's gate):
 \* a stale one ahead of it holds it up no more than one gone (factorium#241),
@@ -628,6 +648,7 @@ AtOnce ==
     \A i \in Ids :
         ~(/\ AskedBy(i) /\ i \in Waiting
           /\ Res(i) = {"host"} /\ HostIdle /\ waiter[i].rules >= rules
+          /\ (last.calm \/ last.t - q[i].queued_at > Wait)
           /\ i \in InLine("host", last.t) /\ i = OldestOf(InLine("host", last.t))
           /\ ~\E j \in InLine("host", last.t) : Overdue(j, last.t)
           /\ ~\E j \in InLine("host", last.t) \ {i} : ask[j].urgent /\ ~ask[i].urgent
@@ -687,6 +708,13 @@ LandingAhead ==
     \A i \in Ids :
         (StartedBy(i) /\ q[i].yields /\ ~ask[i].urgent) =>
             \A r \in Res(i) : Covered(i, r) \/ ~\E j \in InLine(r, last.t) : ask[j].lands
+
+\* With nothing else holding "host", one asking for it starts only on a
+\* calm reading, the load under its bound, or once it has waited `Wait`: a
+\* gate is not started into an overloaded host.
+Calm ==
+    \A i \in Ids :
+        (StartedBy(i) /\ "host" \in Res(i) /\ IdleBut(i)) => last.calm \/ last.t - q[i].queued_at > Wait
 
 \* It starts one beside what holds "host" only when the host has room, on a
 \* reading taken heavy_settle after the last start of one holding it, or
@@ -803,12 +831,14 @@ KeptPlace ==
 \* `read`, `since`), which View and StepView leave out: whether each holds
 \* tells states apart too. Where none fails it is View, state for state; a
 \* state that breaks one is never taken for one seen that does not.
-StartView == <<View, AtOnce, LineAhead, UrgentAhead, LandingAhead, Settled, CutOnlyWithoutRoom, Halt>>
+StartView == <<View, AtOnce, Calm, LineAhead, UrgentAhead, LandingAhead, Settled, CutOnlyWithoutRoom, Halt>>
 
 \* The broken variants, each of the code as it could break, and the
 \* property it breaks (`./models/heavy.sh broken`).
 BrokenVariants == [
     room_first       |-> "AtOnce",       \* the room read before "nothing runs"
+    calm_ignored     |-> "Calm",         \* with nothing running, the load is not read
+    calm_forever     |-> "AtOnce",       \* with nothing running, no wait bound on the load
     by_id            |-> "InOrder",      \* the first by id, not by when it was queued
     no_line_ahead    |-> "LineAhead",    \* `next` is just the oldest
     no_settle        |-> "Settled",      \* no settle interval beside what runs

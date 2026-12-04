@@ -461,3 +461,40 @@ async fn a_waiter_under_rules_a_newer_binary_replaced_does_not_start() {
     assert!(refused.message.contains(&exec), "it execs the binary Homebrew links now: {refused}");
     assert!(w.queued().await.is_empty(), "the refused waiter left the queue");
 }
+
+/// Seen 2026-12-04: gates started with nothing else in the
+/// queue at load 33-62 on 18 cores, beside simulator boots it never held,
+/// and went red on timing. With nothing running, the oldest starts only on
+/// a reading under `load_max` (100% of the cores), room or not, or once it
+/// has waited `queue_wait_bound`, so a load the queue cannot end never holds
+/// it for ever.
+#[tokio::test]
+async fn with_nothing_running_past_the_load_bound_the_oldest_waits_for_the_load_or_the_wait_bound() {
+    let w = World::new();
+    // No room, but calm: nothing running is reason enough.
+    w.host.reading.lock().unwrap().cpu_busy = 99;
+    let (cli, bound) = (w.run(), Settings::default().ms(Time::QueueWaitBound));
+    // Each waits past a poll, then starts: once the load falls to 100%, or,
+    // with the load as it is, once it has waited past the bound.
+    for (what, before, calms) in [("echo calms", 0, true), ("echo waits", bound - POLL, false)] {
+        w.host.reading.lock().unwrap().load = 101;
+        let waits = async || {
+            w.until(async || w.clock.asleep() == 1).await;
+            let e = w.heavy().await.into_iter().find(|e| e["what"] == what).unwrap();
+            assert!(e["started_at"].is_null(), "it started on an overloaded host: {e}");
+        };
+        let body = async {
+            w.until_queued(what).await;
+            waits().await;
+            w.clock.advance(before);
+            w.poll(1).await;
+            waits().await;
+            if calms {
+                w.host.reading.lock().unwrap().load = 100;
+            }
+            w.poll(1).await;
+        };
+        let ran = async { tokio::join!(cli.worker_exclusive(None, &w.dir, what), body).0 };
+        assert_eq!(tokio::time::timeout(STUCK, ran).await.expect(what).unwrap()["ok"], true, "{what}");
+    }
+}

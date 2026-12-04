@@ -40,9 +40,13 @@ fn one_waiting_for_a_full_resource_holds_up_none_but_those_asking_for_it() {
     let holder = Entry { started_at: Some(1), ..on(entry(1, 0), &["FMGG"]) };
     let (second, third) = (on(entry(2, 2), &["FMGG", HOST]), entry(3, 3));
     let q = Queue { entries: vec![holder.clone(), second.clone(), third.clone()], ..Queue::default() };
-    let why = q.may_start(second.ask.id, Ok(()), at(10), 10).unwrap_err();
+    let why = q.may_start(second.ask.id, Ok(()), Ok(()), at(10), 10).unwrap_err();
     assert!(why.starts_with("waits for FMGG, held by `1`"), "{why}");
-    assert_eq!(q.may_start(third.ask.id, Ok(()), at(10), 10), Ok(()), "the third starts at once: no host entry runs");
+    assert_eq!(
+        q.may_start(third.ask.id, Ok(()), Ok(()), at(10), 10),
+        Ok(()),
+        "the third starts at once: no host entry runs"
+    );
     assert_eq!(q.oldest(10).map(|e| e.ask.id), Some(third.ask.id), "admission's wait leaves the second out");
     assert!(!q.overheld(holder.ask.id, 1_000_000, 30), "a named resource is never cut short");
 }
@@ -54,6 +58,6 @@ fn a_workers_command_inside_its_hold_takes_no_slot_of_its_own() {
         Entry { started_at: Some(1), ..with(on(entry(1, 0), &["FMGG"]), |a| (a.hold_for, a.worker) = (Some(60), w)) };
     let (mine, theirs) = (with(on(entry(2, 2), &["FMGG"]), |a| a.worker = w), on(entry(3, 1), &["FMGG"]));
     let q = Queue { entries: vec![hold, mine.clone(), theirs.clone()], ..Queue::default() };
-    assert_eq!(q.may_start(mine.ask.id, Ok(()), at(10), 10), Ok(()));
-    assert!(q.may_start(theirs.ask.id, Ok(()), at(10), 10).is_err());
+    assert_eq!(q.may_start(mine.ask.id, Ok(()), Ok(()), at(10), 10), Ok(()));
+    assert!(q.may_start(theirs.ask.id, Ok(()), Ok(()), at(10), 10).is_err());
 }
