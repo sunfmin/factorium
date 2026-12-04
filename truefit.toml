@@ -902,8 +902,6 @@ commit = "db34d46b2d497540cbfb675070537f381adc454c"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/doctor.rs", function = "stalls (landing)" },
   { action = "PromotionMoves", file = "crates/domain/src/doctor.rs", function = "stalls (unpromoted)" },
-  { action = "LandedCloses", file = "crates/domain/src/line.rs", function = "RecordLanding" },
-  { action = "PromotedCut", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (CutMade)" },
 ]
 
 # line's mapping: a scenario's run (.truefit/traces/line-live/) under
@@ -919,8 +917,21 @@ red = 'r.state.red'
 proving = 'r.state.proving'
 fast = '{r.state.fast[i] : i \in DOMAIN r.state.fast}'
 
+# line-live's constants, a branch the base holds in a cut (PromotedCut),
+# checked apart from line-live's two so each stays well inside its limit.
+[[model]]
+name = "line-cut"
+spec = "models/Line.tla"
+config = "models/LineCut.cfg"
+limit = 60
+commit = "db34d46b2d497540cbfb675070537f381adc454c"
+covers = [
+  { action = "PromotedCut", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (CutMade)" },
+]
+
 # The code's two steps for a worker's end, between which a daemon may die:
-# the next tick closes the issue its landed worker holds.
+# the next tick closes the issue its landed worker holds (LandedCloses,
+# under line-live's constants).
 [[model]]
 name = "line-end"
 spec = "models/Line.tla"
@@ -929,6 +940,7 @@ limit = 60
 commit = "db34d46b2d497540cbfb675070537f381adc454c"
 covers = [
   { action = "LandSweep", file = "crates/factorium/src/life.rs", function = "App::close_landed" },
+  { action = "LandedCloses", file = "crates/domain/src/line.rs", function = "RecordLanding" },
 ]
 
 # A merge that takes regenerated records, amended into it as its gate ends
