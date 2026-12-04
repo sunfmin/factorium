@@ -172,8 +172,8 @@ pub const AGAIN: &str = "answered as asked when asked again";
 /// Who was asked and who made the change, and what asking took.
 #[derive(Debug, Clone)]
 pub struct Taken<'a> {
-    /// The second agent's harness, session and model, as `slimfit ratchet
-    /// --picker` (and `--reviewer`) takes it.
+    /// The second agent's harness, session and model, as `slimfit record-mutants
+    /// --picker` (and `record-growth --reviewer`) takes it.
     pub harness: &'a str,
     pub session: &'a str,
     pub model: &'a str,
@@ -235,7 +235,8 @@ impl Taken<'_> {
 pub fn answer(picked: &Picked, t: &Taken, target: Option<&str>, quote: fn(&str) -> String) -> (Value, String) {
     let on = target.map_or(String::new(), |r| format!(" --target {}", quote(r)));
     let ids = format!("--picker {} --author {}", quote(&t.id()), quote(&t.author));
-    let ratchet = format!("factorium worker exclusive -- slimfit ratchet{on} {ids}");
+    let exclusive = "factorium worker exclusive -- slimfit";
+    let record = format!("{exclusive} ratchet{on}; {exclusive} record-mutants{on} {ids}");
     let mut said = t.said("picker");
     let what = match picked {
         Picked::Picks(picks) => {
@@ -245,12 +246,16 @@ pub fn answer(picked: &Picked, t: &Taken, target: Option<&str>, quote: fn(&str) 
             let run =
                 format!("factorium worker exclusive --background -- slimfit check{on} --mutants {names} --why {whys}");
             said["picks"] = picks.iter().map(|(name, why)| json!({ "name": name, "why": why })).collect();
-            said["next"] = format!("{run}; kill any survivor, then {ratchet}; commit .slimfit/ with the change").into();
+            let loosen = format!("{exclusive} ratchet{on} --loosen survived_mutants --reason \"<why>\"");
+            said["next"] = format!(
+                "{run}; kill any survivor (or loosen it: {loosen}), then {record}; commit .slimfit/ with the change"
+            )
+            .into();
             format!("{} picked", picks.len())
         }
         Picked::None(why) => {
             said["none"] = why.as_str().into();
-            said["next"] = format!("{ratchet} --no-mutants {}; commit .slimfit/ with the change", quote(why)).into();
+            said["next"] = format!("{record} --no-mutants {}; commit .slimfit/ with the change", quote(why)).into();
             "none picked".into()
         }
     };
