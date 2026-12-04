@@ -26,6 +26,7 @@ fn the_last_wait_for_a_person_names_when_and_who() {
         decided: Vec::new(),
         urgent: false,
         filed: None,
+        moved_from: None,
     };
     let wait = || IssueEvent::IssueWaitingForHuman { reason: "why".into() };
     assert_eq!(asked([(opened(true), 5, watch)]), Some((5, Asker::Added)));

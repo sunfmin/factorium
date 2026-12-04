@@ -13,12 +13,12 @@
 //!   whether it succeeded), `"out"` (that and its stdout), or a list of
 //!   JSON pointers into its stdout, `*` standing for each item of an array
 //!   or object. Programs the scenarios stand in for (orca, brew, stablehand,
-//!   slimfit, rolesmith, launchctl, sleep, ssh, lark-cli) go to the fake; any other runs for real on
+//!   slimfit, rolesmith, launchctl, sleep, lark-cli) go to the fake; any other runs for real on
 //!   both sides (git, to make a case's repo).
 //! - `{"orca": method, "args": […]}`: calls factorium's own reader of Orca
 //!   (`factorium::host::Orca`) and prints what it made of the answers.
 //! - `{"world": {…}}`: sets what a scenario sets of the fake's world
-//!   (`slimfit`, `ssh`, `installed`, `tap`, `busy`, `unobserved`
+//!   (`slimfit`, `installed`, `tap`, `busy`, `unobserved`
 //!   and `background`); `real` skips it.
 //! - `"only": "fake" | "real"` on any step runs it on that side alone,
 //!   unprinted: how each side is brought to the same state.
@@ -33,8 +33,7 @@
 //! `TRUEFIT_FAULT`, if set, names a failure the fake answers throughout
 //! (`fakes::ORCA_FAULTS`, `fakes::BREW_FAULTS`,
 //! `fakes::STABLEHAND_FAULTS`, `fakes::SLIMFIT_FAULTS`,
-//! `fakes::ROLESMITH_FAULTS`, `fakes::SSH_FAULTS`,
-//! `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`); `real` never
+//! `fakes::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`); `real` never
 //! reads it.
 
 #[allow(dead_code)]
@@ -51,8 +50,7 @@ use fakes::FakeHost;
 use serde_json::{Value, json};
 
 /// What the scenarios stand in for: the rest is real on both sides.
-const FAKED: [&str; 9] =
-    ["orca", "brew", "stablehand", "slimfit", "rolesmith", "launchctl", "sleep", "ssh", "lark-cli"];
+const FAKED: [&str; 8] = ["orca", "brew", "stablehand", "slimfit", "rolesmith", "launchctl", "sleep", "lark-cli"];
 
 /// The programs a side runs: the fake's world, or the machine, where
 /// stablehand runs on books of the case's own (`{dir}/.stablehand`), never
@@ -83,8 +81,6 @@ fn set(fake: &FakeHost, to: &Value) {
         pairs.map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()
     };
     fake.slimfit.lock().unwrap().extend(strings(&to["slimfit"]));
-    let hosts = to["ssh"].as_object().into_iter().flatten();
-    fake.hosts.lock().unwrap().extend(hosts.map(|(host, env)| (host.clone(), strings(env))));
     let mut brew = fake.brew.lock().unwrap();
     brew.installed.extend(strings(&to["installed"]));
     brew.tap.extend(strings(&to["tap"]));
@@ -219,7 +215,6 @@ fn main() {
                     host.rolesmith.lock().unwrap().fault(&f, true)
                 }
                 Ok(f) if fakes::SLIMFIT_FAULTS.contains(&f.as_str()) => host.slimfit_fault(&f, true),
-                Ok(f) if fakes::SSH_FAULTS.contains(&f.as_str()) => host.ssh_fault(&f, true),
                 Ok(f) if fakes::LAUNCHCTL_FAULTS.contains(&f.as_str()) => host.launchctl_fault(&f, true),
                 Ok(f) if fakes::LARK_FAULTS.contains(&f.as_str()) => host.lark.lock().unwrap().fault(&f, true),
                 Ok(f) => host.orca.fault(&f, true),

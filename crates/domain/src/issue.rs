@@ -85,6 +85,9 @@ pub struct Issue {
     pub on: On,
     /// The owner's urgent mark ([`urgent_first`]): kept after it closes, as a record.
     pub urgent: bool,
+    /// The issue of another host it was moved from (`issue take`), as
+    /// `<host> <checkout>#<n>`: the one a second take of it answers.
+    pub moved_from: Option<String>,
 }
 
 /// `items` in the order the urgent mark gives: the urgent ones first, each
@@ -441,6 +444,9 @@ pub enum IssueEvent {
         /// before it was kept, whose title and body say it ([`Filed::read`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         filed: Option<Box<Filed>>,
+        /// The issue of another host it was moved from (`issue take`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moved_from: Option<Box<String>>,
     },
     /// The owner marked it urgent, or took the mark away.
     UrgentMarked {
@@ -552,8 +558,11 @@ impl Aggregate for Issues {
     fn evolve(s: &mut Issue, event: IssueEvent) {
         let standing = event.standing();
         match event {
-            IssueEvent::IssueOpened { checkout, number, title, body, task, on, decided, urgent, .. } => {
+            IssueEvent::IssueOpened {
+                checkout, number, title, body, task, on, decided, urgent, moved_from, ..
+            } => {
                 *s = Issue { checkout, number, title, body, task, on, decided, urgent, ..Issue::default() };
+                s.moved_from = moved_from.map(|m| *m);
             }
             IssueEvent::UrgentMarked { urgent } => s.urgent = urgent,
             IssueEvent::IssueEdited { title, body, decided } => (s.title, s.body, s.decided) = (title, body, decided),
@@ -624,6 +633,8 @@ pub struct Open {
     pub urgent: bool,
     /// What it is filed from, if from an issue.
     pub filed: Option<Filed>,
+    /// The issue of another host it is moved from (`issue take`).
+    pub moved_from: Option<String>,
 }
 
 /// Why an issue is refused a body empty or only whitespace: a worker
@@ -658,6 +669,7 @@ command!(OpenIssue, "issue.open", Issues, Open, |p| issue_id(&p.checkout, p.numb
         decided,
         urgent: p.urgent,
         filed: p.filed.clone().map(Box::new),
+        moved_from: p.moved_from.clone().map(Box::new),
     }];
     let mut opened = Issue::default();
     Issues::evolve(&mut opened, events[0].clone());

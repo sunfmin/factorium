@@ -1,0 +1,10 @@
+{
+  "tree": "a3d3787748a5f262889359d147a443f9a0a44155+d1fba762150c532c",
+  "lines": 55,
+  "serves": "factorium#587",
+  "considered": "the removed ssh path (holds_there, file_there, ssh, answer_of: deleted); issue_add_on and issue_file for take's filing (open_issue used directly, since a moved issue needs moved_from and no duplicate check); body_text for stdin (reused through one stdin() helper); same_origin and moved_body (kept as they were)",
+  "reviewer": "codex:01a23f0d-b8a1-79f1-a902-0faf0eac125e:default",
+  "author": "claude-code:8a9c7e5d-d702-589a-ba5d-32cd5f84b6ec:opus",
+  "cut": "crates/domain/src/issue.rs: keep the compact Issue initializer and assign moved_from on the next line, as the other event arms assign fields. crates/factorium/src/moved.rs: move title, body and waited into Open, build Open directly, and remove the unused serde derives from Carried. crates/factorium/tests/scenarios/moved.rs: reuse factorium_harness::account::this_machine in place of the hostname subprocess wrapper.",
+  "answer": "Made all three: the Issue initializer is one line again with moved_from assigned after it; Open is built directly with title, body and waited moved in; Carried has no serde derives; the scenarios name this host with this_machine. The rest is the three commands the issue asks for (move prints, take checks and files idempotently, moved closes on take's answer) and their refusals."
+}

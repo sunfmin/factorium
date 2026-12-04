@@ -1,6 +1,6 @@
 //! The machine a scenario runs on: Orca, Homebrew, stablehand, slimfit, lark-cli and launchd as
-//! programs whose answers the scenario gives, ssh to the other hosts it
-//! knows, the host's readings and processes, and its one clock. Git is real.
+//! programs whose answers the scenario gives, the host's readings and
+//! processes, and its one clock. Git is real.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -1111,13 +1111,6 @@ impl FakeStablehand {
 /// its mutation tool cannot parse.
 pub const SLIMFIT_FAULTS: [&str; 1] = ["function-refused"];
 
-/// The failures the stand-in ssh answers when asked (truefit.toml's ssh
-/// `faults`, named by `TRUEFIT_FAULT` to `standin fake`): `dropped`, the
-/// connection to a host it reached lost before the command runs there
-/// (exit 255, nothing printed on stdout), as real ssh answers when the
-/// other side closes it.
-pub const SSH_FAULTS: [&str; 1] = ["dropped"];
-
 /// The failures the stand-in launchctl answers when asked (truefit.toml's
 /// launchctl `faults`, named by `TRUEFIT_FAULT` to `standin fake`):
 /// `bootstrap-refused`, every `bootstrap` refused (`Input/output error`),
@@ -1423,13 +1416,6 @@ pub struct FakeHost {
     pub rolesmith: Mutex<FakeRolesmith>,
     /// Programs not found on PATH.
     pub missing: Mutex<Vec<String>>,
-    /// ssh: each host it reaches → the environment a command there runs
-    /// in, as sshd gives it (`SHELL`, the user's login shell; `PATH`, the
-    /// one a shell that is not a login one has).
-    pub hosts: Mutex<BTreeMap<String, BTreeMap<String, String>>>,
-    /// While set, how many more commands ssh runs before its connections
-    /// drop (`dropped`; [`FakeHost::ssh_drops_after`]).
-    ssh_runs_left: Mutex<Option<usize>>,
     /// The agents launchd has loaded, as `<domain>/<uid>/<label>`.
     pub service: Mutex<Vec<String>>,
     /// How many prints after its bootout still find an agent, as launchd
@@ -1464,8 +1450,8 @@ impl FakeHost {
         make_home(root);
         let (orca, brew, procs, reading_procs) = Default::default();
         let (stablehand, slimfit, missing, service, ran, while_sleeping, gone) = Default::default();
-        let (sleeps_take, ssh_runs_left, while_listing) = Default::default();
-        let (lingers, dropping, hosts, rolesmith, slimfit_function_refused) = Default::default();
+        let (sleeps_take, while_listing) = Default::default();
+        let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
         let (bootstrap_refused, lark, while_upgrading) = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
@@ -1481,8 +1467,6 @@ impl FakeHost {
             while_upgrading,
             rolesmith,
             missing,
-            hosts,
-            ssh_runs_left,
             service,
             lingers,
             dropping,
@@ -1506,27 +1490,12 @@ impl FakeHost {
         }
     }
 
-    /// Sets, or clears, ssh's failure `name` (one of [`SSH_FAULTS`]): set,
-    /// every connection drops.
-    pub fn ssh_fault(&self, name: &str, on: bool) {
-        match name {
-            "dropped" => *self.ssh_runs_left.lock().unwrap() = on.then_some(0),
-            _ => panic!("no ssh fault {name}: {SSH_FAULTS:?}"),
-        }
-    }
-
     /// Sets, or clears, launchctl's failure `name` (one of [`LAUNCHCTL_FAULTS`]).
     pub fn launchctl_fault(&self, name: &str, on: bool) {
         match name {
             "bootstrap-refused" => *self.bootstrap_refused.lock().unwrap() = on,
             _ => panic!("no launchctl fault {name}: {LAUNCHCTL_FAULTS:?}"),
         }
-    }
-
-    /// ssh runs `runs` more commands, then its connections drop (`dropped`):
-    /// a host lost part way through what the app does there.
-    pub fn ssh_drops_after(&self, runs: usize) {
-        *self.ssh_runs_left.lock().unwrap() = Some(runs);
     }
 
     /// Whether launchd has factorium's agent loaded in this user's domain.
@@ -1593,7 +1562,6 @@ impl Programs for FakeHost {
                 let ok = out.as_ref().is_some_and(|o| !o.starts_with(r#"{"error""#));
                 Said { ok, out: out.unwrap_or_default(), err: "slimfit: no such answer".into() }
             }
-            "ssh" => self.ssh(args),
             "rolesmith" => self.rolesmith.lock().unwrap().answer(args),
             "lark-cli" => self.lark.lock().unwrap().answer(args),
             "ps" => Said { ok: true, out: self.brew.lock().unwrap().ps.clone(), err: String::new() },
@@ -1663,41 +1631,6 @@ impl Programs for FakeHost {
         self.ran.lock().unwrap().push(format!("{program} {}", args.join(" ")));
         assert_eq!((program, args.first().copied()), ("lark-cli", Some("event")), "no stand-in follows {program}");
         self.lark.lock().unwrap().follow(args)
-    }
-}
-
-impl FakeHost {
-    /// ssh as factorium runs it, `ssh -o BatchMode=yes <target> <command>`:
-    /// on a host it knows, `<command>` runs as sshd runs one, with `sh -c`
-    /// in that host's environment alone (and a test build's coverage file),
-    /// from its home, and answers as it exits; any other is not reached
-    /// (exit 255), as one whose name does not resolve. Once its runs left
-    /// are spent (`dropped`), a host it knows drops the connection first.
-    fn ssh(&self, args: &[&str]) -> Said {
-        let ["-o", "BatchMode=yes", target, command] = args else {
-            return Said { ok: false, err: format!("ssh: no stand-in for {args:?}"), ..Said::default() };
-        };
-        let Some(env) = self.hosts.lock().unwrap().get(*target).cloned() else {
-            let err =
-                format!("ssh: Could not resolve hostname {target}: nodename nor servname provided, or not known\n");
-            return Said { ok: false, out: String::new(), err };
-        };
-        if let Some(left) = self.ssh_runs_left.lock().unwrap().as_mut() {
-            if *left == 0 {
-                let err = format!("Connection to {target} closed by remote host.\n");
-                return Said { ok: false, out: String::new(), err };
-            }
-            *left -= 1;
-        }
-        let mut sh = Command::new("/bin/sh");
-        sh.arg("-c").arg(command).env_clear().current_dir(env.get("HOME").map_or("/", String::as_str));
-        let profile = std::env::var_os("LLVM_PROFILE_FILE").map(|p| ("LLVM_PROFILE_FILE", p));
-        let out = sh.envs(env).envs(profile).output().unwrap();
-        Said {
-            ok: out.status.success(),
-            out: String::from_utf8_lossy(&out.stdout).into_owned(),
-            err: String::from_utf8_lossy(&out.stderr).into_owned(),
-        }
     }
 }
 

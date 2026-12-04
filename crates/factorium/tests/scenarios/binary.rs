@@ -1293,3 +1293,42 @@ fn a_daemon_whose_data_directory_is_deleted_ends_by_itself() {
     let db = data.join("factorium.db");
     assert!(said["why"].as_str().is_some_and(|w| w.contains(&*db.to_string_lossy())), "{said}");
 }
+
+#[test]
+fn a_move_goes_through_a_pipe_of_the_three_commands_and_a_broken_pipe_closes_nothing() {
+    let dir = Dir::new();
+    sh(
+        &dir.0,
+        "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. \
+         && git clone -q --bare seed remote.git && git clone -q remote.git web",
+    );
+    let repo = dir.0.join("web");
+    assert!(run(&dir, &["checkout", "add", "web", repo.to_str().unwrap()]).0);
+    for title in ["Move me", "Keep me"] {
+        assert!(run(&dir, &["issue", "add", "web", title, "--body", "how"]).0);
+    }
+    // The binary in a shell, on the database `bin` gives it: one host is
+    // both ends of the pipe, so take files it here as web#3.
+    let piped = |line: &str| {
+        let b = bin(&dir);
+        let mut shell = Command::new("sh");
+        shell.args(["-c", line]).env("F", b.get_program());
+        for (k, v) in b.get_envs() {
+            match v {
+                Some(v) => shell.env(k, v),
+                None => shell.env_remove(k),
+            };
+        }
+        let out = shell.output().unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        (out.status.success(), serde_json::from_str::<Value>(&text).unwrap_or_else(|e| panic!("{e}: {text:?}")))
+    };
+    let (ok, closed) = piped(r#""$F" issue move web 1 | "$F" issue take | "$F" issue moved web 1"#);
+    assert!(ok, "{closed}");
+    assert_eq!((closed["number"].clone(), closed["issue"]["status"].clone()), (json!(3), json!("closed")), "{closed}");
+    assert_eq!(run(&dir, &["issue", "show", "web", "3"]).1["title"], json!("Move me"));
+
+    let (ok, refused) = piped(r#""$F" issue move web 2 | true | "$F" issue moved web 2"#);
+    assert_eq!((ok, refused["error"]["code"].clone()), (false, json!("not_taken")), "{refused}");
+    assert_eq!(run(&dir, &["issue", "show", "web", "2"]).1["status"], json!("waiting_for_human"));
+}
