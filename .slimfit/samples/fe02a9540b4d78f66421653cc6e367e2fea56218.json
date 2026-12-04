@@ -1,0 +1,37 @@
+{
+  "tip": "fe02a9540b4d78f66421653cc6e367e2fea56218",
+  "from": "6910a649f6047c66121cd7ab6fc44280a7d3372d",
+  "pool": 48,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/moved.rs:189:5: replace this_host -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/moved.rs:163:9: replace App::moved_here -> Answer<Option<u64>> with Answer::from(None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/moved.rs:115:21: delete field waiting_for_human from struct Open expression in App::issue_take",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/moved.rs:175:9: replace App::carry_work -> Answer<Option<Carried>> with Answer::from_iter([None])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:559:9: replace <impl Aggregate for Issues>::evolve with ()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/moved.rs:65:31: replace != with == in App::issue_move",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/moved.rs:65:18: replace match guard issue.status != Status::WaitingForHuman with true in App::issue_move",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "tree": "fe02a9540b4d78f66421653cc6e367e2fea56218+d1fba762150c532c",
+  "picker": "codex:01a23f18-f97a-7863-a1bb-0881d046e998:default",
+  "author": "claude-code:8735084f-b2db-5ae7-8ee7-ede0a5f41e5c:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/kept.rs:356:5: replace holds_own -> bool with true",
+        "why": "The move scenarios use the worker's own worktree or no worktree, leaving the ownership check for a different worktree untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:247:9: replace App::close_terminal -> Result<(), String> with Ok(())",
+        "why": "The refused-take scenario checks that the worker disappears from the worker list, so an Orca terminal left open could pass.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/when.rs:33:5: replace utc -> String with String::new()",
+        "why": "The move scenario checks the carried comment's author and text but never checks its rendered timestamp.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/moved.rs:109: a_move_the_other_host_cannot_take_is_refused_with_nothing_changed_here",
+      "crates/factorium/tests/scenarios/moved.rs:141: a_connection_dropped_after_the_check_stops_the_move_open_here_and_a_retry_files_it_once"
+    ]
+  },
+  "added_lines": 139
+}
