@@ -5,6 +5,7 @@
 //! that reads it, and `moved` closes it here on take's answer. Nothing is
 //! shared between the hosts and nothing is read from the other afterwards.
 
+use agent_cli_runtime::input::{self, Format, Stamped};
 use factorium_domain::checkout::Checkout;
 use factorium_domain::issue::{Author, Issue, Open, Status};
 use factorium_domain::{issue, tracker, when};
@@ -24,8 +25,11 @@ struct Carried {
 }
 
 /// What `issue move` prints and `issue take` reads: the issue as it
-/// travels, all the receiving side needs to file it.
+/// travels, all the receiving side needs to file it. The two hosts may run
+/// other versions of factorium: its kind and version travel with it, and
+/// take refuses one it does not know (`agent-cli help compose`).
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Moving {
     /// Where it came from, `<host> <checkout>#<n>`.
     from: String,
@@ -34,11 +38,46 @@ struct Moving {
     title: String,
     /// Its body there, as [`moved_body`] builds it, its comments quoted in it.
     body: String,
-    comments: Vec<Value>,
+    comments: Vec<Comment>,
     /// Why it waits for a person there, if it waited for one here.
     waited: Option<String>,
     branch: Option<String>,
     commit: Option<String>,
+}
+
+impl Format for Moving {
+    const KIND: &'static str = "factorium.moved";
+    const VERSION: u32 = 1;
+}
+
+/// A comment of the issue as it travels: its text, who made it and when.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Comment {
+    text: String,
+    by: String,
+    at: Option<i64>,
+}
+
+/// What `issue take` prints and `issue moved` reads on the host the issue
+/// came from: the issue filed there, and the move's source and work.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Taken {
+    /// The issue filed, `<host> <checkout>#<m>`.
+    moved_to: String,
+    number: u64,
+    /// The move's `from`.
+    from: String,
+    branch: Option<String>,
+    commit: Option<String>,
+    /// The issue filed, as `issue show` answers it.
+    issue: Value,
+}
+
+impl Format for Taken {
+    const KIND: &'static str = "factorium.taken";
+    const VERSION: u32 = 1;
 }
 
 impl App {
@@ -72,7 +111,7 @@ impl App {
             done.push("its worker ended, its worktree kept, and it waits for a person here".to_string());
         }
         let carried = self.carry_work(&c, &issue).await.map_err(|r| partly(&done, r))?;
-        let comments = issue.comments.iter().map(|c| json!({ "text": c.text, "by": c.by.to_string(), "at": c.at }));
+        let comments = issue.comments.iter().map(|c| Comment { text: c.text.clone(), by: c.by.to_string(), at: c.at });
         let moving = Moving {
             body: moved_body(&issue, &from, carried.as_ref(), self.now()),
             from,
@@ -84,7 +123,7 @@ impl App {
             branch: carried.as_ref().map(|k| k.branch.clone()),
             commit: carried.map(|k| k.commit),
         };
-        Ok(json!(moving))
+        Ok(json!(Stamped(moving)))
     }
 
     /// `issue take`: files the issue `input` holds (what `issue move`
@@ -92,9 +131,7 @@ impl App {
     /// waiting for a person if it waited there; a second take of the same
     /// issue answers the one filed and files none.
     pub async fn issue_take(&self, input: &str) -> Answer {
-        let bad =
-            |e: serde_json::Error| Refusal::new("bad_move", format!("stdin is not what `issue move` prints ({e})"));
-        let m: Moving = serde_json::from_value(piped(input, "bad_move")?).map_err(bad)?;
+        let m: Moving = piped(input, "bad_move")?;
         let Ok(c) = self.checkout(&m.checkout).await else {
             let why = format!("this host's factorium has no checkout {}", m.checkout);
             return Err(Refusal::new("no_checkout", why));
@@ -120,14 +157,15 @@ impl App {
                 self.open_issue(open).await?
             }
         };
-        Ok(json!({
-            "moved_to": format!("{} {}#{number}", this_host(), m.checkout),
-            "number": number,
-            "from": m.from,
-            "branch": m.branch,
-            "commit": m.commit,
-            "issue": self.issue_show(&m.checkout, number).await?,
-        }))
+        let taken = Taken {
+            moved_to: format!("{} {}#{number}", this_host(), m.checkout),
+            number,
+            from: m.from,
+            branch: m.branch,
+            commit: m.commit,
+            issue: self.issue_show(&m.checkout, number).await?,
+        };
+        Ok(json!(Stamped(taken)))
     }
 
     /// `issue moved`: closes issue `number` of `checkout` here on `answer`
@@ -136,25 +174,23 @@ impl App {
     /// for this issue.
     pub async fn issue_moved(&self, checkout: &str, number: u64, answer: &str) -> Answer {
         let issue = self.issue(checkout, number).await?;
-        let taken = piped(answer, "not_taken")?;
-        let (Some(named), Some(there)) = (taken["moved_to"].as_str(), taken["number"].as_u64()) else {
-            return Err(Refusal::new("not_taken", format!("`issue take` answered no issue: {taken}")));
-        };
+        let taken: Taken = piped(answer, "not_taken")?;
         let from = format!("{} {checkout}#{number}", this_host());
-        if taken["from"] != json!(from) {
-            let why = format!("take's answer is for {}, not `{from}`", taken["from"]);
+        if taken.from != from {
+            let why = format!("take's answer is for `{}`, not `{from}`", taken.from);
             return Err(Refusal::new("other_issue", why));
         }
         if issue.status == Status::Closed {
             return Err(Refusal::new("closed", format!("{checkout}#{number} is closed already")));
         }
-        let work = match (taken["branch"].as_str(), taken["commit"].as_str()) {
+        let work = match (&taken.branch, &taken.commit) {
             (Some(b), Some(c)) => format!(", its work on origin's `{b}` at {c}"),
             _ => String::new(),
         };
+        let named = &taken.moved_to;
         self.note(checkout, number, Author::Factorium, &format!("Moved to `{named}`{work}: it goes on there.")).await?;
         let shown = self.close(checkout, number, &format!("moved to {named}"), true).await?;
-        Ok(json!({ "moved_to": named, "number": there, "issue": shown }))
+        Ok(json!({ "moved_to": named, "number": taken.number, "issue": shown }))
     }
 
     /// The number of the issue of `checkout` here, open or closed, moved
@@ -189,15 +225,18 @@ fn this_host() -> String {
     factorium_harness::account::this_machine().unwrap_or_else(|_| "this host".into())
 }
 
-/// What the command before this one in the pipe printed, `input`; refused
-/// `code` for no JSON (an empty stdin among it) or a refusal of its.
-fn piped(input: &str, code: &str) -> Answer<Value> {
-    let none = |e| Refusal::new(code, format!("stdin holds no answer ({e}): {input:?}; it waits for a person here"));
-    let v: Value = serde_json::from_str(input).map_err(none)?;
-    match v.get("error") {
-        Some(e) => Err(Refusal::new(code, format!("the command before it in the pipe refused: {e}"))),
-        None => Ok(v),
-    }
+/// What the command before this one in the pipe printed, `input`, as the
+/// answer `T`, read by agent-cli's one reader: refused with its code
+/// (`bad_input`, `unknown_kind`, `unknown_version`, `unknown_field`), or
+/// `refused` when that command printed a refusal of its own.
+fn piped<T: Format>(input: &str, refused: &str) -> Answer<T> {
+    input::parse(input.as_bytes()).map_err(|r| {
+        let before = serde_json::from_str::<Value>(input).ok().and_then(|v| v.get("error").cloned());
+        match before {
+            Some(e) => Refusal::new(refused, format!("the command before it in the pipe refused: {e}")),
+            None => Refusal::new(r.code(), format!("{}: {}", r.message(), r.fix())),
+        }
+    })
 }
 
 /// Whether two origin URLs name one repo: the same host and path, whatever

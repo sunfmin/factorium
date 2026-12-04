@@ -16,6 +16,8 @@ factum = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c
 factum-core = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
 factum-sqlite = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
 agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "a377f8c3ae272e53ec7b30c716a04498e2c956c6" }
+# The one reader of another command's answer (`agent-cli help compose`): the move pipe.
+agent-cli-runtime = { git = "https://github.com/sunfmin/agent-cli", rev = "a377f8c3ae272e53ec7b30c716a04498e2c956c6", features = ["input"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v5", "v7", "serde"] }

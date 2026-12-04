@@ -3,6 +3,26 @@
 version = 4
 
 [[package]]
+name = "agent-cli-runtime"
+version = "0.1.0"
+source = "git+https://github.com/sunfmin/agent-cli?rev=a377f8c3ae272e53ec7b30c716a04498e2c956c6#a377f8c3ae272e53ec7b30c716a04498e2c956c6"
+dependencies = [
+ "agent-cli-runtime-pure",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "agent-cli-runtime-pure"
+version = "0.1.0"
+source = "git+https://github.com/sunfmin/agent-cli?rev=a377f8c3ae272e53ec7b30c716a04498e2c956c6#a377f8c3ae272e53ec7b30c716a04498e2c956c6"
+dependencies = [
+ "agent-help",
+ "flux-alloc",
+ "flux-core",
+]
+
+[[package]]
 name = "agent-help"
 version = "0.1.0"
 source = "git+https://github.com/sunfmin/agent-cli?rev=a377f8c3ae272e53ec7b30c716a04498e2c956c6#a377f8c3ae272e53ec7b30c716a04498e2c956c6"
@@ -168,6 +188,7 @@ dependencies = [
 name = "factorium"
 version = "0.1.0"
 dependencies = [
+ "agent-cli-runtime",
  "agent-help",
  "clap",
  "factorium-domain",
