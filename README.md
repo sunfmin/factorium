@@ -45,7 +45,7 @@ cannot find at start, and ticks failing in a row (`tick_failures_max`), are
 ```sh
 factorium checkout add web ~/src/web --base main --proving proving
 stablehand command set 'claude-code=claude --dangerously-skip-permissions'   # how each engine starts: stablehand's, as are which one and its model (`stablehand order set`)
-factorium issue add web "Fix the login" --body-file body.md   # or --body "..."; - reads stdin
+factorium issue add web "Fix the login" --body-file body.md   # - reads stdin
 factorium run          # the daemon in the foreground (the service runs it for you)
 factorium doctor       # what needs you
 factorium settings feishu_owner ou_xxx   # and it reaches you on Feishu, where you answer it, through lark-cli (ADR 0040, 0041)

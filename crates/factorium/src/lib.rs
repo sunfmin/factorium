@@ -113,10 +113,14 @@ fn fail(code: &str) -> impl Fn(String) -> Refusal + '_ {
     move |m| Refusal::new(code, m)
 }
 
-/// Where the database lives when nothing says otherwise, as `var` reads the
-/// environment (`std::env::var_os`): under `XDG_DATA_HOME`, else under
-/// `HOME`'s `.local/share`, else in the working directory.
+/// Where the database lives when no `--db` names it, as `var` reads the
+/// environment (`std::env::var_os`): the file [`DB_ENV`] names, else under
+/// `XDG_DATA_HOME`, else under `HOME`'s `.local/share`, else in the working
+/// directory.
 pub fn default_db(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    if let Some(db) = var(DB_ENV).filter(|db| !db.is_empty()) {
+        return PathBuf::from(db);
+    }
     let data = var("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| var("HOME").map(|h| PathBuf::from(h).join(".local/share")))

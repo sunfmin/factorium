@@ -43,7 +43,7 @@ fn sh(dir: &Path, line: &str) {
 const HOST_PROGRAMS: [&str; 4] = ["launchctl", "orca", "stablehand", "brew"];
 
 /// The binary on `dir`'s database (`XDG_DATA_HOME`) and an empty `HOME` (a
-/// fresh host), in no role, with [`HOST_PROGRAMS`] stubbed out.
+/// fresh host), in no role, with [`HOST_PROGRAMS`] stubbed out, run in `dir`.
 fn bin(dir: &Dir) -> Command {
     let stubs = dir.0.join("stubs");
     if !stubs.exists() {
@@ -58,6 +58,9 @@ fn bin(dir: &Dir) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_factorium"));
     cmd.env("XDG_DATA_HOME", dir.0.join("data")).env_remove("FACTORIUM_DB").env("PATH", path);
     cmd.env("HOME", dir.0.join("home")).env_remove("FACTORIUM_WORKER").env_remove("FACTORIUM_WATCH");
+    // In `dir`, beside a file `body` an issue's body is read from (`--body-file body`).
+    std::fs::write(dir.0.join("body"), "body").unwrap();
+    cmd.current_dir(&dir.0);
     cmd
 }
 
@@ -79,14 +82,17 @@ fn run(dir: &Dir, args: &[&str]) -> (bool, Value) {
     run_with(dir, &[], args)
 }
 
-/// With no `--db` or `FACTORIUM_DB`, the database lives under `XDG_DATA_HOME`,
-/// else under `HOME`'s `.local/share` (a Mac's usual case), else here.
+/// With no `--db`, the database is the file `FACTORIUM_DB` names, else it
+/// lives under `XDG_DATA_HOME`, else under `HOME`'s `.local/share` (a Mac's
+/// usual case), else here.
 #[test]
 fn the_default_database_is_under_xdg_data_home_else_under_home_s_local_share() {
     let env = |vars: &'static [(&'static str, &'static str)]| {
         move |name: &str| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| (*v).into())
     };
-    let both = env(&[("XDG_DATA_HOME", "/x/data"), ("HOME", "/x/home")]);
+    let named = env(&[("FACTORIUM_DB", "/x/f.db"), ("XDG_DATA_HOME", "/x/data")]);
+    assert_eq!(factorium::default_db(named), Path::new("/x/f.db"));
+    let both = env(&[("FACTORIUM_DB", ""), ("XDG_DATA_HOME", "/x/data"), ("HOME", "/x/home")]);
     assert_eq!(factorium::default_db(both), Path::new("/x/data/factorium/factorium.db"));
     let home = env(&[("HOME", "/x/home")]);
     assert_eq!(factorium::default_db(home), Path::new("/x/home/.local/share/factorium/factorium.db"));
@@ -94,16 +100,17 @@ fn the_default_database_is_under_xdg_data_home_else_under_home_s_local_share() {
 }
 
 #[test]
-fn the_owner_marks_an_issue_urgent_from_the_start_and_by_an_edit_either_way() {
+fn the_owner_marks_an_issue_urgent_by_an_edit_either_way() {
     let dir = Dir::new();
     sh(
         &dir.0,
         "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
     );
     assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
-    let (ok, marked) = run(&dir, &["issue", "add", "web", "Fix it now", "--body", "body", "--urgent"]);
+    assert_eq!(run(&dir, &["issue", "add", "web", "Fix it now", "--body-file", "body"]).1["urgent"], json!(false));
+    let (ok, marked) = run(&dir, &["issue", "edit", "web", "1", "--urgent"]);
     assert_eq!((ok, marked["urgent"].clone()), (true, json!(true)), "{marked}");
-    assert_eq!(run(&dir, &["issue", "add", "web", "Later", "--body", "body"]).1["urgent"], json!(false));
+    assert_eq!(run(&dir, &["issue", "add", "web", "Later", "--body-file", "body"]).1["urgent"], json!(false));
     assert_eq!(run(&dir, &["issue", "edit", "web", "1", "--no-urgent"]).1["urgent"], json!(false));
     assert_eq!(run(&dir, &["issue", "edit", "web", "2", "--urgent"]).1["urgent"], json!(true));
     let (_, list) = run(&dir, &["issue", "list", "web"]);
@@ -132,7 +139,8 @@ fn the_owner_overrules_a_decided_record_from_the_cli() {
         "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
     );
     assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
-    assert!(run(&dir, &["issue", "add", "web", "API", "--body", "Decided (s, for Felix): keep v1\nUndo: use v2"]).0);
+    std::fs::write(dir.0.join("decided"), "Decided (s, for Felix): keep v1\nUndo: use v2").unwrap();
+    assert!(run(&dir, &["issue", "add", "web", "API", "--body-file", "decided"]).0);
     let (ok, said) = run(&dir, &["decided", "D1", "--overrule", "use v2"]);
     assert_eq!((ok, said["commented"].clone()), (true, json!("web#1")), "{said}");
     assert_eq!(run(&dir, &["decided", "D1"]).1["overruled"][0]["text"], json!("use v2"));
@@ -152,9 +160,9 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     assert!(ok, "{added}");
     assert!(dir.0.join("data/factorium/factorium.db").exists());
 
-    let (ok, issue) = run(&dir, &["issue", "add", "web", "Fix it", "--body", "how"]);
+    let (ok, issue) = run(&dir, &["issue", "add", "web", "Fix it", "--body-file", "body"]);
     assert!(ok);
-    assert_eq!((issue["number"].clone(), issue["body"].clone()), (json!(1), json!("how")));
+    assert_eq!((issue["number"].clone(), issue["body"].clone()), (json!(1), json!("body")));
     let (ok, brief) = run(&dir, &["issue", "show", "web", "1", "--brief"]);
     assert_eq!((ok, brief.get("body"), brief["title"].clone()), (true, None, json!("Fix it")), "{brief}");
     let (ok, list) = run(&dir, &["issue", "list", "web"]);
@@ -192,11 +200,11 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         assert!(ok, "{args:?}: {answer}");
         answer
     };
-    issue(&["add", "web", "Then this", "--body", "body", "--waiting-for-human"]);
+    issue(&["add", "web", "Then this", "--body-file", "body", "--waiting-for-human"]);
     // Every block says why (factorium#285): without one it is refused, at block and at add.
     for bare in [
         &["issue", "block", "web", "2", "--by", "1"][..],
-        &["issue", "add", "web", "x", "--body", "body", "--blocked-by", "1"],
+        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1"],
     ] {
         let (ok, answer) = run(&dir, bare);
         assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_why")), "{bare:?}: {answer}");
@@ -206,7 +214,7 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "add",
         "web",
         "x",
-        "--body",
+        "--body-file",
         "body",
         "--blocked-by",
         "1",
@@ -222,12 +230,14 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     assert_eq!(whys, [json!("its schema"), json!("its API")], "{both}");
     let (ok, answer) = run(
         &dir,
-        &["issue", "add", "web", "x", "--body", "body", "--blocked-by", "1", "--why", "a", "--blocked-by", "2"],
+        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1", "--why", "a", "--blocked-by", "2"],
     );
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_why")), "{answer}");
     assert!(answer["error"]["message"].as_str().unwrap().contains("#2"), "{answer}");
-    let (ok, answer) =
-        run(&dir, &["issue", "add", "web", "x", "--body", "body", "--blocked-by", "1", "--why", "a", "--why", "b"]);
+    let (ok, answer) = run(
+        &dir,
+        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1", "--why", "a", "--why", "b"],
+    );
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("why_twice")), "{answer}");
     // A `--why` before every `--blocked-by` is the person's: refused without `--waiting-for-human`.
     let lead = [
@@ -235,7 +245,7 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "add",
         "web",
         "x",
-        "--body",
+        "--body-file",
         "body",
         "--why",
         "a",
@@ -253,7 +263,7 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "add",
         "web",
         "x",
-        "--body",
+        "--body-file",
         "body",
         "--why",
         "its schema",
@@ -270,7 +280,7 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "add",
         "web",
         "x",
-        "--body",
+        "--body-file",
         "body",
         "--waiting-for-human",
         "--why",
@@ -283,7 +293,7 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     let mixed = issue(&mixed);
     assert_eq!((mixed["waits"][0]["why"].clone(), mixed["reason"].clone()), (json!("schema"), json!("ask")), "{mixed}");
     let alone = bin(&dir)
-        .args(["issue", "add", "web", "x", "--body", "body", "--why", "nothing to wait for"])
+        .args(["issue", "add", "web", "x", "--body-file", "body", "--why", "nothing to wait for"])
         .output()
         .unwrap();
     assert!(!alone.status.success(), "a why names a wait");
@@ -298,7 +308,7 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "add",
         "web",
         "Recount",
-        "--body",
+        "--body-file",
         "body",
         "--not-before",
         "2026-11-23T05:34:37Z",
@@ -340,10 +350,12 @@ fn issue_wait_exits_with_where_its_issues_ended() {
         "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
     );
     assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
-    assert!(run(&dir, &["issue", "add", "web", "Ask", "--body", "body", "--waiting-for-human", "--why", "which?"]).0);
-    assert!(run(&dir, &["issue", "add", "web", "Drop", "--body", "body"]).0);
+    assert!(
+        run(&dir, &["issue", "add", "web", "Ask", "--body-file", "body", "--waiting-for-human", "--why", "which?"]).0
+    );
+    assert!(run(&dir, &["issue", "add", "web", "Drop", "--body-file", "body"]).0);
     assert!(run(&dir, &["issue", "close", "web", "2", "--reason", "not needed"]).0);
-    assert!(run(&dir, &["issue", "add", "web", "Open", "--body", "body"]).0);
+    assert!(run(&dir, &["issue", "add", "web", "Open", "--body-file", "body"]).0);
     let waited = |args: &[&str]| {
         let out = bin(&dir).args(["issue", "wait", "web"]).args(args).output().unwrap();
         let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -391,7 +403,7 @@ fn a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands() {
     let (ok, answer) = run_with(&dir, &worker, &["issue", "list"]);
     assert!(!ok);
     assert_eq!(answer["error"]["code"], "guarded");
-    let (ok, answer) = run_with(&dir, &worker, &["issue", "add", "web", "x", "--body", "body"]);
+    let (ok, answer) = run_with(&dir, &worker, &["issue", "add", "web", "x", "--body-file", "body"]);
     assert!(!ok);
     assert_eq!(answer["error"]["code"], "guarded", "{answer}");
     // `worker file` reaches the app, its body read from the file it names.
@@ -622,7 +634,7 @@ fn a_body_from_a_file_or_stdin_comes_back_byte_for_byte() {
     assert_eq!(shown["body"], stdin_body.as_str());
 
     let both = bin(&dir)
-        .args(["issue", "add", "web", "Both", "--body", "x", "--body-file", file.to_str().unwrap()])
+        .args(["issue", "edit", "web", "1", "--body", "x", "--body-file", file.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(!both.status.success());
@@ -631,7 +643,8 @@ fn a_body_from_a_file_or_stdin_comes_back_byte_for_byte() {
         bin(&dir).args(["issue", "add", "web", "Empty", "--body-file", "-"]).stdin(Stdio::null()).output().unwrap();
     let answer: Value = serde_json::from_slice(&empty.stdout).unwrap();
     assert_eq!((empty.status.success(), answer["error"]["code"].clone()), (false, json!("no_body")), "{answer}");
-    let (ok, answer) = run(&dir, &["issue", "add", "web", "Blank", "--body", "  "]);
+    std::fs::write(dir.0.join("blank"), "  ").unwrap();
+    let (ok, answer) = run(&dir, &["issue", "add", "web", "Blank", "--body-file", "blank"]);
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_body")), "{answer}");
     let (ok, answer) = run(&dir, &["issue", "edit", "web", "1", "--body", ""]);
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_body")), "{answer}");
@@ -1120,7 +1133,7 @@ fn a_daemon_that_runs_a_newly_installed_binary_keeps_its_lock_and_a_second_is_re
 
 /// What `issue add` says on stderr, its issue added.
 fn issue_add_says(dir: &Dir, title: &str) -> String {
-    let out = bin(dir).args(["issue", "add", "web", title, "--body", "body"]).output().unwrap();
+    let out = bin(dir).args(["issue", "add", "web", title, "--body-file", "body"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
@@ -1305,7 +1318,7 @@ fn a_move_goes_through_a_pipe_of_the_three_commands_and_a_broken_pipe_closes_not
     let repo = dir.0.join("web");
     assert!(run(&dir, &["checkout", "add", "web", repo.to_str().unwrap()]).0);
     for title in ["Move me", "Keep me"] {
-        assert!(run(&dir, &["issue", "add", "web", title, "--body", "how"]).0);
+        assert!(run(&dir, &["issue", "add", "web", title, "--body-file", "body"]).0);
     }
     // The binary in a shell, on the database `bin` gives it: one host is
     // both ends of the pipe, so take files it here as web#3.

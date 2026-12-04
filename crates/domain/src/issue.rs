@@ -629,8 +629,6 @@ pub struct Open {
     pub on: On,
     /// The numbers for the Decided records its body holds, in order.
     pub decided: Vec<u64>,
-    /// The owner's urgent mark, from the start (`issue add --urgent`).
-    pub urgent: bool,
     /// What it is filed from, if from an issue.
     pub filed: Option<Filed>,
     /// The issue of another host it is moved from (`issue take`).
@@ -667,7 +665,8 @@ command!(OpenIssue, "issue.open", Issues, Open, |p| issue_id(&p.checkout, p.numb
         task: p.task.clone(),
         on: p.on.clone(),
         decided,
-        urgent: p.urgent,
+        // The owner marks it urgent once it is filed (`issue edit --urgent`).
+        urgent: false,
         filed: p.filed.clone().map(Box::new),
         moved_from: p.moved_from.clone().map(Box::new),
     }];
