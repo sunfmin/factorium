@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use factorium::{Answer, App, Caller, DB_ENV, Distinct, Filing, Refusal};
+use factorium::{Answer, App, Caller, Distinct, Filing, Refusal};
 use factorium_domain::issue::Until;
 use factorium_domain::issue::{Blocker, Wait};
 use factorium_domain::when::{self, Since};
@@ -52,9 +52,8 @@ fn commands(command: clap::Command, parent: &str) -> clap::Command {
 #[derive(Parser)]
 #[command(name = "factorium", version, verbatim_doc_comment)]
 pub struct Cli {
-    /// The database. Default: $XDG_DATA_HOME/factorium/factorium.db.
-    #[arg(long, global = true, env = DB_ENV, verbatim_doc_comment)]
-    pub db: Option<PathBuf>,
+    #[command(flatten)]
+    pub db: agent_help::Db,
     #[command(subcommand)]
     pub command: Top,
 }
@@ -79,8 +78,8 @@ pub enum Top {
     /// Answers `{"workers": [...]}`, always an object, whatever the number of workers: the live workers (`--all`: the ended ones too), each with its `worker` id, the `checkout` and issue `number` it works, its `status` (`working`, `landing`, `finishing`, `waiting`, `ended`), `urgent`, its issue's mark, and the resources it `holds` and `waits_for`: each one's rule, who holds it, since, until, and who waits in line, in the order they start, each with its declared hold, its window, `urgent` when its issue is, and why it is not next (`behind `hold of FMGG`, a 5 min hold`, `waits for its window from 22:00`, `behind `fast gate of web#2`, an urgent issue's`). doctor's `resources` shows the same of every resource.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Workers {
-        #[arg(long)]
-        all: bool,
+        #[command(flatten)]
+        all: agent_help::All,
     },
     /// Answers what was passed to a worker's session (`--worker`) or the watch's, oldest first: who from, the line typed, and how its delivery went: `typed` (a brief), `submitted` (it started a turn), `queued` (it waits behind the running turn; found taken in the session file on a later look, it was submitted), `brief` (written into a brief still to be typed), `not_typed` (the harness was not up, the terminal gone, Orca refused), or `missed` (typed, it started no turn and none runs: a dialog took it; or still unread 10 min after it was given).
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
@@ -239,10 +238,8 @@ pub enum IssueCmd {
     Add {
         checkout: String,
         title: String,
-        #[arg(long)]
-        body: Option<String>,
         /// Reads the body from this file; `-` reads stdin.
-        #[arg(long, conflicts_with = "body", verbatim_doc_comment)]
+        #[arg(long, verbatim_doc_comment)]
         body_file: Option<PathBuf>,
         /// Waits for a person from the start: no worker takes it until a person readies it.
         #[arg(long, verbatim_doc_comment)]
@@ -268,9 +265,6 @@ pub enum IssueCmd {
         /// The model its worker starts on, by the id its engine starts it with (`agy models`: `claude-opus-5-5-high`): stablehand's pick is asked for it (`stablehand pick --model`), tried after the order's own where the order does not list it.
         #[arg(long, value_name = "MODEL", verbatim_doc_comment)]
         model: Option<String>,
-        /// Marks it urgent, the owner's mark (`worker file` cannot set it). Once nothing blocks it, it starts before every other ready issue, on the first tick the memory and disk floors allow (the CPU, the workers' share and `queue_wait_bound` do not hold it); its worker's heavy commands and its landing's gate go ahead of other workers' and programs' waiting entries, behind a line move past its bound; and its landing takes the next turn of its checkout's line. Among urgent issues the ordinary order holds. Blocks still hold it. From its first worker's start until it closes or `--no-urgent`, it halts the host for its heavy commands: a worker's or program's heavy command not urgent that runs is cut short once an urgent one waits with no room for a resource it holds (the host's reading finds no room, or a named resource's slots are all held: `ended: it was cut short: an urgent issue's command waits with no room for it`); with room the urgent one starts next and nothing is cut short; a `worker hold` is not cut short. The halt holds no command back: while no urgent one waits (its worker reading, writing code, or running a command of its own), heavy commands not urgent start by the ordinary order and room, and one waits `behind `fast gate of web#3`, an urgent issue's` only while an urgent one is next ahead of it. Line moves are not halted: other landings, promotions and cuts, on every checkout, go on through the queue as usual and are never cut short by it, since a line move delivers work already done and its gate is short; the urgent issue's own heavy commands still go ahead of a landing's waiting gate. The halt holds no worker's start: an issue not urgent starts as admission and the order allow at any other time, after the urgent ones, since holding starts kept every other checkout from work it could do without the CPU (reading, writing code, waiting its turn in the queue), while the queue already keeps the CPU for the urgent issue. doctor shows the halt as a finding naming the urgent issues. `issue list`, `issue show`, `workers` and doctor's `landing` and `heavy` show `urgent: true`; a tick's start or landing that went ahead for it says so (`urgent`). The mark stays once it closes.
-        #[arg(long, verbatim_doc_comment)]
-        urgent: bool,
         /// A listed issue this one is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed.
         #[arg(long, value_name = "N: WHY", verbatim_doc_comment)]
         distinct_from: Vec<Distinct>,
@@ -324,7 +318,7 @@ pub enum IssueCmd {
         /// Takes its role away: its workers start from now with none.
         #[arg(long, verbatim_doc_comment)]
         no_role: bool,
-        /// Marks it urgent, as `issue add --urgent` says; a live worker's heavy commands and landing go ahead from their next ask.
+        /// Marks it urgent, the owner's mark (`worker file` cannot set it); a live worker's heavy commands and landing go ahead from their next ask. Once nothing blocks it, it starts before every other ready issue, on the first tick the memory and disk floors allow (the CPU, the workers' share and `queue_wait_bound` do not hold it); its worker's heavy commands and its landing's gate go ahead of other workers' and programs' waiting entries, behind a line move past its bound; and its landing takes the next turn of its checkout's line. Among urgent issues the ordinary order holds. Blocks still hold it. From its first worker's start until it closes or `--no-urgent`, it halts the host for its heavy commands: a worker's or program's heavy command not urgent that runs is cut short once an urgent one waits with no room for a resource it holds (the host's reading finds no room, or a named resource's slots are all held: `ended: it was cut short: an urgent issue's command waits with no room for it`); with room the urgent one starts next and nothing is cut short; a `worker hold` is not cut short. The halt holds no command back: while no urgent one waits (its worker reading, writing code, or running a command of its own), heavy commands not urgent start by the ordinary order and room, and one waits `behind `fast gate of web#3`, an urgent issue's` only while an urgent one is next ahead of it. Line moves are not halted: other landings, promotions and cuts, on every checkout, go on through the queue as usual and are never cut short by it, since a line move delivers work already done and its gate is short; the urgent issue's own heavy commands still go ahead of a landing's waiting gate. The halt holds no worker's start: an issue not urgent starts as admission and the order allow at any other time, after the urgent ones, since holding starts kept every other checkout from work it could do without the CPU (reading, writing code, waiting its turn in the queue), while the queue already keeps the CPU for the urgent issue. doctor shows the halt as a finding naming the urgent issues. `issue list`, `issue show`, `workers` and doctor's `landing` and `heavy` show `urgent: true`; a tick's start or landing that went ahead for it says so (`urgent`). The mark stays once it closes.
         #[arg(long, conflicts_with = "no_urgent", verbatim_doc_comment)]
         urgent: bool,
         /// Takes the urgent mark away: it goes back to the ordinary order.
@@ -616,7 +610,6 @@ impl Top {
                 IssueCmd::Add {
                     checkout,
                     title,
-                    body,
                     body_file,
                     waiting_for_human,
                     why,
@@ -626,10 +619,9 @@ impl Top {
                     role,
                     account,
                     model,
-                    urgent,
                     distinct_from,
                 } => {
-                    let body = body_text(body, body_file)?.unwrap_or_default();
+                    let body = body_text(None, body_file)?.unwrap_or_default();
                     let on = factorium_domain::issue::On { role, account, model };
                     let (mut blocked_by, why) = waits(blocked_by, why, &after, waiting_for_human)?;
                     blocked_by.extend(not_before.map(|at| Wait { by: Blocker::NotBefore(at), why: None }));
@@ -641,7 +633,6 @@ impl Top {
                         why,
                         blocked_by,
                         on,
-                        urgent,
                         ..Default::default()
                     };
                     app.issue_file(open, &distinct_from).await
@@ -685,7 +676,7 @@ impl Top {
                     app.issue_block(&checkout, number, by, why.as_deref(), undo).await
                 }
             },
-            Top::Workers { all } => app.workers(all).await,
+            Top::Workers { all } => app.workers(all.all).await,
             Top::Outbox { worker } => app.outbox_of(worker).await,
             Top::Doctor => app.doctor_here().await,
             Top::Decided { id: Some(id), overrule: Some(text), .. } => app.decided_overrule(&id, &text).await,
