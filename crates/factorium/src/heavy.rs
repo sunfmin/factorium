@@ -371,9 +371,7 @@ impl App {
         }
         let ran = self.run_held(id, &job).await;
         self.memory.lock().unwrap().queued.remove(&id);
-        let outcome = ran.as_deref().ok().and_then(outcome);
-        let load = self.end_heavy(End { id, outcome, ..End::default() }).await?;
-        ran.map(|rans| Took::Ran(Done { rans, load }))
+        self.ended(id, ran).await.map(Took::Ran)
     }
 
     /// One tick's asks of the queue: `asks` asks with a keyed [`Turn::Beside`], and
@@ -456,11 +454,10 @@ impl App {
             }
             let Beside(r, of) = b;
             let (id, why, rans) = (r.id, r.why, self.ran(r).await);
-            let outcome = rans.as_deref().ok().and_then(outcome);
             // Failing, those not yet looked at are kept for the next tick.
-            let done = match (self.end_heavy(End { id, outcome, ..End::default() }).await, rans) {
-                (Ok(load), Ok(rans)) => Done { rans, load },
-                (Err(e), _) | (_, Err(e)) => {
+            let done = match self.ended(id, rans).await {
+                Ok(done) => done,
+                Err(e) => {
                     picked.for_each(|b| self.beside_add(Work::Heavy(b)));
                     return Err(e);
                 }
@@ -528,6 +525,13 @@ impl App {
         let load = started.map(|_| HostLoad::from(&crate::load::Load::queue(&*self.host)));
         self.submit::<EndHeavy>(End { load, ..end }).await?;
         Ok(started.map_or_else(Loads::default, |s| Loads { end_load: load, ..s }))
+    }
+
+    /// Ends the started `id`, whose steps ran as `rans`: answers them, with its readings.
+    async fn ended(&self, id: Uuid, rans: Answer<Vec<Ran>>) -> Answer<Done> {
+        let outcome = rans.as_deref().ok().and_then(outcome);
+        let load = self.end_heavy(End { id, outcome, ..End::default() }).await?;
+        rans.map(|rans| Done { rans, load })
     }
 
     /// Records that the rules this app asks under are the queue's: the daemon's, as it starts.

@@ -259,9 +259,7 @@ impl App {
         let gated = match ended {
             GateEnded::Answered(gated) => Ok(gated),
             GateEnded::Beside(Ok(done)) => {
-                let (kind, ran) = (moving.gating.kind(), done.rans.into_iter().next().expect("one step"));
-                let gated = self.gate_ran(&c.name, &here, &moving.rev, false, kind, ran).await?;
-                Ok(Gated { load: Some(done.load), ..gated })
+                Ok(self.gate_ran(&c.name, &here, &moving.rev, false, moving.gating.kind(), done).await?)
             }
             GateEnded::Beside(Err(ends)) => Err(ends),
         };

@@ -97,18 +97,16 @@ impl App {
                 (job(heavy::LineJob::Gate(kind).of(&format!("{checkout}#{number}"))).of(Some(worker), None), Turn::Wait)
             }
         };
-        let Done { mut rans, load } = match self.heavy(job, turn).await? {
+        let done = match self.heavy(job, turn).await? {
             Took::Ran(done) => done,
             Took::Waits => return Ok(Took::Waits),
             Took::Beside => return Ok(Took::Beside),
         };
-        let ran = rans.pop().expect("one step");
-        let gated = self.gate_ran(checkout, here, rev, dirty, kind, ran).await?;
-        Ok(Took::Ran(Gated { load: Some(load), ..gated }))
+        self.gate_ran(checkout, here, rev, dirty, kind, done).await.map(Took::Ran)
     }
 
     /// Records how the `kind` gate of `checkout` ran on `rev` in `here` (unless `dirty`: its tree
-    /// is no commit's), and keeps its whole output; answers what it says.
+    /// is no commit's), and keeps its whole output; answers what it says, with the host's readings.
     pub(crate) async fn gate_ran(
         &self,
         checkout: &str,
@@ -116,8 +114,9 @@ impl App {
         rev: &str,
         dirty: bool,
         kind: Kind,
-        ran: Ran,
+        done: Done,
     ) -> Answer<Gated> {
+        let (ran, load) = (done.rans.into_iter().next().expect("one step"), Some(done.load));
         let (tree, recorded) = (here.tree(rev).map_err(fail("git"))?, !dirty);
         if recorded {
             let record = GateRan {
@@ -134,7 +133,7 @@ impl App {
         let kept = commit.and_then(|commit| self.keep_output(checkout, kind, &commit, &ran.said));
         let kept =
             kept.map_or_else(|e| format!("whole output not kept: {e}"), |p| format!("whole output: {}", p.display()));
-        Ok(Gated { green: ran.ok, tree, recorded, ran: Some(ran), kept, load: None })
+        Ok(Gated { green: ran.ok, tree, recorded, ran: Some(ran), kept, load })
     }
 
     /// Keeps `said`, the whole output of `checkout`'s `kind` gate on
