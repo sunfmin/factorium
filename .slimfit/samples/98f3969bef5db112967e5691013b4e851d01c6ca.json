@@ -1,0 +1,37 @@
+{
+  "tip": "98f3969bef5db112967e5691013b4e851d01c6ca",
+  "from": "e7091d76f490847747edaeb5f2f64e88832adcdf",
+  "pool": 30,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/bump.rs:89:5: replace open -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/bump.rs:89:5: replace open -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/bump.rs:96:5: replace issue -> (String, String) with (String::new(), String::new())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:316:9: replace App::bumps -> Answer<Vec<Value>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/bump.rs:84:5: replace titled -> [String; 2] with [String::new(); 2]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/line.rs:107:9: replace Line::apply with ()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:336:40: replace || with && in App::bumps",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

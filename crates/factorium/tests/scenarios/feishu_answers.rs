@@ -311,6 +311,9 @@ async fn a_tap_heard_between_ticks_is_applied_and_answered_before_the_next_tick(
         w.clock.advance(100);
         w.until(async || !w.host.lark.lock().unwrap().answered.is_empty()).await;
         stop.store(true, Ordering::Relaxed);
+        // Its card answered inside the hearing, it sleeps a slice before it reads the stop:
+        // the clock moves once that sleep began, or the sleep starts past it and never ends.
+        w.until(async || w.clock.asleep() == 1).await;
         w.clock.advance(100);
     };
     let (ran, ()) =

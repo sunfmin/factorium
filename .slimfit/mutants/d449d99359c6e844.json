@@ -1,0 +1,33 @@
+{
+  "tree": "98f3969bef5db112967e5691013b4e851d01c6ca+9016121e28de352f",
+  "picker": "codex:01a23f5b-6f96-79b2-a5d8-379e9d772f1d:default",
+  "author": "claude-code:ca44f6b7-81ba-573c-833c-dcfcb5693a2b:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/daemon.rs:336:40: replace || with && in App::bumps",
+        "why": "A pin on a divergent branch can have a nonempty landing range while failing the ancestry check. The bump scenarios use pins on the dependency’s history.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:635:25: delete field on from struct factorium_domain::issue::Open expression in Top::answer",
+        "why": "The revised issue-add scenarios can pass even if filing silently discards an explicit role, account, or model.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:604:9: replace <impl Aggregate for Issues>::upcasts -> Vec<(&'static str, Upcast)> with vec![]",
+        "why": "The revised urgency scenario creates fresh issues, so it may miss failures when replaying older issue events that require upcasting.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/binary.rs:97: the_owner_marks_an_issue_urgent_from_the_start_and_by_an_edit_either_way"
+    ]
+  },
+  "added_lines": 67
+}
