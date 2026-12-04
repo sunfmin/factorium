@@ -150,7 +150,7 @@ impl Kind for Dsh {
 
     /// Where DeepSeek Harness keeps the session of `cwd`: one compressed file
     /// in each session directory under the worktree's directory.
-    fn layout(cwd: &str) -> Layout {
+    fn layout(_start: &str, cwd: &str) -> Layout {
         Layout::Named { dir: format!("sessions/{}", session::wrapped_dir(cwd)), name: SESSION_FILE }
     }
 

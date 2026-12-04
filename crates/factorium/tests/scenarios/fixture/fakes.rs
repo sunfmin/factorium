@@ -51,13 +51,12 @@ pub struct Terminal {
 }
 
 /// The session a terminal's agent runs: its harness, the home the app
-/// recorded for it at its start, the directory it runs in and its brief.
+/// recorded for it at its start, and where it started, runs and its brief.
 #[derive(Clone, Debug)]
 pub struct Run {
     pub harness: factorium_harness::Harness,
     pub home: PathBuf,
-    pub cwd: String,
-    pub brief: String,
+    pub handed: factorium_harness::Handed,
 }
 
 impl Run {
@@ -67,13 +66,13 @@ impl Run {
 
     /// Its turn is `open` or ended, at `at` (epoch seconds).
     pub fn write(&self, open: bool, at: u64) {
-        self.harness.write_session(&self.home(), &self.cwd, &self.brief, open, at).unwrap();
+        self.harness.write_session(&self.home(), &self.handed, open, at).unwrap();
     }
 
     /// It took `said` as its user's prompt at `at` (epoch seconds), in a turn
     /// that ended then. Whether its harness's files say so.
     pub fn took(&self, said: &str, at: u64) -> bool {
-        self.harness.write_took(&self.home(), &self.cwd, &self.brief, said, at).unwrap()
+        self.harness.write_took(&self.home(), &self.handed, said, at).unwrap()
     }
 }
 

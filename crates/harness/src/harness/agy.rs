@@ -313,7 +313,7 @@ impl Kind for Agy {
     /// Where agy keeps every session, of every worktree: one directory a
     /// conversation, its transcript in it (`transcript_full.jsonl` beside it
     /// says the same at length, and is not read).
-    fn layout(_cwd: &str) -> Layout {
+    fn layout(_start: &str, _cwd: &str) -> Layout {
         Layout::Named { dir: ".gemini/antigravity-cli/brain".into(), name: ".system_generated/logs/transcript.jsonl" }
     }
 

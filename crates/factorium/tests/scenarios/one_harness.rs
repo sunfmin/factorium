@@ -462,11 +462,14 @@ async fn silent_with(sessions: &[(&str, &[(bool, u64)])]) -> bool {
     let t0 = (w.app_now() / 1000) as u64;
     // Each note as the stand-in session writes it: its first line a start,
     // its second an end.
-    // Claude Code keeps them under the host user's own home.
-    let projects = w.host.home().join(".claude").join("projects");
+    // Claude Code keeps them under the host user's own home, in the directory of where it started.
+    let project = w.claude_project(&std::path::Path::new(&cwd).file_name().unwrap().to_string_lossy());
     let stand_in = || {
-        let dir = std::fs::read_dir(&projects).unwrap().flatten().next().unwrap().path();
-        std::fs::read_dir(dir).unwrap().flatten().next().unwrap().path()
+        let mut path = project.clone();
+        while path.is_dir() {
+            path = std::fs::read_dir(&path).unwrap().flatten().next().unwrap().path();
+        }
+        path
     };
     let note = |start: bool, min: u64| {
         write_session(&w, Harness::ClaudeCode, &cwd, start, t0 + min * 60);
