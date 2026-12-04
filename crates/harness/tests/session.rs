@@ -477,8 +477,8 @@ fn a_session_file_written_anew_shorter_is_read_whole() {
     let (kept, theirs) = (scratch("anew"), scratch("anew-theirs"));
     let (home, their_home) = (claude.home(&kept, None, &kept), claude.home(&theirs, None, &theirs));
     let other = "/briefs/b-1-1.md";
-    claude.write_session(&home, "/wa", "/briefs/a-1-1.md", true, 1_800_000_000).unwrap();
-    claude.write_session(&their_home, "/wb", other, true, 1_800_000_000).unwrap();
+    claude.write_session(&home, &run("/wa", "/briefs/a-1-1.md"), true, 1_800_000_000).unwrap();
+    claude.write_session(&their_home, &run("/wb", other), true, 1_800_000_000).unwrap();
     let (file, b) = (written(&kept), std::fs::read_to_string(written(&theirs)).unwrap());
     std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(wa_line(300, "").as_bytes()).unwrap();
     assert_eq!(claude.turn(&home, &handed("/wb", other)), None, "it names /wa alone");
@@ -500,8 +500,8 @@ fn a_brief_named_across_where_the_file_grew_makes_it_read_whole() {
     let (kept, theirs) = (scratch("cut"), scratch("cut-theirs"));
     let (home, their_home) = (claude.home(&kept, None, &kept), claude.home(&theirs, None, &theirs));
     let other = "/briefs/b-1-1.md";
-    claude.write_session(&home, "/wa", "/briefs/a-1-1.md", true, 1_800_000_000).unwrap();
-    claude.write_session(&their_home, "/wb", other, true, 1_800_000_000).unwrap();
+    claude.write_session(&home, &run("/wa", "/briefs/a-1-1.md"), true, 1_800_000_000).unwrap();
+    claude.write_session(&their_home, &run("/wb", other), true, 1_800_000_000).unwrap();
     let (file, b) = (written(&kept), std::fs::read_to_string(written(&theirs)).unwrap());
     // A line of /wa's as long as /wb's session, then one cut short in /wb's brief, all but ".md".
     let at = std::fs::metadata(&file).unwrap().len();
