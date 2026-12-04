@@ -19,10 +19,17 @@ at once then, with no reading at all.
   the cores. Past `load_max` (100) neither admission nor the queue starts
   anything; admission's reading leaves out the cores its started slots
   hold, as it does their busy share.
-- With nothing holding `host`, the oldest starts on a reading under
-  `load_max`, room or not, or once it has waited `queue_wait_bound`: a
-  load the queue cannot end (a simulator left booted) holds it no longer.
-- The model (`models/HeavyQueue.tla`, `Calm`, `AtOnce`) holds both.
+- With nothing holding `host`, the first of the line starts on a reading
+  under `load_max`, room or not, or once the oldest waiting has waited
+  `queue_wait_bound`, however recent the first (a line move past its
+  bound): a load the queue cannot end (a simulator left booted) holds the
+  line no longer.
+- `load_max` stays 100. On 2026-12-04 the host idle read 26-28% (busy
+  15-38%); gates went red at 183-345%. The 138-214% read at 16-29% busy
+  that evening was the tail of a gate that had ended at 281%: the
+  average decays over minutes, so it holds the line that long after a
+  heavy run, `queue_wait_bound` at most with nothing running.
+- The model (`models/HeavyQueue.tla`, `Calm`, `AtOnce`, `OutWaited`) holds them.
 
 ## Consequences
 
