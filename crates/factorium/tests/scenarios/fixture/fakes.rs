@@ -457,6 +457,8 @@ pub struct FakeBrew {
     pub stale_link: bool,
     /// `brew link --overwrite` leaves the links as they are.
     pub relink_fails: bool,
+    /// Formula → the `bin` dir an install with no keg before copies, as one from the tap's archive.
+    pub fresh: BTreeMap<String, PathBuf>,
 }
 
 /// The failures the stand-in Homebrew answers when asked (truefit.toml's
@@ -508,7 +510,7 @@ impl FakeBrew {
                 self.locked -= 1;
                 if let Some(v) = self.tap.get(&formula).filter(|_| self.holder_installs).cloned() {
                     self.installed.insert(formula.clone(), v.clone());
-                    link(root, &formula, &v, Keg::Cleaned);
+                    link(root, &formula, &v, Keg::Cleaned, self.fresh.get(&formula));
                 }
                 let cellar = root.join("brew/Cellar").join(&formula);
                 let err = format!(
@@ -529,7 +531,7 @@ impl FakeBrew {
                         (false, true) => Keg::Kept,
                         (false, false) => Keg::Cleaned,
                     };
-                    link(root, &formula, v, before);
+                    link(root, &formula, v, before, self.fresh.get(&formula));
                 }
                 text(true, format!("==> {} {formula}\n", args[0]))
             }
@@ -559,23 +561,23 @@ enum Keg {
 }
 
 /// Homebrew's layout, where a scenario made one for `formula`: version `v`
-/// in the cellar, its binaries copied from the version before, the opt link
-/// moved to it, and PATH's links to its binaries; the keg before as `before` says.
-fn link(root: &Path, formula: &str, v: &str, before: Keg) {
+/// in the cellar, its binaries copied from the version before (or from `fresh`, with none
+/// before), the opt link moved to it, and PATH's links to its binaries; the keg before as
+/// `before` says.
+fn link(root: &Path, formula: &str, v: &str, before: Keg, fresh: Option<&PathBuf>) {
     let cellar = root.join("brew/Cellar").join(formula);
     let opt = root.join("brew/opt").join(formula);
-    let Ok(was) = opt.canonicalize() else { return };
+    let was = opt.canonicalize().ok();
+    let Some(bin) = was.as_ref().map(|w| w.join("bin")).or(fresh.cloned()) else { return };
     std::fs::create_dir_all(cellar.join(v)).unwrap();
-    Command::new("cp")
-        .args(["-R", &was.join("bin").to_string_lossy(), &cellar.join(v).to_string_lossy()])
-        .status()
-        .unwrap();
-    std::fs::remove_file(&opt).unwrap();
+    Command::new("cp").args(["-R", &bin.to_string_lossy(), &cellar.join(v).to_string_lossy()]).status().unwrap();
+    let _ = std::fs::remove_file(&opt);
+    std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(cellar.join(v), &opt).unwrap();
     if before != Keg::Stale {
         link_bin(root, formula);
     }
-    if before != Keg::Kept && was != cellar.join(v).canonicalize().unwrap() {
+    if let Some(was) = was.filter(|w| before != Keg::Kept && *w != cellar.join(v).canonicalize().unwrap()) {
         std::fs::remove_dir_all(was).unwrap();
     }
 }
