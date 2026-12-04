@@ -40,6 +40,29 @@ async fn changed(first: Option<&str>, then: &str, text: &str) -> (World, Value, 
     (w, wk, picker)
 }
 
+/// Whether the installed slimfit takes each slimfit command `next` names:
+/// each is run with `--help` after its words, which slimfit answers only
+/// once every flag before it parses (a flag it does not take is refused,
+/// exit 2), so `next` cannot drift from slimfit's flags unseen. slimfit
+/// ships for macOS only (.github/workflows/gate.yml): elsewhere, unchecked.
+fn slimfit_takes(next: &str) {
+    if cfg!(not(target_os = "macos")) {
+        return;
+    }
+    let commands: Vec<&str> = next
+        .split("; ")
+        .flat_map(|p| p.split("), then "))
+        .filter_map(|p| p.find("slimfit ").map(|at| &p[at..]))
+        .collect();
+    assert!(!commands.is_empty(), "no slimfit command in {next}");
+    for command in commands {
+        let line = format!("{command} --help");
+        let out = std::process::Command::new("sh").args(["-c", &line]).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "slimfit refuses `{line}`: {said}{}", String::from_utf8_lossy(&out.stderr));
+    }
+}
+
 /// The comments on issue 1 by factorium.
 async fn kept(w: &World) -> Vec<Value> {
     let shown = w.app.issue_show("web", 1).await.unwrap();
@@ -75,6 +98,7 @@ async fn a_worker_s_mutants_are_picked_by_a_fresh_session_on_the_kit_s_other_har
         assert_eq!(answer["picks"], json!([{ "name": KILLS, "why": "the one decision" }]));
         assert_eq!(answer["tokens"], json!({ "in": 1200, "out": 80 }));
         let next = answer["next"].as_str().unwrap();
+        slimfit_takes(next);
         assert!(next.contains(&format!("slimfit check --mutants '{KILLS}' --why 'the one decision'")), "{next}");
         assert!(
             next.contains(&format!(
@@ -117,6 +141,7 @@ async fn picked_against_a_target_the_diff_listing_and_commands_are_of_the_range_
     w.commit(&tree, "b.rs", "fn b() {}\n");
     let answer = w.app.worker_pick_mutants(id(&wk), Some(base)).await.unwrap();
     let next = answer["next"].as_str().unwrap();
+    slimfit_takes(next);
     assert!(next.contains(&format!("slimfit check --target '{base}' --mutants '{KILLS}'")), "{next}");
     assert!(next.contains(&format!("slimfit ratchet --target '{base}'; factorium worker exclusive -- slimfit record-mutants --target '{base}' --picker")), "{next}");
     let ran = w.host.ran.lock().unwrap().join("\n");
@@ -130,7 +155,9 @@ async fn a_picker_that_says_none_is_worth_one_answers_the_record_of_that() {
     let (w, wk, _) = changed(None, "", "```json\n{\"none\": \"only a log line\"}\n```").await;
     let answer = w.app.worker_pick_mutants(id(&wk), None).await.unwrap();
     assert_eq!(answer["none"], "only a log line");
-    assert!(answer["next"].as_str().unwrap().contains("--no-mutants 'only a log line'"), "{answer}");
+    let next = answer["next"].as_str().unwrap();
+    assert!(next.contains("--no-mutants 'only a log line'"), "{answer}");
+    slimfit_takes(next);
 }
 
 #[tokio::test]
@@ -157,6 +184,7 @@ async fn a_change_slimfit_lists_no_candidates_of_starts_no_picker_and_records_no
         assert_eq!(answer["picker"], Value::Null, "nothing pretends a second agent judged it: {answer}");
         assert_eq!(answer["author"], format!("claude-code:{}:default", id(&wk)));
         let next = answer["next"].as_str().unwrap();
+        slimfit_takes(next);
         assert!(next.contains("slimfit ratchet;") && !next.contains("--picker"), "{next}");
         assert_eq!(picker.asked(), Default::default(), "no session was started");
         let kept = kept(&w).await;
@@ -196,6 +224,7 @@ async fn a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_
         assert_eq!((answer["picker"].as_str(), answer["author"].as_str()), (Some(picker_id), Some(author.as_str())));
         assert_ne!(picker_id, author);
         let next = answer["next"].as_str().unwrap();
+        slimfit_takes(next);
         let ratchet = format!(
             "slimfit ratchet; factorium worker exclusive -- slimfit record-mutants --picker '{picker_id}' --author '{author}' --no-mutants 'a bound on a return type: nothing a mutant can flip'"
         );
@@ -424,6 +453,7 @@ async fn a_worker_s_growth_is_judged_on_the_kit_s_other_harness_and_the_record_n
     assert_eq!(answer["fell_back"], json!([]));
     // The command that writes the growth record names the reviewer, its harness and model, and the issue.
     let next = answer["next"].as_str().unwrap();
+    slimfit_takes(next);
     let ids = format!("--as-is 'a new function nothing else does' --reviewer '{reviewer_id}' --author '{author}'");
     assert!(next.starts_with("slimfit record-growth --serves 'web#1' --considered ") && next.contains(&ids), "{next}");
 
@@ -460,6 +490,7 @@ async fn a_reviewer_on_another_harness_that_fails_hands_the_review_to_claude_cod
         assert_eq!(answer["fell_back"].as_array().unwrap()[0]["harness"], "codex", "{answer}");
         assert_eq!(answer["cut"], "a.rs: reuse b instead of a");
         let next = answer["next"].as_str().unwrap();
+        slimfit_takes(next);
         assert!(
             next.contains("--cut 'a.rs: reuse b instead of a' --answer ")
                 && next.contains("--reviewer 'claude-code:s-1:"),
