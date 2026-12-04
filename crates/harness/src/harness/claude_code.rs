@@ -366,11 +366,12 @@ impl Kind for ClaudeCode {
         None
     }
 
-    /// Sessions are filed under the directory Claude Code starts in, which
-    /// is the start directory for a bound session. The session identifies
-    /// its worktree.
-    fn layout(_cwd: &str) -> Layout {
-        Layout::Tree { dir: "projects".into(), extension: "jsonl" }
+    /// Sessions are filed under the directory Claude Code starts in, the
+    /// session's start directory, and only there: each file beneath it (a
+    /// child session's too) says its worktree. The rest of `projects`, every
+    /// other directory's sessions on the host, is never read.
+    fn layout(start: &str, _cwd: &str) -> Layout {
+        Layout::Tree { dir: format!("{PROJECTS}/{}", project_name(start)), extension: "jsonl" }
     }
 
     fn could_record(cwd: &str, text: &str, brief: &str) -> bool {
@@ -521,7 +522,7 @@ fn chat_line(chat: &crate::chat::Chat) -> String {
 /// session as `projects/<its directory>/<id>.jsonl`.
 fn session_file(root: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
     let name = format!("{id}.jsonl");
-    let dirs = std::fs::read_dir(root.join("projects")).ok()?;
+    let dirs = std::fs::read_dir(root.join(PROJECTS)).ok()?;
     dirs.flatten().map(|d| d.path().join(&name)).find(|f| f.is_file())
 }
 
@@ -728,13 +729,21 @@ fn stand_in_file(root: &std::path::Path, cwd: &str, id: &str) -> std::path::Path
     project_dir(root, cwd).join(format!("{id}.jsonl"))
 }
 
-/// Where the sessions run in `cwd` keep their files under the home `root`:
-/// Claude Code names the directory by `cwd`, each character but a letter or
-/// a digit a `-`.
+/// Where the sessions run in `cwd` keep their files under the home `root`.
 fn project_dir(root: &std::path::Path, cwd: &str) -> std::path::PathBuf {
-    let name: String = cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    root.join("projects").join(name)
+    root.join(PROJECTS).join(project_name(cwd))
 }
+
+/// The directory under its home's [`PROJECTS`] where Claude Code keeps the
+/// sessions started in `cwd`: named by `cwd`, each character but a letter
+/// or a digit a `-`.
+fn project_name(cwd: &str) -> String {
+    cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+}
+
+/// Where under its home Claude Code keeps its sessions, a directory for each
+/// directory one started in.
+const PROJECTS: &str = "projects";
 
 /// The tool a session asks its user with.
 const ASK: &str = "AskUserQuestion";

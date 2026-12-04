@@ -58,6 +58,16 @@ impl Data {
         self.0.join("role").join("issues").join(name)
     }
 
+    /// Where the session `name` of a worker started: its own directory
+    /// ([`Data::issue_role`]) where its issue named a role, which is made only
+    /// then and kept; else every worker's ([`Data::worker_role`]). Read from
+    /// the directory, not from its start record: one started before the
+    /// record kept its role records none.
+    pub fn worker_start(&self, name: &str) -> PathBuf {
+        let own = self.issue_role(name);
+        if own.is_dir() { own } else { self.worker_role() }
+    }
+
     /// The watch's home.
     pub fn watch(&self) -> PathBuf {
         self.0.join("watch")

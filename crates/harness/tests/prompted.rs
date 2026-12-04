@@ -3,14 +3,19 @@
 
 use std::path::Path;
 
-use factorium_harness::{Harness, Which};
+use factorium_harness::{Handed, Harness, Which};
+
+/// The session started in `/start`, run in `cwd` and handed `brief`.
+fn run(cwd: &str, brief: &str) -> Handed {
+    Handed::new("/start", cwd, brief)
+}
 
 /// Claude Code's session files say what it took: with none, it took
 /// nothing. Every other harness's files do not say, so it never answers.
 #[test]
 fn only_claude_code_s_session_files_say_whether_a_text_was_taken_as_a_prompt() {
     let nowhere = Path::new("/nonexistent/factorium-prompted");
-    let handed = Which::Handed { cwd: "/w".into(), brief: "brief".into() };
+    let handed = Which::Handed(run("/w", "brief"));
     for &h in Harness::all() {
         let home = h.home(nowhere, None, nowhere);
         let said = h.prompted(&home, &handed, "use the v2 API", 0);
@@ -46,13 +51,13 @@ fn a_named_session_s_file_says_whether_it_took_a_text_since_a_time() {
 #[test]
 fn a_stand_in_session_that_took_a_prompt_says_so_where_its_harness_s_files_do() {
     let at = 1_800_000_000;
-    let handed = Which::Handed { cwd: "/w".into(), brief: "brief".into() };
+    let handed = Which::Handed(run("/w", "brief"));
     for &h in Harness::all() {
         let kept = std::env::temp_dir().join(format!("factorium-took-{}-{}", h.key(), std::process::id()));
         let _ = std::fs::remove_dir_all(&kept);
         let home = h.home(&kept, None, &kept);
-        h.write_session(&home, "/w", "brief", true, at - 60).unwrap();
-        let wrote = h.write_took(&home, "/w", "brief", "use the v2 API", at).unwrap();
+        h.write_session(&home, &run("/w", "brief"), true, at - 60).unwrap();
+        let wrote = h.write_took(&home, &run("/w", "brief"), "use the v2 API", at).unwrap();
         assert_eq!(wrote, h.prompted(&home, &handed, "use the v2 API", 0).is_some(), "{}", h.key());
         if wrote {
             assert_eq!(h.prompted(&home, &handed, "use the v2 API", at), Some(true), "{}", h.key());

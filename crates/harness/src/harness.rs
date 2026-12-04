@@ -78,8 +78,9 @@ trait Kind {
     fn call<'de, D: Deserializer<'de>>(described: D) -> Result<Call, D::Error>;
     /// What `screen`, the end of a session's terminal, says stopped it.
     fn stopped(screen: &[String]) -> Option<Stop>;
-    /// How the session files of the worktree `cwd` lie under its home.
-    fn layout(cwd: &str) -> Layout;
+    /// How the session files of a session started in `start` and run in
+    /// the worktree `cwd` lie under its home.
+    fn layout(start: &str, cwd: &str) -> Layout;
     /// Whether `text` could make it `cwd`'s session for `recorded_turn`,
     /// without parsing it: a cheap look before a long file is parsed.
     fn could_record(cwd: &str, text: &str, brief: &str) -> bool;
@@ -159,7 +160,7 @@ mod session;
 mod store;
 
 use store::Layout;
-pub use store::Which;
+pub use store::{Handed, Which};
 
 /// One tool call a session is about to make, as far as a hook judges it.
 #[derive(Debug, Clone, PartialEq, Eq)]

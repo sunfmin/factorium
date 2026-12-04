@@ -3,6 +3,8 @@
 //! the daemon upgrades its formula from the tap, beside the ticks. The
 //! daemon swaps to what that links by the rule every link is swapped to by
 //! (docs/adr/0030): once it proves on a copy of this host's database.
+//! The link the daemon runs by, gone while it runs (its keg taken by
+//! another brew's cleanup), is installed again the next tick, on any host.
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{self, NoteUpgrade, Upgraded};
@@ -29,26 +31,37 @@ impl App {
         if self.beside_any::<Upgrading>(|_| true) {
             return Ok(None);
         }
-        let Some(formula) = self.own_formula() else { return Ok(None) };
+        let Some((formula, link)) = self.own_formula() else { return Ok(None) };
+        // What PATH finds, the workers' and the hooks' alike, is this link: gone, it is due now.
+        let gone = !link.exists();
         let last = self.state::<daemon::Daemons>(daemon::daemon_id()).await?.upgrade;
-        if self.moves_run()
-            || last.is_some_and(|u| self.now() - u.at < settings.ms(Time::UpgradeEvery))
-            || self.cuts(checkouts, &formula)
+        if !gone
+            && (self.moves_run()
+                || last.is_some_and(|u| self.now() - u.at < settings.ms(Time::UpgradeEvery))
+                || self.cuts(checkouts, &formula))
         {
             return Ok(None);
         }
         let host = self.host.clone();
-        let f = formula.clone();
-        self.beside_add(Work::Upgrade(Upgrading(Task::blocking(move || host.brew().upgrade_newest(&f)))));
-        Ok(Some(json!({ "upgrading": formula })))
+        let (f, missing) = (formula.clone(), link.to_string_lossy().into_owned());
+        let shown = missing.clone();
+        let upgrade = move || {
+            let said = host.brew().upgrade_newest(&f);
+            said.map_err(|e| if gone { format!("{shown} was gone, and installing {f} again failed: {e}") } else { e })
+        };
+        self.beside_add(Work::Upgrade(Upgrading(Task::blocking(upgrade))));
+        Ok(Some(match gone {
+            true => json!({ "upgrading": formula, "missing": missing }),
+            false => json!({ "upgrading": formula }),
+        }))
     }
 
-    /// The formula Homebrew installed this daemon's binary from, as its link
-    /// names it (`<prefix>/opt/<formula>/bin/<name>`), if it did: as the
-    /// daemon noted it at start, asking brew nothing more.
-    fn own_formula(&self) -> Option<String> {
+    /// The formula Homebrew installed this daemon's binary from, and the
+    /// link it runs by (`<prefix>/opt/<formula>/bin/<name>`), if it did: as
+    /// the daemon noted them at start, asking brew nothing more.
+    fn own_formula(&self) -> Option<(String, std::path::PathBuf)> {
         let link = self.memory.lock().unwrap().running.clone()?.1;
-        Some(link.parent()?.parent()?.file_name()?.to_string_lossy().into_owned())
+        Some((link.parent()?.parent()?.file_name()?.to_string_lossy().into_owned(), link))
     }
 
     /// Whether a checkout here cuts `formula`: its base, as last fetched,

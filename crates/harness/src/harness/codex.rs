@@ -369,7 +369,7 @@ impl Kind for Codex {
     }
 
     /// Every JSONL file under [`SESSIONS`]; each file says its worktree.
-    fn layout(_cwd: &str) -> Layout {
+    fn layout(_start: &str, _cwd: &str) -> Layout {
         Layout::Tree { dir: SESSIONS.into(), extension: "jsonl" }
     }
 

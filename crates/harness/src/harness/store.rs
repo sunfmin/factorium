@@ -70,13 +70,33 @@ impl Layout {
     }
 }
 
+/// A session handed a brief, as its start knows it: what finds its files
+/// among every session file of its harness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Handed {
+    /// The directory it started in: where a harness that files its
+    /// sessions by their start directory (Claude Code) keeps its files.
+    pub start: String,
+    /// The worktree it runs in.
+    pub cwd: String,
+    /// The brief it was handed.
+    pub brief: String,
+}
+
+impl Handed {
+    /// The session started in `start`, run in the worktree `cwd` and handed `brief`.
+    pub fn new(start: &str, cwd: &str, brief: &str) -> Self {
+        Handed { start: start.into(), cwd: cwd.into(), brief: brief.into() }
+    }
+}
+
 /// Which of a harness's sessions one is, as its start knows it: what finds
 /// its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Which {
-    /// The one run in the worktree `cwd` and handed `brief`: known among
-    /// every session file of its harness by what the file says.
-    Handed { cwd: String, brief: String },
+    /// The one handed a brief: known among the session files where it
+    /// started by what the file says.
+    Handed(Handed),
     /// The one its id names, started under it (an owner chat's): its own
     /// file alone. Only Claude Code files a session by its id.
     Named(String),
@@ -86,7 +106,7 @@ impl Which {
     /// The brief it was handed; `None`: it was handed none.
     pub fn brief(&self) -> Option<&str> {
         match self {
-            Which::Handed { brief, .. } => Some(brief),
+            Which::Handed(h) => Some(&h.brief),
             Which::Named(_) => None,
         }
     }
@@ -97,7 +117,7 @@ impl Harness {
     /// `None`: no session says.
     pub fn turn(self, home: &Home, which: &Which) -> Option<Turn> {
         match which {
-            Which::Handed { cwd, brief } => each!(self, |K| turn::<K>(home.path(), cwd, brief)),
+            Which::Handed(h) => each!(self, |K| turn::<K>(home.path(), h)),
             Which::Named(id) => self.named_turn(home, id),
         }
     }
@@ -107,41 +127,40 @@ impl Harness {
     /// holds it queued or has it not. `None`: its files do not say.
     pub fn prompted(self, home: &Home, which: &Which, said: &str, since: u64) -> Option<bool> {
         match which {
-            Which::Handed { cwd, brief } => each!(self, |K| prompted::<K>(home.path(), cwd, brief, said, since)),
+            Which::Handed(h) => each!(self, |K| prompted::<K>(home.path(), h, said, since)),
             Which::Named(id) => self.named_prompted(home, id, said, since),
         }
     }
 
-    /// The tokens the session of the worktree `cwd` handed `brief` spent, as
-    /// (given, written), read under its `home`: the sum over each of its
+    /// The tokens session `handed` spent, as (given, written), read under
+    /// its `home`: the sum over each of its
     /// session files that records its turn. `None`: this harness's session
     /// files do not say, or none is there.
-    pub fn spent(self, home: &Home, cwd: &str, brief: &str) -> Option<(u64, u64)> {
-        each!(self, |K| spent::<K>(home.path(), cwd, brief))
+    pub fn spent(self, home: &Home, handed: &Handed) -> Option<(u64, u64)> {
+        each!(self, |K| spent::<K>(home.path(), handed))
     }
 
-    /// The stand-in session: writes the session file this harness would in
-    /// `cwd` for the session handed `brief`, where `turn` reads it, with its
-    /// turn left open when `open`, written at `at` (epoch seconds), under its
-    /// `home`. A stand-in written again for `cwd` replaces the one before.
-    pub fn write_session(self, home: &Home, cwd: &str, brief: &str, open: bool, at: u64) -> std::io::Result<()> {
-        each!(self, |K| write_session::<K>(home.path(), cwd, brief, open, at))
+    /// The stand-in session: writes the session file this harness would for
+    /// session `handed`, where `turn` reads it, with its turn left open when
+    /// `open`, written at `at` (epoch seconds), under its `home`. A stand-in
+    /// written again for its worktree replaces the one before.
+    pub fn write_session(self, home: &Home, handed: &Handed, open: bool, at: u64) -> std::io::Result<()> {
+        each!(self, |K| write_session::<K>(home.path(), handed, open, at))
     }
 
-    /// The stand-in session of `cwd` handed `brief` took `said` as its
+    /// The stand-in session `handed` took `said` as its
     /// user's prompt at `at` (epoch seconds), in a turn that ended then: its
     /// file under `home` gets the lines its harness writes for it, written
     /// at `at`, where `prompted` reads them. Whether it wrote any: a harness
     /// whose files do not say what it took (`prompted` answers `None`)
     /// writes nothing.
-    pub fn write_took(self, home: &Home, cwd: &str, brief: &str, said: &str, at: u64) -> std::io::Result<bool> {
-        each!(self, |K| write_took::<K>(home.path(), cwd, brief, said, at))
+    pub fn write_took(self, home: &Home, handed: &Handed, said: &str, at: u64) -> std::io::Result<bool> {
+        each!(self, |K| write_took::<K>(home.path(), handed, said, at))
     }
 }
 
-fn turn<K: Kind>(root: &Path, cwd: &str, brief: &str) -> Option<Turn> {
-    let turns: Vec<Turn> =
-        K::layout(cwd).sessions(root, cwd).iter().filter_map(|f| fact::<K>(f, cwd, brief)?.turn).collect();
+fn turn<K: Kind>(root: &Path, h: &Handed) -> Option<Turn> {
+    let turns: Vec<Turn> = sessions::<K>(root, h).iter().filter_map(|f| fact::<K>(f, &h.cwd, &h.brief)?.turn).collect();
     crate::turn::prefer(&turns)
 }
 
@@ -161,7 +180,8 @@ fn fact<K: Kind>(path: &Path, cwd: &str, brief: &str) -> Option<seen::Fact> {
     })
 }
 
-fn prompted<K: Kind>(root: &Path, cwd: &str, brief: &str, said: &str, since: u64) -> Option<bool> {
+fn prompted<K: Kind>(root: &Path, h: &Handed, said: &str, since: u64) -> Option<bool> {
+    let (cwd, brief) = (h.cwd.as_str(), h.brief.as_str());
     // A harness whose files do not say it answers so for any file.
     K::prompted("", said, since)?;
     // Only a file written since then can hold it: the rest go unread.
@@ -169,26 +189,31 @@ fn prompted<K: Kind>(root: &Path, cwd: &str, brief: &str, said: &str, since: u64
         let modified = std::fs::metadata(f).and_then(|m| m.modified()).ok();
         modified.and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).is_some_and(|m| m.as_secs() >= since)
     };
-    let files = K::layout(cwd).sessions(root, cwd);
+    let files = sessions::<K>(root, h);
     let mut texts =
         files.iter().filter(since_then).filter_map(|f| read(f)).filter(|text| K::could_record(cwd, text, brief));
     Some(texts.any(|text| K::prompted(&text, said, since) == Some(true)))
 }
 
-fn spent<K: Kind>(root: &Path, cwd: &str, brief: &str) -> Option<(u64, u64)> {
+fn spent<K: Kind>(root: &Path, h: &Handed) -> Option<(u64, u64)> {
     K::SPENT?;
     let counted: Vec<(u64, u64)> =
-        K::layout(cwd).sessions(root, cwd).iter().filter_map(|f| fact::<K>(f, cwd, brief)?.spent).collect();
+        sessions::<K>(root, h).iter().filter_map(|f| fact::<K>(f, &h.cwd, &h.brief)?.spent).collect();
     if counted.is_empty() {
         return None;
     }
     Some(counted.iter().fold((0, 0), |(i, o), (si, so)| (i + si, o + so)))
 }
 
-fn write_session<K: Kind>(root: &Path, cwd: &str, brief: &str, open: bool, at: u64) -> std::io::Result<()> {
+/// Every file under `root` that may be a session of `h`.
+fn sessions<K: Kind>(root: &Path, h: &Handed) -> Vec<PathBuf> {
+    K::layout(&h.start, &h.cwd).sessions(root, &h.cwd)
+}
+
+fn write_session<K: Kind>(root: &Path, h: &Handed, open: bool, at: u64) -> std::io::Result<()> {
     std::fs::create_dir_all(root)?;
-    let path = K::layout(cwd).stand_in(root, cwd)?;
-    let body = K::stand_in(cwd, brief, open, at);
+    let path = K::layout(&h.start, &h.cwd).stand_in(root, &h.cwd)?;
+    let body = K::stand_in(&h.cwd, &h.brief, open, at);
     std::fs::create_dir_all(path.parent().unwrap_or(root))?;
     if compressed(&path) {
         let fast = ruzstd::encoding::CompressionLevel::Fastest;
@@ -198,11 +223,11 @@ fn write_session<K: Kind>(root: &Path, cwd: &str, brief: &str, open: bool, at: u
     }
 }
 
-fn write_took<K: Kind>(root: &Path, cwd: &str, brief: &str, said: &str, at: u64) -> std::io::Result<bool> {
-    let Some(lines) = K::took(cwd, said, at) else { return Ok(false) };
-    let path = K::layout(cwd).stand_in(root, cwd)?;
+fn write_took<K: Kind>(root: &Path, h: &Handed, said: &str, at: u64) -> std::io::Result<bool> {
+    let Some(lines) = K::took(&h.cwd, said, at) else { return Ok(false) };
+    let path = K::layout(&h.start, &h.cwd).stand_in(root, &h.cwd)?;
     if !path.exists() {
-        write_session::<K>(root, cwd, brief, false, at)?;
+        write_session::<K>(root, h, false, at)?;
     }
     let mut text = read(&path).unwrap_or_default();
     text.push_str(&lines);

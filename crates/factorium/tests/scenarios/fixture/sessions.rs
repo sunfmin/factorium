@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use factorium::host::Host;
-use factorium_harness::{Harness, Home};
+use factorium_harness::{Handed, Harness, Home};
 use serde_json::Value;
 
 use super::{Run, World};
@@ -12,24 +12,42 @@ use super::{Run, World};
 /// Writes the session files a harness's stand-in describes for `cwd`, in
 /// the home the app recorded for it ([`World::recorded_home`]).
 pub fn write_session(w: &World, h: Harness, cwd: &str, open: bool, at: u64) {
-    // The brief its session was handed: the watch's, in its home; a worker's,
-    // named as its worktree.
-    let path = std::path::Path::new(cwd);
-    let brief = if path == w.data().watch() {
-        w.data().watch_brief()
-    } else {
-        w.data().brief(&path.file_name().unwrap().to_string_lossy())
-    };
-    write_session_in(w, h, cwd, &brief.to_string_lossy(), open, at);
+    let handed = w.handed(cwd);
+    h.write_session(&Home::recorded(w.recorded_home(h, &handed.brief)), &handed, open, at).unwrap();
 }
 
-/// The stand-in session of `h` run in `dir` and handed `brief`: in the home
-/// the app recorded for it ([`World::recorded_home`]).
+/// The stand-in session of `h` started and run in `dir` and handed `brief`:
+/// in the home the app recorded for it ([`World::recorded_home`]).
 pub fn write_session_in(w: &World, h: Harness, dir: &str, brief: &str, open: bool, at: u64) {
-    h.write_session(&Home::recorded(w.recorded_home(h, brief)), dir, brief, open, at).unwrap();
+    h.write_session(&Home::recorded(w.recorded_home(h, brief)), &Handed::new(dir, dir, brief), open, at).unwrap();
 }
 
 impl World {
+    /// Where Claude Code keeps the sessions of the worker `name` under the
+    /// host user's home: the directory of where it started, named by that
+    /// path, each character but a letter or a digit a `-`.
+    pub fn claude_project(&self, name: &str) -> PathBuf {
+        let start = self.data().worker_start(name).to_string_lossy().into_owned();
+        let dir: String = start.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        self.host.home().join(".claude/projects").join(dir)
+    }
+
+    /// The session run in `cwd`, as the app knows it: the watch's, started
+    /// in its home and handed its brief there; else a worker's, named as its
+    /// worktree, started where the app starts it ([`Data::worker_start`]).
+    ///
+    /// [`Data::worker_start`]: factorium::Data::worker_start
+    pub fn handed(&self, cwd: &str) -> Handed {
+        let path = std::path::Path::new(cwd);
+        let (start, brief) = if path == self.data().watch() {
+            (path.to_path_buf(), self.data().watch_brief())
+        } else {
+            let name = path.file_name().unwrap().to_string_lossy();
+            (self.data().worker_start(&name), self.data().brief(&name))
+        };
+        Handed::new(&start.to_string_lossy(), cwd, &brief.to_string_lossy())
+    }
+
     /// The home the app recorded at the start of the session of `h` handed
     /// `brief` (a worker's, or the watch's), read from its start record as
     /// it holds it. A session the app never started (another worktree's) is
@@ -84,8 +102,8 @@ impl World {
         let home = st.home.unwrap_or_else(|| self.kept_home(st.harness.key()));
         let mut t = self.host.orca.terminals.lock().unwrap();
         let term = t.get_mut(handle).unwrap();
-        let cwd = term.worktree.to_string_lossy().into_owned();
-        term.run.insert(Run { harness: st.harness, home, cwd, brief: st.brief }).clone()
+        let handed = self.handed(&term.worktree.to_string_lossy());
+        term.run.insert(Run { harness: st.harness, home, handed: Handed { brief: st.brief, ..handed } }).clone()
     }
 
     /// The Claude Code session run in `cwd` writes its turn, `open` or

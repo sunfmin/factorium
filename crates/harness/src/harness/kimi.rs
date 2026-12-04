@@ -240,7 +240,7 @@ impl Kind for Kimi {
 
     /// Where Kimi keeps the sessions of every worktree: one index names each
     /// worktree's session directories, and each holds its wire.
-    fn layout(_cwd: &str) -> Layout {
+    fn layout(_start: &str, _cwd: &str) -> Layout {
         Layout::Index {
             index: "session_index.jsonl",
             name: "agents/main/wire.jsonl",

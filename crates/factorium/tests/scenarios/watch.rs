@@ -1,7 +1,6 @@
 //! The watch: its session, its look, episodes and rounds, its report, and
 //! what it does with its commands.
 
-use factorium::host::Host;
 use factorium_harness::RULES;
 use serde_json::json;
 
@@ -281,7 +280,7 @@ async fn a_tell_orca_saw_no_turn_for_is_submitted_when_claude_code_s_session_too
             json!({ "message": { "role": "user", "content": [{ "type": "tool_result", "content": said }] } }),
         ),
     ];
-    let file = w.host.home().join(".claude/projects/web/session.jsonl");
+    let file = w.claude_project("web-1-1").join("session.jsonl");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     // Written now by the world's clock, as the session would be.
     let now = std::time::UNIX_EPOCH + std::time::Duration::from_millis(w.app_now() as u64);
@@ -396,7 +395,7 @@ async fn a_tell_claude_code_takes_into_its_running_turn_is_submitted_and_one_ano
             ),
             line("assistant", json!({ "message": { "role": "assistant", "stop_reason": "end_turn" } })),
         ];
-        let file = w.host.home().join(".claude/projects/-role-worker/session.jsonl");
+        let file = w.claude_project("web-1-1").join("session.jsonl");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, lines.join("\n") + "\n").unwrap();
         let now = std::time::UNIX_EPOCH + std::time::Duration::from_millis(w.app_now() as u64);

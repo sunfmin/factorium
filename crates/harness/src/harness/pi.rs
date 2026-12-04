@@ -206,7 +206,7 @@ impl Kind for Pi {
 
     /// Where pi keeps the session of `cwd`: one JSONL file for each session, in
     /// the directory it names from the worktree path.
-    fn layout(cwd: &str) -> Layout {
+    fn layout(_start: &str, cwd: &str) -> Layout {
         Layout::Files { dir: format!("sessions/{}", session::wrapped_dir(cwd)), extension: "jsonl" }
     }
 

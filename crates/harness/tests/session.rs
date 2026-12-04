@@ -1,10 +1,18 @@
 //! The stand-in session each harness writes where its turn is read.
 
-use factorium_harness::{Harness, Turn, Which};
+use factorium_harness::{Handed, Harness, Turn, Which};
 
-/// The session run in `cwd` and handed `brief`.
+/// Where the sessions here start: one directory for all of them.
+const START: &str = "/start";
+
+/// The session started in [`START`], run in `cwd` and handed `brief`.
+fn run(cwd: &str, brief: &str) -> Handed {
+    Handed::new(START, cwd, brief)
+}
+
+/// The same session, as the readers of its turn know it.
 fn handed(cwd: &str, brief: &str) -> Which {
-    Which::Handed { cwd: cwd.into(), brief: brief.into() }
+    Which::Handed(run(cwd, brief))
 }
 
 /// A fresh, empty directory for one test.
@@ -27,7 +35,7 @@ fn a_kimi_stand_in_names_itself_in_the_index_and_keeps_the_other_lines() {
     let own = r#"{"sessionId":"y","sessionDir":"sessions/y","workDir":"/w/"}"#;
     std::fs::write(kept.join("session_index.jsonl"), format!("not json\n\n{own}\n{other}\n")).unwrap();
 
-    kimi.write_session(&home, "/w", "brief", false, 1_800_000_000).unwrap();
+    kimi.write_session(&home, &run("/w", "brief"), false, 1_800_000_000).unwrap();
 
     let index = std::fs::read_to_string(kept.join("session_index.jsonl")).unwrap();
     let lines: Vec<&str> = index.lines().collect();
@@ -111,7 +119,7 @@ fn a_codex_turn_aborted_is_a_turn_ended() {
     let codex = Harness::read("codex").unwrap();
     let kept = scratch("codex-aborted");
     let home = codex.home(&kept, None, &kept);
-    codex.write_session(&home, "/worktree", "brief", true, 1_800_000_000).unwrap();
+    codex.write_session(&home, &run("/worktree", "brief"), true, 1_800_000_000).unwrap();
     assert_eq!(codex.turn(&home, &handed("/worktree", "brief")), Some(Turn::Open { since: 1_800_000_000 }));
 
     let aborted = serde_json::json!({"timestamp": "2027-01-15T08:00:05Z", "type": "event_msg",
@@ -135,7 +143,7 @@ fn a_pi_turn_ends_at_a_reply_that_stops_or_errs_not_at_a_tool_call() {
     let pi = Harness::read("pi").unwrap();
     let kept = scratch("pi-replies");
     let home = pi.home(&kept, None, &kept);
-    pi.write_session(&home, "/worktree", "brief", false, 1_800_000_000).unwrap();
+    pi.write_session(&home, &run("/worktree", "brief"), false, 1_800_000_000).unwrap();
     assert_eq!(
         pi.turn(&home, &handed("/worktree", "brief")),
         Some(Turn::Closed { since: 1_800_000_000, started: Some(1_800_000_000) })
@@ -238,23 +246,27 @@ fn a_session_s_tokens_are_read_as_its_harness_writes_them() {
         let h = Harness::read(key).unwrap();
         let kept = scratch(&format!("spent-{key}"));
         let home = h.home(&kept, None, &kept);
-        assert_eq!(h.spent(&home, "/w", "/briefs/w-1-1.md"), None, "{key}: no session, nothing said");
+        assert_eq!(h.spent(&home, &run("/w", "/briefs/w-1-1.md")), None, "{key}: no session, nothing said");
         // A stand-in's ended turn spent 15 given and 11 written; the real lines follow it.
-        h.write_session(&home, "/w", "/briefs/w-1-1.md", false, 1_800_000_000).unwrap();
+        h.write_session(&home, &run("/w", "/briefs/w-1-1.md"), false, 1_800_000_000).unwrap();
         let file = written(&kept);
         let mut text = std::fs::read_to_string(&file).unwrap();
         text.extend(lines.into_iter().map(line));
         std::fs::write(&file, text).unwrap();
-        assert_eq!(h.spent(&home, "/w", "/briefs/w-1-1.md"), Some(want), "{key}");
-        assert_eq!(h.spent(&home, "/other", "/briefs/other-1-1.md"), None, "{key}: another session's are not its");
+        assert_eq!(h.spent(&home, &run("/w", "/briefs/w-1-1.md")), Some(want), "{key}");
+        assert_eq!(
+            h.spent(&home, &run("/other", "/briefs/other-1-1.md")),
+            None,
+            "{key}: another session's are not its"
+        );
         let _ = std::fs::remove_dir_all(&kept);
     }
     for key in ["dsh", "kimi", "grok"] {
         let h = Harness::read(key).unwrap();
         let kept = scratch(&format!("spent-{key}"));
         let home = h.home(&kept, None, &kept);
-        h.write_session(&home, "/w", "/briefs/w-1-1.md", false, 1_800_000_000).unwrap();
-        assert_eq!(h.spent(&home, "/w", "/briefs/w-1-1.md"), None, "{key}: its files are not read for tokens");
+        h.write_session(&home, &run("/w", "/briefs/w-1-1.md"), false, 1_800_000_000).unwrap();
+        assert_eq!(h.spent(&home, &run("/w", "/briefs/w-1-1.md")), None, "{key}: its files are not read for tokens");
         let _ = std::fs::remove_dir_all(&kept);
     }
 }
@@ -267,16 +279,46 @@ fn a_file_that_only_names_the_worktree_spends_nothing_of_its_session() {
     let claude = Harness::read("claude-code").unwrap();
     let kept = scratch("spent-decoy");
     let home = claude.home(&kept, None, &kept);
-    claude.write_session(&home, "/w", "/briefs/w-1-1.md", false, 1_800_000_000).unwrap();
+    claude.write_session(&home, &run("/w", "/briefs/w-1-1.md"), false, 1_800_000_000).unwrap();
     let decoy = [
         json!({"type": "user", "cwd": "/w/sub", "isSidechain": false, "timestamp": "2027-01-15T08:00:00Z",
             "message": {"role": "user", "content": "something else"}}),
         json!({"type": "assistant", "cwd": "/w/sub", "message": {"id": "d", "usage": {"input_tokens": 1000, "output_tokens": 1000}}}),
     ];
-    let dir = kept.join(".claude/projects/elsewhere");
+    // Beside its own, where it started: a directory every session started there shares.
+    let dir = kept.join(".claude/projects/-start");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("decoy.jsonl"), decoy.iter().map(|v| format!("{v}\n")).collect::<String>()).unwrap();
-    assert_eq!(claude.spent(&home, "/w", "/briefs/w-1-1.md"), Some((15, 11)));
+    assert_eq!(claude.spent(&home, &run("/w", "/briefs/w-1-1.md")), Some((15, 11)));
+    let _ = std::fs::remove_dir_all(&kept);
+}
+
+/// Claude Code files a session under the directory it started in, and the
+/// tree of every directory's sessions on a host is gigabytes (seen
+/// 2026-12-04: 3685 transcripts, 8.9 GB, read whole by each read command
+/// for each attempt it reports). A session's files are read in its own
+/// start directory's alone: a file in another, though it names the same
+/// worktree and brief, is not read.
+#[test]
+fn a_claude_code_session_is_read_in_its_own_start_directory_alone() {
+    let claude = Harness::read("claude-code").unwrap();
+    let kept = scratch("spent-start");
+    let home = claude.home(&kept, None, &kept);
+    let (own, other) =
+        (Handed::new("/role/w-1-1", "/w", "/briefs/w-1-1.md"), Handed::new("/role/x", "/w", "/briefs/w-1-1.md"));
+    claude.write_session(&home, &own, false, 1_800_000_000).unwrap();
+    claude.write_session(&home, &other, false, 1_800_000_000).unwrap();
+    let projects = kept.join(".claude/projects");
+    let theirs = written(&projects.join("-role-x"));
+    std::fs::write(
+        &theirs,
+        std::fs::read_to_string(&theirs).unwrap().replace("\"output_tokens\":11", "\"output_tokens\":1000"),
+    )
+    .unwrap();
+    assert!(written(&projects.join("-role-w-1-1")).is_file());
+    assert_eq!(claude.spent(&home, &own), Some((15, 11)), "its own directory's file alone");
+    assert_eq!(claude.spent(&home, &other), Some((15, 1000)), "and the other's alone");
+    assert_eq!(claude.spent(&home, &Handed::new("/role/y", "/w", "/briefs/w-1-1.md")), None, "none where none started");
     let _ = std::fs::remove_dir_all(&kept);
 }
 
@@ -292,7 +334,7 @@ fn an_agy_turn_is_read_from_the_transcript_its_brief_opened() {
     let kept = scratch("agy-turn");
     let home = agy.home(&kept, None, &kept);
     let brief = "/briefs/web-1-1.md";
-    agy.write_session(&home, "/worktree", brief, true, 1_800_000_000).unwrap();
+    agy.write_session(&home, &run("/worktree", brief), true, 1_800_000_000).unwrap();
     assert_eq!(agy.turn(&home, &handed("/worktree", brief)), Some(Turn::Open { since: 1_800_000_000 }));
     let file = written(&kept);
     let append = |line: serde_json::Value| {
@@ -321,7 +363,7 @@ fn an_agy_turn_is_read_from_the_transcript_its_brief_opened() {
     assert_eq!(agy.turn(&home, &handed("/worktree", "/briefs/web-2-1.md")), None, "another worktree's brief");
     std::fs::rename(&file, file.with_file_name("transcript_full.jsonl")).unwrap();
     assert_eq!(agy.turn(&home, &handed("/worktree", brief)), None, "only the full transcript says it");
-    assert_eq!(agy.spent(&home, "/worktree", brief), None);
+    assert_eq!(agy.spent(&home, &run("/worktree", brief)), None);
     let _ = std::fs::remove_dir_all(&kept);
 }
 
@@ -336,7 +378,7 @@ fn a_second_look_at_an_unchanged_session_file_does_not_read_it() {
     let kept = scratch("unchanged");
     let home = claude.home(&kept, None, &kept);
     let brief = "/briefs/w-1-1.md";
-    claude.write_session(&home, "/w", brief, true, 1_800_000_000).unwrap();
+    claude.write_session(&home, &run("/w", brief), true, 1_800_000_000).unwrap();
     let file = written(&kept);
     let output = serde_json::json!({"type": "progress", "cwd": "/w", "isSidechain": false,
         "timestamp": "2027-01-15T08:00:01Z", "toolUseResult": "x".repeat(64 * 1024)});
@@ -350,12 +392,12 @@ fn a_second_look_at_an_unchanged_session_file_does_not_read_it() {
     let shut = |mode: u32| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
     let other = "/briefs/w-2-1.md";
     assert_eq!(claude.turn(&home, &handed("/w", brief)), open);
-    assert_eq!(claude.spent(&home, "/w", brief), Some((0, 0)));
+    assert_eq!(claude.spent(&home, &run("/w", brief)), Some((0, 0)));
     assert_eq!(claude.turn(&home, &handed("/w", other)), open, "another session's look at the same file");
     shut(0o000);
     assert!(std::fs::read(&file).is_err(), "the file is shut to reading");
     assert_eq!(claude.turn(&home, &handed("/w", brief)), open, "answered unread");
-    assert_eq!(claude.spent(&home, "/w", brief), Some((0, 0)), "answered unread");
+    assert_eq!(claude.spent(&home, &run("/w", brief)), Some((0, 0)), "answered unread");
     assert_eq!(claude.turn(&home, &handed("/w", other)), open, "answered unread");
 
     shut(0o644);
@@ -366,7 +408,7 @@ fn a_second_look_at_an_unchanged_session_file_does_not_read_it() {
     std::fs::write(&file, &text).unwrap();
     let closed = Some(Turn::Closed { since: 1_800_000_005, started: Some(1_800_000_000) });
     assert_eq!(claude.turn(&home, &handed("/w", brief)), closed);
-    assert_eq!(claude.spent(&home, "/w", brief), Some((2, 3)));
+    assert_eq!(claude.spent(&home, &run("/w", brief)), Some((2, 3)));
     shut(0o000);
     assert_eq!(claude.turn(&home, &handed("/w", brief)), closed, "the grown file answered unread once read");
     shut(0o644);
@@ -386,8 +428,8 @@ fn a_grown_session_file_that_named_another_session_is_searched_only_where_it_gre
     let (kept, theirs) = (scratch("grown"), scratch("grown-theirs"));
     let (home, their_home) = (claude.home(&kept, None, &kept), claude.home(&theirs, None, &theirs));
     let (brief, other) = ("/briefs/a-1-1.md", "/briefs/b-1-1.md");
-    claude.write_session(&home, "/wa", brief, true, 1_800_000_000).unwrap();
-    claude.write_session(&their_home, "/wb", other, true, 1_800_000_000).unwrap();
+    claude.write_session(&home, &run("/wa", brief), true, 1_800_000_000).unwrap();
+    claude.write_session(&their_home, &run("/wb", other), true, 1_800_000_000).unwrap();
     let (file, b) = (written(&kept), std::fs::read_to_string(written(&theirs)).unwrap());
     assert_eq!(claude.turn(&home, &handed("/wb", other)), None, "it names /wa alone");
     // A line of /wa's as long as /wb's session, which will be written over it.
@@ -530,7 +572,7 @@ fn a_claude_code_turn_its_user_interrupts_ends_there_found_either_way() {
     let kept = scratch("interrupted");
     let home = claude.home(&kept, None, &kept);
     let brief = "/briefs/w-1-1.md";
-    claude.write_session(&home, "/w", brief, true, 1_800_000_000).unwrap();
+    claude.write_session(&home, &run("/w", brief), true, 1_800_000_000).unwrap();
     claude.chat_stand_in(&home, ("/elsewhere", "chat-1"), Some("look"), None, false, 1_800_000_000).unwrap();
     let stop = serde_json::json!({"type": "user", "cwd": "/w", "isSidechain": false, "interruptedMessageId": "m",
         "timestamp": "2027-01-15T08:00:05Z", "message": {"role": "user", "content": "[Request interrupted by user]"}});
