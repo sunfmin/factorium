@@ -1,0 +1,10 @@
+{
+  "tree": "5ece7100d77c91b714d8b8f502fe131ed91aafd5+d1fba762150c532c",
+  "lines": 52,
+  "serves": "factorium#604",
+  "considered": "admission::Reading (reused for the reading, converted to HostLoad: it holds memory and disk too, which a run need not keep); the tracker's heavy_runs row (reused as the one home of an ended run's readings, so the gate record keeps no copy); Gated built by Default instead of spelled out at each early answer; the End struct's Default so each end site names only what it sets",
+  "reviewer": "codex:01a24079-0db2-76a2-9fae-056288cb1569:default",
+  "author": "claude-code:893b26e7-59af-5c20-b3d3-1b88f7e39ec0:opus",
+  "cut": "In crates/factorium/src/gate.rs and crates/factorium/src/line.rs, pass Done to gate_ran so it extracts the single step and attaches the readings once. In crates/factorium/src/heavy.rs, share the outcome calculation, end submission, and Done construction between the waiting and background paths, keeping the background retry handling at its call site. In crates/domain/src/heavy.rs, have may_start report whether the wait bound let the entry start over load_max and use that result in HeavyStarted, deleting the second entry lookup and host coverage check.",
+  "answer": "Made the first two: gate_ran takes Done and attaches the readings once; App::ended is the one end path, shared by the waited and the beside runs. Not the third: the check it would delete is two lines in StartHeavy, while may_start's Result<(), String> is compared to Ok(()) in about 15 scenario assertions and mapped in the heavy models; turning it into a flag saves a line or two and moves that churn into tests and model ties."
+}
