@@ -1,8 +1,9 @@
 //! What a look at a session file found, kept while the file is unchanged.
 //!
 //! A tick looks at every live session, and each look goes through every
-//! file that may be its session: under Claude Code's one tree that is every
-//! transcript on the host, gigabytes of them (factorium#221). What one look
+//! file that may be its session: under Claude Code, every transcript of
+//! its start directory, which every worker without a role of its own
+//! shares, a gigabyte of them (factorium#221). What one look
 //! found of a file for a session is kept here, by the file's size, its
 //! modification time and its inode; a later look at the file unchanged
 //! answers from it and reads nothing. A file that changed is read again,

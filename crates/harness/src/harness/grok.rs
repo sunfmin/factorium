@@ -309,7 +309,7 @@ impl Kind for Grok {
 
     /// Where Grok keeps the session of `cwd`: one events file in each session
     /// directory under the worktree's directory.
-    fn layout(cwd: &str) -> Layout {
+    fn layout(_start: &str, cwd: &str) -> Layout {
         Layout::Named { dir: format!("sessions/{}", dir_name(cwd)), name: EVENTS }
     }
 

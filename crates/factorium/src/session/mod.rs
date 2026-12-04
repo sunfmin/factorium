@@ -15,7 +15,7 @@ use factorium_domain::health::Sight;
 use factorium_domain::tracker;
 use factorium_domain::watch::{self, EndWatch, Watch, Watches, watch_id};
 use factorium_domain::worker::{self as w, Status};
-use factorium_harness::{Harness, Home, Stop, Turn, Which};
+use factorium_harness::{Handed, Harness, Home, Stop, Turn, Which};
 use factorium_host::Term;
 use factum::Uuid;
 
@@ -23,6 +23,7 @@ pub use launch::{Caller, DB_ENV};
 pub(crate) use launch::{Opened, Pick, Role, SessionEnv};
 pub(crate) use outbox::{Typing, heard};
 
+use crate::kept::WorkerBranch;
 use crate::{Answer, App, Refusal};
 
 /// How many times a question a harness opened mid-session is dismissed
@@ -88,8 +89,15 @@ impl App {
             worker: Some(worker),
             harness,
             home: self.recorded_home(harness, st.account.as_deref(), st.home.as_deref()),
-            which: Which::Handed { cwd: st.worktree.clone(), brief: st.brief.clone() },
+            which: Which::Handed(self.handed(st)),
         })
+    }
+
+    /// Worker session `st` as its harness's files know it: where it started,
+    /// its worktree and its brief.
+    fn handed(&self, st: &w::Started) -> Handed {
+        let name = WorkerBranch { checkout: st.checkout.clone(), number: st.number, attempt: st.attempt }.worker();
+        Handed::new(&self.data().worker_start(&name).to_string_lossy(), &st.worktree, &st.brief)
     }
 
     /// The watch's session, if one was started.
@@ -101,10 +109,7 @@ impl App {
             worker: None,
             harness,
             home: self.recorded_home(harness, watch.account.as_deref(), watch.home.as_deref()),
-            which: Which::Handed {
-                cwd: dir.to_string_lossy().into_owned(),
-                brief: brief.to_string_lossy().into_owned(),
-            },
+            which: Which::Handed(Handed::new(&dir.to_string_lossy(), &dir.to_string_lossy(), &brief.to_string_lossy())),
         })
     }
 
@@ -163,7 +168,7 @@ impl App {
     pub(crate) fn spent(&self, st: &w::Started) -> Option<w::Tokens> {
         let harness = Harness::read(&st.harness)?;
         let home = self.recorded_home(harness, st.account.as_deref(), st.home.as_deref());
-        let (input, output) = harness.spent(&home, &st.worktree, &st.brief)?;
+        let (input, output) = harness.spent(&home, &self.handed(st))?;
         Some(w::Tokens { input, output })
     }
 
