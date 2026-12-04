@@ -90,10 +90,9 @@ impl Load {
         let pct = |cpu: f64| (cpu / self.cores as f64).round() as u64;
         let workers = pct(outside.iter().filter(|p| p.worker.is_some()).map(|p| p.cpu).sum());
         let (r, slots) = (&self.host, pct(inside.iter().map(|p| p.cpu).sum()));
-        let (memory_free, disk_free) = (r.memory_free, r.disk_free);
         // The slots' cores busy stand for what they add to the load average.
         let (cpu_busy, load) = (r.cpu_busy.saturating_sub(slots), r.load.saturating_sub(slots));
-        Reading { cpu_busy, load, memory_free, disk_free, workers_cpu: workers }
+        Reading { cpu_busy, load, workers_cpu: workers, ..whole(r) }
     }
 
     /// The pid of each started entry `of` picks, and every process under it.

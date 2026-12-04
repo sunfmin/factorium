@@ -471,40 +471,30 @@ async fn a_waiter_under_rules_a_newer_binary_replaced_does_not_start() {
 #[tokio::test]
 async fn with_nothing_running_past_the_load_bound_the_oldest_waits_for_the_load_or_the_wait_bound() {
     let w = World::new();
-    let waits = async |what: &str| {
-        w.until(async || w.clock.asleep() == 1).await;
-        let e = w.heavy().await.into_iter().find(|e| e["what"] == what).unwrap();
-        assert!(e["started_at"].is_null(), "it started on an overloaded host: {e}");
-    };
     // No room, but calm: nothing running is reason enough.
     w.host.reading.lock().unwrap().cpu_busy = 99;
-    w.host.reading.lock().unwrap().load = 101;
-    let cli = w.run();
-    let first = cli.worker_exclusive(None, &w.dir, "echo first");
-    let calmed = async {
-        w.until_queued("echo first").await;
-        waits("echo first").await;
-        w.poll(1).await;
-        waits("echo first").await;
-        w.host.reading.lock().unwrap().load = 100;
-        w.poll(1).await;
-    };
-    let (ran, ()) =
-        tokio::time::timeout(STUCK, async { tokio::join!(first, calmed) }).await.expect("it starts at 100%");
-    assert_eq!(ran.unwrap()["ok"], true);
-
-    w.host.reading.lock().unwrap().load = 400;
-    let bound = Settings::default().ms(Time::QueueWaitBound);
-    let second = cli.worker_exclusive(None, &w.dir, "echo second");
-    let waited = async {
-        w.until_queued("echo second").await;
-        waits("echo second").await;
-        w.clock.advance(bound - POLL);
-        w.poll(1).await;
-        waits("echo second").await;
-        w.poll(1).await;
-    };
-    let (ran, ()) =
-        tokio::time::timeout(STUCK, async { tokio::join!(second, waited) }).await.expect("it starts past the bound");
-    assert_eq!(ran.unwrap()["ok"], true);
+    let (cli, bound) = (w.run(), Settings::default().ms(Time::QueueWaitBound));
+    // Each waits past a poll, then starts: once the load falls to 100%, or,
+    // with the load as it is, once it has waited past the bound.
+    for (what, before, calms) in [("echo calms", 0, true), ("echo waits", bound - POLL, false)] {
+        w.host.reading.lock().unwrap().load = 101;
+        let waits = async || {
+            w.until(async || w.clock.asleep() == 1).await;
+            let e = w.heavy().await.into_iter().find(|e| e["what"] == what).unwrap();
+            assert!(e["started_at"].is_null(), "it started on an overloaded host: {e}");
+        };
+        let body = async {
+            w.until_queued(what).await;
+            waits().await;
+            w.clock.advance(before);
+            w.poll(1).await;
+            waits().await;
+            if calms {
+                w.host.reading.lock().unwrap().load = 100;
+            }
+            w.poll(1).await;
+        };
+        let ran = async { tokio::join!(cli.worker_exclusive(None, &w.dir, what), body).0 };
+        assert_eq!(tokio::time::timeout(STUCK, ran).await.expect(what).unwrap()["ok"], true, "{what}");
+    }
 }

@@ -1,0 +1,10 @@
+{
+  "tree": "4cdca3d26fb10980f7045394ce3b27effed9d597+abe7f728f98b6066",
+  "lines": 40,
+  "serves": "factorium#602",
+  "considered": "The admission rule's existing short()/room() and Load::outside() (the load joins them; no new reading path); the queue's may_start, Starts and heavy Reading (one more field each, no new type); a declared resource marked as holding host instead (rejected: a booted simulator outlives its command); and the at-once rule unchanged (rejected: 3 of 5 red gates started through it).",
+  "reviewer": "codex:01a24040-4a79-7832-840e-d9697351660f:default",
+  "author": "claude-code:c9272ae1-cff3-55a6-bc05-deaaffe211f4:opus",
+  "cut": "In crates/factorium/src/load.rs, reuse whole(r) for the unchanged fields and override only cpu_busy, load, and workers_cpu. In crates/factorium/tests/scenarios/queue.rs, run both overload cases through one queue, poll, timeout, and assertion sequence, varying the clock advance and recovery load. In crates/factorium/tests/scenarios/binary.rs, make any_load a heavy-test Dir constructor so the five callers can create and configure their fixture in one step.",
+  "answer": "Made all three: Load::outside builds on whole(r); the two overload cases run as one loop over (what, clock advance, calms); Dir::heavy() replaces Dir::new() + any_load in the five tests."
+}
