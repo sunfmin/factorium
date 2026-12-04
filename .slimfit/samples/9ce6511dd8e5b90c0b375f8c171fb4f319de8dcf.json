@@ -1,0 +1,29 @@
+{
+  "tip": "9ce6511dd8e5b90c0b375f8c171fb4f319de8dcf",
+  "from": "54d3cb79b126373824322ac58ff8f6a6374a14c2",
+  "pool": 49,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/admission.rs:56:5: replace short -> Vec<String> with vec![\"xyzzy\".into()]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/admission.rs:83:13: replace > with == in overloaded",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/harness/src/harness/store.rs:242:5: replace read_from -> Option<String> with Some(\"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/admission.rs:117:5: replace idle -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/admission.rs:83:29: delete ! in overloaded",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
