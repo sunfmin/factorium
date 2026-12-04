@@ -559,10 +559,11 @@ impl App {
         let read_at = self.now();
         let reading = crate::load::Load::queue(&*self.host);
         let (room, idle) = (admission::room(&reading, &settings), admission::idle(&reading, &settings));
+        let calm = admission::calm(&reading, &settings);
         let (settle, settle_idle) = (settings.ms(Time::HeavySettle), settings.ms(Time::HeavySettleIdle));
-        let (rules, order) = (self.rules.clone(), settings.order());
-        let at = Reading { read_at, settle, settle_idle, idle, order };
-        match self.submit::<StartHeavy>(Begin { id, room, at, rules }).await {
+        let (rules, order, wait) = (self.rules.clone(), settings.order(), settings.ms(Time::QueueWaitBound));
+        let at = Reading { read_at, settle, settle_idle, idle, wait, order };
+        match self.submit::<StartHeavy>(Begin { id, room, calm, at, rules }).await {
             Ok(()) => Ok(true),
             Err(r) if r.code == "wait" => Ok(false),
             Err(r) => Err(r),

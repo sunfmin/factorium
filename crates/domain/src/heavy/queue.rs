@@ -120,11 +120,13 @@ pub fn next<E: Queued>(entries: &[E], now: i64, order: Order) -> Option<&E> {
 
 /// When a start is: the last one, and how long the host takes to show the
 /// load a start brings, ms: on a reading near the busy limit (`settle`),
-/// and on one well under it (`idle`).
+/// and on one well under it (`idle`); and how long the oldest, with nothing
+/// running, waits for the host to be calm (`wait`, `queue_wait_bound`).
 pub struct Starts {
     pub last: i64,
     pub settle: i64,
     pub idle: i64,
+    pub wait: i64,
 }
 
 /// The room a reading found: near the busy limit, or well under it.
@@ -135,23 +137,29 @@ pub enum Room {
 }
 
 /// Whether `id` may start at `now`, given the room the host has (or why
-/// none), when the reading was taken, and the starts before; else why not.
+/// none), whether it is calm (under its load bound, or why not), when the
+/// reading was taken, and the starts before; else why not. With nothing
+/// running, the oldest starts on a calm reading, room or not, or once it
+/// has waited `starts.wait`, so load outside the queue never holds it for
+/// ever.
+#[allow(clippy::too_many_arguments)]
 pub fn may_start<E: Queued>(
     entries: &[E],
     starts: Starts,
     id: Uuid,
     room: Result<Room, String>,
+    calm: Result<(), String>,
     read_at: i64,
     now: i64,
     order: Order,
 ) -> Result<(), String> {
-    match next(entries, now, order) {
-        Some(e) if e.id() == id => {}
+    let head = match next(entries, now, order) {
+        Some(e) if e.id() == id => e,
         Some(e) => return Err(format!("waits behind {}", e.what())),
         None => return Err("not waiting".into()),
-    }
+    };
     if running(entries).next().is_none() {
-        return Ok(());
+        return calm.or_else(|why| if now - head.queued_at() > starts.wait { Ok(()) } else { Err(why) });
     }
     let settle = match room? {
         Room::Near => starts.settle,

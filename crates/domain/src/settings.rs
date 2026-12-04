@@ -64,6 +64,7 @@ macro_rules! settings {
 #[rustfmt::skip]
 settings! {
     CpuBusyMax "cpu_busy_max" 75 Percent "admission and the queue start nothing while the CPU is busier than this";
+    LoadMax "load_max" 100 Percent "nor while the last minute's load average is past this share of the cores: the queue then starts nothing, not even alone, until its oldest has waited `queue_wait_bound`";
     MemoryFreeMin "memory_free_min" 15 Percent "nor while less memory than this is free";
     DiskFloorGib "disk_floor_gib" 20 Gib "nor while less disk than this is free; worktrees' target/ are reclaimed";
     WorkersCpuShare "workers_cpu_share" 80 Percent "workers together may hold this much of the CPU";
@@ -92,7 +93,7 @@ settings! {
     HeavySettle "heavy_settle" 30 "a heavy command starts beside another only on a reading taken this long after the last start";
     HeavySettleIdle "heavy_settle_idle" 5 "or this long after it, on a reading at most half of `cpu_busy_max`";
     HeavyKeep "heavy_keep" 600 "a worker's or a program's heavy command that left the queue unstarted (refused, or its waiter gone) keeps its place this long: asked again, it takes it";
-    QueueWaitBound "queue_wait_bound" 300 "admission starts no worker while a heavy command has waited its turn this long";
+    QueueWaitBound "queue_wait_bound" 300 "admission starts no worker while a heavy command has waited its turn this long; the queue's oldest, with nothing running, waits at most this long for the load to fall under `load_max`";
     PickBound "pick_bound" 600 "a worker's second agent (`worker pick-mutants`, `worker review-growth`) is ended, red, past this";
     UpgradeEvery "upgrade_every" 3600 "a daemon whose host cuts no version of its own formula upgrades it from the tap this often, while no line move runs";
     StarveBound "starve_bound" 14400 "one waiting this long for a resource goes ahead of all others, oldest first, however long it declared it holds";

@@ -91,7 +91,9 @@ impl Load {
         let workers = pct(outside.iter().filter(|p| p.worker.is_some()).map(|p| p.cpu).sum());
         let (r, slots) = (&self.host, pct(inside.iter().map(|p| p.cpu).sum()));
         let (memory_free, disk_free) = (r.memory_free, r.disk_free);
-        Reading { cpu_busy: r.cpu_busy.saturating_sub(slots), memory_free, disk_free, workers_cpu: workers }
+        // The slots' cores busy stand for what they add to the load average.
+        let (cpu_busy, load) = (r.cpu_busy.saturating_sub(slots), r.load.saturating_sub(slots));
+        Reading { cpu_busy, load, memory_free, disk_free, workers_cpu: workers }
     }
 
     /// The pid of each started entry `of` picks, and every process under it.
@@ -110,5 +112,5 @@ impl Load {
 
 /// `r` with nothing left out: the queue's reading.
 fn whole(r: &factorium_host::Reading) -> Reading {
-    Reading { cpu_busy: r.cpu_busy, memory_free: r.memory_free, disk_free: r.disk_free, workers_cpu: 0 }
+    Reading { cpu_busy: r.cpu_busy, load: r.load, memory_free: r.memory_free, disk_free: r.disk_free, workers_cpu: 0 }
 }

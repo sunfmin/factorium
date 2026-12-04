@@ -22,11 +22,11 @@ async fn held(reading: Reading, procs: Vec<Proc>) -> Option<String> {
     w.tick().await.held
 }
 
-const ROOM: Reading = Reading { cpu_busy: 10, memory_free: 60, disk_free: 500 * GIB, disk_total: 1000 * GIB };
+const ROOM: Reading = Reading { cpu_busy: 10, load: 0, memory_free: 60, disk_free: 500 * GIB, disk_total: 1000 * GIB };
 
 #[tokio::test]
 async fn each_admission_bound_has_room_at_its_value_and_none_past_it() {
-    // The defaults: disk 20 GiB, cpu 75%, memory 15%, the workers 80%.
+    // The defaults: disk 20 GiB, cpu 75%, load 100% of the cores, memory 15%, the workers 80%.
     let workers =
         |share: f64| vec![Proc { pid: 9, cpu: share * cores(), worker: Some("x".into()), ..Default::default() }];
     at_once!(
@@ -40,6 +40,11 @@ async fn each_admission_bound_has_room_at_its_value_and_none_past_it() {
         },
         async { assert_eq!(held(Reading { cpu_busy: 75, ..ROOM }, vec![]).await, None) },
         async { assert_eq!(held(Reading { cpu_busy: 76, ..ROOM }, vec![]).await.unwrap(), "cpu: 76% busy, over 75%") },
+        async { assert_eq!(held(Reading { load: 100, ..ROOM }, vec![]).await, None) },
+        async {
+            let load = held(Reading { load: 101, ..ROOM }, vec![]).await.unwrap();
+            assert_eq!(load, "load: 101% of the cores, over 100%");
+        },
         async { assert_eq!(held(Reading { memory_free: 15, ..ROOM }, vec![]).await, None) },
         async {
             let memory = held(Reading { memory_free: 14, ..ROOM }, vec![]).await.unwrap();

@@ -82,6 +82,13 @@ fn run(dir: &Dir, args: &[&str]) -> (bool, Value) {
     run_with(dir, &[], args)
 }
 
+/// Lifts `load_max` out of the host's reach on `dir`'s database: a test of
+/// the queue run on the real host, whose load is not what it checks, is
+/// never held up to `queue_wait_bound` by it.
+fn any_load(dir: &Dir) {
+    assert!(run(dir, &["settings", "load_max", "1000000"]).0);
+}
+
 /// With no `--db`, the database is the file `FACTORIUM_DB` names, else it
 /// lives under `XDG_DATA_HOME`, else under `HOME`'s `.local/share` (a Mac's
 /// usual case); an empty one counts as unset, and with none of them there is
@@ -712,6 +719,7 @@ fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path(
 #[test]
 fn a_program_runs_a_heavy_command_with_its_exit_code_and_reads_the_queues_depth() {
     let dir = Dir::new();
+    any_load(&dir);
     let out = bin(&dir).args(["heavy", "run", "--", "sh", "-c", "echo $1; exit 3", "-", "a b"]).output().unwrap();
     let ran: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(out.status.code(), Some(3), "{ran}");
@@ -730,6 +738,7 @@ fn a_program_runs_a_heavy_command_with_its_exit_code_and_reads_the_queues_depth(
 #[test]
 fn exclusive_runs_its_words_as_given() {
     let dir = Dir::new();
+    any_load(&dir);
     let (ok, ran) = run(&dir, &["worker", "exclusive", "--", "printf", "%s|", "", "a b", "it's", "x=1"]);
     assert!(ok, "{ran}");
     assert_eq!(ran["tail"], "|a b|it's|x=1|");
@@ -738,6 +747,7 @@ fn exclusive_runs_its_words_as_given() {
 #[test]
 fn exclusive_runs_at_a_gates_priority_unless_asked_for_background() {
     let dir = Dir::new();
+    any_load(&dir);
     // The CLI runs at this process's nice value, as a gate would.
     let nice = |op: &str| crate::fixture::nice_is(op, crate::fixture::own_nice());
     let (ok, ran) = run(&dir, &["worker", "exclusive", "--", "sh", "-c", &nice("-eq")]);
@@ -751,6 +761,7 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
     let dir = Dir::new();
     // No reading ever has room: only a queue with nothing running starts one.
     assert!(run(&dir, &["settings", "memory_free_min", "100"]).0);
+    any_load(&dir);
     sh(&dir.0, "mkfifo go");
     let mut held = bin(&dir);
     // `running` once its last process is the one left waiting on the fifo.
@@ -803,6 +814,7 @@ fn a_waiter_that_gave_up_and_asks_again_starts_before_one_queued_after_it() {
     let dir = Dir::new();
     // No reading ever has room: one starts only when nothing runs, oldest first.
     assert!(run(&dir, &["settings", "memory_free_min", "100"]).0);
+    any_load(&dir);
     sh(&dir.0, "mkfifo go");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let db = rusqlite::Connection::open_with_flags(

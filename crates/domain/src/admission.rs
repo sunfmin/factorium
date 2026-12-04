@@ -22,6 +22,8 @@ use crate::tracker::IssueRow;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     pub cpu_busy: u64,
+    /// The last minute's load average, in percent of the cores.
+    pub load: u64,
     pub memory_free: u64,
     pub disk_free: u64,
     /// The share of the CPU the workers' processes hold, in percent.
@@ -32,6 +34,7 @@ pub struct Reading {
 #[derive(Clone, Copy)]
 struct Limits {
     cpu_busy_max: u64,
+    load_max: u64,
     memory_free_min: u64,
     disk_floor_gib: u64,
 }
@@ -41,6 +44,7 @@ const GIB: u64 = 1 << 30;
 fn limits(s: &Settings) -> Limits {
     Limits {
         cpu_busy_max: s.get(Setting::CpuBusyMax),
+        load_max: s.get(Setting::LoadMax),
         memory_free_min: s.get(Setting::MemoryFreeMin),
         disk_floor_gib: s.get(Setting::DiskFloorGib),
     }
@@ -63,10 +67,17 @@ fn short(r: &Reading, l: Limits) -> Vec<String> {
     if r.cpu_busy > l.cpu_busy_max {
         why.push(format!("cpu: {}% busy, over {}%", r.cpu_busy, l.cpu_busy_max));
     }
+    why.extend(overloaded(r, l.load_max));
     if r.memory_free < l.memory_free_min {
         why.push(format!("memory: {}% free, under {}%", r.memory_free, l.memory_free_min));
     }
     why
+}
+
+/// Why the host is overloaded, if it is: its load past `load_max` of the
+/// cores, which the busy share, stopping at 100%, cannot show.
+fn overloaded(r: &Reading, load_max: u64) -> Option<String> {
+    (r.load > load_max).then(|| format!("load: {}% of the cores, over {}%", r.load, load_max))
 }
 
 /// The first of `why`, if any: the start is held.
@@ -77,6 +88,14 @@ fn first(why: Vec<String>) -> Result<(), String> {
 /// Whether the host has room for one more start; else why not.
 pub fn room(r: &Reading, s: &Settings) -> Result<(), String> {
     first(short(r, limits(s)))
+}
+
+/// Whether the host is under its load bound, else why not: the heavy
+/// queue starts its oldest with nothing running only so (or once it has
+/// waited `queue_wait_bound`), as a gate started on an overloaded host times
+/// what else runs, not itself.
+pub fn calm(r: &Reading, s: &Settings) -> Result<(), String> {
+    overloaded(r, s.get(Setting::LoadMax)).map_or(Ok(()), Err)
 }
 
 /// Whether the reading is well under the busy limit, at most half of it:
@@ -114,11 +133,11 @@ pub fn holds(r: &Reading, queue: &Queue, now: i64, s: &Settings) -> Vec<String> 
 }
 
 /// Whether an urgent issue may start now: only the memory and disk floors
-/// hold it, never the load (CPU, the workers' share, the queue's wait): one
+/// hold it, never the load (CPU, load average, the workers' share, the queue's wait): one
 /// more session on a busy host runs slower, one on a host out of memory or
 /// disk fails.
 pub fn admit_urgent(r: &Reading, s: &Settings) -> Result<(), String> {
-    first(short(r, Limits { cpu_busy_max: u64::MAX, ..limits(s) }))
+    first(short(r, Limits { cpu_busy_max: u64::MAX, load_max: u64::MAX, ..limits(s) }))
 }
 
 /// Whether the disk is under its floor: the time to reclaim `target/`.

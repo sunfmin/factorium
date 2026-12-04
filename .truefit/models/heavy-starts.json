@@ -1,8 +1,8 @@
 {
-  "commit": "4ce7639c33f75eab1c3a6a6a896a8668318b8925",
-  "date": "2026-12-03",
-  "inputs": "eba47ff67479d372530e5a2126ae0a24ffb7f073f7d454570967add11632ab59",
-  "result": "passes",
+  "commit": "b2e15fae7c17dc9ed0858dd1b9ba9d996642f678",
+  "date": "2026-12-04",
+  "inputs": "ae36083e95d6ab10875f47b594993d0b710a88176bffa9a019c6e1178412aa02",
+  "result": "timed out",
   "traces": {
     "accept": [
       {
@@ -14,6 +14,12 @@
       {
         "breaks": null,
         "file": ".truefit/traces/heavy-starts/accept/line-move-ahead.jsonl",
+        "result": "allowed",
+        "step": null
+      },
+      {
+        "breaks": null,
+        "file": ".truefit/traces/heavy-starts/accept/overloaded-oldest-waits-then-starts.jsonl",
         "result": "allowed",
         "step": null
       },
@@ -36,6 +42,18 @@
         "file": ".truefit/traces/heavy-starts/reject/oldest-waits.jsonl",
         "result": "disallowed",
         "step": 2
+      },
+      {
+        "breaks": "Calm",
+        "file": ".truefit/traces/heavy-starts/reject/overloaded-starts-at-once.jsonl",
+        "result": "disallowed",
+        "step": 2
+      },
+      {
+        "breaks": "AtOnce",
+        "file": ".truefit/traces/heavy-starts/reject/overloaded-waits-past-bound.jsonl",
+        "result": "disallowed",
+        "step": 6
       },
       {
         "breaks": "Settled",
