@@ -1,149 +1,227 @@
-//! `issue move`: one issue handed to another host's factorium, over ssh
-//! (`issue move --help`). Nothing is shared between the hosts and nothing is read
-//! from the other afterwards: the issue stops here, its work goes to a
-//! branch of its own on origin, and the other host files it as its own.
+//! `issue move | take | moved`: one issue handed to another host's
+//! factorium over a pipe the owner chooses (`issue move --help`). factorium
+//! carries no transport (docs/adr/0048-factorium-carries-no-transport.md):
+//! `move` prints the issue as one JSON object, `take` files it on the host
+//! that reads it, and `moved` closes it here on take's answer. Nothing is
+//! shared between the hosts and nothing is read from the other afterwards.
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::issue::{Author, Issue, Status};
-use factorium_domain::{issue, when};
-use factorium_harness::quoted;
+use factorium_domain::issue::{Author, Issue, Open, Status};
+use factorium_domain::{issue, tracker, when};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{Answer, App, Refusal, fail};
 
+/// Why `issue move` leaves the issue to a person here: no person asked it,
+/// so a move tried again does not carry it there as a wait of a person's.
+const MOVING: &str = "it is being moved to another host (`issue move`); `issue ready` takes it back up here";
+
 /// The work an issue carried: its branch on origin and that branch's tip.
+#[derive(Serialize, Deserialize)]
 struct Carried {
     branch: String,
     commit: String,
 }
 
+/// What `issue move` prints and `issue take` reads: the issue as it
+/// travels, all the receiving side needs to file it.
+#[derive(Serialize, Deserialize)]
+struct Moving {
+    /// Where it came from, `<host> <checkout>#<n>`.
+    from: String,
+    checkout: String,
+    origin: String,
+    title: String,
+    /// Its body there, as [`moved_body`] builds it, its comments quoted in it.
+    body: String,
+    comments: Vec<Value>,
+    /// Why it waited for a person here (empty: none given), if it did.
+    waited: Option<String>,
+    branch: Option<String>,
+    commit: Option<String>,
+}
+
 impl App {
-    /// Moves issue `number` of `checkout` to the factorium `to` reaches by
-    /// ssh: checks there first, changing nothing here until that passes;
-    /// then stops it here as `issue wait-for-human` does, its worktree
-    /// kept; pushes what its worktree holds that origin does not to a
-    /// branch of its own; files it there; and closes it here, naming the
-    /// issue there. A step that fails answers what was done before it, and
-    /// leaves the issue here open.
-    pub async fn issue_move(&self, checkout: &str, number: u64, to: &str) -> Answer {
+    /// `issue move`: stops issue `number` of `checkout` here as `issue
+    /// wait-for-human` does, its worktree kept; pushes what its worktree
+    /// holds that origin does not to a branch of its own; and answers the
+    /// issue as it travels, for `issue take` there. Changes nothing else
+    /// here. A step that fails answers what was done before it.
+    pub async fn issue_move(&self, checkout: &str, number: u64) -> Answer {
         let (c, issue) = (self.checkout(checkout).await?, self.issue(checkout, number).await?);
         if issue.status == Status::Closed {
             return Err(Refusal::new("closed", format!("{checkout}#{number} is closed: there is nothing to move")));
         }
         let origin = self.host.git(&c.path).origin().map_err(fail("git"))?;
-        self.holds_there(to, checkout, &origin)?;
-        let here = factorium_harness::account::this_machine().unwrap_or_else(|_| "this host".into());
-        let from = format!("{here} {checkout}#{number}");
+        let from = format!("{} {checkout}#{number}", this_host());
         let mut done = Vec::new();
         let ours = format!("{checkout}#{number}");
         let partly = |done: &[String], r: Refusal| Refusal::new(&r.code, issue::move_stopped(&r.message, &ours, done));
 
-        let why = format!("it moves to {to}");
-        self.issue_wait_for_human(checkout, number, &why).await.map_err(|r| partly(&done, r))?;
-        done.push("its worker ended, its worktree kept, and it waits for a person here".to_string());
-
-        let carried = self.carry_work(&c, &issue, to).await.map_err(|r| partly(&done, r))?;
-        if let Some(k) = &carried {
-            done.push(format!("its work pushed to origin's `{}` at {}", k.branch, k.commit));
-        }
-
-        let body = moved_body(&issue, &from, carried.as_ref(), self.now());
         // It waits for a person there as it did here: no worker there takes
-        // it before one decides (factorium#276).
-        let waits = (issue.status == Status::WaitingForHuman).then(|| match &issue.reason {
-            Some(r) => format!("it waited for a person at `{from}`: {r}"),
-            None => format!("it waited for a person at `{from}`"),
-        });
-        let there = self.file_there(to, checkout, &issue.title, &body, waits.as_deref());
-        let there = there.map_err(|r| partly(&done, r))?;
-        let named = format!("{to} {checkout}#{there}");
-        done.push(format!("filed there as {named}"));
+        // it before one decides (factorium#276). A move tried again finds it
+        // waiting for the move, not for a person.
+        let waited = match (issue.status, issue.reason.as_deref()) {
+            (Status::WaitingForHuman, Some(MOVING)) => None,
+            (Status::WaitingForHuman, r) => Some(r.unwrap_or_default().to_string()),
+            _ => None,
+        };
+        if issue.status != Status::WaitingForHuman {
+            self.issue_wait_for_human(checkout, number, MOVING).await.map_err(|r| partly(&done, r))?;
+            done.push("its worker ended, its worktree kept, and it waits for a person here".to_string());
+        }
+        let carried = self.carry_work(&c, &issue).await.map_err(|r| partly(&done, r))?;
+        let comments = issue.comments.iter().map(|c| json!({ "text": c.text, "by": c.by.to_string(), "at": c.at }));
+        let moving = Moving {
+            body: moved_body(&issue, &from, carried.as_ref(), self.now()),
+            from,
+            checkout: checkout.into(),
+            origin,
+            title: issue.title.clone(),
+            comments: comments.collect(),
+            waited,
+            branch: carried.as_ref().map(|k| k.branch.clone()),
+            commit: carried.map(|k| k.commit),
+        };
+        Ok(json!(moving))
+    }
 
-        let work = carried
-            .as_ref()
-            .map_or(String::new(), |k| format!(", its work on origin's `{}` at {}", k.branch, k.commit));
-        let text = format!("Moved to `{named}`{work}: it goes on there.");
-        self.note(checkout, number, Author::Factorium, &text).await.map_err(|r| partly(&done, r))?;
-        let shown = self.close(checkout, number, &format!("moved to {named}"), true).await;
-        let shown = shown.map_err(|r| partly(&done, r))?;
+    /// `issue take`: files the issue `input` holds (what `issue move`
+    /// printed) as this host's, of its checkout of the same name and origin,
+    /// waiting for a person if it waited there; a second take of the same
+    /// issue answers the one filed and files none.
+    pub async fn issue_take(&self, input: &str) -> Answer {
+        let m = moving(input)?;
+        let Ok(c) = self.checkout(&m.checkout).await else {
+            let names: Vec<String> = self.rows(tracker::listed()).await?.into_iter().map(|c| c.name).collect();
+            let names = if names.is_empty() { "none".to_string() } else { names.join(", ") };
+            let why = format!("this host's factorium has no checkout {} (it lists: {names})", m.checkout);
+            return Err(Refusal::new("no_checkout", why));
+        };
+        let ours = self.host.git(&c.path).origin().map_err(fail("git"))?;
+        if !same_origin(&ours, &m.origin) {
+            let (name, path) = (&m.checkout, &c.path);
+            let why = format!("this host's {name} ({path}) has origin {ours}, the moved one's is {}", m.origin);
+            return Err(Refusal::new("other_origin", why));
+        }
+        let number = match self.moved_here(&m.checkout, &m.from).await? {
+            Some(n) => n,
+            None => {
+                let open = Open {
+                    checkout: m.checkout.clone(),
+                    title: m.title.clone(),
+                    body: m.body.clone(),
+                    waiting_for_human: m.waited.is_some(),
+                    why: m.waited.as_deref().map(|r| waited_at(&m.from, r)),
+                    moved_from: Some(m.from.clone()),
+                    ..Open::default()
+                };
+                self.open_issue(open).await?
+            }
+        };
         Ok(json!({
-            "moved_to": named,
-            "host": to,
-            "number": there,
-            "branch": carried.as_ref().map(|k| &k.branch),
-            "commit": carried.as_ref().map(|k| &k.commit),
-            "issue": shown,
+            "moved_to": format!("{} {}#{number}", this_host(), m.checkout),
+            "number": number,
+            "from": m.from,
+            "branch": m.branch,
+            "commit": m.commit,
+            "issue": self.issue_show(&m.checkout, number).await?,
         }))
     }
 
-    /// Refused unless the factorium `to` reaches lists a checkout named
-    /// `checkout` whose origin is `origin`.
-    fn holds_there(&self, to: &str, checkout: &str, origin: &str) -> Answer<()> {
-        let listed = answer_of(&self.ssh(to, "factorium checkout list")?, to)?;
-        let names: Vec<&str> = listed.as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
-        let Some(path) = listed.as_array().into_iter().flatten().find(|c| c["name"] == checkout) else {
-            let names = if names.is_empty() { "none".to_string() } else { names.join(", ") };
-            let why = format!("{to}'s factorium has no checkout {checkout} (it lists: {names})");
-            return Err(Refusal::new("no_checkout_there", why));
-        };
-        let path = path["path"].as_str().unwrap_or_default();
-        let theirs = self.ssh(to, &format!("git -C {} remote get-url origin", quoted(path)))?;
-        if same_origin(theirs.trim(), origin) {
-            return Ok(());
+    /// `issue moved`: closes issue `number` of `checkout` here on `answer`
+    /// (what `issue take` printed there), with a comment naming the issue
+    /// there. Refused, changing nothing, unless `answer` is take's answer
+    /// for this issue.
+    pub async fn issue_moved(&self, checkout: &str, number: u64, answer: &str) -> Answer {
+        let issue = self.issue(checkout, number).await?;
+        let taken = taken(answer)?;
+        let from = format!("{} {checkout}#{number}", this_host());
+        if taken["from"] != json!(from) {
+            let why = format!("take's answer is for {}, not `{from}`", taken["from"]);
+            return Err(Refusal::new("other_issue", why));
         }
-        let why = format!("{to}'s {checkout} ({path}) has origin {}, this one's is {origin}", theirs.trim());
-        Err(Refusal::new("other_origin", why))
+        if issue.status == Status::Closed {
+            return Err(Refusal::new("closed", format!("{checkout}#{number} is closed already")));
+        }
+        let named = taken["moved_to"].as_str().unwrap_or_default();
+        let work = match (taken["branch"].as_str(), taken["commit"].as_str()) {
+            (Some(b), Some(c)) => format!(", its work on origin's `{b}` at {c}"),
+            _ => String::new(),
+        };
+        self.note(checkout, number, Author::Factorium, &format!("Moved to `{named}`{work}: it goes on there.")).await?;
+        let shown = self.close(checkout, number, &format!("moved to {named}"), true).await?;
+        Ok(json!({ "moved_to": named, "number": taken["number"], "issue": shown }))
+    }
+
+    /// The number of the issue of `checkout` here, open or closed, moved
+    /// from `from`, if one was.
+    async fn moved_here(&self, checkout: &str, from: &str) -> Answer<Option<u64>> {
+        for r in self.rows(tracker::issues(Some(checkout), true)).await? {
+            if self.issue(checkout, r.number).await?.moved_from.as_deref() == Some(from) {
+                return Ok(Some(r.number));
+            }
+        }
+        Ok(None)
     }
 
     /// Pushes what `issue`'s worktree holds that origin does not, its
     /// changes not committed as one commit on top, to its branch of its
     /// own on origin; `None`: no worktree holds any.
-    async fn carry_work(&self, c: &Checkout, issue: &Issue, to: &str) -> Answer<Option<Carried>> {
+    async fn carry_work(&self, c: &Checkout, issue: &Issue) -> Answer<Option<Carried>> {
         let Some(st) = self.kept_now(c, issue).await? else { return Ok(None) };
         let tree = self.host.git(&st.worktree);
-        let message = format!("Work in progress of {}#{}, not gated: moved to {to}", issue.checkout, issue.number);
+        let (checkout, number) = (&issue.checkout, issue.number);
+        let message = format!("Work in progress of {checkout}#{number}, not gated: moved to another host");
         let commit = tree.snapshot(&message).map_err(fail("git"))?;
-        let branch = format!("factorium/move/{}-{}", issue.checkout, issue.number);
+        let branch = format!("factorium/move/{checkout}-{number}");
         let was = tree.origin_tip(&branch).map_err(fail("git"))?;
         tree.push_requiring(&commit, &branch, was.as_deref()).map_err(fail("git"))?;
         Ok(Some(Carried { branch, commit }))
     }
+}
 
-    /// Files an issue of `checkout` on the factorium `to` reaches, waiting
-    /// for a person from the start, for `waits`, if given; answers its
-    /// number there.
-    fn file_there(&self, to: &str, checkout: &str, title: &str, body: &str, waits: Option<&str>) -> Answer<u64> {
-        let waits = waits.map_or(String::new(), |why| format!(" --waiting-for-human --why={}", quoted(why)));
-        let (checkout, title, body) = (quoted(checkout), quoted(title), quoted(body));
-        let line = format!("factorium issue add {checkout} {title}{waits} --body={body}");
-        let filed = answer_of(&self.ssh(to, &line)?, to)?;
-        let why = || Refusal::new("bad_answer", format!("{to}'s factorium answered no issue number: {filed}"));
-        filed["number"].as_u64().ok_or_else(why)
-    }
+/// This host, as an issue moved from or to it is named.
+fn this_host() -> String {
+    factorium_harness::account::this_machine().unwrap_or_else(|_| "this host".into())
+}
 
-    /// What `line` printed, run on `to` over ssh in its user's login shell,
-    /// so that its PATH is the one a person there has (a shell that is not
-    /// a login one finds no `factorium` where Homebrew is set up by the
-    /// profile).
-    fn ssh(&self, to: &str, line: &str) -> Answer<String> {
-        if to.starts_with('-') || to.trim().is_empty() {
-            return Err(Refusal::new("bad_target", format!("`{to}` names no ssh target")));
-        }
-        let remote = format!("exec \"$SHELL\" -lc {}", quoted(line));
-        let said = self.host.programs().run("ssh", &["-o", "BatchMode=yes", to, &remote]);
-        if said.ok {
-            return Ok(said.out);
-        }
-        let printed = [said.err.trim(), said.out.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>();
-        let command = line.split(" --body=").next().unwrap_or(line);
-        Err(Refusal::new("ssh", format!("`{command}` on {to} failed: {}", printed.join("; "))))
+/// Why an issue that waited for a person at `from`, for `reason` (empty:
+/// none given), waits for one here.
+fn waited_at(from: &str, reason: &str) -> String {
+    match reason {
+        "" => format!("it waited for a person at `{from}`"),
+        r => format!("it waited for a person at `{from}`: {r}"),
     }
 }
 
-/// The JSON `to`'s factorium answered in `out`.
-fn answer_of(out: &str, to: &str) -> Answer<Value> {
-    serde_json::from_str(out)
-        .map_err(|e| Refusal::new("bad_answer", format!("{to}'s factorium answered no JSON ({e}): {out}")))
+/// The issue `input` holds, as `issue move` printed it; refused `bad_move`
+/// for anything else, a refusal of the move's among it.
+fn moving(input: &str) -> Answer<Moving> {
+    let bad = |why: String| Refusal::new("bad_move", why);
+    let v: Value = serde_json::from_str(input).map_err(|e| bad(format!("stdin holds no JSON ({e}): {input:?}")))?;
+    if let Some(e) = v.get("error") {
+        return Err(bad(format!("the move was refused: {e}")));
+    }
+    serde_json::from_value(v).map_err(|e| bad(format!("stdin is not what `issue move` prints ({e})")))
+}
+
+/// Take's answer in `answer`; refused `not_taken` for none, a refusal, or
+/// an answer that names no issue there.
+fn taken(answer: &str) -> Answer<Value> {
+    let no = |why: String| Refusal::new("not_taken", format!("{why}; it waits for a person here"));
+    if answer.trim().is_empty() {
+        return Err(no("stdin is empty: no answer of `issue take` reached it".into()));
+    }
+    let v: Value = serde_json::from_str(answer).map_err(|e| no(format!("stdin holds no JSON ({e}): {answer:?}")))?;
+    if let Some(e) = v.get("error") {
+        return Err(no(format!("`issue take` refused it: {e}")));
+    }
+    if v["moved_to"].as_str().is_none() || v["number"].as_u64().is_none() {
+        return Err(no(format!("`issue take` answered no issue: {v}")));
+    }
+    Ok(v)
 }
 
 /// Whether two origin URLs name one repo: the same host and path, whatever
