@@ -1,0 +1,17 @@
+{
+  "tip": "17387748e7ec22b71dc03a81df282327fa8b1936",
+  "from": "9f988c650aad2b3b55cd9591de9920e5d14f5056",
+  "pool": 2,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/pick.rs:236:5: replace answer -> (Value, String) with (Default::default(), String::new())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/pick.rs:236:5: replace answer -> (Value, String) with (Default::default(), \"xyzzy\".into())",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

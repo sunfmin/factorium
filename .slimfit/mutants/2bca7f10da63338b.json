@@ -1,0 +1,7 @@
+{
+  "tree": "17387748e7ec22b71dc03a81df282327fa8b1936+d1fba762150c532c",
+  "picker": "codex:01a24836-bbeb-7430-94db-96b1fd84e502:default",
+  "author": "claude-code:33b847d3-481c-58b4-99b3-4e76bc53acb3:opus",
+  "none": "Both candidates replace the entire answer with null JSON, which the scenario tests already reject when they read the next command.",
+  "added_lines": 5
+}
