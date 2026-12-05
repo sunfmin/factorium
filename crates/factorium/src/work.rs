@@ -204,10 +204,7 @@ impl App {
     /// issue. Answers the filed issue, its blocks among it.
     pub async fn worker_file(&self, worker: Uuid, checkout: &str, title: &str, body: &str, how: Filing<'_>) -> Answer {
         let st = self.live(worker, Want::Any).await?.started;
-        self.checkout(checkout).await.map_err(|r| match r.code.as_str() {
-            "no_checkout" => not_here(checkout),
-            _ => r,
-        })?;
+        self.checkout(checkout).await.map_err(|r| if r.code == "no_checkout" { not_here(checkout) } else { r })?;
         self.not_duplicate(checkout, Some(&IssueRef::new(&st.checkout, st.number)), how.distinct).await?;
         let mut blocked_by = how.blocked_by.to_vec();
         if checkout == st.checkout && !how.independent {
