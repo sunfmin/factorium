@@ -8,7 +8,7 @@ use crate::admission::{self, Reading};
 use crate::daemon::Daemon;
 use crate::declared::Kind;
 use crate::fits::{self, Fitted};
-use crate::heavy::{HOST, LineJob, Queue};
+use crate::heavy::{HOST, LineJob, Queue, Repair};
 use crate::idle::{Idle, Run};
 use crate::line::{self, Line, Move};
 use crate::settings::{Setting, Settings, Time};
@@ -565,17 +565,14 @@ fn resources(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, S
     for (name, d) in &q.down {
         let declared = s.resources.get(name);
         let probe = declared.and_then(|r| r.probe.as_deref()).unwrap_or_default();
-        let held: Vec<String> = q.holders(name).map(|h| format!("`{}` (entry {})", h.ask.what, h.ask.id)).collect();
         let repair = match (&d.repair, declared.and_then(|r| r.repair.as_deref())) {
             (None, None) => "it declares no repair".to_string(),
-            (None, Some(_)) => format!("its repair waits, as {} holds it and may be using it", held.join(", ")),
-            (Some(r), _) => match &r.ended {
-                None => format!("its repair runs, for {} min", min(now - r.at)),
-                Some((ok, said)) => {
-                    let how = if *ok { "exited 0".to_string() } else { format!("failed, {said}") };
-                    format!("its repair ran {} min ago and {how}, and it is still down", min(now - r.at))
-                }
-            },
+            (None, Some(_)) => format!("its repair waits, as {} holds it and may be using it", q.held_by(name)),
+            (Some(Repair { at, ended: None }), _) => format!("its repair runs, for {} min", min(now - at)),
+            (Some(Repair { at, ended: Some((ok, said)) }), _) => {
+                let how = if *ok { "exited 0".to_string() } else { format!("failed, {said}") };
+                format!("its repair ran {} min ago and {how}, and it is still down", min(now - at))
+            }
         };
         let waiting = q.waiting().filter(|e| q.down_for(e).is_some_and(|(n, _)| n == name)).count();
         add(

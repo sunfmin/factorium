@@ -35,6 +35,12 @@ fn said(ran: &Ran, limit: Duration) -> String {
     }
 }
 
+/// `line` run by the shell in `dir`, ended past `limit`: to run on a blocking thread.
+fn shell(dir: &std::path::Path, line: String, limit: Duration) -> impl FnOnce() -> Ran + Send + 'static {
+    let dir = dir.to_path_buf();
+    move || factorium_host::run(&dir, &line, &[], limit, Priority::Normal, &|_| {}, &|| false)
+}
+
 impl App {
     /// The tick's probes: each declared resource with a probe is probed (but one whose repair
     /// runs), the resources down recorded on the heavy queue, a repair that ended collected, and
@@ -59,9 +65,7 @@ impl App {
             if self.beside_any::<Repairing>(|k| &k.0 == name) {
                 continue;
             }
-            let dir = home.clone();
-            let run = move || factorium_host::run(&dir, &probe, &[], PROBE_LIMIT, Priority::Normal, &|_| {}, &|| false);
-            let ran = tokio::task::spawn_blocking(run).await;
+            let ran = tokio::task::spawn_blocking(shell(&home, probe, PROBE_LIMIT)).await;
             let why = match ran {
                 Ok(ran) if ran.ok => None,
                 Ok(ran) => Some(said(&ran, PROBE_LIMIT)),
@@ -82,10 +86,7 @@ impl App {
         }
         for (name, d) in down.iter_mut().filter(|(name, d)| d.repair.is_none() && q.holders(name).next().is_none()) {
             let Some(repair) = settings.resources.get(name).and_then(|r| r.repair.clone()) else { continue };
-            let dir = home.clone();
-            let run =
-                move || factorium_host::run(&dir, &repair, &[], REPAIR_LIMIT, Priority::Normal, &|_| {}, &|| false);
-            self.beside_add(Work::Repair(Repairing(name.clone(), Task::blocking(run))));
+            self.beside_add(Work::Repair(Repairing(name.clone(), Task::blocking(shell(&home, repair, REPAIR_LIMIT)))));
             d.repair = Some(Repair { at: now, ended: None });
             did.push(json!({ "repairing": name }));
         }

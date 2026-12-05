@@ -30,22 +30,28 @@ async fn finding(w: &World, key: &str) -> Option<String> {
     found.map(|f| f["what"].as_str().unwrap().to_string())
 }
 
-/// Ticks, a minute apart, until `done` says so of a tick's `probed`: answers each tick's.
-async fn ticks_until(w: &World, what: &str, done: impl Fn(&[Value]) -> bool) -> Vec<Value> {
-    let mut all = Vec::new();
-    tokio::time::timeout(STUCK, async {
+/// Ticks, a minute apart, until `done` holds of a tick's `probed`.
+async fn ticking(w: &World, what: &str, mut done: impl AsyncFnMut(&[Value]) -> bool) {
+    let ticks = async {
         loop {
             w.advance(1);
-            let probed = w.tick_alone().await.probed;
-            all.extend(probed.iter().cloned());
-            if done(&probed) {
+            if done(&w.tick_alone().await.probed).await {
                 return;
             }
             tokio::time::sleep(LOOK).await;
         }
+    };
+    tokio::time::timeout(STUCK, ticks).await.unwrap_or_else(|_| panic!("{what}"))
+}
+
+/// Ticks until one's `probed` says `key` of docker: answers what all of them said.
+async fn ticks_until(w: &World, key: &str) -> Vec<Value> {
+    let mut all = Vec::new();
+    ticking(w, key, async |p| {
+        all.extend(p.iter().cloned());
+        has(p, key)
     })
-    .await
-    .unwrap_or_else(|_| panic!("{what}: {all:?}"));
+    .await;
     all
 }
 
@@ -75,35 +81,22 @@ async fn a_gate_asking_for_a_resource_down_waits_while_its_repair_runs_and_lands
     let wk = w.worker_on("web", 1).await;
     w.done(&wk, "f1", "x").await;
     // Its landing's gate asks, and waits for docker.
-    let waits = tokio::time::timeout(STUCK, async {
-        loop {
-            w.advance(1);
-            w.tick_alone().await;
-            let doctor = w.doctor().await;
-            if doctor["heavy"].as_array().unwrap().iter().any(|e| e["waits_for"] == "docker") {
-                return finding(&w, "resource:docker:down").await;
-            }
-            tokio::time::sleep(LOOK).await;
-        }
-    });
-    let what = waits.await.expect("the gate waits for docker").expect("still named");
+    let waits_for = async |_: &[Value]| {
+        let heavy = w.doctor().await["heavy"].as_array().cloned().unwrap();
+        heavy.iter().any(|e| e["waits_for"] == "docker")
+    };
+    ticking(&w, "the gate waits for docker", waits_for).await;
+    let what = finding(&w, "resource:docker:down").await.expect("still named");
     assert!(what.contains("1 waiting for it"), "{what}");
     assert!(!log.exists(), "no gate ran while docker was down");
     // The repair ends: the next tick collects it, probes docker up, and the gate runs green.
     std::fs::write(dir.join("go/release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("the repair ends");
-    let probed = ticks_until(&w, "docker up", |p| has(p, "up")).await;
+    let probed = ticks_until(&w, "up").await;
     assert!(probed.iter().any(|p| p["repaired"] == "docker" && p["ok"] == true), "{probed:?}");
     assert!(finding(&w, "resource:docker:down").await.is_none());
-    tokio::time::timeout(STUCK, async {
-        while !std::fs::read_to_string(&log).unwrap_or_default().contains("green") {
-            w.advance(1);
-            w.tick_alone().await;
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await
-    .expect("the gate runs once docker is up");
+    let green = async |_: &[Value]| std::fs::read_to_string(&log).unwrap_or_default().contains("green");
+    ticking(&w, "the gate runs once docker is up", green).await;
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "green\n", "never red");
 }
 
@@ -135,10 +128,9 @@ async fn a_resource_down_under_a_holder_is_left_to_the_watch_and_repaired_once_i
     let (ran, ()) = tokio::time::timeout(STUCK, async { tokio::join!(holder, looks) }).await.expect("it runs");
     assert_eq!(ran.unwrap()["ok"], true);
     // Its holder gone, the next tick repairs it.
-    let probed = ticks_until(&w, "repairing", |p| has(p, "repairing")).await;
-    assert!(has(&probed, "repairing"), "{probed:?}");
+    ticks_until(&w, "repairing").await;
     tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("the repair ends");
-    ticks_until(&w, "docker up", |p| has(p, "up")).await;
+    ticks_until(&w, "up").await;
     assert!(dir.join("repaired").exists());
     assert!(!finding_keys(&w.doctor().await).iter().any(|k| k.starts_with("resource:docker")));
 }

@@ -426,6 +426,12 @@ impl Queue {
         e.started_at.is_none().then(|| e.asks().into_iter().find_map(down)).flatten()
     }
 
+    /// Who holds resource `name`: each holder's `what` and entry, as a finding names them.
+    pub fn held_by(&self, name: &str) -> String {
+        let by: Vec<String> = self.holders(name).map(|h| format!("`{}` (entry {})", h.ask.what, h.ask.id)).collect();
+        by.join(", ")
+    }
+
     /// Whether named resource `name`'s slots are all held, for `e`: none
     /// is, inside its worker's hold of it, nor ever [`HOST`].
     fn full(&self, e: &Entry, name: &str) -> bool {
@@ -448,9 +454,7 @@ impl Queue {
             return Some(format!("waits for {name}, which is down: {}", d.why));
         }
         if let Some(name) = self.full_for(e) {
-            let by: Vec<String> =
-                self.holders(name).map(|h| format!("`{}` (entry {})", h.ask.what, h.ask.id)).collect();
-            return Some(format!("waits for {name}, held by {}", by.join(", ")));
+            return Some(format!("waits for {name}, held by {}", self.held_by(name)));
         }
         let window = e.ask.window.filter(|_| e.outside(now));
         window.map(|w| format!("waits for its window from {}", &w.shown()[..5]))
