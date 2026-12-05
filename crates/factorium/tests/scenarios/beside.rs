@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use factorium::Tick;
 
-use crate::fixture::{LOOK, STUCK, World, until_file, worker};
+use crate::fixture::{LOOK, STUCK, World, link_bin, until_file, worker};
 
 /// `web`, whose proving declares `toml` (`{long}` a command that holds until
 /// `dir/release`), and a kit; #1 done with a change. Answers #1's worker.
@@ -208,4 +208,60 @@ async fn while_a_landing_runs_beside_the_ticks_the_next_of_its_checkout_stacks_o
     let issues: Vec<_> =
         land_while_it_runs(&w, 2).await.iter().map(|l| l["landed"].as_str().unwrap().to_string()).collect();
     assert_eq!(issues, ["web#1", "web#2"], "then each of web, in its order");
+}
+
+/// Homebrew has `web` 0.0.9 installed, its keg's one program `tool`, linked on PATH.
+fn links_tool(w: &World) {
+    let bin = w.dir.join("brew/Cellar/web/0.0.9/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("tool"), "#!/bin/sh\n").unwrap();
+    let opt = w.dir.join("brew/opt/web");
+    std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(bin.parent().unwrap(), &opt).unwrap();
+    link_bin(&w.dir, "web");
+    w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
+}
+
+/// Homebrew unlinks a formula's keg before it links the new one: a landing's gate that runs
+/// the formula's program in that moment finds it missing. Its red, on `tool: command not found`
+/// while the cut installed `tool`, is the install's, not the change's: the gate runs again, and
+/// the worker is never told red.
+#[tokio::test]
+async fn a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_worker_is_not_told_red() {
+    let w = World::new();
+    links_tool(&w);
+    let (dir, gate) = (w.dir.join("long"), w.dir.join("gate"));
+    std::fs::create_dir_all(&gate).unwrap();
+    let g = gate.display();
+    // #2's first run waits for the install, then finds `tool` gone; a second run passes.
+    let fast = format!(
+        "if test -e b; then echo run >> {g}/runs; fi; if test -e b && ! test -e {g}/rerun; then i=0; \
+         until test -e {g}/installing || [ $i -gt 500 ]; do sleep 0.02; i=$((i+1)); done; touch {g}/rerun; \
+         echo './gate.sh: line 74: tool: command not found'; exit 127; fi"
+    );
+    let toml = format!("[gate]\nfast = \"{fast}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n");
+    declares(&w, &dir, &toml).await;
+    assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
+    until_file(&dir.join("started")).await;
+    done_while_it_runs(&w, 2, &["b"]).await;
+    w.advance(1);
+    assert!(w.tick_alone().await.landed.is_empty(), "#2's gate runs beside the ticks");
+    until_file(&gate.join("runs")).await;
+    let installing = gate.join("installing");
+    let touch = installing.clone();
+    *w.host.while_upgrading.lock().unwrap() = Some(Box::new(move || std::fs::write(touch, "").unwrap()));
+    std::fs::write(dir.join("release"), "").unwrap();
+    tokio::time::timeout(STUCK, async {
+        while !installing.exists() {
+            w.advance(1);
+            w.tick_alone().await;
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .expect("the cut installs while #2's gate runs");
+    let landed = land_while_it_runs(&w, 1).await;
+    assert_eq!(landed[0]["landed"], "web#2", "{landed:?}");
+    assert_eq!(std::fs::read_to_string(gate.join("runs")).unwrap().lines().count(), 2, "its gate ran again");
+    assert_eq!(w.recorded("LayerRed"), 0, "its worker is never told red");
 }

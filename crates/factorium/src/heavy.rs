@@ -176,12 +176,13 @@ pub(crate) trait OnEnded: std::any::Any + Send {
     }
 }
 
-/// A job's steps as they ran, up to the first that failed, and the host's readings at its start
-/// and its end.
+/// A job's steps as they ran, up to the first that failed, the host's readings at its start
+/// and its end, and when it started, on the app's clock.
 #[derive(Default)]
 pub(crate) struct Done {
     pub rans: Vec<Ran>,
     pub load: Loads,
+    pub started_at: Option<i64>,
 }
 
 /// A run beside the ticks and what it is for, kept as one.
@@ -254,7 +255,7 @@ impl App {
             Asker::Worker(worker) => job.of(worker, None),
             Asker::Program => job.of_program(),
         };
-        let Done { mut rans, load } = self.heavy(job, Turn::Wait).await?.waited();
+        let Done { mut rans, load, .. } = self.heavy(job, Turn::Wait).await?.waited();
         let ran = rans.pop().expect("one step");
         Ok(
             serde_json::json!({ "ok": ran.ok, "code": ran.code, "took_ms": ran.took_ms, "tail": ran.tail, "load": load }),
@@ -530,8 +531,10 @@ impl App {
     /// Ends the started `id`, whose steps ran as `rans`: answers them, with its readings.
     async fn ended(&self, id: Uuid, rans: Answer<Vec<Ran>>) -> Answer<Done> {
         let outcome = rans.as_deref().ok().and_then(outcome);
+        let q = self.state::<Heavy>(queue_id()).await?;
+        let started_at = q.running().find(|e| e.ask.id == id).and_then(|e| e.started_at);
         let load = self.end_heavy(End { id, outcome, ..End::default() }).await?;
-        rans.map(|rans| Done { rans, load })
+        rans.map(|rans| Done { rans, load, started_at })
     }
 
     /// Records that the rules this app asks under are the queue's: the daemon's, as it starts.
