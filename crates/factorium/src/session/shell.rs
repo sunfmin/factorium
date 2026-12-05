@@ -18,14 +18,13 @@ enum In {
 pub(super) fn commands(line: &str) -> Vec<Vec<String>> {
     let chars: Vec<char> = line.chars().collect();
     let mut read = Read::default();
-    let mut stack = vec![In::Code(None)];
     // The heredocs whose bodies start at the next newline: each delimiter,
     // and whether its body's lines lose their leading tabs (`<<-`).
     let mut heredocs: Vec<(String, bool)> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         let (c, next) = (chars[i], chars.get(i + 1).copied());
-        let here = *stack.last().unwrap_or(&In::Code(None));
+        let here = *read.stack.last().unwrap_or(&In::Code(None));
         match (here, c) {
             (_, '\\') => {
                 // An escaped char is a char of its word; an escaped newline joins the lines.
@@ -34,22 +33,15 @@ pub(super) fn commands(line: &str) -> Vec<Vec<String>> {
                 }
                 i += 1;
             }
-            (In::Double, '"') => _ = stack.pop(),
+            (In::Double, '"') => _ = read.stack.pop(),
             (_, '$') if next == Some('(') => {
-                read.open();
-                stack.push(In::Code(Some(')')));
+                read.open(In::Code(Some(')')));
                 i += 1;
             }
-            (In::Code(Some('`')), '`') | (In::Code(Some(')')), ')') => {
-                read.close();
-                stack.pop();
-            }
-            (_, '`') => {
-                read.open();
-                stack.push(In::Code(Some('`')));
-            }
+            (In::Code(Some('`')), '`') | (In::Code(Some(')')), ')') => read.close(),
+            (_, '`') => read.open(In::Code(Some('`'))),
             (In::Double, _) => read.word.push(c),
-            (In::Code(_), '"') => stack.push(In::Double),
+            (In::Code(_), '"') => read.stack.push(In::Double),
             (In::Code(_), '\'') => {
                 let end = chars[i + 1..].iter().position(|&q| q == '\'').map_or(chars.len(), |p| i + 1 + p);
                 read.word.extend(&chars[i + 1..end]);
@@ -61,10 +53,7 @@ pub(super) fn commands(line: &str) -> Vec<Vec<String>> {
             (In::Code(_), '<') if next == Some('<') && chars.get(i + 2) != Some(&'<') => {
                 i = heredoc(&chars, i + 2, &mut heredocs) - 1;
             }
-            (In::Code(_), '(') => {
-                read.open();
-                stack.push(In::Code(Some(')')));
-            }
+            (In::Code(_), '(') => read.open(In::Code(Some(')'))),
             (In::Code(_), '\n') => {
                 read.end();
                 for (delimiter, tabs) in heredocs.drain(..) {
@@ -116,6 +105,8 @@ fn heredoc(chars: &[char], mut i: usize, heredocs: &mut Vec<(String, bool)>) -> 
 /// The commands read so far, and the one being read.
 #[derive(Default)]
 struct Read {
+    /// What it is inside of, innermost last; nothing: shell code.
+    stack: Vec<In>,
     done: Vec<Vec<String>>,
     words: Vec<String>,
     word: String,
@@ -138,7 +129,8 @@ impl Read {
     }
 
     /// A substitution or subshell starts: the command it is inside of waits.
-    fn open(&mut self) {
+    fn open(&mut self, inside: In) {
+        self.stack.push(inside);
         let outer = (std::mem::take(&mut self.words), std::mem::take(&mut self.word));
         self.outer.push(outer);
     }
@@ -146,6 +138,7 @@ impl Read {
     /// It ends: its command is read, and the one it was inside of goes on.
     fn close(&mut self) {
         self.end();
+        self.stack.pop();
         if let Some((words, word)) = self.outer.pop() {
             (self.words, self.word) = (words, word);
         }
