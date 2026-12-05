@@ -12,7 +12,6 @@
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared::{self, Gating};
-use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Lines};
 use factorium_domain::line_id;
 use factorium_domain::stack::{
@@ -188,15 +187,16 @@ impl App {
 
     /// Records how the gate of `layer`, in the work dir `here`, ended: green, the layer is
     /// green, its regenerated records amended into its merge; red, the layer is red, its worker
-    /// told once every gate below is green. Ended before its steps did, nothing is recorded: its
-    /// work dir goes, and the next pass's decision lets it leave the stack. A layer that left the
+    /// told once every gate below is green. Ended before its steps did, or red only as an install
+    /// ran ([`App::spoilt`]), nothing is recorded: its work dir goes, and the next pass's decision
+    /// lets it leave the stack, to be stacked and gated again. A layer that left the
     /// stack while its gate ran is let be ([`GreenLayer`], [`RedLayer`]).
     pub(super) async fn layer_gated(
         &self,
         c: &Checkout,
         here: &Git,
         layer: Layer,
-        gated: Result<Gated, Ends>,
+        gated: Result<Gated, String>,
     ) -> Answer<()> {
         let Ok(gated) = gated else { return Ok(()) };
         let (checkout, worker, merged) = (c.name.clone(), layer.worker, layer.merged.clone());

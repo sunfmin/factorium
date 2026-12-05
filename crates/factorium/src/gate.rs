@@ -152,3 +152,52 @@ impl App {
         Ok(path)
     }
 }
+
+/// An install of a cut's formula this process ran, on the app's clock: Homebrew unlinks the keg
+/// before it links the new one, so a gate that runs one of its `programs` in between finds it
+/// missing, whatever its tree holds.
+pub(crate) struct Installed {
+    pub programs: Vec<String>,
+    pub from: i64,
+    pub to: i64,
+}
+
+/// How many installs are kept to judge a gate's red by, the newest.
+const INSTALLS_KEPT: usize = 16;
+
+impl App {
+    /// Notes the install that ran from `from` until now of the formula whose keg is `keg`: each
+    /// program in its `bin`.
+    pub(crate) fn note_install(&self, keg: Option<&std::path::Path>, from: i64) {
+        let Some(bin) = keg.and_then(|k| std::fs::read_dir(k.join("bin")).ok()) else { return };
+        let programs = bin.flatten().map(|p| p.file_name().to_string_lossy().into_owned()).collect();
+        let mut m = self.memory.lock().unwrap();
+        m.installs.push_back(Installed { programs, from, to: self.now() });
+        let past = m.installs.len().saturating_sub(INSTALLS_KEPT);
+        m.installs.drain(..past);
+    }
+
+    /// Why the red of a gate that ran as `done` is an install's, not its tree's: its red step
+    /// says a program an install ran while it ran is missing. It is run again, not recorded.
+    pub(crate) fn spoilt(&self, done: &Done) -> Option<String> {
+        let red = done.rans.last().filter(|r| !r.ok && !r.timed_out)?;
+        let (started, now) = (done.started_at?, self.now());
+        let m = self.memory.lock().unwrap();
+        let during = m.installs.iter().filter(|i| i.from <= now && started <= i.to);
+        let program = during.flat_map(|i| &i.programs).find(|p| missing(&red.said, p))?;
+        Some(format!(
+            "its gate found `{program}` missing as factorium installed it (Homebrew unlinks the keg before \
+             it links the new one): it runs again"
+        ))
+    }
+}
+
+/// Whether a line of `said` says `program` is not there: `not found` or `No such file or
+/// directory`, naming it as a word.
+fn missing(said: &str, program: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || "._-+".contains(c);
+    said.lines().any(|l| {
+        (l.contains("not found") || l.contains("No such file or directory"))
+            && l.split(|c| !word(c)).any(|w| w == program)
+    })
+}

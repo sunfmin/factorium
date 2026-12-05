@@ -258,10 +258,12 @@ impl App {
         let here = self.host.git(&c.path).at(&moving.dir);
         let gated = match ended {
             GateEnded::Answered(gated) => Ok(gated),
-            GateEnded::Beside(Ok(done)) => {
-                Ok(self.gate_ran(&c.name, &here, &moving.rev, false, moving.gating.kind(), done).await?)
-            }
-            GateEnded::Beside(Err(ends)) => Err(ends),
+            // An install's red is no verdict on the tree: nothing is recorded, and it is gated again.
+            GateEnded::Beside(Ok(done)) => match self.spoilt(&done) {
+                Some(why) => Err(why),
+                None => Ok(self.gate_ran(&c.name, &here, &moving.rev, false, moving.gating.kind(), done).await?),
+            },
+            GateEnded::Beside(Err(ends)) => Err(ends.to_string()),
         };
         match moving.then {
             Then::Land { layer } => {
@@ -270,7 +272,7 @@ impl App {
             }
             Then::Promote { base, by_hand, _lock } => match gated {
                 Ok(gated) => self.promote_gated(&c, by_hand, moving.rev, base, &moving.gating, gated).await,
-                Err(ends) => Ok(Err(format!("a move of {} ended while it ran: {ends}", c.name))),
+                Err(why) => Ok(Err(format!("a move of {} ended while it ran: {why}", c.name))),
             },
         }
     }

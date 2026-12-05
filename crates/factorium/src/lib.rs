@@ -284,6 +284,9 @@ struct Memory {
     /// The linked binary not swapped to, as its proof failed, or none, and the version linked;
     /// for the tick to record.
     refusal: Option<factorium_domain::daemon::Swap>,
+    /// The newest installs of a cut's formula this process ran ([`gate::Installed`]): a gate red
+    /// on one of their programs missing as it ran is run again.
+    installs: std::collections::VecDeque<gate::Installed>,
 }
 
 /// The host's clock, as the engine reads it.

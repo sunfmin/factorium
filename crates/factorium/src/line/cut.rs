@@ -120,11 +120,13 @@ impl App {
             let Some(formula) = &formula else { return Ok((tagged, None)) };
             // The daemon's own formula: it sees the new link once the tick ends.
             // It waits, up to 90s, for a tap pushed seconds ago: off the runtime's threads.
-            let (host, f, v) = (self.host.clone(), formula.clone(), version.to_string());
+            let (host, f, v, from) = (self.host.clone(), formula.clone(), version.to_string(), self.now());
             let up = tokio::task::spawn_blocking(move || host.brew().upgrade(&f, &v));
             let up = up.await.unwrap_or_else(|e| Err(format!("brew panicked: {e}")));
-            up.map_err(|e| format!("installing {formula} failed: {e}"))?;
             let keg = self.host.brew().keg(formula, version);
+            // A gate that ran its programs as it installed may have found them missing.
+            self.note_install(keg.as_deref(), from);
+            up.map_err(|e| format!("installing {formula} failed: {e}"))?;
             let proof = self.proves_formula(formula, keg.as_deref());
             if proof.is_none() {
                 // Nothing proves it, so nothing is linked back to: the kegs before it go now.
