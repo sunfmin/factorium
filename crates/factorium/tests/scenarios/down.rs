@@ -12,13 +12,13 @@ use serde_json::Value;
 
 use crate::fixture::{LOOK, STUCK, World, finding_keys, until_file};
 
-/// Declares `docker`, up while `dir/up` exists; its repair waits for `dir/go`, notes `dir/repaired`
-/// and brings it up.
+/// Declares `docker`, up while `dir/up` exists; its repair holds until `dir/go/release`, notes
+/// `dir/repaired` and brings it up.
 async fn declare(w: &World, dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
     let d = dir.display();
     let probe = format!("test -e {d}/up || {{ echo 'Cannot connect to the Docker daemon'; exit 1; }}");
-    let repair = format!("while [ ! -e {d}/go ]; do sleep 0.02; done; touch {d}/repaired {d}/up");
+    let repair = format!("({}) && touch {d}/repaired {d}/up", w.holds(&dir.join("go")));
     let docker = Resource { slots: 4, probe: Some(probe), repair: Some(repair), ..Resource::default() };
     w.app.resource_declare("docker", Some(docker), false).await.unwrap();
 }
@@ -90,7 +90,7 @@ async fn a_gate_asking_for_a_resource_down_waits_while_its_repair_runs_and_lands
     assert!(what.contains("1 waiting for it"), "{what}");
     assert!(!log.exists(), "no gate ran while docker was down");
     // The repair ends: the next tick collects it, probes docker up, and the gate runs green.
-    std::fs::write(dir.join("go"), "").unwrap();
+    std::fs::write(dir.join("go/release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("the repair ends");
     let probed = ticks_until(&w, "docker up", |p| has(p, "up")).await;
     assert!(probed.iter().any(|p| p["repaired"] == "docker" && p["ok"] == true), "{probed:?}");
@@ -113,7 +113,7 @@ async fn a_resource_down_under_a_holder_is_left_to_the_watch_and_repaired_once_i
     let dir = w.dir.join("docker");
     declare(&w, &dir).await;
     std::fs::write(dir.join("up"), "").unwrap();
-    std::fs::write(dir.join("go"), "").unwrap();
+    std::fs::write(dir.join("go/release"), "").unwrap();
     assert!(w.tick_alone().await.probed.is_empty(), "up: nothing to say");
     // A program holds docker; then its VM dies.
     let held = w.dir.join("held");
