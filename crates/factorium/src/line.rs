@@ -439,11 +439,24 @@ impl App {
         };
         let here = self.promotion_dir(c, &tip)?;
         let (mut rev, mut merged) = (tip.clone(), None);
+        // A base moved outside factorium is merged onto the tip, as a landing merges a branch: one
+        // merge commit, conflicts only in the records the gate regenerates taking proving's copy.
         if !git.is_ancestor(&base, &tip) {
-            match self.merge_base(c, git, &here, &tip, &base)? {
-                Ok(m) => (rev, merged, gating) = (here.sha("HEAD").map_err(fail("git"))?, Some(m), Gating::Full),
-                Err(why) => {
+            let records = self.declared(&here, &tip)?.gate.regenerated;
+            let message = format!("Merge {} (moved outside factorium, {}) into {}", c.base, &base[..7], c.proving);
+            match here.merge(&base, &message, &records) {
+                Ok((sha, regenerated)) => {
+                    stack::keep_verdicts(&here, &base, &regenerated)?;
+                    let commits = git.commits(&tip, &base).map_err(fail("git"))?;
+                    let of = line::Merged { base: base.clone(), onto: tip.clone(), commits };
+                    (rev, merged, gating) = (sha, Some(MergedBase { merged: of, regenerated, message }), Gating::Full);
+                }
+                Err(e) => {
                     let _ = self.work_dir_done(LineDir::Promotion, &c.name, &here.dir);
+                    let why = format!(
+                        "the base {base} moved outside factorium and does not merge into the proving tip {tip}: {e}; merge it into {} by hand",
+                        c.proving
+                    );
                     let (checkout, gated, red) = (c.name.clone(), Gating::Full.said(), Some(why.clone()));
                     let promotion = line::Promotion { checkout, tip, base, red, gated, by_hand, merged: None };
                     self.submit::<line::Promote>(promotion).await?;
@@ -454,35 +467,6 @@ impl App {
         let then = Then::Promote { of: Promoting { base, by_hand, merged }, _lock: running };
         let moving = Moving { checkout: c.name.clone(), dir: here.dir, rev, gating, then };
         self.gate_move(c, moving, bound_at, by_hand).await
-    }
-
-    /// Merges `base`, moved outside factorium, onto `c`'s proving `tip` in the promotion's work dir
-    /// `here` (`git` the checkout's), as a landing merges a branch: one merge commit, conflicts
-    /// only in the records the gate regenerates taking proving's copy. Answers the merge, or why
-    /// it does not merge: the red the promotion records.
-    fn merge_base(
-        &self,
-        c: &Checkout,
-        git: &Git,
-        here: &Git,
-        tip: &str,
-        base: &str,
-    ) -> Answer<Result<MergedBase, String>> {
-        let records = self.declared(here, tip)?.gate.regenerated;
-        let commits = git.commits(tip, base).map_err(fail("git"))?;
-        let short = &base[..base.len().min(7)];
-        let message = format!("Merge {} (moved outside factorium, {short}) into {}", c.base, c.proving);
-        match here.merge(base, &message, &records) {
-            Ok((_, regenerated)) => {
-                stack::keep_verdicts(here, base, &regenerated)?;
-                let merged = line::Merged { base: base.to_string(), onto: tip.to_string(), commits };
-                Ok(Ok(MergedBase { merged, regenerated, message }))
-            }
-            Err(e) => Ok(Err(format!(
-                "the base {base} moved outside factorium and does not merge into the proving tip {tip}: {e}; merge it into {} by hand",
-                c.proving
-            ))),
-        }
     }
 
     /// The work dir of the promotion of `c`'s proving `tip`: its mutants' listing runs there, then

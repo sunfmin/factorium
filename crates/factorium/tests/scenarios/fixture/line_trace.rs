@@ -258,15 +258,7 @@ impl Trace {
             "PromotionRed" => {
                 // Red at the merge of a base moved outside, at its gate, or at its push.
                 let gated = self.prom == "gated";
-                if self.outside == Outside::Conflict && !self.moved {
-                    self.step("MoveOutside");
-                    self.moved = true;
-                }
-                if self.outside == Outside::Conflict {
-                    self.step("PromRead");
-                } else {
-                    self.prom_to("read");
-                }
+                self.prom_to("read");
                 self.line(kind, data);
                 let at = if self.outside == Outside::Conflict { "PromMerge" } else { "PromGate" };
                 self.step(if gated { "PromPush" } else { at });
