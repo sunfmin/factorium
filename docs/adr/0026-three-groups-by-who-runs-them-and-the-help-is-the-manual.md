@@ -17,6 +17,14 @@ the code drifts from it.
   `guard`), `factorium worker …` and `factorium watch …`.
 - The guard, the hook a session runs before each tool call
   (`Caller::guard`, ADR 0002), keeps each group to who runs it: the guard lets a worker run only `factorium worker …` and lets only the watch run `factorium watch …`.
+- A worker runs the tracker's reads too, `issue show` and `issue list`,
+  and no other owner command. A gate run under a worker (`worker gate`,
+  `worker exclusive -- ./gate.sh`) inherits its environment, the
+  landing's gate does not: a gate step that read the tracker was refused
+  in the one and answered in the other, so a worker could not see what
+  its landing would find. Reads were let through rather than a `worker`
+  read command added, so a gate's step runs one command line in both,
+  pointed at nothing; every write stays guarded.
 - The watch runs every owner command too but `stop`: it lives under the
   daemon, so the guard refuses `stop` to it, as to workers. It leaves an
   issue to a person with `issue wait-for-human` and releases a hold with

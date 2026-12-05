@@ -416,9 +416,18 @@ fn a_refusal_exits_one_with_its_code() {
 fn a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands() {
     let dir = Dir::new();
     let worker = [("FACTORIUM_WORKER", WORKER)];
+    // The tracker's reads answer a worker, as they answer the landing's gate
+    // a worker's gate run must agree with; every write stays the owner's.
     let (ok, answer) = run_with(&dir, &worker, &["issue", "list"]);
-    assert!(!ok);
-    assert_eq!(answer["error"]["code"], "guarded");
+    assert!(ok, "{answer}");
+    let (ok, answer) = run_with(&dir, &worker, &["issue", "show", "web", "1", "--brief"]);
+    assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_issue")), "{answer}");
+    for write in
+        [&["issue", "comment", "web", "1", "x"][..], &["issue", "close", "web", "1"], &["issue", "wait", "web", "1"]]
+    {
+        let (ok, answer) = run_with(&dir, &worker, write);
+        assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("guarded")), "{write:?}: {answer}");
+    }
     let (ok, answer) = run_with(&dir, &worker, &["issue", "add", "web", "x", "--body-file", "body"]);
     assert!(!ok);
     assert_eq!(answer["error"]["code"], "guarded", "{answer}");
@@ -513,6 +522,12 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     assert_eq!(hook("factorium worker file web follow-up --body-file f --blocked-by web#1@cut", true), Some(0));
     assert_eq!(hook("factorium issue add web follow-up --body-file f", true), Some(2));
     assert_eq!(hook("cd x && factorium issue close web 1", true), Some(2));
+    assert_eq!(
+        hook("factorium issue show web 1 --brief && factorium issue list", true),
+        Some(0),
+        "the tracker's reads"
+    );
+    assert_eq!(hook("factorium issue comment web 1 x", true), Some(2));
     assert_eq!(hook("git push origin HEAD", true), Some(2));
     // Only what runs as a command counts: a word that names factorium is no command.
     assert_eq!(hook("cargo test -p factorium && factorium worker exclusive -- make", true), Some(0));
@@ -552,8 +567,8 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     for command in [
         "true && factorium issue add web x",
         "x; git push",
-        "$(factorium issue list)",
-        "echo \"$(factorium issue list)\"",
+        "$(factorium issue close web 1)",
+        "echo \"$(factorium issue close web 1)\"",
         "echo \"`git push`\"",
         "echo 'a'; git push",
         "(cd x && git push)",

@@ -756,6 +756,44 @@ async fn a_gate_reading_tags_sees_origins_tags_in_the_line_s_work_dirs() {
     assert_eq!(w.remote_tip("web", "main"), landed, "the slow gate is green on proving");
 }
 
+/// A gate step that reads the tracker (`issue show --brief`, as a repo's
+/// gate asks the state of the issues it names) answers the same under a
+/// worker's `worker gate`, whose process carries the worker's environment,
+/// as in the landing's gate, which carries none: once a worker's run went
+/// red there, `guarded`, while the landing's found what it could not see.
+#[tokio::test]
+async fn a_gate_step_reading_the_tracker_answers_the_same_under_worker_gate_as_in_the_landing() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let (dir, under) = (w.dir.display(), w.dir.join("under-worker"));
+    let reads = w.dir.join("reads.sh");
+    let script = format!(
+        "unset FACTORIUM_WORKER FACTORIUM_WATCH\n\
+         if [ -s {dir}/under-worker ]; then export FACTORIUM_WORKER=\"$(cat {dir}/under-worker)\"; fi\n\
+         FACTORIUM_DB='{db}' '{bin}' issue show web 1 --brief > {dir}/answer || {{ cat {dir}/answer; exit 1; }}\n\
+         grep -o '\"title\": \"[^\"]*\"' {dir}/answer >> {dir}/read\n",
+        db = w.db.display(),
+        bin = env!("CARGO_BIN_EXE_factorium"),
+    );
+    std::fs::write(&reads, script).unwrap();
+    w.push_by_hand("web", "proving", "factorium.toml", &format!("[gate]\nfast = \"sh {}\"\n", reads.display()));
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let wk = w.worker_on("web", 1).await;
+    w.commit(&worktree(&wk), "a", "x");
+    std::fs::write(&under, wk["worker"].as_str().unwrap()).unwrap();
+    let gate = w.app.worker_gate(id(&wk)).await.unwrap();
+    assert_eq!(gate["green"], true, "the worker's gate run reads the tracker: {gate}");
+    std::fs::remove_file(&under).unwrap();
+    // Another commit, so the landing gates a tree the worker's run did not.
+    w.done(&wk, "b", "x").await;
+    let t = w.tick().await;
+    assert_eq!(t.landed[0]["landed"], "web#1", "{t:?}");
+    let read = std::fs::read_to_string(w.dir.join("read")).unwrap();
+    assert_eq!(read, "\"title\": \"a\"\n\"title\": \"a\"\n", "one answer under the worker, the same in the landing");
+}
+
 /// A failed cut is owed again only once a commit other than the one it was cut from is promoted.
 #[test]
 fn a_failed_cut_waits_for_a_newer_promotion() {
