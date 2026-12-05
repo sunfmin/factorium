@@ -236,7 +236,10 @@ pub fn answer(picked: &Picked, t: &Taken, target: Option<&str>, quote: fn(&str) 
     let on = target.map_or(String::new(), |r| format!(" --target {}", quote(r)));
     let ids = format!("--picker {} --author {}", quote(&t.id()), quote(&t.author));
     let exclusive = "factorium worker exclusive -- slimfit";
-    let record = format!("{exclusive} ratchet{on}; {exclusive} record-mutants{on} {ids}");
+    // record-mutants reads the picks' run, which a ratchet's measurement
+    // between them would replace: record first, then ratchet.
+    let record = format!("{exclusive} record-mutants{on} {ids}");
+    let ratchet = format!("{exclusive} ratchet{on}");
     let mut said = t.said("picker");
     let what = match picked {
         Picked::Picks(picks) => {
@@ -248,14 +251,15 @@ pub fn answer(picked: &Picked, t: &Taken, target: Option<&str>, quote: fn(&str) 
             said["picks"] = picks.iter().map(|(name, why)| json!({ "name": name, "why": why })).collect();
             let loosen = format!("{exclusive} ratchet{on} --loosen survived_mutants --reason \"<why>\"");
             said["next"] = format!(
-                "{run}; kill any survivor (or loosen it: {loosen}), then {record}; commit .slimfit/ with the change"
+                "{run}; kill any survivor (or loosen it: {loosen}), then {record}; {ratchet}; commit .slimfit/ with the change"
             )
             .into();
             format!("{} picked", picks.len())
         }
         Picked::None(why) => {
             said["none"] = why.as_str().into();
-            said["next"] = format!("{record} --no-mutants {}; commit .slimfit/ with the change", quote(why)).into();
+            said["next"] =
+                format!("{record} --no-mutants {}; {ratchet}; commit .slimfit/ with the change", quote(why)).into();
             "none picked".into()
         }
     };
