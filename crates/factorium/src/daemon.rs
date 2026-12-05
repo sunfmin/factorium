@@ -179,7 +179,7 @@ impl App {
         let first = !std::mem::replace(&mut self.memory.lock().unwrap().ticks, true);
         let start = self.now();
         let mut steps = Steps::at(start);
-        let mut done = self.pass(&mut steps).await;
+        let mut done = Box::pin(self.pass(&mut steps)).await;
         let error = done.as_ref().err().map(Refusal::to_string);
         if error.is_some() {
             // The time since the last step ended is the failing step's, not the proof's.
