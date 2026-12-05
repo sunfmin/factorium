@@ -1,0 +1,21 @@
+{
+  "tip": "67492645914665b98abf4ae08533517d5c1c8f67",
+  "from": "4e24d24db8301808d98e0a399612e46febcd87e7",
+  "pool": 3,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/work.rs:172:5: replace not_here -> Refusal with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:206:9: replace App::worker_file -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:207:61: replace == with != in App::worker_file",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
