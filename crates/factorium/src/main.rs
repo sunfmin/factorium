@@ -97,7 +97,8 @@ fn main() -> ExitCode {
     );
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("a tokio runtime");
     let caller = Caller::here();
-    let answer = caller.may_run(matches.subcommand_name().unwrap_or(""));
+    let (top, sub) = matches.subcommand().map_or(("", ""), |(top, m)| (top, m.subcommand_name().unwrap_or("")));
+    let answer = caller.may_run(top, sub);
     match answer.and_then(|()| runtime.block_on(run(cli, caller))) {
         Ok(answer) => {
             println!("{answer:#}");

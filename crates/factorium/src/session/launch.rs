@@ -37,6 +37,10 @@ const WORKER_RULES: &str = include_str!("worker_rules.md");
 /// The rules the watch is given; its brief too.
 const WATCH_RULES: &str = include_str!("watch_rules.md");
 
+/// The `issue` subcommands a worker runs too: they read the tracker and
+/// change nothing, as a repo's gate reads it (docs/adr/0026).
+const TRACKER_READS: [&str; 2] = ["show", "list"];
+
 /// Who runs a command, by the environment its session was started with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Caller {
@@ -77,18 +81,26 @@ impl Caller {
         }
     }
 
-    /// Refuses the top command `command` (`worker`, `issue`, …) if it may
-    /// not run it: a worker runs only `worker`, and only the watch `watch`.
-    pub fn may_run(&self, command: &str) -> Answer<()> {
+    /// Refuses the top command `command` (`worker`, `issue`, …), its
+    /// subcommand `sub` (`show`, or "" for none), if it may not run it: a
+    /// worker runs only `worker` and the tracker's reads ([`TRACKER_READS`]),
+    /// and only the watch `watch`.
+    pub fn may_run(&self, command: &str, sub: &str) -> Answer<()> {
         match (command, self) {
             ("worker" | "guard", _) => Ok(()),
+            // A gate run under a worker carries its environment: a read of the
+            // tracker answers it as it answers the landing's gate, which carries none.
+            ("issue", Caller::Worker(_)) if TRACKER_READS.contains(&sub) => Ok(()),
             // The watch lives under the daemon: stopping it ends the watch too.
             ("stop", Caller::Worker(_) | Caller::Watch) => Err(Refusal::new(
                 "guarded",
                 "the daemon is not stopped from a session: it swaps to a newly installed binary on its own, \
                  between ticks, after any cut (`factorium cut` included)",
             )),
-            (_, Caller::Worker(_)) => Err(Refusal::new("guarded", "a worker runs only `factorium worker …`")),
+            (_, Caller::Worker(_)) => Err(Refusal::new(
+                "guarded",
+                "a worker runs only `factorium worker …` and the tracker's reads, `issue show` and `issue list`",
+            )),
             ("watch", Caller::Owner) => Err(Refusal::new("guarded", "only the watch runs `factorium watch …`")),
             _ => Ok(()),
         }
@@ -134,7 +146,7 @@ impl Caller {
             }
             let Some(command) = words.next() else { continue };
             match command.rsplit('/').next() {
-                Some("factorium") => self.may_run(words.next().unwrap_or(""))?,
+                Some("factorium") => self.may_run(words.next().unwrap_or(""), words.next().unwrap_or(""))?,
                 Some("git") if matches!(self, Caller::Worker(_)) => {
                     // The subcommand: past git's own options, `-C dir` and `-c x=y` taking a word.
                     while let Some(w) = words.next() {
