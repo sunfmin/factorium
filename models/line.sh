@@ -27,7 +27,7 @@ case "${1:-}" in
     truefit model line-run --trace "$file" | jq '.trace | del(.output)'
     ;;
   broken)
-    broken models/Line.tla models/LineTwo.cfg models/Line.cfg models/LineAmend.cfg models/LineEnd.cfg models/LineLive.cfg models/LineCut.cfg
+    broken models/Line.tla models/LineTwo.cfg models/Line.cfg models/LineAmend.cfg models/LineEnd.cfg models/LineLive.cfg models/LineCut.cfg models/LineOutside.cfg
     ;;
   finding)
     expect "$(check models/Line.tla models/LineTwoFinding.cfg none)" OneAtATime "two daemons, which the lock rules out (models/LineTwoFinding.cfg)"

@@ -4,7 +4,7 @@ use serde_json::json;
 
 use factorium::LineDir;
 use factorium::host::Host;
-use factorium_domain::line::{Bounds, Due, Line, LineEvent, Look, Move, NotDue};
+use factorium_domain::line::{self, Bounds, Due, Line, LineEvent, Look, Move, NotDue};
 
 use crate::fixture::{CLAUDE, NEEDS_NEWER, World, findings, id, proved, worker, worktree};
 
@@ -840,6 +840,24 @@ async fn a_gate_step_reading_the_tracker_answers_the_same_under_worker_gate_as_i
     assert_eq!(t.landed[0]["landed"], "web#1", "{t:?}");
     let read = std::fs::read_to_string(w.dir.join("read")).unwrap();
     assert_eq!(read, "\"title\": \"a\"\n\"title\": \"a\"\n", "one answer under the worker, the same in the landing");
+}
+
+/// A promotion of a base moved outside merged onto the proving tip promotes the landings up to the
+/// tip it merged onto, and the merge itself when a landing lands as it (merged onto it already:
+/// models/Line.tla, PromRecord); one landed onto the merge since waits for the next.
+#[test]
+fn a_promoted_merge_of_the_base_promotes_up_to_what_it_merged_onto_or_itself() {
+    let merged = || Some(line::Merged { base: "o".into(), onto: "a".into(), commits: vec!["o write x".into()] });
+    let mut l = Line::default();
+    l.apply(LineEvent::Landed { number: 1, commit: "a".into(), at: 0 });
+    l.apply(LineEvent::Landed { number: 2, commit: "b".into(), at: 1 });
+    l.apply(LineEvent::Promoted { tip: "m".into(), at: 2, gated: None, by_hand: None, merged: merged() });
+    assert_eq!(l.unpromoted.iter().map(|x| x.commit.as_str()).collect::<Vec<_>>(), ["b"], "b is on the merge");
+    let mut l = Line::default();
+    l.apply(LineEvent::Landed { number: 1, commit: "a".into(), at: 0 });
+    l.apply(LineEvent::Landed { number: 1, commit: "m".into(), at: 1 });
+    l.apply(LineEvent::Promoted { tip: "m".into(), at: 2, gated: None, by_hand: None, merged: merged() });
+    assert!(l.unpromoted.is_empty(), "{:?}", l.unpromoted);
 }
 
 /// A failed cut is owed again only once a commit other than the one it was cut from is promoted.

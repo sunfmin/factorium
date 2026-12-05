@@ -459,11 +459,13 @@ PromPush(p) ==
     /\ UNCHANGED <<outside, proving, fast, slow, unpromoted, uncut, promoted, cuts, deaths>>
 
 \* line.promote (Promoted): every landing up to the tip is promoted with
-\* it (up to the tip a base was merged onto); nothing landed since the last promotion is refused.
+\* it (a merge of a base moved outside the line does not hold: up to the
+\* tip it was merged onto); nothing landed since the last promotion is refused.
 PromRecord(p) ==
     LET r == promotion[p]
-        n == IF \E i \in DOMAIN unpromoted : unpromoted[i] = r.from
-             THEN CHOOSE i \in DOMAIN unpromoted : unpromoted[i] = r.from
+        Pos(c) == CHOOSE i \in DOMAIN unpromoted : unpromoted[i] = c
+        n == IF r.tip \in Range(unpromoted) THEN Pos(r.tip)
+             ELSE IF r.from \in Range(unpromoted) THEN Pos(r.from)
              ELSE Len(unpromoted)
     IN
     /\ r.pc = "pushed"
@@ -497,7 +499,7 @@ CutMake(d) ==
     /\ IF uncut = <<>> THEN failing' = TRUE /\ UNCHANGED <<outside, cuts, uncut>>
        ELSE /\ cuts' = cuts \cup {cutting[d].commit}
             /\ uncut' = IF Bug = "cut_clears" THEN <<>>
-                         ELSE SelectSeq(uncut, LAMBDA x : ~IsPrefix(x, cutting[d].commit))
+                         ELSE SelectSeq(uncut, LAMBDA x : ~Ancestor(x, cutting[d].commit))
             /\ UNCHANGED failing
     /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, unpromoted,
                    promoted, red, stack, push, promotion, lock, deaths, lost, told, ends>>

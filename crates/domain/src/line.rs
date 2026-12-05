@@ -113,11 +113,12 @@ impl Line {
             }
             LineEvent::PromotionRed { tip, why } => s.red = Some((tip, why)),
             LineEvent::Promoted { tip, at, gated, by_hand, merged } => {
-                // Everything landed up to the tip is promoted with it; up to the proving tip a
-                // base moved outside was merged onto, when the tip is that merge.
-                let onto = merged.map(|m| m.onto);
-                let at_tip = |l: &Landing| l.commit == tip || onto.as_ref() == Some(&l.commit);
-                let n = s.unpromoted.iter().position(at_tip).map_or(s.unpromoted.len(), |i| i + 1);
+                // Everything landed up to the tip is promoted with it; when the tip is a merge
+                // of a base moved outside the line does not hold (a landing merged onto it
+                // already lands as it), up to the proving tip it was merged onto.
+                let held = |c: &str| s.unpromoted.iter().position(|l| l.commit == c);
+                let n = held(&tip).or_else(|| merged.and_then(|m| held(&m.onto)));
+                let n = n.map_or(s.unpromoted.len(), |i| i + 1);
                 s.uncut.extend(s.unpromoted.drain(..n));
                 // A newer commit on the base may hold the fix: its cut is owed again.
                 if s.cut_failed.as_ref().is_some_and(|f| f.commit.as_ref() != Some(&tip)) {
