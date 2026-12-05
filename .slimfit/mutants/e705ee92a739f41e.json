@@ -1,0 +1,33 @@
+{
+  "tree": "267afad820a37352227ad80b4f1b4d3cd9405636+d1fba762150c532c",
+  "picker": "codex:01a24716-bf46-7773-a3e5-1fd25ab56283:default",
+  "author": "claude-code:8650c61f-1400-5605-91b5-05f85c8c1e49:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line.rs:55:5: replace follow_base -> Option<Value> with None",
+        "why": "The successful merge scenario checks both remote refs, so the owner's local checkout could fail to follow the promoted merge unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:165:9: replace App::work_dir_done -> Result<(), String> with Ok(())",
+        "why": "The conflict scenario checks the red finding and both remote refs, so skipping cleanup of the failed merge's work directory could go unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:142:9: replace App::keep_output -> Result<PathBuf, String> with Ok(Default::default())",
+        "why": "The fast-gate failure scenario checks the red summary and retry suppression, so losing the saved gate output could go unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/line.rs:606: a_base_moved_outside_factorium_turns_promotion_red_and_stays"
+    ]
+  },
+  "added_lines": 95
+}

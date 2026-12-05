@@ -1,0 +1,49 @@
+{
+  "tip": "267afad820a37352227ad80b4f1b4d3cd9405636",
+  "from": "ddc50058da846bff64465cb5681e71aa8998bd7f",
+  "pool": 27,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line.rs:444:12: delete ! in App::promote_tip",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:325:5: replace keep_verdicts -> Answer<()> with Answer::new(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/line.rs:121:60: replace + with - in Line::apply",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:424:9: replace App::promote_tip -> Answer<Did> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/line.rs:119:80: replace == with != in Line::apply",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:436:73: replace == with != in App::promote_tip",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:325:5: replace keep_verdicts -> Answer<()> with Answer::from(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:276:9: replace App::gate_ended -> Answer<Did> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:424:9: replace App::promote_tip -> Answer<Did> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:495:9: replace App::promote_gated -> Answer<Did> with Answer::new()",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
