@@ -602,31 +602,79 @@ async fn the_clones_the_line_ran_in_before_are_retired_as_the_daemon_starts_thei
     assert!(cache.join("debug/built").exists());
 }
 
-#[tokio::test]
-async fn a_base_moved_outside_factorium_turns_promotion_red_and_stays() {
-    let w = World::new();
+/// web with #1 landed and waiting for its promotion's bound (#2 keeps the checkout busy), once
+/// someone pushed `file` (`text`) to the base by hand: the base commit they pushed.
+async fn moved_outside(w: &World, file: &str, text: &str) -> String {
     w.checkout("web").await;
     w.kit().await;
     let why = w.app.promote("web").await.unwrap()["why"].as_str().unwrap().to_string();
     assert!(why.contains("nothing to promote"), "{why}");
-    // #2 keeps the checkout busy, so #1's landing waits for the bound.
     w.app.settings_set(Some("silent_bound"), Some(100_000)).await.unwrap();
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.tick().await;
     w.lands("web", 1, "a").await;
-    // Someone pushes to the base by hand.
-    w.push_by_hand("web", "main", "hotfix", "x");
-    let moved = w.remote_tip("web", "main");
+    w.push_by_hand("web", "main", file, text);
     w.advance(61);
+    w.remote_tip("web", "main")
+}
+
+#[tokio::test]
+async fn a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted() {
+    let w = World::new();
+    let moved = moved_outside(&w, "hotfix", "x").await;
+    let proving = w.remote_tip("web", "proving");
+    let t = w.tick().await;
+    let done = t.lines.iter().find(|l| l["promoted"] == "web").unwrap_or_else(|| panic!("{:?}", t.lines));
+    // The base fast-forwarded to a merge of it onto proving, which proving holds too.
+    let tip = done["tip"].as_str().unwrap();
+    assert_eq!((w.remote_tip("web", "main"), w.remote_tip("web", "proving")), (tip.to_string(), tip.to_string()));
+    let remote = w.dir.join("remotes/web.git");
+    let parents = w.git(&remote, &["rev-list", "--parents", "-n1", tip]).unwrap();
+    assert_eq!(
+        parents.split(' ').skip(1).collect::<Vec<_>>(),
+        [proving.as_str(), moved.as_str()],
+        "a merge, no rebase"
+    );
+    let subject = w.git(&remote, &["log", "-1", "--format=%s", tip]).unwrap();
+    assert!(subject.contains("Merge main (moved outside factorium"), "{subject}");
+    // Both gates ran on it, and the promotion records what it merged.
+    assert_eq!(done["gated"], "fast gate and slow steps", "{done}");
+    let merged = &done["merged"];
+    assert_eq!((&merged["base"], &merged["onto"]), (&json!(moved), &json!(proving)), "{done}");
+    assert!(merged["commits"][0].as_str().unwrap().ends_with("write hotfix"), "{done}");
+    let why = w.app.promote("web").await.unwrap()["why"].as_str().unwrap().to_string();
+    assert!(why.contains("nothing to promote"), "#1 is promoted with the merge: {why}");
+    assert!(findings(&w.app.doctor().await.unwrap()).is_empty());
+}
+
+#[tokio::test]
+async fn a_base_moved_outside_that_does_not_merge_into_proving_turns_promotion_red_and_stays() {
+    let w = World::new();
+    // #1 wrote `a` too: the two conflict.
+    let moved = moved_outside(&w, "a", "theirs").await;
+    let proving = w.remote_tip("web", "proving");
     let t = w.tick().await;
     let red = t.lines.iter().find(|l| l["promotion"] == "web").expect("a promotion ran");
-    assert!(red["red"].as_str().unwrap().contains("moved outside factorium"), "{red}");
-    assert_eq!(w.remote_tip("web", "main"), moved, "the base is not moved over");
+    let why = red["red"].as_str().unwrap();
+    assert!(why.contains("moved outside factorium") && why.contains("conflicts in: a"), "{red}");
+    assert_eq!((w.remote_tip("web", "main"), w.remote_tip("web", "proving")), (moved, proving), "nothing pushed");
     let doctor = w.app.doctor().await.unwrap();
-    assert!(findings(&doctor)[0]["what"].as_str().unwrap().contains("slow gate is red"), "{doctor}");
+    assert!(findings(&doctor)[0]["what"].as_str().unwrap().contains("conflicts in: a"), "{doctor}");
     assert!(w.tick().await.lines.is_empty(), "the same tip is not tried again");
+}
+
+#[tokio::test]
+async fn a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red() {
+    let w = World::new();
+    let moved = moved_outside(&w, "RED", "x").await;
+    let proving = w.remote_tip("web", "proving");
+    let t = w.tick().await;
+    let red = t.lines.iter().find(|l| l["promotion"] == "web").expect("a promotion ran");
+    assert!(red["red"].as_str().unwrap().starts_with("fast gate and slow steps"), "{red}");
+    assert_eq!((w.remote_tip("web", "main"), w.remote_tip("web", "proving")), (moved, proving), "nothing pushed");
+    assert!(w.tick().await.lines.is_empty(), "red on the proving tip: not tried again");
 }
 
 #[tokio::test]
@@ -799,13 +847,13 @@ async fn a_gate_step_reading_the_tracker_answers_the_same_under_worker_gate_as_i
 fn a_failed_cut_waits_for_a_newer_promotion() {
     let mut l = Line::default();
     l.apply(LineEvent::Landed { number: 1, commit: "a".into(), at: 0 });
-    l.apply(LineEvent::Promoted { tip: "a".into(), at: 0, gated: None, by_hand: None });
+    l.apply(LineEvent::Promoted { tip: "a".into(), at: 0, gated: None, by_hand: None, merged: None });
     let (version, why, commit) = ("v0.1.0".to_string(), "x".to_string(), Some("a".to_string()));
     l.apply(LineEvent::CutFailed { version, why, commit, retry_from: None });
-    l.apply(LineEvent::Promoted { tip: "a".into(), at: 1, gated: None, by_hand: None });
+    l.apply(LineEvent::Promoted { tip: "a".into(), at: 1, gated: None, by_hand: None, merged: None });
     assert!(l.cut_failed.is_some(), "the same commit holds no fix");
     l.apply(LineEvent::Landed { number: 2, commit: "b".into(), at: 2 });
-    l.apply(LineEvent::Promoted { tip: "b".into(), at: 3, gated: None, by_hand: None });
+    l.apply(LineEvent::Promoted { tip: "b".into(), at: 3, gated: None, by_hand: None, merged: None });
     assert!(l.cut_failed.is_none());
     let bounds = Bounds { promotion: 10, cut: 10, lead: 0, cut_retry: 0 };
     let look = Look { now: 4, idle: true, asks: Vec::new(), bounds, by_hand: false };
@@ -817,7 +865,7 @@ fn a_failed_cut_waits_for_a_newer_promotion() {
 fn a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0() {
     let mut l = Line::default();
     l.apply(LineEvent::Landed { number: 1, commit: "a".into(), at: 0 });
-    l.apply(LineEvent::Promoted { tip: "a".into(), at: 0, gated: None, by_hand: None });
+    l.apply(LineEvent::Promoted { tip: "a".into(), at: 0, gated: None, by_hand: None, merged: None });
     let (version, why, commit) = ("v0.1.0".to_string(), "x".to_string(), Some("a".to_string()));
     l.apply(LineEvent::CutFailed { version, why, commit, retry_from: Some(10) });
     let due = |cut_retry, now| {

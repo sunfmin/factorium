@@ -12,6 +12,12 @@
 (* commit itself (`git merge --no-ff` of a merged branch is "Already up to *)
 (* date").                                                                 *)
 (*                                                                         *)
+(* The base may move outside factorium once (`Outside`): someone pushes a  *)
+(* commit, `Out`, onto it. A promotion that finds the base not an ancestor *)
+(* of the proving tip merges it onto the tip (ADR 0034): the merge holds   *)
+(* `Out` after what the tip holds, so ancestry is that of the commits      *)
+(* without `Out`, and `Out` held by both (Ancestor).                       *)
+(*                                                                         *)
 (* The landings are stacked (ADR 0019; crates/domain/src/stack.rs,         *)
 (* crates/factorium/src/line/stack.rs): every worker that asks to land is  *)
 (* merged onto the merge below it, the first onto the proving tip; their   *)
@@ -57,17 +63,25 @@ CONSTANTS
     MaxLost,    \* how many pushes' answers are lost
     EndSplit,   \* the worker's end recorded before its issue's close, as two steps
     Regenerates, \* a merge may take records its gate regenerates from the copy below
+    Outside,    \* the base may move outside factorium, once
     Bug         \* "none", or a broken variant
 
 CLI == "cli"
 Procs == Daemons \cup {CLI}
 None == <<0>>   \* no commit: no worker's slot is 0
 Amended == 0    \* after a merge: its regenerated records amended into it
+Out == -1       \* the commit pushed onto the base outside factorium
 
 Range(s) == {s[i] : i \in DOMAIN s}
 IsPrefix(a, b) == Len(a) <= Len(b) /\ SubSeq(b, 1, Len(a)) = a
 Drop(s, x) == SelectSeq(s, LAMBDA y : y # x)
 Below(s, i) == SubSeq(s, 1, i - 1)
+\* `a` is an ancestor of `b` (git merge-base --is-ancestor): what `a` holds
+\* but `Out` is a prefix of what `b` holds but `Out`, and `b` holds `Out` if `a` does.
+NoOut(s) == SelectSeq(s, LAMBDA x : x # Out)
+Ancestor(a, b) == IsPrefix(NoOut(a), NoOut(b)) /\ (Out \in Range(a) => Out \in Range(b))
+\* The base `b` merged onto the tip `t`: `t`, then what of `b` it lacks.
+Merge(t, b) == IF Out \in Range(b) /\ Out \notin Range(t) THEN Append(t, Out) ELSE t
 
 VARIABLES
     proving,     \* the remote's proving tip
@@ -92,17 +106,18 @@ VARIABLES
     lost,        \* pushes whose answer was lost
     failing,     \* the daemon's tick failed on a refused command
     told,        \* of each red told, the gates below its layer as it left
-    ends         \* ends[w]: how often the code ended worker w landed
+    ends,        \* ends[w]: how often the code ended worker w landed
+    outside      \* the base commit pushed outside factorium (None: none)
 
 vars == <<proving, base, fast, slow, status, asks, dones, closed, unpromoted,
           uncut, promoted, red, cuts, stack, push, promotion, cutting, lock,
-          deaths, lost, failing, told, ends>>
+          deaths, lost, failing, told, ends, outside>>
 
 IdleD == [pc |-> "idle", ls |-> <<>>, k |-> 0, w |-> 0, below |-> {}]
-IdleP == [pc |-> "idle", tip |-> None, base |-> None]
+IdleP == [pc |-> "idle", tip |-> None, from |-> None, base |-> None]
 IdleC == [pc |-> "idle", commit |-> None]
 
-Commit == Seq(Workers \cup {Amended})
+Commit == Seq(Workers \cup {Amended, Out})
 Layer == [w : Workers, on : Commit, merged : Commit, regen : BOOLEAN,
           gate : {"runs", "green", "red"}, commit : Commit]
 
@@ -114,8 +129,8 @@ TypeOK ==
     /\ push \in [Daemons -> [pc : {"idle", "pushed", "recorded", "ended", "landed", "stale", "red"},
                              ls : Seq(Layer), k : Nat, w : Workers \cup {0},
                              below : SUBSET {"runs", "green", "red"}]]
-    /\ promotion \in [Procs -> [pc : {"idle", "read", "gated", "pushed"},
-                                tip : Commit, base : Commit]]
+    /\ promotion \in [Procs -> [pc : {"idle", "read", "gated", "proving", "pushed"},
+                                tip : Commit, from : Commit, base : Commit]]
     /\ lock \in Procs \cup {""}
     /\ ends \in [Workers -> Nat]
 
@@ -132,6 +147,7 @@ Init ==
     /\ cutting = [d \in Daemons |-> IdleC]
     /\ lock = "" /\ deaths = 0 /\ lost = 0 /\ failing = FALSE
     /\ told = {} /\ ends = [w \in Workers |-> 0]
+    /\ outside = None
 
 -----------------------------------------------------------------------------
 (* A worker.                                                               *)
@@ -142,7 +158,7 @@ Done(w) ==
     /\ status' = [status EXCEPT ![w] = "landing"]
     /\ asks' = Append(asks, w)
     /\ dones' = [dones EXCEPT ![w] = @ + 1]
-    /\ UNCHANGED <<proving, base, fast, slow, closed, unpromoted, uncut, promoted,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, closed, unpromoted, uncut, promoted,
                    red, cuts, stack, push, promotion, cutting, lock, deaths, lost,
                    failing, told, ends>>
 
@@ -157,7 +173,7 @@ Red(w) == /\ status' = [status EXCEPT ![w] = "working"]
 \* records, or the red told, taken whole before any other move of the tick.
 \* The gates and the other moves' steps run beside the ticks, so any of
 \* them goes on meanwhile.
-InTick(d) == push[d].pc # "idle" \/ promotion[d].pc \in {"gated", "pushed"}
+InTick(d) == push[d].pc # "idle" \/ promotion[d].pc \in {"gated", "proving", "pushed"}
 Settle(d) == push' = [push EXCEPT ![d] = IdleD]
 
 Stacked(w) == \E i \in DOMAIN stack : stack[i].w = w
@@ -185,7 +201,7 @@ StackOn(d) ==
             stack' = Append(stack, [w |-> w, on |-> on, merged |-> merged,
                                     regen |-> regen \/ (stack # <<>> /\ stack[Len(stack)].regen),
                                     gate |-> "runs", commit |-> merged])
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, closed, unpromoted,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, unpromoted,
                    uncut, promoted, red, cuts, push, promotion, cutting, lock, deaths,
                    lost, failing, told, ends>>
 
@@ -207,7 +223,7 @@ StackGate(d) ==
               \/ /\ l.merged \notin fast
                  /\ IF Bug = "push_red" THEN Ended("green", amended) ELSE Ended("red", l.merged)
                  /\ UNCHANGED fast
-    /\ UNCHANGED <<proving, base, slow, status, asks, dones, closed, unpromoted, uncut,
+    /\ UNCHANGED <<outside, proving, base, slow, status, asks, dones, closed, unpromoted, uncut,
                    promoted, red, cuts, push, promotion, cutting, lock, deaths, lost,
                    failing, told, ends>>
 
@@ -221,14 +237,14 @@ StackPush(d) ==
     /\ ~InTick(d) /\ L # <<>>
     /\ IF Bug # "unchecked" /\ \E i \in DOMAIN L : status[L[i].w] # "landing"
        THEN /\ stack' = From(L[CHOOSE i \in DOMAIN L : status[L[i].w] # "landing"].w)
-            /\ UNCHANGED <<proving, push, lost>>
+            /\ UNCHANGED <<outside, proving, push, lost>>
        ELSE IF proving = L[1].on \/ Bug = "no_lease"
        THEN /\ proving' = L[Len(L)].commit
             /\ \/ /\ push' = [push EXCEPT ![d] = [IdleD EXCEPT !.pc = "pushed", !.ls = L, !.k = 1]]
-                  /\ UNCHANGED <<stack, lost>>
+                  /\ UNCHANGED <<outside, stack, lost>>
                \/ lost < MaxLost /\ lost' = lost + 1 /\ stack' = <<>> /\ UNCHANGED push
-       ELSE stack' = <<>> /\ UNCHANGED <<proving, push, lost>>
-    /\ UNCHANGED <<base, fast, slow, status, asks, dones, closed, unpromoted, uncut,
+       ELSE stack' = <<>> /\ UNCHANGED <<outside, proving, push, lost>>
+    /\ UNCHANGED <<outside, base, fast, slow, status, asks, dones, closed, unpromoted, uncut,
                    promoted, red, cuts, promotion, cutting, lock, deaths, failing, told, ends>>
 
 \* The layer of the push being recorded, and the commit it lands as: the
@@ -251,7 +267,7 @@ LandRecord(d) ==
        THEN failing' = TRUE /\ Settle(d) /\ UNCHANGED unpromoted
        ELSE /\ unpromoted' = IF Landed(c) THEN unpromoted ELSE Append(unpromoted, c)
             /\ push' = [push EXCEPT ![d].pc = "recorded"] /\ UNCHANGED failing
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, closed, uncut,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, uncut,
                    promoted, red, cuts, stack, promotion, cutting, lock, deaths, lost, told, ends>>
 
 \* App::end_worker (life.rs `finish`): the worker recorded landed
@@ -263,20 +279,20 @@ LandEnd(d) ==
     /\ ends' = [ends EXCEPT ![w] = @ + 1]
     /\ IF status[w] = "landed"
        \* GreenLanding refuses a worker that ended: the tick fails.
-       THEN failing' = TRUE /\ Settle(d) /\ UNCHANGED <<status, asks, closed>>
+       THEN failing' = TRUE /\ Settle(d) /\ UNCHANGED <<outside, status, asks, closed>>
        ELSE /\ status' = [status EXCEPT ![w] = "landed"]
             /\ asks' = Drop(asks, w)
             /\ IF EndSplit THEN push' = [push EXCEPT ![d].pc = "ended"] /\ UNCHANGED closed
                ELSE closed' = closed \cup {w} /\ NextLayer(d)
             /\ UNCHANGED failing
-    /\ UNCHANGED <<proving, base, fast, slow, dones, unpromoted, uncut, promoted,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, dones, unpromoted, uncut, promoted,
                    red, cuts, stack, promotion, cutting, lock, deaths, lost, told>>
 
 LandClose(d) ==
     /\ push[d].pc = "ended"
     /\ closed' = closed \cup {At(d).w}
     /\ NextLayer(d)
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, unpromoted, uncut,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, unpromoted, uncut,
                    promoted, red, cuts, stack, promotion, cutting, lock, deaths, lost,
                    failing, told, ends>>
 
@@ -296,7 +312,7 @@ StackLanded(d) ==
                                            THEN [IdleD EXCEPT !.pc = "stale", !.w = rest[1].w] ELSE IdleD]
             /\ UNCHANGED failing
        ELSE failing' = TRUE /\ Settle(d) /\ UNCHANGED stack
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, closed, unpromoted, uncut,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, unpromoted, uncut,
                    promoted, red, cuts, promotion, cutting, lock, deaths, lost, told, ends>>
 
 \* Unstacked: the layers on the unamended merge leave, to stack again.
@@ -304,7 +320,7 @@ StackStale(d) ==
     /\ push[d].pc = "stale"
     /\ stack' = From(push[d].w)
     /\ Settle(d)
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, closed, unpromoted, uncut,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, unpromoted, uncut,
                    promoted, red, cuts, promotion, cutting, lock, deaths, lost, failing, told, ends>>
 
 \* App::land_stack (Stack::red): the first layer not green, if its gate is
@@ -318,7 +334,7 @@ StackRed(d) ==
         /\ stack' = Below(stack, i)
         /\ push' = [push EXCEPT ![d] = [IdleD EXCEPT !.pc = "red", !.w = stack[i].w,
                                          !.below = {stack[j].gate : j \in 1..(i - 1)}]]
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, closed, unpromoted, uncut,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, unpromoted, uncut,
                    promoted, red, cuts, promotion, cutting, lock, deaths, lost, failing, told, ends>>
 
 \* RedLanding, of a worker that still asks to land.
@@ -327,9 +343,9 @@ TellRed(d) ==
     /\ push[d].pc = "red"
     /\ IF status[w] = "landing" /\ Bug # "red_untold"
        THEN Red(w) /\ told' = told \cup {push[d].below}
-       ELSE UNCHANGED <<status, asks, told>>
+       ELSE UNCHANGED <<outside, status, asks, told>>
     /\ Settle(d)
-    /\ UNCHANGED <<proving, base, fast, slow, dones, closed, unpromoted, uncut, promoted,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, dones, closed, unpromoted, uncut, promoted,
                    red, cuts, stack, promotion, cutting, lock, deaths, lost, failing, ends>>
 
 \* App::close_landed: a tick closes an open issue whose worker ended
@@ -340,7 +356,7 @@ LandSweep(d) ==
     /\ \E w \in Workers :
         /\ status[w] = "landed" /\ w \notin closed
         /\ closed' = closed \cup {w}
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, unpromoted, uncut,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, unpromoted, uncut,
                    promoted, red, cuts, stack, push, promotion, cutting, lock, deaths,
                    lost, failing, told, ends>>
 
@@ -355,7 +371,7 @@ Release(p) == /\ promotion' = [promotion EXCEPT ![p] = IdleP]
 Refused(p) == IF p = CLI THEN UNCHANGED failing ELSE failing' = TRUE
 
 \* What a promotion's steps leave as it was.
-PromKeeps == UNCHANGED <<status, asks, dones, closed, stack, push, cutting, told, ends>>
+PromKeeps == UNCHANGED <<outside, status, asks, dones, closed, stack, push, cutting, told, ends>>
 
 \* Line::promotable, Line::on_tip: something landed since the last
 \* promotion, on a tip not red (by hand: whatever the tip); then the lock
@@ -367,67 +383,99 @@ PromRead(p) ==
     /\ p # CLI => red # proving
     /\ lock = "" \/ Bug = "no_lock"
     /\ lock' = p
-    /\ promotion' = [promotion EXCEPT ![p] = [pc |-> "read", tip |-> proving, base |-> base]]
+    /\ promotion' = [promotion EXCEPT ![p] = [pc |-> "read", tip |-> proving, from |-> proving, base |-> base]]
     /\ PromKeeps
-    /\ UNCHANGED <<proving, base, fast, slow, unpromoted, uncut, promoted, red, cuts,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, unpromoted, uncut, promoted, red, cuts,
                    deaths, lost, failing>>
 
-\* App::gate (Kind::Slow) on the tip: red is recorded (line.promote,
-\* PromotionRed), and the promotion ends.
-PromGate(p) ==
+\* The red of the proving tip it read, recorded (line.promote,
+\* PromotionRed), and the promotion ends: it stays red until proving moves.
+PromRed(p) == /\ Release(p)
+              /\ IF unpromoted = <<>> THEN Refused(p) /\ UNCHANGED red
+                 ELSE red' = promotion[p].from /\ UNCHANGED failing
+
+\* App::merge_base: a base that is not an ancestor of the tip moved outside
+\* factorium, and is merged onto it in the promotion's work dir; one that
+\* conflicts is red.
+PromMerge(p) ==
     LET r == promotion[p] IN
+    /\ r.pc = "read" /\ r.tip = r.from /\ ~Ancestor(r.base, r.tip)
+    /\ (p \in Daemons => ~InTick(p))
+    /\ \/ /\ Prom(p, "tip", Merge(r.tip, r.base))
+          /\ UNCHANGED <<lock, red, failing>>
+       \/ PromRed(p)
+    /\ PromKeeps
+    /\ UNCHANGED <<outside, proving, base, fast, slow, unpromoted, uncut, promoted, cuts, deaths, lost>>
+
+\* App::gate on the tip, or on the base merged onto it: the slow steps
+\* (Kind::Slow), the fast gate first on a merge; red, PromRed.
+PromGate(p) ==
+    LET r == promotion[p]
+        merged == r.tip # r.from
+    IN
     /\ r.pc = "read" /\ (p \in Daemons => ~InTick(p))
+    /\ Ancestor(r.base, r.tip)
     /\ \/ /\ r.tip \in slow
-          /\ Prom(p, "pc", "gated") /\ UNCHANGED <<slow, red, lock, failing>>
+          /\ Prom(p, "pc", "gated") /\ UNCHANGED <<slow, fast, red, lock, failing>>
        \/ /\ r.tip \notin slow
           /\ slow' = slow \cup {r.tip}
+          /\ fast' = IF merged /\ Bug # "merge_ungated" THEN fast \cup {r.tip} ELSE fast
           /\ Prom(p, "pc", "gated") /\ UNCHANGED <<red, lock, failing>>
        \/ /\ r.tip \notin slow
           /\ IF Bug = "promote_red" THEN Prom(p, "pc", "gated") /\ UNCHANGED <<red, lock, failing>>
-             ELSE /\ Release(p)
-                  /\ IF unpromoted = <<>> THEN Refused(p) /\ UNCHANGED red
-                     ELSE red' = r.tip /\ UNCHANGED failing
-          /\ UNCHANGED slow
+             ELSE PromRed(p)
+          /\ UNCHANGED <<slow, fast>>
     /\ PromKeeps
-    /\ UNCHANGED <<proving, base, fast, unpromoted, uncut, promoted, cuts, deaths, lost>>
+    /\ UNCHANGED <<outside, proving, base, unpromoted, uncut, promoted, cuts, deaths, lost>>
 
-\* A base that is not an ancestor of the tip moved outside factorium: red
-\* (Promotion::red). Else push_requiring(tip, base, base read).
+\* App::promote_gated, a base merged onto the tip: proving pushed to the
+\* merge first, requiring the tip it merged onto (push_requiring).
+PromProving(p) ==
+    LET r == promotion[p] IN
+    /\ r.pc = "gated" /\ r.tip # r.from
+    /\ IF proving = r.from
+       THEN /\ proving' = r.tip
+            /\ \/ Prom(p, "pc", "proving") /\ UNCHANGED <<lock, lost>>
+               \/ lost < MaxLost /\ lost' = lost + 1 /\ Release(p)
+       ELSE Release(p) /\ UNCHANGED <<proving, lost>>
+    /\ PromKeeps
+    /\ UNCHANGED <<outside, base, fast, slow, unpromoted, uncut, promoted, red, cuts, deaths, failing>>
+
+\* A base that is not an ancestor of the tip: red (Promotion::red). Else
+\* push_requiring(tip, base, base read).
 PromPush(p) ==
     LET r == promotion[p] IN
-    /\ r.pc = "gated"
-    /\ IF ~IsPrefix(r.base, r.tip)
-       THEN /\ Release(p)
-            /\ IF unpromoted = <<>> THEN Refused(p) /\ UNCHANGED red
-               ELSE red' = r.tip /\ UNCHANGED failing
-            /\ UNCHANGED <<base, lost>>
+    /\ \/ r.pc = "gated" /\ r.tip = r.from
+       \/ r.pc = "proving"
+    /\ IF ~Ancestor(r.base, r.tip)
+       THEN PromRed(p) /\ UNCHANGED <<outside, base, lost>>
        ELSE IF base = r.base \/ Bug = "no_base_lease"
        THEN /\ base' = r.tip
-            /\ \/ Prom(p, "pc", "pushed") /\ UNCHANGED <<lock, lost>>
+            /\ \/ Prom(p, "pc", "pushed") /\ UNCHANGED <<outside, lock, lost>>
                \/ lost < MaxLost /\ lost' = lost + 1 /\ Release(p)
-            /\ UNCHANGED <<red, failing>>
-       ELSE Release(p) /\ UNCHANGED <<base, red, lost, failing>>
+            /\ UNCHANGED <<outside, red, failing>>
+       ELSE Release(p) /\ UNCHANGED <<outside, base, red, lost, failing>>
     /\ PromKeeps
-    /\ UNCHANGED <<proving, fast, slow, unpromoted, uncut, promoted, cuts, deaths>>
+    /\ UNCHANGED <<outside, proving, fast, slow, unpromoted, uncut, promoted, cuts, deaths>>
 
 \* line.promote (Promoted): every landing up to the tip is promoted with
-\* it; nothing landed since the last promotion is refused.
+\* it (up to the tip a base was merged onto); nothing landed since the last promotion is refused.
 PromRecord(p) ==
     LET r == promotion[p]
-        n == IF \E i \in DOMAIN unpromoted : unpromoted[i] = r.tip
-             THEN CHOOSE i \in DOMAIN unpromoted : unpromoted[i] = r.tip
+        n == IF \E i \in DOMAIN unpromoted : unpromoted[i] = r.from
+             THEN CHOOSE i \in DOMAIN unpromoted : unpromoted[i] = r.from
              ELSE Len(unpromoted)
     IN
     /\ r.pc = "pushed"
     /\ Release(p)
     /\ IF unpromoted = <<>>
-       THEN Refused(p) /\ UNCHANGED <<unpromoted, uncut, promoted, red>>
+       THEN Refused(p) /\ UNCHANGED <<outside, unpromoted, uncut, promoted, red>>
        ELSE /\ uncut' = uncut \o SubSeq(unpromoted, 1, n)
             /\ unpromoted' = SubSeq(unpromoted, n + 1, Len(unpromoted))
             /\ promoted' = r.tip /\ red' = None
             /\ UNCHANGED failing
     /\ PromKeeps
-    /\ UNCHANGED <<proving, base, fast, slow, cuts, deaths, lost>>
+    /\ UNCHANGED <<outside, proving, base, fast, slow, cuts, deaths, lost>>
 
 -----------------------------------------------------------------------------
 (* A cut (App::cut_base), daemon d's: a version of the base tip it fetched *)
@@ -436,7 +484,7 @@ CutRead(d) ==
     /\ ~InTick(d) /\ cutting[d].pc = "idle" /\ uncut # <<>>
     /\ cutting' = [cutting EXCEPT ![d] = [pc |-> "read",
                     commit |-> IF Bug = "cut_proving" THEN proving ELSE base]]
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, closed, unpromoted,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, unpromoted,
                    uncut, promoted, red, cuts, stack, push, promotion, lock, deaths, lost,
                    failing, told, ends>>
 
@@ -446,13 +494,24 @@ CutRead(d) ==
 CutMake(d) ==
     /\ cutting[d].pc = "read" /\ ~InTick(d)
     /\ cutting' = [cutting EXCEPT ![d] = IdleC]
-    /\ IF uncut = <<>> THEN failing' = TRUE /\ UNCHANGED <<cuts, uncut>>
+    /\ IF uncut = <<>> THEN failing' = TRUE /\ UNCHANGED <<outside, cuts, uncut>>
        ELSE /\ cuts' = cuts \cup {cutting[d].commit}
             /\ uncut' = IF Bug = "cut_clears" THEN <<>>
                          ELSE SelectSeq(uncut, LAMBDA x : ~IsPrefix(x, cutting[d].commit))
             /\ UNCHANGED failing
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, closed, unpromoted,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, unpromoted,
                    promoted, red, stack, push, promotion, lock, deaths, lost, told, ends>>
+
+-----------------------------------------------------------------------------
+(* Outside factorium.                                                      *)
+
+\* Someone pushes a commit onto the base by hand (a GitHub PR merged into it).
+MoveOutside ==
+    /\ Outside /\ outside = None
+    /\ base' = Append(base, Out) /\ outside' = base'
+    /\ UNCHANGED <<proving, fast, slow, status, asks, dones, closed, unpromoted, uncut,
+                   promoted, red, cuts, stack, push, promotion, cutting, lock, deaths,
+                   lost, failing, told, ends>>
 
 -----------------------------------------------------------------------------
 (* Faults.                                                                 *)
@@ -466,10 +525,10 @@ Die(p) ==
        THEN /\ push' = [push EXCEPT ![p] = IdleD]
             /\ cutting' = [cutting EXCEPT ![p] = IdleC]
             /\ stack' = <<>>
-       ELSE UNCHANGED <<push, cutting, stack>>
+       ELSE UNCHANGED <<outside, push, cutting, stack>>
     /\ promotion' = [promotion EXCEPT ![p] = IdleP]
     /\ lock' = IF lock = p THEN "" ELSE lock
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, closed, unpromoted,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, unpromoted,
                    uncut, promoted, red, cuts, lost, failing, told, ends>>
 
 \* Daemon d's tick stops on a store write the disk refuses, in the middle of
@@ -478,7 +537,7 @@ Fail(d) ==
     /\ deaths < MaxDeaths /\ deaths' = deaths + 1
     /\ push[d].pc # "idle"
     /\ Settle(d)
-    /\ UNCHANGED <<proving, base, fast, slow, status, asks, dones, closed, unpromoted,
+    /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, unpromoted,
                    uncut, promoted, red, cuts, stack, promotion, cutting, lock, lost,
                    failing, told, ends>>
 
@@ -489,16 +548,17 @@ Daemon(d) ==
     \/ StackOn(d) \/ StackGate(d) \/ StackPush(d) \/ LandRecord(d) \/ LandEnd(d)
     \/ LandClose(d) \/ StackLanded(d) \/ StackStale(d) \/ StackRed(d) \/ TellRed(d)
     \/ LandSweep(d)
-    \/ PromRead(d) \/ PromGate(d) \/ PromPush(d) \/ PromRecord(d)
+    \/ PromRead(d) \/ PromMerge(d) \/ PromGate(d) \/ PromProving(d) \/ PromPush(d) \/ PromRecord(d)
     \/ CutRead(d) \/ CutMake(d)
 
 \* `factorium promote`, once someone runs it: its steps to the end.
-Promoting(p) == PromGate(p) \/ PromPush(p) \/ PromRecord(p)
+Promoting(p) == PromMerge(p) \/ PromGate(p) \/ PromProving(p) \/ PromPush(p) \/ PromRecord(p)
 
 Next ==
     \/ \E w \in Workers : Done(w)
     \/ \E d \in Daemons : Daemon(d) \/ Fail(d)
     \/ PromRead(CLI) \/ Promoting(CLI)
+    \/ MoveOutside
     \/ \E p \in Procs : Die(p)
 
 \* Each daemon ticks on; a promotion run by hand runs to its end.
@@ -520,8 +580,13 @@ ProvingOnlyGated ==
         \E g \in fast : IsPrefix(SubSeq(proving, 1, n), g) /\ IsPrefix(g, proving)
 
 \* The base is always an ancestor of proving, and only a tree whose slow
-\* gate passed (or the tip it started from).
-BaseBehindProving == IsPrefix(base, proving) /\ (base = <<>> \/ base \in slow)
+\* gate passed (or the tip it started from), but while it is as it was
+\* moved outside factorium.
+BaseBehindProving == base = outside \/ (Ancestor(base, proving) /\ (base = <<>> \/ base \in slow))
+
+\* What was pushed onto the base outside factorium stays in its history:
+\* factorium moves the base only by fast-forward (ADR 0034).
+OutsideKept == outside # None => Ancestor(outside, base)
 
 \* An issue closed by a landing has its branch's commits on proving; and
 \* one whose push took effect is not sent back to work told red (the lost
@@ -543,7 +608,7 @@ OneAtATime ==
     /\ Cardinality({d \in Daemons : cutting[d].pc # "idle"}) <= 1
 
 \* A cut's version is a base commit.
-CutFromBase == \A c \in cuts : IsPrefix(c, base)
+CutFromBase == \A c \in cuts : Ancestor(c, base)
 
 \* Off the path, what the line owes is done, or is a finding: a landing
 \* waiting is gated (landed or told red), or the tick fails; the oldest
@@ -578,6 +643,8 @@ BrokenVariants == [
     landed_refused |-> "LandedCloses",       \* line.landed refuses a commit landed already
     red_untold     |-> "LandingMoves",       \* a red layer leaves the stack untold: gated again
     unswept        |-> "LandedCloses",       \* no tick closes an issue its landed worker holds
-    cut_clears     |-> "PromotedCut"         \* a cut records every promotion cut, one made while it ran too
+    cut_clears     |-> "PromotedCut",        \* a cut records every promotion cut, one made while it ran too
+    no_base_lease  |-> "OutsideKept",        \* the base pushed requiring no tip: a move outside is lost
+    merge_ungated  |-> "ProvingOnlyGated"    \* a base merged onto the tip is pushed to proving, its fast gate unrecorded
 ]
 =============================================================================

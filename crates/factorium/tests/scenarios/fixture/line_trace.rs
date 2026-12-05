@@ -15,7 +15,11 @@
 //!
 //! A commit is named as the model names it: the workers' slots (by issue
 //! number) merged in the order they stacked, a 0 after a merge whose gate
-//! amended regenerated records into it; `[0]` is none.
+//! amended regenerated records into it, a -1 after the base moved outside
+//! factorium merged onto it; `[0]` is none. A promotion that merged a base
+//! moved outside factorium, or found it does not merge, takes the model's
+//! steps for it: the move outside (once, before its read), the merge, and
+//! for a merge promoted, proving's push.
 
 use std::collections::{HashMap, HashSet};
 
@@ -30,14 +34,29 @@ const TRACE: &str = "FACTORIUM_LINE_TRACE";
 /// What the trace reads of the store: each event's seq, stream, kind and data.
 type Row = (i64, String, String, Value);
 
+/// The outside commit, as the model names it.
+const OUT: i64 = -1;
+
+/// How a promotion recorded met a base moved outside factorium.
+#[derive(Clone, Default, PartialEq)]
+enum Outside {
+    /// It did not: the base was an ancestor of the tip (or its red does not say).
+    #[default]
+    No,
+    /// It does not merge: red at the merge.
+    Conflict,
+    /// Merged: its merge commit, onto the proving tip; red at its gate, or promoted.
+    Merged { tip: String, onto: String },
+}
+
 /// A layer of the stack, as the model names it.
 #[derive(Clone)]
 struct Layer {
     slot: usize,
-    on: Vec<usize>,
-    merged: Vec<usize>,
+    on: Vec<i64>,
+    merged: Vec<i64>,
     /// Once its gate is green: the commit it lands as, and its name.
-    green: Option<(String, Vec<usize>)>,
+    green: Option<(String, Vec<i64>)>,
     red: bool,
 }
 
@@ -52,13 +71,17 @@ struct Trace {
     asks: Vec<usize>,
     closed: Vec<usize>,
     /// Each commit's name.
-    names: HashMap<String, Vec<usize>>,
+    names: HashMap<String, Vec<i64>>,
     /// Proving's tip and the commits whose fast gate went green, as the
     /// model names them; and every commit proving's tip ever held, on the remotes.
-    proving: Vec<usize>,
-    fast: Vec<Vec<usize>>,
+    proving: Vec<i64>,
+    fast: Vec<Vec<i64>>,
     proving_commits: HashSet<String>,
     stack: Vec<Layer>,
+    /// How the next promotion recorded met a base moved outside, and whether the base moved
+    /// outside already in the trace.
+    outside: Outside,
+    moved: bool,
     /// The daemon's push in flight (or its red), as the model's steps: the
     /// layers it pushed, and the one being recorded.
     push: &'static str,
@@ -69,11 +92,11 @@ struct Trace {
 }
 
 impl Trace {
-    fn name(&self, commit: &str) -> Vec<usize> {
+    fn name(&self, commit: &str) -> Vec<i64> {
         self.names.get(commit).cloned().unwrap_or_default()
     }
 
-    fn named(&self, tip: Option<&String>) -> Vec<usize> {
+    fn named(&self, tip: Option<&String>) -> Vec<i64> {
         tip.map_or(vec![0], |t| self.name(t))
     }
 
@@ -130,8 +153,29 @@ impl Trace {
         while let (Some(i), Some(j)) = (at(self.prom), at(to))
             && i < j
         {
+            if i == 0 && self.outside != Outside::No && !self.moved {
+                self.step("MoveOutside");
+                self.moved = true;
+            }
             self.step(["PromRead", "PromGate", "PromPush"][i]);
             self.prom = order[i + 1];
+            if i == 0
+                && let Outside::Merged { tip, onto } = self.outside.clone()
+            {
+                // The merge: named as the tip it merged onto, then the outside commit.
+                let name = [self.name(&onto), vec![OUT]].concat();
+                self.names.insert(tip, name.clone());
+                if !self.fast.contains(&name) {
+                    self.fast.push(name);
+                }
+                self.step("PromMerge");
+            }
+            if i == 1
+                && let Outside::Merged { tip, .. } = &self.outside
+            {
+                self.proving = self.name(tip);
+                self.step("PromProving");
+            }
         }
     }
 
@@ -212,11 +256,20 @@ impl Trace {
             "GateRan" if data["green"] == true => self.prom_to("gated"),
             "GateRan" => self.prom_to("read"),
             "PromotionRed" => {
-                // Red at its gate, or at its push: the base moved outside factorium.
+                // Red at the merge of a base moved outside, at its gate, or at its push.
                 let gated = self.prom == "gated";
-                self.prom_to("read");
+                if self.outside == Outside::Conflict && !self.moved {
+                    self.step("MoveOutside");
+                    self.moved = true;
+                }
+                if self.outside == Outside::Conflict {
+                    self.step("PromRead");
+                } else {
+                    self.prom_to("read");
+                }
                 self.line(kind, data);
-                self.step(if gated { "PromPush" } else { "PromGate" });
+                let at = if self.outside == Outside::Conflict { "PromMerge" } else { "PromGate" };
+                self.step(if gated { "PromPush" } else { at });
                 self.prom = "idle";
             }
             "Promoted" => {
@@ -241,8 +294,8 @@ impl Trace {
         let slot = data["number"].as_u64().unwrap() as usize;
         let on = self.stack.last().map_or(self.proving.clone(), |l| l.merged.clone());
         let mut merged = on.clone();
-        if !merged.contains(&slot) {
-            merged.push(slot);
+        if !merged.contains(&(slot as i64)) {
+            merged.push(slot as i64);
         }
         self.names.insert(data["merged"].as_str().unwrap().into(), merged.clone());
         self.stack.push(Layer { slot, on, merged, green: None, red: false });
@@ -314,10 +367,29 @@ impl World {
         t.status = vec!["working"; t.issues.len()];
         let ticks = self.ticks.lock().unwrap().clone();
         let mut ends = ticks.iter().peekable();
+        // How each promotion recorded met a base moved outside, by its seq.
+        let promotions: Vec<(i64, Outside)> = rows
+            .iter()
+            .filter_map(|(seq, _, kind, data)| match kind.as_str() {
+                "Promoted" => Some((
+                    *seq,
+                    match data["merged"]["onto"].as_str() {
+                        Some(onto) => Outside::Merged { tip: data["tip"].as_str()?.into(), onto: onto.into() },
+                        None => Outside::No,
+                    },
+                )),
+                "PromotionRed" if data["why"].as_str()?.contains("does not merge into the proving tip") => {
+                    Some((*seq, Outside::Conflict))
+                }
+                "PromotionRed" => Some((*seq, Outside::No)),
+                _ => None,
+            })
+            .collect();
         for (seq, stream, kind, data) in &rows {
             while ends.next_if(|e| **e < *seq).is_some() {
                 t.tick_ended();
             }
+            t.outside = promotions.iter().find(|(at, _)| at >= seq).map_or(Outside::No, |(_, o)| o.clone());
             t.event(stream, kind, data);
         }
         if ends.next().is_some() {

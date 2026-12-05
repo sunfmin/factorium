@@ -85,7 +85,8 @@ impl CutFailure {
 
 /// What happened on a line. A cut's `at`, a failed cut's `commit` (the base it
 /// was cut from), a promotion's `gated` and `by_hand` are none in those
-/// recorded before each was kept; a cut's `base` (the base commit it was cut
+/// recorded before each was kept, and its `merged` in those that merged no
+/// base moved outside factorium; a cut's `base` (the base commit it was cut
 /// from) in those and in one read back. A made cut's `retried`: the why of
 /// the failed try it retried.
 #[derive(Serialize, Deserialize)]
@@ -93,7 +94,7 @@ impl CutFailure {
 pub enum LineEvent {
     Landed { number: u64, commit: String, at: i64 },
     PromotionRed { tip: String, why: String },
-    Promoted { tip: String, at: i64, gated: Option<String>, by_hand: Option<bool> },
+    Promoted { tip: String, at: i64, gated: Option<String>, by_hand: Option<bool>, merged: Option<Merged> },
     CutMade { version: String, commit: String, at: Option<i64>, base: Option<String>, retried: Option<String> },
     CutFailed { version: String, why: String, commit: Option<String>, retry_from: Option<i64> },
     LandingsHeld { why: String },
@@ -111,9 +112,12 @@ impl Line {
                 s.moved = Some(at);
             }
             LineEvent::PromotionRed { tip, why } => s.red = Some((tip, why)),
-            LineEvent::Promoted { tip, at, gated, by_hand } => {
-                // Everything landed up to the tip is promoted with it.
-                let n = s.unpromoted.iter().position(|l| l.commit == tip).map_or(s.unpromoted.len(), |i| i + 1);
+            LineEvent::Promoted { tip, at, gated, by_hand, merged } => {
+                // Everything landed up to the tip is promoted with it; up to the proving tip a
+                // base moved outside was merged onto, when the tip is that merge.
+                let onto = merged.map(|m| m.onto);
+                let at_tip = |l: &Landing| l.commit == tip || onto.as_ref() == Some(&l.commit);
+                let n = s.unpromoted.iter().position(at_tip).map_or(s.unpromoted.len(), |i| i + 1);
                 s.uncut.extend(s.unpromoted.drain(..n));
                 // A newer commit on the base may hold the fix: its cut is owed again.
                 if s.cut_failed.as_ref().is_some_and(|f| f.commit.as_ref() != Some(&tip)) {
@@ -420,6 +424,17 @@ command!(RecordLanding, "line.landed", Lines, Landed, |p| line_id(&p.checkout), 
     Ok(vec![LineEvent::Landed { number: p.number, commit: p.commit.clone(), at: now.0 }])
 });
 
+/// A base moved outside factorium, merged into proving by the promotion that
+/// found it (docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md): the base commit,
+/// the proving tip it was merged onto, and the commits it brought in, newest
+/// first, `<sha> <subject>` each.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Merged {
+    pub base: String,
+    pub onto: String,
+    pub commits: Vec<String>,
+}
+
 /// What a promotion found: its gate on `tip`, and whether the base
 /// it read is an ancestor of the tip.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -436,6 +451,9 @@ pub struct Promotion {
     /// Asked for by hand.
     #[serde(default)]
     pub by_hand: bool,
+    /// The base moved outside factorium, merged onto the proving tip: `tip` is that merge.
+    #[serde(default)]
+    pub merged: Option<Merged>,
 }
 
 command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s, p, now| {
@@ -443,19 +461,22 @@ command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s
         return no("nothing_to_promote", "nothing landed since the last promotion");
     }
     Ok(vec![match p.red() {
-        Some(why) => LineEvent::PromotionRed { tip: p.tip.clone(), why },
+        // A merge's red is the proving tip's: it stays red until proving moves.
+        Some(why) => LineEvent::PromotionRed { tip: p.merged.as_ref().map_or(&p.tip, |m| &m.onto).clone(), why },
         None => LineEvent::Promoted {
             tip: p.tip.clone(),
             at: now.0,
             gated: Some(p.gated.clone()),
             by_hand: Some(p.by_hand),
+            merged: p.merged.clone(),
         },
     }])
 });
 
 impl Promotion {
-    /// Why the base may not be moved to the tip, if it may not: its slow
-    /// gate is red, or the base moved outside factorium, its one writer.
+    /// Why the base may not be moved to the tip, if it may not: its gate is
+    /// red, or the base is not an ancestor of it (a base moved outside
+    /// factorium that did not merge into proving).
     pub fn red(&self) -> Option<String> {
         self.red.clone().or_else(|| {
             (!self.behind).then(|| {
