@@ -320,6 +320,16 @@ async fn idle_work_files_each_kinds_next_task_once_none_of_its_kind_is_open() {
     let run = ended(&w).await;
     assert_eq!(run["green"], false, "{run}");
     assert!(run["tail"].as_str().unwrap().contains("printed no answer"), "{run}");
+
+    // An empty `tasks` is a tool with nothing to do: green, nothing filed.
+    // One answer lacking `tasks` reddens the run, whatever the others list.
+    std::fs::write(&answer, "{\"tasks\": []}").unwrap();
+    let run = w.run().idle_now("web").await.unwrap();
+    assert_eq!((run["green"].clone(), run["filed"].clone()), (json!(true), json!([])), "{run}");
+    std::fs::write(&answer, "{\"tasks\": []}\n{\"by\": \"truefit next --all\"}").unwrap();
+    let run = w.run().idle_now("web").await.unwrap();
+    assert_eq!(run["green"], false, "{run}");
+    assert!(run["tail"].as_str().unwrap().contains("listing no `tasks`"), "{run}");
 }
 
 /// A task whose issue landed is held back while its landing is on proving
