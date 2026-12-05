@@ -2,13 +2,33 @@
 //! holds stays in its word, and a heredoc's body is data, so only what the
 //! shell would run is judged.
 
-/// What the reader is inside of.
-#[derive(Clone, Copy)]
-enum In {
-    /// Shell code; closed by the char given, if it is a substitution or a subshell.
-    Code(Option<char>),
-    /// A double-quoted word, where only `$(…)` and backticks run code.
-    Double,
+use std::mem::take;
+
+/// A stretch of shell code being read: what closes it (a substitution's or a
+/// subshell's `)`, a backtick; the line's own: nothing), whether a double
+/// quote is open in it, and the words of its command so far.
+#[derive(Default)]
+struct Frame {
+    close: Option<char>,
+    double: bool,
+    words: Vec<String>,
+    word: String,
+}
+
+impl Frame {
+    fn word_end(&mut self) {
+        if !self.word.is_empty() {
+            self.words.push(take(&mut self.word));
+        }
+    }
+
+    /// Its command ends: `done` gets it, if it has any words.
+    fn end(&mut self, done: &mut Vec<Vec<String>>) {
+        self.word_end();
+        if !self.words.is_empty() {
+            done.push(take(&mut self.words));
+        }
+    }
 }
 
 /// Each command the shell `line` runs, as its words: the line split at `;`,
@@ -17,45 +37,49 @@ enum In {
 /// kept in its word, a `#` comment and a heredoc's body are left out.
 pub(super) fn commands(line: &str) -> Vec<Vec<String>> {
     let chars: Vec<char> = line.chars().collect();
-    let mut read = Read::default();
+    let mut done = Vec::new();
+    let mut frames = vec![Frame::default()];
+    let open = |close| Frame { close: Some(close), ..Frame::default() };
     // The heredocs whose bodies start at the next newline: each delimiter,
     // and whether its body's lines lose their leading tabs (`<<-`).
     let mut heredocs: Vec<(String, bool)> = Vec::new();
     let mut i = 0;
-    while i < chars.len() {
+    while let Some(f) = frames.last_mut().filter(|_| i < chars.len()) {
         let (c, next) = (chars[i], chars.get(i + 1).copied());
-        let here = *read.stack.last().unwrap_or(&In::Code(None));
-        match (here, c) {
+        match (f.double, c) {
             (_, '\\') => {
                 // An escaped char is a char of its word; an escaped newline joins the lines.
                 if let Some(n) = next.filter(|n| *n != '\n') {
-                    read.word.push(n);
+                    f.word.push(n);
                 }
                 i += 1;
             }
-            (In::Double, '"') => _ = read.stack.pop(),
+            (true, '"') => f.double = false,
             (_, '$') if next == Some('(') => {
-                read.open(In::Code(Some(')')));
+                frames.push(open(')'));
                 i += 1;
             }
-            (In::Code(Some('`')), '`') | (In::Code(Some(')')), ')') => read.close(),
-            (_, '`') => read.open(In::Code(Some('`'))),
-            (In::Double, _) => read.word.push(c),
-            (In::Code(_), '"') => read.stack.push(In::Double),
-            (In::Code(_), '\'') => {
+            (false, c) if f.close == Some(c) => {
+                f.end(&mut done);
+                frames.pop();
+            }
+            (_, '`') => frames.push(open('`')),
+            (true, _) => f.word.push(c),
+            (false, '"') => f.double = true,
+            (false, '\'') => {
                 let end = chars[i + 1..].iter().position(|&q| q == '\'').map_or(chars.len(), |p| i + 1 + p);
-                read.word.extend(&chars[i + 1..end]);
+                f.word.extend(&chars[i + 1..end]);
                 i = end;
             }
-            (In::Code(_), '#') if read.word.is_empty() => {
+            (false, '#') if f.word.is_empty() => {
                 i = chars[i..].iter().position(|&n| n == '\n').map_or(chars.len(), |p| i + p) - 1;
             }
-            (In::Code(_), '<') if next == Some('<') && chars.get(i + 2) != Some(&'<') => {
+            (false, '<') if next == Some('<') && chars.get(i + 2) != Some(&'<') => {
                 i = heredoc(&chars, i + 2, &mut heredocs) - 1;
             }
-            (In::Code(_), '(') => read.open(In::Code(Some(')'))),
-            (In::Code(_), '\n') => {
-                read.end();
+            (false, '(') => frames.push(open(')')),
+            (false, '\n') => {
+                f.end(&mut done);
                 for (delimiter, tabs) in heredocs.drain(..) {
                     // The body's lines, up to and with the one that is its delimiter.
                     while i < chars.len() {
@@ -68,17 +92,17 @@ pub(super) fn commands(line: &str) -> Vec<Vec<String>> {
                     }
                 }
             }
-            (In::Code(_), ';' | '&' | '|' | ')') => read.end(),
-            (In::Code(_), ' ' | '\t') => read.word_end(),
-            (In::Code(_), _) => read.word.push(c),
+            (false, ';' | '&' | '|' | ')') => f.end(&mut done),
+            (false, ' ' | '\t') => f.word_end(),
+            (false, _) => f.word.push(c),
         }
         i += 1;
     }
-    while !read.outer.is_empty() {
-        read.close();
+    // What the line leaves open ends with it, the innermost first.
+    while let Some(mut f) = frames.pop() {
+        f.end(&mut done);
     }
-    read.end();
-    read.done
+    done
 }
 
 /// Reads the heredoc whose `<<` ends before `chars[i]`: notes its delimiter
@@ -100,47 +124,4 @@ fn heredoc(chars: &[char], mut i: usize, heredocs: &mut Vec<(String, bool)>) -> 
     }
     heredocs.push((delimiter, tabs));
     i
-}
-
-/// The commands read so far, and the one being read.
-#[derive(Default)]
-struct Read {
-    /// What it is inside of, innermost last; nothing: shell code.
-    stack: Vec<In>,
-    done: Vec<Vec<String>>,
-    words: Vec<String>,
-    word: String,
-    /// The commands a substitution or subshell is inside of, innermost last.
-    outer: Vec<(Vec<String>, String)>,
-}
-
-impl Read {
-    fn word_end(&mut self) {
-        if !self.word.is_empty() {
-            self.words.push(std::mem::take(&mut self.word));
-        }
-    }
-
-    fn end(&mut self) {
-        self.word_end();
-        if !self.words.is_empty() {
-            self.done.push(std::mem::take(&mut self.words));
-        }
-    }
-
-    /// A substitution or subshell starts: the command it is inside of waits.
-    fn open(&mut self, inside: In) {
-        self.stack.push(inside);
-        let outer = (std::mem::take(&mut self.words), std::mem::take(&mut self.word));
-        self.outer.push(outer);
-    }
-
-    /// It ends: its command is read, and the one it was inside of goes on.
-    fn close(&mut self) {
-        self.end();
-        self.stack.pop();
-        if let Some((words, word)) = self.outer.pop() {
-            (self.words, self.word) = (words, word);
-        }
-    }
 }
