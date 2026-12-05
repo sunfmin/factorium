@@ -504,17 +504,32 @@ impl App {
     ) -> Answer<Vec<(Uuid, &'static str)>> {
         let mut gone = Vec::new();
         for e in q.running().filter(|e| e.asks().iter().any(|r| *r != factorium_domain::heavy::HOST)) {
-            use factorium_domain::worker::{Status, Workers};
-            let ended = async |w| Ok::<_, Refusal>(self.state::<Workers>(w).await?.status == Status::Ended);
             if !e.is_hold() && !alive(e.ask.pid) {
                 gone.push((e.ask.id, "its waiter died"));
             } else if let Some(w) = e.ask.worker
-                && ended(w).await?
+                && self.worker_ended(w).await?
             {
                 gone.push((e.ask.id, "its worker ended"));
             }
         }
         Ok(gone)
+    }
+
+    /// Those of `workers` that have ended.
+    pub(crate) async fn ended_of(&self, workers: impl Iterator<Item = Uuid>) -> Answer<Vec<Uuid>> {
+        let mut ended = Vec::new();
+        for w in workers {
+            if !ended.contains(&w) && self.worker_ended(w).await? {
+                ended.push(w);
+            }
+        }
+        Ok(ended)
+    }
+
+    /// Whether worker `w` has ended.
+    async fn worker_ended(&self, w: Uuid) -> Answer<bool> {
+        use factorium_domain::worker::{Status, Workers};
+        Ok(self.state::<Workers>(w).await?.status == Status::Ended)
     }
 
     /// Ends heavy entry `end.id` (an [`EndHeavy`]), a started one with the host's reading now, as

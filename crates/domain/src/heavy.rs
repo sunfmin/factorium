@@ -195,7 +195,8 @@ pub struct Queue {
     /// The slots of each named resource, as the host's settings declared it
     /// when an entry last asked for it.
     pub slots: BTreeMap<String, u64>,
-    /// The named resources given back because their holder died or its worker ended.
+    /// The named resources given back because their holder died or its worker ended,
+    /// until that worker ends a command or hold of its own on the resource.
     pub given_back: Vec<GivenBack>,
     /// The urgent issues that halt it (`web#3`), as the tick last found
     /// them ([`crate::issue::halts`]): while any does, a worker's or a
@@ -790,6 +791,14 @@ impl Aggregate for Heavy {
                         queued_at: e.queued_at,
                         left_at: at,
                     }));
+                }
+                // A worker's own command, or hold, on a resource given back from it ended as its
+                // holder: what needed the resource has run again.
+                if gone.is_none()
+                    && let Some(e) = s.entries.iter().find(|e| e.ask.id == id && e.started_at.is_some())
+                    && let Some(w) = e.ask.worker
+                {
+                    s.given_back.retain(|g| g.worker != Some(w) || !e.asks_for(&g.resource));
                 }
                 if let Some((at, why)) = gone
                     && let Some(e) = s.entries.iter().find(|e| e.ask.id == id && e.started_at.is_some())

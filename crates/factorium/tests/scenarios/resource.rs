@@ -233,11 +233,49 @@ async fn a_hold_whose_worker_ended_is_given_back_and_workers_show_holds() {
     w.tick_alone().await;
     assert!(resource(&w, "FMGG").await["holders"].as_array().unwrap().is_empty(), "given back");
     assert!(resource(&w, "MAC").await["holders"].as_array().unwrap().is_empty(), "given back");
-    // Both given back in one tick: each stays on record.
+    // Its worker ended: no one will run them again, so neither is a finding.
     let keys = finding_keys(&w.doctor().await);
-    for name in ["FMGG", "MAC"] {
-        assert!(keys.iter().any(|k| k.starts_with("resource:") && k.ends_with(&format!(":{name}"))), "{keys:?}");
-    }
+    assert!(!keys.iter().any(|k| k.starts_with("resource:")), "{keys:?}");
+}
+
+#[tokio::test]
+async fn a_give_back_is_no_finding_once_its_worker_ran_on_the_resource_again() {
+    let w = World::new();
+    declare(&w, &["FMGG"]).await;
+    let (me, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let first = w.dir.join("first");
+    let line = w.holds(&first);
+    let a = w.run();
+    let ended = std::sync::atomic::AtomicBool::new(false);
+    let holds = async {
+        let held = a.worker_exclusive_as(Some(me), &w.dir, &line, on(&["FMGG"])).await;
+        ended.store(true, std::sync::atomic::Ordering::SeqCst);
+        held
+    };
+    let rest = async {
+        until_file(&first.join("started")).await;
+        let entry = w.queued_entry(&line).await["id"].as_str().unwrap().to_string();
+        let key = format!("resource:{entry}:FMGG");
+        *w.host.gone.lock().unwrap() = true;
+        w.tick_alone().await;
+        *w.host.gone.lock().unwrap() = false;
+        assert!(finding(&w, &key).await.contains("its waiter died"));
+        // Another worker's run on it is not the rerun: still a finding.
+        let ran = w.run().worker_exclusive_as(Some(other), &w.dir, "true", on(&["FMGG"])).await.unwrap();
+        assert_eq!(ran["ok"], true, "{ran}");
+        assert!(finding_keys(&w.doctor().await).contains(&key), "another's run");
+        // Its own worker ran on FMGG again and ended: the give-back is answered.
+        let ran = w.run().worker_exclusive_as(Some(me), &w.dir, "true", on(&["FMGG"])).await.unwrap();
+        assert_eq!(ran["ok"], true, "{ran}");
+        assert!(!finding_keys(&w.doctor().await).contains(&key), "its worker ran it again");
+        // Its waiter, given back, hears so at its next poll.
+        while !ended.load(std::sync::atomic::Ordering::SeqCst) {
+            w.clock.advance(POLL);
+            tokio::time::sleep(LOOK).await;
+        }
+    };
+    let (held, ()) = tokio::time::timeout(STUCK, async { tokio::join!(holds, rest) }).await.expect("both end");
+    assert_eq!(held.expect_err("its entry was given back").code, "unqueued");
 }
 
 #[tokio::test]
