@@ -18,7 +18,8 @@ else moves is a base no gate has passed.
 - Amended 2026-12-05: a base moved outside factorium (a commit pushed onto it
   by hand, a pull request merged into it) is merged into proving, not
   refused. The owner: "感觉如果分叉了，就合进来，然后再往慢里合，应该是这样的操作"
-  (when it forks, merge it in, then on into the slow gate). The promotion
+  (when it forks, merge it in, then on into the slow gate).
+- The promotion
   that finds the base not an ancestor of the proving tip merges the base onto
   the tip, one merge commit (never a rebase, never a force), runs the fast
   gate then the slow steps on it, pushes proving to it, then fast-forwards
