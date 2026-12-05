@@ -173,9 +173,8 @@ impl App {
         let programs = bin.flatten().map(|p| p.file_name().to_string_lossy().into_owned()).collect();
         let mut m = self.memory.lock().unwrap();
         m.installs.push_back(Installed { programs, from, to: self.now() });
-        while m.installs.len() > INSTALLS_KEPT {
-            m.installs.pop_front();
-        }
+        let past = m.installs.len().saturating_sub(INSTALLS_KEPT);
+        m.installs.drain(..past);
     }
 
     /// Why the red of a gate that ran as `done` is an install's, not its tree's: its red step
