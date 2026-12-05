@@ -8,7 +8,7 @@ use crate::admission::{self, Reading};
 use crate::daemon::Daemon;
 use crate::declared::Kind;
 use crate::fits::{self, Fitted};
-use crate::heavy::{HOST, LineJob, Queue};
+use crate::heavy::{HOST, LineJob, Queue, Repair};
 use crate::idle::{Idle, Run};
 use crate::line::{self, Line, Move};
 use crate::settings::{Setting, Settings, Time};
@@ -561,6 +561,33 @@ fn resources(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, S
                 unqueue,
             );
         }
+    }
+    for (name, d) in &q.down {
+        let declared = s.resources.get(name);
+        let probe = declared.and_then(|r| r.probe.as_deref()).unwrap_or_default();
+        let repair = match (&d.repair, declared.and_then(|r| r.repair.as_deref())) {
+            (None, None) => "it declares no repair".to_string(),
+            (None, Some(_)) => format!("its repair waits, as {} holds it and may be using it", q.held_by(name)),
+            (Some(Repair { at, ended: None }), _) => format!("its repair runs, for {} min", min(now - at)),
+            (Some(Repair { at, ended: Some((ok, said)) }), _) => {
+                let how = if *ok { "exited 0".to_string() } else { format!("failed, {said}") };
+                format!("its repair ran {} min ago and {how}, and it is still down", min(now - at))
+            }
+        };
+        let waiting = q.waiting().filter(|e| q.down_for(e).is_some_and(|(n, _)| n == name)).count();
+        add(
+            format!("resource:{name}:down"),
+            format!(
+                "{name} is down since {} ({} min): its probe `{probe}` failed, {}; {repair}; {waiting} waiting for it",
+                crate::outage::utc(d.since),
+                min(now - d.since),
+                d.why
+            ),
+            "nothing that asks for it starts until a tick's probe finds it up. While its repair runs, wait for it. \
+             Held: the next tick after its holder ends repairs it, or take the holder off (`factorium unqueue \
+             <entry>`). Repaired and still down, or no repair: bring it back by hand (its repair: `factorium \
+             settings --resource <name>` shows it), read why it died, and tell the owner",
+        );
     }
     for g in q.given_back.iter().filter(|g| now - g.at <= GIVEN_BACK_SHOWN) {
         let worker = g.worker.map_or(String::new(), |w| format!(" of worker {w}"));

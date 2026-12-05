@@ -29,6 +29,7 @@ mod outage;
 mod owner;
 mod owner_chat;
 mod pick;
+mod probe;
 mod service;
 mod session;
 mod spent;
@@ -203,6 +204,7 @@ fn model() -> Model {
         .command::<heavy::NoteRun>()
         .command::<heavy::NoteRules>()
         .command::<heavy::NoteHalt>()
+        .command::<heavy::NoteDown>()
         .aggregate::<daemon::Daemons>()
         .command::<daemon::StartDaemon>()
         .command::<daemon::NoteTick>()

@@ -34,6 +34,8 @@ Each command's `--help` says how it works; the ADRs say why.
    command asks for one or more (`worker exclusive`, `heavy run`, every
    gate run; none named is `host`)
    ([ADR 0011](docs/adr/0011-resources-queue-shortest-hold-first.md)).
+   One with a probe is **down** while it fails: what asks for it waits
+   ([ADR 0053](docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md)).
 10. **Hot worker**: a worker whose processes take more than their share of
     CPU, memory, disk written, disk held or process creation, or that
     stalled holding build locks. Its evidence is taken at once; it is a

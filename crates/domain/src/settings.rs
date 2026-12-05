@@ -214,11 +214,19 @@ pub struct Settings {
     pub resources: BTreeMap<String, Resource>,
 }
 
-/// A named resource: how many hold it at once, and what it is.
+/// A named resource: how many hold it at once, and what it is; and, for
+/// one that can die under its holders (a VM's Docker), the shell line that
+/// answers whether it is up (exit 0) and the one that brings it back.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Resource {
     pub slots: u64,
     pub note: Option<String>,
+    /// Run each tick: failing, the resource is down, and what asks for it waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<String>,
+    /// Run once in a down episode, while nothing holds the resource.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repair: Option<String>,
 }
 
 impl Settings {

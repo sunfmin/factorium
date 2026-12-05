@@ -127,6 +127,9 @@ tick! {
     /// The binary to run in place of this one once the tick ends: Homebrew
     /// links another version of the daemon's own formula, whoever cut it.
     restart: Option<String> => merged quiet,
+    /// The named resources whose probe found them down or up again, and their repairs started
+    /// or ended.
+    probed: Vec<Value> => merged logged,
     /// The upgrade of the daemon's own formula from the tap, started or ended.
     upgrade: Option<Value> => merged logged,
     /// When it started, ms since the epoch on the app's clock.
@@ -176,7 +179,7 @@ impl App {
         let first = !std::mem::replace(&mut self.memory.lock().unwrap().ticks, true);
         let start = self.now();
         let mut steps = Steps::at(start);
-        let mut done = self.pass(&mut steps).await;
+        let mut done = Box::pin(self.pass(&mut steps)).await;
         let error = done.as_ref().err().map(Refusal::to_string);
         if error.is_some() {
             // The time since the last step ended is the failing step's, not the proof's.
@@ -221,6 +224,9 @@ impl App {
         t.finished = self.finish_unlanded().await?;
         // Before the lines and the starts: which urgent issues halt heavy commands not urgent.
         self.note_halt().await?;
+        // Before the lines ask for their gates: a resource down holds what asks for it.
+        steps.begin("probing resources", self.now());
+        t.probed = self.probe_resources(&settings).await?;
         steps.begin("the lines' moves", self.now());
         // The lines, as each says what is due.
         let checkouts = self.listed().await?;

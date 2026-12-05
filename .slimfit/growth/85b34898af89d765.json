@@ -1,0 +1,10 @@
+{
+  "tree": "a2d980460ffba01b12c29393898c2a75b489282e+d1fba762150c532c",
+  "lines": 148,
+  "serves": "factorium#621",
+  "considered": "the heavy queue's resource holding (full_for/passed_over) reused for down instead of a second admission path; beside.rs's Task for the repair instead of a new runner; factorium_host::run for both shells; the fixture's holds and until_file in the scenarios",
+  "reviewer": "codex:01a2441b-4176-7a13-a670-1fe79c58b2ad:default",
+  "author": "claude-code:eaaa381f-103c-5f81-be00-1de0f0e8c1b4:opus",
+  "cut": "In crates/factorium/src/probe.rs, build the blocking shell callback once for probes and repairs, parameterized by command and timeout. In crates/domain/src/doctor.rs, match the repair state directly and reuse the holder-list formatting from crates/domain/src/heavy.rs. In crates/factorium/tests/scenarios/down.rs, reuse one tick polling helper for the queue wait, repair transitions, and green gate checks.",
+  "answer": "made all three: shell() in probe.rs serves probe and repair; doctor matches Repair { at, ended } directly and both it and passed_over use the new Queue::held_by; down.rs's ticking() replaces the three hand-written tick loops. 6 lines net cut; the rest is the feature itself (probe/repair settings, the Down state and its event, the tick's probes, doctor's finding, two scenarios)"
+}

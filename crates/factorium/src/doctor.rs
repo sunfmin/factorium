@@ -266,10 +266,10 @@ impl App {
             .map(|l| json!({ "checkout": l.checkout, "tip": l.line.promoted, "gated": l.line.gated }))
             .collect();
         let mut view = json!({
-            // Each entry, and the resource it waits for whose slots are all held, if one is.
+            // Each entry, and the resource it waits for, down or its slots all held, if one is.
             "heavy": seen.queue.entries.iter().map(|e| {
                 let mut v = json!(e);
-                v["waits_for"] = json!(seen.queue.full_for(e));
+                v["waits_for"] = json!(seen.queue.down_for(e).map(|(name, _)| name).or(seen.queue.full_for(e)));
                 v
             }).collect::<Vec<_>>(),
             // Each resource a heavy entry holds or waits for: its holder (since, until it

@@ -151,7 +151,7 @@ pub enum Top {
     Accounts,
     /// Answers the settings; with a name, one; with a value, sets it. A setting's value is a whole number in its unit, but `feishu_owner` and `digest_at`'s, text (`""` unsets it, back to its default): with `feishu_owner` set, each issue that starts waiting for a person and the owner's part of each watch report are sent to him on Feishu as a card, at once, through `lark-cli` as its bot, and the Decided records made since the last digest once a day at `digest_at`; with `owner_chat_dir` set too, what each Claude Code session run in that directory says to him, read from its session files at each tick: a turn's final message once it ended, and each question it asks (AskUserQuestion) at once, marked a question, but nothing of a turn the owner chat typed itself (its answer is replied) or one interrupted, and nothing written before the daemon first read the files; each sent once, and an ask's card replaced once it stops waiting. The owner answers on Feishu: each tap of a card's button or form, and each reply quoting a card, is heard by a `lark-cli event consume` listener the daemon keeps running and applied once, as his command (`issue ready`, `issue close`, `issue comment`, `decided --overrule`, or a closed issue filed again), against the issue's or record's standing now; a tap is answered on its card at once, a message by the bot. Each answer that acted on an issue (all but a close) is then followed on it, and replied to in Feishu, once each: the worker that took it (its engine and account), its first comment after the answer, and how it ended (landed, closed, or waiting for him again), or, `follow_bound` after the answer, that no worker took it, with its status and waits. doctor's `notices` says to whom, or why nothing is sent, the cards sent, the follows open and their replies, and what fails to; one failing past `notice_bound`, or a listener not ready for `listen_bound`, is a finding.
     ///
-    /// With `--resource <name>`, the host's named resources instead (a device every checkout's workers share): with `--slots`, declares it (how many hold it at once; 1 is a mutex) and `--note` (what it is); with `--remove`, takes it away. Answers every resource declared. A change of slots applies from the next ask for it. `host`, the machine's load by the room rule, is never declared.
+    /// With `--resource <name>`, the host's named resources instead (a device every checkout's workers share): with `--slots`, declares it (how many hold it at once; 1 is a mutex) and `--note` (what it is); with `--remove`, takes it away. A resource that can die under its holders (Docker in a VM) declares `--probe`, a shell line run each tick before the lines ask for their gates, exit 0 when it is up (`docker info`), and `--repair`, a shell line that brings it back (`colima stop --force; colima start`): a probe failing (or past 10 s) makes it down, and every heavy command and gate asking for it waits (`waits for docker, which is down: …`) instead of starting, until a tick's probe finds it up; its repair runs beside the ticks (at most 600 s), once in a down episode, while no running entry holds it. doctor names it (`resource:<name>:down`): since when, what the probe said, its repair's state (waiting on a holder, running, or ran and still down) and how many wait; daemon.log's tick lines carry `probed`: down, up, repairing, repaired. Answers every resource declared. A change of slots applies from the next ask for it. `host`, the machine's load by the room rule, is never declared.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Settings {
         name: Option<String>,
@@ -162,6 +162,10 @@ pub enum Top {
         slots: Option<u64>,
         #[arg(long, requires = "slots")]
         note: Option<String>,
+        #[arg(long, requires = "slots")]
+        probe: Option<String>,
+        #[arg(long, requires = "probe")]
+        repair: Option<String>,
         #[arg(long, requires = "resource")]
         remove: bool,
     },
@@ -702,8 +706,8 @@ impl Top {
                 KitCmd::Pin { checkout, harness } => app.kit_pin(&checkout, harness.as_deref()).await,
             },
             Top::Accounts => app.accounts().await,
-            Top::Settings { resource: Some(resource), slots, note, remove, .. } => {
-                let declared = slots.map(|slots| factorium_domain::settings::Resource { slots, note });
+            Top::Settings { resource: Some(resource), slots, note, probe, repair, remove, .. } => {
+                let declared = slots.map(|slots| factorium_domain::settings::Resource { slots, note, probe, repair });
                 app.resource_declare(&resource, declared, remove).await
             }
             Top::Settings { name, value, .. } => app.settings_set_given(name.as_deref(), value.as_deref()).await,
