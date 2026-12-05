@@ -162,6 +162,23 @@ impl App {
     }
 }
 
+/// Why `worker file` files nothing on `checkout`, not on this host's list,
+/// and what the worker does instead: factorium carries no issue to another
+/// host (docs/adr/0048-factorium-carries-no-transport.md), so a gap in the
+/// help of a tool that is no checkout here goes to the watch, which carries
+/// it on (a worker on MBP14 met this for slimfit, a checkout of mac-studio,
+/// 2026-12-05).
+fn not_here(checkout: &str) -> Refusal {
+    let why = format!(
+        "{checkout} is not a checkout on this host, so nothing is filed: factorium carries no issue to another \
+         host, and {checkout} may be another host's. Run `factorium worker escalate \"for {checkout}: <the issue's \
+         title>. <what was seen and what to do>\"` instead, and the watch carries it on; for a gap in {checkout}'s \
+         help, say what you needed, the help you read (`{checkout} --help`, `{checkout} help <topic>`) and where in \
+         its source you found it. Then go on once the watch answers"
+    );
+    Refusal::new("no_checkout", why)
+}
+
 /// How `worker file` files, beside what: what it waits for from the start,
 /// whether it is independent of the worker's issue, and each listed issue it
 /// is named distinct from.
@@ -187,7 +204,10 @@ impl App {
     /// issue. Answers the filed issue, its blocks among it.
     pub async fn worker_file(&self, worker: Uuid, checkout: &str, title: &str, body: &str, how: Filing<'_>) -> Answer {
         let st = self.live(worker, Want::Any).await?.started;
-        self.checkout(checkout).await?;
+        self.checkout(checkout).await.map_err(|r| match r.code.as_str() {
+            "no_checkout" => not_here(checkout),
+            _ => r,
+        })?;
         self.not_duplicate(checkout, Some(&IssueRef::new(&st.checkout, st.number)), how.distinct).await?;
         let mut blocked_by = how.blocked_by.to_vec();
         if checkout == st.checkout && !how.independent {

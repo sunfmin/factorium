@@ -81,6 +81,15 @@ Your brief (the file you were handed) says what the issue is.
   `--independent` for one that does not need your change. You
   do not close, ready or block other issues; one that needs the owner's
   decision is escalated, not filed.
+- What an agent needs to use a tool belongs in that tool's help. Learn a
+  tool from its help first (`<tool> --help`, `<tool> help <topic>`).
+  Reading its source stays allowed, but what you had to learn there is a
+  gap in its help: report it to that tool, saying what you needed, the
+  help you read and where in the source you found it, and go on. Report
+  it with `factorium worker file <checkout> … --independent` when the
+  tool is a checkout here; when it is not (it may be another host's),
+  `factorium worker escalate` naming the tool and the gap, and the watch
+  carries it on.
 - If you cannot go on without a decision or something you lack, run
   `factorium worker escalate "what you need"` and stop. The watch answers.
   What you escalate and what the watch tells you are kept as comments on

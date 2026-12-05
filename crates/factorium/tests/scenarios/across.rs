@@ -157,7 +157,15 @@ async fn a_worker_files_a_follow_up_on_another_checkout_that_waits_for_a_cut() {
     refused(w.app.worker_file(worker, "factorium", " ", "body", Default::default()).await, "no_title");
     refused(w.app.worker_file(worker, "factorium", "x", "", Default::default()).await, "no_body");
     refused(w.app.worker_file(worker, "factorium", "x", " \n\t", Default::default()).await, "no_body");
-    refused(w.app.worker_file(worker, "nowhere", "x", "body", Default::default()).await, "no_checkout");
+    // A checkout not here (another host's, perhaps): nothing is filed, and
+    // the refusal says to escalate it, naming it and the gap.
+    let elsewhere = w.app.worker_file(worker, "slimfit", "x", "body", Default::default()).await.unwrap_err();
+    assert_eq!(elsewhere.code, "no_checkout", "{elsewhere}");
+    for said in
+        ["nothing is filed", "`factorium worker escalate \"for slimfit: <the issue's title>", "`slimfit --help`"]
+    {
+        assert!(elsewhere.message.contains(said), "{said}: {}", elsewhere.message);
+    }
 
     assert_eq!(started(&w.tick().await), None, "it waits for web#1's cut");
     let t = w.lands("web", 1, "a").await.tick;
