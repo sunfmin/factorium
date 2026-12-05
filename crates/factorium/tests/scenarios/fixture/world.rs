@@ -336,6 +336,21 @@ impl World {
         self.host.orca.terminals.lock().unwrap().get_mut(handle).unwrap().alive = false;
     }
 
+    /// Loses a terminal as a reboot does: its handle goes stale, its tab
+    /// and resume record stay.
+    pub fn vanish_terminal(&self, handle: &str) {
+        let mut t = self.host.orca.terminals.lock().unwrap();
+        let term = t.get_mut(handle).unwrap();
+        (term.alive, term.vanished) = (false, true);
+    }
+
+    /// The terminals whose tab or resume record Orca keeps in `worktree`,
+    /// live or vanished.
+    pub fn tabs_in(&self, worktree: &Path) -> Vec<String> {
+        let t = self.host.orca.terminals.lock().unwrap();
+        t.iter().filter(|(_, t)| t.worktree == worktree && !t.closed).map(|(h, _)| h.clone()).collect()
+    }
+
     /// Runs git in `dir` as the world's host runs it.
     pub fn git(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
         git_of(&self.dir, dir, args)

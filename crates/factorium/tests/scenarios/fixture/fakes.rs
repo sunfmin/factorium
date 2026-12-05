@@ -33,6 +33,11 @@ pub struct Terminal {
     pub background: bool,
     /// Closed through Orca: its tab is gone, not only its program.
     pub closed: bool,
+    /// Lost with Orca's runtime (a reboot): Orca lists it no more and
+    /// answers its handle stale, `--tab` and all, yet keeps its tab and
+    /// resume record, to resume it later, until its worktree's terminals
+    /// are closed with `--all`.
+    pub vanished: bool,
     /// Its harness opened a dialog of its own: a line typed with Enter
     /// answers it and starts no turn; Escape dismisses it, back to its prompt.
     pub dialog: bool,
@@ -117,9 +122,10 @@ pub struct FakeOrca {
     pub never_found: Mutex<bool>,
     /// Orca refuses to remove worktrees while set ([`FakeOrca::fault`]).
     refuse_rm: Mutex<bool>,
-    /// Orca refuses to close a terminal while set.
+    /// Orca refuses to close a terminal while set, a worktree's all among them.
     pub refuse_close: Mutex<bool>,
-    /// While set, Orca answers a terminal's close and leaves it as it was.
+    /// While set, Orca answers a terminal's close, or a worktree's, and
+    /// leaves it as it was.
     pub ignore_close: Mutex<bool>,
     /// Real Orca (1.4.254) takes seconds to close an agent's terminal (2.2s
     /// for dsh's) and lists it, connected, until the close returns. While
@@ -371,18 +377,31 @@ impl FakeOrca {
                 let mut t = self.terminals.lock().unwrap();
                 if verb == "close" && args.contains(&"--all") {
                     let worktree = path_of(flag(args, "--worktree"));
+                    if !worktree.as_ref().is_some_and(|w| held.values().any(|h| h == w)) {
+                        return error("selector_not_found");
+                    }
+                    // A worktree with no terminal in it has none to refuse.
+                    let open = t.values().any(|t| Some(&t.worktree) == worktree.as_ref() && !t.closed);
+                    if open && *self.refuse_close.lock().unwrap() {
+                        return error("terminal_close_failed");
+                    }
+                    if *self.ignore_close.lock().unwrap() {
+                        return answer(json!({ "closed": true }));
+                    }
                     for t in t.values_mut().filter(|t| Some(&t.worktree) == worktree.as_ref()) {
                         (t.alive, t.closed) = (false, true);
                     }
                     return answer(json!({ "closed": true }));
                 }
                 if verb == "list" {
-                    let open = t.iter().filter(|(_, t)| !t.closed);
+                    let open = t.iter().filter(|(_, t)| !t.closed && !t.vanished);
                     let rows: Vec<Value> = open.map(|(h, t)| json!({ "handle": h, "title": t.title })).collect();
                     return answer(json!({ "terminals": rows }));
                 }
                 let handle = flag(args, "--terminal");
-                let Some(term) = t.get_mut(handle) else { return error("terminal_handle_stale") };
+                let Some(term) = t.get_mut(handle).filter(|t| !t.vanished) else {
+                    return error("terminal_handle_stale");
+                };
                 let status = if term.alive { "running" } else { "exited" };
                 let ended = *self.key_ends.lock().unwrap() && !term.alive;
                 match verb {

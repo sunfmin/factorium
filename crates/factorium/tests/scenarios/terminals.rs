@@ -245,3 +245,52 @@ async fn a_landed_worker_whose_issue_close_the_store_refused_has_it_closed_on_th
     assert!(!tree.exists(), "and its worktree goes, as a landed worker's does");
     assert!(w.app.tick().await.unwrap().closed.is_empty(), "once");
 }
+
+/// Issue 1's worker, its worktree holding a commit of its own, ended
+/// waiting for a human and its issue ready again: its worktree.
+async fn ended_keeping_its_worktree(w: &World, wk: &Value) -> std::path::PathBuf {
+    let tree = crate::fixture::worktree(wk);
+    w.commit(&tree, "kept.txt", "x");
+    w.app.issue_wait_for_human("web", 1, "later").await.unwrap();
+    tree
+}
+
+#[tokio::test]
+async fn a_worker_that_ends_leaves_no_tab_or_resume_record_in_its_worktree() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    let tree = ended_keeping_its_worktree(&w, &wk).await;
+    assert!(tree.exists(), "its worktree is kept");
+    assert!(closed(&w, &wk).await);
+    assert_eq!(w.tabs_in(&tree), Vec::<String>::new(), "its whole tab goes, not only its terminal");
+}
+
+#[tokio::test]
+async fn a_terminal_lost_in_a_reboot_leaves_no_tab_beside_the_next_attempt() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.vanish_terminal(handle(&wk));
+    w.tick().await;
+    assert_eq!(worker(&w.app).await["why"], "its session's terminal is gone");
+    let tree = ended_keeping_its_worktree(&w, &wk).await;
+    assert_eq!(w.tabs_in(&tree), Vec::<String>::new(), "the lost terminal's tab and resume record go with it");
+    w.app.issue_ready("web", 1).await.unwrap();
+    w.tick().await.started.unwrap();
+    let next = worker(&w.app).await;
+    assert_eq!(crate::fixture::worktree(&next), tree, "the next attempt resumes the same worktree");
+    assert_eq!(w.tabs_in(&tree), vec![handle(&next).to_string()], "only the next attempt's tab is there");
+}
+
+#[tokio::test]
+async fn an_attempt_resuming_a_worktree_clears_the_tabs_an_earlier_one_left() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    let tree = ended_keeping_its_worktree(&w, &wk).await;
+    // A tab left in the worktree since: one the owner opened, or one an
+    // older factorium ended without closing.
+    let left = Terminal { worktree: tree.clone(), title: "left".into(), vanished: true, ..Default::default() };
+    w.host.orca.terminals.lock().unwrap().insert("left".into(), left);
+    w.app.issue_ready("web", 1).await.unwrap();
+    w.tick().await.started.unwrap();
+    assert_eq!(w.tabs_in(&tree), vec![handle(&worker(&w.app).await).to_string()]);
+}

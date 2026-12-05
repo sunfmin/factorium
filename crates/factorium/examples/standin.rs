@@ -145,6 +145,7 @@ fn orca(orca: &Orca, method: &str, a: &[String]) -> Value {
         "send" => unit(orca.send(arg(0), arg(1))),
         "press" => unit(orca.press(arg(0), arg(1))),
         "close" => unit(orca.close(arg(0))),
+        "clear" => unit(orca.clear(arg(0).as_ref())),
         "deliver" => made(orca.deliver(arg(0), arg(1), a.get(2).map(String::as_str)).map(|d| format!("{d:?}"))),
         // Which of the three it is: the rows are the harness's, not Orca's.
         "screen" => json!(match orca.screen(arg(0)) {

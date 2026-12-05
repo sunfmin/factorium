@@ -71,12 +71,14 @@ stdin = """
 {"orca": "ready", "args": ["truefit-no-such-terminal"]}
 {"orca": "press", "args": ["truefit-no-such-terminal", "\\u001b"]}
 {"orca": "remove", "args": ["{dir}/no-such-worktree"]}
+{"orca": "clear", "args": ["{dir}/no-such-worktree"]}
 {"run": ["orca", "repo", "show", "--repo", "path:{dir}", "--json"], "read": ["/ok", "/error/code"]}
 {"run": ["orca", "terminal", "create", "--worktree", "path:{dir}", "--title", "t", "--command", "true", "--json"], "read": ["/ok", "/error/code"]}
 """
 
 # A worker's life in Orca: its worktree made, its terminal opened, read,
-# typed at, listed, closed, and the worktree removed.
+# typed at, listed, closed; a second terminal ended with every tab in its
+# worktree; and the worktree removed.
 [[standin.case]]
 name = "worktree-and-terminal"
 stdin = """
@@ -90,6 +92,9 @@ stdin = """
 {"orca": "close", "args": ["{terminal}"]}
 {"orca": "screen", "args": ["{terminal}"]}
 {"orca": "listed", "args": ["{terminal}"]}
+{"orca": "open", "args": ["{worktree}", "truefit-second", "cat"], "keep": {"second": "/ok"}}
+{"orca": "clear", "args": ["{worktree}"]}
+{"orca": "listed", "args": ["{second}"]}
 {"orca": "remove", "args": ["{worktree}"]}
 {"scratch": "truefit-worktree-and-terminal"}
 {"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
