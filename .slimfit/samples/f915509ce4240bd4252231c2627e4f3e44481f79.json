@@ -1,0 +1,49 @@
+{
+  "tip": "f915509ce4240bd4252231c2627e4f3e44481f79",
+  "from": "fe5e009b530f94ccc0e20f20ed3f37783f6d4fe2",
+  "pool": 61,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/beside.rs:145:9: replace Work::moves_line -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tracker.rs:253:9: replace <impl Projection for Tracker>::project -> Result<Vec<RowOp>, String> with Ok(vec![])",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:211:9: replace App::pass -> Answer<Tick> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:179:9: replace App::tick -> Answer<Tick> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/probe.rs:50:9: replace App::probe_resources -> Answer<Vec<Value>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:206:9: replace App::doctor_view -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:211:9: replace App::pass -> Answer<Tick> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:268:9: replace App::close_worker_session -> Answer<Option<String>> with Answer::from_iter([Some(\"xyzzy\".into())])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/doctor.rs:577:83: replace == with != in resources",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/orca.rs:138:23: replace match guard f.code.as_deref() == Some(\"selector_not_found\") with false in Orca<'_>::clear",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

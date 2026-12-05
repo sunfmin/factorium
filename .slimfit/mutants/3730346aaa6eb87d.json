@@ -1,0 +1,34 @@
+{
+  "tree": "f915509ce4240bd4252231c2627e4f3e44481f79+d1fba762150c532c",
+  "picker": "codex:01a2443a-8c7b-7342-94b8-f86f22802fe1:default",
+  "author": "claude-code:5f9ab0a5-5b41-5e8d-bf96-84b63e834545:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/probe.rs:65:54: replace == with != in App::probe_resources",
+        "why": "The single-resource scenarios can stay green even if Docker is probed during its own repair, since their probe keeps failing until the repair releases.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:145:9: replace Work::moves_line -> bool with true",
+        "why": "The repair scenarios may miss a repair being counted as line work because they never require an unrelated line to move while it runs.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/orca.rs:138:23: replace match guard f.code.as_deref() == Some(\"selector_not_found\") with true in Orca<'_>::clear",
+        "why": "The cleanup scenarios exercise successful clears, and a fake that refuses both close calls can hide the swallowed worktree error behind the individual terminal error.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/orca.rs:138:23: replace match guard f.code.as_deref() == Some(\"selector_not_found\") with false in Orca<'_>::clear",
+        "why": "The reboot scenario loses a terminal handle while retaining its worktree, so it may miss cleanup treating an already-removed worktree as an error.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 169
+}
