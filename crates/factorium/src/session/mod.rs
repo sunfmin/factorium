@@ -9,6 +9,7 @@
 mod health;
 mod launch;
 mod outbox;
+mod shell;
 
 use factorium_domain::doctor::{Terminal, Unclosed};
 use factorium_domain::health::Sight;

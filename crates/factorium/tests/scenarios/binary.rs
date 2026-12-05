@@ -533,6 +533,36 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     // `command` (Codex's `apply_patch`, its patch) runs none.
     let worker = Some(("FACTORIUM_WORKER", WORKER));
     assert_eq!(by_tool("apply_patch", "git push origin HEAD", worker), Some(0));
+    // Text inside quotes (a commit message, an `echo`) and a heredoc's body
+    // are data, however their lines start: a worker's `git commit -m` was
+    // once refused for a line of its message starting with `factorium`.
+    for data in [
+        "git commit -m \"x\nfactorium builds on y\"",
+        "git commit -m 'x\nfactorium builds on y'",
+        "echo 'a; git push'",
+        "echo \"a && brew install zig\"",
+        "echo \"a \\\" ; git push\"",
+        "cat > body.md <<'EOF'\nfactorium issue add web x\nEOF\ngit status",
+        "cat <<-EOF > f && git add f\n\tgit push\n\tEOF",
+        "cat <<EOF | wc -l\nfactorium issue add\nEOF",
+        "echo \"$(date) factorium issue add\"",
+    ] {
+        assert_eq!(hook(data, true), Some(0), "{data}");
+    }
+    for command in [
+        "true && factorium issue add web x",
+        "x; git push",
+        "$(factorium issue list)",
+        "echo \"$(factorium issue list)\"",
+        "echo \"`git push`\"",
+        "echo 'a'; git push",
+        "(cd x && git push)",
+        "cat <<'EOF'\nok\nEOF\nfactorium issue add web x",
+        "cat <<A <<B\na\nA\nb\nB\ngit push",
+        "echo \\'; git push",
+    ] {
+        assert_eq!(hook(command, true), Some(2), "{command}");
+    }
 }
 
 /// A worker's `brew install` can build a toolchain from source: it runs in

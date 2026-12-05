@@ -119,14 +119,15 @@ impl Caller {
     /// never pushes, and a worker's `brew install|upgrade|reinstall` runs
     /// only under `factorium worker exclusive`.
     pub fn may_run_line(&self, line: &str) -> Answer<()> {
-        // Each command the line runs: what follows a separator, past variable
-        // assignments and the words that run the next one (`env`, `exec`, …).
-        for segment in line.split(|c: char| ";&|()\n`".contains(c) || c == '$') {
-            let mut words = segment.split_whitespace().peekable();
-            while let Some(w) = words.peek() {
+        // Each command the line runs (quoted text and heredoc bodies are data),
+        // past variable assignments and the words that run the next one (`env`, `exec`, …).
+        for command in super::shell::commands(line) {
+            let by_env = command.first().is_some_and(|w| w == "env");
+            let mut words = command.iter().map(String::as_str).peekable();
+            while let Some(&w) = words.peek() {
                 let assigns = w.split_once('=').is_some_and(|(n, _)| !n.is_empty() && !n.starts_with('-'));
-                let runs_next = ["env", "exec", "command", "nohup", "time", "nice", "xargs"].contains(w);
-                if !(assigns || runs_next || (w.starts_with('-') && segment.trim_start().starts_with("env"))) {
+                let runs_next = ["env", "exec", "command", "nohup", "time", "nice", "xargs"].contains(&w);
+                if !(assigns || runs_next || (w.starts_with('-') && by_env)) {
                     break;
                 }
                 words.next();
