@@ -1,0 +1,49 @@
+{
+  "tip": "6147589d5179338f5d6bda4a092771edbf5f25eb",
+  "from": "7d57bab4df3edcdf8f4f032ce304ed8d0ff83af9",
+  "pool": 50,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/doctor.rs:40:9: replace App::seen -> Answer<doctor::Seen> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:798:21: replace && with || in <impl Aggregate for Heavy>::evolve",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:522:36: replace && with || in App::ended_of",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:531:9: replace App::worker_ended -> Answer<bool> with Answer::new(true)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:531:9: replace App::worker_ended -> Answer<bool> with Answer::from(true)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:764:9: replace <impl Aggregate for Heavy>::evolve with ()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:40:9: replace App::seen -> Answer<doctor::Seen> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:801:68: delete ! in <impl Aggregate for Heavy>::evolve",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:520:9: replace App::ended_of -> Answer<Vec<Uuid>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:510:17: replace && with || in App::gone_holders",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

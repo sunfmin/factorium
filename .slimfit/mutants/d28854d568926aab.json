@@ -1,0 +1,28 @@
+{
+  "tree": "272418c159b9a8c7db1e4e6dcf30e27937d3c16a+d1fba762150c532c",
+  "picker": "codex:01a247ae-b98a-7770-abbc-0d40e16f3ae5:default",
+  "author": "claude-code:fcca2490-ab01-55df-8464-749a99d0fbe6:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:798:79: replace && with || in <impl Aggregate for Heavy>::evolve",
+        "why": "The rerun scenario never ends a queued entry before it starts, which could now clear the give-back.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/doctor.rs:598:49: replace - with / in resources",
+        "why": "Dividing nonzero timestamps can keep an old give-back visible, while the shown scenarios only check fresh ones.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:507:29: replace && with || in App::gone_holders",
+        "why": "The ended-hold scenario still passes if the hold is given back for the wrong reason, and the rerun scenario does not tick while a live command holds the resource.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 24
+}
