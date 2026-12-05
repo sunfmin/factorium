@@ -1,0 +1,21 @@
+{
+  "tip": "7e1a3ed50b114d44ef7d0d77ac3f55510df8799e",
+  "from": "8c92946f4689da463b98a2e37119bc65e08063cd",
+  "pool": 3,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/idle.rs:195:9: replace App::idle_now -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/idle.rs:133:5: replace to_file -> Result<Vec<ToFile>, String> with Ok(vec![])",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/idle.rs:133:5: replace to_file -> Result<Vec<ToFile>, String> with Ok(vec![Default::default()])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

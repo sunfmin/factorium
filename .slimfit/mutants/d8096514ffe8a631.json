@@ -1,0 +1,7 @@
+{
+  "tree": "7e1a3ed50b114d44ef7d0d77ac3f55510df8799e+d1fba762150c532c",
+  "picker": "codex:01a2457e-1228-7602-be8a-3cef8a2dee05:default",
+  "author": "claude-code:3bfdfc30-33cb-5da8-b58e-538d3a55ddae:opus",
+  "none": "The changed Rust lines only update help references, and the listed mutants replace whole function bodies without isolating either reference.",
+  "added_lines": 2
+}
