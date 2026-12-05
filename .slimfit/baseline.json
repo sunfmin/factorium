@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 22013,
-      "test_lines": 22797,
-      "tests": 736,
+      "prod_lines": 22072,
+      "test_lines": 22903,
+      "tests": 739,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 13549,
+      "covered_lines": 13574,
       "uncovered_lines": 107
     }
   },
@@ -340,18 +340,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0",
-      "hash": "d89b883e06c844d5",
-      "reason": "Pure domain test of Line::due over cut_retry bounds (before, at, retry 0, long after); the scenario never runs a cut_retry of 0 nor the exact boundary. 5 ms: nothing to save."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_failed_cut_waits_for_a_newer_promotion",
-      "hash": "9c6cbaca02224722",
-      "reason": "Pure domain test that re-promoting the same commit keeps cut_failed and a new commit clears it; the scenario never re-promotes the failed commit. 4 ms: nothing to save."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::line::a_cut_that_ended_after_its_version_commit_and_tag_leaves_the_next_one_its_number",
       "hash": "009ac8f036332c15",
       "reason": "asserts the tag left in the checkout and that the next cut is v0.1.0 again in commit and tag; the work-dir test asserts only where the cut runs, with a different cut step"
@@ -409,12 +397,6 @@
       "test": "factorium::scenarios::line::a_cut_from_the_cli_restarts_the_daemon_onto_the_new_binary",
       "hash": "6b7a311fd25e9d54",
       "reason": "asserts a busy checkout is not cut by the daemon and a cut by hand in another process makes the next tick restart; the relink test cuts on an idle tick with a stale link"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_base_moved_outside_factorium_turns_promotion_red_and_stays",
-      "hash": "5b27cf6e96d08c07",
-      "reason": "asserts promotion goes red when main moved outside factorium and main is not moved over; the other's slow gate is red by its own command, a different cause"
     }
   ],
   "kept_files": [
@@ -494,8 +476,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 288,
-      "test_seconds": 418.026
+      "uncovered_lines": 294,
+      "test_seconds": 392.156
     }
   }
 }
