@@ -102,7 +102,8 @@ async fn a_worker_s_mutants_are_picked_by_a_fresh_session_on_the_kit_s_other_har
         assert!(next.contains(&format!("slimfit check --mutants '{KILLS}' --why 'the one decision'")), "{next}");
         assert!(
             next.contains(&format!(
-                "slimfit ratchet; factorium worker exclusive -- slimfit record-mutants --picker '{picker_id}' --author"
+                "slimfit record-mutants --picker '{picker_id}' --author '{author}'; factorium worker exclusive -- slimfit ratchet; commit",
+                author = answer["author"].as_str().unwrap()
             )),
             "{next}"
         );
@@ -143,7 +144,11 @@ async fn picked_against_a_target_the_diff_listing_and_commands_are_of_the_range_
     let next = answer["next"].as_str().unwrap();
     slimfit_takes(next);
     assert!(next.contains(&format!("slimfit check --target '{base}' --mutants '{KILLS}'")), "{next}");
-    assert!(next.contains(&format!("slimfit ratchet --target '{base}'; factorium worker exclusive -- slimfit record-mutants --target '{base}' --picker")), "{next}");
+    assert!(next.contains(&format!("slimfit record-mutants --target '{base}' --picker")), "{next}");
+    assert!(
+        next.contains(&format!("'; factorium worker exclusive -- slimfit ratchet --target '{base}'; commit")),
+        "{next}"
+    );
     let ran = w.host.ran.lock().unwrap().join("\n");
     assert!(ran.contains(&format!("--mutants --target {base}")), "{ran}");
     let (asked, _, _) = picker.asked();
@@ -226,7 +231,7 @@ async fn a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_
         let next = answer["next"].as_str().unwrap();
         slimfit_takes(next);
         let ratchet = format!(
-            "slimfit ratchet; factorium worker exclusive -- slimfit record-mutants --picker '{picker_id}' --author '{author}' --no-mutants 'a bound on a return type: nothing a mutant can flip'"
+            "slimfit record-mutants --picker '{picker_id}' --author '{author}' --no-mutants 'a bound on a return type: nothing a mutant can flip'; factorium worker exclusive -- slimfit ratchet; commit"
         );
         assert!(next.contains(&ratchet), "{next}");
         let kept = kept(&w).await;
