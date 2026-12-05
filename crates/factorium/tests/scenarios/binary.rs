@@ -535,6 +535,50 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     assert_eq!(by_tool("apply_patch", "git push origin HEAD", worker), Some(0));
 }
 
+/// Only what the shell would run is a command: text inside quotes (a commit
+/// message, an `echo`) and a heredoc's body are data, however their lines
+/// start. On 2026-12-05 a worker's `git commit -m` was refused for a line of
+/// its message starting with `factorium`.
+#[test]
+fn the_guard_hook_reads_quoted_text_and_heredoc_bodies_as_data() {
+    let hook = |line: &str| -> Option<i32> {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_factorium"));
+        cmd.args(["guard", "claude-code"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.env_remove("FACTORIUM_WATCH").env("FACTORIUM_WORKER", WORKER);
+        let mut child = cmd.spawn().unwrap();
+        let payload = json!({ "tool_name": "Bash", "tool_input": { "command": line } });
+        child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+        child.wait().unwrap().code()
+    };
+    for data in [
+        "git commit -m \"x\nfactorium builds on y\"",
+        "git commit -m 'x\nfactorium builds on y'",
+        "echo 'a; git push'",
+        "echo \"a && brew install zig\"",
+        "echo \"a \\\" ; git push\"",
+        "cat > body.md <<'EOF'\nfactorium issue add web x\nEOF\ngit status",
+        "cat <<-EOF > f && git add f\n\tgit push\n\tEOF",
+        "cat <<EOF | wc -l\nfactorium issue add\nEOF",
+        "echo \"$(date) factorium issue add\"",
+    ] {
+        assert_eq!(hook(data), Some(0), "{data}");
+    }
+    for command in [
+        "true && factorium issue add web x",
+        "x; git push",
+        "$(factorium issue list)",
+        "echo \"$(factorium issue list)\"",
+        "echo \"`git push`\"",
+        "echo 'a'; git push",
+        "(cd x && git push)",
+        "cat <<'EOF'\nok\nEOF\nfactorium issue add web x",
+        "cat <<A <<B\na\nA\nb\nB\ngit push",
+        "echo \\'; git push",
+    ] {
+        assert_eq!(hook(command), Some(2), "{command}");
+    }
+}
+
 /// A worker's `brew install` can build a toolchain from source: it runs in
 /// the heavy queue, under `worker exclusive`, never beside it. On 2026-11-26 a
 /// worker's `brew install zig` compiled LLVM 22 outside the queue, which read
