@@ -226,10 +226,15 @@ fn links_tool(w: &World) {
 /// releases it, then finds `tool` missing; else passes. Each run in such a tree is logged in
 /// `g/runs`.
 fn spoilt_once(w: &World, g: &Path) -> String {
+    red_once_saying(w, g, "tool")
+}
+
+/// [`spoilt_once`], its red saying `program` is not found.
+fn red_once_saying(w: &World, g: &Path, program: &str) -> String {
     let (hold, d) = (w.holds(g), g.display());
     format!(
         "if test -e b; then echo run >> {d}/runs; fi; if test -e b && ! test -e {d}/rerun; then touch {d}/rerun; \
-         ({hold}); echo './gate.sh: line 74: tool: command not found'; exit 127; fi"
+         ({hold}); echo './gate.sh: line 74: {program}: command not found'; exit 127; fi"
     )
 }
 
@@ -279,6 +284,37 @@ async fn a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_wo
     assert_eq!(landed[0]["landed"], "web#2", "{landed:?}");
     assert_eq!(std::fs::read_to_string(g.join("runs")).unwrap().lines().count(), 2, "its gate ran again");
     assert_eq!(w.recorded("LayerRed"), 0, "its worker is never told red");
+}
+
+/// A gate red as a cut installs `tool`, on another program not found, is its tree's: it is not
+/// run again, and its worker is told red.
+#[tokio::test]
+async fn a_gate_red_on_a_program_no_cut_installed_is_red_though_a_cut_installed_as_it_ran() {
+    let w = World::new();
+    links_tool(&w);
+    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    let toml = format!(
+        "[gate]\nfast = \"{}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n",
+        red_once_saying(&w, &g, "other")
+    );
+    declares(&w, &dir, &toml).await;
+    assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
+    until_file(&dir.join("started")).await;
+    done_while_it_runs(&w, 2, &["b"]).await;
+    w.advance(1);
+    assert!(w.tick_alone().await.landed.is_empty(), "#2's gate runs beside the ticks");
+    until_file(&g.join("started")).await;
+    installs_under(&w, &dir, &g).await;
+    tokio::time::timeout(STUCK, async {
+        while w.recorded("LayerRed") == 0 {
+            w.advance(1);
+            w.tick_alone().await;
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .expect("its worker is told red");
+    assert_eq!(std::fs::read_to_string(g.join("runs")).unwrap().lines().count(), 1, "its gate ran once");
 }
 
 /// The same for a promotion's slow gate: not recorded red, it is gated again and the base moves.
