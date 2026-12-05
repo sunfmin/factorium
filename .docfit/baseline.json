@@ -56,9 +56,6 @@
   "crates/factorium/tests/scenarios/body.rs": {
     "local_refs": 1
   },
-  "crates/factorium/tests/scenarios/bump.rs": {
-    "local_refs": 1
-  },
   "crates/factorium/tests/scenarios/comment.rs": {
     "local_refs": 1
   },

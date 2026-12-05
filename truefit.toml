@@ -869,7 +869,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "db34d46b2d497540cbfb675070537f381adc454c"
+commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::landings, App::due_landings, App::stack_on" },
@@ -896,7 +896,7 @@ covers = [
   { action = "PromRead", file = "crates/domain/src/neutral/landing.rs", function = "Line::promotable, Line::on_tip" },
   { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::promote_tip, App::gate_move, App::gate_finish (slow gate, red)" },
   { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated (behind, push_requiring)" },
-  { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promotion::red" },
+  { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (Promoted)" },
   { action = "CutRead", file = "crates/factorium/src/line.rs", function = "App::lines, App::runs" },
@@ -930,7 +930,7 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "db34d46b2d497540cbfb675070537f381adc454c"
+commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/doctor.rs", function = "stalls (landing)" },
   { action = "PromotionMoves", file = "crates/domain/src/doctor.rs", function = "stalls (unpromoted)" },
@@ -956,7 +956,7 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "db34d46b2d497540cbfb675070537f381adc454c"
+commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
 covers = [
   { action = "PromotedCut", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (CutMade)" },
 ]
@@ -969,7 +969,7 @@ name = "line-end"
 spec = "models/Line.tla"
 config = "models/LineEnd.cfg"
 limit = 60
-commit = "db34d46b2d497540cbfb675070537f381adc454c"
+commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
 covers = [
   { action = "LandSweep", file = "crates/factorium/src/life.rs", function = "App::close_landed" },
   { action = "LandedCloses", file = "crates/domain/src/line.rs", function = "RecordLanding" },
@@ -982,11 +982,44 @@ name = "line-amend"
 spec = "models/Line.tla"
 config = "models/LineAmend.cfg"
 limit = 60
-commit = "db34d46b2d497540cbfb675070537f381adc454c"
+commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
 covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::stack_on (regenerated), App::layer_gated (amend)" },
   { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (rest not on the pushed commit)" },
 ]
+
+# A base moved outside factorium, merged into proving by the promotion that
+# finds it (docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md):
+# one worker, so the outside move's steps and what the line owes after it
+# are checked whole within the limit.
+[[model]]
+name = "line-outside"
+spec = "models/Line.tla"
+config = "models/LineOutside.cfg"
+limit = 60
+commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+covers = [
+  { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
+  { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::promote_tip, App::merge_base" },
+  { action = "PromMerge", file = "crates/host/src/git.rs", function = "Git::merge" },
+  { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::promote_tip (Gating::Full on the merge)" },
+  { action = "PromProving", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring proving)" },
+  { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote, Line::apply (Promoted, merged)" },
+  { action = "OutsideKept", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring base)" },
+]
+
+# line-run's mapping: a scenario's run with the base moved outside
+# (`models/line.sh trace line::a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted
+# <file>`, then `truefit model line-outside --trace <file>`), its one landing's worker.
+[model.trace]
+status = '[w \in Workers |-> IF w <= Len(r.state.status) THEN r.state.status[w] ELSE "working"]'
+asks = 'r.state.asks'
+closed = '{r.state.closed[i] : i \in DOMAIN r.state.closed}'
+unpromoted = 'r.state.unpromoted'
+uncut = 'r.state.uncut'
+promoted = 'r.state.promoted'
+red = 'r.state.red'
+proving = 'r.state.proving'
 
 # A scenario's run, as the line records it (crates/factorium/tests/
 # scenarios/fixture/line_trace.rs): two workers, the code's two steps for
@@ -996,7 +1029,7 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "db34d46b2d497540cbfb675070537f381adc454c"
+commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
 covers = [
   { action = "Next", file = "crates/factorium/src/line.rs", function = "App::landings, App::promote_tip, App::cut_base" },
 ]

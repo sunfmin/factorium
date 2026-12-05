@@ -154,14 +154,7 @@ impl App {
                 return self.not_merging(git, worker, &wk, tip, e).await.map(|red| Err(Some(red)));
             }
         };
-        // A record taken from the copy below keeps the branch's verdicts the gate does not rewrite.
-        for r in &regenerated {
-            let path = here.dir.join(r);
-            let below = std::fs::read_to_string(&path).unwrap_or_default();
-            if let Some(kept) = here.shown(&head, r).and_then(|branch| declared::with_kept(&below, &branch)) {
-                std::fs::write(&path, kept).map_err(|e| fail("write")(format!("{}: {e}", path.display())))?;
-            }
-        }
+        keep_verdicts(&here, &head, &regenerated)?;
         // Its merge checked, onto the tip and the landings stacked on it.
         self.submit::<w::NoteMergeChecked>(w::Checked { worker, tip: tip.to_string() }).await?;
         for r in below.iter().flat_map(|l| &l.regenerated) {
@@ -324,4 +317,17 @@ impl App {
 fn of_layer(m: &Moving, checkout: &str, layer: &Layer) -> bool {
     m.checkout == checkout
         && matches!(&m.then, Then::Land { layer: l } if l.worker == layer.worker && l.merged == layer.merged)
+}
+
+/// Each record of `regenerated` the merge in `here` took from the copy below keeps the verdicts
+/// of the merged `head` the gate does not rewrite ([`declared::with_kept`]).
+pub(super) fn keep_verdicts(here: &Git, head: &str, regenerated: &[String]) -> Answer<()> {
+    for r in regenerated {
+        let path = here.dir.join(r);
+        let below = std::fs::read_to_string(&path).unwrap_or_default();
+        if let Some(kept) = here.shown(head, r).and_then(|branch| declared::with_kept(&below, &branch)) {
+            std::fs::write(&path, kept).map_err(|e| fail("write")(format!("{}: {e}", path.display())))?;
+        }
+    }
+    Ok(())
 }

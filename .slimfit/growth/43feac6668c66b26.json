@@ -1,0 +1,10 @@
+{
+  "tree": "5025c79484cdfc3bffdc37cc20b74c150fc7f901+d28b92666ef76871",
+  "lines": 57,
+  "serves": "factorium#650",
+  "considered": "Promotion::behind and Promotion::red (deleted: a base moved outside is merged before the gate), a separate landing for the merge (not taken: one gated move), stack.rs's merge-and-keep-verdicts (reused as keep_verdicts), layer_gated's amend (the same Git::amend)",
+  "reviewer": "codex:01a24702-7cda-7080-abe0-8f25c998536d:default",
+  "author": "claude-code:174b7fda-df98-5d29-9b82-d62121e7bbbe:opus",
+  "cut": "In crates/factorium/src/line.rs, inline the single-use merge_base into promote_tip to remove its nested Result and handle Git::merge's conflict directly where promotion cleanup and red recording already happen. In crates/factorium/tests/scenarios/fixture/line_trace.rs, send conflicting promotions through prom_to(\"read\") too and reuse its MoveOutside and PromRead steps. In models/Line.tla, remove repeated UNCHANGED outside clauses where PromKeeps or an enclosing UNCHANGED already holds outside fixed.",
+  "answer": "Made all three: merge_base inlined into promote_tip, the conflict's red traced through prom_to, the repeated UNCHANGED outside dropped; models and scenarios rerun green"
+}

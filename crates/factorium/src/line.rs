@@ -142,9 +142,28 @@ impl Moving {
 enum Then {
     /// The stacked landing of a worker's branch, merged in the work dir.
     Land { layer: factorium_domain::stack::Layer },
-    /// The promotion of the proving tip (the move's `rev`) over `base`, holding the checkout's
-    /// promotion lock. `by_hand`: asked for by hand, which leaves its cut to one by hand.
-    Promote { base: String, by_hand: bool, _lock: Held },
+    /// The promotion of the move's `rev`, holding the checkout's promotion lock.
+    Promote { of: Promoting, _lock: Held },
+}
+
+/// A promotion of `rev`, the proving tip or the base moved outside factorium merged onto it
+/// (`merged`), over the `base` it read. `by_hand`: asked for by hand, which leaves its cut to one
+/// by hand ([`line::Line`]).
+#[derive(Clone)]
+struct Promoting {
+    base: String,
+    by_hand: bool,
+    merged: Option<MergedBase>,
+}
+
+/// A base moved outside factorium, merged onto the proving tip in a promotion's work dir: what
+/// the promotion records of it, the records the merge took from proving's copy (rewritten by its
+/// gate and amended into it as a landing's are), and its message.
+#[derive(Clone)]
+struct MergedBase {
+    merged: line::Merged,
+    regenerated: Vec<String>,
+    message: String,
 }
 
 /// What the tick's pass over the lines did ([`App::lines`]).
@@ -270,8 +289,8 @@ impl App {
                 self.layer_gated(&c, &here, layer, gated).await?;
                 Ok(Err("a stacked landing's gate ended: it lands with the stack".to_string()))
             }
-            Then::Promote { base, by_hand, _lock } => match gated {
-                Ok(gated) => self.promote_gated(&c, by_hand, moving.rev, base, &moving.gating, gated).await,
+            Then::Promote { of, _lock } => match gated {
+                Ok(gated) => self.promote_gated(&c, &here, moving.rev, of, (moving.gating, gated)).await,
                 Err(why) => Ok(Err(format!("a move of {} ended while it ran: {why}", c.name))),
             },
         }
@@ -388,6 +407,9 @@ impl App {
     /// Promotes the proving `tip` of `c`: its gate, then the base fast-forwarded to it. The tip
     /// a green landing pushed (its record names it) runs the slow steps alone, none when the
     /// checkout declares none; any other, the fast gate then the slow steps (docs/adr/0012-the-line-gate-landing-promotion-cut.md).
+    /// A base that is not an ancestor of the tip moved outside factorium: it is merged onto the
+    /// tip first, and the merge is what is gated, as any other tip; one that does not merge is red
+    /// (docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md).
     /// `bound_at`: when the promotion falls due however busy.
     async fn promote_tip(
         &self,
@@ -411,13 +433,39 @@ impl App {
             return Ok(did);
         }
         let line = self.state::<Lines>(line_id(&c.name)).await?;
-        let gating = match line.unpromoted.iter().find(|l| l.commit == tip) {
+        let mut gating = match line.unpromoted.iter().find(|l| l.commit == tip) {
             Some(l) => Gating::SlowOnly { by: format!("{}#{}", c.name, l.number) },
             None => Gating::Full,
         };
-        let dir = self.promotion_dir(c, &tip)?.dir;
-        let then = Then::Promote { base, by_hand, _lock: running };
-        let moving = Moving { checkout: c.name.clone(), dir, rev: tip, gating, then };
+        let here = self.promotion_dir(c, &tip)?;
+        let (mut rev, mut merged) = (tip.clone(), None);
+        // A base moved outside factorium is merged onto the tip, as a landing merges a branch: one
+        // merge commit, conflicts only in the records the gate regenerates taking proving's copy.
+        if !git.is_ancestor(&base, &tip) {
+            let records = self.declared(&here, &tip)?.gate.regenerated;
+            let message = format!("Merge {} (moved outside factorium, {}) into {}", c.base, &base[..7], c.proving);
+            match here.merge(&base, &message, &records) {
+                Ok((sha, regenerated)) => {
+                    stack::keep_verdicts(&here, &base, &regenerated)?;
+                    let commits = git.commits(&tip, &base).map_err(fail("git"))?;
+                    let of = line::Merged { base: base.clone(), onto: tip.clone(), commits };
+                    (rev, merged, gating) = (sha, Some(MergedBase { merged: of, regenerated, message }), Gating::Full);
+                }
+                Err(e) => {
+                    let _ = self.work_dir_done(LineDir::Promotion, &c.name, &here.dir);
+                    let why = format!(
+                        "the base {base} moved outside factorium and does not merge into the proving tip {tip}: {e}; merge it into {} by hand",
+                        c.proving
+                    );
+                    let (checkout, gated, red) = (c.name.clone(), Gating::Full.said(), Some(why.clone()));
+                    let promotion = line::Promotion { checkout, tip, base, red, gated, by_hand, merged: None };
+                    self.submit::<line::Promote>(promotion).await?;
+                    return Ok(Ok(json!({ "promotion": c.name, "red": why })));
+                }
+            }
+        }
+        let then = Then::Promote { of: Promoting { base, by_hand, merged }, _lock: running };
+        let moving = Moving { checkout: c.name.clone(), dir: here.dir, rev, gating, then };
         self.gate_move(c, moving, bound_at, by_hand).await
     }
 
@@ -432,34 +480,51 @@ impl App {
         self.work_dir(c, LineDir::Promotion, 0, &format!("{} {short}", c.name), &about, tip)
     }
 
-    /// Promotes the proving `tip` of `c` over `base` as its gate, run as `gating`, says:
-    /// red, it is recorded red; green, the base is fast-forwarded to it. Both say which case ran.
-    /// `by_hand`: asked for by hand, which leaves its cut to one by hand ([`line::Line`]).
+    /// Promotes `tip` of `c`, `of` says how, as its gate, run as `gating`, says: red, it is
+    /// recorded red; green, the base is fast-forwarded to it. Both say which case ran. `tip` a
+    /// base merged onto the proving tip in the work dir `here`: proving is pushed to it first,
+    /// requiring the tip it merged onto, its regenerated records amended into it.
     async fn promote_gated(
         &self,
         c: &Checkout,
-        by_hand: bool,
-        tip: String,
-        base: String,
-        gating: &Gating,
-        gated: Gated,
+        here: &Git,
+        mut tip: String,
+        Promoting { base, by_hand, merged }: Promoting,
+        (gating, gated): (Gating, Gated),
     ) -> Answer<Did> {
         let git = &self.host.git(&c.path);
-        let (behind, said) = (git.is_ancestor(&base, &tip), gating.said());
+        let said = gating.said();
         let (red, load) = ((!gated.green).then(|| format!("{said}: {}", gated.why())), gated.load);
         let (checkout, gated) = (c.name.clone(), said);
-        let promotion = line::Promotion { checkout, tip: tip.clone(), base: base.clone(), red, behind, gated, by_hand };
-        if let Some(why) = promotion.red() {
+        let of = merged.as_ref().map(|m| m.merged.clone());
+        let mut promotion =
+            line::Promotion { checkout, tip: tip.clone(), base: base.clone(), red, gated, by_hand, merged: of };
+        if let Some(why) = promotion.red.clone() {
             self.submit::<line::Promote>(promotion).await?;
             return Ok(Ok(json!({ "promotion": c.name, "red": why, "load": load })));
+        }
+        if let Some(m) = &merged {
+            if !m.regenerated.is_empty() {
+                let message = format!(
+                    "{}\n\nRegenerated by the gate on the merge, from proving's copy: {}",
+                    m.message,
+                    m.regenerated.join(", ")
+                );
+                tip = here.amend(&m.regenerated, &message).map_err(fail("git"))?;
+                promotion.tip = tip.clone();
+            }
+            if let Err(e) = git.push_requiring(&tip, &c.proving, Some(&m.merged.onto)) {
+                return Ok(Ok(json!({ "promotion": c.name, "retry": e })));
+            }
         }
         let gated = promotion.gated.clone();
         if let Err(e) = git.push_requiring(&tip, &c.base, Some(&base)) {
             return Ok(Ok(json!({ "promotion": c.name, "retry": e })));
         }
+        let of = promotion.merged.clone();
         self.submit::<line::Promote>(promotion).await?;
         let local = follow_base(c, git, &tip);
-        Ok(Ok(json!({ "promoted": c.name, "tip": tip, "gated": gated, "local": local, "load": load })))
+        Ok(Ok(json!({ "promoted": c.name, "tip": tip, "gated": gated, "merged": of, "local": local, "load": load })))
     }
 
     /// `factorium promote`: promotes now, whatever the bound or a red tip says.

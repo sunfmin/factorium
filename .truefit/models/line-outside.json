@@ -1,0 +1,10 @@
+{
+  "commit": "5025c79484cdfc3bffdc37cc20b74c150fc7f901",
+  "date": "2026-12-05",
+  "inputs": "edeeb1868a3413a494380d3f9938c7d00dfde021bbef67166a4cfa0f18ac9e95",
+  "result": "passes",
+  "traces": {
+    "accept": [],
+    "reject": []
+  }
+}
