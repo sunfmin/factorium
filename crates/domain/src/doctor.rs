@@ -61,6 +61,9 @@ pub struct Seen {
     /// The running entries holding a named resource whose holder is gone,
     /// and why: a command's waiter died, or its worker ended.
     pub holders_gone: Vec<(factum_core::Uuid, String)>,
+    /// The workers of the queue's give-backs that have ended: none of them
+    /// will run on the resource again.
+    pub given_back_ended: Vec<factum_core::Uuid>,
     /// Notices to the owner, and their cards' replacements, that fail to send, by key.
     pub notices_failing: std::collections::BTreeMap<crate::notice::Key, crate::notice::Failing>,
     /// The owner chat's last turn, failed, until one goes well; none while it is off.
@@ -534,7 +537,9 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
 const GIVEN_BACK_SHOWN: i64 = 3_600_000;
 
 /// A named resource whose holder is gone, whose worker ended, or that it
-/// holds past the time it declared; one factorium gave back, for an hour.
+/// holds past the time it declared; one factorium gave back, for an hour,
+/// while its worker lives and has not run on it again (the queue keeps a
+/// give-back only until then).
 fn resources(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, String, &str)) {
     let q = &seen.queue;
     let min = |ms: i64| ms / 60_000;
@@ -589,7 +594,8 @@ fn resources(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, S
              settings --resource <name>` shows it), read why it died, and tell the owner",
         );
     }
-    for g in q.given_back.iter().filter(|g| now - g.at <= GIVEN_BACK_SHOWN) {
+    let ended = |g: &&crate::heavy::GivenBack| g.worker.is_some_and(|w| seen.given_back_ended.contains(&w));
+    for g in q.given_back.iter().filter(|g| now - g.at <= GIVEN_BACK_SHOWN && !ended(g)) {
         let worker = g.worker.map_or(String::new(), |w| format!(" of worker {w}"));
         add(
             format!("resource:{}:{}", g.entry, g.resource),

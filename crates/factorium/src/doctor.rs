@@ -87,6 +87,7 @@ impl App {
         seen.reading = load.admission();
         let gone = self.gone_holders(&seen.queue, |pid| load.alive(pid)).await?;
         seen.holders_gone = gone.into_iter().map(|(id, why)| (id, why.into())).collect();
+        seen.given_back_ended = self.ended_of(seen.queue.given_back.iter().filter_map(|g| g.worker)).await?;
         let w = self.state::<watch::Watches>(watch::watch_id()).await?;
         seen.held = w.held.clone();
         seen.daemon = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
