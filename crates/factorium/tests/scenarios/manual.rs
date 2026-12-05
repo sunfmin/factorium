@@ -49,3 +49,22 @@ fn every_group_s_help_lists_its_subcommands() {
         }
     }
 }
+
+/// `checkout list --help` names each field of a checkout it answers, one
+/// `` - `field` (type): … `` line each, and only those: a field added to the
+/// checkout without its line in the help fails here.
+#[tokio::test]
+async fn checkout_list_s_help_names_each_field_it_answers() {
+    let w = crate::fixture::World::new();
+    w.checkout("web").await;
+    let list = w.app.checkout_list().await.unwrap();
+    let row = list.as_array().expect("a JSON array")[0].as_object().expect("an object").clone();
+    let mut answered: Vec<&str> = row.keys().map(String::as_str).collect();
+    let help = cli::manual().command_help(&["checkout", "list"]).unwrap();
+    let mut named: Vec<&str> =
+        help.lines().filter_map(|l| l.trim_start().strip_prefix("- `")?.split_once("` (").map(|(f, _)| f)).collect();
+    answered.sort();
+    named.sort();
+    assert_eq!(named, answered, "`checkout list --help` names other fields than it answers:\n{help}");
+    assert!(help.contains("remote get-url origin"), "says where its origin is read:\n{help}");
+}

@@ -238,7 +238,13 @@ pub enum CheckoutCmd {
     /// Takes a repo off the list.
     #[command(verbatim_doc_comment)]
     Remove { name: String },
-    /// Answers the checkouts on the list.
+    /// Answers the checkouts on the list: a JSON array, by name, each an object of these fields (a removed checkout is not answered):
+    /// - `name` (string): what every other command calls it.
+    /// - `path` (string): its repo's directory on this host. Its origin is not in the answer: `git -C <path> remote get-url origin` reads it.
+    /// - `base` (string): the branch promotion moves landed work to (`add --base`).
+    /// - `proving` (string): the branch workers' changes land on, where the gate runs (`add --proving`).
+    /// - `role` (string or null): its default role directory (`edit --role`), or null.
+    /// - `idle_off` (bool): its idle work is off on this host (`edit --no-idle`).
     #[command(verbatim_doc_comment)]
     List,
     /// Answers one checkout, and each fit configured at its base's root as last fetched (`slimfit.toml`, `truefit.toml`, `docfit.toml`): its `state` is `run` (`in`: the file of the gate that calls its check), `left_out` (`why`: the reason `[gate.left_out]` in its factorium.toml gives) or `unrun` (`add_to`: the file its check belongs in; doctor finds it). Refused `bad_declaration` where its factorium.toml does not read: fix what the message names.
