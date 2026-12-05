@@ -1,0 +1,10 @@
+{
+  "tree": "f91538a4d00695772a2401bde2cfc48a4b3b00a1+d1fba762150c532c",
+  "lines": 105,
+  "serves": "factorium#639",
+  "considered": "the old character split in Caller::may_run_line (replaced, not kept beside), factorium_harness line.rs quoting (it writes shell words, never reads them), a shell-words crate such as shlex (it splits words but knows no separators, substitutions or heredocs)",
+  "reviewer": "codex:01a245a9-373a-7fd2-ba6a-40d2db082c77:default",
+  "author": "claude-code:3a1d91ab-c6db-58f7-8e2d-134dda4299b8:opus",
+  "cut": "In crates/factorium/src/session/shell.rs, keep one frame per shell code context with its closing character, quote state, and current words. Finish and pop the frame when it closes, and finish remaining frames from the inside out at EOF. Delete the separate In stack, outer stack, and open/close methods that move words between them.",
+  "answer": "Done: shell.rs now keeps one Frame stack (close, double, words, word), pops and ends a frame when it closes and the rest at the end of the line; the In enum, the outer stack and open/close are gone (153 to 127 lines); what is left is the reader of quotes, substitutions and heredocs the issue asks for"
+}
