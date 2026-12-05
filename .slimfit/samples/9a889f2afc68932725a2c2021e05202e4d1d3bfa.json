@@ -1,0 +1,49 @@
+{
+  "tip": "9a889f2afc68932725a2c2021e05202e4d1d3bfa",
+  "from": "0937156e8f4515507f1b6d9d11e6586422228559",
+  "pool": 45,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:535:56: replace == with != in App::ended",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:186:58: replace <= with > in App::spoilt",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:201:48: replace == with != in missing",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:533:9: replace App::ended -> Answer<Done> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:533:9: replace App::ended -> Answer<Done> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:89:9: replace Caller::may_run -> Answer<()> with Answer::from(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:107:9: replace App::cut_ran -> Answer<Did> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:198:5: replace missing -> bool with true",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:136:9: replace Caller::may_run_line -> Answer<()> with Answer::new(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:136:9: replace Caller::may_run_line -> Answer<()> with Answer::new()",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

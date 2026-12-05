@@ -1,0 +1,40 @@
+{
+  "tree": "9a889f2afc68932725a2c2021e05202e4d1d3bfa+ba3df6a813ea209a",
+  "picker": "codex:01a2462f-adf2-79e2-be47-451ab1663f2f:default",
+  "author": "claude-code:7a2460a1-11c8-53bf-8688-88433cb6e129:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/gate.rs:186:65: replace && with || in App::spoilt",
+        "why": "The scenarios cover an overlapping install, so they may miss a stale install causing a later gate failure to be retried.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:183:53: replace && with || in App::spoilt",
+        "why": "Both retry scenarios use exit 127, leaving room for a timed-out gate with matching output to be retried.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:201:13: replace && with || in missing",
+        "why": "The fixtures pair the missing-program message with the installed name, so either condition alone may become sufficient without a failure.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:198:46: replace || with && in missing",
+        "why": "The fixture uses `tool`, so it may miss punctuation breaking recognition of an installed name such as `tool-helper`.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:95:13: delete match arm (\"stop\", Caller::Worker(_) | Caller::Watch) in Caller::may_run",
+        "why": "The tracker cases exercise worker refusals, while a watch's ability to stop the daemon depends on this separate arm.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 60
+}
