@@ -445,8 +445,7 @@ impl App {
                 Err(why) => {
                     let _ = self.work_dir_done(LineDir::Promotion, &c.name, &here.dir);
                     let (checkout, gated, red) = (c.name.clone(), Gating::Full.said(), Some(why.clone()));
-                    let promotion =
-                        line::Promotion { checkout, tip, base, red, behind: false, gated, by_hand, merged: None };
+                    let promotion = line::Promotion { checkout, tip, base, red, gated, by_hand, merged: None };
                     self.submit::<line::Promote>(promotion).await?;
                     return Ok(Ok(json!({ "promotion": c.name, "red": why })));
                 }
@@ -510,13 +509,13 @@ impl App {
         (gating, gated): (Gating, Gated),
     ) -> Answer<Did> {
         let git = &self.host.git(&c.path);
-        let (behind, said) = (git.is_ancestor(&base, &tip), gating.said());
+        let said = gating.said();
         let (red, load) = ((!gated.green).then(|| format!("{said}: {}", gated.why())), gated.load);
         let (checkout, gated) = (c.name.clone(), said);
         let of = merged.as_ref().map(|m| m.merged.clone());
         let mut promotion =
-            line::Promotion { checkout, tip: tip.clone(), base: base.clone(), red, behind, gated, by_hand, merged: of };
-        if let Some(why) = promotion.red() {
+            line::Promotion { checkout, tip: tip.clone(), base: base.clone(), red, gated, by_hand, merged: of };
+        if let Some(why) = promotion.red.clone() {
             self.submit::<line::Promote>(promotion).await?;
             return Ok(Ok(json!({ "promotion": c.name, "red": why, "load": load })));
         }

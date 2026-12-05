@@ -896,7 +896,7 @@ covers = [
   { action = "PromRead", file = "crates/domain/src/neutral/landing.rs", function = "Line::promotable, Line::on_tip" },
   { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::promote_tip, App::gate_move, App::gate_finish (slow gate, red)" },
   { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated (behind, push_requiring)" },
-  { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promotion::red" },
+  { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (Promoted)" },
   { action = "CutRead", file = "crates/factorium/src/line.rs", function = "App::lines, App::runs" },

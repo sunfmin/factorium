@@ -441,15 +441,13 @@ PromProving(p) ==
     /\ PromKeeps
     /\ UNCHANGED <<outside, base, fast, slow, unpromoted, uncut, promoted, red, cuts, deaths, failing>>
 
-\* A base that is not an ancestor of the tip: red (Promotion::red). Else
-\* push_requiring(tip, base, base read).
+\* push_requiring(tip, base, base read): the base it read is an ancestor
+\* of the tip (PromGate), so the base moves only by fast-forward.
 PromPush(p) ==
     LET r == promotion[p] IN
     /\ \/ r.pc = "gated" /\ r.tip = r.from
        \/ r.pc = "proving"
-    /\ IF ~Ancestor(r.base, r.tip)
-       THEN PromRed(p) /\ UNCHANGED <<outside, base, lost>>
-       ELSE IF base = r.base \/ Bug = "no_base_lease"
+    /\ IF base = r.base \/ Bug = "no_base_lease"
        THEN /\ base' = r.tip
             /\ \/ Prom(p, "pc", "pushed") /\ UNCHANGED <<outside, lock, lost>>
                \/ lost < MaxLost /\ lost' = lost + 1 /\ Release(p)

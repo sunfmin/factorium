@@ -436,17 +436,16 @@ pub struct Merged {
     pub commits: Vec<String>,
 }
 
-/// What a promotion found: its gate on `tip`, and whether the base
-/// it read is an ancestor of the tip.
+/// What a promotion found: its gate on `tip`, over the base it read, an
+/// ancestor of the tip (one moved outside factorium is merged onto it first).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Promotion {
     pub checkout: String,
     pub tip: String,
     pub base: String,
-    /// The slow gate's tail when it was red.
+    /// Why the base may not be moved to the tip: the gate's tail when it was red, or why the
+    /// base moved outside does not merge onto it.
     pub red: Option<String>,
-    /// The base it read is an ancestor of the tip.
-    pub behind: bool,
     /// How its gate ran on the tip ([`crate::declared::Promoting::said`]).
     pub gated: String,
     /// Asked for by hand.
@@ -461,7 +460,7 @@ command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s
     if s.unpromoted.is_empty() {
         return no("nothing_to_promote", "nothing landed since the last promotion");
     }
-    Ok(vec![match p.red() {
+    Ok(vec![match p.red.clone() {
         // A merge's red is the proving tip's: it stays red until proving moves.
         Some(why) => LineEvent::PromotionRed { tip: p.merged.as_ref().map_or(&p.tip, |m| &m.onto).clone(), why },
         None => LineEvent::Promoted {
@@ -473,19 +472,6 @@ command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s
         },
     }])
 });
-
-impl Promotion {
-    /// Why the base may not be moved to the tip, if it may not: its gate is
-    /// red, or the base is not an ancestor of it (a base moved outside
-    /// factorium that did not merge into proving).
-    pub fn red(&self) -> Option<String> {
-        self.red.clone().or_else(|| {
-            (!self.behind).then(|| {
-                format!("the base {} is not an ancestor of the proving tip; it moved outside factorium", self.base)
-            })
-        })
-    }
-}
 
 /// The issue a promotion of `checkout` waits for first: the one filed for
 /// the mutants it owes (`crate::mutants`).
