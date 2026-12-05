@@ -71,6 +71,8 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
     assert!(body.contains(&format!("factorium worker pick-mutants --target {main}")), "{body}");
     let sample = "factorium worker exclusive --background -- slimfit check --sample 5 --target origin/main";
     assert!(body.contains(sample) && body.contains(".slimfit/samples/<tip>.json"), "{body}");
+    // Picks and sample are slimfit runs of one tree: the sample after the picks, never beside them.
+    assert!(body.contains("once the picks have ended") && !body.contains("; beside them"), "{body}");
     assert_eq!(issue["task"]["kind"], "promotion-mutants");
     // Its worker took it at once; its brief does not tell it to skip them, nor did #1's, before the setting.
     let wk = w.worker_on("web", 2).await;
