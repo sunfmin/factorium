@@ -260,9 +260,14 @@ impl App {
 
     /// Closes a worker's terminal and records how that went; answers why it
     /// is not closed, if it is not. Run before the worker is recorded
-    /// ended ([`App::finish`]).
+    /// ended ([`App::finish`]). Its worktree is its alone until the next
+    /// attempt starts, after this: every tab there goes with its resume
+    /// record, its own among them even when its terminal is already gone,
+    /// so Orca never resumes it.
     pub(crate) async fn close_worker_session(&self, worker: Uuid, st: &w::Started) -> Answer<Option<String>> {
-        let failed = self.close_terminal(&st.terminal).err();
+        let closed = self.close_terminal(&st.terminal);
+        let cleared = self.host.orca().clear(std::path::Path::new(&st.worktree));
+        let failed = closed.and(cleared.map_err(|why| format!("its worktree's tabs stay: {why}"))).err();
         match self.submit::<w::NoteClosed>(w::Closed { worker, failed: failed.clone() }).await {
             // An ended worker's record stays as it was, and one never
             // recorded started has none: Orca's list shows the rest.

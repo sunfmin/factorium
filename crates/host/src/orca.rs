@@ -123,9 +123,21 @@ impl Orca<'_> {
         let path = path.ok_or_else(|| format!("orca worktree create returned no usable path: {made}"))?;
         // Orca opens a shell in a new workspace; the session's terminal,
         // opened next, is to be its one tab.
-        let sel = format!("path:{}", path.display());
-        let _ = self.call(&["terminal", "close", "--worktree", &sel, "--all"]);
+        let _ = self.clear(&path);
         Ok(path)
+    }
+
+    /// Ends every terminal Orca holds in `worktree` and removes their tabs
+    /// and resume records, those of terminals already gone among them: a
+    /// terminal lost with Orca's runtime (a reboot) keeps its tab, to be
+    /// resumed, and its stale handle is refused even with `--tab`. A
+    /// worktree Orca does not hold has none.
+    pub fn clear(&self, worktree: &Path) -> Result<(), String> {
+        let sel = format!("path:{}", worktree.display());
+        match self.call(&["terminal", "close", "--worktree", &sel, "--all"]) {
+            Err(f) if f.code.as_deref() == Some("selector_not_found") => Ok(()),
+            other => other.map(|_| ()).map_err(String::from),
+        }
     }
 
     /// Every worktree Orca holds on this host, each repo's own among them.

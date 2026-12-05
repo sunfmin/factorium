@@ -140,6 +140,10 @@ impl App {
                 commits: here.commits(tip, &st.branch).map_err(fail("git"))?,
                 changes: here.changes().map_err(fail("git"))?,
             };
+            // The next session is to be its one tab, as in a new worktree:
+            // what an earlier attempt left there, a tab Orca would resume
+            // among it, goes first.
+            self.host.orca().clear(Path::new(&st.worktree)).map_err(fail("orca"))?;
             return Ok(Next { path: PathBuf::from(st.worktree), branch: st.branch, resumed: Some(resumed) });
         }
         let branch = name.name();
