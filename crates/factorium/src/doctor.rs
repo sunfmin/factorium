@@ -206,6 +206,7 @@ impl App {
         // Boxed: a scenario polls doctor beside a gate on one thread's stack.
         let seen = Box::pin(self.seen()).await?;
         let settings = self.settings().await?;
+        let inbox = self.inbox();
         let findings = doctor::findings(&seen, &settings, self.now());
         let w = self.state::<watch::Watches>(watch::watch_id()).await?;
         // Standing past its rounds: the watch gave up on it; the owner's now.
@@ -293,7 +294,10 @@ impl App {
             "decided": self.decided(w.decided_read).await?,
             // What goes to the owner on Feishu (docs/adr/0040): to whom, or why nothing is sent; how many were
             // sent, what fails to, and the last digest and the next.
-            "notices": self.notices_view(&settings).await?,
+            "notices": self.notices_view(&settings, &inbox).await?,
+            // What waits in lightbox for the owner's eyes (docs/adr/0055): each project, its pictures, since when, the
+            // reviews agents wait on, and whether it is quiet; or why it is unread. When the next inbox card is due.
+            "reviews": self.reviews_view(&settings, &inbox).await?,
             // The owner chat (docs/adr/0042): its directory, or why it is off; each chat's session, its terminal, messages
             // waiting and turn running since; what the turns of the last day took (ms, tokens); its last failure.
             "owner_chat": self.chat_view(&settings).await?,

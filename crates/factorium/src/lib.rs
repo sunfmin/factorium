@@ -16,6 +16,7 @@ mod follows;
 mod gate;
 mod heavy;
 mod idle;
+mod inbox;
 mod issues;
 mod kept;
 mod life;

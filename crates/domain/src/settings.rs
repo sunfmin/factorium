@@ -98,6 +98,7 @@ settings! {
     UpgradeEvery "upgrade_every" 3600 "a daemon whose host cuts no version of its own formula upgrades it from the tap this often, while no line move runs";
     StarveBound "starve_bound" 14400 "one waiting this long for a resource goes ahead of all others, oldest first, however long it declared it holds";
     HoldDefault "hold_default" 1800 "a command that declares no hold of its resource is read as holding it this long, in the shortest-first order of its queue";
+    InboxQuiet "inbox_quiet" 1209600 "a project whose pictures have waited this long in lightbox's inbox (`lightbox inbox`), no agent waiting on its review, leaves the daily inbox card for a line on Monday's";
     NoticeBound "notice_bound" 1800 "a notice to the owner that fails to send, or its card to be replaced, this long goes to the watch; each tick tries it again";
     ListenBound "listen_bound" 300 "a listener for the owner's answers on Feishu (`lark-cli event consume`) not ready this long, as it keeps exiting or never says it is, goes to the watch; each tick starts again one that exited";
     FollowBound "follow_bound" 1800 "an owner's answer on Feishu whose issue no worker has started on this long gets one reply saying so, with its status and what it waits for";

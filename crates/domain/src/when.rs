@@ -50,6 +50,12 @@ pub fn last_at(now: i64, offset: i64, minute: u32) -> i64 {
     (if at > local { at - DAY } else { at }) - offset * 1000
 }
 
+/// The day of the week `ms` is on a clock `offset` seconds ahead of UTC: 0 Sunday, 1 Monday, … 6 Saturday.
+pub fn weekday(ms: i64, offset: i64) -> i64 {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    ((ms + offset * 1000).div_euclid(DAY) + 4).rem_euclid(7)
+}
+
 /// `ms` on a clock `offset` seconds ahead of UTC, to the minute, with its
 /// offset: `2026-12-02 08:30 +09:00`.
 pub fn local(ms: i64, offset: i64) -> String {

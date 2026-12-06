@@ -1,7 +1,8 @@
 //! A notice: what factorium sends the owner, wherever he is — an issue that
 //! waits for him (an ask), the owner's part of a watch report (a human
-//! item), a part of the daily digest of Decided records, or a part of what a
-//! session of his control center said to him (a tell), a reply in a
+//! item), a part of the daily digest of Decided records, the pictures waiting for
+//! his eyes in lightbox (an inbox card, a look), or a part of what a session of his
+//! control center said to him (a tell), a reply in a
 //! message's thread, a tap's answer — each named by its [`Key`], and the
 //! record of each one sent, or failing, so that none is sent twice (ADRs 0040,
 //! 0046). How a notice is shown and sent is the effect crate's `feishu` module's alone.
@@ -110,12 +111,17 @@ pub enum Notice {
     Tell(Tell),
     Reply(Reply),
     Tap(Tap),
+    /// The daily card of what waits in lightbox (ADR 0055).
+    Inbox(crate::inbox::Inbox),
+    /// A review an agent waits on, sent at once (ADR 0055).
+    Look(crate::inbox::Look),
 }
 
 impl Notice {
-    /// Whether it is a card the owner may tap or quote: an ask, a human item, a digest's part, a tell.
+    /// Whether it is a card the owner may tap or quote: an ask, a human item, a digest's part, a
+    /// tell, an inbox card, a look.
     pub fn card(&self) -> bool {
-        matches!(self, Notice::Ask(_) | Notice::Human(_) | Notice::Digest(_) | Notice::Tell(_))
+        !matches!(self, Notice::Reply(_) | Notice::Tap(_))
     }
 }
 
@@ -142,6 +148,10 @@ pub enum Key {
     Settled(Box<Key>),
     /// Listener `event`'s readiness, or the listing of the owner's chat (`listing`).
     Listen(String),
+    /// The daily inbox card of the digest due at `.0` (ms).
+    Inbox(i64),
+    /// The look at review `.0`, an agent waiting on it.
+    Look(u64),
     /// A key of a kind this code does not know.
     Other(String),
 }
@@ -163,6 +173,8 @@ impl Key {
                 rest.rsplit_once('@').and_then(|(i, s)| Some(Key::Ask { issue: i.into(), since: s.parse().ok()? }))?
             }
             "human" => Key::Human(rest.parse().ok()?),
+            "inbox" => Key::Inbox(rest.parse().ok()?),
+            "look" => Key::Look(rest.parse().ok()?),
             "digest" => parted().and_then(|(u, part)| Some(Key::Digest { until: u.parse().ok()?, part }))?,
             "tell" => parted().map(|(id, part)| Key::Tell { id, part })?,
             "chat" => parted().map(|(to, part)| Key::Chat { to, part })?,
@@ -202,6 +214,8 @@ impl std::fmt::Display for Key {
             Key::Ack(id) => write!(f, "ack:{id}"),
             Key::Settled(k) => write!(f, "{k} settled"),
             Key::Listen(event) => write!(f, "listen:{event}"),
+            Key::Inbox(slot) => write!(f, "inbox:{slot}"),
+            Key::Look(review) => write!(f, "look:{review}"),
             Key::Other(text) => f.write_str(text),
         }
     }

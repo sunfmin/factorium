@@ -46,6 +46,7 @@ mod harnesses;
 mod heavy;
 mod idle;
 mod in_line;
+mod inbox;
 mod issue;
 mod kept;
 mod kit;

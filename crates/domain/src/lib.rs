@@ -19,6 +19,7 @@ pub mod gate;
 pub mod health;
 pub mod heavy;
 pub mod idle;
+pub mod inbox;
 pub mod issue;
 pub mod kit;
 pub mod line;

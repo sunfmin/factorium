@@ -81,8 +81,8 @@ Each command's `--help` says how it works; the ADRs say why.
   one episode.
 - **Notice**: what factorium sends the owner on Feishu: an ask (an issue
   waiting for him), a human item (his part of a watch report), a part
-  of the daily digest of Decided records, a tell, a reply, or a tap's
-  answer; each sent once by its key
+  of the daily digest of Decided records, an inbox card or a look, a
+  tell, a reply, or a tap's answer; each sent once by its key
   ([ADR 0046](docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md)).
   The owner answers it there, by its buttons or a reply quoting it, each
   answer applied once as his command
@@ -98,6 +98,12 @@ Each command's `--help` says how it works; the ADRs say why.
   asks; never a turn the owner chat typed. His reply quoting it goes to
   the owner chat
   ([ADR 0045](docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md)).
+
+  An **inbox card** is what waits in lightbox for his verdict, a line a
+  project, sent daily with the digest; a project quiet past `inbox_quiet`
+  gets a line on Monday's alone. A **look** is a review an agent waits on,
+  sent at once
+  ([ADR 0055](docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md)).
 - **Owner chat**: the owner's Feishu messages that quote no card, each
   chat's typed, one turn at a time, into one interactive Claude Code
   session in `owner_chat_dir`, in an Orca tab he can watch and type in,
