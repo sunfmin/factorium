@@ -53,21 +53,6 @@ const LIMIT_LINES: [&str; 2] = ["Stop and wait for limit to reset", "Switch to u
 const LIMIT_RESET: &str = "continue automatically at ";
 const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-/// Claude Code's usage-limit dialog on `screen`: its account used up, the
-/// dialog's first line its words, until the reset it names, if it names one.
-fn usage_limit(screen: &[String]) -> Option<Stop> {
-    let flat = screen.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
-    if !LIMIT_LINES.iter().all(|l| flat.contains(l)) {
-        return None;
-    }
-    let row = screen.iter().map(|l| l.trim()).find(|l| l.contains(LIMIT_LINES[0]));
-    let said = row.unwrap_or(LIMIT_LINES[0]).to_string();
-    Some(match flat.split(LIMIT_RESET).nth(1).and_then(wall) {
-        Some(at) => Stop::UsedUntil { said, at },
-        None => Stop::Quota(said),
-    })
-}
-
 /// The time `text` opens with, as Claude Code names one: `Dec 8 at 6am`,
 /// `6:30pm`, `18:00`.
 fn wall(text: &str) -> Option<Wall> {
@@ -423,8 +408,15 @@ impl Kind for ClaudeCode {
         super::tool_call(described, "Bash")
     }
 
+    /// Its usage-limit dialog: its account used up, the dialog's first line
+    /// its words, until the reset it names, if it names one.
     fn stopped(screen: &[String]) -> Option<Stop> {
-        usage_limit(screen)
+        let flat = screen.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+        if !LIMIT_LINES.iter().all(|l| flat.contains(l)) {
+            return None;
+        }
+        let row = screen.iter().map(|l| l.trim()).find(|l| l.contains(LIMIT_LINES[0]));
+        Some(Stop::Quota(row.unwrap_or(LIMIT_LINES[0]).into(), flat.split(LIMIT_RESET).nth(1).and_then(wall)))
     }
 
     /// Sessions are filed under the directory Claude Code starts in, the

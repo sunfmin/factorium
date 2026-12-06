@@ -201,7 +201,7 @@ impl Kind for Pi {
     }
 
     fn stopped(screen: &[String]) -> Option<Stop> {
-        account_quota(screen).map(Stop::Quota)
+        account_quota(screen).map(|said| Stop::Quota(said, None))
     }
 
     /// Where pi keeps the session of `cwd`: one JSONL file for each session, in

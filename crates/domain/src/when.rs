@@ -66,11 +66,7 @@ pub fn next_wall(now: i64, offset: i64, date: Option<(u8, u8)>, minute: u32) -> 
         let civil = jiff::civil::DateTime::new(year, month as i8, day as i8, hour, min, 0, 0).ok()?;
         Some(civil.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp().as_millisecond() - offset * 1000)
     };
-    let year = local.year();
-    match on(year) {
-        Some(at) if at >= now - DAY => Some(at),
-        _ => on(year + 1),
-    }
+    on(local.year()).filter(|at| *at >= now - DAY).or_else(|| on(local.year() + 1))
 }
 
 /// `ms` on a clock `offset` seconds ahead of UTC, to the minute, with its

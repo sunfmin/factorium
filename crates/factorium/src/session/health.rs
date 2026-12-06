@@ -111,7 +111,7 @@ impl App {
             _ => None,
         };
         // A used-up account's reset, where its screen named one, is told.
-        let resets = matches!(sight, Sight::UsedUntil { .. });
+        let resets = matches!(sight, Sight::Quota(_, Some(_)));
         let issue = self.issue(&live.started.checkout, live.started.number).await?;
         let blocked = self.blockers(&issue).await?.iter().any(|w| w.met.is_none());
         let seen = Observation { worker, sight, load, quiet, heavy, blocked, evidence, settings: s.clone() };

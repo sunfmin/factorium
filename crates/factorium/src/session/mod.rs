@@ -135,13 +135,10 @@ impl App {
             Term::Unreadable(_) => return None,
         };
         match s.harness.stopped(&screen) {
-            Some(Stop::Quota(said)) => return Some(Sight::Quota(said)),
-            Some(Stop::UsedUntil { said, at }) => {
+            Some(Stop::Quota(said, at)) => {
                 let now = self.now();
-                return Some(match next_wall(now, self.host.utc_offset(now), at.date, at.minute) {
-                    Some(until) => Sight::UsedUntil { said, until },
-                    None => Sight::Quota(said),
-                });
+                let until = at.and_then(|at| next_wall(now, self.host.utc_offset(now), at.date, at.minute));
+                return Some(Sight::Quota(said, until));
             }
             Some(Stop::Refused(said)) => return Some(Sight::Stopped(said)),
             stop => {

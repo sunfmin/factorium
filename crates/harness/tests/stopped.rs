@@ -15,7 +15,7 @@ fn screen(lines: &[&str]) -> Vec<String> {
 fn kimi_s_five_hour_usage_limit_is_its_quota_wrapped_or_not() {
     let kimi = Harness::read("kimi").unwrap();
     let line = "[provider.api_error] 429 You've reached your 5-hour usage limit. Resets at 21:00.";
-    let quota = |s: &str| Some(Stop::Quota(s.into()));
+    let quota = |s: &str| Some(Stop::Quota(s.into(), None));
     assert_eq!(kimi.stopped(&screen(&["> fix it", line, "~/w  k3"])), quota(line), "on one line");
     let cut = line.find("usage").unwrap();
     let limit = "[provider.api_error] 429 You've reached your 5-hour usage limit";
@@ -41,7 +41,7 @@ fn agy_s_quota_is_its_engine_s_limit_with_its_reset() {
     let wrapped = screen(&[&line[..cut], &line[cut..]]);
     assert_eq!(agy.stopped(&wrapped), limit(line[..cut].trim(), at), "wrapped");
     let untold = "⚠ Individual quota reached. Please upgrade your subscription.";
-    assert_eq!(agy.stopped(&screen(&[untold])), Some(Stop::Quota(untold.into())), "no reset given");
+    assert_eq!(agy.stopped(&screen(&[untold])), Some(Stop::Quota(untold.into(), None)), "no reset given");
     let days = "⚠ Individual quota reached. Resets in 1d3h.";
     assert_eq!(agy.stopped(&screen(&[days])), limit(days, 27 * 3_600_000), "in days");
     assert_eq!(agy.stopped(&screen(&["> fix it", "~/w"])), None);
@@ -91,7 +91,7 @@ fn claude_code_s_usage_limit_dialog_is_its_account_used_up_until_its_reset() {
     let wait = "    2. Wait here, then continue automatically at Dec 8 at 6am";
     let credits = "    3. Switch to usage credits";
     let dialog = screen(&["  What do you want to do?", stop, wait, credits, "  Enter to confirm · Esc to cancel"]);
-    let until = |said: &str, at| Some(Stop::UsedUntil { said: said.into(), at });
+    let until = |said: &str, at| Some(Stop::Quota(said.into(), Some(at)));
     let dec8 = Wall { date: Some((12, 8)), minute: 6 * 60 };
     assert_eq!(claude.stopped(&dialog), until(stop.trim(), dec8), "as seen");
     let cut = wait.find("at Dec").unwrap();
@@ -99,7 +99,7 @@ fn claude_code_s_usage_limit_dialog_is_its_account_used_up_until_its_reset() {
     assert_eq!(claude.stopped(&wrapped), until(stop.trim(), dec8), "wrapped");
     let today = screen(&[stop, "    2. Wait here, then continue automatically at 6:30pm", credits]);
     assert_eq!(claude.stopped(&today), until(stop.trim(), Wall { date: None, minute: 18 * 60 + 30 }), "no date");
-    assert_eq!(claude.stopped(&screen(&[stop, credits])), Some(Stop::Quota(stop.trim().into())), "no time");
+    assert_eq!(claude.stopped(&screen(&[stop, credits])), Some(Stop::Quota(stop.trim().into(), None)), "no time");
     assert_eq!(claude.stopped(&screen(&[stop, "~/w"])), None, "no credits line");
     assert_eq!(claude.stopped(&screen(&[credits, "> fix it"])), None, "no stop line");
     assert_eq!(Harness::read("codex").unwrap().stopped(&dialog), None, "not codex's");

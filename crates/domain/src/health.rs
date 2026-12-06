@@ -68,11 +68,9 @@ const QUOTA_REST_MS: i64 = 60 * 60 * 1000;
 pub enum Sight {
     /// Its terminal is gone.
     Gone,
-    /// Its account is used up: the line that says so.
-    Quota(String),
-    /// Its account is used up until then (ms), as its screen said: the line
-    /// that says so.
-    UsedUntil { said: String, until: i64 },
+    /// Its account is used up: the line that says so, and until when (ms),
+    /// where its screen said.
+    Quota(String, Option<i64>),
     /// Its engine is at its limit until then (ms): the words that say so,
     /// and the window of its account it spent, as stablehand names it
     /// (`None`: the whole account).
@@ -127,8 +125,9 @@ command!(Observe, "worker.observe", Workers, Observation, |p| p.worker, |s, p, n
 /// landing); `None` if it says neither.
 fn spent(w: &Worker, sight: &Sight, now: i64) -> Option<Vec<WorkerEvent>> {
     Some(match sight {
-        Sight::Quota(said) => vec![WorkerEvent::UsedUp { said: said.clone(), until: now + QUOTA_REST_MS }],
-        Sight::UsedUntil { said, until } => vec![WorkerEvent::UsedUp { said: said.clone(), until: *until }],
+        Sight::Quota(said, until) => {
+            vec![WorkerEvent::UsedUp { said: said.clone(), until: until.unwrap_or(now + QUOTA_REST_MS) }]
+        }
         Sight::Limit { .. } if matches!(w.status, Status::Landing | Status::Finishing) => Vec::new(),
         Sight::Limit { said, until, .. } => {
             vec![WorkerEvent::WorkerLimited(Limit { said: said.clone(), until: *until, at: now })]
@@ -147,7 +146,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
     let started = w.started.as_ref().map_or(now, |st| st.at);
     let screen = match &o.sight {
         Sight::Gone => return wait("its session's terminal is gone".into()),
-        Sight::Quota(_) | Sight::UsedUntil { .. } | Sight::Limit { .. } => return Vec::new(),
+        Sight::Quota(..) | Sight::Limit { .. } => return Vec::new(),
         Sight::Stopped(said) => return wait(format!("its harness stopped: {said}")),
         Sight::Down(why) if now - started > UP_BOUND_MS => {
             let after = (now - started) / 60_000;

@@ -364,7 +364,7 @@ impl Kind for Codex {
 
     fn stopped(screen: &[String]) -> Option<Stop> {
         account_quota(screen)
-            .map(Stop::Quota)
+            .map(|said| Stop::Quota(said, None))
             .or_else(|| task_refusal(screen).or_else(|| capacity_stop(screen)).map(Stop::Refused))
     }
 
