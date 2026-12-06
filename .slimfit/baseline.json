@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 22096,
-      "test_lines": 22965,
-      "tests": 741,
+      "prod_lines": 22264,
+      "test_lines": 23232,
+      "tests": 746,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 13595,
+      "covered_lines": 13711,
       "uncovered_lines": 107
     }
   },
@@ -316,12 +316,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::stacked::the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_without_it",
-      "hash": "e840f48f29236b23",
-      "reason": "a red layer in a stack: #2 told red only after #1 lands, #3 leaves the stack and is gated again on T+A+C; the urgent test's setup (an urgent landing jumping the queue) shares none of these assertions and folding them changes what each checks"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::stacked::a_host_with_room_for_one_gate_runs_one_stacked_gate_at_a_time_and_lands_them_in_order",
       "hash": "684839324cfdb3cd",
       "reason": "a host with no room (cpu_busy 99) serialises the gates; two_stacked holds #1 so both run at once: the setups conflict, and 'one at a time' is asserted nowhere else"
@@ -476,8 +470,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 294,
-      "test_seconds": 408.901
+      "uncovered_lines": 297,
+      "test_seconds": 423.181
     }
   }
 }

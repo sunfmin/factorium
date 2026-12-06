@@ -1,0 +1,40 @@
+{
+  "tree": "ce07394bcc2b0643f201d1f3a1c6b817859c0551+d1fba762150c532c",
+  "picker": "codex:01a24a2b-1285-78e3-9376-10ea415a4fd0:default",
+  "author": "claude-code:2209bd32-5642-5ff7-a58b-d8392be76758:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:492:72: replace == with != in Queue::resources",
+        "why": "The new ordering tests leave all slots free, so they miss whether a blocker is shown on the specific resource whose slots are full.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:205:65: replace && with || in App::spoilt",
+        "why": "A later gate missing a program from an already finished install could be retried, while the shown scenarios check overlapping installs.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:155:51: delete ! in App::cut_ran",
+        "why": "A failed cut step still takes the failure branch but carries the wrong in_step flag, which a test checking only the failure message could miss.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/push.rs:90:62: replace == with != in App::stack_pushed",
+        "why": "The paused landing checks when one worker lands, leaving room for a second worker to be stacked against the old proving tip during the push.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/push.rs:150:67: replace == with != in App::promotion_pushing",
+        "why": "The shown promotion scenario pauses the gate, so it may miss a pending push suppressing promotions for the wrong checkout.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 297
+}

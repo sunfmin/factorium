@@ -334,6 +334,41 @@ async fn a_gate_red_on_a_program_no_cut_installed_is_red_though_a_cut_installed_
     assert_eq!(std::fs::read_to_string(g.join("runs")).unwrap().lines().count(), 1, "its gate ran once");
 }
 
+/// A gate that starts once the cut's install of `tool` ended, red on `tool` not found, is its
+/// tree's: the install no longer runs, so it is not run again, and its worker is told red.
+#[tokio::test]
+async fn a_gate_red_on_a_program_a_cut_installed_before_it_started_is_red() {
+    let w = World::new();
+    links_tool(&w);
+    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    std::fs::create_dir_all(&g).unwrap();
+    let d = g.display();
+    let red = format!(
+        "if test -e b; then echo run >> {d}/runs; fi; if test -e b && ! test -e {d}/rerun; then touch {d}/rerun; \
+         echo './gate.sh: line 74: tool: command not found'; exit 127; fi"
+    );
+    let toml = format!("[gate]\nfast = \"{red}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n");
+    declares(&w, &dir, &toml).await;
+    assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
+    w.ticks_to(&dir.join("started")).await;
+    std::fs::write(dir.join("release"), "").unwrap();
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
+    finished(&w).await;
+    assert_eq!(w.recorded("CutMade"), 1, "the cut, its install ended, is made");
+    w.advance(1);
+    done_while_it_runs(&w, 2, &["b"]).await;
+    tokio::time::timeout(STUCK, async {
+        while w.recorded("LayerRed") == 0 {
+            w.advance(1);
+            w.tick_alone().await;
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .expect("its worker is told red");
+    assert_eq!(std::fs::read_to_string(g.join("runs")).unwrap().lines().count(), 1, "its gate ran once");
+}
+
 /// The same for a promotion's slow gate: not recorded red, it is gated again and the base moves.
 #[tokio::test]
 async fn a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes() {
