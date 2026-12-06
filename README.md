@@ -52,7 +52,7 @@ factorium settings feishu_owner ou_xxx   # and it reaches you on Feishu, where y
 factorium settings owner_chat_dir ~/control   # and a session there answers what you say quoting no card (ADR 0042)
 factorium spent web 198..222 --since 2026-11-25T00:00:00Z   # where those issues' time went
 factorium spent --since 24h   # how fast each checkout's issues landed, a row each
-factorium changes --since "$(factorium changes --limit 0 | jq -r .cursor)" --follow   # each change to the store as it commits, in place of polling
+factorium changes --follow   # each change as it commits, in place of polling
 ```
 
 A repo says how it is gated and cut in `factorium.toml`:
