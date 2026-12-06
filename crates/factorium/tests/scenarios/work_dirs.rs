@@ -76,7 +76,7 @@ async fn a_landing_runs_in_a_work_dir_named_for_its_issue_removed_once_it_lands(
     let dir = w.dir.join("long");
     declares(&w, &dir, "[gate]\nfast = \"{long}\"\n").await;
     one_done(&w).await;
-    w.tick_alone().await;
+    w.tick_stacked().await;
     runs_in_one(&w, &dir, "landing web#1", "landing of web#1 (a)").await;
     let did = ends_with_none(&w, &dir).await;
     assert!(did.iter().any(|d| d["landed"] == "web#1"), "{did:?}");

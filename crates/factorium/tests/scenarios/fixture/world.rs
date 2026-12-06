@@ -274,12 +274,22 @@ impl World {
         t
     }
 
-    /// The tick that starts a landing's fast gate beside the ticks, and until that ended: the
-    /// next tick lands it (factorium#231).
+    /// The ticks that stack a landing and start its fast gate, each beside the ticks, and until
+    /// that ended: the next tick lands it (factorium#231).
     pub async fn gated(&self) {
-        let t = self.tick_alone().await;
+        let t = self.tick_stacked().await;
         assert!(t.landed.is_empty(), "the landing's gate runs beside the ticks: {t:?}");
         bounded("its gate ending", self.app.held_ended()).await;
+    }
+
+    /// The tick that starts a landing's stacking (its merge) beside the ticks, and once that
+    /// ended, the one that stacks it and asks for its gate: what they did, as one.
+    pub async fn tick_stacked(&self) -> Tick {
+        let mut t = self.tick_alone().await;
+        while bounded("its merge ending", self.app.stackings_ended()).await {
+            t.then(self.tick_alone().await);
+        }
+        t
     }
 
     /// Ticks, as the daemon ticks, until one lands or tells a red: a gate that ended is finished

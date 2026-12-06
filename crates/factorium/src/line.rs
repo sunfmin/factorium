@@ -5,7 +5,7 @@
 //! then the slow steps; a cut makes a version from the base tip ([`cut`]). Each push
 //! requires the tip it read. Each runs in a work dir of its own, removed
 //! when it ends ([`crate::workdir`]). The daemon runs every heavy step of a move — a
-//! landing's fast gate, a promotion's slow gate, a cut's steps — beside its
+//! landing's merge and fast gate, a promotion's slow gate, a cut's steps — beside its
 //! ticks ([`Moving`]), so no tick waits for one (factorium#231): the next
 //! tick finds how they ended and finishes the move. A checkout's moves run apart: its landings
 //! stack, their gates at once as the queue has room ([`stack`],
@@ -29,6 +29,7 @@ pub(crate) use cut::Finishing as CutFinishing;
 pub(crate) use fetch::Fetched;
 pub(crate) use mutants::Listing;
 pub(crate) use push::{PromotionPush, StackPush};
+pub(crate) use stack::Merging;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Step, Steps};
@@ -346,7 +347,10 @@ impl App {
         let mut reds = Vec::new();
         for c in checkouts {
             let stack = self.state::<Stacks>(stack_id(&c.name)).await?;
-            let mut waiting = asks.iter().filter(|a| a.checkout == c.name && stack.of(a.worker).is_none()).peekable();
+            // One being stacked beside the ticks is checked by its merge there.
+            let waits =
+                |a: &&&WorkerRow| a.checkout == c.name && stack.of(a.worker).is_none() && !self.merging(a.worker);
+            let mut waiting = asks.iter().filter(waits).peekable();
             if waiting.peek().is_none() {
                 continue;
             }

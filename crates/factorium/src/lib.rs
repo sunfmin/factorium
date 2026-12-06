@@ -300,6 +300,12 @@ impl factum::Clock for HostClock {
     }
 }
 
+/// What `factorium.toml` at `rev` of the repo `git` declares; none there, the defaults.
+fn declared_at(git: &Git, rev: &str) -> Answer<Declared> {
+    let text = git.shown(rev, declared::FILE);
+    declared::read(text.as_deref()).map_err(fail("bad_declaration"))
+}
+
 pub struct App {
     engine: Engine<SqliteStore>,
     /// The host's clock, the app's one: events, waits, idle work's limit, commits.
@@ -397,8 +403,7 @@ impl App {
 
     /// What the repo declares at `rev`.
     fn declared(&self, git: &Git, rev: &str) -> Answer<Declared> {
-        let text = git.shown(rev, declared::FILE);
-        declared::read(text.as_deref()).map_err(fail("bad_declaration"))
+        declared_at(git, rev)
     }
 
     /// The fits configured at the repo's root at `rev`, and whether the gate

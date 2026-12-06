@@ -91,7 +91,16 @@ fn named(kind: LineDir, label: &str, about: &str) -> (String, String) {
     (format!("{} {label}", kind.name()), format!("{about} {MARK}{}).", std::process::id()))
 }
 
-impl App {
+/// What makes and ends the work dirs, apart from the app: a job that makes its own beside the
+/// ticks (a landing's stacking) takes it to its thread. The app's own record of the work dirs a
+/// tick asks for is [`App::work_dir_used`]'s.
+#[derive(Clone)]
+pub(crate) struct Dirs {
+    host: std::sync::Arc<dyn factorium_host::Host>,
+    data: crate::data::Data,
+}
+
+impl Dirs {
     /// The work dir of `c`'s job of `kind`, `label` naming it after the kind
     /// (it starts with the checkout's name) and `about` saying what runs
     /// there: an Orca worktree of the checkout detached at `rev`, the
@@ -99,13 +108,12 @@ impl App {
     /// reused, reset to `rev`: a job waiting its turn asks each tick. Jobs of a kind that run at
     /// once (a checkout's stacked landings) each take a slot of their own, its path and cache;
     /// every other job takes slot 0.
-    pub(crate) fn work_dir(
+    pub(crate) fn make(
         &self,
         c: &Checkout,
         kind: LineDir,
         slot: usize,
-        label: &str,
-        about: &str,
+        (label, about): (&str, &str),
         rev: &str,
     ) -> Answer<Git> {
         let (name, comment) = named(kind, label, about);
@@ -130,7 +138,7 @@ impl App {
         };
         let here = self.host.git(&c.path).at(&path);
         here.detached(rev).map_err(fail("git"))?;
-        let cache = self.data().cache(kind, &c.name, slot);
+        let cache = self.data.cache(kind, &c.name, slot);
         CACHES.lock().unwrap().insert(path.clone(), cache.clone());
         restore_mtimes(&here, &cache);
         for dir in cached(&path) {
@@ -140,13 +148,58 @@ impl App {
                 let _ = std::fs::rename(&kept, &there);
             }
         }
+        Ok(here)
+    }
+
+    /// Ends the work dir at `dir` of `checkout`'s job of `kind`: its caches
+    /// moved back out, to its slot's (slot 0's for one this process did not make), the worktree
+    /// removed through Orca. Answers why it is not removed, if it is not.
+    pub(crate) fn end(&self, kind: LineDir, checkout: &str, dir: &Path) -> Result<(), String> {
+        HELD.lock().unwrap().remove(dir);
+        let cache = CACHES.lock().unwrap().remove(dir).unwrap_or_else(|| self.data.cache(kind, checkout, 0));
+        keep_mtimes(&self.host.git(dir), &cache);
+        for d in cached(dir) {
+            let (there, kept) = (dir.join(&d), cache.join(&d));
+            if there.exists() {
+                let _ = std::fs::remove_dir_all(&kept);
+                let _ = std::fs::create_dir_all(kept.parent().unwrap_or(&cache));
+                let _ = std::fs::rename(&there, &kept);
+            }
+        }
+        self.host.orca().remove(dir)
+    }
+}
+
+impl App {
+    /// What makes and ends the work dirs, for a job's thread.
+    pub(crate) fn dirs(&self) -> Dirs {
+        Dirs { host: self.host.clone(), data: self.data() }
+    }
+
+    /// The work dir of `c`'s job of `kind`, as [`Dirs::make`] makes it, used by this process.
+    pub(crate) fn work_dir(
+        &self,
+        c: &Checkout,
+        kind: LineDir,
+        slot: usize,
+        label: &str,
+        about: &str,
+        rev: &str,
+    ) -> Answer<Git> {
+        let here = self.dirs().make(c, kind, slot, (label, about), rev)?;
+        self.work_dir_used(&here.dir);
+        Ok(here)
+    }
+
+    /// The work dir `dir` this process made is used: by a tick's job, the sweep leaves it while a
+    /// tick asks for it; by a command by hand, until its job ends.
+    pub(crate) fn work_dir_used(&self, dir: &Path) {
         let mut m = self.memory.lock().unwrap();
         if m.ticks {
-            m.work_dirs.insert(path);
+            m.work_dirs.insert(dir.to_path_buf());
         } else {
-            HELD.lock().unwrap().insert(path);
+            HELD.lock().unwrap().insert(dir.to_path_buf());
         }
-        Ok(here)
     }
 
     /// The work dir `dir` this process made is asked for again this tick, by a job that waits its
@@ -158,23 +211,10 @@ impl App {
         }
     }
 
-    /// Ends the work dir at `dir` of `checkout`'s job of `kind`: its caches
-    /// moved back out, to its slot's (slot 0's for one this process did not make), the worktree
-    /// removed through Orca. Answers why it is not removed, if it is not.
+    /// Ends the work dir at `dir` of `checkout`'s job of `kind` ([`Dirs::end`]).
     pub(crate) fn work_dir_done(&self, kind: LineDir, checkout: &str, dir: &Path) -> Result<(), String> {
         self.memory.lock().unwrap().work_dirs.remove(dir);
-        HELD.lock().unwrap().remove(dir);
-        let cache = CACHES.lock().unwrap().remove(dir).unwrap_or_else(|| self.data().cache(kind, checkout, 0));
-        keep_mtimes(&self.host.git(dir), &cache);
-        for d in cached(dir) {
-            let (there, kept) = (dir.join(&d), cache.join(&d));
-            if there.exists() {
-                let _ = std::fs::remove_dir_all(&kept);
-                let _ = std::fs::create_dir_all(kept.parent().unwrap_or(&cache));
-                let _ = std::fs::rename(&there, &kept);
-            }
-        }
-        self.host.orca().remove(dir)
+        self.dirs().end(kind, checkout, dir)
     }
 
     /// The work dirs factorium made, as Orca lists them now.
@@ -220,11 +260,15 @@ impl App {
             Err(e) => return vec![json!({ "work_dirs": e })],
         };
         let me = std::process::id();
+        // A stacking beside the ticks makes its landings' work dirs before a tick asks for them.
+        let stacking = self.stackings();
         let mut did = Vec::new();
         for m in dirs {
             let runs = match m.pid {
                 None => true, // kept: the owner's now
-                Some(pid) if pid == me => used.contains(&m.path),
+                Some(pid) if pid == me => {
+                    used.contains(&m.path) || (m.kind == LineDir::Landing && stacking.contains(&m.checkout))
+                }
                 Some(pid) => self.host.alive(pid),
             };
             if runs {

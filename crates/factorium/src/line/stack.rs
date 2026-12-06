@@ -1,6 +1,6 @@
 //! A checkout's landings, stacked (docs/adr/0019-stacked-landing-gates.md): every worker that
 //! asks to land is merged onto the top of its checkout's stack ([`factorium_domain::stack`]),
-//! the first onto the proving tip, and its fast gate asks the heavy queue for its turn in a work
+//! the first onto the proving tip, beside the ticks ([`Merging`]), and its fast gate asks the heavy queue for its turn in a work
 //! dir of its own, beside the ticks; the queue's room alone decides how many run at once. Proving
 //! moves in one push to the deepest merge whose gate and every gate below it are green, beside the
 //! ticks too ([`super::push`]), and each worker in it lands once a tick finds the push answered. A red gate's worker is told once every gate below it is
@@ -20,12 +20,14 @@ use factorium_domain::stack::{
 };
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{self as w, Workers};
-use factorium_host::Git;
+use factorium_host::{Git, NoMerge};
 use factum::Uuid;
 use serde_json::{Value, json};
 
 use super::{Moving, Then};
+use crate::beside::{Task, Work};
 use crate::gate::Gated;
+use crate::workdir::Dirs;
 use crate::{Answer, App, LineDir, fail};
 
 impl App {
@@ -41,7 +43,14 @@ impl App {
         if pushing {
             return Ok(did);
         }
-        // `live`, read before the push landed any, is stale once it did: no asks this pass.
+        // What its stacking beside the ticks merged; while it runs, its stack is let be.
+        let (reds, merging) = self.stack_merged(c, &git).await?;
+        did.extend(reds);
+        if merging {
+            return Ok(did);
+        }
+        // `live`, read before the push landed any or the stacking told a red, is stale once it
+        // did: no asks this pass.
         let live = if did.is_empty() { live } else { &[] };
         let (more, asked) = self.stack_pass(c, &git, live, true).await?;
         did.extend(more);
@@ -77,20 +86,12 @@ impl App {
         if !ask {
             return Ok((did, false));
         }
-        let mut asked = !d.gate.is_empty();
+        let asked = !d.gate.is_empty();
         for layer in d.gate {
             Box::pin(self.ask_gate(c, layer)).await?;
         }
         if !d.stack.is_empty() && !pushing {
-            // Read after the push: what it pushed is the tip now.
-            let tip = self.fetched(c, git, &c.proving)?;
-            let mut below = d.below;
-            for (worker, slot) in d.stack {
-                match Box::pin(self.stack_on(c, git, &tip, below.as_ref(), worker, slot)).await? {
-                    Ok(layer) => (below, asked) = (Some(layer), true),
-                    Err(red) => did.extend(red),
-                }
-            }
+            self.stack_start(c, git, d.below, d.stack).await?;
         }
         Ok((did, asked))
     }
@@ -119,61 +120,78 @@ impl App {
         self.beside_runs::<Moving>(|m| of_layer(m, checkout, layer))
     }
 
-    /// Merges `worker`'s branch onto the layer `below` it, the top of `c`'s stack (none, the
-    /// proving `tip`), in a work dir of its own whose gate takes cache `slot`, stacks it and asks
-    /// for its gate. One that does not merge there waits while it merges onto the tip; one that
-    /// does not merge onto the tip is red. Answers its layer, or else the red of one that does
-    /// not merge onto the tip.
-    async fn stack_on(
+    /// Starts stacking each of `stack`, a worker and the cache slot its gate takes, on top of `c`'s
+    /// stack, `below` (none, onto the proving tip), beside the ticks ([`merge_each`]).
+    async fn stack_start(
         &self,
         c: &Checkout,
         git: &Git,
-        tip: &str,
-        below: Option<&Layer>,
-        worker: Uuid,
-        slot: usize,
-    ) -> Answer<Result<Layer, Option<Value>>> {
-        let wk = self.state::<Workers>(worker).await?;
-        let Some(st) = wk.started.clone() else { return Ok(Err(None)) };
-        let on = below.map_or(tip, |l| l.merged.as_str()).to_string();
-        let issue = self.issue(&c.name, st.number).await?;
-        let (name, short) = (format!("{}#{}", c.name, st.number), &on[..on.len().min(7)]);
-        let onto = if below.is_some() { "the landings stacked below it, at" } else { "the proving tip" };
-        let about = format!(
-            "factorium's landing of {name} ({}): its branch {} merged onto {onto} {short}, its fast gate run here.",
-            issue.title, st.branch
-        );
-        let here = self.work_dir(c, LineDir::Landing, slot, &name, &about, &on)?;
-        let message = format!("Land {name}: {}", issue.title);
-        // Conflicts only in the records the gate regenerates take the copy below, rewritten by
-        // the gate (#225).
-        let records = self.declared(&here, &on)?.gate.regenerated;
-        // Read before the merge: a branch that moves after it is merged again, never pushed unseen.
-        let head = git.sha(&st.branch).map_err(fail("git"))?;
-        let (merged, mut regenerated) = match here.merge(&st.branch, &message, &records) {
-            Ok(merged) => merged,
-            Err(e) => {
-                let _ = self.work_dir_done(LineDir::Landing, &c.name, &here.dir);
-                // It conflicts with a landing below it, not with proving: it waits for them.
-                if below.is_some() && git.merges(tip, &st.branch, &records).is_ok() {
-                    return Ok(Err(None));
+        below: Option<Layer>,
+        stack: Vec<(Uuid, usize)>,
+    ) -> Answer<()> {
+        // Read after the push: what it pushed is the tip now.
+        let tip = self.fetched(c, git, &c.proving)?;
+        let mut landings = Vec::new();
+        for (worker, slot) in stack {
+            let Some(st) = self.state::<Workers>(worker).await?.started else { continue };
+            let title = self.issue(&c.name, st.number).await?.title;
+            landings.push(Onto { worker, number: st.number, branch: st.branch, title, slot });
+        }
+        let workers = landings.iter().map(|l| l.worker).collect();
+        let (dirs, on, git, from) = (self.dirs(), c.clone(), git.clone(), tip.clone());
+        let end = Task::blocking(move || merge_each(&dirs, &on, &git, &from, below, landings));
+        self.beside_add(Work::StackMerge(Merging { checkout: c.name.clone(), tip, workers, end }));
+        Ok(())
+    }
+
+    /// The stacking of `c` that ended beside the ticks, carried out: each landing that merged is
+    /// stacked and its gate asked for; each that does not merge onto the proving tip, and still
+    /// asks to land, is red. Answers each red, and whether a stacking of `c` still runs.
+    async fn stack_merged(&self, c: &Checkout, git: &Git) -> Answer<(Vec<Value>, bool)> {
+        let mut did = Vec::new();
+        for Merging { tip, end, .. } in self.beside_collect::<Merging>(|m| m.checkout == c.name) {
+            let merges = end.result().await.map_err(|e| fail("stack")(format!("its merges panicked: {e}")))?;
+            for merge in merges {
+                match merge {
+                    Merge::Stacked(layer) => {
+                        self.work_dir_used(std::path::Path::new(&layer.dir));
+                        // Its merge checked, onto the tip and the landings stacked on it.
+                        let worker = layer.worker;
+                        self.submit::<w::NoteMergeChecked>(w::Checked { worker, tip: tip.clone() }).await?;
+                        let stacking = Stacking { checkout: c.name.clone(), layer: layer.clone() };
+                        self.submit::<StackLanding>(stacking).await?;
+                        Box::pin(self.ask_gate(c, layer)).await?;
+                    }
+                    Merge::Waits => {}
+                    Merge::Red(worker, e) => {
+                        let wk = self.state::<Workers>(worker).await?;
+                        if wk.status == w::Status::Landing {
+                            did.push(self.not_merging(git, worker, &wk, &tip, e).await?);
+                        }
+                    }
+                    Merge::Failed(e) => return Err(e),
                 }
-                return self.not_merging(git, worker, &wk, tip, e).await.map(|red| Err(Some(red)));
-            }
-        };
-        keep_verdicts(&here, &head, &regenerated)?;
-        // Its merge checked, onto the tip and the landings stacked on it.
-        self.submit::<w::NoteMergeChecked>(w::Checked { worker, tip: tip.to_string() }).await?;
-        for r in below.iter().flat_map(|l| &l.regenerated) {
-            if !regenerated.contains(r) {
-                regenerated.push(r.clone());
             }
         }
-        let dir = here.dir.display().to_string();
-        let (number, green, red) = (st.number, None, None);
-        let layer = Layer { worker, number, on, head, merged, message, regenerated, dir, slot, green, red };
-        self.submit::<StackLanding>(Stacking { checkout: c.name.clone(), layer: layer.clone() }).await?;
-        self.ask_gate(c, layer.clone()).await.map(|()| Ok(layer))
+        Ok((did, self.beside_any::<Merging>(|m| m.checkout == c.name)))
+    }
+
+    /// Whether `worker`'s landing is being stacked beside the ticks.
+    pub(super) fn merging(&self, worker: Uuid) -> bool {
+        self.beside_any::<Merging>(|m| m.workers.contains(&worker))
+    }
+
+    /// Until each stacking that runs beside the ticks ended; whether one ended that no tick read
+    /// yet. A scenario waits on this, as on [`App::held_ended`], before the tick that stacks.
+    pub async fn stackings_ended(&self) -> bool {
+        self.until_ended(|w| matches!(w, Work::StackMerge(_))).await;
+        !self.stackings().is_empty()
+    }
+
+    /// The checkouts whose stacking runs beside the ticks, or ended and no tick read it yet: the
+    /// sweep leaves their landings' work dirs.
+    pub(crate) fn stackings(&self) -> Vec<String> {
+        self.beside_find::<Merging, _>(|m| Some(m.checkout.clone()))
     }
 
     /// Asks for the fast gate of `layer` of `c` in its work dir: it runs beside the ticks once
@@ -288,6 +306,110 @@ impl App {
         let look = line::look(self.now(), &settings, &workers, by_hand);
         Ok((l, look, workers))
     }
+}
+
+/// A checkout's stacking beside the ticks: each landing its stack put on top, merged in turn onto
+/// the one below it, each in a work dir of its own. A merge waits on git, past a minute on a large
+/// repo; the tick that decides it only starts it, and the tick that finds it ended stacks what
+/// merged, asks for their gates and tells each red ([`App::stack_merged`]). While it runs, its stack is
+/// let be.
+pub(crate) struct Merging {
+    pub(crate) checkout: String,
+    /// The proving tip the bottom one merges onto, or the one below it did.
+    tip: String,
+    /// The workers it stacks: no other look checks their merge while it runs.
+    workers: Vec<Uuid>,
+    pub(crate) end: Task<Vec<Merge>>,
+}
+
+/// How one landing's merge onto the top of its stack ended, beside the ticks.
+pub(crate) enum Merge {
+    /// Merged: its layer, to stack.
+    Stacked(Layer),
+    /// It conflicts with a landing below it, not with proving: it waits for them.
+    Waits,
+    /// It does not merge onto the proving tip: its worker's red.
+    Red(Uuid, NoMerge),
+    /// Its work dir, or a read of git, failed: those above it are not merged.
+    Failed(crate::Refusal),
+}
+
+/// A landing to merge onto the top of its stack: its worker, issue, branch, issue's title, and the
+/// cache slot its gate takes.
+struct Onto {
+    worker: Uuid,
+    number: u64,
+    branch: String,
+    title: String,
+    slot: usize,
+}
+
+/// Merges each of `landings` in turn onto the top of `c`'s stack, `below` (none, onto the
+/// proving `tip`), each in a work dir of its own, until one fails. Blocks: it borrows nothing of
+/// the app.
+fn merge_each(
+    dirs: &Dirs,
+    c: &Checkout,
+    git: &Git,
+    tip: &str,
+    mut below: Option<Layer>,
+    landings: Vec<Onto>,
+) -> Vec<Merge> {
+    let mut did = Vec::new();
+    for l in landings {
+        match merge_onto(dirs, c, git, tip, below.as_ref(), l) {
+            Ok(Merge::Stacked(layer)) => {
+                below = Some(layer.clone());
+                did.push(Merge::Stacked(layer));
+            }
+            Ok(merge) => did.push(merge),
+            Err(e) => {
+                did.push(Merge::Failed(e));
+                break;
+            }
+        }
+    }
+    did
+}
+
+/// Merges `l`'s branch onto the layer `below` it, the top of `c`'s stack (none, the proving
+/// `tip`), in a work dir of its own. One that does not merge there waits while it merges onto the
+/// tip; one that does not merge onto the tip is red.
+fn merge_onto(dirs: &Dirs, c: &Checkout, git: &Git, tip: &str, below: Option<&Layer>, l: Onto) -> Answer<Merge> {
+    let on = below.map_or(tip, |l| l.merged.as_str()).to_string();
+    let (name, short) = (format!("{}#{}", c.name, l.number), &on[..on.len().min(7)]);
+    let onto = if below.is_some() { "the landings stacked below it, at" } else { "the proving tip" };
+    let about = format!(
+        "factorium's landing of {name} ({}): its branch {} merged onto {onto} {short}, its fast gate run here.",
+        l.title, l.branch
+    );
+    let here = dirs.make(c, LineDir::Landing, l.slot, (&name, &about), &on)?;
+    let message = format!("Land {name}: {}", l.title);
+    // Conflicts only in the records the gate regenerates take the copy below, rewritten by
+    // the gate (#225).
+    let records = crate::declared_at(&here, &on)?.gate.regenerated;
+    // Read before the merge: a branch that moves after it is merged again, never pushed unseen.
+    let head = git.sha(&l.branch).map_err(fail("git"))?;
+    let (merged, mut regenerated) = match here.merge(&l.branch, &message, &records) {
+        Ok(merged) => merged,
+        Err(e) => {
+            let _ = dirs.end(LineDir::Landing, &c.name, &here.dir);
+            // It conflicts with a landing below it, not with proving: it waits for them.
+            if below.is_some() && git.merges(tip, &l.branch, &records).is_ok() {
+                return Ok(Merge::Waits);
+            }
+            return Ok(Merge::Red(l.worker, e));
+        }
+    };
+    keep_verdicts(&here, &head, &regenerated)?;
+    for r in below.iter().flat_map(|l| &l.regenerated) {
+        if !regenerated.contains(r) {
+            regenerated.push(r.clone());
+        }
+    }
+    let (worker, number, slot, dir) = (l.worker, l.number, l.slot, here.dir.display().to_string());
+    let (green, red) = (None, None);
+    Ok(Merge::Stacked(Layer { worker, number, on, head, merged, message, regenerated, dir, slot, green, red }))
 }
 
 /// Whether `m` is the gate of `layer` of `checkout`.

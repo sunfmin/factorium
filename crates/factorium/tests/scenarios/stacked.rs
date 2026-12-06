@@ -288,3 +288,41 @@ async fn stacked_gates_holding_a_one_slot_resource_run_in_turn_and_the_wait_is_n
     assert_eq!(issues(&landed), ["web#1", "web#2"], "neither ended by its limit");
     assert_eq!(logged(&log), ["start f1 ", "end f1 ", "start f1 f2 ", "end f1 f2 "], "one after the other");
 }
+
+/// A landing's stacking, its merge onto the top of its stack, runs beside the ticks: while git
+/// holds the merge (a hook that waits), the next tick runs its other steps, its landings' pass
+/// under a second, and stacks nothing; the tick after the merge ended stacks it and asks for its
+/// gate, and it lands.
+#[tokio::test]
+async fn a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_it() {
+    let w = World::new();
+    let dir = w.dir.join("gates");
+    let log = all_done(&w, &dir, &[None]).await;
+    let merge = dir.join("merge");
+    let hook = w.dir.join("repos/web/.git/hooks/pre-merge-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\n{}\n", w.holds(&merge))).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    w.tick_alone().await;
+    tokio::time::timeout(STUCK, async {
+        while !merge.join("started").exists() {
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .expect("its merge starts beside the ticks");
+    w.advance(1);
+    let t = w.tick_alone().await;
+    assert!(t.landed.is_empty(), "{t:?}");
+    let landings = t.moves.iter().find(|m| m.step == "the landings of web");
+    assert!(landings.is_none_or(|m| m.ms < 1_000), "its landings' pass waits for no merge: {:?}", t.moves);
+    let doctor = w.doctor().await;
+    let landing = doctor["landing"].as_array().unwrap();
+    assert!(landing.len() == 1 && landing[0]["stack"].is_null(), "nothing stacked while it merges: {doctor}");
+    assert!(logged(&log).is_empty(), "no gate while it merges: {:?}", logged(&log));
+    std::fs::write(merge.join("release"), "").unwrap();
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its merge ends");
+    until_started(&w, &log, 1).await;
+    let t = w.until_landed().await;
+    assert_eq!(issues(&t.landed), ["web#1"], "{t:?}");
+}
