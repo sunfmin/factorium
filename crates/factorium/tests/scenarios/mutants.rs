@@ -69,8 +69,10 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
     assert!(issue["title"].as_str().unwrap().starts_with("Mutants of "), "{issue}");
     let body = issue["body"].as_str().unwrap();
     assert!(body.contains(&format!("factorium worker pick-mutants --target {main}")), "{body}");
-    let sample = "factorium worker exclusive --background -- slimfit check --sample 5 --target origin/main";
-    assert!(body.contains(sample) && body.contains(".slimfit/samples/<tip>.json"), "{body}");
+    let sample = format!("factorium worker exclusive --background -- slimfit check --sample 5 --target {main}`");
+    assert!(body.contains(&sample) && body.contains(".slimfit/samples/<tip>.json"), "{body}");
+    // The branch may already sit at the range's tip: no command takes the range by it.
+    assert!(!body.contains("--target origin/main"), "{body}");
     // Picks and sample are slimfit runs of one tree: the sample after the picks, never beside them.
     assert!(body.contains("once the picks have ended") && !body.contains("; beside them"), "{body}");
     assert_eq!(issue["task"]["kind"], "promotion-mutants");

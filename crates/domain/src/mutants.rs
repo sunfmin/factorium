@@ -71,9 +71,8 @@ pub fn issue(proving: &str, target: &str, from: &str, tip: &str) -> (String, Str
          2. Run the picks as it answers, through `factorium worker exclusive --background`; then, once the picks \
          have ended, never beside them (both are slimfit runs of this worktree, sharing its `.slimfit/out/` and \
          `target/`, so one clobbers the other), the sample of the range, mutants nobody picked (`slimfit help \
-         sample`): `factorium worker exclusive --background -- slimfit check --sample {SAMPLE} --target {target}` \
-         (the sample takes the range by its branch, which starts at `{from}`; its verdict stays red until the \
-         range's record is written).\n\
+         sample`): `factorium worker exclusive --background -- slimfit check --sample {SAMPLE} --target {from}` \
+         (its verdict stays red until the range's record is written).\n\
          3. For each survivor, the picks' and the sample's (`sampled`), add a fast test that kills it, or loosen \
          it with its reason (`slimfit ratchet --loosen survived_mutants --reason \"<why>\" --target {from}`; a \
          sampled one that is equivalent, `slimfit keep --mutant <name> --reason \"<why>\"`); then the `slimfit \
