@@ -26,15 +26,11 @@ pub struct Kill {
 }
 
 impl Kill {
-    /// The killed program's name: its command's first word, without its directory.
-    pub fn process(&self) -> &str {
-        let program = self.command.split_whitespace().next().unwrap_or("");
-        program.rsplit('/').next().unwrap_or(program)
-    }
-
-    /// One line: when, the pid, the process and its size, and the host's use.
+    /// One line: when, the pid, the program (its command's first word, without its directory) and
+    /// its size, and the host's use.
     pub fn line(&self) -> String {
-        let (time, pid, process, mib, used) = (&self.time, self.pid, self.process(), self.mib, self.used_mib);
+        let process = self.command.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("");
+        let (time, pid, mib, used) = (&self.time, self.pid, self.mib, self.used_mib);
         format!("{time} pid {pid} {process} ({mib} MB; the host {used} MB used)")
     }
 }
@@ -62,8 +58,7 @@ pub fn parse(line: &str, offset_min: i32) -> Option<Kill> {
     let pid = u32::try_from(number("杀掉最大的员工进程 PID ")?).ok()?;
     // `（felix，3750 MB）：<command>`
     let (owner, command) = line.split_once("杀掉")?.1.split_once("）：")?;
-    let size = owner.rsplit_once('，')?.1;
-    let mib = size.trim_end_matches(" MB").trim().parse().ok()?;
+    let mib = owner.rsplit_once('，')?.1.trim_end_matches(" MB").parse().ok()?;
     let time = stamp.get(11..)?.to_string();
     Some(Kill { at, time, pid, mib, used_mib, command: command.trim().to_string() })
 }
@@ -71,8 +66,7 @@ pub fn parse(line: &str, offset_min: i32) -> Option<Kill> {
 /// What a red says of `kills` during its run; empty for none.
 pub fn said(kills: &[Kill]) -> String {
     let lines: Vec<String> = kills.iter().map(Kill::line).collect();
-    match lines.is_empty() {
-        true => String::new(),
-        false => format!("\nthe host's memory guard killed, as this ran: {}", lines.join("; ")),
-    }
+    (!lines.is_empty())
+        .then(|| format!("\nthe host's memory guard killed, as this ran: {}", lines.join("; ")))
+        .unwrap_or_default()
 }

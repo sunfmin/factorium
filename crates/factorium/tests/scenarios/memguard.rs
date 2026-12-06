@@ -7,7 +7,7 @@
 use factorium::host::Clock;
 use factorium_domain::memguard;
 
-use crate::fixture::{CLAUDE, STUCK, World, worker};
+use crate::fixture::{CLAUDE, STUCK, World, until_file, worker};
 
 /// The guard's line for a kill at `at` (ms, the host in UTC), as `log show --style compact` prints it.
 fn kill_line(at: i64, pid: u32) -> String {
@@ -79,6 +79,30 @@ async fn doctor_shows_each_kill_of_the_last_hour_with_what_it_killed() {
     assert!(what.contains("the host's memory guard killed") && what.contains("swift-frontend (3750 MB"), "{what}");
     assert!(what.contains("imealagent-73-1"), "its command names what ran: {what}");
     assert!(!found.iter().any(|f| f["key"] == format!("memguard:{old}:111")), "an old kill is no finding: {found:?}");
+    assert!(what.ends_with("run still: []"), "no heavy command ran: {what}");
+
+    // A heavy command that ran at the kill and runs still is named.
+    let dir = w.dir.join("held");
+    let line = w.holds(&dir);
+    let cli = w.run();
+    let body = async {
+        until_file(&dir.join("started")).await;
+        logs(&w, &[(w.clock.now(), 4242)]);
+        let d = w.doctor().await;
+        std::fs::write(dir.join("release"), "").unwrap();
+        d
+    };
+    let (_, d) = tokio::time::timeout(STUCK, async { tokio::join!(cli.worker_exclusive(None, &dir, &line), body) })
+        .await
+        .expect("it runs");
+    let what = d["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["key"].as_str().unwrap().ends_with(":4242"))
+        .unwrap()["what"]
+        .to_string();
+    assert!(what.contains("run still: [`touch "), "{what}");
 }
 
 #[tokio::test]

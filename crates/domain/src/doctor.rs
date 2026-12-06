@@ -543,20 +543,16 @@ pub const KILL_SHOWN: i64 = 3_600_000;
 /// killed, and the heavy commands that ran then and run still.
 fn kills(seen: &Seen, add: &mut impl FnMut(String, String, &str)) {
     for k in &seen.kills {
-        let running: Vec<String> = seen
-            .queue
-            .running()
-            .filter(|e| e.started_at.is_some_and(|t| t <= k.at))
-            .map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>()))
-            .collect();
-        let running = match running.is_empty() {
-            true => "no heavy command that runs still ran then".to_string(),
-            false => format!("running then, and still: {}", running.join(", ")),
-        };
+        let ran = seen.queue.running().filter(|e| e.started_at.is_some_and(|t| t <= k.at));
+        let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
         let command: String = k.command.chars().take(200).collect();
         add(
             format!("memguard:{}:{}", k.at, k.pid),
-            format!("the host's memory guard killed {}: {command}; {running}", k.line()),
+            format!(
+                "the host's memory guard killed {}: {command}; heavy commands that ran then and run still: [{}]",
+                k.line(),
+                ran.join(", ")
+            ),
             "a red of a run it killed names the kill; nothing to undo. Kills that come again: the setting \
              `memory_used_max_mib` holds starts under the guard's bound, once the owner gives its measure",
         );

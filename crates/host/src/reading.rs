@@ -107,12 +107,18 @@ fn memory_free() -> Option<u64> {
 
 #[cfg(not(target_os = "macos"))]
 fn memory_free() -> Option<u64> {
+    let [total, available, _] = meminfo()?;
+    (total > 0).then(|| available * 100 / total)
+}
+
+/// /proc/meminfo's total, available and free memory, KiB.
+#[cfg(not(target_os = "macos"))]
+fn meminfo() -> Option<[u64; 3]> {
     let info = std::fs::read_to_string("/proc/meminfo").ok()?;
     let field = |name: &str| -> Option<u64> {
         info.lines().find(|l| l.starts_with(name))?.split_whitespace().nth(1)?.parse().ok()
     };
-    let (available, total) = (field("MemAvailable:")?, field("MemTotal:")?);
-    (total > 0).then(|| available * 100 / total)
+    Some([field("MemTotal:")?, field("MemAvailable:")?, field("MemFree:")?])
 }
 
 #[cfg(target_os = "macos")]
@@ -131,21 +137,15 @@ fn memory_used_mib() -> Option<u64> {
     // SAFETY: host_statistics64 writes at most `count` integers into `info`, a vm_statistics64 of that size.
     let answered =
         unsafe { libc::host_statistics64(mach_host_self(), libc::HOST_VM_INFO64, (&raw mut info).cast(), &mut count) };
-    if read != 0 || answered != libc::KERN_SUCCESS {
-        return None;
-    }
     // SAFETY: vm_page_size is the kernel's page size, set before main.
-    let page = unsafe { libc::vm_page_size } as u64;
-    Some(total.saturating_sub(u64::from(info.free_count) * page) >> 20)
+    let free = u64::from(info.free_count) * unsafe { libc::vm_page_size } as u64;
+    (read == 0 && answered == libc::KERN_SUCCESS).then(|| total.saturating_sub(free) >> 20)
 }
 
 #[cfg(not(target_os = "macos"))]
 fn memory_used_mib() -> Option<u64> {
-    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let field = |name: &str| -> Option<u64> {
-        info.lines().find(|l| l.starts_with(name))?.split_whitespace().nth(1)?.parse().ok()
-    };
-    Some(field("MemTotal:")?.saturating_sub(field("MemFree:")?) >> 10)
+    let [total, _, free] = meminfo()?;
+    Some(total.saturating_sub(free) >> 10)
 }
 
 #[allow(unsafe_code)]
