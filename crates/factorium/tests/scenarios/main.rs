@@ -38,6 +38,7 @@ mod down;
 mod duplicate;
 mod feishu_answers;
 mod feishu_follows;
+mod finish;
 mod fits;
 mod fixtures;
 mod harnesses;

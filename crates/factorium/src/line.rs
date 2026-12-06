@@ -22,11 +22,13 @@
 mod cut;
 mod fetch;
 mod mutants;
+mod push;
 mod stack;
 
-pub(crate) use cut::Proving;
+pub(crate) use cut::Finishing as CutFinishing;
 pub(crate) use fetch::Fetched;
 pub(crate) use mutants::Listing;
+pub(crate) use push::{PromotionPush, StackPush};
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Step, Steps};
@@ -208,8 +210,10 @@ impl App {
             lines.extend(self.cut_finish(cutting, ended.map(|d| d.rans)).await?.ok());
             moves.ended(&what, self.now());
         }
-        lines.extend(self.cuts_proven().await?);
-        moves.ended("proven cuts", self.now());
+        lines.extend(self.cuts_finished().await?);
+        moves.ended("the cuts finished", self.now());
+        lines.extend(self.promotions_pushed().await?);
+        moves.ended("the promotions pushed", self.now());
         for c in checkouts {
             landed.extend(self.landings(c, live).await?);
             moves.ended(&format!("the landings of {}", c.name), self.now());
@@ -236,11 +240,14 @@ impl App {
     }
 
     /// Whether a promotion or a cut of `c`, `mv`, runs on: its steps beside the ticks, or for a
-    /// cut, its binary's proof. Moves of other kinds go on beside it.
+    /// cut, its finish (its tag, install and proof). Moves of other kinds go on beside it.
     fn runs(&self, c: &Checkout, mv: Move) -> bool {
         match mv {
-            Move::Promote => self.beside_runs::<Moving>(|m| m.checkout == c.name && m.kind() == LineDir::Promotion),
-            Move::Cut => self.beside_runs::<cut::Cutting>(|k| k.checkout == c.name) || self.cut_proving(&c.name),
+            Move::Promote => {
+                self.beside_runs::<Moving>(|m| m.checkout == c.name && m.kind() == LineDir::Promotion)
+                    || self.promotion_pushing(&c.name)
+            }
+            Move::Cut => self.beside_runs::<cut::Cutting>(|k| k.checkout == c.name) || self.cut_finishing(&c.name),
         }
     }
 
@@ -290,7 +297,7 @@ impl App {
                 Ok(Err("a stacked landing's gate ended: it lands with the stack".to_string()))
             }
             Then::Promote { of, _lock } => match gated {
-                Ok(gated) => self.promote_gated(&c, &here, moving.rev, of, (moving.gating, gated)).await,
+                Ok(gated) => self.promote_gated(&c, &here, moving.rev, (of, _lock), (moving.gating, gated)).await,
                 Err(why) => Ok(Err(format!("a move of {} ended while it ran: {why}", c.name))),
             },
         }
@@ -481,18 +488,18 @@ impl App {
     }
 
     /// Promotes `tip` of `c`, `of` says how, as its gate, run as `gating`, says: red, it is
-    /// recorded red; green, the base is fast-forwarded to it. Both say which case ran. `tip` a
-    /// base merged onto the proving tip in the work dir `here`: proving is pushed to it first,
-    /// requiring the tip it merged onto, its regenerated records amended into it.
+    /// recorded red; green, the base is fast-forwarded to it, pushed beside the daemon's ticks
+    /// holding the promotion's `lock` ([`push`]), by hand waited for. Both say which case ran.
+    /// `tip` a base merged onto the proving tip in the work dir `here`: proving is pushed to it
+    /// first, requiring the tip it merged onto, its regenerated records amended into it.
     async fn promote_gated(
         &self,
         c: &Checkout,
         here: &Git,
         mut tip: String,
-        Promoting { base, by_hand, merged }: Promoting,
+        (Promoting { base, by_hand, merged }, lock): (Promoting, Held),
         (gating, gated): (Gating, Gated),
     ) -> Answer<Did> {
-        let git = &self.host.git(&c.path);
         let said = gating.said();
         let (red, load) = ((!gated.green).then(|| format!("{said}: {}", gated.why())), gated.load);
         let (checkout, gated) = (c.name.clone(), said);
@@ -503,6 +510,7 @@ impl App {
             self.submit::<line::Promote>(promotion).await?;
             return Ok(Ok(json!({ "promotion": c.name, "red": why, "load": load })));
         }
+        let mut each = Vec::new();
         if let Some(m) = &merged {
             if !m.regenerated.is_empty() {
                 let message = format!(
@@ -513,18 +521,15 @@ impl App {
                 tip = here.amend(&m.regenerated, &message).map_err(fail("git"))?;
                 promotion.tip = tip.clone();
             }
-            if let Err(e) = git.push_requiring(&tip, &c.proving, Some(&m.merged.onto)) {
-                return Ok(Ok(json!({ "promotion": c.name, "retry": e })));
-            }
+            each.push((tip.clone(), c.proving.clone(), m.merged.onto.clone()));
         }
-        let gated = promotion.gated.clone();
-        if let Err(e) = git.push_requiring(&tip, &c.base, Some(&base)) {
-            return Ok(Ok(json!({ "promotion": c.name, "retry": e })));
+        each.push((tip.clone(), c.base.clone(), base));
+        let pushing = self.push_promotion(c, (promotion, load), each, lock);
+        if by_hand {
+            return self.promotion_pushed(pushing).await;
         }
-        let of = promotion.merged.clone();
-        self.submit::<line::Promote>(promotion).await?;
-        let local = follow_base(c, git, &tip);
-        Ok(Ok(json!({ "promoted": c.name, "tip": tip, "gated": gated, "merged": of, "local": local, "load": load })))
+        self.beside_add(crate::beside::Work::PromotionPush(pushing));
+        Ok(Err("its pushes run beside the ticks: the tick that finds them ended records it".into()))
     }
 
     /// `factorium promote`: promotes now, whatever the bound or a red tip says.

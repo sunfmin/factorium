@@ -32,6 +32,7 @@ tick's module.
 Each tick:
 
 - No tick waits for a heavy run: every gate and step a tick starts runs beside the ticks.
+- No tick waits on origin or Homebrew either: a move's finish (a cut's tag, install and proof; a landing's or promotion's pushes) runs beside the ticks, and the tick that finds it ended records it. Until then no other move of that kind of that checkout starts.
 - Each tick is timed by its steps; daemon.log has each one that did something, was slow or was its process's first,
   with when it started, how long it took, every step's ms in order, its longest step, and how many live workers it watched.
   A daemon silent five `tick_every` (never under two minutes) is taken to

@@ -37,7 +37,7 @@ async fn a_landing_that_no_longer_merges_once_another_lands_is_told_on_that_tick
     assert!(t.landed.iter().all(|l| l.get("red").is_none()), "all merge onto the tip: {:?}", t.landed);
     w.app.held_ended().await;
 
-    let t = w.tick_alone().await;
+    let t = w.until_landed().await;
     assert!(t.landed.iter().any(|l| l["landed"] == "web#1"), "{:?}", t.landed);
     let red = red_of(&w, &t.landed, 3).await.unwrap_or_else(|| panic!("#3 told now: {:?}", t.landed));
     assert!(red.contains("does not merge") && red.contains("conflicts in: README"), "{red}");
@@ -116,7 +116,7 @@ async fn a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_it
     assert!(w.tick_alone().await.landed.is_empty());
     std::fs::write(hold.join("release"), "").unwrap();
     w.app.held_ended().await;
-    let t = w.tick_alone().await;
+    let t = w.until_landed().await;
     let landed: Vec<_> = t.landed.iter().filter_map(|l| l["landed"].as_str()).collect();
     assert_eq!(landed, ["web#1", "web#2"], "in one push: {:?}", t.landed);
     // Proving's tip is #2's merge amended with the record its gate regenerated, not the copy below.

@@ -178,16 +178,18 @@ async fn the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_wi
     hold(&dir, 1, false);
     // #1 lands; #2 is told red; #3, red only on #2, leaves the stack, its gate that runs ended,
     // and is stacked again.
-    let mut red = Vec::new();
+    let (mut red, mut one) = (Vec::new(), false);
     tokio::time::timeout(STUCK, async {
-        while red.is_empty() {
+        while red.is_empty() || !one {
             w.advance(1);
-            red.extend(w.tick_alone().await.landed.into_iter().filter(|l| l["red"].is_string()));
+            let t = w.tick_alone().await.landed;
+            one |= t.iter().any(|l| l["landed"] == "web#1");
+            red.extend(t.into_iter().filter(|l| l["red"].is_string()));
             tokio::time::sleep(LOOK).await;
         }
     })
     .await
-    .expect("#2 is red");
+    .expect("#1 lands and #2 is red");
     assert!(red[0]["red"].as_str().unwrap().contains("fast gate is red"), "{red:?}");
     assert_eq!(w.worker_on("web", 2).await["status"], "working", "#2 is told, back to work");
     assert_eq!(w.worker_on("web", 3).await["status"], "landing", "#3 is not told");

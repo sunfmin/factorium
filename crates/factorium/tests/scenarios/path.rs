@@ -61,12 +61,20 @@ async fn an_issue_goes_from_ready_to_landed_promoted_and_cut() {
     let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut");
     assert_eq!(cut["version"], "v0.1.0");
     assert!(w.git(&w.dir.join("remotes/web.git"), &["rev-parse", "v0.1.0"]).is_ok());
-    // The first cut installs it, Homebrew is asked what it has once done,
+    // The programs it has (none, the first) are noted before it installs: a gate red on one
+    // missing as it installs runs again. The first cut installs it, Homebrew is asked what it has once done,
     // where its keg is, to check PATH links into it (it has no programs),
     // to prove its factorium on the database, or else remove the kegs
     // before it (it has none).
-    let installs =
-        ["update --quiet", "list --formula web", "install web", "list --versions web", "--cellar web", "--cellar web"];
+    let installs = [
+        "--cellar web",
+        "update --quiet",
+        "list --formula web",
+        "install web",
+        "list --versions web",
+        "--cellar web",
+        "--cellar web",
+    ];
     assert_eq!(w.host.brewed(), installs);
 }
 

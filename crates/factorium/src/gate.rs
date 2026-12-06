@@ -153,28 +153,47 @@ impl App {
     }
 }
 
-/// An install of a cut's formula this process ran, on the app's clock: Homebrew unlinks the keg
+/// An install of a cut's `formula` this process ran, on the app's clock: Homebrew unlinks the keg
 /// before it links the new one, so a gate that runs one of its `programs` in between finds it
-/// missing, whatever its tree holds.
+/// missing, whatever its tree holds. `to`: none while it runs beside the ticks.
 pub(crate) struct Installed {
+    pub formula: String,
     pub programs: Vec<String>,
     pub from: i64,
-    pub to: i64,
+    pub to: Option<i64>,
 }
 
 /// How many installs are kept to judge a gate's red by, the newest.
 const INSTALLS_KEPT: usize = 16;
 
 impl App {
-    /// Notes the install that ran from `from` until now of the formula whose keg is `keg`: each
-    /// program in its `bin`.
-    pub(crate) fn note_install(&self, keg: Option<&std::path::Path>, from: i64) {
-        let Some(bin) = keg.and_then(|k| std::fs::read_dir(k.join("bin")).ok()) else { return };
-        let programs = bin.flatten().map(|p| p.file_name().to_string_lossy().into_owned()).collect();
+    /// Notes an install of `formula` that starts now, the programs of each keg Homebrew has of it
+    /// its own: a gate red as it runs is judged by it before it ends. Answers when it started.
+    pub(crate) fn install_started(&self, formula: &str) -> i64 {
+        let (programs, from) = (self.host.brew().programs(formula), self.now());
         let mut m = self.memory.lock().unwrap();
-        m.installs.push_back(Installed { programs, from, to: self.now() });
+        m.installs.push_back(Installed { formula: formula.into(), programs, from, to: None });
         let past = m.installs.len().saturating_sub(INSTALLS_KEPT);
         m.installs.drain(..past);
+        from
+    }
+
+    /// Notes the install of `formula` started at `from` ended now, its keg `keg`: each program in
+    /// its `bin` is its own too.
+    pub(crate) fn install_ended(&self, formula: &str, from: i64, keg: Option<&std::path::Path>) {
+        let bin = keg.and_then(|k| std::fs::read_dir(k.join("bin")).ok());
+        let more: Vec<String> =
+            bin.into_iter().flatten().flatten().map(|p| p.file_name().to_string_lossy().into_owned()).collect();
+        let now = self.now();
+        let mut m = self.memory.lock().unwrap();
+        if let Some(i) = m.installs.iter_mut().find(|i| i.formula == formula && i.from == from) {
+            i.to = Some(i.to.unwrap_or(now));
+            for p in more {
+                if !i.programs.contains(&p) {
+                    i.programs.push(p);
+                }
+            }
+        }
     }
 
     /// Why the red of a gate that ran as `done` is an install's, not its tree's: its red step
@@ -183,7 +202,7 @@ impl App {
         let red = done.rans.last().filter(|r| !r.ok && !r.timed_out)?;
         let (started, now) = (done.started_at?, self.now());
         let m = self.memory.lock().unwrap();
-        let during = m.installs.iter().filter(|i| i.from <= now && started <= i.to);
+        let during = m.installs.iter().filter(|i| i.from <= now && started <= i.to.unwrap_or(now));
         let program = during.flat_map(|i| &i.programs).find(|p| missing(&red.said, p))?;
         Some(format!(
             "its gate found `{program}` missing as factorium installed it (Homebrew unlinks the keg before \

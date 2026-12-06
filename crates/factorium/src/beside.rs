@@ -114,7 +114,9 @@ macro_rules! kinds {
 
 kinds! {
     Heavy(crate::heavy::Beside) => |b| b.0.run,
-    Proof(crate::line::Proving) => |p| p.proof,
+    CutFinish(crate::line::CutFinishing) => |f| f.end,
+    StackPush(crate::line::StackPush) => |p| p.end,
+    PromotionPush(crate::line::PromotionPush) => |p| p.end,
     Listing(crate::line::Listing) => |l| l.said,
     Typing(crate::session::Typing) => |t| t.run,
     Upgrade(crate::upgrade::Upgrading) => |u| u.0,
@@ -127,9 +129,11 @@ impl Work {
         match self {
             // Idle work gives way to anything: the next daemon runs it again once due.
             Work::Heavy(_) if !self.moves_line() => Restart::Ends,
-            // A line move's steps, a cut's proof and a promotion's mutants listed: what each did
+            // A line move's steps, a cut's finish, a move's push and a promotion's mutants listed: what each did
             // moves the line once a tick reads it.
-            Work::Heavy(_) | Work::Proof(_) | Work::Listing(_) => Restart::Collected,
+            Work::Heavy(_) | Work::CutFinish(_) | Work::StackPush(_) | Work::PromotionPush(_) | Work::Listing(_) => {
+                Restart::Collected
+            }
             // Messages typed at sessions: the next daemon would type them again.
             Work::Typing(_) => Restart::Ended,
             // The upgrade from the tap: its record keeps the next `upgrade_every` away, and what
@@ -140,11 +144,11 @@ impl Work {
         }
     }
 
-    /// Whether it is a move of a line: its steps, a cut's proof, or a promotion's mutants listed.
+    /// Whether it is a move of a line: its steps, a cut's finish, a move's push, or a promotion's mutants listed.
     fn moves_line(&self) -> bool {
         match self {
             Work::Heavy(b) => b.1.moves_line(),
-            Work::Proof(_) | Work::Listing(_) => true,
+            Work::CutFinish(_) | Work::StackPush(_) | Work::PromotionPush(_) | Work::Listing(_) => true,
             Work::Typing(_) | Work::Upgrade(_) | Work::Repair(_) => false,
         }
     }
@@ -199,7 +203,7 @@ impl App {
         })
     }
 
-    /// Whether a line moves beside the ticks: its steps, a cut's proof, or a promotion's mutants
+    /// Whether a line moves beside the ticks: its steps, a cut's finish, a move's push, or a promotion's mutants
     /// listed, until the next pass over the lines reads it.
     pub fn moves_run(&self) -> bool {
         self.memory.lock().unwrap().beside.iter().any(Work::moves_line)

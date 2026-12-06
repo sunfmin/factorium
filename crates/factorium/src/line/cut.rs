@@ -1,7 +1,8 @@
 //! The cut: a version from the base tip, its steps in one heavy turn (the
-//! daemon's beside its ticks), then the tag and the formula's install;
-//! recorded once, done or failed: the daemon's once its binary's proof,
-//! beside the ticks too, ended.
+//! daemon's beside its ticks), then its finish: the tag, the formula's install and its binary's
+//! proof (the daemon's beside its ticks too); recorded once, done or failed, as its finish ended.
+
+use std::path::{Path, PathBuf};
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::heavy::{Ends, LineJob};
@@ -10,24 +11,68 @@ use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use serde_json::{Value, json};
 
-use factorium_host::Ran;
+use factorium_host::{Git, Host, Ran};
 
 use super::{Did, Held, ran};
 use crate::beside::{Task, Work};
 use crate::heavy::{Job, OnEnded, Turn};
 use crate::{Answer, App, LineDir, fail};
 
-/// A cut tagged at `tagged` and its `formula` installed, whose binary's
-/// proof (factorium#141) runs beside the daemon's ticks (factorium#242): a
-/// `doctor` of a slow binary has up to 120 s, past half the hang bound.
-pub(crate) struct Proving {
+/// A cut whose steps passed, finished beside the daemon's ticks: its tag pushed, its formula
+/// installed, and the installed binary proven (factorium#141) or the kegs before it pruned. Each
+/// alone can pass half the hang bound: `brew upgrade` waits up to 90 s for a tap pushed seconds
+/// ago, a `doctor` of a slow binary has up to 120 s (factorium#242); a tick only records how it
+/// ended ([`App::cuts_finished`]).
+pub(crate) struct Finishing {
     /// As recorded failed: its commit the base.
     cut: line::Cut,
     /// The checkout's cut lock, held until the cut is recorded.
     _lock: Held,
-    tagged: String,
-    formula: String,
-    pub(crate) proof: Task<Result<(), String>>,
+    /// The formula it installs, if the repo declares one, and when its install started.
+    install: Option<(String, i64)>,
+    pub(crate) end: Task<Finished>,
+}
+
+/// How a cut's finish ended: made at the tagged commit, its formula installed (if any), or failed
+/// why; and the keg its install left, if it left one.
+#[derive(Clone)]
+pub(crate) struct Finished {
+    made: Result<(String, Option<String>), String>,
+    keg: Option<PathBuf>,
+}
+
+/// The finish of the cut of `version`, at `tagged`, of the checkout `git`: the tag pushed, then
+/// `formula` installed, if it declares one, and its binary proven by `prove` if it is a
+/// factorium's, else the kegs before it pruned, as nothing will link back to them. Blocks: run
+/// beside the ticks, it borrows nothing of the app.
+fn finish(
+    host: &dyn Host,
+    git: &Git,
+    (version, tagged): (&str, String),
+    formula: Option<String>,
+    prove: impl Fn(&Path) -> Result<(), String>,
+) -> Finished {
+    if let Err(e) = git.tag_pushed(version, &tagged) {
+        return Finished { made: Err(format!("tagging failed: {e}")), keg: None };
+    }
+    let Some(formula) = formula else { return Finished { made: Ok((tagged, None)), keg: None } };
+    // The daemon's own formula: it sees the new link once the tick that records the cut ends.
+    let up = host.brew().upgrade(&formula, version);
+    let keg = host.brew().keg(&formula, version);
+    if let Err(e) = up {
+        return Finished { made: Err(format!("installing {formula} failed: {e}")), keg };
+    }
+    // Proven on its keg's binary, whatever the link names, as a refused one is linked back.
+    let made = match keg.as_ref().map(|k| k.join("bin/factorium")).filter(|b| b.is_file()) {
+        Some(bin) => prove(&bin).map_err(|e| format!("installed {formula}, but {e}")),
+        None => {
+            if let Err(e) = keg.as_deref().map_or(Ok(()), |k| host.brew().prune(k)) {
+                eprintln!("removing the kegs before: {e}");
+            }
+            Ok(())
+        }
+    };
+    Finished { made: made.map(|()| (tagged, Some(formula))), keg }
 }
 
 /// The cut of `version` of `checkout` from `base`, its `steps` run in the work dir `dir`, holding
@@ -99,54 +144,55 @@ impl App {
         did
     }
 
-    /// Finishes `cutting` of `c`, whose steps ran so in its work dir: tagged and installed once
-    /// they all passed, recorded made or failed. The daemon's, its installed binary's proof runs
-    /// beside the ticks ([`Proving`]) holding its cut lock, and a later tick records the cut once
-    /// it ends ([`App::cuts_proven`]); by hand, it is waited for.
+    /// Finishes `cutting` of `c`, whose steps ran so in its work dir: once they all passed, tagged
+    /// and installed ([`finish`]), recorded made or failed. The daemon's finish runs beside the
+    /// ticks ([`Finishing`]) holding its cut lock, and a later tick records the cut once it ends
+    /// ([`App::cuts_finished`]); by hand, it is waited for.
     async fn cut_ran(&self, c: &Checkout, cutting: Cutting, rans: Vec<Ran>) -> Answer<Did> {
         let Cutting { dir, version, base, steps, by_hand, lock, .. } = cutting;
-        let (here, beside) = (self.host.git(&c.path).at(&dir), (!by_hand).then_some(lock));
-        let (here, version, base) = (&here, version.as_str(), base.as_str());
-        let declared = self.declared(here, base)?;
-        let formula = declared.cut.and_then(|cut| cut.formula);
+        let here = self.host.git(&c.path).at(&dir);
+        let formula = self.declared(&here, &base)?.cut.and_then(|cut| cut.formula);
+        let in_step = rans.last().is_some_and(|r| !r.ok);
+        let (checkout, commit) = (c.name.clone(), base.clone());
+        let cut = line::Cut { checkout, version: version.clone(), commit, base: Some(base), failed: None, in_step };
         // Each step after the queue, in turn; the first that fails is why the
         // cut failed, and every way it fails is recorded the one way.
-        let done = async {
-            if let Some(ran) = rans.last().filter(|r| !r.ok) {
-                return Err(format!("step `{}` failed:\n{}", steps[rans.len() - 1], ran.tail));
-            }
-            let tagged = here.sha("HEAD").and_then(|t| here.tag_pushed(version, &t).map(|_| t));
-            let tagged = tagged.map_err(|e| format!("tagging failed: {e}"))?;
-            let Some(formula) = &formula else { return Ok((tagged, None)) };
-            // The daemon's own formula: it sees the new link once the tick ends.
-            // It waits, up to 90s, for a tap pushed seconds ago: off the runtime's threads.
-            let (host, f, v, from) = (self.host.clone(), formula.clone(), version.to_string(), self.now());
-            let up = tokio::task::spawn_blocking(move || host.brew().upgrade(&f, &v));
-            let up = up.await.unwrap_or_else(|e| Err(format!("brew panicked: {e}")));
-            let keg = self.host.brew().keg(formula, version);
-            // A gate that ran its programs as it installed may have found them missing.
-            self.note_install(keg.as_deref(), from);
-            up.map_err(|e| format!("installing {formula} failed: {e}"))?;
-            let proof = self.proves_formula(formula, keg.as_deref());
-            if proof.is_none() {
-                // Nothing proves it, so nothing is linked back to: the kegs before it go now.
-                self.prune(keg).await;
-            }
-            Ok((tagged, Some((formula.clone(), proof))))
+        if let Some(ran) = rans.last().filter(|r| !r.ok) {
+            let why = format!("step `{}` failed:\n{}", steps[rans.len() - 1], ran.tail);
+            return self.cut_recorded(cut, Err(why)).await;
+        }
+        let tagged = match here.sha("HEAD") {
+            Ok(tagged) => tagged,
+            Err(e) => return self.cut_recorded(cut, Err(format!("tagging failed: {e}"))).await,
         };
-        let (version, commit, base) = (version.to_string(), base.to_string(), Some(base.to_string()));
-        let in_step = rans.last().is_some_and(|r| !r.ok);
-        let cut = line::Cut { checkout: c.name.clone(), version, commit, base, failed: None, in_step };
-        let made = match (done.await, beside) {
-            (Ok((tagged, Some((formula, Some(proof))))), Some(_lock)) => {
-                self.beside_add(Work::Proof(Proving { cut, _lock, tagged, formula, proof: Task::spawn(proof) }));
-                return Ok(Err("its installed binary is being proven beside the ticks".into()));
+        // A gate red as the install runs is judged by it from now on ([`App::spoilt`]).
+        let install = formula.as_ref().map(|f| (f.clone(), self.install_started(f)));
+        // The checkout's own git: the tag is its, and the work dir goes once this returns.
+        let (host, git, prove) = (self.host.clone(), self.host.git(&c.path), self.prover());
+        let end = Task::blocking(move || finish(host.as_ref(), &git, (&version, tagged), formula, prove));
+        let finishing = Finishing { cut, _lock: lock, install, end };
+        if by_hand {
+            return self.cut_finished(finishing).await.map_err(|(e, _)| e);
+        }
+        self.beside_add(Work::CutFinish(finishing));
+        Ok(Err("its tag, install and proof run beside the ticks: the tick that finds them ended records it".into()))
+    }
+
+    /// Records `f`, its finish ended: what it did; or, its record failing, why, and `f` again,
+    /// ended as it did.
+    async fn cut_finished(&self, f: Finishing) -> Result<Did, (crate::Refusal, Box<Finishing>)> {
+        let Finishing { cut, _lock, install, end } = f;
+        let panicked = |e| Finished { made: Err(format!("its finish panicked: {e}")), keg: None };
+        let finished = end.result().await.unwrap_or_else(panicked);
+        if let Some((formula, from)) = &install {
+            self.install_ended(formula, *from, finished.keg.as_deref());
+        }
+        match self.cut_recorded(cut.clone(), finished.made.clone()).await {
+            Ok(did) => Ok(did),
+            Err(e) => {
+                Err((e, Box::new(Finishing { cut, _lock, install, end: Task::spawn(std::future::ready(finished)) })))
             }
-            (Ok((tagged, Some((formula, Some(proof))))), None) => proof.await.map(|()| (tagged, Some(formula))),
-            (Ok((tagged, installed)), _) => Ok((tagged, installed.map(|(f, _)| f))),
-            (Err(why), _) => Err(why),
-        };
-        self.cut_recorded(cut, made).await
+        }
     }
 
     /// Records `cut` made at the tagged commit, its formula installed (if it declares one), or
@@ -173,21 +219,18 @@ impl App {
         Ok(Ok(did))
     }
 
-    /// Each cut whose proof ran beside the ticks and ended, recorded as it
+    /// Each cut whose finish ran beside the ticks and ended, recorded as it
     /// ended: what each did. One whose record fails is kept for the next tick.
-    pub(crate) async fn cuts_proven(&self) -> Answer<Vec<Value>> {
+    pub(crate) async fn cuts_finished(&self) -> Answer<Vec<Value>> {
         let mut did = Vec::new();
-        let mut ended = self.beside_collect::<Proving>(|_| true).into_iter();
-        while let Some(Proving { cut, _lock, tagged, formula, proof }) = ended.next() {
-            let proven = proof.result().await.unwrap_or_else(|e| Err(format!("its proof panicked: {e}")));
-            match self.cut_recorded(cut.clone(), proven.clone().map(|()| (tagged.clone(), Some(formula.clone())))).await
-            {
+        let mut ended = self.beside_collect::<Finishing>(|_| true).into_iter();
+        while let Some(f) = ended.next() {
+            match self.cut_finished(f).await {
                 Ok(d) => did.extend(d.ok()),
-                Err(e) => {
-                    // Kept for the next tick, with what its proof said, and those not yet recorded.
-                    let proof = Task::spawn(std::future::ready(proven));
-                    self.beside_add(Work::Proof(Proving { cut, _lock, tagged, formula, proof }));
-                    ended.for_each(|p| self.beside_add(Work::Proof(p)));
+                Err((e, f)) => {
+                    // Kept for the next tick, with how it ended, and those not yet recorded.
+                    self.beside_add(Work::CutFinish(*f));
+                    ended.for_each(|f| self.beside_add(Work::CutFinish(f)));
                     return Err(e);
                 }
             }
@@ -195,9 +238,9 @@ impl App {
         Ok(did)
     }
 
-    /// Whether a cut of `checkout` is being proven beside the ticks.
-    pub(crate) fn cut_proving(&self, checkout: &str) -> bool {
-        self.beside_any::<Proving>(|p| p.cut.checkout == checkout)
+    /// Whether a cut of `checkout` finishes beside the ticks.
+    pub(crate) fn cut_finishing(&self, checkout: &str) -> bool {
+        self.beside_any::<Finishing>(|f| f.cut.checkout == checkout)
     }
 
     /// Its factorium runs in the daemon's place only once it opens this

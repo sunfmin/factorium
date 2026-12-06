@@ -62,8 +62,11 @@ async fn runs_in_one(w: &World, dir: &Path, name: &str, about: &str) {
 async fn ends_with_none(w: &World, dir: &Path) -> Vec<Value> {
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.beside_ended()).await.expect("its steps end");
-    let t = w.tick_alone().await;
+    let mut t = w.tick_alone().await;
     assert_eq!(line_dirs(w), Vec::new(), "the work dir is removed once the job ends");
+    // Its finish (a push, a cut's tag and install) beside the ticks, then the tick that records it.
+    tokio::time::timeout(STUCK, w.app.beside_ended()).await.expect("its finish ends");
+    t.then(w.tick_alone().await);
     t.lines.into_iter().chain(t.landed).chain(t.idle).collect()
 }
 
@@ -86,7 +89,7 @@ async fn a_promotion_runs_in_a_work_dir_named_for_its_tip_removed_once_it_promot
     declares(&w, &dir, "[gate]\nfast = \"true\"\nslow = \"{long}\"\n").await;
     one_done(&w).await;
     w.gated().await;
-    let t = w.tick_alone().await;
+    let t = w.until_landed().await;
     let landed = t.landed[0]["commit"].as_str().expect("#1 lands").to_string();
     let name = format!("promotion web {}", &landed[..7]);
     runs_in_one(&w, &dir, &name, &format!("promotion of web: its gate run on the proving tip {}", &landed[..7])).await;
@@ -101,7 +104,8 @@ async fn a_cut_runs_in_a_work_dir_named_for_its_version_removed_once_it_is_made(
     declares(&w, &dir, "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"{long}\"]\n").await;
     one_done(&w).await;
     w.gated().await;
-    w.tick_alone().await;
+    // It lands, then is promoted, each pushed beside the ticks; then its cut starts.
+    w.ticks_to(&dir.join("started")).await;
     runs_in_one(&w, &dir, "cut web v0.1.0", "cut of web v0.1.0").await;
     let did = ends_with_none(&w, &dir).await;
     assert!(did.iter().any(|d| d["cut"] == "web" && d["version"] == "v0.1.0"), "{did:?}");
