@@ -1,0 +1,17 @@
+{
+  "tip": "3db653f1818f96d9fcaf749e8fee433e11602577",
+  "from": "fa44f8e13c0b07aecd4fd6c198d541e00ac9092e",
+  "pool": 2,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/worker.rs:379:29: delete ! in <impl Aggregate for Workers>::evolve",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/worker.rs:359:9: replace <impl Aggregate for Workers>::evolve with ()",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
