@@ -3,7 +3,7 @@
 //! longer merges is told at once and leaves the line, without waiting its
 //! turn (factorium#307).
 
-use crate::fixture::{World, worktree};
+use crate::fixture::{World, bounded, until_file, worktree};
 
 /// Three workers at work on `web`, on #1 to #3.
 async fn three_at_work(w: &World) {
@@ -143,4 +143,41 @@ async fn a_merge_check_git_refuses_is_red_in_gits_words() {
     let t = w.tick_alone().await;
     let red = red_of(&w, &t.landed, 1).await.unwrap_or_else(|| panic!("red: {:?}", t.landed));
     assert!(red.contains("does not merge") && red.contains("unrelated histories"), "{red}");
+}
+
+#[tokio::test]
+async fn a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_conflicts_with_lands() {
+    let w = World::new();
+    w.two_at_work().await;
+    // #1 and #2 change the same line: #2 does not merge onto #1's layer, and waits its turn.
+    w.done(&w.worker_on("web", 1).await, "README", "one\n").await;
+    w.advance(1);
+    w.done(&w.worker_on("web", 2).await, "README", "two\n").await;
+    // origin moves proving at #1's push, then holds the push until the scenario lets it.
+    let hold = w.dir.join("push");
+    let hook = w.dir.join("remotes/web.git/hooks/post-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\n{}\n", w.holds(&hold))).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let tip = w.remote_tip("web", "proving");
+    let t = w.tick_alone().await;
+    assert!(t.landed.is_empty(), "#1's gate runs beside, #2 merges onto the tip: {:?}", t.landed);
+    bounded("#1's gate ending", w.app.held_ended()).await;
+    let t = w.tick_alone().await;
+    assert!(t.landed.is_empty(), "#1's push starts: {:?}", t.landed);
+    until_file(&hold.join("started")).await;
+    assert_ne!(w.remote_tip("web", "proving"), tip, "proving moved, its push not answered yet");
+
+    let t = w.tick_alone().await;
+    assert!(t.landed.is_empty(), "nothing told before #1 lands: {:?}", t.landed);
+    assert_eq!(w.worker_on("web", 2).await["status"], "landing");
+
+    std::fs::write(hold.join("release"), "").unwrap();
+    bounded("#1's push ending", w.app.held_ended()).await;
+    let t = w.tick_alone().await;
+    let landed = t.landed.iter().position(|l| l["landed"] == "web#1").unwrap_or_else(|| panic!("{:?}", t.landed));
+    let wk = w.worker_on("web", 2).await;
+    let red = t.landed.iter().position(|l| l["worker"] == wk["worker"]).unwrap_or_else(|| panic!("{:?}", t.landed));
+    assert!(landed < red, "#1 lands, then #2 is told: {:?}", t.landed);
+    assert!(t.landed[red]["red"].as_str().unwrap().contains("conflicts in: README"), "{:?}", t.landed);
 }

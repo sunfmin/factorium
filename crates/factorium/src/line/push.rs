@@ -90,6 +90,12 @@ impl App {
         Ok((did, self.beside_any::<StackPush>(|p| p.checkout == c.name)))
     }
 
+    /// The tip a push of `checkout`'s stack that runs beside the ticks requires, while one runs:
+    /// the last proving tip a tick recorded.
+    pub(super) fn stack_pushing_from(&self, checkout: &str) -> Option<String> {
+        self.beside_find::<StackPush, _>(|p| (p.checkout == checkout).then(|| p.push.layers[0].on.clone())).pop()
+    }
+
     /// Records `push` of `c`'s stack pushed: each of its layers landed and its worker ended. One
     /// whose worker ended already, recorded by a try whose record failed after, is let be: the
     /// tick's close of a landed worker's issue closes its issue.

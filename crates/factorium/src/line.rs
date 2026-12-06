@@ -351,7 +351,11 @@ impl App {
                 continue;
             }
             let git = self.host.git(&c.path);
-            let tip = self.fetched(c, &git, &c.proving)?;
+            // While a push of its stack runs beside the ticks, the tip it requires: the fetch, or
+            // the push itself, may show the tip it moved before a tick recorded what it landed,
+            // and a red against that would be told ahead of that landing.
+            let fetched = self.fetched(c, &git, &c.proving)?;
+            let tip = self.stack_pushing_from(&c.name).unwrap_or(fetched);
             let records = self.declared(&git, &tip)?.gate.regenerated;
             for worker in waiting.map(|a| a.worker) {
                 let wk = self.state::<Workers>(worker).await?;
