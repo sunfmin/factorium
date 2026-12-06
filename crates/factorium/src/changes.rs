@@ -63,8 +63,8 @@ impl App {
     }
 
     /// `changes --follow`: each change after `since` handed to `emit` as it
-    /// commits, the log read every [`POLL`]. Refused `closed` once `emit`
-    /// cannot hand one on, its reader gone.
+    /// commits, the log read every [`POLL`]; it ends, answering nothing to
+    /// print, once `emit` cannot hand one on, its reader gone.
     pub async fn follow(
         &self,
         since: Option<&str>,
@@ -79,7 +79,7 @@ impl App {
                 continue;
             }
             if !self.named(found).await?.iter().all(&mut emit) {
-                return Err(Refusal::new("closed", "the reader of the changes is gone"));
+                return Ok(Value::Null);
             }
         }
     }

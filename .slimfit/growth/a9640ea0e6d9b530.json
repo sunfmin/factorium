@@ -1,0 +1,10 @@
+{
+  "tree": "47693fd37b8d26a85163b5147ec5f55185a89b84+9dc54b4d3bbd10b0",
+  "lines": 194,
+  "serves": "factorium#663",
+  "considered": "a changes table beside each event (refused by the issue's Decided); reading the log's end from the tracker's checkpoint alone (it can stand at a dead letter); folding each stream's state to name it, in place of the tracker's row by key",
+  "reviewer": "codex:01a24acf-6f15-7561-b2f2-382b4c1ca08b:default",
+  "author": "claude-code:e3b82b41-3409-5b3f-b548-fbbe9ac8de2d:opus",
+  "cut": "In crates/factorium/src/cli.rs, merge the three IssueCmd::Show arms and wrap a single async block that selects the brief, stepped, or full read in read_whole. In crates/factorium/src/changes.rs and crates/factorium/src/main.rs, return successful completion when the follow emitter loses its reader and use main’s quiet success path, deleting the synthetic closed refusal and its special error arm.",
+  "answer": "follow now ends Ok and main's stream arm exits 0 printing nothing; the closed refusal and its arm are gone. The Show arms stay three: merged into one async block, rustfmt makes it 11 lines against their 9, so the cut grows the change"
+}

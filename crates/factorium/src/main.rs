@@ -103,6 +103,7 @@ fn main() -> ExitCode {
     let (top, sub) = matches.subcommand().map_or(("", ""), |(top, m)| (top, m.subcommand_name().unwrap_or("")));
     let answer = caller.may_run(top, sub);
     match answer.and_then(|()| runtime.block_on(run(cli, caller))) {
+        Ok(_) if stream => ExitCode::SUCCESS,
         Ok(answer) => {
             println!("{answer:#}");
             if exclusive {
@@ -114,7 +115,6 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(refusal) if stream && refusal.code == "closed" => ExitCode::SUCCESS,
         Err(refusal) if stream => {
             println!("{}", json!({ "error": refusal }));
             ExitCode::FAILURE
