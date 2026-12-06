@@ -2,7 +2,8 @@
 //! the guard hook answered before any database, the caller's permission,
 //! the daemon's signals, the one [`App`] call's answer out as JSON. A
 //! refusal prints `{"error": {"code", "message"}}` and exits 1; a heavy
-//! command run by hand and `issue wait` exit with the `code` they answer.
+//! command run by hand and `issue wait` exit with the `code` they answer,
+//! never 0 when they answer `ok: false`.
 //!
 //! Who runs a command, and what each may run, is [`Caller`]'s to say.
 
@@ -107,7 +108,7 @@ fn main() -> ExitCode {
         Ok(answer) => {
             println!("{answer:#}");
             if exclusive {
-                return ExitCode::from(answer["code"].as_i64().unwrap_or(1).clamp(0, 255) as u8);
+                return ExitCode::from(exit_status(&answer));
             }
             // Doctor that cannot read the store answers that finding, and fails.
             if answer.get("unreadable").is_some() {
@@ -123,5 +124,30 @@ fn main() -> ExitCode {
             println!("{:#}", json!({ "error": refusal }));
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The exit status of an answer that carries a `code`: that code, but 1 when it has none (ended
+/// by a signal) or when the answer is `ok: false` with code 0 (a command cut short that caught
+/// the TERM and exited 0), so the status alone never says a run that did not finish did.
+fn exit_status(answer: &serde_json::Value) -> u8 {
+    match (answer["ok"].as_bool(), answer["code"].as_i64()) {
+        (Some(false), Some(0)) | (_, None) => 1,
+        (_, Some(code)) => code.clamp(0, 255) as u8,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exit_status;
+    use serde_json::json;
+
+    #[test]
+    fn a_run_not_ok_never_exits_0() {
+        assert_eq!(exit_status(&json!({ "ok": true, "code": 0 })), 0, "finished");
+        assert_eq!(exit_status(&json!({ "ok": false, "code": 3 })), 3, "its own failure");
+        assert_eq!(exit_status(&json!({ "ok": false, "code": null })), 1, "ended by a signal");
+        assert_eq!(exit_status(&json!({ "ok": false, "code": 0 })), 1, "cut short, it caught TERM and exited 0");
+        assert_eq!(exit_status(&json!({ "code": 0 })), 0, "issue wait answers no ok");
     }
 }
