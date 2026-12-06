@@ -26,11 +26,35 @@ async fn declares(w: &World, dir: &Path, toml: &str) -> Value {
     one
 }
 
-/// The tick that lands #1: the one after its fast gate, which runs beside
-/// the ticks too, ended.
+/// The ticks that land #1: from the one after its fast gate, which runs beside
+/// the ticks too, ended, until its push answered.
 async fn lands_alone(w: &World) -> Tick {
     w.gated().await;
-    w.tick_alone().await
+    w.until_landed().await
+}
+
+/// Ticks, the clock still, until `path` is there: what they did, as one. A landing's push, then
+/// its promotion's, run beside the ticks before the move that holds at `path` starts.
+async fn ticks_to(w: &World, path: &Path) -> Tick {
+    let mut t = w.tick_alone().await;
+    tokio::time::timeout(STUCK, async {
+        while !path.exists() {
+            tokio::time::sleep(LOOK).await;
+            t.then(w.tick_alone().await);
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{} is there", path.display()));
+    t
+}
+
+/// The tick after a move's steps ended, which starts its finish beside the ticks (a push, a cut's
+/// tag and install), and the one after that ended, which records it: what they did, as one.
+async fn finished(w: &World) -> Tick {
+    let mut t = w.tick_alone().await;
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its finish ends");
+    t.then(w.tick_alone().await);
+    t
 }
 
 /// While the move's `{long}` holds, issue #2 becomes ready: the next tick
@@ -54,8 +78,8 @@ async fn starts_while_it_runs(w: &World, dir: &Path, kind: &str) -> Vec<Value> {
     assert_eq!(w.recorded(kind), 0, "not before its steps end");
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
-    let t = w.tick_alone().await;
-    assert_eq!(w.recorded(kind), 1, "the tick after its steps ended records it: {:?}", t.lines);
+    let t = finished(w).await;
+    assert_eq!(w.recorded(kind), 1, "the ticks after its steps ended record it: {:?}", t.lines);
     assert!(!w.app.moves_run());
     t.lines
 }
@@ -66,7 +90,8 @@ async fn a_worker_starts_while_a_cut_runs_beside_the_ticks_and_the_cut_is_then_m
     let dir = w.dir.join("long");
     declares(&w, &dir, "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"{long}\"]\n").await;
     // Lands #1 and promotes it (no slow gate); idle, the cut starts beside the ticks.
-    let t = lands_alone(&w).await;
+    let mut t = lands_alone(&w).await;
+    t.then(ticks_to(&w, &dir.join("started")).await);
     assert_eq!(t.landed[0]["landed"], "web#1", "{t:?}");
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
     assert!(!t.lines.iter().any(|l| l["cut"] == "web"), "it runs on: {:?}", t.lines);
@@ -144,7 +169,7 @@ async fn a_worker_lands_while_a_promotions_slow_gate_runs_and_the_base_moves_to_
     assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "no second promotion of web starts beside it");
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its gate ends");
-    let t = w.tick_alone().await;
+    let t = finished(&w).await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == read.as_str()), "{:?}", t.lines);
     assert_eq!(w.remote_tip("web", "main"), read, "the base moves to the tip it read, not past it");
     let t = w.tick().await;
@@ -157,21 +182,28 @@ async fn two_workers_land_while_a_cut_waits_on_its_remote_step_and_their_promoti
     let dir = w.dir.join("long");
     declares(&w, &dir, "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"{long}\"]\n").await;
     let one = lands_alone(&w).await.landed[0]["commit"].as_str().expect("#1 lands").to_string();
-    until_file(&dir.join("started")).await;
+    ticks_to(&w, &dir.join("started")).await;
     done_while_it_runs(&w, 2, &["b", "c"]).await;
     let landed = land_while_it_runs(&w, 2).await;
     let mut issues: Vec<_> = landed.iter().map(|l| l["landed"].as_str().unwrap()).collect();
     issues.sort();
     assert_eq!(issues, ["web#2", "web#3"], "both land while the cut runs");
     let last = landed[1]["commit"].as_str().unwrap().to_string();
-    w.advance(1);
-    w.tick_alone().await;
-    assert_eq!(w.remote_tip("web", "main"), last, "and are promoted, the host idle");
+    // And are promoted, the host idle, its push beside the ticks.
+    tokio::time::timeout(STUCK, async {
+        while w.remote_tip("web", "main") != last {
+            w.advance(1);
+            w.tick_alone().await;
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .expect("and are promoted, the host idle");
     assert!(w.app.moves_run() && !dir.join("release").exists(), "the cut runs on");
     assert_eq!(queued_of_web(&w).await, ["cut of web"], "no second cut of web starts beside it");
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
-    let t = w.tick_alone().await;
+    let t = finished(&w).await;
     let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("the cut: {:?}", t.lines));
     assert_eq!((&cut["version"], &cut["commit"]), (&"v0.1.0".into(), &one.as_str().into()), "of the base it read");
     let t = w.tick().await;
@@ -274,7 +306,7 @@ async fn a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_wo
         format!("[gate]\nfast = \"{}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n", spoilt_once(&w, &g));
     declares(&w, &dir, &toml).await;
     assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
-    until_file(&dir.join("started")).await;
+    ticks_to(&w, &dir.join("started")).await;
     done_while_it_runs(&w, 2, &["b"]).await;
     w.advance(1);
     assert!(w.tick_alone().await.landed.is_empty(), "#2's gate runs beside the ticks");
@@ -299,7 +331,7 @@ async fn a_gate_red_on_a_program_no_cut_installed_is_red_though_a_cut_installed_
     );
     declares(&w, &dir, &toml).await;
     assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
-    until_file(&dir.join("started")).await;
+    ticks_to(&w, &dir.join("started")).await;
     done_while_it_runs(&w, 2, &["b"]).await;
     w.advance(1);
     assert!(w.tick_alone().await.landed.is_empty(), "#2's gate runs beside the ticks");

@@ -49,7 +49,7 @@ impl App {
         // already ended as it was asked, and lands (or is told) in this pass, as one that ran
         // beside the ticks does. What it would gate or stack waits for the next tick, so it sees no
         // asks: `live`, read before this pass landed or told any, is stale by now.
-        if asked {
+        if asked && !self.beside_any::<super::Pushing>(|p| p.lands(&c.name)) {
             did.extend(self.stack_pass(c, &git, &[], false).await?.0);
         }
         Ok(did)
@@ -68,10 +68,11 @@ impl App {
             let (worker, (why, kind), files) = (layer.worker, layer.red.expect("red"), layer.regenerated);
             did.push(self.red(w::Red { worker, why, kind, files, tip: None, moved: false, moved_max: 0 }).await?);
         }
-        // What lands is pushed beside the ticks; nothing more of this stack until it ended.
+        // What lands is pushed beside the ticks: the gates above it are asked for, but nothing is
+        // stacked on the tip before it moved.
+        let pushing = d.push.is_some();
         if let Some(push) = d.push {
             self.push_stack(c, git, push);
-            return Ok((did, false));
         }
         if !ask {
             return Ok((did, false));
@@ -80,7 +81,7 @@ impl App {
         for layer in d.gate {
             Box::pin(self.ask_gate(c, layer)).await?;
         }
-        if !d.stack.is_empty() {
+        if !d.stack.is_empty() && !pushing {
             // Read after the push: what it pushed is the tip now.
             let tip = self.fetched(c, git, &c.proving)?;
             let mut below = d.below;

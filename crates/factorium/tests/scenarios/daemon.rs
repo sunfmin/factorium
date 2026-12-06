@@ -622,6 +622,9 @@ async fn a_slow_tick_whose_pass_fails_names_the_step_it_failed_in_and_its_error(
     let wk = w.working(CLAUDE, "t").await;
     w.done(&wk, "a.txt", "a\n").await;
     w.gated().await;
+    // Its push runs beside the ticks; the tick that records it landed ends the worker.
+    assert!(w.app.tick().await.unwrap().landed.is_empty());
+    w.app.held_ended().await;
     // The landing's tick ends the worker: its terminal's close takes 70 s, and then
     // the disk refuses to record it landed.
     let clock = w.clock.clone();

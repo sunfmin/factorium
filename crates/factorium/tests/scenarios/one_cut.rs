@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use crate::fixture::{STUCK, World, id, until_file, worker};
+use crate::fixture::{LOOK, STUCK, World, id, until_file, worker};
 
 /// How many times the cut step holding in `dir` started.
 fn runs(dir: &Path) -> usize {
@@ -33,17 +33,27 @@ async fn cut_by_hand_while_the_daemons_cut_runs_is_refused_and_one_version_commi
     w.tick_alone().await;
     w.done(&worker(&w.app).await, "a", "x").await;
     w.gated().await;
-    // Lands #1 and promotes it, idle: the daemon's cut starts beside the ticks.
-    let t = w.tick_alone().await;
+    // Lands #1 and promotes it, each pushed beside the ticks, idle: the daemon's cut starts beside them.
+    let mut t = w.tick_alone().await;
+    tokio::time::timeout(STUCK, async {
+        while !dir.join("started").exists() {
+            tokio::time::sleep(LOOK).await;
+            t.then(w.tick_alone().await);
+        }
+    })
+    .await
+    .expect("its cut starts");
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
-    until_file(&dir.join("started")).await;
     let refused = w.run().cut("web").await.unwrap();
     assert_eq!(refused["cut"], json!(null), "{refused}");
     let why = refused["why"].as_str().unwrap();
     assert!(why.starts_with("a cut of web runs: the daemon's cut, pid "), "{why}");
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
-    let t = w.tick_alone().await;
+    // The tick that starts its finish (the tag) beside the ticks, and the one that records it.
+    let mut t = w.tick_alone().await;
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its finish ends");
+    t.then(w.tick_alone().await);
     let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("the cut: {:?}", t.lines));
     assert_eq!(cut["version"], "v0.1.0", "{cut}");
     assert_eq!(runs(&dir), 1, "one cut ran its steps");

@@ -11,7 +11,7 @@ use factum::Uuid;
 use serde_json::Value;
 
 use super::fakes::{FakeHost, git_of, make_home};
-use super::{Terminal, bounded, worker};
+use super::{LOOK, Terminal, bounded, worker};
 
 pub const GIB: u64 = 1 << 30;
 
@@ -280,6 +280,21 @@ impl World {
         let t = self.tick_alone().await;
         assert!(t.landed.is_empty(), "the landing's gate runs beside the ticks: {t:?}");
         bounded("its gate ending", self.app.held_ended()).await;
+    }
+
+    /// Ticks, as the daemon ticks, until one lands or tells a red: a gate that ended is finished
+    /// by the next tick, and its stack's push, beside the ticks, recorded by a later one. What
+    /// they did, as one.
+    pub async fn until_landed(&self) -> Tick {
+        let mut t = self.tick_alone().await;
+        bounded("a landing", async {
+            while t.landed.is_empty() {
+                tokio::time::sleep(LOOK).await;
+                t.then(self.tick_alone().await);
+            }
+        })
+        .await;
+        t
     }
 
     /// One tick, as the daemon ticks.

@@ -7,6 +7,7 @@
 use factorium_domain::checkout::Checkout;
 use factorium_domain::line::{self, RecordLanding};
 use factorium_domain::stack::{LandStack, OfLayer, Push};
+use factorium_domain::worker::{Status, Workers};
 use factorium_host::Git;
 use serde_json::{Value, json};
 
@@ -76,13 +77,22 @@ impl App {
     }
 
     /// The stack push of `c` that ended, recorded as it answered: what landed, or, refused, why
-    /// it is retried; none ended, nothing. Whether one still runs.
+    /// it is retried; none ended, nothing. Whether one still runs. A push whose record fails is
+    /// kept, pushed, for the next tick to record again first thing: before that tick's look at the
+    /// workers, which would find a landed worker whose terminal was closed gone.
     pub(super) async fn stack_pushed(&self, c: &Checkout) -> Answer<(Vec<Value>, bool)> {
         let mut did = Vec::new();
-        for Pushing { of, end, .. } in self.beside_collect::<Pushing>(|p| p.lands(&c.name)) {
+        for Pushing { checkout, of, end } in self.beside_collect::<Pushing>(|p| p.lands(&c.name)) {
             let Pushed::Stack(push) = of else { continue };
             match end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
-                Ok(()) => did.extend(self.stack_landed(c, &push).await?),
+                Ok(()) => match self.stack_landed(c, &push).await {
+                    Ok(landed) => did.extend(landed),
+                    Err(e) => {
+                        let end = Task::spawn(std::future::ready(Ok(())));
+                        self.beside_add(Work::Push(Pushing { checkout, of: Pushed::Stack(push), end }));
+                        return Err(e);
+                    }
+                },
                 Err(e) => {
                     self.unstack(&c.name, &push.refused).await?;
                     did.push(json!({ "stack": c.name, "retry": e }));
@@ -92,12 +102,17 @@ impl App {
         Ok((did, self.beside_any::<Pushing>(|p| p.lands(&c.name))))
     }
 
-    /// Records `push` of `c`'s stack pushed: each of its layers landed and its worker ended.
+    /// Records `push` of `c`'s stack pushed: each of its layers landed and its worker ended. One
+    /// whose worker ended already, recorded by a try whose record failed after, is let be: the
+    /// tick's close of a landed worker's issue closes its issue.
     async fn stack_landed(&self, c: &Checkout, push: &Push) -> Answer<Vec<Value>> {
         let last = push.layers.last().expect("a layer lands");
         let pushed = last.green.clone().expect("landable");
         let mut did = Vec::new();
         for layer in &push.layers {
+            if self.state::<Workers>(layer.worker).await?.status == Status::Ended {
+                continue;
+            }
             let commit = if layer.worker == last.worker { pushed.clone() } else { layer.merged.clone() };
             let urgent = self.went_ahead(c, layer).await?;
             let (checkout, number) = (c.name.clone(), layer.number);

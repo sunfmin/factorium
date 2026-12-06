@@ -230,6 +230,9 @@ async fn a_landed_worker_whose_issue_close_the_store_refused_has_it_closed_on_th
     w.done(&wk, "a", "x").await;
     // The worker is recorded landed; its issue's close is not, as if the daemon died there.
     w.gated().await;
+    // The tick that starts its push beside the ticks; the next records it landed.
+    assert!(w.tick_alone().await.landed.is_empty());
+    w.app.held_ended().await;
     w.disk_refuses("IssueClosed", true);
     assert!(w.app.tick().await.is_err(), "the tick stops at the close");
     let issue = w.app.issue_show("web", 1).await.unwrap();
