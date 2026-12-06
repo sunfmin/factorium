@@ -1,0 +1,10 @@
+{
+  "tree": "03dc1530e24b6cb555538ff1cff0f0a0a365eac0+d1fba762150c532c",
+  "lines": 120,
+  "serves": "factorium#684",
+  "considered": "admission::short and calm (reused for the memory bound), the heavy queue's one end (App::ended) for every red's tail, Gated::why and the existing Reading/HostLoad plumbing, doctor's GIVEN_BACK_SHOWN-style constant in place of a new setting",
+  "reviewer": "codex:01a24d33-ef0f-79b3-ba9f-68114fd1b379:default",
+  "author": "claude-code:685877ee-84e0-58e6-8cfd-ee19eb1906d4:opus",
+  "cut": "In crates/host/src/reading.rs, read /proc/meminfo once per sample and derive both memory readings from it, retaining each reading’s fallback. In crates/domain/src/memguard.rs, parse the PID, process size, and command from the same split of the kill clause, leaving only the used-memory field to scan separately.",
+  "answer": "Made both: reading.rs reads /proc/meminfo once in memory() for both readings, each keeping its fallback; memguard::parse takes pid, size and command from one split of the kill clause and scans only the used memory apart"
+}
