@@ -8,10 +8,10 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-struct Dir(PathBuf);
+pub(crate) struct Dir(pub(crate) PathBuf);
 
 impl Dir {
-    fn new() -> Dir {
+    pub(crate) fn new() -> Dir {
         let d = std::env::temp_dir().join("factorium-binary").join(uuid::Uuid::now_v7().to_string());
         std::fs::create_dir_all(&d).unwrap();
         Dir(d)
@@ -33,7 +33,7 @@ impl Drop for Dir {
     }
 }
 
-fn sh(dir: &Path, line: &str) {
+pub(crate) fn sh(dir: &Path, line: &str) {
     let ok = Command::new("sh")
         .args(["-c", line])
         .current_dir(dir)
@@ -53,7 +53,7 @@ const HOST_PROGRAMS: [&str; 4] = ["launchctl", "orca", "stablehand", "brew"];
 
 /// The binary on `dir`'s database (`XDG_DATA_HOME`) and an empty `HOME` (a
 /// fresh host), in no role, with [`HOST_PROGRAMS`] stubbed out, run in `dir`.
-fn bin(dir: &Dir) -> Command {
+pub(crate) fn bin(dir: &Dir) -> Command {
     let stubs = dir.0.join("stubs");
     if !stubs.exists() {
         use std::os::unix::fs::PermissionsExt;
@@ -87,7 +87,7 @@ fn run_with(dir: &Dir, env: &[(&str, &str)], args: &[&str]) -> (bool, Value) {
     (out.status.success(), json)
 }
 
-fn run(dir: &Dir, args: &[&str]) -> (bool, Value) {
+pub(crate) fn run(dir: &Dir, args: &[&str]) -> (bool, Value) {
     run_with(dir, &[], args)
 }
 
@@ -351,7 +351,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     assert_eq!(issue(&["start-over", "web", "1", "--why", "again"])["discarded"], false, "it had no worker");
     let closed = issue(&["close", "web", "2", "--reason", "dup"]);
     assert_eq!((closed["status"].clone(), closed["reason"].clone()), (json!("closed"), json!("dup")));
-    assert_eq!(run(&dir, &["workers"]), (true, json!({ "workers": [] })));
+    let (ok, workers) = run(&dir, &["workers"]);
+    assert_eq!((ok, workers["workers"].clone(), workers["cursor"].is_string()), (true, json!([]), true), "{workers}");
     assert_eq!(run(&dir, &["outbox"]).1["error"]["code"], "no_session", "the watch has no session yet");
 }
 

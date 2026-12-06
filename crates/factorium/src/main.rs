@@ -39,9 +39,10 @@ async fn run(cli: Cli, caller: Caller) -> Answer {
             }
         };
     // Whoever runs factorium hears that no daemon runs, but the daemon,
-    // what ends or starts it, and doctor, which names it as a finding.
+    // what ends or starts it, doctor, which names it as a finding, and
+    // `changes`, a read of the log that needs none.
     if !revived
-        && !matches!(cli.command, Top::Run | Top::Stop | Top::Service(_) | Top::Doctor)
+        && !matches!(cli.command, Top::Run | Top::Stop | Top::Service(_) | Top::Doctor | Top::Changes { .. })
         && let Some(why) = app.daemon_down().await
     {
         eprintln!("factorium: no daemon runs ({why}): nothing lands, starts or is watched; see `factorium doctor`");
@@ -95,6 +96,8 @@ fn main() -> ExitCode {
         cli.command,
         Top::Worker(WorkerCmd::Exclusive { .. }) | Top::Heavy(HeavyCmd::Run { .. }) | Top::Issue(IssueCmd::Wait { .. })
     );
+    // A stream: its events printed as they come; its reader gone, it ends quietly.
+    let stream = matches!(cli.command, Top::Changes { follow: true, .. });
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("a tokio runtime");
     let caller = Caller::here();
     let (top, sub) = matches.subcommand().map_or(("", ""), |(top, m)| (top, m.subcommand_name().unwrap_or("")));
@@ -110,6 +113,11 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
             ExitCode::SUCCESS
+        }
+        Err(refusal) if stream && refusal.code == "closed" => ExitCode::SUCCESS,
+        Err(refusal) if stream => {
+            println!("{}", json!({ "error": refusal }));
+            ExitCode::FAILURE
         }
         Err(refusal) => {
             println!("{:#}", json!({ "error": refusal }));

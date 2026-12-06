@@ -30,6 +30,7 @@ mod body;
 mod bounds;
 mod brief;
 mod bump;
+mod changes;
 mod comment;
 mod daemon;
 mod decided;

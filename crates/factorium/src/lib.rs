@@ -6,6 +6,7 @@
 mod accounts;
 mod answers;
 mod beside;
+mod changes;
 mod daemon;
 mod data;
 mod doctor;
