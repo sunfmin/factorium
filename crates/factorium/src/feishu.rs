@@ -177,12 +177,7 @@ impl Feishu<'_> {
                 self.call(&["api", "POST", "/open-apis/interactive/v1/card/update", "--as", "bot", "--data", &data])?;
                 Ok(String::new())
             }
-            Notice::Ask(_)
-            | Notice::Human(_)
-            | Notice::Digest(_)
-            | Notice::Tell(_)
-            | Notice::Inbox(_)
-            | Notice::Look(_) => {
+            _ => {
                 let card = self.card(notice).to_string();
                 let args =
                     ["im", "+messages-send", "--as", "bot", "--user-id", self.owner, "--msg-type", "interactive"];

@@ -239,31 +239,31 @@ impl App {
 
     /// Doctor's reading of the notices: to whom, or why none is sent; how
     /// many were sent, what fails, and the last digest and the next.
-    pub(crate) async fn notices_view(
+    pub(crate) fn notices_view(
         &self,
         settings: &Settings,
+        log: &Notices,
         inbox: &Result<Vec<factorium_domain::inbox::Waiting>, String>,
-    ) -> Answer<Value> {
+    ) -> Value {
         let Some(owner) = settings.text(Text::FeishuOwner) else {
-            return Ok(json!({
+            return json!({
                 "to": null,
                 "why": "feishu_owner is not set: no ask, human item or digest is sent to the owner; set it to his \
                         Feishu open_id (`settings feishu_owner ou_…`)",
-            }));
+            });
         };
-        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
         let digest =
             log.digest.map(|c| json!({ "from": when::utc(c.from), "until": when::utc(c.until), "parts": c.parts }));
-        Ok(json!({
+        json!({
             "to": owner,
             "sent": log.cards().count(),
-            "follows": crate::follows::view(&log),
+            "follows": crate::follows::view(log),
             "failing": log.failing,
             "last_digest": digest,
-            "next_digest": when::utc(self.next_digest(settings).await?),
+            "next_digest": when::utc(self.next_digest(settings, log)),
             // Why no inbox card nor look is sent (ADR 0055), while lightbox answers nothing read.
             "inbox": inbox.as_ref().err(),
-        }))
+        })
     }
 
     /// What fails to reach the owner, for doctor's findings: none while nothing is sent.
@@ -286,10 +286,9 @@ fn digest_slot(settings: &Settings, now: i64, offset: i64) -> i64 {
 
 impl App {
     /// When the next digest is due (ms): now, if the last slot's is not cut yet.
-    pub(crate) async fn next_digest(&self, settings: &Settings) -> Answer<i64> {
-        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+    pub(crate) fn next_digest(&self, settings: &Settings, log: &Notices) -> i64 {
         let now = self.now();
         let slot = digest_slot(settings, now, self.host.utc_offset(now));
-        Ok(if log.digest_due(slot) { now } else { slot + DAY })
+        if log.digest_due(slot) { now } else { slot + DAY }
     }
 }

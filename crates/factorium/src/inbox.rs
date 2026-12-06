@@ -66,17 +66,16 @@ impl App {
     /// pictures wait, since when, the reviews agents wait on and whether it is quiet; or why
     /// it is unread. And when the next inbox card is due: with the next digest, and the next
     /// Monday's for a quiet project.
-    pub(crate) async fn reviews_view(&self, settings: &Settings, read: &Result<Vec<Waiting>, String>) -> Answer<Value> {
+    pub(crate) fn reviews_view(&self, settings: &Settings, next: i64, read: &Result<Vec<Waiting>, String>) -> Value {
         let now = self.now();
         let offset = self.host.utc_offset(now);
-        let next = self.next_digest(settings).await?;
         let mut weekly = next;
         while when::weekday(weekly, offset) != WEEKLY {
             weekly += 24 * 60 * 60 * 1000;
         }
         let (next, weekly) = (when::utc(next), when::utc(weekly));
         let quiet = settings.ms(Time::InboxQuiet);
-        Ok(match read {
+        match read {
             Err(why) => json!({ "why": why, "next": next, "next_quiet": weekly }),
             Ok(waiting) => {
                 let projects: Vec<Value> = waiting
@@ -93,6 +92,6 @@ impl App {
                     .collect();
                 json!({ "read": when::utc(now), "projects": projects, "next": next, "next_quiet": weekly })
             }
-        })
+        }
     }
 }
