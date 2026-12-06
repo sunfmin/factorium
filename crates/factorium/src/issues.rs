@@ -623,7 +623,7 @@ impl App {
             Blocker::Across(a) => {
                 let c = self.checkout(&a.checkout).await?;
                 self.issue(&a.checkout, a.number).await?;
-                if a.cut && self.declared(&self.host.git(&c.path), &c.base)?.cut.is_none() {
+                if a.cut && crate::declared_at(&self.host.git(&c.path), &c.base)?.cut.is_none() {
                     let why =
                         format!("{} declares no cut for {a} to wait for: name {}#{}", a.checkout, a.checkout, a.number);
                     return Err(Refusal::new("no_cut", why));

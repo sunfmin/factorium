@@ -25,6 +25,11 @@ the code drifts from it.
   its landing would find. Reads were let through rather than a `worker`
   read command added, so a gate's step runs one command line in both,
   pointed at nothing; every write stays guarded.
+- A worker runs the host's reads too, `spent`, `doctor`, `workers` and
+  `changes`: an issue that files a measurement asks its worker to read
+  them, and a worker refused them rebuilt `spent` in a script and could
+  not read `doctor` at all. They change nothing; a worker still writes
+  only its own issue.
 - The watch runs every owner command too but `stop`: it lives under the
   daemon, so the guard refuses `stop` to it, as to workers. It leaves an
   issue to a person with `issue wait-for-human` and releases a hold with

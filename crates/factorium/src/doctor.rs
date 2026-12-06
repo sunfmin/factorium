@@ -64,7 +64,7 @@ impl App {
             let line = self.state::<Lines>(line_id(&c.name)).await?;
             // What the base declares, as last fetched: doctor fetches nothing.
             let git = self.host.git(&c.path);
-            let declared = self.declared(&git, &c.fetched_base());
+            let declared = crate::declared_at(&git, &c.fetched_base());
             let cuts = declared.as_ref().is_ok_and(|d| d.cut.is_some());
             let fits = declared.map(|d| self.fits(&git, &c.fetched_base(), &d)).unwrap_or_default();
             let stuck = crate::line::stuck_base(&c, &git);

@@ -353,7 +353,7 @@ impl App {
                     continue;
                 };
                 let Ok(tip) = git.sha(&d.fetched_base()) else { continue };
-                let Ok(declared) = self.declared(&git, &tip) else { continue };
+                let Ok(declared) = crate::declared_at(&git, &tip) else { continue };
                 let latest = self.state::<Lines>(line_id(&d.name)).await?.cut;
                 let Some(to) = bump::target(&pin.rev, &tip, declared.cut.is_some(), latest.as_ref()) else { continue };
                 let landings = git.landings(&pin.rev, to.commit()).unwrap_or_default();

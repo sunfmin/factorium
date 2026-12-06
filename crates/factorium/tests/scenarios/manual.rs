@@ -68,3 +68,38 @@ async fn checkout_list_s_help_names_each_field_it_answers() {
     assert_eq!(named, answered, "`checkout list --help` names other fields than it answers:\n{help}");
     assert!(help.contains("remote get-url origin"), "says where its origin is read:\n{help}");
 }
+
+/// `worker --help` names each owner command the guard lets a worker run,
+/// and the guard lets it run each one named: the help's list and the
+/// guard's are kept in step here.
+#[test]
+fn worker_s_help_names_the_owner_commands_a_worker_runs() {
+    let worker = factorium::Caller::Worker(None);
+    let help = cli::manual().command_help(&["worker"]).unwrap();
+    let mut allowed = Vec::new();
+    for top in cli::Cli::command().get_subcommands().filter(|c| !c.is_hide_set()) {
+        let name = top.get_name();
+        if name == "worker" {
+            continue;
+        }
+        let subs: Vec<_> = top.get_subcommands().map(|c| format!("{name} {}", c.get_name())).collect();
+        let lines = if subs.is_empty() { vec![name.to_owned()] } else { subs };
+        for line in lines {
+            let (command, sub) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+            if worker.may_run(command, sub).is_ok() {
+                allowed.push(line);
+            }
+        }
+    }
+    for line in ["spent", "doctor", "issue show", "issue list"] {
+        assert!(allowed.iter().any(|a| a == line), "the guard refuses a worker `{line}`: {allowed:?}");
+    }
+    for line in &allowed {
+        assert!(help.contains(&format!("`{line}`")), "`worker --help` does not name `{line}`:\n{help}");
+    }
+    let refused = |line: &str| -> bool {
+        let (command, sub) = line.split_once(' ').unwrap_or((line, ""));
+        worker.may_run(command, sub).is_err()
+    };
+    assert!(refused("issue comment") && refused("issue close"), "a worker writes only its own issue");
+}

@@ -54,7 +54,7 @@ impl App {
         // Its base as just fetched; no warnings where its declaration does
         // not read, which its gate and `checkout show` refuse.
         let base = self.checkout(name).await?.fetched_base();
-        let fits = self.declared(&git, &base).map(|d| self.fits(&git, &base, &d)).unwrap_or_default();
+        let fits = crate::declared_at(&git, &base).map(|d| self.fits(&git, &base, &d)).unwrap_or_default();
         added["warnings"] = json!(fits::unrun(name, &fits).collect::<Vec<_>>());
         Ok(added)
     }
@@ -66,7 +66,7 @@ impl App {
     pub async fn checkout_show(&self, name: &str) -> Answer {
         let c = self.checkout(name).await?;
         let (git, base) = (self.host.git(&c.path), c.fetched_base());
-        let fits = self.fits(&git, &base, &self.declared(&git, &base)?);
+        let fits = self.fits(&git, &base, &crate::declared_at(&git, &base)?);
         let mut shown = json!(c);
         shown["fits"] = json!(fits);
         Ok(shown)

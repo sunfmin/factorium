@@ -201,9 +201,11 @@ async fn while_a_landing_runs_beside_the_ticks_the_next_of_its_checkout_stacks_o
     let w = World::new();
     let dir = w.dir.join("long");
     declares(&w, &dir, "[gate]\nfast = \"{long}\"\n").await;
-    w.tick_alone().await;
+    w.tick_stacked().await;
     until_file(&dir.join("started")).await;
     done_while_it_runs(&w, 2, &["b"]).await;
+    w.advance(1);
+    w.tick_stacked().await;
     // Another checkout's worker starts, and is done while web's landing runs.
     w.checkout("api").await;
     w.app.issue_add("api", "a", "body", false, &[]).await.unwrap();
@@ -294,7 +296,7 @@ async fn a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_wo
     w.ticks_to(&dir.join("started")).await;
     done_while_it_runs(&w, 2, &["b"]).await;
     w.advance(1);
-    assert!(w.tick_alone().await.landed.is_empty(), "#2's gate runs beside the ticks");
+    assert!(w.tick_stacked().await.landed.is_empty(), "#2's gate runs beside the ticks");
     until_file(&g.join("started")).await;
     installs_under(&w, &dir, &g).await;
     let landed = land_while_it_runs(&w, 1).await;
@@ -319,7 +321,7 @@ async fn a_gate_red_on_a_program_no_cut_installed_is_red_though_a_cut_installed_
     w.ticks_to(&dir.join("started")).await;
     done_while_it_runs(&w, 2, &["b"]).await;
     w.advance(1);
-    assert!(w.tick_alone().await.landed.is_empty(), "#2's gate runs beside the ticks");
+    assert!(w.tick_stacked().await.landed.is_empty(), "#2's gate runs beside the ticks");
     until_file(&g.join("started")).await;
     installs_under(&w, &dir, &g).await;
     tokio::time::timeout(STUCK, async {
