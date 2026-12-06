@@ -102,7 +102,7 @@ impl App {
     pub(super) async fn cut_base(&self, c: &Checkout, by_hand: bool, bound_at: Option<i64>, lock: Held) -> Answer<Did> {
         let git = self.host.git(&c.path);
         let base = self.fetched(c, &git, &c.base)?;
-        let declared = self.declared(&git, &base)?;
+        let declared = crate::declared_at(&git, &base)?;
         let Some(cut) = declared.cut else { return Ok(Err("the repo declares no cut".into())) };
         let version = next_version(git.version_tags().map_err(fail("git"))?.first().map(String::as_str));
         let short = &base[..base.len().min(7)];
@@ -151,7 +151,7 @@ impl App {
     async fn cut_ran(&self, c: &Checkout, cutting: Cutting, rans: Vec<Ran>) -> Answer<Did> {
         let Cutting { dir, version, base, steps, by_hand, lock, .. } = cutting;
         let here = self.host.git(&c.path).at(&dir);
-        let formula = self.declared(&here, &base)?.cut.and_then(|cut| cut.formula);
+        let formula = crate::declared_at(&here, &base)?.cut.and_then(|cut| cut.formula);
         let in_step = rans.last().is_some_and(|r| !r.ok);
         let (checkout, commit) = (c.name.clone(), base.clone());
         let cut = line::Cut { checkout, version: version.clone(), commit, base: Some(base), failed: None, in_step };
@@ -268,7 +268,7 @@ impl App {
         // The checkout's tags are origin's, as fetched with its base by the lines' pass.
         self.fetched(c, &git, &c.base)?;
         let Ok(tagged) = git.sha(&format!("refs/tags/{version}")) else { return Ok(None) };
-        let Some(cut) = self.declared(&git, &tagged).ok().and_then(|d| d.cut) else { return Ok(None) };
+        let Some(cut) = crate::declared_at(&git, &tagged).ok().and_then(|d| d.cut) else { return Ok(None) };
         if let Some(formula) = &cut.formula {
             // Proven before it is linked: a refused keg, linked back from, is not linked again.
             let (host, f, v) = (self.host.clone(), formula.clone(), version.to_string());

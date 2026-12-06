@@ -260,14 +260,13 @@ impl App {
             Err(e) => return vec![json!({ "work_dirs": e })],
         };
         let me = std::process::id();
-        // A stacking beside the ticks makes its landings' work dirs before a tick asks for them.
-        let stacking = self.stackings();
         let mut did = Vec::new();
         for m in dirs {
             let runs = match m.pid {
                 None => true, // kept: the owner's now
                 Some(pid) if pid == me => {
-                    used.contains(&m.path) || (m.kind == LineDir::Landing && stacking.contains(&m.checkout))
+                    // A stacking beside the ticks makes its landings' work dirs before a tick asks for them.
+                    used.contains(&m.path) || (m.kind == LineDir::Landing && self.stacking(&m.checkout))
                 }
                 Some(pid) => self.host.alive(pid),
             };

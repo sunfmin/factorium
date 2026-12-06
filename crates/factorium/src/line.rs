@@ -360,7 +360,7 @@ impl App {
             // and a red against that would be told ahead of that landing.
             let fetched = self.fetched(c, &git, &c.proving)?;
             let tip = self.stack_pushing_from(&c.name).unwrap_or(fetched);
-            let records = self.declared(&git, &tip)?.gate.regenerated;
+            let records = crate::declared_at(&git, &tip)?.gate.regenerated;
             for worker in waiting.map(|a| a.worker) {
                 let wk = self.state::<Workers>(worker).await?;
                 let Some(st) = wk.started.as_ref() else { continue };
@@ -457,7 +457,7 @@ impl App {
         // A base moved outside factorium is merged onto the tip, as a landing merges a branch: one
         // merge commit, conflicts only in the records the gate regenerates taking proving's copy.
         if !git.is_ancestor(&base, &tip) {
-            let records = self.declared(&here, &tip)?.gate.regenerated;
+            let records = crate::declared_at(&here, &tip)?.gate.regenerated;
             let message = format!("Merge {} (moved outside factorium, {}) into {}", c.base, &base[..7], c.proving);
             match here.merge(&base, &message, &records) {
                 Ok((sha, regenerated)) => {

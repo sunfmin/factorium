@@ -173,7 +173,7 @@ impl App {
                 }
             }
         }
-        Ok((did, self.beside_any::<Merging>(|m| m.checkout == c.name)))
+        Ok((did, self.stacking(&c.name)))
     }
 
     /// Whether `worker`'s landing is being stacked beside the ticks.
@@ -185,13 +185,13 @@ impl App {
     /// yet. A scenario waits on this, as on [`App::held_ended`], before the tick that stacks.
     pub async fn stackings_ended(&self) -> bool {
         self.until_ended(|w| matches!(w, Work::StackMerge(_))).await;
-        !self.stackings().is_empty()
+        self.beside_any::<Merging>(|_| true)
     }
 
-    /// The checkouts whose stacking runs beside the ticks, or ended and no tick read it yet: the
-    /// sweep leaves their landings' work dirs.
-    pub(crate) fn stackings(&self) -> Vec<String> {
-        self.beside_find::<Merging, _>(|m| Some(m.checkout.clone()))
+    /// Whether a stacking of `checkout` runs beside the ticks, or ended and no tick read it yet:
+    /// its stack is let be, and the sweep leaves its landings' work dirs.
+    pub(crate) fn stacking(&self, checkout: &str) -> bool {
+        self.beside_any::<Merging>(|m| m.checkout == checkout)
     }
 
     /// Asks for the fast gate of `layer` of `c` in its work dir: it runs beside the ticks once

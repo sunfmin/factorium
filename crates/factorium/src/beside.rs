@@ -128,16 +128,6 @@ impl Work {
     /// What a restart does about it, by its kind.
     pub(crate) fn restart(&self) -> Restart {
         match self {
-            // Idle work gives way to anything: the next daemon runs it again once due.
-            Work::Heavy(_) if !self.moves_line() => Restart::Ends,
-            // A line move's steps, a cut's finish, a landing's stacking, a move's push and a
-            // promotion's mutants listed: what each did moves the line once a tick reads it.
-            Work::Heavy(_)
-            | Work::CutFinish(_)
-            | Work::StackMerge(_)
-            | Work::StackPush(_)
-            | Work::PromotionPush(_)
-            | Work::Listing(_) => Restart::Collected,
             // Messages typed at sessions: the next daemon would type them again.
             Work::Typing(_) => Restart::Ended,
             // The upgrade from the tap: its record keeps the next `upgrade_every` away, and what
@@ -145,6 +135,10 @@ impl Work {
             Work::Upgrade(_) => Restart::Collected,
             // A down resource's repair (a VM's restart): ended halfway, it may leave the VM half up.
             Work::Repair(_) => Restart::Ended,
+            // A move of a line ([`Work::moves_line`]): what it did moves the line once a tick reads it.
+            _ if self.moves_line() => Restart::Collected,
+            // Idle work gives way to anything: the next daemon runs it again once due.
+            _ => Restart::Ends,
         }
     }
 

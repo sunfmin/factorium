@@ -138,7 +138,7 @@ impl App {
         let mut due = Vec::new();
         for c in checkouts.iter().filter(|c| !c.idle_off) {
             let git = self.host.git(&c.path);
-            let Some(work) = self.declared(&git, &c.fetched_base()).ok().and_then(|d| d.idle) else {
+            let Some(work) = crate::declared_at(&git, &c.fetched_base()).ok().and_then(|d| d.idle) else {
                 continue;
             };
             let (state, every) = (self.state::<Idles>(idle_id(&c.name)).await?, work.every as i64 * 1000);
@@ -169,7 +169,7 @@ impl App {
     async fn idle_ready(&self, c: &Checkout, overdue: bool) -> Answer<Option<Running>> {
         let git = self.host.git(&c.path);
         let tip = git.fetch(&c.base).map_err(fail("git"))?;
-        let Some(mut work) = self.declared(&git, &tip)?.idle else { return Ok(None) };
+        let Some(mut work) = crate::declared_at(&git, &tip)?.idle else { return Ok(None) };
         let short = &tip[..tip.len().min(7)];
         let about = format!("factorium's idle work of {} on its base {short}: its steps and tasks line.", c.name);
         let here = self.work_dir(c, LineDir::Idle, 0, &c.name, &about, &tip)?;

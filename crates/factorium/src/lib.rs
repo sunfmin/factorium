@@ -300,7 +300,7 @@ impl factum::Clock for HostClock {
     }
 }
 
-/// What `factorium.toml` at `rev` of the repo `git` declares; none there, the defaults.
+/// What the repo `git` declares at `rev` (`factorium.toml`); none there, the defaults.
 fn declared_at(git: &Git, rev: &str) -> Answer<Declared> {
     let text = git.shown(rev, declared::FILE);
     declared::read(text.as_deref()).map_err(fail("bad_declaration"))
@@ -399,11 +399,6 @@ impl App {
     async fn checkout(&self, name: &str) -> Answer<Checkout> {
         let c = self.state::<Checkouts>(checkout_id(name)).await?;
         if c.listed { Ok(c) } else { Err(Refusal::new("no_checkout", format!("{name} is not on the list"))) }
-    }
-
-    /// What the repo declares at `rev`.
-    fn declared(&self, git: &Git, rev: &str) -> Answer<Declared> {
-        declared_at(git, rev)
     }
 
     /// The fits configured at the repo's root at `rev`, and whether the gate
