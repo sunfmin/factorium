@@ -1,0 +1,22 @@
+{
+  "tree": "3db653f1818f96d9fcaf749e8fee433e11602577+d1fba762150c532c",
+  "picker": "codex:01a248c5-bc8a-7051-a315-eef526e928b8:default",
+  "author": "claude-code:f9307a73-6fbb-560f-b9c9-d7ebc9af6189:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/worker.rs:377:13: delete match arm WorkerEvent::WorkerResumed{..} in <impl Aggregate for Workers>::evolve",
+        "why": "The new scenario still keeps the issue-blocked worker parked if this arm is deleted, so it may miss that resume stopped clearing the retry counters and quiet state.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/worker.rs:379:26: replace &= with |= in <impl Aggregate for Workers>::evolve",
+        "why": "An ordinary resume could mark a previously unparked worker as parked while still reporting it as working.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 3
+}
