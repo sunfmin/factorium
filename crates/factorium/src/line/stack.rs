@@ -1,9 +1,9 @@
 //! A checkout's landings, stacked (docs/adr/0019-stacked-landing-gates.md): every worker that
 //! asks to land is merged onto the top of its checkout's stack ([`factorium_domain::stack`]),
 //! the first onto the proving tip, and its fast gate asks the heavy queue for its turn in a work
-//! dir of its own, beside the ticks; the queue's room alone decides how many run at once. Each
-//! tick, proving moves in one push to the deepest merge whose gate and every gate below it are
-//! green, and each worker in it lands. A red gate's worker is told once every gate below it is
+//! dir of its own, beside the ticks; the queue's room alone decides how many run at once. Proving
+//! moves in one push to the deepest merge whose gate and every gate below it are green, beside the
+//! ticks too ([`super::push`]), and each worker in it lands once a tick finds the push answered. A red gate's worker is told once every gate below it is
 //! green (a merge stacked on a red one is red with it); the merges above it leave the stack, their
 //! gates ended, and are stacked again without it on the next tick. Which layers leave, land,
 //! are told or gated again, the stack decides from one look at it each tick; this carries it out.
@@ -15,8 +15,8 @@ use factorium_domain::declared::{self, Gating};
 use factorium_domain::line::{self, Lines};
 use factorium_domain::line_id;
 use factorium_domain::stack::{
-    Green, GreenLayer, LandStack, Layer, LayerSeen, Leave, Leaving, OfLayer, Push, Red, RedLayer, Seen, Stack,
-    StackLanding, Stacking, Stacks, Unstack, stack_id,
+    Green, GreenLayer, Layer, LayerSeen, Leave, Leaving, OfLayer, Red, RedLayer, Seen, Stack, StackLanding, Stacking,
+    Stacks, Unstack, stack_id,
 };
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{self as w, Workers};
@@ -26,7 +26,6 @@ use serde_json::{Value, json};
 
 use super::{Moving, Then};
 use crate::gate::Gated;
-use crate::life::End;
 use crate::{Answer, App, LineDir, fail};
 
 impl App {
@@ -37,7 +36,15 @@ impl App {
     /// future is boxed: the tick's would otherwise outgrow a thread's stack.
     pub(super) async fn landings(&self, c: &Checkout, live: &[WorkerRow]) -> Answer<Vec<Value>> {
         let git = self.host.git(&c.path);
-        let (mut did, asked) = self.stack_pass(c, &git, live, true).await?;
+        // What its push beside the ticks landed; while it runs, its stack is let be.
+        let (mut did, pushing) = self.stack_pushed(c).await?;
+        if pushing {
+            return Ok(did);
+        }
+        // `live`, read before the push landed any, is stale once it did: no asks this pass.
+        let live = if did.is_empty() { live } else { &[] };
+        let (more, asked) = self.stack_pass(c, &git, live, true).await?;
+        did.extend(more);
         // A second look, only when this pass asked for a gate: one whose tree is green (or red)
         // already ended as it was asked, and lands (or is told) in this pass, as one that ran
         // beside the ticks does. What it would gate or stack waits for the next tick, so it sees no
@@ -57,15 +64,14 @@ impl App {
         if let Some(leaving) = &d.leaving {
             self.unstack(&c.name, leaving).await?;
         }
-        if let Some(push) = &d.push {
-            match Box::pin(self.push_stack(c, git, push)).await? {
-                Ok(landed) => did.extend(landed),
-                Err(retry) => return Ok((vec![retry], false)),
-            }
-        }
         if let Some(layer) = d.leaving.filter(|l| l.why == Leave::Red).and_then(|mut l| l.layers.pop()) {
             let (worker, (why, kind), files) = (layer.worker, layer.red.expect("red"), layer.regenerated);
             did.push(self.red(w::Red { worker, why, kind, files, tip: None, moved: false, moved_max: 0 }).await?);
+        }
+        // What lands is pushed beside the ticks; nothing more of this stack until it ended.
+        if let Some(push) = d.push {
+            self.push_stack(c, git, push);
+            return Ok((did, false));
         }
         if !ask {
             return Ok((did, false));
@@ -215,39 +221,9 @@ impl App {
         self.submit::<GreenLayer>(Green { checkout, worker, merged, commit }).await
     }
 
-    /// Carries out `push` of `c`'s stack: proving pushed, in one push requiring the tip the
-    /// stack's bottom merged onto, to the deepest landable layer's commit, each of them recorded
-    /// and its worker ended. Answers what landed, or, the push refused, why it is retried.
-    async fn push_stack(&self, c: &Checkout, git: &Git, push: &Push) -> Answer<Result<Vec<Value>, Value>> {
-        let (first, last) = (&push.layers[0], push.layers.last().expect("a layer lands"));
-        let pushed = last.green.clone().expect("landable");
-        if let Err(e) = git.push_requiring(&pushed, &c.proving, Some(&first.on)) {
-            self.unstack(&c.name, &push.refused).await?;
-            return Ok(Err(json!({ "stack": c.name, "retry": e })));
-        }
-        let mut did = Vec::new();
-        for layer in &push.layers {
-            let commit = if layer.worker == last.worker { pushed.clone() } else { layer.merged.clone() };
-            let urgent = self.went_ahead(c, layer).await?;
-            let (checkout, number) = (c.name.clone(), layer.number);
-            self.submit::<line::RecordLanding>(line::Landed { checkout, number, commit: commit.clone() }).await?;
-            self.end_worker(layer.worker, End::Landed(commit.clone())).await?;
-            let mut landed = json!({ "landed": format!("{}#{number}", c.name), "commit": commit });
-            if let Some(went) = urgent {
-                landed["urgent"] = went;
-            }
-            did.push(landed);
-        }
-        self.submit::<LandStack>(OfLayer { checkout: c.name.clone(), worker: last.worker }).await?;
-        if let Some(then) = &push.then {
-            self.unstack(&c.name, then).await?;
-        }
-        Ok(Ok(did))
-    }
-
     /// What the urgent `layer` of `c` went ahead of, if it did: each landing not urgent that
     /// asked before it and has not landed.
-    async fn went_ahead(&self, c: &Checkout, layer: &Layer) -> Answer<Option<Value>> {
+    pub(super) async fn went_ahead(&self, c: &Checkout, layer: &Layer) -> Answer<Option<Value>> {
         if !self.issue(&c.name, layer.number).await?.urgent {
             return Ok(None);
         }
@@ -266,7 +242,7 @@ impl App {
 
     /// Takes what is `leaving` off `checkout`'s stack: the gates of those that run end, the work
     /// dirs of those that wait go.
-    async fn unstack(&self, checkout: &str, leaving: &Leaving) -> Answer<()> {
+    pub(super) async fn unstack(&self, checkout: &str, leaving: &Leaving) -> Answer<()> {
         self.submit::<Unstack>(OfLayer {
             checkout: checkout.into(),
             worker: leaving.layers.last().expect("a layer leaves").worker,

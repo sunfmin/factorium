@@ -90,6 +90,20 @@ impl Brew<'_> {
         Path::new(cellar.trim()).join(version.strip_prefix('v').unwrap_or(version)).canonicalize().ok()
     }
 
+    /// The programs of every keg of `formula` Homebrew has in its cellar: what an install of it
+    /// unlinks as it runs.
+    pub fn programs(&self, formula: &str) -> Vec<String> {
+        let Ok(cellar) = self.brew(&["--cellar", formula]) else { return Vec::new() };
+        let kegs = std::fs::read_dir(cellar.trim()).into_iter().flatten().flatten();
+        let mut names: Vec<_> = kegs
+            .flat_map(|k| std::fs::read_dir(k.path().join("bin")).into_iter().flatten().flatten())
+            .map(|p| p.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
     /// Links `keg` (canonical, `<cellar>/<formula>/<version>`) back in
     /// place of the version Homebrew links, as `brew link` would: the opt
     /// link, PATH's link to each of its programs, and Homebrew's record of
