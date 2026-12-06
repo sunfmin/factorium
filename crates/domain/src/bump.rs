@@ -2,7 +2,8 @@
 //! past the pin (its latest cut, where it declares a cut; else its base
 //! tip), the dependent gets one issue to bump it. What is read here is the
 //! dependent's `Cargo.toml`; what is decided is which pins name which repo,
-//! what the pin moves to, and the issue's words.
+//! what the pin moves to, and the issue's words. Flux, no checkout, is
+//! followed at the rev the host's flux-toolchain was built from ([`flux`]).
 
 use serde::Serialize;
 
@@ -108,4 +109,73 @@ pub fn issue(dep: &str, rev: &str, to: &Target, landings: &[String]) -> (String,
         landings.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"),
     );
     (title, body)
+}
+
+/// Flux's repo, which every checkout checked with Flux pins its crates at.
+pub const FLUX: &str = "https://github.com/flux-rs/flux";
+
+/// The Homebrew formula of the Flux the host has installed, whose rev the
+/// verify step of agent-cli's skeleton holds every Flux pin to.
+pub const TOOLCHAIN: &str = "sunfmin/tap/flux-toolchain";
+
+/// Where in its keg the toolchain records what it was built from.
+pub const TOOLCHAIN_INPUTS: &str = "share/flux-toolchain/inputs.json";
+
+/// The Flux the host has installed: the toolchain's version, and the Flux
+/// commit it was built from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Toolchain {
+    pub version: String,
+    pub rev: String,
+}
+
+impl Toolchain {
+    /// The toolchain of `version` whose [`TOOLCHAIN_INPUTS`] are `inputs`:
+    /// none unless its `"flux"` is a full commit, as verify reads it.
+    pub fn read(version: &str, inputs: &str) -> Option<Toolchain> {
+        let json: serde_json::Value = serde_json::from_str(inputs).ok()?;
+        let rev = json.get("flux")?.as_str()?;
+        let full = rev.len() == 40 && rev.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
+        full.then(|| Toolchain { version: version.into(), rev: rev.into() })
+    }
+}
+
+/// What a checkout's Flux pins need of its tracker.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FluxBump {
+    /// No bump of Flux is open: file one, titled and bodied so.
+    File { title: String, body: String },
+    /// The open bump `number` names another rev: it is retitled and its body rewritten.
+    Retarget { number: u64, title: String, body: String },
+}
+
+/// What a checkout whose `Cargo.toml` pins `pins` needs, the host's Flux
+/// `built`, its open issues `open` (number, title): nothing while every
+/// Flux pin is at the toolchain's rev, or while a bump to it is open; else
+/// its one bump filed, or the open one, to another rev, retargeted
+/// (docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md).
+pub fn flux(pins: &[Pin], built: &Toolchain, open: &[(u64, String)]) -> Option<FluxBump> {
+    let mut behind: Vec<&str> =
+        pins.iter().filter(|p| same_repo(&p.url, FLUX) && p.rev != built.rev).map(|p| p.rev.as_str()).collect();
+    behind.sort_unstable();
+    behind.dedup();
+    if behind.is_empty() {
+        return None;
+    }
+    let title = format!("Bump Flux to {}, the rev flux-toolchain {} is built from", &built.rev[..7], built.version);
+    let body = format!(
+        "This checkout pins Flux (flux-rs/flux) at {}, and the host's {TOOLCHAIN} {}, the Flux its verify \
+         step checks with, was built from {}: until every pin is that rev, verify refuses each landing here.\n\n\
+         Pin every flux-rs.git dependency at rev = \"{}\" (`agent-cli upgrade` does it in a tool agent-cli new \
+         made), run `cargo update --workspace`, and adapt what the new Flux finds.",
+        behind.join(", "),
+        built.version,
+        built.rev,
+        built.rev
+    );
+    match open.iter().find(|(_, t)| t.starts_with("Bump Flux to ")) {
+        Some((_, t)) if *t == title => None,
+        Some((number, _)) => Some(FluxBump::Retarget { number: *number, title, body }),
+        None => Some(FluxBump::File { title, body }),
+    }
 }

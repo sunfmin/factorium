@@ -131,3 +131,72 @@ async fn a_pin_of_a_checkout_that_cuts_is_bumped_to_its_latest_cut_alone() {
     promoted(&w, 3, "c").await;
     assert!(w.tick().await.bumped.is_empty(), "lib's latest cut is pinned");
 }
+
+/// Installs flux-toolchain `version`, built from Flux at `rev`, as Homebrew
+/// lays it out: its keg's inputs.json, and the opt link moved to it.
+fn toolchain(w: &World, version: &str, rev: &str) {
+    let keg = w.dir.join("brew/Cellar/flux-toolchain").join(version);
+    std::fs::create_dir_all(keg.join("share/flux-toolchain")).unwrap();
+    let inputs = format!(
+        "{{\n  \"nightly\": \"nightly-2026-12-05\",\n  \"flux\": \"{rev}\",\n  \"rust\": \"nightly-2026-11-23\"\n}}\n"
+    );
+    std::fs::write(keg.join("share/flux-toolchain/inputs.json"), inputs).unwrap();
+    let opt = w.dir.join("brew/opt/flux-toolchain");
+    std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_file(&opt);
+    std::os::unix::fs::symlink(&keg, &opt).unwrap();
+}
+
+/// Commits `Cargo.toml` pinning Flux's crates at `rev` in `app`, and pushes it to app's proving branch.
+fn pin_flux(w: &World, app: &Path, rev: &str) {
+    let toml = format!(
+        "[workspace.dependencies]\nflux-rs = {{ git = \"https://github.com/flux-rs/flux.git\", rev = \"{rev}\" }}\n\
+         flux-core = {{ git = \"https://github.com/flux-rs/flux.git\", rev = \"{rev}\" }}\n"
+    );
+    w.commit(app, "Cargo.toml", &toml);
+    w.git(app, &["push", "-q", "origin", "HEAD:refs/heads/proving"]).unwrap();
+    w.git(app, &["fetch", "-q", "origin", "proving"]).unwrap();
+}
+
+#[tokio::test]
+async fn a_flux_pin_unlike_the_installed_toolchains_rev_gets_one_bump_retargeted_as_it_moves() {
+    let w = World::new();
+    let app = w.checkout("app").await;
+    let old = "d1df86961db05fbba7f7c57e2f55e4399adfbc56";
+    let new = "6f28665babc3ee1b37868e40e410e635985060ba";
+    let newer = "0123456789abcdef0123456789abcdef01234567";
+    pin_flux(&w, &app, old);
+    // No toolchain installed: nothing to follow.
+    assert!(w.tick().await.bumped.is_empty(), "no flux-toolchain");
+
+    toolchain(&w, "2026.11.29", old);
+    assert!(w.tick().await.bumped.is_empty(), "pinned at the toolchain's rev");
+
+    // The toolchain moves: the tick that sees it files one bump.
+    toolchain(&w, "2026.12.06", new);
+    let t = w.tick().await;
+    assert_eq!(t.bumped.len(), 1, "{:?}", t.bumped);
+    let issue = &t.bumped[0];
+    assert_eq!(issue["checkout"], "app");
+    assert_eq!(issue["title"], "Bump Flux to 6f28665, the rev flux-toolchain 2026.12.06 is built from");
+    let body = issue["body"].as_str().unwrap();
+    assert!(body.contains(old) && body.contains(&format!("rev = \"{new}\"")), "{body}");
+    let number = issue["number"].as_u64().unwrap();
+    assert!(w.tick().await.bumped.is_empty(), "one is open");
+
+    // It moves again before the bump lands: the open bump is retargeted, not doubled.
+    toolchain(&w, "2026.12.07", newer);
+    let t = w.tick().await;
+    assert_eq!(t.bumped.len(), 1, "{:?}", t.bumped);
+    assert_eq!(t.bumped[0]["number"].as_u64(), Some(number), "{:?}", t.bumped);
+    assert_eq!(t.bumped[0]["title"], "Bump Flux to 0123456, the rev flux-toolchain 2026.12.07 is built from");
+    assert!(t.bumped[0]["body"].as_str().unwrap().contains(newer), "{:?}", t.bumped);
+    assert!(w.tick().await.bumped.is_empty(), "retargeted once");
+    let open = w.app.issue_list(Some("app"), false).await.unwrap();
+    assert_eq!(open.as_array().unwrap().len(), 1, "{open}");
+
+    // Bumped, and closed: the pin at the toolchain's rev gets none.
+    pin_flux(&w, &app, newer);
+    w.app.issue_close("app", number, "bumped").await.unwrap();
+    assert!(w.tick().await.bumped.is_empty(), "pinned at the toolchain's rev");
+}

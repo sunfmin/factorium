@@ -553,7 +553,11 @@ impl FakeBrew {
                 }
                 text(true, format!("==> {} {formula}\n", args[0]))
             }
-            ["--prefix", _] => text(true, format!("{}\n", root.join("brew/opt").join(&formula).display())),
+            // A tapped formula, `tap/name`, is linked by its name alone, as Homebrew links it.
+            ["--prefix", _] => {
+                let name = formula.rsplit('/').next().unwrap_or_default();
+                text(true, format!("{}\n", root.join("brew/opt").join(name).display()))
+            }
             ["--prefix"] => text(true, format!("{}\n", root.join("brew").display())),
             ["--cellar", _] => text(true, format!("{}\n", root.join("brew/Cellar").join(&formula).display())),
             ["link", "--overwrite", _] => {
