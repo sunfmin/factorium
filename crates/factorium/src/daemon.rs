@@ -331,7 +331,7 @@ impl App {
             if pins.is_empty() {
                 continue;
             }
-            let rows: Vec<(u64, String)> = self
+            let open: Vec<(u64, String)> = self
                 .rows(tracker::issues(Some(&c.name), false))
                 .await?
                 .into_iter()
@@ -339,18 +339,13 @@ impl App {
                 .collect();
             if pins.iter().any(|p| bump::same_repo(&p.url, bump::FLUX))
                 && let Some(built) = toolchain.get_or_insert_with(|| self.toolchain())
+                && let Some(b) = bump::flux(&pins, built, &open)
             {
-                match bump::flux(&pins, built, &rows) {
-                    Some(bump::FluxBump::File { title, body }) => {
-                        filed.push(self.issue_add(&c.name, &title, &body, false, &[]).await?)
-                    }
-                    Some(bump::FluxBump::Retarget { number, title, body }) => {
-                        filed.push(self.issue_edit(&c.name, number, Some(&title), Some(&body)).await?)
-                    }
-                    None => {}
-                }
+                filed.push(match b.number {
+                    Some(n) => self.issue_edit(&c.name, n, Some(&b.title), Some(&b.body)).await?,
+                    None => self.issue_add(&c.name, &b.title, &b.body, false, &[]).await?,
+                });
             }
-            let open: Vec<String> = rows.into_iter().map(|(_, t)| t).collect();
             for d in checkouts.iter().filter(|d| d.name != c.name && !bump::open(&d.name, &open)) {
                 let git = self.host.git(&d.path);
                 let Some(pin) = git.origin().ok().and_then(|u| pins.iter().find(|p| bump::same_repo(&p.url, &u)))

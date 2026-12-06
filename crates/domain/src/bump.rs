@@ -86,9 +86,9 @@ fn titled(dep: &str) -> [String; 2] {
 }
 
 /// Whether one of the `open` issues' titles is a bump of `dep`.
-pub fn open(dep: &str, open: &[String]) -> bool {
+pub fn open(dep: &str, open: &[(u64, String)]) -> bool {
     let titles = titled(dep);
-    open.iter().any(|t| titles.iter().any(|p| t.starts_with(p.as_str())))
+    open.iter().any(|(_, t)| titles.iter().any(|p| t.starts_with(p.as_str())))
 }
 
 /// The bump issue of `dep`, pinned at `rev`, to `to`, with its landings
@@ -140,13 +140,13 @@ impl Toolchain {
     }
 }
 
-/// What a checkout's Flux pins need of its tracker.
+/// A bump of Flux: filed, or, with the `number` of the open one to another
+/// rev, that one retitled and its body rewritten.
 #[derive(Clone, Debug, PartialEq)]
-pub enum FluxBump {
-    /// No bump of Flux is open: file one, titled and bodied so.
-    File { title: String, body: String },
-    /// The open bump `number` names another rev: it is retitled and its body rewritten.
-    Retarget { number: u64, title: String, body: String },
+pub struct FluxBump {
+    pub number: Option<u64>,
+    pub title: String,
+    pub body: String,
 }
 
 /// What a checkout whose `Cargo.toml` pins `pins` needs, the host's Flux
@@ -164,18 +164,16 @@ pub fn flux(pins: &[Pin], built: &Toolchain, open: &[(u64, String)]) -> Option<F
     }
     let title = format!("Bump Flux to {}, the rev flux-toolchain {} is built from", &built.rev[..7], built.version);
     let body = format!(
-        "This checkout pins Flux (flux-rs/flux) at {}, and the host's {TOOLCHAIN} {}, the Flux its verify \
-         step checks with, was built from {}: until every pin is that rev, verify refuses each landing here.\n\n\
-         Pin every flux-rs.git dependency at rev = \"{}\" (`agent-cli upgrade` does it in a tool agent-cli new \
+        "This checkout pins Flux (flux-rs/flux) at {}, and the host's {TOOLCHAIN} {v}, the Flux its verify \
+         step checks with, was built from {rev}: until every pin is that rev, verify refuses each landing here.\n\n\
+         Pin every flux-rs.git dependency at rev = \"{rev}\" (`agent-cli upgrade` does it in a tool agent-cli new \
          made), run `cargo update --workspace`, and adapt what the new Flux finds.",
         behind.join(", "),
-        built.version,
-        built.rev,
-        built.rev
+        v = built.version,
+        rev = built.rev,
     );
     match open.iter().find(|(_, t)| t.starts_with("Bump Flux to ")) {
         Some((_, t)) if *t == title => None,
-        Some((number, _)) => Some(FluxBump::Retarget { number: *number, title, body }),
-        None => Some(FluxBump::File { title, body }),
+        open => Some(FluxBump { number: open.map(|(n, _)| *n), title, body }),
     }
 }
