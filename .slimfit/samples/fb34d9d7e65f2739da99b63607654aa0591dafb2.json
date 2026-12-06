@@ -1,0 +1,21 @@
+{
+  "tip": "fb34d9d7e65f2739da99b63607654aa0591dafb2",
+  "from": "2c54a9fa5f5125bb4d402387204560d204c8f6a7",
+  "pool": 3,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/wait.rs:38:55: replace == with != in App::issue_wait",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/wait.rs:34:53: replace - with / in App::issue_wait",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/wait.rs:19:9: replace App::issue_wait -> Answer with Default::default()",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

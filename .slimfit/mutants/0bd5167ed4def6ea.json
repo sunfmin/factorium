@@ -1,0 +1,16 @@
+{
+  "tree": "a9d52e00398ef92111c1571717e09d63365ba8a4+d1fba762150c532c",
+  "picker": "codex:01a24b84-9b3f-7c80-803b-e13eae344884:default",
+  "author": "claude-code:81e2e4a0-a231-535b-b651-4d570d605763:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/wait.rs:34:53: replace - with + in App::issue_wait",
+        "why": "The added tests pass no deadline, so they cannot catch a sleep that runs past a timeout with less than one poll remaining.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 21
+}
