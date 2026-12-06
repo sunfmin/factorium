@@ -1,0 +1,10 @@
+{
+  "tree": "fd281614145de89f5aafdda88c3b1d48d2550294+d1fba762150c532c",
+  "lines": 67,
+  "serves": "factorium#679",
+  "considered": "reusing codex's account_quota two-clause match (per-harness words, kept per file as kimi/pi do); agy's duration_ms (agy names a span, Claude Code a wall-clock date); when::last_at, which next_wall reuses for a time without a date",
+  "reviewer": "codex:01a24c74-94ef-7163-8997-d3ccdf4e6eb1:default",
+  "author": "claude-code:c25ce5ec-d4df-5516-8bd7-2dfc099a5fcd:opus",
+  "cut": "In crates/harness/src/harness.rs and crates/domain/src/health.rs, give the existing Quota variants optional resets and delete both UsedUntil variants. In crates/harness/src/harness/claude_code.rs, detect the dialog in stopped and put the parser result directly in Quota. In crates/factorium/src/session/mod.rs, resolve the optional wall time with and_then, preserving the fallback when resolution fails. In crates/factorium/src/session/health.rs, derive whether to send stablehand a reset from the presence of the resolved time. In crates/domain/src/when.rs, use filter and or_else for the year fallback.",
+  "answer": "made every cut as named: both UsedUntil variants deleted, Quota carries Option<Wall>/Option<i64>, dialog read in stopped, and_then in see, resets from Quota(_, Some(_)), filter/or_else in next_wall; what remains is the dialog's match and its wall-clock parser (month, day, am/pm or 24h) and the date-to-ms conversion on the host's offset"
+}
