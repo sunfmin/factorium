@@ -290,6 +290,8 @@ struct Memory {
     /// The newest installs of a cut's formula this process ran ([`gate::Installed`]): a gate red
     /// on one of their programs missing as it ran is run again.
     installs: std::collections::VecDeque<gate::Installed>,
+    /// Each role directory's last check ([`needs`]): a start reads it, never rolesmith.
+    roles: std::collections::BTreeMap<String, factorium_domain::needs::Verdict<needs::Stamp>>,
 }
 
 /// The host's clock, as the engine reads it.

@@ -87,3 +87,28 @@ pub fn refusal(error: &serde_json::Value, err: &str) -> String {
     let said = said.strip_prefix("rolesmith: ").unwrap_or(&said).to_string();
     if said.is_empty() { "it failed and said nothing".into() } else { said }
 }
+
+/// How long a role found ready is trusted before it is checked again, as nothing it reads
+/// changed: an optokens Secret taken away shows only to a check.
+pub const RECHECK_MS: i64 = 15 * 60_000;
+
+/// A role directory's last check, as the daemon keeps it: when it began, what it read of the
+/// host then (`stamp`: its record's and the installed programs' times), and whether the role
+/// lacked nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Verdict<S> {
+    pub at: i64,
+    pub stamp: S,
+    pub ready: bool,
+}
+
+/// What a start asks of a role directory whose host reads `stamp` now, with `kept` its last
+/// check: whether its issues may start, and whether a check is due. Never checked, or checked
+/// on another stamp, it waits for a check; lacking, it is checked again each time it is asked
+/// (so the tick after a fix starts it); ready, it starts, checked again past [`RECHECK_MS`].
+pub fn ask<S: PartialEq>(kept: Option<&Verdict<S>>, stamp: &S, now: i64) -> (bool, bool) {
+    match kept {
+        Some(v) if v.ready && &v.stamp == stamp => (true, now - v.at >= RECHECK_MS),
+        _ => (false, true),
+    }
+}

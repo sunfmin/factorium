@@ -1470,6 +1470,9 @@ pub struct FakeHost {
     /// Runs, once, inside the next `brew upgrade`, before Homebrew is asked: an upgrade that
     /// takes as long as this does.
     pub while_upgrading: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Runs, once, inside the next rolesmith command, before it answers: a check that takes as
+    /// long as this does.
+    pub while_rolesmith: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// rolesmith: what each project's roles lack of this host.
     pub rolesmith: Mutex<FakeRolesmith>,
     /// Programs not found on PATH.
@@ -1512,7 +1515,7 @@ impl FakeHost {
         let (stablehand, slimfit, missing, service, ran, while_sleeping, gone) = Default::default();
         let (sleeps_take, while_listing) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
-        let (bootstrap_refused, lark, while_upgrading) = Default::default();
+        let (bootstrap_refused, lark, while_upgrading, while_rolesmith) = Default::default();
         let (lightbox, log) = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
@@ -1527,6 +1530,7 @@ impl FakeHost {
             slimfit_function_refused,
             while_listing,
             while_upgrading,
+            while_rolesmith,
             rolesmith,
             missing,
             service,
@@ -1625,7 +1629,12 @@ impl Programs for FakeHost {
                 let ok = out.as_ref().is_some_and(|o| !o.starts_with(r#"{"error""#));
                 Said { ok, out: out.unwrap_or_default(), err: "slimfit: no such answer".into() }
             }
-            "rolesmith" => self.rolesmith.lock().unwrap().answer(args),
+            "rolesmith" => {
+                if let Some(during) = self.while_rolesmith.lock().unwrap().take() {
+                    during();
+                }
+                self.rolesmith.lock().unwrap().answer(args)
+            }
             "lark-cli" => self.lark.lock().unwrap().answer(args),
             "lightbox" => self.lightbox.lock().unwrap().answer(args),
             "ps" => Said { ok: true, out: self.brew.lock().unwrap().ps.clone(), err: String::new() },
@@ -1737,6 +1746,9 @@ impl Host for FakeHost {
     }
     fn utc_offset(&self, _at: i64) -> i64 {
         *self.utc_offset.lock().unwrap()
+    }
+    fn path(&self) -> Vec<PathBuf> {
+        vec![self.root.join("brew/bin")]
     }
 }
 

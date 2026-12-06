@@ -91,12 +91,12 @@ impl App {
     /// issue), then in the ordinary order ([`App::ready`]);
     /// whose checkout is under its cap (`workers_per_checkout`), unless it is
     /// urgent or starts ahead; whose account, if it names one, can start now, and whose role
-    /// has what it needs of this host (each role checked once a tick).
+    /// has what it needs of this host, as its last check beside the ticks found ([`App::role_ready`]).
     async fn next_issue(&self, workers: &[WorkerRow]) -> Answer<Option<IssueRow>> {
         let live = admission::live(workers.iter().map(|w| w.checkout.as_str()));
         let cap = self.settings().await?.get(Setting::WorkersPerCheckout);
         let mut checked = std::collections::BTreeSet::new();
-        // Roles found lacking this tick: one that passes starts its issue at once.
+        // Roles that hold their issues this tick: asked once.
         let mut lacking = std::collections::BTreeSet::new();
         let mut held = None;
         let mut rows = self.ready(workers).await?;
@@ -130,7 +130,7 @@ impl App {
                 held.get_or_insert(r);
                 continue;
             }
-            // Its role lacking what it needs of this host, it waits; doctor
+            // Its role lacking what it needs of this host, or not checked yet, it waits; doctor
             // hands the watch what it lacks.
             let role = self.checkout(&checkout).await?.role_for(issue.on.role.as_deref()).map(|(r, _)| r.to_string());
             if let Some(role) = role
