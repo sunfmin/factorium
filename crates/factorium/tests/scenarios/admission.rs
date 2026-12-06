@@ -593,7 +593,8 @@ fn each_reason_the_reading_gives_is_its_own_kind_of_hold() {
     use factorium_domain::heavy::queue::Held;
     use factorium_domain::settings::Settings;
     let s = Settings::default();
-    let ok = Reading { cpu_busy: 10, load: 10, memory_free: 50, disk_free: 500 * GIB, workers_cpu: 0 };
+    let ok =
+        Reading { cpu_busy: 10, load: 10, memory_free: 50, memory_used_mib: 0, disk_free: 500 * GIB, workers_cpu: 0 };
     let cases = [
         (Reading { disk_free: 0, ..ok }, Held::Disk),
         (Reading { cpu_busy: 99, ..ok }, Held::Cpu),
