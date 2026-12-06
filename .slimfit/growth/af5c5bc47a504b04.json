@@ -1,0 +1,10 @@
+{
+  "tree": "141a8ca45f4b6eee9ff9c705645811c1c3e2fe01+d1fba762150c532c",
+  "lines": 160,
+  "serves": "factorium#668",
+  "considered": "Reusing the heavy queue's Beside jobs (they run shell steps in a work dir, not a push or a brew call); extending the existing cut proof task (Proving) in place, which this does: it now runs the tag, install and proof in one blocking task; keeping landings' and promotions' pushes inline, which the issue rules out.",
+  "reviewer": "codex:01a24a20-b9d4-7621-8bbc-c816a01026e9:default",
+  "author": "claude-code:a9b976b4-ae9c-5134-99fa-2cf0399c4c84:opus",
+  "cut": "In crates/factorium/src/line/push.rs and crates/factorium/src/beside.rs, register stack pushes and promotion pushes as separate task types so each collector gets its own payload and you can delete the Pushed enum, its kind predicates, and the wrong-kind branches. In crates/factorium/src/line.rs and crates/factorium/src/line/push.rs, carry the promotion and its load, then build the success JSON once from the promotion fields and follow_base after recording it. In crates/factorium/tests/scenarios/{beside,one_cut,work_dirs}.rs, share the bounded tick-until-file loop through the World fixture and keep accumulating ticks for callers that inspect earlier results.",
+  "answer": "All three made: StackPush and PromotionPush are kinds of their own, the Pushed enum and its predicates gone; a promotion's push carries the promotion and its load and builds its answer once when recorded; World::ticks_to is the one tick-until-a-file loop, accumulating ticks, used by beside, one_cut and work_dirs. What is left: the cut's finish as one blocking task, the two push kinds, the install noted open while it runs, and the line-order guards a finish beside the ticks needs."
+}
