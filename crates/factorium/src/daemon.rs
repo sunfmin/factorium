@@ -252,6 +252,9 @@ impl App {
         // sets others waiting or working; the start's cap and order count the live.
         live = self.live_workers().await?;
         t.roles = self.tell_role_changes(&live).await?;
+        steps.begin("collecting role checks", self.now());
+        // What the role checks beside the ticks found, before the start reads it.
+        self.roles_checked().await?;
         steps.begin("starting a worker", self.now());
         // One start, if admission allows.
         (t.started, t.held) = self.start_one(&load, &settings, &live).await?;

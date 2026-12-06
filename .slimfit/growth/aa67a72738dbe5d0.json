@@ -1,0 +1,10 @@
+{
+  "tree": "3c88563acb9c7b6f2be867c4716d60d47e27b922+a62cf59cef2ba00f",
+  "lines": 45,
+  "serves": "factorium#688",
+  "considered": "the old in-tick role_ready (moved, not kept beside); the beside registry (beside.rs Task/Work, reused as a new kind); probe.rs's Repairing pattern (followed); Daemons.roles in the store (reused for the lacking verdict and doctor, so only ready checks are kept in memory)",
+  "reviewer": "codex:01a24d9a-fa9b-78f3-8156-4ba6ef92b659:default",
+  "author": "claude-code:f681743b-adab-5526-a236-f481de54e9c2:opus",
+  "cut": "In crates/domain/src/needs.rs, drop the generic Verdict and ask helper. In crates/factorium/src/lib.rs and crates/factorium/src/needs.rs, cache only successful checks as timestamp and stamp pairs, remove the cached pair on failure, and derive admission and refresh timing from the matching pair under the lock without cloning its stamp. Reuse one rolesmith.toml metadata read for both the file check and the stamp. In crates/factorium/tests/scenarios/needs.rs, cover the refresh boundary through the existing cached-role scenario and remove the helper-only test.",
+  "answer": "Made every cut: the domain Verdict/ask are gone; memory keeps only ready checks as (at, stamp), removed on a lacking one; ready and due are read from the matching pair under the lock; one metadata read of rolesmith.toml serves the file check and the stamp; the helper-only test is gone and the 15-min recheck is covered in the cached-role scenario. What remains past the allowance is the beside task (the check and its install moved off the tick), its collection step, and Host::path for the programs' stamp."
+}

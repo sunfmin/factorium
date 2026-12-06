@@ -44,6 +44,9 @@ pub trait Host: Send + Sync {
     /// How far the host's local time is ahead of UTC at `at` (ms since
     /// the epoch), in seconds: what a time of day the owner sets is read in.
     fn utc_offset(&self, at: i64) -> i64;
+    /// The directories its programs are found in, in order: `PATH`. An install or a removal of a
+    /// program changes one.
+    fn path(&self) -> Vec<std::path::PathBuf>;
 }
 
 impl dyn Host + '_ {
@@ -110,5 +113,9 @@ impl Host for Machine {
     fn utc_offset(&self, at: i64) -> i64 {
         let at = jiff::Timestamp::from_millisecond(at).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
         jiff::tz::TimeZone::system().to_offset(at).seconds().into()
+    }
+
+    fn path(&self) -> Vec<std::path::PathBuf> {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect()
     }
 }

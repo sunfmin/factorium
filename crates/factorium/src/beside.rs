@@ -122,6 +122,7 @@ kinds! {
     Typing(crate::session::Typing) => |t| t.run,
     Upgrade(crate::upgrade::Upgrading) => |u| u.0,
     Repair(crate::probe::Repairing) => |r| r.1,
+    RoleCheck(crate::needs::RoleCheck) => |c| c.task,
 }
 
 impl Work {
@@ -137,7 +138,7 @@ impl Work {
             Work::Repair(_) => Restart::Ended,
             // A move of a line ([`Work::moves_line`]): what it did moves the line once a tick reads it.
             _ if self.moves_line() => Restart::Collected,
-            // Idle work gives way to anything: the next daemon runs it again once due.
+            // Idle work and a role's check give way to anything: the next daemon runs it again once due.
             _ => Restart::Ends,
         }
     }
@@ -151,7 +152,7 @@ impl Work {
             | Work::StackPush(_)
             | Work::PromotionPush(_)
             | Work::Listing(_) => true,
-            Work::Typing(_) | Work::Upgrade(_) | Work::Repair(_) => false,
+            Work::Typing(_) | Work::Upgrade(_) | Work::Repair(_) | Work::RoleCheck(_) => false,
         }
     }
 

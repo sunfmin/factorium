@@ -305,7 +305,7 @@ pub enum IssueCmd {
         /// No worker takes it before this time: RFC 3339 with its offset (`2026-11-23T14:34:37+09:00`, or `Z`), or ms since the epoch.
         #[arg(long, value_name = "TIME", value_parser = when::parse, verbatim_doc_comment)]
         not_before: Option<i64>,
-        /// The role its worker plays: a directory, by its absolute path, whose rules (CLAUDE.md) and skills (.claude/skills) its worker starts with beside factorium's worker rules. Read, never written. One holding a rolesmith.toml is checked before each start (`rolesmith doctor --project DIR`), a program it lacks installed; while it lacks anything its issues wait, and doctor names what.
+        /// The role its worker plays: a directory, by its absolute path, whose rules (CLAUDE.md) and skills (.claude/skills) its worker starts with beside factorium's worker rules. Read, never written. One holding a rolesmith.toml is checked beside the daemon's ticks (`rolesmith doctor --project DIR`), a program it lacks installed, again once its record or the programs on PATH change, and on a period; until its first check, and while it lacks anything, its issues wait, and doctor names what.
         #[arg(long, value_name = "DIR", verbatim_doc_comment)]
         role: Option<String>,
         /// The engine account its worker starts on, by its name in stablehand, by the command stablehand keeps for its engine. Refused unless `stablehand account show NAME` knows it and a session may start on it here. While stablehand's pick passes it over (at its limit, or full) its issue waits.
