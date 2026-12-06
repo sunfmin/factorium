@@ -513,7 +513,10 @@ impl Queue {
     /// with `waits`, in the one order they start by `order`: each resource's
     /// line is this order with only those waiting for it, so any two stand in
     /// the same order on every line they share, and one that waits for
-    /// several never waits on itself (factorium#669). One inside its
+    /// several never waits on itself. Ordered line by line, a landing's gate
+    /// jumped ahead on the host but not on a simulator, and it and an older
+    /// promotion's gate, each first on one line, both waited: the watch saw
+    /// the queue start nothing for 18 min on 2026-12-06. One inside its
     /// worker's hold of all it asks for is in no line, and sets no place.
     fn whole(&self, now: i64, order: queue::Order, waits: impl Fn(&Entry) -> bool) -> Vec<Entry> {
         let lined = |e: &&Entry| waits(e) && e.asks().into_iter().any(|r| !self.covered(e, r));

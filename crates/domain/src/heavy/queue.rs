@@ -96,7 +96,7 @@ pub fn oldest<E: Queued>(entries: &[E]) -> Option<&E> {
 /// way and is not urgent, just before the first of them, behind those past
 /// their bound; and a landing's gate there too, behind the urgent ones.
 /// Given every resource's waiting entries at once, it is the one order of
-/// which each resource's line is a part (ADR 0011).
+/// which each resource's line is a part (`Queue::whole`).
 pub fn line<E: Queued>(entries: &[E], now: i64, order: Order) -> Vec<&E> {
     let first = |of: fn(&E) -> bool| waiting(entries).filter(|e| of(e)).map(|e| order.key(e, now)).min();
     let (first_giving, first_ordinary) = (first(gives), first(|e| gives(e) && !e.urgent()));

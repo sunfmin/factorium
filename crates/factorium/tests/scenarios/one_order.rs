@@ -1,4 +1,4 @@
-//! The heavy queue's lines share one order (factorium#669): any two
+//! The heavy queue's lines share one order (`Queue::whole`): any two
 //! waiting entries stand in the same order on every resource's line they
 //! share, so one that waits for several resources never waits on itself.
 //! Each resource's own rule (room, slots) still says whether its head starts.
