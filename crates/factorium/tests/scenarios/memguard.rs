@@ -1,4 +1,4 @@
-//! The host's memory guard (factorium#684): a root job of the host's that
+//! The host's memory guard (ADR 0056): a root job of the host's that
 //! kills the largest process past its bound on used memory and says so in
 //! the host's log. A red run it killed names the kill; doctor shows each kill
 //! as a finding; and, with `memory_used_max_mib` set, nothing heavy starts

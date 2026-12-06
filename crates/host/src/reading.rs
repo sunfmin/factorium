@@ -34,7 +34,8 @@ pub struct Cpu {
 pub fn read(cpu: &mut Cpu, data: &Path) -> Reading {
     let (disk_free, disk_total) = disk(data).unwrap_or((0, 0));
     let (cpu_busy, load) = (cpu.busy(), load().unwrap_or(0));
-    let (memory_free, memory_used_mib) = (memory_free().unwrap_or(100), memory_used_mib().unwrap_or(0));
+    let (free, used) = memory();
+    let (memory_free, memory_used_mib) = (free.unwrap_or(100), used.unwrap_or(0));
     Reading { cpu_busy, load, memory_free, memory_used_mib, disk_free, disk_total }
 }
 
@@ -101,24 +102,13 @@ fn ticks() -> Option<(u64, u64)> {
 }
 
 #[cfg(target_os = "macos")]
+fn memory() -> (Option<u64>, Option<u64>) {
+    (memory_free(), memory_used_mib())
+}
+
+#[cfg(target_os = "macos")]
 fn memory_free() -> Option<u64> {
     crate::shell::output("sysctl", &["-n", "kern.memorystatus_level"]).ok()?.trim().parse().ok()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn memory_free() -> Option<u64> {
-    let [total, available, _] = meminfo()?;
-    (total > 0).then(|| available * 100 / total)
-}
-
-/// /proc/meminfo's total, available and free memory, KiB.
-#[cfg(not(target_os = "macos"))]
-fn meminfo() -> Option<[u64; 3]> {
-    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let field = |name: &str| -> Option<u64> {
-        info.lines().find(|l| l.starts_with(name))?.split_whitespace().nth(1)?.parse().ok()
-    };
-    Some([field("MemTotal:")?, field("MemAvailable:")?, field("MemFree:")?])
 }
 
 #[cfg(target_os = "macos")]
@@ -142,10 +132,16 @@ fn memory_used_mib() -> Option<u64> {
     (read == 0 && answered == libc::KERN_SUCCESS).then(|| total.saturating_sub(free) >> 20)
 }
 
+/// Percent of memory available, and memory used (all but the free), MiB: /proc/meminfo's, read once.
 #[cfg(not(target_os = "macos"))]
-fn memory_used_mib() -> Option<u64> {
-    let [total, _, free] = meminfo()?;
-    Some(total.saturating_sub(free) >> 10)
+fn memory() -> (Option<u64>, Option<u64>) {
+    let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let field = |name: &str| -> Option<u64> {
+        info.lines().find(|l| l.starts_with(name))?.split_whitespace().nth(1)?.parse().ok()
+    };
+    let (total, available, free) = (field("MemTotal:"), field("MemAvailable:"), field("MemFree:"));
+    let free_pct = total.filter(|t| *t > 0).zip(available).map(|(t, a)| a * 100 / t);
+    (free_pct, total.zip(free).map(|(t, f)| t.saturating_sub(f) >> 10))
 }
 
 #[allow(unsafe_code)]

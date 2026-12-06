@@ -7,7 +7,9 @@ Status: accepted. Adds to [ADR 0051](0051-past-the-load-bound-nothing-starts-not
 The host runs a memory guard of its own, a root job outside factorium
 (orca-studio.memguard): every 10 s, once the memory used passes its bound
 (61440 MB of 64 GiB), it kills the largest process and says so through
-`logger`, a line naming 杀掉. On 2026-12-06 it killed 16 of factorium's
+`logger`, a line naming 杀掉.
+
+On 2026-12-06 it killed 16 of factorium's
 processes in 10 h: swift-frontend in landings' gates, rustc in a gate and
 a worker's `slimfit check`, the colima VM. Each was a red, a round or a
 watch round, and nothing said what had killed it: "exits nonzero with no

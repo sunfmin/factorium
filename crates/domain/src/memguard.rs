@@ -2,7 +2,7 @@
 //! orca-studio.memguard), not factorium's, that past its bound on used
 //! memory kills the largest process and says so through `logger`, one line
 //! naming 杀掉. A run it kills ends red with no word of why; these lines
-//! are that word, put in the red and made a finding (factorium#684).
+//! are that word, put in the red and made a finding (ADR 0056).
 
 use serde::{Deserialize, Serialize};
 
@@ -50,15 +50,11 @@ pub fn parse(line: &str, offset_min: i32) -> Option<Kill> {
     let civil = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M:%S", stamp).ok()?;
     let utc = civil.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp().as_millisecond();
     let at = utc - i64::from(offset_min) * 60_000;
-    let number = |after: &str| -> Option<u64> {
-        let rest = line.split_once(after)?.1;
-        rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok()
-    };
-    let used_mib = number("总占用 ")?;
-    let pid = u32::try_from(number("杀掉最大的员工进程 PID ")?).ok()?;
-    // `（felix，3750 MB）：<command>`
-    let (owner, command) = line.split_once("杀掉")?.1.split_once("）：")?;
-    let mib = owner.rsplit_once('，')?.1.trim_end_matches(" MB").parse().ok()?;
+    let used_mib = line.split_once("总占用 ")?.1.split_once(' ')?.0.parse().ok()?;
+    // `杀掉最大的员工进程 PID 63919（felix，3750 MB）：<command>`
+    let (pid, rest) = line.split_once("杀掉")?.1.split_once("PID ")?.1.split_once('（')?;
+    let (owner, command) = rest.split_once("）：")?;
+    let (pid, mib) = (pid.parse().ok()?, owner.rsplit_once('，')?.1.trim_end_matches(" MB").parse().ok()?);
     let time = stamp.get(11..)?.to_string();
     Some(Kill { at, time, pid, mib, used_mib, command: command.trim().to_string() })
 }
@@ -66,7 +62,8 @@ pub fn parse(line: &str, offset_min: i32) -> Option<Kill> {
 /// What a red says of `kills` during its run; empty for none.
 pub fn said(kills: &[Kill]) -> String {
     let lines: Vec<String> = kills.iter().map(Kill::line).collect();
-    (!lines.is_empty())
-        .then(|| format!("\nthe host's memory guard killed, as this ran: {}", lines.join("; ")))
-        .unwrap_or_default()
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("\nthe host's memory guard killed, as this ran: {}", lines.join("; "))
 }
