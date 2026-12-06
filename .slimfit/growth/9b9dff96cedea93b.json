@@ -1,0 +1,10 @@
+{
+  "tree": "876e52f59da84deeab457a4d14543a3fb42f8caa+d1fba762150c532c",
+  "lines": 68,
+  "serves": "factorium#676",
+  "considered": "bump::target/bump::issue for Flux (they need a checkout's base and landings, which Flux has not); a Brew method reading inputs.json (kept the file read in the daemon, Brew only finds the keg)",
+  "reviewer": "codex:01a24c27-07a9-7970-ae16-9886b587986a:default",
+  "author": "claude-code:addd2966-9a4f-56fb-b430-390a9829f7fa:opus",
+  "cut": "In crates/domain/src/bump.rs, give FluxBump one title and body plus an optional issue number, and have bump::open scan titles in the same numbered issue list as bump::flux. In crates/factorium/src/daemon.rs, reuse that list for both checks and push the result of either issue_add or issue_edit once.",
+  "answer": "Made both cuts as named (commit 'Flux bump: one struct...'): FluxBump is one struct with number: Option<u64>; bump::open takes the same (number, title) list; the daemon pushes issue_edit or issue_add from one match. Net growth fell by 7 lines; the rest is the toolchain read, the decision and its issue words."
+}
