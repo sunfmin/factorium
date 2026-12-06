@@ -147,3 +147,19 @@ async fn a_change_between_the_first_read_and_the_first_poll_is_not_missed() {
     assert_eq!((answer["outcome"].clone(), answer["code"].clone()), (json!("closed"), json!(3)));
     assert_eq!(answer["issues"][0]["reason"], "not needed");
 }
+
+#[tokio::test]
+async fn a_timeout_short_of_a_whole_poll_answers_at_the_timeout_not_the_poll_after() {
+    let w = two_at_work().await;
+    let run = w.run();
+    let waiting = run.issue_wait("web", &[1], Until::Any, Some(POLL_MS + POLL_MS / 2));
+    let driving = async {
+        w.until(async || w.clock.asleep() > 0).await;
+        w.clock.advance(POLL_MS);
+        w.until(async || w.clock.asleep() > 0).await;
+        // Half a poll on: the timeout has come, the next poll has not.
+        w.clock.advance(POLL_MS / 2);
+    };
+    let answer = bounded("the wait ending", async { tokio::join!(waiting, driving).0 }).await.unwrap();
+    assert_eq!((answer["outcome"].clone(), answer["code"].clone()), (json!("timeout"), json!(5)));
+}
