@@ -107,3 +107,43 @@ async fn an_issue_already_ended_answers_at_once_and_one_not_there_is_refused() {
     assert_eq!(answer["code"], 3);
     refused(w.run().issue_wait("web", &[2, 9], Until::Any, None).await, "no_issue");
 }
+
+/// How often a waiter reads the log for its issues' changes: ms on the app's clock (`changes.rs`).
+const POLL_MS: i64 = 20;
+
+/// Waits on #1 of `web` while `meanwhile` runs, once the waiter is asleep,
+/// then moves the clock one poll of the log on, and no further.
+async fn polled(w: &World, meanwhile: impl AsyncFnOnce()) -> Value {
+    let run = w.run();
+    let waiting = run.issue_wait("web", &[1], Until::Any, None);
+    let driving = async {
+        w.until(async || w.clock.asleep() > 0).await;
+        meanwhile().await;
+        w.clock.advance(POLL_MS);
+    };
+    bounded("the wait ending", async { tokio::join!(waiting, driving).0 }).await.unwrap()
+}
+
+#[tokio::test]
+async fn an_issue_that_lands_while_waited_on_is_answered_within_one_poll_of_the_log() {
+    let w = two_at_work().await;
+    let answer = polled(&w, async || {
+        // The waiter polls the log once and finds nothing of its issue.
+        w.clock.advance(POLL_MS);
+        w.until(async || w.clock.asleep() > 0).await;
+        w.lands("web", 1, "a").await;
+    })
+    .await;
+    assert_eq!(answer["outcome"], "landed");
+}
+
+#[tokio::test]
+async fn a_change_between_the_first_read_and_the_first_poll_is_not_missed() {
+    let w = two_at_work().await;
+    let answer = polled(&w, async || {
+        w.app.issue_close("web", 1, "not needed").await.unwrap();
+    })
+    .await;
+    assert_eq!((answer["outcome"].clone(), answer["code"].clone()), (json!("closed"), json!(3)));
+    assert_eq!(answer["issues"][0]["reason"], "not needed");
+}

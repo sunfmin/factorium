@@ -1,14 +1,14 @@
-//! `issue wait`: looks at the issues it names on the host's clock until each
-//! has ended as it waits for, or its timeout.
+//! `issue wait`: reads the issues it names once, then follows factum's log
+//! from the cursor taken before that read, reading an issue again only when
+//! a change of it comes, until each has ended as it waits for, or its timeout.
 
-use factorium_domain::issue::{Issue, Outcome, Until};
+use factorium_domain::issue::{Issue, Issues, Outcome, Until};
+use factorium_domain::issue_id;
+use factum::Aggregate;
 use serde_json::json;
 
+use crate::changes::POLL;
 use crate::{Answer, App};
-
-/// How often a waiter looks at its issues again: ms on the app's clock.
-/// A look reads each issue's state, its snapshot and the events after it.
-const LOOK: i64 = 1000;
 
 impl App {
     /// Waits until each of `numbers` of `checkout` has ended as `until`
@@ -17,18 +17,28 @@ impl App {
     /// answer's `outcome`, and its exit code as `code`.
     pub async fn issue_wait(&self, checkout: &str, numbers: &[u64], until: Until, timeout: Option<i64>) -> Answer {
         let deadline = timeout.map(|ms| self.now().saturating_add(ms));
+        // The cursor before the read: a change after it is followed, none missed.
+        let mut at = self.head().await?;
+        let ids: Vec<_> = numbers.iter().map(|&n| issue_id(checkout, n)).collect();
+        let mut issues = Vec::with_capacity(numbers.len());
+        for &n in numbers {
+            issues.push(self.issue(checkout, n).await?);
+        }
+        let poll = POLL.as_millis() as i64;
         loop {
-            let mut issues = Vec::with_capacity(numbers.len());
-            for &n in numbers {
-                issues.push(self.issue(checkout, n).await?);
-            }
             let now = self.now();
             let timed_out = deadline.is_some_and(|d| now >= d);
             if timed_out || issues.iter().all(|i| i.ended(until).is_some()) {
                 return Ok(answer(&issues, until));
             }
-            let left = deadline.map_or(LOOK, |d| (d - now).min(LOOK));
+            let left = deadline.map_or(poll, |d| (d - now).min(poll));
             self.clock.sleep(left as u64).await;
+            let changed = self.next(&mut at, Some(Issues::NAME), usize::MAX).await?;
+            for (k, &n) in numbers.iter().enumerate() {
+                if changed.iter().any(|e| e.stream.id == ids[k]) {
+                    issues[k] = self.issue(checkout, n).await?;
+                }
+            }
         }
     }
 }
