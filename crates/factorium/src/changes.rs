@@ -12,9 +12,9 @@ use serde_json::{Map, Value, json};
 
 use crate::{Answer, App, Refusal};
 
-/// How often `--follow` reads the log for what committed since: as
+/// How often `--follow` and `issue wait` read the log for what committed since: as
 /// agent-cli's `changes --follow` and `job follow` read.
-const POLL: Duration = Duration::from_millis(20);
+pub(crate) const POLL: Duration = Duration::from_millis(20);
 
 /// How many events one read of the log takes.
 const READ: usize = 1000;
@@ -22,7 +22,7 @@ const READ: usize = 1000;
 impl App {
     /// The log's current position: from the tracker's checkpoint, which
     /// stands at or near its end, on to the last event committed.
-    async fn head(&self) -> Answer<Position> {
+    pub(crate) async fn head(&self) -> Answer<Position> {
         let store = self.engine.store();
         let checkpoint = store.checkpoint(TRACKER).await.map_err(factum::Error::from)?;
         let mut at = checkpoint.map(|c| c.position).unwrap_or_default();
@@ -87,7 +87,7 @@ impl App {
     /// Up to `limit` events after `at`, of `kind` alone if given, `at`
     /// moved past each read: to the last taken once `limit` are, else to
     /// the log's end.
-    async fn next(&self, at: &mut Position, kind: Option<&str>, limit: usize) -> Answer<Vec<Event>> {
+    pub(crate) async fn next(&self, at: &mut Position, kind: Option<&str>, limit: usize) -> Answer<Vec<Event>> {
         let mut found = Vec::new();
         while found.len() < limit {
             let page = self.engine.store().read_log(*at, READ).await.map_err(factum::Error::from)?;
