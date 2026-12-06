@@ -486,12 +486,13 @@ impl Queue {
         names.extend(self.slots.keys().map(String::as_str).chain([HOST]));
         names.sort();
         names.dedup();
+        // The lines as they stand once a slot is free: waiting for a full one's holders is waiting in its line.
+        let whole = self.whole(now, order, |e| self.full_for(e).is_some() || self.passed_over(e, now).is_none());
         let resource = |name: &str| {
-            // The line as it stands once a slot is free: waiting for this one's holders is waiting in it.
             let waits = |e: &Entry| self.full_for(e).is_some_and(|r| r == name) || self.passed_over(e, now).is_none();
-            let (inline, mut over): (Vec<Entry>, Vec<Entry>) =
-                self.waiting().filter(|e| e.asks_for(name) && !self.covered(e, name)).cloned().partition(waits);
-            let line = queue::line(&inline, now, order);
+            let mine = |e: &&Entry| e.asks_for(name) && !self.covered(e, name);
+            let line: Vec<&Entry> = whole.iter().filter(mine).filter(|e| waits(e)).collect();
+            let mut over: Vec<&Entry> = self.waiting().filter(mine).filter(|e| !waits(e)).collect();
             let mut waiting: Vec<Holding> = Vec::new();
             for (i, e) in line.iter().enumerate() {
                 let why = match i {
@@ -501,11 +502,23 @@ impl Queue {
                 waiting.push(Holding { why, ..Holding::from(*e) });
             }
             over.sort_by_key(|e| (e.queued_at, e.ask.id));
-            waiting.extend(over.iter().map(|e| Holding { why: self.passed_over(e, now), ..Holding::from(e) }));
+            waiting.extend(over.iter().map(|e| Holding { why: self.passed_over(e, now), ..Holding::from(*e) }));
             let holders = self.holders(name).map(Holding::from).collect();
             Resource { name: name.into(), rule: self.rule(name), holders, waiting }
         };
         names.into_iter().map(resource).collect()
+    }
+
+    /// The waiting entries in at least one resource's line at `now`, each
+    /// with `waits`, in the one order they start by `order`: each resource's
+    /// line is this order with only those waiting for it, so any two stand in
+    /// the same order on every line they share, and one that waits for
+    /// several never waits on itself (factorium#669). One inside its
+    /// worker's hold of all it asks for is in no line, and sets no place.
+    fn whole(&self, now: i64, order: queue::Order, waits: impl Fn(&Entry) -> bool) -> Vec<Entry> {
+        let lined = |e: &&Entry| waits(e) && e.asks().into_iter().any(|r| !self.covered(e, r));
+        let inline: Vec<Entry> = self.waiting().filter(lined).cloned().collect();
+        queue::line(&inline, now, order).into_iter().cloned().collect()
     }
 
     /// When the newest of `checkout`'s line jobs that run now started, if one runs.
@@ -536,16 +549,18 @@ impl Queue {
         if let Some(why) = self.passed_over(e, now) {
             return Err(why);
         }
+        let whole = self.whole(now, at.order, |w| self.passed_over(w, now).is_none());
         for name in e.asks().into_iter().filter(|r| !self.covered(e, r)) {
             let q = self.queue_of(name, now);
+            let first = whole.iter().find(|w| q.iter().any(|e| e.ask.id == w.ask.id));
             match self.rule(name) {
                 Rule::Room => {
                     let (last, settle, idle, wait) = (self.last_start, at.settle, at.settle_idle, at.wait);
                     let starts = queue::Starts { last, settle, idle, wait };
                     let room = room.clone().map(|()| if at.idle { queue::Room::Idle } else { queue::Room::Near });
-                    queue::may_start(&q, starts, id, room, calm.clone(), at.read_at, now, at.order)?
+                    queue::may_start(&q, first, starts, id, room, calm.clone(), at.read_at, now)?
                 }
-                Rule::Slots(_) => match queue::next(&q, now, at.order) {
+                Rule::Slots(_) => match first {
                     Some(n) if n.ask.id == id => {}
                     Some(n) => return Err(format!("waits for {name} {}", behind(n, e, now, at.order))),
                     None => return Err("not waiting".into()),

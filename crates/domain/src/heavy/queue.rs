@@ -95,6 +95,8 @@ pub fn oldest<E: Queued>(entries: &[E]) -> Option<&E> {
 /// before the first of them; an urgent one ahead of every entry that gives
 /// way and is not urgent, just before the first of them, behind those past
 /// their bound; and a landing's gate there too, behind the urgent ones.
+/// Given every resource's waiting entries at once, it is the one order of
+/// which each resource's line is a part (ADR 0011).
 pub fn line<E: Queued>(entries: &[E], now: i64, order: Order) -> Vec<&E> {
     let first = |of: fn(&E) -> bool| waiting(entries).filter(|e| of(e)).map(|e| order.key(e, now)).min();
     let (first_giving, first_ordinary) = (first(gives), first(|e| gives(e) && !e.urgent()));
@@ -137,7 +139,8 @@ pub enum Room {
     Idle,
 }
 
-/// Whether `id` may start at `now`, given the room the host has (or why
+/// Whether `id` may start, `first` being the first of the line (of the
+/// whole queue's one order, those waiting in `entries`), given the room the host has (or why
 /// none), whether it is calm (under its load bound, or why not), when the
 /// reading was taken, and the starts before; else why not. With nothing
 /// running, the first of the line starts on a calm reading, room or not,
@@ -146,15 +149,15 @@ pub enum Room {
 #[allow(clippy::too_many_arguments)]
 pub fn may_start<E: Queued>(
     entries: &[E],
+    first: Option<&E>,
     starts: Starts,
     id: Uuid,
     room: Result<Room, String>,
     calm: Result<(), String>,
     read_at: i64,
     now: i64,
-    order: Order,
 ) -> Result<(), String> {
-    match next(entries, now, order) {
+    match first {
         Some(e) if e.id() == id => {}
         Some(e) => return Err(format!("waits behind {}", e.what())),
         None => return Err("not waiting".into()),

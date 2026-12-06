@@ -14,6 +14,7 @@ knows how long it holds when it asks.
 - A resource is a name and a capacity rule, with one queue each, the rule
   of `crates/domain/src/heavy/queue.rs`: the shortest declared hold first — a hold's `--for`; a command declares none and is read as `hold_default` — oldest first among equals; one waiting past `starve_bound` goes ahead of all that have not, oldest first, so a long one never starves.
   The order is the resource queue's, never the issue's.
+- The waiting entries stand in one order over the whole queue, its jumps (past a bound, urgent, a landing's gate) placed once; each resource's line is that order with only those waiting for it, its rule deciding only whether its head starts. Any two entries then stand in the same order on every line they share: ordered line by line, a landing's gate jumped ahead on the host but not on a simulator, and it and an older promotion's gate, each first on one line, deadlocked (factorium#669).
 - A named resource is declared in the host's settings (`settings
   --resource <name> --slots <n>`), never in a checkout's `factorium.toml`:
   a phone serves every checkout on the host. `slots = n`: n holders at most (1 is a mutex).
