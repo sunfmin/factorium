@@ -632,6 +632,27 @@ stdin = """
 {"run": ["lark-cli", "im", "reactions", "create", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--data", "{\\"reaction_type\\":{\\"emoji_type\\":\\"OnIt\\"}}"], "read": "out"}
 """
 
+[[standin]]
+name = "lightbox"
+run = ["crates/factorium/tests/contract/standin", "fake"]
+real = ["crates/factorium/tests/contract/standin", "real"]
+needs = "lightbox on PATH"
+ready = ["lightbox", "--version"]
+version = ["lightbox", "--version"]
+# factorium reads `lightbox inbox` of the host's own store (docs/adr/0055;
+# fakes::FakeLightbox). A case runs it on a store of its own, `--db` in the
+# case's directory, never the host's: an empty one, and one under a file,
+# which it cannot make.
+# A project waiting, or a review awaited, needs pictures added from a repo
+# with an origin and an agent waiting in `lightbox review`: the scenarios
+# stand in for both (crates/factorium/tests/scenarios/inbox.rs).
+[[standin.case]]
+name = "inbox"
+stdin = """
+{"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": "out"}
+{"run": ["lightbox", "inbox", "--db", "/dev/null/lightbox.db"], "read": ["/faults/*/code"]}
+"""
+
 # The heavy queue's design (docs/adr/0010-admission-and-the-heavy-queue.md), model-checked by TLC
 # (truefit ADR 0001): models/HeavyQueue.tla, one model checked under five
 # configs, each the smallest that still shows its properties fail on a

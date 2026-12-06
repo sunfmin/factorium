@@ -1,0 +1,10 @@
+{
+  "tree": "b5109a5d4aab800945f2765622bad925d1cf5043+c43feaa2db23482b",
+  "lines": 199,
+  "serves": "factorium#680",
+  "considered": "the digest's own cut and parts (a second card kind riding on Key::Digest), and an ask filed by lightbox (refused: asks are for spending and the owner's hands, ADR 0007 of control); reused send_once, queue and send_queued, Feishu's card helpers, and the digest's slot",
+  "reviewer": "codex:01a24c9b-508c-71b0-9677-4fec6bbfb24a:default",
+  "author": "claude-code:e27017db-5ae2-5840-bcf6-cada2bcf6e48:opus",
+  "cut": "In crates/factorium/src/feishu.rs, use the final send arm for cards after handling Reply and Tap explicitly, deleting the repeated list of card variants. In crates/factorium/src/doctor.rs, crates/factorium/src/notices.rs, and crates/factorium/src/inbox.rs, read the notice log once and compute the next digest once from that snapshot. Pass the result to both doctor views so they can drop their duplicate reads and async wrappers.",
+  "answer": "Both made: the send arm is a catch-all after Reply and Tap; doctor reads the notice log once, next_digest is sync over it, and notices_view and reviews_view are sync, taking it."
+}

@@ -1,0 +1,116 @@
+//! The owner's inbox on lightbox (docs/adr/0055): a daily card with the digest, a line a
+//! project, no picture and no link; a project quiet past `inbox_quiet` only on Monday's; a
+//! look at each review an agent waits on, at once and once; and a lightbox missing, no card
+//! and doctor saying why. lightbox is the stand-in's (`fakes::FakeLightbox`).
+
+use factorium::host::Clock;
+use serde_json::{Value, json};
+
+use crate::fixture::{OWNER, World};
+
+const HOUR: i64 = 3_600_000;
+const DAY: i64 = 24 * HOUR;
+
+/// A project of lightbox's inbox: `new` pictures waiting since `ago` (ms), and the reviews awaited.
+fn project(name: &str, new: u64, since: i64, awaited: Value) -> Value {
+    json!({
+        "id": 1,
+        "project": name,
+        "pending": { "new": new, "changed": 0, "unjudged": 1 },
+        "since": since / 1000,
+        "awaited": awaited,
+        "page": "/projects/1/inbox",
+    })
+}
+
+fn inbox(w: &World, rows: Vec<Value>) {
+    w.host.lightbox.lock().unwrap().inbox = rows;
+}
+
+/// Each card's header title and its text, oldest first.
+fn cards(w: &World) -> Vec<(String, String)> {
+    let lark = w.host.lark.lock().unwrap();
+    lark.shown
+        .iter()
+        .map(|(_, c)| (c["header"]["title"]["content"].as_str().unwrap_or_default().to_string(), c.to_string()))
+        .collect()
+}
+
+async fn owner_set(w: &World) {
+    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_inbox_card_goes_with_the_digest_a_line_a_project_and_a_quiet_one_only_on_monday() {
+    let w = World::new();
+    owner_set(&w).await;
+    let now = w.clock.now();
+    // Friday 17:00 at +09:00: today's digest is due.
+    let fresh = project("github.com/sunfmin/rollmind", 4, now - 3 * HOUR, json!([]));
+    let quiet = project("github.com/sunfmin/imealagent", 2, now - 20 * DAY, json!([]));
+    inbox(&w, vec![fresh, quiet]);
+    w.tick().await;
+    let sent = cards(&w);
+    assert_eq!(sent.len(), 1, "one inbox card: {sent:?}");
+    let (title, card) = &sent[0];
+    assert!(title.starts_with("待验收 · "), "{title}");
+    assert!(card.contains("github.com/sunfmin/rollmind") && card.contains("5 张") && card.contains("3 小时"), "{card}");
+    assert!(card.contains("回到电脑上 `lightbox open`"), "where he looks: {card}");
+    assert!(!card.contains("127.0.0.1") && !card.contains("img_key") && !card.contains("/projects/"), "{card}");
+    assert!(!card.contains("imealagent"), "a quiet project waits for Monday: {card}");
+
+    w.advance(60);
+    w.tick().await;
+    assert_eq!(cards(&w).len(), 1, "once a day");
+
+    // Monday 08:30 local: 2 days 15.5 hours on, a card each day before it.
+    w.advance(2 * 24 * 60 + 14 * 60 + 30);
+    w.tick().await;
+    let sent = cards(&w);
+    let monday = &sent.last().unwrap().1;
+    assert!(monday.contains("github.com/sunfmin/imealagent 项目 3 张未看"), "the quiet one's line: {monday}");
+    assert!(monday.contains("github.com/sunfmin/rollmind"), "{monday}");
+    let doctor = w.doctor().await["reviews"].clone();
+    let quiet: Vec<_> = doctor["projects"].as_array().unwrap().iter().map(|p| p["quiet"].clone()).collect();
+    assert_eq!(quiet, [json!(false), json!(true)], "{doctor}");
+    assert!(doctor["next"].is_string() && doctor["next_quiet"].is_string(), "{doctor}");
+}
+
+#[tokio::test]
+async fn a_review_an_agent_waits_on_is_sent_at_once_and_once() {
+    let w = World::new();
+    owner_set(&w).await;
+    w.tick().await;
+    assert!(cards(&w).is_empty(), "nothing waits, nothing sent");
+    let now = w.clock.now();
+    let awaited = json!([{ "review": 7, "batch": 9, "since": (now - HOUR) / 1000 }]);
+    inbox(&w, vec![project("github.com/sunfmin/lightbox", 3, now - HOUR, awaited)]);
+    w.advance(1);
+    w.tick().await;
+    let sent = cards(&w);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].0.contains("agent 在等") && sent[0].1.contains("batch 9"), "{sent:?}");
+    assert!(sent[0].1.contains("github.com/sunfmin/lightbox"), "{sent:?}");
+    w.advance(1);
+    w.tick().await;
+    w.run().tick().await.unwrap();
+    assert_eq!(cards(&w).len(), 1, "once, across a restart");
+    assert_eq!(w.doctor().await["reviews"]["projects"][0]["awaited"], json!([7]));
+}
+
+#[tokio::test]
+async fn with_lightbox_missing_no_inbox_card_goes_and_doctor_says_why() {
+    let w = World::new();
+    owner_set(&w).await;
+    let now = w.clock.now();
+    let awaited = json!([{ "review": 1, "batch": 1, "since": now / 1000 }]);
+    inbox(&w, vec![project("github.com/sunfmin/rollmind", 4, now - HOUR, awaited)]);
+    w.host.missing.lock().unwrap().push("lightbox".into());
+    let t = w.tick().await;
+    assert!(cards(&w).is_empty(), "{:?}", t.notices);
+    let doctor = w.doctor().await;
+    let why = doctor["notices"]["inbox"].as_str().unwrap_or_default();
+    assert!(why.contains("lightbox is not on PATH"), "{}", doctor["notices"]);
+    assert_eq!(doctor["reviews"]["why"], why, "{}", doctor["reviews"]);
+    assert!(doctor["findings"].to_string().find("lightbox").is_none(), "no finding: {}", doctor["findings"]);
+}

@@ -4,7 +4,8 @@
 //! is queued first ([`App::queue`]) and sent by [`App::send_queued`]. Each is sent once, kept in
 //! the database by its key, so a restart sends nothing twice; what fails is tried again each
 //! tick, and past `notice_bound` is a finding. The tick's cards are here: each ask and each
-//! human item as it comes, the Decided records once a day in a digest, and each ask's card
+//! human item as it comes, the Decided records once a day in a digest (and with it the inbox
+//! card, [`crate::inbox`]'s), and each ask's card
 //! replaced as it settles. How a notice looks and goes is [`crate::feishu`]'s.
 
 use factorium_domain::issue::IssueRef;
@@ -76,7 +77,8 @@ impl App {
             self.send_once(feishu, &log, Key::Human(r.round), Notice::Human(h), &mut did).await?;
         }
         let slot = digest_slot(settings, now, offset);
-        if log.digest_due(slot) {
+        let due = log.digest_due(slot).then_some(slot);
+        if due.is_some() {
             let from = log.digest.map_or(slot - DAY, |c| c.until);
             let parts = feishu::pack(self.digested(from, now).await?).len();
             self.submit::<notice::CutDigest>(Cut { from, until: now, parts }).await?;
@@ -94,6 +96,7 @@ impl App {
                 self.send_once(feishu, &log, key, Notice::Digest(d), &mut did).await?;
             }
         }
+        self.notify_inbox(feishu, settings, &log, due, &mut did).await?;
         self.settle_asks(feishu, &log, &mut did).await?;
         self.mark_digests(feishu, &log, &mut did).await?;
         self.follow_answers(feishu, settings, &log, &mut did).await?;
@@ -236,27 +239,31 @@ impl App {
 
     /// Doctor's reading of the notices: to whom, or why none is sent; how
     /// many were sent, what fails, and the last digest and the next.
-    pub(crate) async fn notices_view(&self, settings: &Settings) -> Answer<Value> {
+    pub(crate) fn notices_view(
+        &self,
+        settings: &Settings,
+        log: &Notices,
+        inbox: &Result<Vec<factorium_domain::inbox::Waiting>, String>,
+    ) -> Value {
         let Some(owner) = settings.text(Text::FeishuOwner) else {
-            return Ok(json!({
+            return json!({
                 "to": null,
                 "why": "feishu_owner is not set: no ask, human item or digest is sent to the owner; set it to his \
                         Feishu open_id (`settings feishu_owner ou_…`)",
-            }));
+            });
         };
-        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let now = self.now();
-        let next = digest_slot(settings, now, self.host.utc_offset(now)) + DAY;
         let digest =
             log.digest.map(|c| json!({ "from": when::utc(c.from), "until": when::utc(c.until), "parts": c.parts }));
-        Ok(json!({
+        json!({
             "to": owner,
             "sent": log.cards().count(),
-            "follows": crate::follows::view(&log),
+            "follows": crate::follows::view(log),
             "failing": log.failing,
             "last_digest": digest,
-            "next_digest": when::utc(if log.digest_due(next - DAY) { now } else { next }),
-        }))
+            "next_digest": when::utc(self.next_digest(settings, log)),
+            // Why no inbox card nor look is sent (ADR 0055), while lightbox answers nothing read.
+            "inbox": inbox.as_ref().err(),
+        })
     }
 
     /// What fails to reach the owner, for doctor's findings: none while nothing is sent.
@@ -275,4 +282,13 @@ impl App {
 fn digest_slot(settings: &Settings, now: i64, offset: i64) -> i64 {
     let at = settings.text(Text::DigestAt).and_then(when::minute_of_day);
     when::last_at(now, offset, at.unwrap_or_default())
+}
+
+impl App {
+    /// When the next digest is due (ms): now, if the last slot's is not cut yet.
+    pub(crate) fn next_digest(&self, settings: &Settings, log: &Notices) -> i64 {
+        let now = self.now();
+        let slot = digest_slot(settings, now, self.host.utc_offset(now));
+        if log.digest_due(slot) { now } else { slot + DAY }
+    }
 }

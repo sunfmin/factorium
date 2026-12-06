@@ -1157,6 +1157,35 @@ pub const OWNER_CHAT: &str = "oc_owner";
 /// not hold.
 pub const LARK_FAULTS: [&str; 3] = ["answer-refused", "reply-refused", "react-refused"];
 
+/// lightbox as factorium runs it (lightbox 0.1.30): `inbox` answers each project with
+/// pictures waiting for the owner's verdict, `{"inbox": [...]}`, from the rows a scenario
+/// sets; a store whose directory it cannot make (`--db` under a file) is refused as
+/// lightbox refuses it, on stdout, exit 1.
+#[derive(Default)]
+pub struct FakeLightbox {
+    /// The projects `inbox` answers, each as lightbox prints it.
+    pub inbox: Vec<Value>,
+}
+
+impl FakeLightbox {
+    fn answer(&self, args: &[&str]) -> Said {
+        let db = flag(args, "--db");
+        if args.first() != Some(&"inbox") {
+            return Said { ok: false, out: String::new(), err: format!("lightbox: no fake for {args:?}") };
+        }
+        if !db.is_empty() && Path::new(db).parent().is_some_and(|p| std::fs::create_dir_all(p).is_err()) {
+            let message = "the store: File exists (os error 17)";
+            let fault = json!({ "code": "store", "message": message, "fix": "check that the store's path is a file this user can write" });
+            return Said {
+                ok: false,
+                out: json!({ "error": message, "faults": [fault] }).to_string(),
+                err: String::new(),
+            };
+        }
+        Said { ok: true, out: format!("{}\n", json!({ "inbox": self.inbox })), err: String::new() }
+    }
+}
+
 /// lark-cli as factorium runs it, as its bot (lark-cli 1.0.100): `im
 /// +messages-send` delivers a card to the owner alone, the same message for
 /// the same idempotency key, and `api PATCH /open-apis/im/v1/messages/<id>`
@@ -1460,6 +1489,8 @@ pub struct FakeHost {
     pub gone: Mutex<bool>,
     /// lark-cli: the cards it delivered to the owner on Feishu.
     pub lark: Mutex<FakeLark>,
+    /// lightbox: what its inbox answers.
+    pub lightbox: Mutex<FakeLightbox>,
     /// How far the host's local time is ahead of UTC, seconds: +09:00.
     pub utc_offset: Mutex<i64>,
     /// The app's one clock: only the scenario moves it.
@@ -1477,6 +1508,7 @@ impl FakeHost {
         let (sleeps_take, while_listing) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
         let (bootstrap_refused, lark, while_upgrading) = Default::default();
+        let lightbox = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
             orca,
@@ -1500,6 +1532,7 @@ impl FakeHost {
             sleeps_take,
             gone,
             lark,
+            lightbox,
             utc_offset: Mutex::new(9 * 3600),
             clock,
             root: root.to_path_buf(),
@@ -1588,6 +1621,7 @@ impl Programs for FakeHost {
             }
             "rolesmith" => self.rolesmith.lock().unwrap().answer(args),
             "lark-cli" => self.lark.lock().unwrap().answer(args),
+            "lightbox" => self.lightbox.lock().unwrap().answer(args),
             "ps" => Said { ok: true, out: self.brew.lock().unwrap().ps.clone(), err: String::new() },
             "sleep" => {
                 if let Some(then) = self.while_sleeping.lock().unwrap().take() {
