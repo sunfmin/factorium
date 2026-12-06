@@ -1,0 +1,40 @@
+{
+  "tree": "de32367920d365e8e7dc4d921ae246707eba4f55+73e4d72dae1765a9",
+  "picker": "codex:01a24afd-0ce5-7990-b186-c4cd3701b5eb:default",
+  "author": "claude-code:ee80e1d1-6f25-5903-a8e0-7f2cce96a21e:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/changes.rs:92:27: replace < with <= in App::next",
+        "why": "The limit test uses a short log page, so it can miss an extra scan after the requested number of changes has been collected on a full page.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/changes.rs:94:36: replace < with <= in App::next",
+        "why": "The filter test fits on one page, leaving open whether a full page with too few matches stops the scan before later matches.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/changes.rs:47:23: replace match guard answer.get(\"unreadable\").is_some() with false in App::read_whole",
+        "why": "The doctor cursor test uses a readable store, so it may miss losing the diagnostic answer with its null cursor when the store is unreadable.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/main.rs:119:25: replace match guard stream with false in main",
+        "why": "The follow test covers quiet success and the bad-cursor test uses one-shot mode, so neither checks that a follow refusal occupies one JSON line.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tracker.rs:212:9: delete match arm \"worker\" in naming",
+        "why": "The feed tests check issue and checkout names, leaving room for worker changes to lose their worker ID, checkout, and issue number.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 207
+}

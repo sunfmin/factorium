@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::binary::{Dir, bin, run, sh};
+use crate::fixture::{CLAUDE, World};
 
 /// A host with the checkout `web` on its list.
 fn host() -> Dir {
@@ -67,6 +68,11 @@ fn a_cursor_factorium_did_not_hand_out_is_refused_with_its_fix() {
     let (ok, refused) = run(&dir, &["changes", "--since", "garbage"]);
     assert_eq!((ok, refused["error"]["code"].clone()), (false, json!("bad_cursor")), "{refused}");
     assert!(refused["error"]["message"].as_str().unwrap().contains("changes --limit 0"), "{refused}");
+    // A stream's refusal is one line of it, as each of its events is.
+    let out = bin(&dir).args(["changes", "--follow", "--since", "garbage"]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!((out.status.success(), text.lines().count()), (false, 1), "{text}");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["error"]["code"], json!("bad_cursor"), "{text}");
 }
 
 #[test]
@@ -113,4 +119,49 @@ fn changes_follow_streams_a_change_as_it_commits_and_ends_quietly_when_its_reade
     assert!(run(&dir, &["issue", "add", "web", "Then this", "--body-file", "body"]).0);
     let out = follow.wait_with_output().unwrap();
     assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned()), (Some(0), String::new()));
+}
+
+/// `n` more comments on the issue last commented on, appended to `dir`'s log
+/// as a host's long life piles them up: more than one read of the log holds.
+fn comments(dir: &Dir, n: usize) {
+    let db = rusqlite::Connection::open(dir.0.join("data/factorium/factorium.db")).unwrap();
+    db.execute_batch(&format!(
+        "WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < {n}) \
+         INSERT INTO events (id, stream, version, kind, type_version, data, meta) \
+         SELECT lower(hex(randomblob(16))), e.stream, e.version + k.i, e.kind, e.type_version, e.data, e.meta \
+         FROM k, (SELECT * FROM events WHERE kind = 'IssueCommented' ORDER BY seq DESC LIMIT 1) e;"
+    ))
+    .unwrap();
+}
+
+#[test]
+fn a_read_past_one_page_of_the_log_takes_no_more_than_its_limit_and_no_match_after_the_page_is_missed() {
+    let dir = host();
+    assert!(run(&dir, &["issue", "add", "web", "Fix it", "--body-file", "body"]).0);
+    assert!(run(&dir, &["issue", "comment", "web", "1", "looked"]).0);
+    let c = now(&dir);
+    comments(&dir, 1100);
+    sh(&dir.0, "git clone -q seed api");
+    assert!(run(&dir, &["checkout", "add", "api", dir.0.join("api").to_str().unwrap()]).0);
+
+    let (ok, one) = run(&dir, &["changes", "--since", &c, "--limit", "1"]);
+    assert_eq!((ok, one["changes"].as_array().map(Vec::len)), (true, Some(1)), "{}", one["cursor"]);
+    assert_eq!(one["cursor"], one["changes"][0]["cursor"]);
+    // The checkout's changes come after more than a page of comments: read on to them.
+    let (ok, later) = run(&dir, &["changes", "--since", &c, "--kind", "checkout"]);
+    assert!(ok, "{later}");
+    assert_eq!(later["changes"][0]["checkout"], json!("api"), "{later}");
+}
+
+#[tokio::test]
+async fn a_workers_change_names_its_worker_its_checkout_and_its_issue() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    let read = w.app.changes(None, Some("worker"), 100).await.unwrap();
+    let first = &read["changes"][0];
+    assert_eq!(
+        (first["worker"].clone(), first["checkout"].clone(), first["number"].clone()),
+        (wk["worker"].clone(), json!("web"), json!(1)),
+        "{read}"
+    );
 }

@@ -1,0 +1,49 @@
+{
+  "tip": "de32367920d365e8e7dc4d921ae246707eba4f55",
+  "from": "46cfd0fe04cbbaa552adff641bf6ab9bbce88fad",
+  "pool": 62,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/changes.rs:26:9: replace App::head -> Answer<Position> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/changes.rs:26:9: replace App::head -> Answer<Position> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/changes.rs:91:9: replace App::next -> Answer<Vec<Event>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:938:5: replace emitted -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/changes.rs:26:9: replace App::head -> Answer<Position> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/main.rs:25:5: replace run -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/changes.rs:97:59: replace == with != in App::next",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/main.rs:45:8: delete ! in run",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/changes.rs:94:36: replace < with > in App::next",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tracker.rs:210:5: replace naming -> Option<&'static str> with Some(\"\")",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
