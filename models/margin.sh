@@ -1,14 +1,34 @@
 #!/bin/sh
-# `truefit model`, held to half of each model's limit: prints truefit's
-# report, and fails as truefit does, or, when every model passed, naming
-# each that took over half its limit. A model past half on an idle host
-# times out on a loaded one, as HeavyQueue's did, one after another:
-# shrink its bounds (a constant, a constraint, a view) then, before its
-# gate goes red on a timeout.
+# `truefit model`, each model held to its recorded states: prints
+# truefit's report, and fails as truefit does (a timeout among it), or,
+# when every model passed, naming each whose distinct states grew past
+# half again its record in models/margin.json, or that has none. A model
+# whose states grew is slower on every host, and one past half its limit
+# on an idle host times out on a loaded one, as HeavyQueue's did, one
+# after another: shrink its bounds (a constant, a constraint, a view)
+# before its gate goes red on a timeout. The states, not the seconds, are
+# judged: the seconds follow the host's load (line-live took 9.5s at one
+# gate and 32.8s at the next, the same 35538 states), the states only the
+# model and its bounds. A model past half its limit is named on stderr,
+# without failing.
 #
 #   models/margin.sh [<truefit model's arguments>]
+#   models/margin.sh --record [<truefit model's arguments>]
+#
+# --record writes each passing model's states into models/margin.json,
+# keeping the others' records, and refuses a model past half its limit:
+# record on an idle host, after shrinking its bounds or deciding that its
+# growth is meant. Commit the record with the change that grew the model.
 set -eu
 cd "$(dirname "$0")/.."
+record=models/margin.json
+
+recorded=$(cat "$record" 2>/dev/null || echo "{}")
+mode=check
+if [ "${1:-}" = --record ]; then
+  mode=record
+  shift
+fi
 
 status=0
 report=$(truefit model "$@") || status=$?
@@ -16,11 +36,36 @@ printf '%s\n' "$report"
 [ "$status" = 0 ] || exit "$status"
 
 # `truefit model` reports `models`; one model under `--config`, `model`.
-over=$(printf '%s' "$report" | jq -r '
-  [.models[]?, .model? | select(. != null)][]
-  | select(.result == "passes" and .seconds * 2 > .limit)
+passed=$(printf '%s' "$report" | jq -c '
+  [.models[]?, .model? | select(. != null)
+   | select(.result == "passes")
+   | {name, states, seconds, limit}]')
+slow=$(printf '%s' "$passed" | jq -r '.[]
+  | select(.seconds * 2 > .limit)
   | "\(.name): \(.seconds)s of its \(.limit)s"')
-if [ -n "$over" ]; then
-  printf 'models/margin.sh: past half its limit; shrink its bounds:\n%s\n' "$over" >&2
+
+if [ "$mode" = record ]; then
+  if [ -n "$slow" ]; then
+    printf 'models/margin.sh: past half its limit, not recorded; record on an idle host, or shrink its bounds:\n%s\n' "$slow" >&2
+    exit 1
+  fi
+  printf %s "$recorded" | jq -S --argjson passed "$passed" \
+    '. + ($passed | map({(.name): .states}) | add // {})' >"$record.tmp"
+  mv "$record.tmp" "$record"
+  exit 0
+fi
+
+if [ -n "$slow" ]; then
+  printf 'models/margin.sh: past half its limit at load %s, not failing (its states are judged):\n%s\n' \
+    "$(sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg 2>/dev/null || echo '?')" "$slow" >&2
+fi
+
+grown=$(jq -nr --argjson passed "$passed" --argjson rec "$recorded" '$passed[]
+  | if $rec[.name] == null then "\(.name): \(.states) states, none recorded"
+    elif .states * 2 > $rec[.name] * 3
+    then "\(.name): \(.states) states, past half again its record of \($rec[.name])"
+    else empty end')
+if [ -n "$grown" ]; then
+  printf 'models/margin.sh: states grew past the record; shrink its bounds, or, if the growth is meant, run models/margin.sh --record on an idle host:\n%s\n' "$grown" >&2
   exit 1
 fi
