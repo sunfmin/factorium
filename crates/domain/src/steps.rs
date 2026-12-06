@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::heavy::held_spans;
 use crate::heavy::queue::Held;
 
 use crate::outbox::{OutboxEvent, Sender};
@@ -53,21 +52,24 @@ impl Run {
         let granted_or = r.started_at.or(r.ended_at).unwrap_or(now);
         let ran_ms = r.started_at.map(|s| (r.ended_at.unwrap_or(now) - s).max(0));
         let mut held = BTreeMap::new();
-        for (kind, from, to) in held_spans(&r.held_from, granted_or) {
-            *held.entry(kind).or_default() += to - from;
+        for (kind, from, to) in waits(r, now) {
+            if let Some(k) = kind {
+                *held.entry(k).or_default() += to - from;
+            }
         }
         Run { run: r.clone(), queued_ms: (granted_or - r.asked_at).max(0), ran_ms, held }
     }
+}
 
-    /// Its wait in spans, each with the kind of reason that held it: none
-    /// before the first reason kept, nor for one asked before reasons were.
-    pub fn waits(&self, now: i64) -> Vec<(Option<Held>, i64, i64)> {
-        let r = &self.run;
-        let granted_or = r.started_at.or(r.ended_at).unwrap_or(now);
-        let first = r.held_from.first().map_or(granted_or, |h| h.at.min(granted_or));
-        let kept = held_spans(&r.held_from, granted_or).into_iter().map(|(k, f, t)| (Some(k), f, t));
-        [(None, r.asked_at, first)].into_iter().chain(kept).filter(|(_, f, t)| f < t).collect()
-    }
+/// `r`'s wait in spans, each with the kind of reason that held it: none
+/// before the first reason kept, nor for one asked before reasons were;
+/// each kept one to the next, the last to its grant (or end, or `now`).
+pub fn waits(r: &RunRow, now: i64) -> impl Iterator<Item = (Option<Held>, i64, i64)> + '_ {
+    let granted_or = r.started_at.or(r.ended_at).unwrap_or(now);
+    let first = r.held_from.first().map_or(granted_or, |h| h.at.min(granted_or));
+    let ends = r.held_from.iter().skip(1).map(|h| h.at).chain([granted_or]);
+    let kept = r.held_from.iter().zip(ends).map(|(h, to)| (Some(h.kind), h.at, to.max(h.at)));
+    [(None, r.asked_at, first)].into_iter().chain(kept)
 }
 
 /// One landing: `done` asked, each check that its branch merges while it

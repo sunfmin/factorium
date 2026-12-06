@@ -292,7 +292,7 @@ fn split(a: &Attempt, into: [&mut Split; 2]) {
     }
     for r in &s.heavy {
         let what = command(r);
-        spans.extend(r.waits(a.to).into_iter().map(|(why, f, t)| (f, t, Took::Queued(what, why))));
+        spans.extend(crate::steps::waits(&r.run, a.to).map(|(why, f, t)| (f, t, Took::Queued(what, why))));
         if let Some(st) = r.run.started_at {
             spans.push((st, r.run.ended_at.unwrap_or(a.to), Took::Ran(what)));
         }

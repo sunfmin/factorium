@@ -84,13 +84,6 @@ pub struct HeldFrom {
     pub kind: Held,
 }
 
-/// The spans `held` held an entry granted (or gone) at `until`: each kind
-/// from its time to the next one's, the last to `until`, ms.
-pub fn held_spans(held: &[HeldFrom], until: i64) -> Vec<(Held, i64, i64)> {
-    let ends = held.iter().skip(1).map(|h| h.at).chain([until]);
-    held.iter().zip(ends).map(|(h, to)| (h.kind, h.at, to.max(h.at))).collect()
-}
-
 /// The host's reading as the heavy queue reads it ([`crate::admission::Reading`]):
 /// its load (the last minute's load average, in percent of the cores, as
 /// `load_max` bounds it) and the CPU's busy share, in percent.
