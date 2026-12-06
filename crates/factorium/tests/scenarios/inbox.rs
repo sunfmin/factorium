@@ -114,3 +114,43 @@ async fn with_lightbox_missing_no_inbox_card_goes_and_doctor_says_why() {
     assert_eq!(doctor["reviews"]["why"], why, "{}", doctor["reviews"]);
     assert!(doctor["findings"].to_string().find("lightbox").is_none(), "no finding: {}", doctor["findings"]);
 }
+
+#[tokio::test]
+async fn a_wait_of_inbox_quiet_exactly_is_not_quiet_two_days_read_in_days_and_the_quiet_card_falls_on_monday() {
+    let w = World::new();
+    owner_set(&w).await;
+    let now = w.clock.now();
+    // inbox_quiet is 14 days: a project waiting exactly so long is not past it.
+    let even = project("github.com/sunfmin/rollmind", 1, now - 14 * DAY, json!([]));
+    let two = project("github.com/sunfmin/imealagent", 1, now - 48 * HOUR, json!([]));
+    inbox(&w, vec![even, two]);
+    // Friday 17:00 at +09:00, today's digest due: the next card is now, the next Monday's three days on.
+    let reviews = w.doctor().await["reviews"].clone();
+    assert_eq!(reviews["next"], json!(factorium_domain::when::utc(now)), "{reviews}");
+    assert_eq!(reviews["next_quiet"], json!(factorium_domain::when::utc(now + 3 * DAY)), "{reviews}");
+    let quiet: Vec<_> = reviews["projects"].as_array().unwrap().iter().map(|p| p["quiet"].clone()).collect();
+    assert_eq!(quiet, [json!(false), json!(false)], "{reviews}");
+    w.tick().await;
+    let sent = cards(&w);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let card = &sent[0].1;
+    assert!(card.contains("github.com/sunfmin/rollmind"), "not quiet, on a Friday's card: {card}");
+    assert!(card.contains("等了 2 天") && !card.contains("48 小时"), "two days read in days: {card}");
+}
+
+#[tokio::test]
+async fn lightbox_refusing_on_stdout_alone_is_why_doctor_gives() {
+    let w = World::new();
+    owner_set(&w).await;
+    w.host.lightbox.lock().unwrap().refused = Some("the store is locked".into());
+    let why = w.doctor().await["reviews"]["why"].clone();
+    let why = why.as_str().unwrap_or_default();
+    assert!(why.starts_with("`lightbox inbox` failed: ") && why.contains("the store is locked"), "{why}");
+}
+
+#[test]
+fn an_inbox_card_s_key_and_a_look_s_read_back_as_kept() {
+    use factorium_domain::notice::Key;
+    assert_eq!(Key::from(Key::Inbox(1_700_000_000_000).to_string()), Key::Inbox(1_700_000_000_000));
+    assert_eq!(Key::from(Key::Look(7).to_string()), Key::Look(7));
+}
