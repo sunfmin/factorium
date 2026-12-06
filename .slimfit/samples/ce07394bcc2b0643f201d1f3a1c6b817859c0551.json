@@ -1,0 +1,49 @@
+{
+  "tip": "ce07394bcc2b0643f201d1f3a1c6b817859c0551",
+  "from": "62ad5c6b3ee4262a8c49d8c13cbbfd167f7a123f",
+  "pool": 138,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line.rs:283:9: replace App::gate_ended -> Answer<Did> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/push.rs:104:42: replace == with != in App::stack_landed",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/push.rs:39:5: replace pushes -> Result<(), String> with Ok(())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:189:67: replace == with != in App::install_ended",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/push.rs:125:9: replace App::promotions_pushed -> Answer<Vec<Value>> with Answer::new(vec![])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:503:9: replace App::promote_gated -> Answer<Did> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/push.rs:125:9: replace App::promotions_pushed -> Answer<Vec<Value>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:61:9: replace App::stack_pass -> Answer<(Vec<Value>, bool)> with Answer::from_iter([(vec![], false)])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:67:57: replace == with != in App::stack_pass",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:225:9: replace App::cuts_finished -> Answer<Vec<Value>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
