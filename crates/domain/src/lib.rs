@@ -7,6 +7,7 @@
 
 pub mod admission;
 pub mod bump;
+pub mod changes;
 pub mod checkout;
 pub mod daemon;
 pub mod decided;

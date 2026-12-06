@@ -199,6 +199,29 @@ pub fn last_issue(checkout: &str) -> Rows<IssueRow> {
     Rows::of(Query::table(ISSUES).filter("checkout", Op::Eq, checkout).order_by("number", true).limit(1))
 }
 
+/// Every checkout ever listed, on the list now or not.
+pub fn checkouts() -> Rows<CheckoutRow> {
+    Rows::of(Query::table(CHECKOUTS))
+}
+
+/// The table whose row, keyed by a stream of `aggregate`, names what the
+/// stream is of, as factorium's answers name it: an issue's, a worker's.
+pub fn naming(aggregate: &str) -> Option<&'static str> {
+    match aggregate {
+        "issue" => Some(ISSUES),
+        "worker" => Some(WORKERS),
+        _ => None,
+    }
+}
+
+/// The names in such a row: its `checkout` and `number`, and a worker's `worker`.
+pub fn names(row: &Value) -> serde_json::Map<String, Value> {
+    ["worker", "checkout", "number"]
+        .into_iter()
+        .filter_map(|k| row.get(k).filter(|v| !v.is_null()).map(|v| (k.to_owned(), v.clone())))
+        .collect()
+}
+
 /// The workers in `status`, or the live ones, or with `all` every one;
 /// oldest status first.
 pub fn workers(status: Option<WorkerStatus>, all: bool) -> Rows<WorkerRow> {
