@@ -298,3 +298,33 @@ async fn a_worker_parked_at_its_prompt_with_no_declared_wait_goes_back_once_the_
     assert!(told.last().unwrap().contains("#2 (landed as "), "{told:?}");
     assert_eq!(doctor(&w, &wk).await, (json!([]), false));
 }
+
+/// The watch blocks a waiting worker's issue, then tells it so: that word
+/// sends it back to work, and it stays parked behind the block. Its turn
+/// ends at its prompt with no wait declared, and it is not found silent:
+/// the blocker's landing sends it back.
+#[tokio::test]
+async fn a_worker_the_watch_blocks_then_tells_goes_back_from_its_prompt_once_the_blocker_lands() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "blocked").await;
+    w.watch_session(false);
+    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    w.app.worker_escalate(id(&wk), "red twice in a row").await.unwrap();
+    w.app.issue_block("web", 1, 2, Some("needs its fix"), false).await.unwrap();
+    let told = w.app.watch_tell(id(&wk), "Blocked on #2: you are sent back once it lands.", false).await.unwrap();
+    assert_eq!(told["resumed"], true, "{told}");
+    assert_eq!(status(&w, &wk).await, "working");
+    // Its turn ended with no wait declared and no done: idle at its prompt.
+    let cwd = wk["worktree"].as_str().unwrap().to_string();
+    w.claude_session(&cwd, false, (w.app_now() / 1000) as u64);
+    idle_for(&w, 20).await;
+    assert!(!doctor(&w, &wk).await.1, "parked, not silent");
+
+    let t = w.lands("web", 2, "web2").await.tick;
+    assert_eq!(t.resumed.len(), 1, "{t:?}");
+    assert_eq!(t.resumed[0]["resumed"], true, "{t:?}");
+    let said = said(&w, "web", 1).await;
+    assert!(said.last().unwrap().contains("#2 (landed as "), "{said:?}");
+    assert!(said.last().unwrap().contains("git merge origin/proving"), "{said:?}");
+}
