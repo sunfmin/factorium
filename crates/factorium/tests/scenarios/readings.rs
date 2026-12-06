@@ -70,10 +70,11 @@ async fn a_red_landing_is_told_the_hosts_reading_as_its_gate_ran() {
     assert!(red.contains(&said), "{red}");
 }
 
-/// Seen in factorium#613: a day's heavy commands waited 212 s at the median
-/// on readings under every bound, and nothing kept said what held them. Each
-/// run keeps how long the queue held it under each kind of reason
-/// (factorium#685): here the settle after the last start, then the CPU past
+/// Measured from `issue show --steps` over one day of the host: 2784 heavy
+/// runs waited 212 s at the median, their starts on readings under every
+/// bound, and nothing kept said what held them. Each run keeps how long the
+/// queue held it under each kind of reason: here the settle after the last
+/// start, then the CPU past
 /// `cpu_busy_max`. Its row in `issue show --steps` answers both, and `spent`
 /// sums them by reason beside by command.
 #[tokio::test]

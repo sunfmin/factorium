@@ -571,7 +571,7 @@ fn every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_star
 }
 
 /// Each way the host's reading lacks room is its own kind of hold on the
-/// heavy queue (factorium#685): what `held` and `by_reason` name it by.
+/// heavy queue: what `held` and `by_reason` name it by.
 #[test]
 fn each_reason_the_reading_gives_is_its_own_kind_of_hold() {
     use factorium_domain::admission::{Reading, calm, room};

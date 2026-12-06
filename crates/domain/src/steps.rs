@@ -42,8 +42,8 @@ pub struct Run {
     pub queued_ms: i64,
     /// From its grant to its end (to now, if it runs); none if never granted.
     pub ran_ms: Option<i64>,
-    /// How long the queue held it under each kind of reason, ms
-    /// (factorium#685): its wait from the first reason kept; none kept, empty.
+    /// How long the queue held it under each kind of reason, ms:
+    /// its wait from the first reason kept; none kept, empty.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub held: BTreeMap<Held, i64>,
 }

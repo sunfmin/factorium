@@ -77,7 +77,7 @@ pub struct Entry {
 }
 
 /// When the queue began holding a waiting entry for a kind of reason: it
-/// held it so until the next, or its start (factorium#685).
+/// held it so until the next, or its start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldFrom {
     pub at: i64,

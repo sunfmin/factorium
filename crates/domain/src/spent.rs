@@ -118,7 +118,7 @@ impl Parts {
 
 /// Heavy commands waiting: their ms and its ms by command (`by`), and by the
 /// kind of reason the queue held them (`by_reason`, as a run's `held` in
-/// `issue show --steps`; `unknown`: before a reason was kept, factorium#685).
+/// `issue show --steps`; `unknown`: before a reason was kept).
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Queued {
     #[serde(flatten)]

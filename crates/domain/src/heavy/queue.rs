@@ -14,7 +14,7 @@
 
 use uuid::Uuid;
 
-/// Why the queue held a waiting entry, by kind (factorium#685): what
+/// Why the queue held a waiting entry, by kind: what
 /// `issue show --steps` answers on its row as `held`, and `spent` as
 /// `split.heavy_queued.by_reason`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
