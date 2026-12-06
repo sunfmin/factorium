@@ -1,7 +1,7 @@
 //! What a session's screen says stopped it, as each harness reads its own
 //! screen's words.
 
-use factorium_harness::{Harness, Stop};
+use factorium_harness::{Harness, Stop, Wall};
 
 fn screen(lines: &[&str]) -> Vec<String> {
     lines.iter().map(|l| (*l).to_string()).collect()
@@ -15,7 +15,7 @@ fn screen(lines: &[&str]) -> Vec<String> {
 fn kimi_s_five_hour_usage_limit_is_its_quota_wrapped_or_not() {
     let kimi = Harness::read("kimi").unwrap();
     let line = "[provider.api_error] 429 You've reached your 5-hour usage limit. Resets at 21:00.";
-    let quota = |s: &str| Some(Stop::Quota(s.into()));
+    let quota = |s: &str| Some(Stop::Quota(s.into(), None));
     assert_eq!(kimi.stopped(&screen(&["> fix it", line, "~/w  k3"])), quota(line), "on one line");
     let cut = line.find("usage").unwrap();
     let limit = "[provider.api_error] 429 You've reached your 5-hour usage limit";
@@ -41,7 +41,7 @@ fn agy_s_quota_is_its_engine_s_limit_with_its_reset() {
     let wrapped = screen(&[&line[..cut], &line[cut..]]);
     assert_eq!(agy.stopped(&wrapped), limit(line[..cut].trim(), at), "wrapped");
     let untold = "⚠ Individual quota reached. Please upgrade your subscription.";
-    assert_eq!(agy.stopped(&screen(&[untold])), Some(Stop::Quota(untold.into())), "no reset given");
+    assert_eq!(agy.stopped(&screen(&[untold])), Some(Stop::Quota(untold.into(), None)), "no reset given");
     let days = "⚠ Individual quota reached. Resets in 1d3h.";
     assert_eq!(agy.stopped(&screen(&[days])), limit(days, 27 * 3_600_000), "in days");
     assert_eq!(agy.stopped(&screen(&["> fix it", "~/w"])), None);
@@ -78,4 +78,29 @@ fn agy_s_third_party_quota_is_its_claude_and_gpt_window_s_limit() {
     let said = "⚠ Individual quota reached. Please upgrade your subscription to increase your \
                 limits. Resets in 2h50m4s. Error ID: baec577a-f31f-4b6e-8719-29962abbe30f-121";
     assert_eq!(agy.stopped(&individual), limit(said, (2 * 3600 + 50 * 60 + 4) * 1000, None), "1.5.14's, as before");
+}
+
+/// Claude Code's usage-limit dialog (seen on eight workers 2026-12-06): its
+/// account used up, until the time its "continue automatically at" option
+/// names on the host's clock; wrapped as well. Without that option, used up
+/// with no time; with only one of its two lines, no limit at all.
+#[test]
+fn claude_code_s_usage_limit_dialog_is_its_account_used_up_until_its_reset() {
+    let claude = Harness::read("claude-code").unwrap();
+    let stop = "  ❯ 1. Stop and wait for limit to reset";
+    let wait = "    2. Wait here, then continue automatically at Dec 8 at 6am";
+    let credits = "    3. Switch to usage credits";
+    let dialog = screen(&["  What do you want to do?", stop, wait, credits, "  Enter to confirm · Esc to cancel"]);
+    let until = |said: &str, at| Some(Stop::Quota(said.into(), Some(at)));
+    let dec8 = Wall { date: Some((12, 8)), minute: 6 * 60 };
+    assert_eq!(claude.stopped(&dialog), until(stop.trim(), dec8), "as seen");
+    let cut = wait.find("at Dec").unwrap();
+    let wrapped = screen(&[stop, &wait[..cut], &wait[cut..], credits]);
+    assert_eq!(claude.stopped(&wrapped), until(stop.trim(), dec8), "wrapped");
+    let today = screen(&[stop, "    2. Wait here, then continue automatically at 6:30pm", credits]);
+    assert_eq!(claude.stopped(&today), until(stop.trim(), Wall { date: None, minute: 18 * 60 + 30 }), "no date");
+    assert_eq!(claude.stopped(&screen(&[stop, credits])), Some(Stop::Quota(stop.trim().into(), None)), "no time");
+    assert_eq!(claude.stopped(&screen(&[stop, "~/w"])), None, "no credits line");
+    assert_eq!(claude.stopped(&screen(&[credits, "> fix it"])), None, "no stop line");
+    assert_eq!(Harness::read("codex").unwrap().stopped(&dialog), None, "not codex's");
 }

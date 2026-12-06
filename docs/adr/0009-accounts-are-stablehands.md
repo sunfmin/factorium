@@ -34,5 +34,6 @@ just used up.
 ## Consequences
 
 - A worker whose screen says its account is used up ends, its issue
-  starts again, and stablehand is told (`stablehand limit`).
+  starts again, and stablehand is told (`stablehand limit`), with the
+  reset its screen names, where it names one. Nothing answers the screen.
 - `factorium accounts` answers `stablehand status`'s accounts.
