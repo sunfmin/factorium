@@ -7,7 +7,7 @@
 
 use factorium::host::Host;
 use factorium_domain::issue::On;
-use factorium_domain::needs::{Lack, Lacking, RECHECK_MS, Verdict, ask, read_doctor};
+use factorium_domain::needs::{Lack, Lacking, read_doctor};
 use serde_json::json;
 
 use crate::fixture::{World, bounded, paused};
@@ -72,6 +72,17 @@ async fn a_role_with_all_it_needs_or_no_record_starts_and_one_lacking_a_program_
     assert_eq!(started(&tick_checking(&w).await), Some(json!("web#3")));
     assert_eq!(rolesmith_ran(&w, n), Vec::<String>::new(), "a kept verdict is read, not checked again");
 
+    // 15 min on, it still starts at once, checked again beside the tick.
+    w.advance(15);
+    w.app.issue_add_on("web", "Ready later", "body", None, &[], on(&ready)).await.unwrap();
+    let n = ran_so_far(&w);
+    assert_eq!(
+        started(&tick_checking(&w).await),
+        Some(json!("web#4")),
+        "a ready role starts while it is checked again"
+    );
+    assert_eq!(rolesmith_ran(&w, n), [format!("doctor --project {ready} --json")]);
+
     // A program it lacks that rolesmith can install: installed, checked again, and it starts.
     let ios = role(&w, "ios", true);
     w.host.rolesmith.lock().unwrap().lacks_program(&ios, "metal");
@@ -80,7 +91,7 @@ async fn a_role_with_all_it_needs_or_no_record_starts_and_one_lacking_a_program_
     assert_eq!(started(&tick_checking(&w).await), None);
     let doctor = format!("doctor --project {ios} --json");
     assert_eq!(rolesmith_ran(&w, n), [doctor.clone(), format!("tool install --project {ios} --json"), doctor]);
-    assert_eq!(started(&w.tick().await), Some(json!("web#4")));
+    assert_eq!(started(&w.tick().await), Some(json!("web#5")));
     assert_eq!(w.finding(&format!("role:{ios}")).await, None, "nothing is lacking");
 }
 
@@ -110,17 +121,6 @@ async fn no_rolesmith_runs_within_a_tick_and_a_role_is_checked_again_once_its_re
     assert_eq!(started(&tick_checking(&w).await), None, "a changed record holds it for a check");
     assert_eq!(rolesmith_ran(&w, n), [format!("doctor --project {ready} --json")]);
     assert_eq!(started(&w.tick().await), Some(json!("web#2")));
-}
-
-#[test]
-fn a_kept_verdict_is_read_until_what_it_read_changes_and_a_ready_one_is_checked_again_past_its_period() {
-    let ready = Verdict { at: 0, stamp: 1, ready: true };
-    assert_eq!(ask::<i32>(None, &1, 0), (false, true), "never checked: it waits for a check");
-    assert_eq!(ask(Some(&ready), &1, RECHECK_MS - 1), (true, false));
-    assert_eq!(ask(Some(&ready), &1, RECHECK_MS), (true, true), "past its period: it starts, checked again");
-    assert_eq!(ask(Some(&ready), &2, 1), (false, true), "its record or the programs changed");
-    let lacking = Verdict { ready: false, ..ready };
-    assert_eq!(ask(Some(&lacking), &1, 1), (false, true), "lacking: checked each time it is asked");
 }
 
 #[tokio::test]

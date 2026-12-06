@@ -4,15 +4,15 @@
 //! so the watch is handed it, and the role's issues wait.
 //!
 //! The check runs beside the ticks, never in one: `rolesmith doctor` took
-//! 10-36 s on a loaded host (2026-12-07). A start reads the verdict kept
-//! of the last check ([`needs::ask`]) and, where one is due, starts it; the
-//! next tick collects what it found ([`App::roles_checked`]).
+//! 10-36 s on a loaded host (2026-12-07). A start reads what the last check
+//! found and, where one is due, starts it; the next tick collects what it
+//! found ([`App::roles_checked`]).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::SystemTime;
 
 use factorium_domain::daemon::{Daemons, NoteRole, RoleChecked, daemon_id};
-use factorium_domain::needs::{self, Lacking, Verdict};
+use factorium_domain::needs::{self, Lacking};
 use factorium_host::Programs;
 
 use crate::beside::{Task, Work};
@@ -23,6 +23,10 @@ use crate::{Answer, App};
 /// of a program shows.
 pub(crate) type Stamp = Vec<Option<SystemTime>>;
 
+/// How long a role found ready is trusted before it is checked again, though nothing it reads
+/// changed: an optokens Secret taken away shows only to a check.
+const RECHECK_MS: i64 = 15 * 60_000;
+
 /// A role directory's check, running beside the ticks: the directory, when it began and on
 /// what stamp, and what it finds lacking.
 pub(crate) struct RoleCheck {
@@ -32,9 +36,8 @@ pub(crate) struct RoleCheck {
     pub(crate) task: Task<Option<Lacking>>,
 }
 
-fn stamp(dir: &str, path: &[PathBuf]) -> Stamp {
-    let changed = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    std::iter::once(changed(&Path::new(dir).join(needs::RECORD))).chain(path.iter().map(|p| changed(p))).collect()
+fn changed(p: &Path) -> Option<SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
 /// `rolesmith doctor --project <dir>`, and a program it lacks installed (`rolesmith tool
@@ -64,23 +67,22 @@ fn check(programs: &dyn Programs, dir: &str, before: Option<&Lacking>) -> Option
 }
 
 impl App {
-    /// Whether a worker may start with role `dir` now, as the verdict kept of its last check
-    /// says ([`needs::ask`]); a check due is started beside the ticks, never run here. A
-    /// directory without `rolesmith.toml` needs nothing.
+    /// Whether a worker may start with role `dir` now: its last check found it ready, on the
+    /// stamp it reads now. A check due (none kept on this stamp, or past [`RECHECK_MS`]) is
+    /// started beside the ticks, never run here; a role found ready still starts while it runs.
+    /// A directory without `rolesmith.toml` needs nothing.
     pub(crate) async fn role_ready(&self, dir: &str) -> Answer<bool> {
-        if !Path::new(dir).join(needs::RECORD).is_file() {
-            return Ok(true);
-        }
-        let stamp = stamp(dir, &self.host.path());
-        let kept = self.memory.lock().unwrap().roles.get(dir).cloned();
-        let (ready, due) = needs::ask(kept.as_ref(), &stamp, self.now());
+        let Some(record) = changed(&Path::new(dir).join(needs::RECORD)) else { return Ok(true) };
+        let stamp: Stamp = std::iter::once(Some(record)).chain(self.host.path().iter().map(|p| changed(p))).collect();
+        let ready_at = self.memory.lock().unwrap().roles.get(dir).filter(|(_, s)| *s == stamp).map(|(at, _)| *at);
+        let due = ready_at.is_none_or(|at| self.now() - at >= RECHECK_MS);
         if due && !self.beside_any::<RoleCheck>(|c| c.dir == dir) {
             let before = self.state::<Daemons>(daemon_id()).await?.roles.remove(dir);
             let (host, d) = (self.host.clone(), dir.to_string());
             let task = Task::blocking(move || check(host.programs(), &d, before.as_ref()));
             self.beside_add(Work::RoleCheck(RoleCheck { dir: dir.into(), at: self.now(), stamp, task }));
         }
-        Ok(ready)
+        Ok(ready_at.is_some())
     }
 
     /// The role checks that ended: what each found kept as its verdict, and on the daemon for
@@ -90,8 +92,13 @@ impl App {
             let lacking = task.result().await.unwrap_or_else(|e| {
                 Some(Lacking { lacks: Vec::new(), failed: Some(format!("its check panicked: {e}")) })
             });
-            let verdict = Verdict { at, stamp, ready: lacking.is_none() };
-            self.memory.lock().unwrap().roles.insert(dir.clone(), verdict);
+            {
+                let roles = &mut self.memory.lock().unwrap().roles;
+                match lacking {
+                    None => _ = roles.insert(dir.clone(), (at, stamp)),
+                    Some(_) => _ = roles.remove(&dir),
+                }
+            }
             self.submit::<NoteRole>(RoleChecked { dir, lacking }).await?;
         }
         Ok(())
