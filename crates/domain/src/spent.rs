@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::heavy::LineJob;
+use crate::heavy::queue::Held;
 use crate::steps::{Run, Steps};
 use crate::worker::Tokens;
 
@@ -87,8 +88,8 @@ pub struct Totals {
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Split {
     /// Heavy commands of its own waiting in the queue, by command
-    /// (`gate`, `exclusive`, `hold`).
-    pub heavy_queued: Parts,
+    /// (`gate`, `exclusive`, `hold`) and by the kind of reason the queue held them.
+    pub heavy_queued: Queued,
     /// The same, running.
     pub heavy_ran: Parts,
     /// From `done` to the landing's end.
@@ -112,6 +113,23 @@ impl Parts {
     fn add(&mut self, what: &str, ms: i64) {
         self.ms += ms;
         *self.by.entry(what.into()).or_default() += ms;
+    }
+}
+
+/// Heavy commands waiting: their ms and its ms by command (`by`), and by the
+/// kind of reason the queue held them (`by_reason`, as a run's `held` in
+/// `issue show --steps`; `unknown`: before a reason was kept).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Queued {
+    #[serde(flatten)]
+    pub parts: Parts,
+    pub by_reason: BTreeMap<String, i64>,
+}
+
+impl Queued {
+    fn add(&mut self, what: &str, why: Option<Held>, ms: i64) {
+        self.parts.add(what, ms);
+        *self.by_reason.entry(why.map_or("unknown".into(), crate::named)).or_default() += ms;
     }
 }
 
@@ -158,7 +176,7 @@ pub struct Row {
 enum Took {
     Landing(String),
     Ran(&'static str),
-    Queued(&'static str),
+    Queued(&'static str, Option<Held>),
     Park(String),
     Wait(String),
 }
@@ -208,7 +226,7 @@ pub fn spent(issues: &[Issue]) -> Spent {
         reds_by_kind: all.reds.by_kind.clone(),
         to_land_max_ms: to_land.iter().copied().max(),
         to_land_median_ms: median(to_land),
-        heavy_queued_ms: all.split.heavy_queued.ms,
+        heavy_queued_ms: all.split.heavy_queued.parts.ms,
         issue_median_ms: median(all.issues.iter().map(|r| r.ms).collect()),
     };
     all
@@ -241,7 +259,7 @@ impl Split {
                 }
             }
             Took::Ran(what) => self.heavy_ran.add(what, ms),
-            Took::Queued(what) => self.heavy_queued.add(what, ms),
+            Took::Queued(what, why) => self.heavy_queued.add(what, *why, ms),
             Took::Park(why) => self.parks.add(why, ms),
             Took::Wait(why) => self.waits.add(why, ms),
         }
@@ -274,8 +292,7 @@ fn split(a: &Attempt, into: [&mut Split; 2]) {
     }
     for r in &s.heavy {
         let what = command(r);
-        let granted = r.run.started_at.or(r.run.ended_at).unwrap_or(a.to);
-        spans.push((r.run.asked_at, granted, Took::Queued(what)));
+        spans.extend(crate::steps::waits(&r.run, a.to).map(|(why, f, t)| (f, t, Took::Queued(what, why))));
         if let Some(st) = r.run.started_at {
             spans.push((st, r.run.ended_at.unwrap_or(a.to), Took::Ran(what)));
         }

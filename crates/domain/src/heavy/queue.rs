@@ -14,6 +14,50 @@
 
 use uuid::Uuid;
 
+/// Why the queue held a waiting entry, by kind: what
+/// `issue show --steps` answers on its row as `held`, and `spent` as
+/// `split.heavy_queued.by_reason`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+    /// Behind another in its line: the order (holds, resources, urgent, landings).
+    Behind,
+    /// A named resource's slots all held.
+    Resource,
+    /// A named resource down.
+    Down,
+    /// Outside its daily window.
+    Window,
+    /// Asked under rules the queue replaced.
+    Stale,
+    /// The reading too soon after the last start (`heavy_settle`, `heavy_settle_idle`).
+    Settle,
+    /// The CPU past `cpu_busy_max`.
+    Cpu,
+    /// The load past `load_max`.
+    Load,
+    /// Memory under `memory_free_min`.
+    Memory,
+    /// Disk under `disk_floor_gib`.
+    Disk,
+}
+
+impl Held {
+    /// The kind of a reason the host's reading gave (`admission::room`,
+    /// `admission::calm`): each starts with what it lacks, `cpu: …`.
+    pub fn of_reading(why: &str) -> Held {
+        match why.split(':').next() {
+            Some("disk") => Held::Disk,
+            Some("memory") => Held::Memory,
+            Some("load") => Held::Load,
+            _ => Held::Cpu,
+        }
+    }
+}
+
+/// Why an entry is held: its kind, and the reason as said.
+pub type Holds = (Held, String);
+
 /// One entry of the queue, as the rule reads it: the caller's entry says
 /// what the rule needs through this.
 pub trait Queued {
@@ -156,22 +200,23 @@ pub fn may_start<E: Queued>(
     calm: Result<(), String>,
     read_at: i64,
     now: i64,
-) -> Result<(), String> {
+) -> Result<(), Holds> {
     match first {
         Some(e) if e.id() == id => {}
-        Some(e) => return Err(format!("waits behind {}", e.what())),
-        None => return Err("not waiting".into()),
+        Some(e) => return Err((Held::Behind, format!("waits behind {}", e.what()))),
+        None => return Err((Held::Behind, "not waiting".into())),
     }
+    let reading = |why: String| (Held::of_reading(&why), why);
     if running(entries).next().is_none() {
         let waited_out = oldest(entries).is_some_and(|o| now - o.queued_at() > starts.wait);
-        return calm.or_else(|why| if waited_out { Ok(()) } else { Err(why) });
+        return calm.or_else(|why| if waited_out { Ok(()) } else { Err(why) }).map_err(reading);
     }
-    let settle = match room? {
+    let settle = match room.map_err(reading)? {
         Room::Near => starts.settle,
         Room::Idle => starts.idle,
     };
     if read_at <= starts.last || read_at - starts.last < settle {
-        return Err("one start per reading settled after the last start".into());
+        return Err((Held::Settle, "one start per reading settled after the last start".into()));
     }
     Ok(())
 }

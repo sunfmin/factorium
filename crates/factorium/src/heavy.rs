@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use factorium_domain::admission;
 use factorium_domain::heavy::{
-    Ask, Begin, End, EndHeavy, Ends, Enqueue, EnqueueHeavy, Entry, Heavy, HostLoad, Loads, NoteRules, NoteRun, Outcome,
-    Queue, Reading, Rules, Runs, StartHeavy, Window, queue_id,
+    Ask, Begin, End, EndHeavy, Ends, Enqueue, EnqueueHeavy, Entry, Heavy, HeavyEvent, HostLoad, Loads, NoteRules,
+    NoteRun, Outcome, Queue, Reading, Rules, Runs, StartHeavy, Window, queue_id,
 };
 use factorium_domain::settings::Time;
 use factorium_host::{PLACE, Priority, Ran, run};
@@ -605,11 +605,9 @@ impl App {
         let (rules, order, wait) = (self.rules.clone(), settings.order(), settings.ms(Time::QueueWaitBound));
         let at = Reading { read_at, settle, settle_idle, idle, wait, order };
         let load = Some(HostLoad::from(&reading));
-        match self.submit::<StartHeavy>(Begin { id, room, calm, at, rules, load }).await {
-            Ok(()) => Ok(true),
-            Err(r) if r.code == "wait" => Ok(false),
-            Err(r) => Err(r),
-        }
+        // Held, the ask records only a change of the kind of reason it waits for.
+        let events = self.decide::<StartHeavy>(Begin { id, room, calm, at, rules, load }).await?;
+        Ok(events.iter().any(|e| matches!(factorium_domain::tracker::decode(e), Ok(HeavyEvent::HeavyStarted { .. }))))
     }
 
     /// Runs the started `id`'s steps, noting the session each runs in, and
