@@ -797,9 +797,6 @@ pub enum HeavyEvent {
         /// The host's reading as it ended: none, one ended before readings were kept.
         #[serde(default)]
         load: Option<HostLoad>,
-        /// Left unstarted: each time the queue began holding it for another kind of reason.
-        #[serde(default)]
-        held: Vec<HeldFrom>,
     },
     /// The queue began holding the waiting `id` for another kind of reason.
     HeavyHeld { id: Uuid, at: i64, kind: Held },
@@ -1056,13 +1053,11 @@ command!(EndHeavy, "heavy.end", Heavy, End, |_p| queue_id(), |s, p, now| {
     }
     // Whether its place is kept (unstarted, a worker's or a program's) is evolve's.
     let (kept_at, gone) = (p.keeps.then_some(now.0), p.gone.clone().map(|why| (now.0, why)));
-    let held = if e.started_at.is_none() { e.held.clone() } else { Vec::new() };
-    let mut ended = vec![HeavyEvent::HeavyEnded { id: p.id, kept_at, gone, outcome: p.outcome, load: p.load, held }];
+    let mut ended = vec![HeavyEvent::HeavyEnded { id: p.id, kept_at, gone, outcome: p.outcome, load: p.load }];
     let last = |h: &&Entry| h.releasing.is_some() && s.inside(h).all(|c| c.ask.id == p.id);
     for h in s.running().filter(last) {
         let gone = h.releasing.as_ref().and_then(|r| r.gone.clone()).map(|why| (now.0, why));
-        let (id, load) = (h.ask.id, p.load);
-        ended.push(HeavyEvent::HeavyEnded { id, kept_at: None, gone, outcome: None, load, held: Vec::new() });
+        ended.push(HeavyEvent::HeavyEnded { id: h.ask.id, kept_at: None, gone, outcome: None, load: p.load });
     }
     Ok(ended)
 });

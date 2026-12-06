@@ -370,13 +370,8 @@ impl Projection for Tracker {
                         id,
                         json!({ "started_at": at, "start_load": load, "waited_out": waited_out, "held_from": held }),
                     ),
-                    // One that started keeps the reasons its start carried.
-                    HeavyEvent::HeavyEnded { id, outcome, load, held, .. } => {
-                        let mut fields = json!({ "ended_at": at, "outcome": outcome, "end_load": load });
-                        if !held.is_empty() {
-                            fields["held_from"] = json!(held);
-                        }
-                        merge_run(id, fields)
+                    HeavyEvent::HeavyEnded { id, outcome, load, .. } => {
+                        merge_run(id, json!({ "ended_at": at, "outcome": outcome, "end_load": load }))
                     }
                     HeavyEvent::HeavyRuns(_)
                     | HeavyEvent::HeavyHeld { .. }
