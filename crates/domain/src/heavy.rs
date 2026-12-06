@@ -14,7 +14,7 @@ use crate::declared::Kind;
 use crate::{command, id, no};
 
 pub mod queue;
-use queue::Queued;
+use queue::{Held, Holds, Queued};
 
 pub fn queue_id() -> Uuid {
     id("heavy")
@@ -71,6 +71,24 @@ pub struct Entry {
     /// The host's readings at its start, once started.
     #[serde(flatten)]
     pub load: Loads,
+    /// Each time the queue began holding it for another kind of reason, while it waited.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<HeldFrom>,
+}
+
+/// When the queue began holding a waiting entry for a kind of reason: it
+/// held it so until the next, or its start (factorium#685).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldFrom {
+    pub at: i64,
+    pub kind: Held,
+}
+
+/// The spans `held` held an entry granted (or gone) at `until`: each kind
+/// from its time to the next one's, the last to `until`, ms.
+pub fn held_spans(held: &[HeldFrom], until: i64) -> Vec<(Held, i64, i64)> {
+    let ends = held.iter().skip(1).map(|h| h.at).chain([until]);
+    held.iter().zip(ends).map(|(h, to)| (h.kind, h.at, to.max(h.at))).collect()
 }
 
 /// The host's reading as the heavy queue reads it ([`crate::admission::Reading`]):
@@ -447,18 +465,21 @@ impl Queue {
     /// resource, or for its window. Urgent issues pass none over
     /// (ADR 0015, 2026-11-27): the line puts their entries first, and with none
     /// of them waiting the rest start by the ordinary order and room.
-    fn passed_over(&self, e: &Entry, now: i64) -> Option<String> {
+    fn passed_over(&self, e: &Entry, now: i64) -> Option<Holds> {
         if self.stale(e) {
-            return Some(format!("it asks under the rules of {}, which {} replaced", e.ask.rules, self.rules));
+            return Some((
+                Held::Stale,
+                format!("it asks under the rules of {}, which {} replaced", e.ask.rules, self.rules),
+            ));
         }
         if let Some((name, d)) = self.down_for(e) {
-            return Some(format!("waits for {name}, which is down: {}", d.why));
+            return Some((Held::Down, format!("waits for {name}, which is down: {}", d.why)));
         }
         if let Some(name) = self.full_for(e) {
-            return Some(format!("waits for {name}, held by {}", self.held_by(name)));
+            return Some((Held::Resource, format!("waits for {name}, held by {}", self.held_by(name))));
         }
         let window = e.ask.window.filter(|_| e.outside(now));
-        window.map(|w| format!("waits for its window from {}", &w.shown()[..5]))
+        window.map(|w| (Held::Window, format!("waits for its window from {}", &w.shown()[..5])))
     }
 
     /// Resource `name`'s queue at `now`: the entries asking for it but
@@ -496,13 +517,15 @@ impl Queue {
             let mut waiting: Vec<Holding> = Vec::new();
             for (i, e) in line.iter().enumerate() {
                 let why = match i {
-                    0 => self.full_for(e).map(|_| self.passed_over(e, now).unwrap_or_default()),
+                    0 => self.full_for(e).map(|_| self.passed_over(e, now).map(|(_, why)| why).unwrap_or_default()),
                     _ => Some(behind(line[0], e, now, order)),
                 };
                 waiting.push(Holding { why, ..Holding::from(*e) });
             }
             over.sort_by_key(|e| (e.queued_at, e.ask.id));
-            waiting.extend(over.iter().map(|e| Holding { why: self.passed_over(e, now), ..Holding::from(*e) }));
+            waiting.extend(
+                over.iter().map(|e| Holding { why: self.passed_over(e, now).map(|(_, why)| why), ..Holding::from(*e) }),
+            );
             let holders = self.holders(name).map(Holding::from).collect();
             Resource { name: name.into(), rule: self.rule(name), holders, waiting }
         };
@@ -548,7 +571,20 @@ impl Queue {
         at: Reading,
         now: i64,
     ) -> Result<(), String> {
-        let Some(e) = self.waiting().find(|e| e.ask.id == id) else { return Err("not waiting".into()) };
+        self.held_back(id, room, calm, at, now).map_err(|(_, why)| why)
+    }
+
+    /// [`Queue::may_start`], with the kind of why not.
+    pub fn held_back(
+        &self,
+        id: Uuid,
+        room: Result<(), String>,
+        calm: Result<(), String>,
+        at: Reading,
+        now: i64,
+    ) -> Result<(), Holds> {
+        let not_waiting = || (Held::Behind, "not waiting".to_string());
+        let Some(e) = self.waiting().find(|e| e.ask.id == id) else { return Err(not_waiting()) };
         if let Some(why) = self.passed_over(e, now) {
             return Err(why);
         }
@@ -565,8 +601,8 @@ impl Queue {
                 }
                 Rule::Slots(_) => match first {
                     Some(n) if n.ask.id == id => {}
-                    Some(n) => return Err(format!("waits for {name} {}", behind(n, e, now, at.order))),
-                    None => return Err("not waiting".into()),
+                    Some(n) => return Err((Held::Behind, format!("waits for {name} {}", behind(n, e, now, at.order)))),
+                    None => return Err(not_waiting()),
                 },
             }
         }
@@ -740,6 +776,9 @@ pub enum HeavyEvent {
         /// It started past `load_max`, by `queue_wait_bound`.
         #[serde(default)]
         waited_out: bool,
+        /// Each time the queue began holding it for another kind of reason while it waited.
+        #[serde(default)]
+        held: Vec<HeldFrom>,
     },
     /// A running hold given back while its worker's own commands run
     /// inside it: it ends when the last of them ends.
@@ -758,7 +797,12 @@ pub enum HeavyEvent {
         /// The host's reading as it ended: none, one ended before readings were kept.
         #[serde(default)]
         load: Option<HostLoad>,
+        /// Left unstarted: each time the queue began holding it for another kind of reason.
+        #[serde(default)]
+        held: Vec<HeldFrom>,
     },
+    /// The queue began holding the waiting `id` for another kind of reason.
+    HeavyHeld { id: Uuid, at: i64, kind: Held },
     /// A started entry's step runs in session `session`.
     HeavyRuns(Runs),
     /// A daemon under other rules than the queue's started.
@@ -788,7 +832,7 @@ impl Aggregate for Heavy {
                 s.left.retain(|l| !l.of(&ask.what, ask.worker, ask.program));
                 s.entries.push(Entry { ask, queued_at: place.unwrap_or(at), ..Entry::default() })
             }
-            HeavyEvent::HeavyStarted { id, at, load, waited_out } => {
+            HeavyEvent::HeavyStarted { id, at, load, waited_out, .. } => {
                 let mut host = false;
                 for e in s.entries.iter_mut().filter(|e| e.ask.id == id) {
                     (e.started_at, host) = (Some(at), e.asks_for(HOST));
@@ -848,6 +892,10 @@ impl Aggregate for Heavy {
             HeavyEvent::HeavyDown(Downs { down }) => s.down = down,
             HeavyEvent::HeavyMarked { id, urgent } => {
                 s.entries.iter_mut().filter(|e| e.ask.id == id).for_each(|e| e.ask.urgent = urgent)
+            }
+            HeavyEvent::HeavyHeld { id, at, kind } => {
+                let waits = s.entries.iter_mut().filter(|e| e.ask.id == id && e.started_at.is_none());
+                waits.for_each(|e| e.held.push(HeldFrom { at, kind }))
             }
         }
     }
@@ -953,15 +1001,20 @@ command!(StartHeavy, "heavy.start", Heavy, Begin, |_p| queue_id(), |s, p, now| {
         let why = format!("asks under the rules of {}, which {} replaced", p.rules, s.rules);
         return no("stale", why);
     }
-    match s.may_start(p.id, p.room.clone(), p.calm.clone(), p.at, now.0) {
+    match s.held_back(p.id, p.room.clone(), p.calm.clone(), p.at, now.0) {
         Ok(()) => {
             // Holding the host, past `load_max` it starts only once it waited out `queue_wait_bound`:
             // beside anything holding the host a start needs room, which that reading denies.
             let host = |e: &Entry| e.ask.id == p.id && e.asks_for(HOST) && !s.covered(e, HOST);
             let waited_out = p.calm.is_err() && s.entries.iter().any(host);
-            Ok(vec![HeavyEvent::HeavyStarted { id: p.id, at: now.0, load: p.load, waited_out }])
+            let held = s.waiting().find(|e| e.ask.id == p.id).map(|e| e.held.clone()).unwrap_or_default();
+            Ok(vec![HeavyEvent::HeavyStarted { id: p.id, at: now.0, load: p.load, waited_out, held }])
         }
-        Err(why) => no("wait", why),
+        // Held, it waits: recorded only as the kind of reason changes, not at every ask.
+        Err((kind, _)) => {
+            let other = |e: &Entry| e.ask.id == p.id && e.held.last().is_none_or(|h| h.kind != kind);
+            crate::only(s.waiting().any(other), HeavyEvent::HeavyHeld { id: p.id, at: now.0, kind })
+        }
     }
 });
 
@@ -1003,11 +1056,13 @@ command!(EndHeavy, "heavy.end", Heavy, End, |_p| queue_id(), |s, p, now| {
     }
     // Whether its place is kept (unstarted, a worker's or a program's) is evolve's.
     let (kept_at, gone) = (p.keeps.then_some(now.0), p.gone.clone().map(|why| (now.0, why)));
-    let mut ended = vec![HeavyEvent::HeavyEnded { id: p.id, kept_at, gone, outcome: p.outcome, load: p.load }];
+    let held = if e.started_at.is_none() { e.held.clone() } else { Vec::new() };
+    let mut ended = vec![HeavyEvent::HeavyEnded { id: p.id, kept_at, gone, outcome: p.outcome, load: p.load, held }];
     let last = |h: &&Entry| h.releasing.is_some() && s.inside(h).all(|c| c.ask.id == p.id);
     for h in s.running().filter(last) {
         let gone = h.releasing.as_ref().and_then(|r| r.gone.clone()).map(|why| (now.0, why));
-        ended.push(HeavyEvent::HeavyEnded { id: h.ask.id, kept_at: None, gone, outcome: None, load: p.load });
+        let (id, load) = (h.ask.id, p.load);
+        ended.push(HeavyEvent::HeavyEnded { id, kept_at: None, gone, outcome: None, load, held: Vec::new() });
     }
     Ok(ended)
 });

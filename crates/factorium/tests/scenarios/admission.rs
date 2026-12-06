@@ -569,3 +569,25 @@ fn every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_star
     let free = Seen { ready: vec![ReadySeen::default()], reading: room, ..Seen::default() };
     assert_eq!(unstarted(&free, &s, 0), Vec::<String>::new());
 }
+
+/// Each way the host's reading lacks room is its own kind of hold on the
+/// heavy queue (factorium#685): what `held` and `by_reason` name it by.
+#[test]
+fn each_reason_the_reading_gives_is_its_own_kind_of_hold() {
+    use factorium_domain::admission::{Reading, calm, room};
+    use factorium_domain::heavy::queue::Held;
+    use factorium_domain::settings::Settings;
+    let s = Settings::default();
+    let ok = Reading { cpu_busy: 10, load: 10, memory_free: 50, disk_free: 500 * GIB, workers_cpu: 0 };
+    let cases = [
+        (Reading { disk_free: 0, ..ok }, Held::Disk),
+        (Reading { cpu_busy: 99, ..ok }, Held::Cpu),
+        (Reading { cpu_busy: 70, load: 300, ..ok }, Held::Load),
+        (Reading { memory_free: 0, ..ok }, Held::Memory),
+    ];
+    assert_eq!(room(&ok, &s), Ok(()));
+    for (r, kind) in cases {
+        assert_eq!(Held::of_reading(&room(&r, &s).unwrap_err()), kind, "{r:?}");
+    }
+    assert_eq!(Held::of_reading(&calm(&cases[2].0, &s).unwrap_err()), Held::Load);
+}

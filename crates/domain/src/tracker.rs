@@ -117,6 +117,9 @@ pub struct RunRow {
     /// The host's readings at its start and at its end.
     #[serde(flatten)]
     pub load: Loads,
+    /// Each time the queue began holding it for another kind of reason while it waited.
+    #[serde(default, skip_serializing)]
+    pub held_from: Vec<crate::heavy::HeldFrom>,
 }
 
 /// Every heavy command of `worker`'s, and each gate of its landings, as asked.
@@ -363,13 +366,20 @@ impl Projection for Tracker {
                                 "hold": ask.hold_for.is_some(), "asked_at": place.unwrap_or(at) }),
                         )
                     }
-                    HeavyEvent::HeavyStarted { id, at, load, waited_out } => {
-                        merge_run(id, json!({ "started_at": at, "start_load": load, "waited_out": waited_out }))
-                    }
-                    HeavyEvent::HeavyEnded { id, outcome, load, .. } => {
-                        merge_run(id, json!({ "ended_at": at, "outcome": outcome, "end_load": load }))
+                    HeavyEvent::HeavyStarted { id, at, load, waited_out, held } => merge_run(
+                        id,
+                        json!({ "started_at": at, "start_load": load, "waited_out": waited_out, "held_from": held }),
+                    ),
+                    // One that started keeps the reasons its start carried.
+                    HeavyEvent::HeavyEnded { id, outcome, load, held, .. } => {
+                        let mut fields = json!({ "ended_at": at, "outcome": outcome, "end_load": load });
+                        if !held.is_empty() {
+                            fields["held_from"] = json!(held);
+                        }
+                        merge_run(id, fields)
                     }
                     HeavyEvent::HeavyRuns(_)
+                    | HeavyEvent::HeavyHeld { .. }
                     | HeavyEvent::HeavyRules(_)
                     | HeavyEvent::HeavyMarked { .. }
                     | HeavyEvent::HeavyHalted(_)

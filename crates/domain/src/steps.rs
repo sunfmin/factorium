@@ -4,7 +4,12 @@
 //! of its landings' gates ([`crate::tracker::RunRow`]), and its session's
 //! outbox. Each step has its start and end, in ms; one still open, none.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
+
+use crate::heavy::held_spans;
+use crate::heavy::queue::Held;
 
 use crate::outbox::{OutboxEvent, Sender};
 use crate::tracker::RunRow;
@@ -37,13 +42,31 @@ pub struct Run {
     pub queued_ms: i64,
     /// From its grant to its end (to now, if it runs); none if never granted.
     pub ran_ms: Option<i64>,
+    /// How long the queue held it under each kind of reason, ms
+    /// (factorium#685): its wait from the first reason kept; none kept, empty.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub held: BTreeMap<Held, i64>,
 }
 
 impl Run {
     fn of(r: &RunRow, now: i64) -> Run {
         let granted_or = r.started_at.or(r.ended_at).unwrap_or(now);
         let ran_ms = r.started_at.map(|s| (r.ended_at.unwrap_or(now) - s).max(0));
-        Run { run: r.clone(), queued_ms: (granted_or - r.asked_at).max(0), ran_ms }
+        let mut held = BTreeMap::new();
+        for (kind, from, to) in held_spans(&r.held_from, granted_or) {
+            *held.entry(kind).or_default() += to - from;
+        }
+        Run { run: r.clone(), queued_ms: (granted_or - r.asked_at).max(0), ran_ms, held }
+    }
+
+    /// Its wait in spans, each with the kind of reason that held it: none
+    /// before the first reason kept, nor for one asked before reasons were.
+    pub fn waits(&self, now: i64) -> Vec<(Option<Held>, i64, i64)> {
+        let r = &self.run;
+        let granted_or = r.started_at.or(r.ended_at).unwrap_or(now);
+        let first = r.held_from.first().map_or(granted_or, |h| h.at.min(granted_or));
+        let kept = held_spans(&r.held_from, granted_or).into_iter().map(|(k, f, t)| (Some(k), f, t));
+        [(None, r.asked_at, first)].into_iter().chain(kept).filter(|(_, f, t)| f < t).collect()
     }
 }
 

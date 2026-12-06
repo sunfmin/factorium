@@ -69,3 +69,48 @@ async fn a_red_landing_is_told_the_hosts_reading_as_its_gate_ran() {
     let said = format!(r#"the host as it ran: {{"end_load":{reading},"start_load":{reading}}}"#);
     assert!(red.contains(&said), "{red}");
 }
+
+/// Seen in factorium#613: a day's heavy commands waited 212 s at the median
+/// on readings under every bound, and nothing kept said what held them. Each
+/// run keeps how long the queue held it under each kind of reason
+/// (factorium#685): here the settle after the last start, then the CPU past
+/// `cpu_busy_max`. Its row in `issue show --steps` answers both, and `spent`
+/// sums them by reason beside by command.
+#[tokio::test]
+async fn a_command_held_by_the_settle_then_by_the_cpu_keeps_each_kinds_ms() {
+    use crate::fixture::POLL;
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    // Beside what runs, on a reading near the busy limit: the whole `heavy_settle` (30 s).
+    w.running_on().await;
+    w.reads(40, 60);
+    let dir = w.dir.join("held");
+    let line = w.holds(&dir);
+    let cli = w.run();
+    let body = async {
+        let asleep = async || w.until(async || w.clock.asleep() == 1).await;
+        asleep().await;
+        // 10 s on, the CPU past `cpu_busy_max`: held by it for the next 20.5 s.
+        w.reads(40, 99);
+        w.clock.advance(10_000);
+        asleep().await;
+        w.clock.advance(20_000);
+        asleep().await;
+        w.reads(40, 60);
+        w.clock.advance(POLL);
+        until_file(&dir.join("started")).await;
+        std::fs::write(dir.join("release"), "").unwrap();
+    };
+    let both = async { tokio::join!(cli.worker_exclusive(Some(id(&wk)), &dir, &line), body) };
+    let (ran, ()) = tokio::time::timeout(STUCK, both).await.expect("it runs");
+    assert_eq!(ran.unwrap()["ok"], true);
+
+    let held = json!({ "settle": 10_000, "cpu": 20_000 + POLL });
+    let shown = w.app.issue_show_steps("web", 1).await.unwrap();
+    let run = &shown["spent"]["attempts"][0]["steps"]["heavy"][0];
+    assert_eq!(run["held"], held, "{run}");
+    assert_eq!(run["queued_ms"], 30_000 + POLL, "{run}");
+    let queued = w.app.spent_of(Some("web"), Some((1, 1)), None).await.unwrap()["split"]["heavy_queued"].clone();
+    assert_eq!(queued["by_reason"], held, "{queued}");
+    assert_eq!(queued["by"], json!({ "exclusive": 30_000 + POLL }), "{queued}");
+}
