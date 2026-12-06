@@ -86,4 +86,7 @@ async fn doctor_that_cannot_read_the_store_says_so_as_its_one_finding() {
     let what = findings[0]["what"].as_str().unwrap();
     assert!(what.contains("no such column") && what.contains(&*w.data().root().to_string_lossy()), "{what}");
     assert!(doctor["unreadable"].is_string(), "{doctor}");
+    // Read whole, it answers that finding still, at no cursor: there is no log to read one from.
+    let whole = w.app.read_whole(w.app.doctor()).await.unwrap();
+    assert_eq!((whole["unreadable"].is_string(), whole["cursor"].clone()), (true, serde_json::Value::Null), "{whole}");
 }
