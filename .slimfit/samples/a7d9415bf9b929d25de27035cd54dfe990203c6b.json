@@ -1,0 +1,29 @@
+{
+  "tip": "a7d9415bf9b929d25de27035cd54dfe990203c6b",
+  "from": "197bb1a97d3c42ad6246c322490742a5525fa71c",
+  "pool": 83,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/inbox.rs:58:47: replace * with + in read",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/notices.rs:292:53: replace + with * in App::next_digest",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:124:9: replace Notice::card -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/inbox.rs:74:36: replace * with / in App::reviews_view",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/inbox.rs:80:6: delete ! in daily",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

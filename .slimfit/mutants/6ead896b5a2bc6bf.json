@@ -1,0 +1,40 @@
+{
+  "tree": "32522b04941d6d0ef2c0b3d5412daa287fd4905b+0266aa0b67693481",
+  "picker": "codex:01a24cb6-cd61-7f02-8c30-38dda9690d2f:default",
+  "author": "claude-code:0d94a103-bc52-51c9-8001-9dfe3ba4ae22:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/inbox.rs:33:71: replace > with >= in Waiting::quiet",
+        "why": "The scenarios cover fresh and overdue projects but never check a project whose wait equals inbox_quiet.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/feishu.rs:387:14: replace < with <= in waited",
+        "why": "The cards check a three-hour wait but never check that exactly 48 hours is shown as two days.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/inbox.rs:73:45: replace != with == in App::reviews_view",
+        "why": "The scenario checks that next_quiet is a string and would accept a date that falls on the wrong weekday.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/inbox.rs:35:79: delete ! in App::inbox",
+        "why": "The missing-binary scenario bypasses the fallback that reports stdout when lightbox exits unsuccessfully with empty stderr.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:176:13: delete match arm \"inbox\" in Key::parse",
+        "why": "The daily-card scenario checks delivery and slot timing but never checks that a stored inbox key parses back as a typed key.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 213
+}
