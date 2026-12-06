@@ -354,6 +354,9 @@ impl Aggregate for Workers {
     type Event = WorkerEvent;
 
     fn evolve(s: &mut Worker, event: WorkerEvent) {
+        // Parked on its engine's limit, as it stood before this event: the
+        // one park a word that sends it back ends.
+        let on_limit = s.waits_on_limit().is_some();
         if let Some(Standing { status, why, since }) = event.standing() {
             (s.status, s.why, s.since, s.declared) = (status, why, since, None);
         }
@@ -369,8 +372,11 @@ impl Aggregate for Workers {
             }
             WorkerEvent::WorkerLanded { commit, .. } => s.landed = Some(commit),
             WorkerEvent::WorkerWaits { .. } => (s.over_since, s.quiet) = (None, None),
+            // Parked behind its issue's waits, it stays parked: only their
+            // being met, or undone, ends that ([`Unpark`]).
             WorkerEvent::WorkerResumed { .. } => {
-                (s.reds, s.red_tip, s.moved_reds, s.quiet, s.parked) = (0, None, 0, None, false)
+                (s.reds, s.red_tip, s.moved_reds, s.quiet) = (0, None, 0, None);
+                s.parked &= !on_limit;
             }
             WorkerEvent::WorkerParked | WorkerEvent::ParkedBehind { .. } => s.parked = true,
             WorkerEvent::WorkerUnparked => s.parked = false,
