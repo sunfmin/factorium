@@ -25,6 +25,8 @@ pub struct Reading {
     /// The last minute's load average, in percent of the cores.
     pub load: u64,
     pub memory_free: u64,
+    /// Memory used, MiB, as `memory_used_max_mib` measures it.
+    pub memory_used_mib: u64,
     pub disk_free: u64,
     /// The share of the CPU the workers' processes hold, in percent.
     pub workers_cpu: u64,
@@ -36,6 +38,8 @@ struct Limits {
     cpu_busy_max: u64,
     load_max: u64,
     memory_free_min: u64,
+    /// 0: off.
+    memory_used_max_mib: u64,
     disk_floor_gib: u64,
 }
 
@@ -46,6 +50,7 @@ fn limits(s: &Settings) -> Limits {
         cpu_busy_max: s.get(Setting::CpuBusyMax),
         load_max: s.get(Setting::LoadMax),
         memory_free_min: s.get(Setting::MemoryFreeMin),
+        memory_used_max_mib: s.get(Setting::MemoryUsedMaxMib),
         disk_floor_gib: s.get(Setting::DiskFloorGib),
     }
 }
@@ -71,7 +76,16 @@ fn short(r: &Reading, l: Limits) -> Vec<String> {
     if r.memory_free < l.memory_free_min {
         why.push(format!("memory: {}% free, under {}%", r.memory_free, l.memory_free_min));
     }
+    why.extend(over_memory(r, l));
     why
+}
+
+/// Why the host's memory used is past `memory_used_max_mib`, if it is set
+/// and it is: the host's memory guard kills the largest process past its
+/// own bound, and a start then is what it kills.
+fn over_memory(r: &Reading, l: Limits) -> Option<String> {
+    (l.memory_used_max_mib > 0 && r.memory_used_mib > l.memory_used_max_mib)
+        .then(|| format!("memory: {} MiB used, over {} MiB", r.memory_used_mib, l.memory_used_max_mib))
 }
 
 /// Why the host is overloaded, if it is: its load past `load_max` of the
@@ -102,12 +116,14 @@ pub fn room(r: &Reading, s: &Settings) -> Result<(), String> {
 }
 
 /// Whether the host is under its load bound (no load past `load_max`
-/// with the CPU busier than half of `cpu_busy_max`), else why not: the heavy
+/// with the CPU busier than half of `cpu_busy_max`) and its memory used
+/// under `memory_used_max_mib`, else why not: the heavy
 /// queue starts its oldest with nothing running only so (or once it has
 /// waited `queue_wait_bound`), as a gate started on an overloaded host times
 /// what else runs, not itself.
 pub fn calm(r: &Reading, s: &Settings) -> Result<(), String> {
-    overloaded(r, limits(s)).map_or(Ok(()), Err)
+    let l = limits(s);
+    overloaded(r, l).or_else(|| over_memory(r, l)).map_or(Ok(()), Err)
 }
 
 /// Whether the reading is well under the busy limit, at most half of it:

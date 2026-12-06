@@ -111,5 +111,6 @@ impl Load {
 
 /// `r` with nothing left out: the queue's reading.
 fn whole(r: &factorium_host::Reading) -> Reading {
-    Reading { cpu_busy: r.cpu_busy, load: r.load, memory_free: r.memory_free, disk_free: r.disk_free, workers_cpu: 0 }
+    let (memory_free, memory_used_mib) = (r.memory_free, r.memory_used_mib);
+    Reading { cpu_busy: r.cpu_busy, load: r.load, memory_free, memory_used_mib, disk_free: r.disk_free, workers_cpu: 0 }
 }

@@ -66,6 +66,7 @@ settings! {
     CpuBusyMax "cpu_busy_max" 75 Percent "admission and the queue start nothing while the CPU is busier than this";
     LoadMax "load_max" 100 Percent "nor while the last minute's load average is past this share of the cores with the CPU busier than half of `cpu_busy_max` (with half the CPU idle, that load waits on no core): the queue then starts nothing, not even alone, until its oldest has waited `queue_wait_bound`";
     MemoryFreeMin "memory_free_min" 15 Percent "nor while less memory than this is free";
+    MemoryUsedMaxMib "memory_used_max_mib" 0 Mib "nor while more memory than this is used, measured as top's `PhysMem used` (all but the free pages): to keep under the bound of the host's memory guard, a job of the host's that kills the largest process past it; 0: off, until the owner gives the guard's own measure";
     DiskFloorGib "disk_floor_gib" 20 Gib "nor while less disk than this is free; worktrees' target/ are reclaimed";
     WorkersCpuShare "workers_cpu_share" 80 Percent "workers together may hold this much of the CPU";
     WorkersPerCheckout "workers_per_checkout" 6 Count "a checkout with this many live workers, those in landing among them, starts no other but an urgent issue's or a promotion's mutants issue";
@@ -157,6 +158,7 @@ impl Text {
 pub enum Unit {
     Percent,
     Gib,
+    Mib,
     Count,
     Seconds,
 }
@@ -166,6 +168,7 @@ impl Unit {
         match self {
             Unit::Percent => "percent",
             Unit::Gib => "GiB",
+            Unit::Mib => "MiB",
             Unit::Count => "count",
             Unit::Seconds => "seconds",
         }

@@ -42,8 +42,14 @@ async fn memory_disk_and_the_workers_share_each_hold_admission() {
     ready(&w).await;
     w.host.reading.lock().unwrap().memory_free = 5;
     assert!(w.tick().await.held.unwrap().starts_with("memory"));
-    *w.host.reading.lock().unwrap() =
-        factorium::host::Reading { cpu_busy: 10, load: 0, memory_free: 60, disk_free: 5 * GIB, disk_total: 100 * GIB };
+    *w.host.reading.lock().unwrap() = factorium::host::Reading {
+        cpu_busy: 10,
+        load: 0,
+        memory_free: 60,
+        memory_used_mib: 0,
+        disk_free: 5 * GIB,
+        disk_total: 100 * GIB,
+    };
     assert!(w.tick().await.held.unwrap().starts_with("disk"));
     w.host.reading.lock().unwrap().disk_free = 500 * GIB;
     let cores = std::thread::available_parallelism().unwrap().get() as f64;
@@ -322,7 +328,7 @@ async fn settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_th
     let w = World::new();
     let all = w.app.settings_set(None, None).await.unwrap();
     let all = all.as_array().unwrap();
-    assert_eq!(all.len(), 43, "every setting is listed, the text ones among them");
+    assert_eq!(all.len(), 44, "every setting is listed, the text ones among them");
     let unsaid: Vec<_> = all.iter().filter(|s| s["what"].as_str().is_none_or(str::is_empty)).collect();
     assert!(unsaid.is_empty(), "every setting says what it bounds: {unsaid:?}");
     let held = all.iter().find(|s| s["name"] == "held_for").unwrap();
@@ -481,6 +487,7 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
         cpu_busy: 90,
         load: 0,
         memory_free: 60,
+        memory_used_mib: 0,
         disk_free: 18 * GIB + GIB / 2,
         disk_total: 100 * GIB,
     };
@@ -505,6 +512,7 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
         cpu_busy: 10,
         load: 0,
         memory_free: 60,
+        memory_used_mib: 0,
         disk_free: 500 * GIB,
         disk_total: 1000 * GIB,
     };
@@ -544,7 +552,14 @@ fn every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_star
         Entry { ask: Ask { what: "cargo test".into(), ..Ask::default() }, queued_at: 1_000_000, ..Entry::default() };
     let seen = Seen {
         ready: vec![used("web#1"), used("web#2")],
-        reading: Reading { cpu_busy: 10, load: 0, memory_free: 3, disk_free: 500 * GIB, workers_cpu: 90 },
+        reading: Reading {
+            cpu_busy: 10,
+            load: 0,
+            memory_free: 3,
+            memory_used_mib: 0,
+            disk_free: 500 * GIB,
+            workers_cpu: 90,
+        },
         queue: Queue { entries: vec![queued], ..Queue::default() },
         ..Seen::default()
     };
@@ -565,7 +580,7 @@ fn every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_star
     one.ready.push(ReadySeen { issue: "web#3".into(), ..ReadySeen::default() });
     assert!(!unstarted(&one, &s, 1_301_000).iter().any(|w| w.starts_with("kit")));
     // Room, and an issue the kit can start: nothing holds.
-    let room = Reading { memory_free: 50, disk_free: 500 * GIB, ..Reading::default() };
+    let room = Reading { memory_free: 50, memory_used_mib: 0, disk_free: 500 * GIB, ..Reading::default() };
     let free = Seen { ready: vec![ReadySeen::default()], reading: room, ..Seen::default() };
     assert_eq!(unstarted(&free, &s, 0), Vec::<String>::new());
 }

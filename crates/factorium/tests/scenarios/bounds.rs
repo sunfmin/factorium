@@ -22,7 +22,14 @@ async fn held(reading: Reading, procs: Vec<Proc>) -> Option<String> {
     w.tick().await.held
 }
 
-const ROOM: Reading = Reading { cpu_busy: 10, load: 0, memory_free: 60, disk_free: 500 * GIB, disk_total: 1000 * GIB };
+const ROOM: Reading = Reading {
+    cpu_busy: 10,
+    load: 0,
+    memory_free: 60,
+    memory_used_mib: 0,
+    disk_free: 500 * GIB,
+    disk_total: 1000 * GIB,
+};
 
 #[tokio::test]
 async fn each_admission_bound_has_room_at_its_value_and_none_past_it() {
