@@ -416,6 +416,26 @@ async fn an_event_the_tracker_cannot_read_is_a_dead_letter_doctor_names() {
     assert_eq!(dead.expect("named")["what"], "projection tracker has 1 dead letters", "{found}");
 }
 
+/// A dead letter older code left, as it did not know its event's variant (a
+/// CLI process of the old binary, still running through a cut's swap, read
+/// an event the new one wrote), is retried when the daemon starts: the code
+/// running now projects it, and doctor names it no more.
+#[tokio::test]
+async fn a_dead_letter_older_code_left_is_retried_when_the_daemon_starts() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.a_dead_letter_older_code_left();
+    let found = w.app.doctor().await.unwrap();
+    assert!(findings(&found).iter().any(|f| f["key"] == "dead:tracker"), "named first: {found}");
+    w.its_variant_known_now();
+    let started = w.run().daemon_start().await.unwrap();
+    assert_eq!(started["retried"].as_array().map(Vec::len), Some(1), "{started}");
+    let found = w.run().doctor().await.unwrap();
+    assert!(!findings(&found).iter().any(|f| f["key"] == "dead:tracker"), "{found}");
+    let listed = w.run().checkout_list().await.unwrap();
+    assert_eq!(listed[0]["idle_off"], true, "its rows are written: {listed}");
+}
+
 /// Each Decided record has a host-wide number given once, in the order
 /// records come: a comment's and a body's alike. An edit of the body keeps
 /// the numbers of the records it keeps; `decided D<n>` answers one, old or

@@ -475,7 +475,11 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
         );
     }
     for (p, n) in &seen.dead_letters {
-        add(format!("dead:{p}"), format!("projection {p} has {n} dead letters"), "a code fix, then retry them");
+        add(
+            format!("dead:{p}"),
+            format!("projection {p} has {n} dead letters"),
+            "a code fix; the daemon retries them at its next start or swap",
+        );
     }
     for Terminal { handle, title } in &seen.orphans {
         add(
