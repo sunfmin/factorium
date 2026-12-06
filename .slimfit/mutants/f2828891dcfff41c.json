@@ -1,0 +1,28 @@
+{
+  "tree": "4359c22d7f4de4969317db729686b6215e1f4721+24791537073ba327",
+  "picker": "codex:01a24c39-885f-7cf1-bb40-8fb044354d2c:default",
+  "author": "claude-code:85d124dd-e752-5376-b469-91f42d525fc1:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/bump.rs:138:36: replace && with || in Toolchain::read",
+        "why": "The Flux scenario uses only 40-character revisions, so accepting a shorter lowercase hexadecimal revision may go unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/bump.rs:138:81: replace && with || in Toolchain::read",
+        "why": "The installed revisions are all lowercase hexadecimal, so accepting an uppercase hexadecimal digit may go unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/bump.rs:90:5: replace open -> bool with false",
+        "why": "Flux deduplicates through its own title lookup, so its repeat-tick assertions cannot catch duplicate issues for ordinary checkout dependencies.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 74
+}
