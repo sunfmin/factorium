@@ -28,7 +28,7 @@ mod stack;
 pub(crate) use cut::Finishing as CutFinishing;
 pub(crate) use fetch::Fetched;
 pub(crate) use mutants::Listing;
-pub(crate) use push::Pushing;
+pub(crate) use push::{PromotionPush, StackPush};
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Step, Steps};
@@ -524,13 +524,11 @@ impl App {
             each.push((tip.clone(), c.proving.clone(), m.merged.onto.clone()));
         }
         each.push((tip.clone(), c.base.clone(), base));
-        let (gated, of) = (&promotion.gated, &promotion.merged);
-        let did = json!({ "promoted": c.name, "tip": tip, "gated": gated, "merged": of, "load": load });
-        let pushing = self.push_promotion(c, promotion, each, (did, lock));
+        let pushing = self.push_promotion(c, (promotion, load), each, lock);
         if by_hand {
             return self.promotion_pushed(pushing).await;
         }
-        self.beside_add(crate::beside::Work::Push(pushing));
+        self.beside_add(crate::beside::Work::PromotionPush(pushing));
         Ok(Err("its pushes run beside the ticks: the tick that finds them ended records it".into()))
     }
 

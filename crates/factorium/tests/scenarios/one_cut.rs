@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use crate::fixture::{LOOK, STUCK, World, id, until_file, worker};
+use crate::fixture::{STUCK, World, id, until_file, worker};
 
 /// How many times the cut step holding in `dir` started.
 fn runs(dir: &Path) -> usize {
@@ -34,15 +34,7 @@ async fn cut_by_hand_while_the_daemons_cut_runs_is_refused_and_one_version_commi
     w.done(&worker(&w.app).await, "a", "x").await;
     w.gated().await;
     // Lands #1 and promotes it, each pushed beside the ticks, idle: the daemon's cut starts beside them.
-    let mut t = w.tick_alone().await;
-    tokio::time::timeout(STUCK, async {
-        while !dir.join("started").exists() {
-            tokio::time::sleep(LOOK).await;
-            t.then(w.tick_alone().await);
-        }
-    })
-    .await
-    .expect("its cut starts");
+    let t = w.ticks_to(&dir.join("started")).await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
     let refused = w.run().cut("web").await.unwrap();
     assert_eq!(refused["cut"], json!(null), "{refused}");

@@ -115,7 +115,8 @@ macro_rules! kinds {
 kinds! {
     Heavy(crate::heavy::Beside) => |b| b.0.run,
     CutFinish(crate::line::CutFinishing) => |f| f.end,
-    Push(crate::line::Pushing) => |p| p.end,
+    StackPush(crate::line::StackPush) => |p| p.end,
+    PromotionPush(crate::line::PromotionPush) => |p| p.end,
     Listing(crate::line::Listing) => |l| l.said,
     Typing(crate::session::Typing) => |t| t.run,
     Upgrade(crate::upgrade::Upgrading) => |u| u.0,
@@ -130,7 +131,9 @@ impl Work {
             Work::Heavy(_) if !self.moves_line() => Restart::Ends,
             // A line move's steps, a cut's finish, a move's push and a promotion's mutants listed: what each did
             // moves the line once a tick reads it.
-            Work::Heavy(_) | Work::CutFinish(_) | Work::Push(_) | Work::Listing(_) => Restart::Collected,
+            Work::Heavy(_) | Work::CutFinish(_) | Work::StackPush(_) | Work::PromotionPush(_) | Work::Listing(_) => {
+                Restart::Collected
+            }
             // Messages typed at sessions: the next daemon would type them again.
             Work::Typing(_) => Restart::Ended,
             // The upgrade from the tap: its record keeps the next `upgrade_every` away, and what
@@ -145,7 +148,7 @@ impl Work {
     fn moves_line(&self) -> bool {
         match self {
             Work::Heavy(b) => b.1.moves_line(),
-            Work::CutFinish(_) | Work::Push(_) | Work::Listing(_) => true,
+            Work::CutFinish(_) | Work::StackPush(_) | Work::PromotionPush(_) | Work::Listing(_) => true,
             Work::Typing(_) | Work::Upgrade(_) | Work::Repair(_) => false,
         }
     }

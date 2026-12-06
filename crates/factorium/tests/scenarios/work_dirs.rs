@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use factorium_host::Orca;
 use serde_json::Value;
 
-use crate::fixture::{LOOK, STUCK, World, until_file, worker};
+use crate::fixture::{STUCK, World, until_file, worker};
 
 /// How the comment of a work dir factorium made ends, before its maker's pid.
 const MARK: &str = "factorium removes it when this ends (pid ";
@@ -105,14 +105,7 @@ async fn a_cut_runs_in_a_work_dir_named_for_its_version_removed_once_it_is_made(
     one_done(&w).await;
     w.gated().await;
     // It lands, then is promoted, each pushed beside the ticks; then its cut starts.
-    tokio::time::timeout(STUCK, async {
-        while !dir.join("started").exists() {
-            w.tick_alone().await;
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await
-    .expect("its cut starts");
+    w.ticks_to(&dir.join("started")).await;
     runs_in_one(&w, &dir, "cut web v0.1.0", "cut of web v0.1.0").await;
     let did = ends_with_none(&w, &dir).await;
     assert!(did.iter().any(|d| d["cut"] == "web" && d["version"] == "v0.1.0"), "{did:?}");

@@ -33,21 +33,6 @@ async fn lands_alone(w: &World) -> Tick {
     w.until_landed().await
 }
 
-/// Ticks, the clock still, until `path` is there: what they did, as one. A landing's push, then
-/// its promotion's, run beside the ticks before the move that holds at `path` starts.
-async fn ticks_to(w: &World, path: &Path) -> Tick {
-    let mut t = w.tick_alone().await;
-    tokio::time::timeout(STUCK, async {
-        while !path.exists() {
-            tokio::time::sleep(LOOK).await;
-            t.then(w.tick_alone().await);
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("{} is there", path.display()));
-    t
-}
-
 /// The tick after a move's steps ended, which starts its finish beside the ticks (a push, a cut's
 /// tag and install), and the one after that ended, which records it: what they did, as one.
 async fn finished(w: &World) -> Tick {
@@ -91,7 +76,7 @@ async fn a_worker_starts_while_a_cut_runs_beside_the_ticks_and_the_cut_is_then_m
     declares(&w, &dir, "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"{long}\"]\n").await;
     // Lands #1 and promotes it (no slow gate); idle, the cut starts beside the ticks.
     let mut t = lands_alone(&w).await;
-    t.then(ticks_to(&w, &dir.join("started")).await);
+    t.then(w.ticks_to(&dir.join("started")).await);
     assert_eq!(t.landed[0]["landed"], "web#1", "{t:?}");
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
     assert!(!t.lines.iter().any(|l| l["cut"] == "web"), "it runs on: {:?}", t.lines);
@@ -182,7 +167,7 @@ async fn two_workers_land_while_a_cut_waits_on_its_remote_step_and_their_promoti
     let dir = w.dir.join("long");
     declares(&w, &dir, "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"{long}\"]\n").await;
     let one = lands_alone(&w).await.landed[0]["commit"].as_str().expect("#1 lands").to_string();
-    ticks_to(&w, &dir.join("started")).await;
+    w.ticks_to(&dir.join("started")).await;
     done_while_it_runs(&w, 2, &["b", "c"]).await;
     let landed = land_while_it_runs(&w, 2).await;
     let mut issues: Vec<_> = landed.iter().map(|l| l["landed"].as_str().unwrap()).collect();
@@ -306,7 +291,7 @@ async fn a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_wo
         format!("[gate]\nfast = \"{}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n", spoilt_once(&w, &g));
     declares(&w, &dir, &toml).await;
     assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
-    ticks_to(&w, &dir.join("started")).await;
+    w.ticks_to(&dir.join("started")).await;
     done_while_it_runs(&w, 2, &["b"]).await;
     w.advance(1);
     assert!(w.tick_alone().await.landed.is_empty(), "#2's gate runs beside the ticks");
@@ -331,7 +316,7 @@ async fn a_gate_red_on_a_program_no_cut_installed_is_red_though_a_cut_installed_
     );
     declares(&w, &dir, &toml).await;
     assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
-    ticks_to(&w, &dir.join("started")).await;
+    w.ticks_to(&dir.join("started")).await;
     done_while_it_runs(&w, 2, &["b"]).await;
     w.advance(1);
     assert!(w.tick_alone().await.landed.is_empty(), "#2's gate runs beside the ticks");

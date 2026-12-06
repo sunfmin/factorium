@@ -5,6 +5,7 @@
 //! kind starts there: its stack is not looked at, no promotion is carried ([`App::runs`]).
 
 use factorium_domain::checkout::Checkout;
+use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, RecordLanding};
 use factorium_domain::stack::{LandStack, OfLayer, Push};
 use factorium_domain::worker::{Status, Workers};
@@ -16,32 +17,20 @@ use crate::beside::{Task, Work};
 use crate::life::End;
 use crate::{Answer, App};
 
-/// A push of `checkout` running beside the ticks, and what it pushes for.
-pub(crate) struct Pushing {
+/// The push of `checkout`'s stack running beside the ticks, of what lands.
+pub(crate) struct StackPush {
     pub(crate) checkout: String,
-    of: Pushed,
+    push: Push,
     pub(crate) end: Task<Result<(), String>>,
 }
 
-/// What a push is for.
-enum Pushed {
-    /// The landings of a stack.
-    Stack(Push),
-    /// A promotion, holding the checkout's promotion lock until it is recorded; `did`: what it
-    /// answers once pushed.
-    Promotion { promotion: line::Promotion, did: Value, _lock: Held },
-}
-
-impl Pushing {
-    /// Whether it is a push of `checkout`'s stack.
-    pub(crate) fn lands(&self, checkout: &str) -> bool {
-        self.checkout == checkout && matches!(self.of, Pushed::Stack(_))
-    }
-
-    /// Whether it is a push of a promotion of `checkout`.
-    pub(crate) fn promotes(&self, checkout: &str) -> bool {
-        self.checkout == checkout && matches!(self.of, Pushed::Promotion { .. })
-    }
+/// The pushes of a green promotion running beside the ticks, its gate's `load` kept for what it
+/// answers; holding the checkout's promotion lock until it is recorded.
+pub(crate) struct PromotionPush {
+    promotion: line::Promotion,
+    load: Option<Loads>,
+    _lock: Held,
+    pub(crate) end: Task<Result<(), String>>,
 }
 
 /// Each `(sha, branch, requiring)` pushed to origin with `git` in turn, each push requiring the
@@ -58,22 +47,22 @@ impl App {
         let each = [(last.green.clone().expect("landable"), c.proving.clone(), first.on.clone())];
         let git = git.clone();
         let end = Task::blocking(move || pushes(&git, &each));
-        self.beside_add(Work::Push(Pushing { checkout: c.name.clone(), of: Pushed::Stack(push), end }));
+        self.beside_add(Work::StackPush(StackPush { checkout: c.name.clone(), push, end }));
     }
 
-    /// The push of a green `promotion` of `c`, started: `each` in turn, the base last. `did`: what
-    /// it answers once pushed; `lock`: the checkout's promotion lock. The daemon's runs beside the
-    /// ticks ([`App::promotions_pushed`]); by hand, it is waited for ([`App::promotion_pushed`]).
+    /// The pushes of a green `promotion` of `c`, its gate's `load`, started: `each` in turn, the
+    /// base last, holding the checkout's promotion `lock`. The daemon's run beside the ticks
+    /// ([`App::promotions_pushed`]); by hand, they are waited for ([`App::promotion_pushed`]).
     pub(super) fn push_promotion(
         &self,
         c: &Checkout,
-        promotion: line::Promotion,
+        (promotion, load): (line::Promotion, Option<Loads>),
         each: Vec<(String, String, String)>,
-        (did, lock): (Value, Held),
-    ) -> Pushing {
+        lock: Held,
+    ) -> PromotionPush {
         let git = self.host.git(&c.path);
         let end = Task::blocking(move || pushes(&git, &each));
-        Pushing { checkout: c.name.clone(), of: Pushed::Promotion { promotion, did, _lock: lock }, end }
+        PromotionPush { promotion, load, _lock: lock, end }
     }
 
     /// The stack push of `c` that ended, recorded as it answered: what landed, or, refused, why
@@ -82,14 +71,13 @@ impl App {
     /// workers, which would find a landed worker whose terminal was closed gone.
     pub(super) async fn stack_pushed(&self, c: &Checkout) -> Answer<(Vec<Value>, bool)> {
         let mut did = Vec::new();
-        for Pushing { checkout, of, end } in self.beside_collect::<Pushing>(|p| p.lands(&c.name)) {
-            let Pushed::Stack(push) = of else { continue };
+        for StackPush { checkout, push, end } in self.beside_collect::<StackPush>(|p| p.checkout == c.name) {
             match end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
                 Ok(()) => match self.stack_landed(c, &push).await {
                     Ok(landed) => did.extend(landed),
                     Err(e) => {
                         let end = Task::spawn(std::future::ready(Ok(())));
-                        self.beside_add(Work::Push(Pushing { checkout, of: Pushed::Stack(push), end }));
+                        self.beside_add(Work::StackPush(StackPush { checkout, push, end }));
                         return Err(e);
                     }
                 },
@@ -99,7 +87,7 @@ impl App {
                 }
             }
         }
-        Ok((did, self.beside_any::<Pushing>(|p| p.lands(&c.name))))
+        Ok((did, self.beside_any::<StackPush>(|p| p.checkout == c.name)))
     }
 
     /// Records `push` of `c`'s stack pushed: each of its layers landed and its worker ended. One
@@ -131,33 +119,34 @@ impl App {
         Ok(did)
     }
 
-    /// Each promotion whose push ended beside the ticks, recorded as it answered
+    /// Each promotion whose pushes ended beside the ticks, recorded as they answered
     /// ([`App::promotion_pushed`]).
     pub(super) async fn promotions_pushed(&self) -> Answer<Vec<Value>> {
         let mut did = Vec::new();
-        for p in self.beside_collect::<Pushing>(|p| p.promotes(&p.checkout)) {
+        for p in self.beside_collect::<PromotionPush>(|_| true) {
             did.extend(self.promotion_pushed(p).await?.ok());
         }
         Ok(did)
     }
 
-    /// `p`, a promotion's push, recorded once it ended: promoted, its local base following; or,
-    /// refused, why it is retried.
-    pub(super) async fn promotion_pushed(&self, p: Pushing) -> Answer<Did> {
-        let Pushing { checkout, of: Pushed::Promotion { promotion, did: mut promoted, _lock }, end } = p else {
-            return Ok(Err("not a promotion's push".into()));
-        };
+    /// `p`, a promotion's pushes, recorded once they ended: promoted, its local base following;
+    /// or, refused, why it is retried.
+    pub(super) async fn promotion_pushed(&self, p: PromotionPush) -> Answer<Did> {
+        let PromotionPush { promotion, load, _lock, end } = p;
+        let c = self.checkout(&promotion.checkout).await?;
         if let Err(e) = end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
-            return Ok(Ok(json!({ "promotion": checkout, "retry": e })));
+            return Ok(Ok(json!({ "promotion": c.name, "retry": e })));
         }
-        let (c, tip) = (self.checkout(&checkout).await?, promotion.tip.clone());
+        let (tip, gated, merged) = (promotion.tip.clone(), promotion.gated.clone(), promotion.merged.clone());
         self.submit::<line::Promote>(promotion).await?;
-        promoted["local"] = follow_base(&c, &self.host.git(&c.path), &tip).into();
-        Ok(Ok(promoted))
+        let local = follow_base(&c, &self.host.git(&c.path), &tip);
+        Ok(Ok(
+            json!({ "promoted": c.name, "tip": tip, "gated": gated, "merged": merged, "local": local, "load": load }),
+        ))
     }
 
-    /// Whether the push of a promotion of `checkout` runs beside the ticks, ended or not.
+    /// Whether the pushes of a promotion of `checkout` run beside the ticks, ended or not.
     pub(super) fn promotion_pushing(&self, checkout: &str) -> bool {
-        self.beside_any::<Pushing>(|p| p.promotes(checkout))
+        self.beside_any::<PromotionPush>(|p| p.promotion.checkout == checkout)
     }
 }

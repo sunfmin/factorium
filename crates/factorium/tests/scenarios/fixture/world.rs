@@ -297,6 +297,21 @@ impl World {
         t
     }
 
+    /// Ticks, as the daemon ticks, the clock still, until `path` is there: what they did, as one.
+    /// A landing's push, then its promotion's, run beside the ticks before the move that holds at
+    /// `path` starts.
+    pub async fn ticks_to(&self, path: &Path) -> Tick {
+        let mut t = self.tick_alone().await;
+        bounded(&path.display().to_string(), async {
+            while !path.exists() {
+                tokio::time::sleep(LOOK).await;
+                t.then(self.tick_alone().await);
+            }
+        })
+        .await;
+        t
+    }
+
     /// One tick, as the daemon ticks.
     pub async fn tick_alone(&self) -> Tick {
         let t = self.app.tick().await.unwrap();

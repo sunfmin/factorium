@@ -49,7 +49,7 @@ impl App {
         // already ended as it was asked, and lands (or is told) in this pass, as one that ran
         // beside the ticks does. What it would gate or stack waits for the next tick, so it sees no
         // asks: `live`, read before this pass landed or told any, is stale by now.
-        if asked && !self.beside_any::<super::Pushing>(|p| p.lands(&c.name)) {
+        if asked && !self.beside_any::<super::StackPush>(|p| p.checkout == c.name) {
             did.extend(self.stack_pass(c, &git, &[], false).await?.0);
         }
         Ok(did)
