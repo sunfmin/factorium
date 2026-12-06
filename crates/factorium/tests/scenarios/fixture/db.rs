@@ -238,4 +238,20 @@ impl World {
             )
             .unwrap();
     }
+
+    /// An event older code could not read, as a variant it did not know: a
+    /// checkout's idle turned off, written as `IdleTurnedLater`. The tracker
+    /// sets it aside as a dead letter (`HeavyHeld`, v0.1.236, read by v0.1.235).
+    pub fn a_dead_letter_older_code_left(&self) {
+        self.migrate(
+            "INSERT INTO events (id, stream, version, kind, type_version, data, meta) \
+             SELECT lower(hex(randomblob(16))), stream, MAX(version) + 1, 'IdleTurnedLater', 1, '{\"off\":true}', \
+             meta FROM events WHERE stream = (SELECT stream FROM events WHERE kind = 'CheckoutAdded' LIMIT 1);",
+        );
+    }
+
+    /// The code running now knows the variant [`Self::a_dead_letter_older_code_left`] wrote.
+    pub fn its_variant_known_now(&self) {
+        self.migrate("UPDATE events SET kind = 'IdleTurned' WHERE kind = 'IdleTurnedLater';");
+    }
 }

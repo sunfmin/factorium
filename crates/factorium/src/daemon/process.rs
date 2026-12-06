@@ -25,7 +25,8 @@ impl App {
     /// programs it needs (git, orca, and those of the commands stablehand
     /// keeps, else the fallback's) are looked for on its PATH once, and
     /// what is missing is recorded for doctor, not met tick by tick; a
-    /// start it died in the middle of is undone.
+    /// start it died in the middle of is undone; the tracker's dead letters
+    /// are retried by this binary's code.
     pub async fn daemon_start(&self) -> Answer {
         let moved = self.move_commands().await?;
         let mut needed = vec!["git".to_string(), "orca".to_string()];
@@ -47,7 +48,23 @@ impl App {
         self.clear_stacks().await?;
         let freed = self.free_unstarted().await?;
         self.retire_clones()?;
-        Ok(json!({ "path": path, "missing": missing, "freed": freed, "moved": moved }))
+        let retried = self.retry_dead_letters().await?;
+        Ok(json!({ "path": path, "missing": missing, "freed": freed, "moved": moved, "retried": retried }))
+    }
+
+    /// Each of the tracker's dead letters projected again by this binary's
+    /// code: one older code left, as a process of an older binary read an
+    /// event a newer one wrote, goes. Answers the events that projected; one
+    /// that fails again stays, and doctor names it as before.
+    async fn retry_dead_letters(&self) -> Answer<Vec<String>> {
+        let tracker = factorium_domain::tracker::TRACKER;
+        let mut retried = Vec::new();
+        for dead in self.engine.dead_letters(tracker).await? {
+            if self.engine.retry_dead_letter(tracker, dead.event).await? {
+                retried.push(dead.event.to_string());
+            }
+        }
+        Ok(retried)
     }
 
     /// `factorium run`: ticks until `stop` is set (on SIGTERM or SIGINT, as
