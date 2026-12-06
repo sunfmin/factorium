@@ -8,7 +8,9 @@ On 2026-12-06 at 19:36 the host's Homebrew flux-toolchain moved from
 2026.11.29 to 2026.12.06, built from another Flux commit. The verify step
 of agent-cli's skeleton refuses a tree whose flux-rs.git pins differ from
 the rev the installed toolchain was built from, so from then on every
-landing in the 14 Rust checkouts pinning Flux went red. Nothing filed the
+landing in the 14 Rust checkouts pinning Flux went red.
+
+Nothing filed the
 bumps: ADR 0050 follows only a dependency that is a checkout, and Flux is
 none. flux-toolchain has no `[cut]` either: its daily build takes Flux's
 newest nightly, so the rev moves whenever Flux publishes one. The watch
@@ -17,7 +19,7 @@ filed the 13 bumps by hand, after the first red.
 ## Decision
 
 - The Flux a checkout must pin is the one the host has installed: the
-  `"flux"` commit in `share/flux-toolchain/inputs.json` of the keg
+  `"flux"` commit in share/flux-toolchain/inputs.json of the keg
   Homebrew links `sunfmin/tap/flux-toolchain` to, where verify reads it.
   Its version is that keg's.
 - A checkout whose proving tip's `Cargo.toml` pins
