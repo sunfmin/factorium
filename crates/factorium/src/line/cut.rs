@@ -180,7 +180,7 @@ impl App {
 
     /// Records `f`, its finish ended: what it did; or, its record failing, why, and `f` again,
     /// ended as it did.
-    async fn cut_finished(&self, f: Finishing) -> Result<Did, (crate::Refusal, Finishing)> {
+    async fn cut_finished(&self, f: Finishing) -> Result<Did, (crate::Refusal, Box<Finishing>)> {
         let Finishing { cut, _lock, install, end } = f;
         let panicked = |e| Finished { made: Err(format!("its finish panicked: {e}")), keg: None };
         let finished = end.result().await.unwrap_or_else(panicked);
@@ -189,7 +189,9 @@ impl App {
         }
         match self.cut_recorded(cut.clone(), finished.made.clone()).await {
             Ok(did) => Ok(did),
-            Err(e) => Err((e, Finishing { cut, _lock, install, end: Task::spawn(std::future::ready(finished)) })),
+            Err(e) => {
+                Err((e, Box::new(Finishing { cut, _lock, install, end: Task::spawn(std::future::ready(finished)) })))
+            }
         }
     }
 
@@ -227,7 +229,7 @@ impl App {
                 Ok(d) => did.extend(d.ok()),
                 Err((e, f)) => {
                     // Kept for the next tick, with how it ended, and those not yet recorded.
-                    self.beside_add(Work::CutFinish(f));
+                    self.beside_add(Work::CutFinish(*f));
                     ended.for_each(|f| self.beside_add(Work::CutFinish(f)));
                     return Err(e);
                 }
