@@ -68,6 +68,8 @@ pub struct Seen {
     pub notices_failing: std::collections::BTreeMap<crate::notice::Key, crate::notice::Failing>,
     /// The owner chat's last turn, failed, until one goes well; none while it is off.
     pub owner_chat_failed: Option<crate::owner_chat::Failed>,
+    /// The host's memory guard's kills of the last [`KILL_SHOWN`], as its log says them.
+    pub kills: Vec<crate::memguard::Kill>,
 }
 
 /// stablehand, as a start asks it, failing.
@@ -355,6 +357,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     }
     stalls(seen, s, now, &mut add);
     resources(seen, s, now, &mut add);
+    kills(seen, &mut add);
     if let Some((since, why)) = &seen.held
         && now - since >= s.ms(Time::HeldFor)
     {
@@ -531,6 +534,29 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
         );
     }
     f
+}
+
+/// How long a kill by the host's memory guard stays a finding, ms.
+pub const KILL_SHOWN: i64 = 3_600_000;
+
+/// Each kill the host's memory guard made in the last [`KILL_SHOWN`]: what it
+/// killed, and the heavy commands that ran then and run still.
+fn kills(seen: &Seen, add: &mut impl FnMut(String, String, &str)) {
+    for k in &seen.kills {
+        let ran = seen.queue.running().filter(|e| e.started_at.is_some_and(|t| t <= k.at));
+        let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
+        let command: String = k.command.chars().take(200).collect();
+        add(
+            format!("memguard:{}:{}", k.at, k.pid),
+            format!(
+                "the host's memory guard killed {}: {command}; heavy commands that ran then and run still: [{}]",
+                k.line(),
+                ran.join(", ")
+            ),
+            "a red of a run it killed names the kill; nothing to undo. Kills that come again: the setting \
+             `memory_used_max_mib` holds starts under the guard's bound, once the owner gives its measure",
+        );
+    }
 }
 
 /// How long a resource given back because its holder died stays a finding, ms.

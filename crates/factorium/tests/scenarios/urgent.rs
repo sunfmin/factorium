@@ -48,7 +48,8 @@ fn on_a_host_held_at_the_queue_wait_bound_only_an_urgent_start_goes_and_only_the
     let s = Settings::default();
     let q = Queue { entries: vec![workers(1, 0, false)], ..Queue::default() };
     let now = 301_000;
-    let room = Read { cpu_busy: 95, load: 0, memory_free: 60, disk_free: 500 << 30, workers_cpu: 0 };
+    let room =
+        Read { cpu_busy: 95, load: 0, memory_free: 60, memory_used_mib: 0, disk_free: 500 << 30, workers_cpu: 0 };
     let held = admission::admit(&room, &q, now, &s).unwrap_err();
     assert!(held.starts_with("cpu"), "{held}");
     let why = admission::holds(&room, &q, now, &s);

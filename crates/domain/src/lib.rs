@@ -23,6 +23,7 @@ pub mod inbox;
 pub mod issue;
 pub mod kit;
 pub mod line;
+pub mod memguard;
 pub mod mutants;
 pub mod needs;
 pub mod notice;

@@ -1452,6 +1452,9 @@ pub struct FakeHost {
     pub brew: Mutex<FakeBrew>,
     pub reading: Mutex<Reading>,
     pub procs: Mutex<Vec<Proc>>,
+    /// The host's log, as `log show --style compact` prints the lines its
+    /// predicate picks: the memory guard's kills.
+    pub log: Mutex<String>,
     /// Runs each time the processes are read, as every tick does.
     pub reading_procs: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// stablehand: its accounts and the limits reported.
@@ -1510,13 +1513,14 @@ impl FakeHost {
         let (sleeps_take, while_listing) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
         let (bootstrap_refused, lark, while_upgrading) = Default::default();
-        let lightbox = Default::default();
+        let (lightbox, log) = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
             orca,
             brew,
             reading,
             procs,
+            log,
             reading_procs,
             stablehand,
             slimfit,
@@ -1625,6 +1629,7 @@ impl Programs for FakeHost {
             "lark-cli" => self.lark.lock().unwrap().answer(args),
             "lightbox" => self.lightbox.lock().unwrap().answer(args),
             "ps" => Said { ok: true, out: self.brew.lock().unwrap().ps.clone(), err: String::new() },
+            "log" => Said { ok: true, out: self.log.lock().unwrap().clone(), err: String::new() },
             "sleep" => {
                 if let Some(then) = self.while_sleeping.lock().unwrap().take() {
                     then();

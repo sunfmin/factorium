@@ -55,6 +55,7 @@ mod limit;
 mod line;
 mod lines;
 mod manual;
+mod memguard;
 mod moved;
 mod mutants;
 mod needs;

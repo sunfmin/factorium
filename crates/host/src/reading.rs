@@ -16,6 +16,9 @@ pub struct Reading {
     pub load: u64,
     /// Percent of memory free.
     pub memory_free: u64,
+    /// Memory used, MiB: all but the free pages, as top's `PhysMem used`
+    /// says it; unread, 0.
+    pub memory_used_mib: u64,
     /// Bytes free on the disk factorium keeps its data on.
     pub disk_free: u64,
     /// Bytes on that disk.
@@ -31,7 +34,9 @@ pub struct Cpu {
 pub fn read(cpu: &mut Cpu, data: &Path) -> Reading {
     let (disk_free, disk_total) = disk(data).unwrap_or((0, 0));
     let (cpu_busy, load) = (cpu.busy(), load().unwrap_or(0));
-    Reading { cpu_busy, load, memory_free: memory_free().unwrap_or(100), disk_free, disk_total }
+    let (free, used) = memory();
+    let (memory_free, memory_used_mib) = (free.unwrap_or(100), used.unwrap_or(0));
+    Reading { cpu_busy, load, memory_free, memory_used_mib, disk_free, disk_total }
 }
 
 /// The last minute's load average, in percent of the cores; unread, none.
@@ -97,18 +102,46 @@ fn ticks() -> Option<(u64, u64)> {
 }
 
 #[cfg(target_os = "macos")]
+fn memory() -> (Option<u64>, Option<u64>) {
+    (memory_free(), memory_used_mib())
+}
+
+#[cfg(target_os = "macos")]
 fn memory_free() -> Option<u64> {
     crate::shell::output("sysctl", &["-n", "kern.memorystatus_level"]).ok()?.trim().parse().ok()
 }
 
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn memory_used_mib() -> Option<u64> {
+    unsafe extern "C" {
+        fn mach_host_self() -> libc::mach_port_t;
+    }
+    let (mut total, mut size) = (0u64, std::mem::size_of::<u64>());
+    // SAFETY: hw.memsize is a u64, written into `total` of `size` bytes.
+    let read = unsafe {
+        libc::sysctlbyname(c"hw.memsize".as_ptr(), (&raw mut total).cast(), &mut size, std::ptr::null_mut(), 0)
+    };
+    let mut info: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+    let mut count = libc::HOST_VM_INFO64_COUNT;
+    // SAFETY: host_statistics64 writes at most `count` integers into `info`, a vm_statistics64 of that size.
+    let answered =
+        unsafe { libc::host_statistics64(mach_host_self(), libc::HOST_VM_INFO64, (&raw mut info).cast(), &mut count) };
+    // SAFETY: vm_page_size is the kernel's page size, set before main.
+    let free = u64::from(info.free_count) * unsafe { libc::vm_page_size } as u64;
+    (read == 0 && answered == libc::KERN_SUCCESS).then(|| total.saturating_sub(free) >> 20)
+}
+
+/// Percent of memory available, and memory used (all but the free), MiB: /proc/meminfo's, read once.
 #[cfg(not(target_os = "macos"))]
-fn memory_free() -> Option<u64> {
-    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+fn memory() -> (Option<u64>, Option<u64>) {
+    let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let field = |name: &str| -> Option<u64> {
         info.lines().find(|l| l.starts_with(name))?.split_whitespace().nth(1)?.parse().ok()
     };
-    let (available, total) = (field("MemAvailable:")?, field("MemTotal:")?);
-    (total > 0).then(|| available * 100 / total)
+    let (total, available, free) = (field("MemTotal:"), field("MemAvailable:"), field("MemFree:"));
+    let free_pct = total.filter(|t| *t > 0).zip(available).map(|(t, a)| a * 100 / t);
+    (free_pct, total.zip(free).map(|(t, f)| t.saturating_sub(f) >> 10))
 }
 
 #[allow(unsafe_code)]

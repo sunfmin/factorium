@@ -543,11 +543,17 @@ impl App {
         Ok(started.map_or_else(Loads::default, |s| Loads { end_load: load, ..s }))
     }
 
-    /// Ends the started `id`, whose steps ran as `rans`: answers them, with its readings.
-    async fn ended(&self, id: Uuid, rans: Answer<Vec<Ran>>) -> Answer<Done> {
+    /// Ends the started `id`, whose steps ran as `rans`: answers them, with its readings. Red,
+    /// its last step's tail names each kill the host's memory guard made as it ran.
+    async fn ended(&self, id: Uuid, mut rans: Answer<Vec<Ran>>) -> Answer<Done> {
         let outcome = rans.as_deref().ok().and_then(outcome);
         let q = self.state::<Heavy>(queue_id()).await?;
         let started_at = q.running().find(|e| e.ask.id == id).and_then(|e| e.started_at);
+        if let (Some(Outcome::Red | Outcome::TimedOut), Some(from), Ok(rans)) = (outcome, started_at, &mut rans)
+            && let Some(last) = rans.last_mut()
+        {
+            last.tail.push_str(&factorium_domain::memguard::said(&self.kills(from, self.now())));
+        }
         let load = self.end_heavy(End { id, outcome, ..End::default() }).await?;
         rans.map(|rans| Done { rans, load, started_at })
     }

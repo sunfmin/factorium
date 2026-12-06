@@ -144,7 +144,14 @@ impl World {
         let dir = std::env::temp_dir().join("factorium-scenarios").join(Uuid::now_v7().to_string());
         std::fs::create_dir_all(dir.join("repos")).unwrap();
         let clock = Arc::new(ManualClock::new(1_800_000_000_000));
-        let reading = Reading { cpu_busy: 10, load: 0, memory_free: 60, disk_free: 500 * GIB, disk_total: 1000 * GIB };
+        let reading = Reading {
+            cpu_busy: 10,
+            load: 0,
+            memory_free: 60,
+            memory_used_mib: 0,
+            disk_free: 500 * GIB,
+            disk_total: 1000 * GIB,
+        };
         let host = Arc::new(FakeHost::at(&dir, clock.clone(), reading));
         let db = dir.join("data").join(name);
         let app = App::open(&db, "owner", host.clone()).unwrap();
