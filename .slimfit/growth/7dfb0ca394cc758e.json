@@ -1,0 +1,10 @@
+{
+  "tree": "38bc336b19f61ef7677fdd6b4848eac06a130740+d1fba762150c532c",
+  "lines": 90,
+  "serves": "factorium#685",
+  "considered": "reusing the refusal message strings as the reason (no kind enum), keeping the reason only in the waiter's memory, recording reasons for entries that leave unstarted (cut), the Queue::may_start string wrapper (kept: ~20 test call sites read its text)",
+  "reviewer": "codex:01a24ceb-44bf-7180-8b96-4c440ddc5ceb:default",
+  "author": "claude-code:9c9feea5-5f42-57ef-8986-9af91613dd62:opus",
+  "cut": "In crates/domain/src/heavy.rs and crates/domain/src/steps.rs, replace held_spans and Run::waits with one iterator over RunRow that yields the unknown prefix and the recorded spans. Sum known spans for held, preserving zero-duration keys, and filter empty spans in crates/domain/src/spent.rs before assigning time.",
+  "answer": "Done: held_spans and Run::waits are now one steps::waits over RunRow yielding the unknown prefix and the kept spans; Run::of sums the known ones (zero-length keys kept); spent's split already drops empty spans after clipping, so no filter of its own"
+}
