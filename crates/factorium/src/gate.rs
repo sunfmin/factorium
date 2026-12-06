@@ -72,7 +72,7 @@ impl App {
         if !dirty && self.state::<Gates>(record_id(checkout, &tree, kind)).await?.green {
             return Ok(Took::Ran(Gated { green: true, tree, recorded: true, ..Gated::default() }));
         }
-        let gate = self.declared(here, rev)?.gate;
+        let gate = crate::declared_at(here, rev)?.gate;
         let Some((cmd, limit)) = gate.of(&gating) else {
             return Ok(Took::Ran(Gated { green: true, tree, recorded: false, ..Gated::default() }));
         };

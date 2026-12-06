@@ -70,7 +70,7 @@ impl App {
     fn cuts(&self, checkouts: &[Checkout], formula: &str) -> bool {
         checkouts.iter().any(|c| {
             let git = self.host.git(&c.path);
-            let declared = git.sha(&c.fetched_base()).ok().and_then(|tip| self.declared(&git, &tip).ok());
+            let declared = git.sha(&c.fetched_base()).ok().and_then(|tip| crate::declared_at(&git, &tip).ok());
             let cut = declared.and_then(|d| d.cut).and_then(|cut| cut.formula);
             cut.is_some_and(|f| f.rsplit('/').next() == Some(formula))
         })

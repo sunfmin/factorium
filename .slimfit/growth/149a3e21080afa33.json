@@ -1,0 +1,10 @@
+{
+  "tree": "2548d251427fe01f4ebf2c65280b5c1bb3b80371+e8e8b7647466b3ad",
+  "lines": 121,
+  "serves": "factorium#682",
+  "considered": "Reused beside.rs's Task/Work registry and push.rs's start-then-collect shape instead of a new mechanism; split workdir.rs's work_dir/work_dir_done into a Dirs handle rather than copy them for the thread; reused stack_on's body as merge_onto rather than keeping both.",
+  "reviewer": "codex:01a24d21-9a13-7a52-b943-6fd6179fee85:default",
+  "author": "claude-code:fa8851a2-de59-55c6-9eb2-1bd537154c52:opus",
+  "cut": "crates/factorium/src/beside.rs: keep the explicit restart rules for typing, upgrades and repairs, then reuse moves_line for the remaining restart decisions. crates/factorium/src/lib.rs: migrate App::declared callers to declared_at and delete the forwarding method. crates/factorium/src/line/stack.rs and crates/factorium/src/workdir.rs: reuse a single per-checkout merge predicate for collection and sweeping, and have stackings_ended query beside_any directly so stackings and its allocated list can go.",
+  "answer": "Made all three cuts: restart() falls back on moves_line; App::declared deleted, its 14 callers call declared_at; one predicate App::stacking(checkout) serves the collection and the sweep, stackings() gone. The rest is the merge's move to a thread (the Merging/Merge/Onto types and merge_each) and the Dirs split it needs."
+}

@@ -55,11 +55,11 @@ async fn done_on_a_branch_that_conflicts_with_the_tip_is_red_on_its_tick_while_a
     w.two_at_work().await;
     w.push_by_hand("web", "proving", "README", "theirs\n");
     w.done(&w.worker_on("web", 1).await, "one.txt", "x").await;
-    let t = w.tick_alone().await;
+    let t = w.tick_stacked().await;
     assert!(t.landed.is_empty() && w.app.moves_run(), "#1's fast gate runs beside: {:?}", t.landed);
 
     w.done(&w.worker_on("web", 2).await, "README", "mine\n").await;
-    let t = w.tick_alone().await;
+    let t = w.tick_stacked().await;
     let red = red_of(&w, &t.landed, 2).await.unwrap_or_else(|| panic!("#2 red now: {:?}", t.landed));
     assert!(red.contains("does not merge") && red.contains("conflicts in: README"), "no gate ran: {red}");
     assert_eq!(w.worker_on("web", 2).await["status"], "working");
@@ -111,7 +111,7 @@ async fn a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_it
     w.done(&w.worker_on("web", 2).await, "two.txt", "x").await;
 
     // Both gates run at once: #2's starts beside #1's past the queue's settle.
-    assert!(w.tick_alone().await.landed.is_empty());
+    assert!(w.tick_stacked().await.landed.is_empty());
     w.advance(1);
     assert!(w.tick_alone().await.landed.is_empty());
     std::fs::write(hold.join("release"), "").unwrap();
@@ -140,7 +140,7 @@ async fn a_merge_check_git_refuses_is_red_in_gits_words() {
     w.git(&tree, &["branch", "-qf", &branch, "alone"]).unwrap();
     w.git(&tree, &["checkout", "-q", &branch]).unwrap();
     w.app.worker_done(crate::fixture::id(&wk), None).await.unwrap();
-    let t = w.tick_alone().await;
+    let t = w.tick_stacked().await;
     let red = red_of(&w, &t.landed, 1).await.unwrap_or_else(|| panic!("red: {:?}", t.landed));
     assert!(red.contains("does not merge") && red.contains("unrelated histories"), "{red}");
 }
@@ -160,7 +160,10 @@ async fn a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_con
     std::fs::write(&hook, format!("#!/bin/sh\n{}\n", w.holds(&hold))).unwrap();
     std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let tip = w.remote_tip("web", "proving");
-    let t = w.tick_alone().await;
+    // The tick that merges both beside the ticks, then the one that stacks #1 and asks its gate.
+    let mut t = w.tick_alone().await;
+    assert!(bounded("their merges ending", w.app.stackings_ended()).await);
+    t.then(w.tick_alone().await);
     assert!(t.landed.is_empty(), "#1's gate runs beside, #2 merges onto the tip: {:?}", t.landed);
     bounded("#1's gate ending", w.app.held_ended()).await;
     let t = w.tick_alone().await;
