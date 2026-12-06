@@ -163,3 +163,25 @@ async fn a_timeout_short_of_a_whole_poll_answers_at_the_timeout_not_the_poll_aft
     let answer = bounded("the wait ending", async { tokio::join!(waiting, driving).0 }).await.unwrap();
     assert_eq!((answer["outcome"].clone(), answer["code"].clone()), (json!("timeout"), json!(5)));
 }
+
+#[tokio::test]
+async fn with_a_timeout_far_off_it_still_reads_the_log_once_a_poll_not_more() {
+    let w = two_at_work().await;
+    let run = w.run();
+    let waiting = run.issue_wait("web", &[1], Until::Any, Some(10 * POLL_MS));
+    tokio::pin!(waiting);
+    let short_of_a_poll = async {
+        w.until(async || w.clock.asleep() > 0).await;
+        w.lands("web", 1, "a").await;
+        // A millisecond on, short of the poll: the waiter sleeps on, unanswered.
+        w.clock.advance(1);
+        w.until(async || w.clock.asleep() > 0).await;
+    };
+    tokio::select! {
+        _ = &mut waiting => panic!("the wait answered before its poll of the log"),
+        () = short_of_a_poll => {}
+    }
+    w.clock.advance(POLL_MS - 1);
+    let answer = bounded("the wait ending", waiting).await.unwrap();
+    assert_eq!(answer["outcome"], "landed");
+}
