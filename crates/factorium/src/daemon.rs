@@ -318,16 +318,34 @@ impl App {
     /// checkout by git rev behind what [`bump::target`] moves it to (that
     /// one's latest cut, where it declares a cut; else its base tip), while
     /// none is open. Read from refs as last fetched: no fetch of its own.
+    /// And one to bump Flux, in each that pins it at another rev than the
+    /// host's flux-toolchain was built from, or the open one retargeted
+    /// ([`bump::flux`]).
     async fn bumps(&self, checkouts: &[Checkout]) -> Answer<Vec<Value>> {
         let mut filed = Vec::new();
+        // Read once a tick, and only once a checkout pins Flux.
+        let mut toolchain = None;
         for c in checkouts {
             let proving = c.fetched_proving();
             let pins = self.host.git(&c.path).shown(&proving, "Cargo.toml").map(|t| bump::pins(&t)).unwrap_or_default();
             if pins.is_empty() {
                 continue;
             }
-            let open: Vec<String> =
-                self.rows(tracker::issues(Some(&c.name), false)).await?.into_iter().map(|r| r.title).collect();
+            let open: Vec<(u64, String)> = self
+                .rows(tracker::issues(Some(&c.name), false))
+                .await?
+                .into_iter()
+                .map(|r| (r.number, r.title))
+                .collect();
+            if pins.iter().any(|p| bump::same_repo(&p.url, bump::FLUX))
+                && let Some(built) = toolchain.get_or_insert_with(|| self.toolchain())
+                && let Some(b) = bump::flux(&pins, built, &open)
+            {
+                filed.push(match b.number {
+                    Some(n) => self.issue_edit(&c.name, n, Some(&b.title), Some(&b.body)).await?,
+                    None => self.issue_add(&c.name, &b.title, &b.body, false, &[]).await?,
+                });
+            }
             for d in checkouts.iter().filter(|d| d.name != c.name && !bump::open(&d.name, &open)) {
                 let git = self.host.git(&d.path);
                 let Some(pin) = git.origin().ok().and_then(|u| pins.iter().find(|p| bump::same_repo(&p.url, &u)))
@@ -347,6 +365,13 @@ impl App {
             }
         }
         Ok(filed)
+    }
+
+    /// The Flux the host has installed, read where verify reads it: the
+    /// inputs its linked keg records. None while it is not installed.
+    fn toolchain(&self) -> Option<bump::Toolchain> {
+        let (keg, version) = self.host.brew().linked_keg(bump::TOOLCHAIN)?;
+        bump::Toolchain::read(&version, &std::fs::read_to_string(keg.join(bump::TOOLCHAIN_INPUTS)).ok()?)
     }
 
     /// Each worker the watch parked behind what its issue waits for, idle

@@ -58,5 +58,6 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0050-a-dependency-that-cuts-is-followed-at-its-cuts.md" = "adr"
 "docs/adr/0051-past-the-load-bound-nothing-starts-not-even-alone.md" = "adr"
 "docs/adr/0052-the-load-bound-holds-only-while-the-cpu-is-busy.md" = "adr"
+"docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md" = "adr"
 "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md" = "adr"
 "GLOSSARY.md" = "glossary"

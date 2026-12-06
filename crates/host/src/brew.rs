@@ -90,6 +90,14 @@ impl Brew<'_> {
         Path::new(cellar.trim()).join(version.strip_prefix('v').unwrap_or(version)).canonicalize().ok()
     }
 
+    /// The keg Homebrew links `formula` to (its opt link, canonical) and that keg's version,
+    /// if it is installed.
+    pub fn linked_keg(&self, formula: &str) -> Option<(PathBuf, String)> {
+        let keg = Path::new(self.brew(&["--prefix", formula]).ok()?.trim()).canonicalize().ok()?;
+        let version = keg.file_name()?.to_str()?.to_string();
+        Some((keg, version))
+    }
+
     /// The programs of every keg of `formula` Homebrew has in its cellar: what an install of it
     /// unlinks as it runs.
     pub fn programs(&self, formula: &str) -> Vec<String> {
