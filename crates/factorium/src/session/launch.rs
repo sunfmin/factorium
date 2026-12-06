@@ -41,6 +41,11 @@ const WATCH_RULES: &str = include_str!("watch_rules.md");
 /// change nothing, as a repo's gate reads it (docs/adr/0026).
 const TRACKER_READS: [&str; 2] = ["show", "list"];
 
+/// The top-level commands a worker runs too, whatever their arguments: they
+/// read the host and change nothing, as an issue that files a measurement
+/// asks its worker to read them (docs/adr/0026).
+const HOST_READS: [&str; 4] = ["spent", "doctor", "workers", "changes"];
+
 /// Who runs a command, by the environment its session was started with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Caller {
@@ -83,14 +88,15 @@ impl Caller {
 
     /// Refuses the top command `command` (`worker`, `issue`, …), its
     /// subcommand `sub` (`show`, or "" for none), if it may not run it: a
-    /// worker runs only `worker` and the tracker's reads ([`TRACKER_READS`]),
-    /// and only the watch `watch`.
+    /// worker runs only `worker`, the tracker's reads ([`TRACKER_READS`])
+    /// and the host's ([`HOST_READS`]), and only the watch `watch`.
     pub fn may_run(&self, command: &str, sub: &str) -> Answer<()> {
         match (command, self) {
             ("worker" | "guard", _) => Ok(()),
             // A gate run under a worker carries its environment: a read of the
             // tracker answers it as it answers the landing's gate, which carries none.
             ("issue", Caller::Worker(_)) if TRACKER_READS.contains(&sub) => Ok(()),
+            (read, Caller::Worker(_)) if HOST_READS.contains(&read) => Ok(()),
             // The watch lives under the daemon: stopping it ends the watch too.
             ("stop", Caller::Worker(_) | Caller::Watch) => Err(Refusal::new(
                 "guarded",
@@ -99,7 +105,12 @@ impl Caller {
             )),
             (_, Caller::Worker(_)) => Err(Refusal::new(
                 "guarded",
-                "a worker runs only `factorium worker …` and the tracker's reads, `issue show` and `issue list`",
+                format!(
+                    "a worker runs only `factorium worker …`, the tracker's reads ({}) and the host's ({}); \
+                     a worker writes only its own issue, through `factorium worker …`",
+                    TRACKER_READS.map(|s| format!("`issue {s}`")).join(", "),
+                    HOST_READS.map(|s| format!("`{s}`")).join(", "),
+                ),
             )),
             ("watch", Caller::Owner) => Err(Refusal::new("guarded", "only the watch runs `factorium watch …`")),
             _ => Ok(()),

@@ -423,6 +423,11 @@ fn a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands() {
     assert!(ok, "{answer}");
     let (ok, answer) = run_with(&dir, &worker, &["issue", "show", "web", "1", "--brief"]);
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_issue")), "{answer}");
+    // So do the reads that change nothing: a measurement issue asks its worker to read them.
+    for read in [&["spent", "--since", "24h"][..], &["doctor"], &["workers"], &["changes", "--limit", "0"]] {
+        let (ok, answer) = run_with(&dir, &worker, read);
+        assert!(ok, "{read:?}: {answer}");
+    }
     for write in
         [&["issue", "comment", "web", "1", "x"][..], &["issue", "close", "web", "1"], &["issue", "wait", "web", "1"]]
     {
@@ -529,6 +534,10 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
         "the tracker's reads"
     );
     assert_eq!(hook("factorium issue comment web 1 x", true), Some(2));
+    // The reads that change nothing answer a worker too, as a measurement issue asks it to read them.
+    assert_eq!(hook("factorium spent --since 24h && factorium doctor", true), Some(0), "the worker's reads");
+    assert_eq!(hook("factorium spent factorium 198..222 && factorium workers && factorium changes", true), Some(0));
+    assert_eq!(hook("factorium decided D1 --overrule x", true), Some(2));
     assert_eq!(hook("git push origin HEAD", true), Some(2));
     // Only what runs as a command counts: a word that names factorium is no command.
     assert_eq!(hook("cargo test -p factorium && factorium worker exclusive -- make", true), Some(0));
