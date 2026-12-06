@@ -200,3 +200,14 @@ async fn a_flux_pin_unlike_the_installed_toolchains_rev_gets_one_bump_retargeted
     w.app.issue_close("app", number, "bumped").await.unwrap();
     assert!(w.tick().await.bumped.is_empty(), "pinned at the toolchain's rev");
 }
+
+#[test]
+fn a_toolchain_is_read_only_at_a_full_lowercase_commit() {
+    use factorium_domain::bump::Toolchain;
+    let read = |rev: &str| Toolchain::read("2026.12.06", &format!("{{\"flux\": \"{rev}\"}}"));
+    let full = "6f28665babc3ee1b37868e40e410e635985060ba";
+    assert_eq!(read(full), Some(Toolchain { version: "2026.12.06".into(), rev: full.into() }));
+    assert_eq!(read("6f28665"), None, "a short commit");
+    assert_eq!(read(&full.to_uppercase()), None, "uppercase hex");
+    assert_eq!(read(&full.replace('a', "g")), None, "not hex");
+}
