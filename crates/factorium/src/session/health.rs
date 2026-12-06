@@ -110,6 +110,8 @@ impl App {
             Sight::Limit { window, .. } => window.clone(),
             _ => None,
         };
+        // A used-up account's reset, where its screen named one, is told.
+        let resets = matches!(sight, Sight::Quota(_, Some(_)));
         let issue = self.issue(&live.started.checkout, live.started.number).await?;
         let blocked = self.blockers(&issue).await?.iter().any(|w| w.met.is_none());
         let seen = Observation { worker, sight, load, quiet, heavy, blocked, evidence, settings: s.clone() };
@@ -122,7 +124,7 @@ impl App {
                 Ok(Some(json!({ "worker": worker, "waits": why })))
             }
             Verdict::UsedUp { said, until } => {
-                let unbooked = self.rest(&live.started, until, false, None).await?;
+                let unbooked = self.rest(&live.started, until, resets, None).await?;
                 self.end_worker(worker, End::because(format!("its account is used up: {said}"), true)).await?;
                 Ok(Some(unbooked_in(json!({ "worker": worker, "ended": "quota", "said": said }), unbooked)))
             }

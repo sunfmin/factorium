@@ -18,7 +18,7 @@ mod turn;
 
 pub use ask::{Ask, Asked};
 pub use chat::{Asking, Chat, Ending, Given, Question, SessionTurn, Turns};
-pub use harness::{Call, Handed, Harness, Stop, Which};
+pub use harness::{Call, Handed, Harness, Stop, Wall, Which};
 pub use line::{quoted, secrets_file};
 pub use start::{Home, Kept, Launch, RULES, SKILLS, Start};
 pub use turn::Turn;

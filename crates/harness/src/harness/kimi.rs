@@ -235,7 +235,7 @@ impl Kind for Kimi {
     }
 
     fn stopped(screen: &[String]) -> Option<Stop> {
-        account_quota(screen).map(Stop::Quota)
+        account_quota(screen).map(|said| Stop::Quota(said, None))
     }
 
     /// Where Kimi keeps the sessions of every worktree: one index names each

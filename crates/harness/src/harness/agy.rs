@@ -415,7 +415,7 @@ fn quota(screen: &[String]) -> Option<Stop> {
             let window = windows.map(|(five, week)| if resets_in_ms <= FIVE_HOURS_MS { five } else { week });
             Stop::Limit { said, resets_in_ms, window }
         }
-        None => Stop::Quota(said),
+        None => Stop::Quota(said, None),
     })
 }
 

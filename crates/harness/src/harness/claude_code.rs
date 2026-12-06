@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer};
 
 use super::session::{self, json_lines};
 use super::store::Layout;
-use super::{Dialog, Kind, Link, Login, Stop};
+use super::{Dialog, Kind, Link, Login, Stop, Wall};
 use crate::ask::{Asked, Headless};
 use crate::chat::{Asking, Chat, Ending, Given, SessionTurn, Turns};
 use crate::harness::{Call, Harness};
@@ -44,6 +44,52 @@ macro_rules! auto_mode_setup_off {
 /// never reached them): each dismissed by Escape.
 const ASKS_MIDWAY: &[Dialog] =
     &[Dialog { asks: "Teach auto mode about your environment?", keys: "Esc to cancel", dismiss: "\x1b" }];
+/// Claude Code's usage-limit dialog (seen on eight workers 2026-12-06),
+/// which it opens once its account's limit is met: both these lines, wrapped
+/// or not, make it. One of its options spends money: nothing ever answers it.
+const LIMIT_LINES: [&str; 2] = ["Stop and wait for limit to reset", "Switch to usage credits"];
+/// The dialog's option that names its reset: `… continue automatically at
+/// Dec 8 at 6am`, on the host's clock.
+const LIMIT_RESET: &str = "continue automatically at ";
+const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/// The time `text` opens with, as Claude Code names one: `Dec 8 at 6am`,
+/// `6:30pm`, `18:00`.
+fn wall(text: &str) -> Option<Wall> {
+    let mut words = text.split(' ').map(|w| w.trim_end_matches([',', '.', ')']).to_lowercase()).peekable();
+    let month = words.peek().and_then(|w| MONTHS.iter().position(|m| w.len() >= 3 && w.starts_with(m)));
+    let date = match month {
+        Some(m) => {
+            words.next();
+            let day: u8 = words.next()?.parse().ok().filter(|d| (1..=31).contains(d))?;
+            words.next_if(|w| w == "at");
+            Some((m as u8 + 1, day))
+        }
+        None => None,
+    };
+    let mut time = words.next()?;
+    if let Some(half) = words.next_if(|w| w == "am" || w == "pm") {
+        time.push_str(&half);
+    }
+    Some(Wall { date, minute: minute_of(&time)? })
+}
+
+/// `6am`, `6:30pm` or `18:00` as the minute of the day.
+fn minute_of(time: &str) -> Option<u32> {
+    let (clock, half) = match time.strip_suffix("am").or_else(|| time.strip_suffix("pm")) {
+        Some(clock) => (clock, Some(time.ends_with("pm"))),
+        None => (time, None),
+    };
+    let (h, m) = clock.split_once(':').map_or((clock, "0"), |(h, m)| (h, m));
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    let h = match half {
+        Some(pm) if (1..=12).contains(&h) => h % 12 + if pm { 12 } else { 0 },
+        None if h < 24 && clock.contains(':') => h,
+        _ => return None,
+    };
+    (m < 60).then_some(h * 60 + m)
+}
+
 /// Turns off Claude Code's prompt suggestions: the grey ghost text it puts in
 /// the prompt box once a turn ends. A session, an interactive session and the asking session
 /// have nobody at that prompt, and whoever reads their screen could take the
@@ -362,8 +408,15 @@ impl Kind for ClaudeCode {
         super::tool_call(described, "Bash")
     }
 
-    fn stopped(_screen: &[String]) -> Option<Stop> {
-        None
+    /// Its usage-limit dialog: its account used up, the dialog's first line
+    /// its words, until the reset it names, if it names one.
+    fn stopped(screen: &[String]) -> Option<Stop> {
+        let flat = screen.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+        if !LIMIT_LINES.iter().all(|l| flat.contains(l)) {
+            return None;
+        }
+        let row = screen.iter().map(|l| l.trim()).find(|l| l.contains(LIMIT_LINES[0]));
+        Some(Stop::Quota(row.unwrap_or(LIMIT_LINES[0]).into(), flat.split(LIMIT_RESET).nth(1).and_then(wall)))
     }
 
     /// Sessions are filed under the directory Claude Code starts in, the
