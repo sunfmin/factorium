@@ -1,0 +1,49 @@
+{
+  "tip": "61cde432ffb6a3fae5d5e6a336b239d9ebc511e2",
+  "from": "41299854b13bcf8cfc534aa75210a952c1ac2cbd",
+  "pool": 165,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/lib.rs:305:5: replace declared_at -> Answer<Declared> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:194:9: replace App::stacking -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:70:9: replace App::stack_pass -> Answer<(Vec<Value>, bool)> with Answer::from_iter([(vec![], true)])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:181:9: replace App::merging -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:133:9: replace App::stack_start -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:66:9: replace App::gate -> Answer<Took<Gated>> with Answer::from_iter([Took::from(Default::default())])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:379:5: replace merge_onto -> Answer<Merge> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:119:9: replace Dirs::make -> Answer<Git> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:66:9: replace App::gate -> Answer<Took<Gated>> with Answer::new(Took::new(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:325:9: replace App::bumps -> Answer<Vec<Value>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

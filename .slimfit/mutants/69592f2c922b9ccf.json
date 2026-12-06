@@ -1,0 +1,40 @@
+{
+  "tree": "61cde432ffb6a3fae5d5e6a336b239d9ebc511e2+d1fba762150c532c",
+  "picker": "codex:01a24d64-c818-7333-b24f-8dc1bf5208cd:default",
+  "author": "claude-code:97f71ad4-ee80-5817-8de4-e488951372ba:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/beside.rs:139:18: replace match guard self.moves_line() with true in Work::restart",
+        "why": "An idle job in flight would require collection on restart, a case the held-merge scenario leaves untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:168:38: replace == with != in App::stack_merged",
+        "why": "A worker can withdraw its landing request while the merge runs, and the conflict scenarios keep their requests active through collection.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:181:9: replace App::merging -> bool with false",
+        "why": "The held-merge scenario could pass even if the waiting pass redundantly checks the worker's branch while its background merge runs.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:269:75: replace && with || in App::sweep_work_dirs",
+        "why": "The normal landing cleanup can still pass while the sweep incorrectly keeps an abandoned landing directory after its checkout's merge ends.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:89:21: delete ! in App::stack_pass",
+        "why": "Scenarios that wait for a gate across ticks may miss an inverted signal about whether this pass asked for one.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 223
+}
