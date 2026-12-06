@@ -433,3 +433,41 @@ async fn a_bound_claude_code_worker_is_read_where_its_session_runs_and_a_restart
     assert_eq!((&said["delivery"], &said["resumed"]), (&json!("submitted"), &json!(true)), "{said}");
     assert_eq!(worker(&w.app).await["status"], "working");
 }
+
+/// Claude Code's usage-limit dialog, as eight workers sat at it on
+/// 2026-12-06 reported `working`: its account is told to stablehand as used
+/// up until the time the dialog names on the host's clock (`+09:00` here),
+/// nothing is typed at the dialog, the worker ends, and its issue starts
+/// again on the account stablehand picks next.
+#[tokio::test]
+async fn claude_code_s_usage_limit_dialog_books_its_account_until_its_reset_and_its_issue_moves_on() {
+    let w = World::new();
+    for name in ["a-nate", "b-jp"] {
+        w.host.stablehand.lock().unwrap().portable(name, "claude-code", &format!("sk-{name}"));
+    }
+    let wk = w.working(CLAUDE, "t").await;
+    assert_eq!(wk["account"], "a-nate");
+    let terminal = wk["terminal"].as_str().unwrap();
+    w.set_screen(
+        terminal,
+        &[
+            "  What do you want to do?",
+            "  ❯ 1. Stop and wait for limit to reset",
+            "    2. Wait here, then continue automatically at Jan 16 at 6am",
+            "    3. Switch to usage credits",
+            "  Enter to confirm · Esc to cancel",
+        ],
+    );
+    let sent = w.terminal(terminal).sent;
+    let t = w.tick().await;
+    assert_eq!(t.seen[0]["ended"], "quota", "{t:?}");
+    assert_eq!(w.terminal(terminal).sent, sent, "no option of the dialog is chosen");
+    assert!(crate::fixture::closed(&w.app, terminal).await, "its terminal is closed");
+    // The world's clock reads 2027-01-15T17:00+09:00: the reset is the next morning's.
+    assert!(asked(&w).contains(&"limit a-nate --resets-at 2027-01-15T21:00:00Z".to_string()), "{:?}", asked(&w));
+    assert_eq!(w.host.stablehand.lock().unwrap().limits["a-nate"], Some(1_800_046_800_000));
+    assert!(t.started.is_some(), "{t:?}");
+    let next = worker(&w.app).await;
+    assert_eq!(next["account"], "b-jp", "the limited account takes no session: {next}");
+    assert_ne!(next["worker"], wk["worker"], "its issue starts again, on a new worker");
+}

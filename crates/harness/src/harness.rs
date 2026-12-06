@@ -239,11 +239,23 @@ pub(crate) enum Login {
     Unused,
 }
 
+/// A time a screen names on the host's own clock, without its year: on
+/// that `date` (month, day; `None`: the next time the clock reads it), at
+/// that `minute` of the day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wall {
+    pub date: Option<(u8, u8)>,
+    pub minute: u32,
+}
+
 /// What a session's screen says stopped it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
     /// Its account is used up: the line that says so.
     Quota(String),
+    /// Its account is used up until a time its screen names on the host's
+    /// own clock: the line that says it is used up, and that time.
+    UsedUntil { said: String, at: Wall },
     /// Its engine is at its limit, which resets in this many ms: the lines
     /// that say so, and the window of its account it spent, as stablehand
     /// names it (`None`: the whole account).

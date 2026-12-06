@@ -15,6 +15,7 @@ use factorium_domain::doctor::{Terminal, Unclosed};
 use factorium_domain::health::Sight;
 use factorium_domain::tracker;
 use factorium_domain::watch::{self, EndWatch, Watch, Watches, watch_id};
+use factorium_domain::when::next_wall;
 use factorium_domain::worker::{self as w, Status};
 use factorium_harness::{Handed, Harness, Home, Stop, Turn, Which};
 use factorium_host::Term;
@@ -135,6 +136,13 @@ impl App {
         };
         match s.harness.stopped(&screen) {
             Some(Stop::Quota(said)) => return Some(Sight::Quota(said)),
+            Some(Stop::UsedUntil { said, at }) => {
+                let now = self.now();
+                return Some(match next_wall(now, self.host.utc_offset(now), at.date, at.minute) {
+                    Some(until) => Sight::UsedUntil { said, until },
+                    None => Sight::Quota(said),
+                });
+            }
             Some(Stop::Refused(said)) => return Some(Sight::Stopped(said)),
             stop => {
                 if let Some((said, until, window)) = self.new_limit(stop, past) {

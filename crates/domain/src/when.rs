@@ -50,6 +50,29 @@ pub fn last_at(now: i64, offset: i64, minute: u32) -> i64 {
     (if at > local { at - DAY } else { at }) - offset * 1000
 }
 
+/// The first time (ms), from a day before `now` on, that a clock `offset`
+/// seconds ahead of UTC reads `minute` of the day: on `date` (month, day)
+/// of this year or the next, where given, else on any day; `None` for a
+/// date no year has.
+pub fn next_wall(now: i64, offset: i64, date: Option<(u8, u8)>, minute: u32) -> Option<i64> {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let Some((month, day)) = date else {
+        let at = last_at(now, offset, minute);
+        return Some(if at < now { at + DAY } else { at });
+    };
+    let local = Timestamp::from_millisecond(now + offset * 1000).ok()?.to_zoned(jiff::tz::TimeZone::UTC);
+    let (hour, min) = (i8::try_from(minute / 60).ok()?, i8::try_from(minute % 60).ok()?);
+    let on = |year: i16| -> Option<i64> {
+        let civil = jiff::civil::DateTime::new(year, month as i8, day as i8, hour, min, 0, 0).ok()?;
+        Some(civil.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp().as_millisecond() - offset * 1000)
+    };
+    let year = local.year();
+    match on(year) {
+        Some(at) if at >= now - DAY => Some(at),
+        _ => on(year + 1),
+    }
+}
+
 /// `ms` on a clock `offset` seconds ahead of UTC, to the minute, with its
 /// offset: `2026-12-02 08:30 +09:00`.
 pub fn local(ms: i64, offset: i64) -> String {
