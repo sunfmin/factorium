@@ -394,14 +394,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/cli.rs",
-      "prod_lines": 563,
-      "commits_90d": 59,
-      "commits_total": 59,
-      "reason": "Already deep: it is the clap command tree (the manual, docs/adr/0026, as agent-help reads it) and the one App call each command makes; docs/adr/0002 settles that the manual and its dispatch are one concept with one home. Its churn is commands and flags being added, which land here by design; each arm is a one-line reading of arguments into an App call whose behaviour lives in the library. Splitting it per command group would spread one concept over many files and leave each piece a pass-through."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/heavy.rs",
       "prod_lines": 489,
       "commits_90d": 58,
@@ -439,6 +431,14 @@
       "commits_90d": 48,
       "commits_total": 48,
       "reason": "Deep still: one aggregate (Issue, its events, evolve) behind ~20 one-rule commands and a few queries; every pub helper has callers outside (issues.rs, moved.rs, follows.rs, wait.rs, life.rs, doctor, watch), and blocked_by/blocked_across/waits_for each feed a distinct JSON field or CLI name. Growth since the last keep (608->714 lines) is new rules added in this one home: Doing (status as answered), filed links (typed issue reference), no_body, urgency, not a concept spread out. Waits and Decided numbering need Issue's state and its events; splitting them out moves code and widens Issue's interface without concentrating anything. Tests go through the commands and the CLI only."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/cli.rs",
+      "prod_lines": 713,
+      "commits_90d": 136,
+      "commits_total": 136,
+      "reason": "Deep but for one command, now changed: issue edit made three App calls, so a refused edit was half applied; it is one App::issue_edit(Edit), as docs/adr/0002 says each command is. The rest is the clap command tree (the manual, docs/adr/0026) and one App call per command, with the readings of its arguments. Its churn is commands, flags and help text, which land here by design; split by command group, one concept would spread over files that are each a pass-through."
     }
   ],
   "kept_levels": [
