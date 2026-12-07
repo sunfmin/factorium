@@ -1,0 +1,45 @@
+{
+  "tree": "50376e30f975b85dd244e13ea12c7d42f6bc4a9c+d1fba762150c532c",
+  "picker": "codex:01a24e42-0906-7eb1-823f-1593f39e7fb4:default",
+  "author": "claude-code:246f119c-8568-50bf-8d62-d3e179a7e7e2:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:72:15: delete field resources from struct Job expression in Job<'a>::gate",
+        "why": "The revised promotion scenario checks start order and memory admission using a gate that can pass even if its declared resources are dropped.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:165:9: replace Work::dir -> Option<&Path> with None",
+        "why": "The new sweep scenario protects a worktree during naming, so it may pass even if the sweep loses the path of an already-running task.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:202:9: replace App::spoilt -> Option<String> with None",
+        "why": "The stacking scenario keeps the first merge intact and may miss acceptance of a gate result after its worktree changes.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:148:9: replace Work::moves_line -> bool with true",
+        "why": "The inherited-child scenario starts after exec and may miss an unrelated background task being treated as a line move that delays exec.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/admission.rs:40: memory_disk_and_the_workers_share_each_hold_admission",
+      "crates/factorium/tests/scenarios/admission.rs:139: load_the_heavy_queue_granted_does_not_hold_admission_and_load_outside_it_does",
+      "crates/factorium/tests/scenarios/admission.rs:185: a_heavy_command_waiting_past_the_queue_wait_bound_holds_admission",
+      "crates/factorium/tests/scenarios/mutants.rs:272: at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits",
+      "crates/factorium/tests/scenarios/urgent.rs:47: on_a_host_held_at_the_queue_wait_bound_only_an_urgent_start_goes_and_only_the_floors_hold_it",
+      "crates/factorium/tests/scenarios/urgent.rs:120: an_urgent_ready_issue_starts_first_past_the_load_and_a_blocked_one_waits_for_its_block",
+      "crates/factorium/tests/scenarios/urgent.rs:450: admission_held_by_the_load_during_a_halt_is_the_load_s_finding_and_a_full_disk_is_its_own"
+    ]
+  },
+  "added_lines": 132
+}
