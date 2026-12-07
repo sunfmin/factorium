@@ -193,14 +193,12 @@ impl App {
     /// Runs `binary` in place of this one, between ticks, as the same pid:
     /// the pid file stays right, and its lock stays held. Answers only if it cannot.
     async fn exec(&self, binary: &std::path::Path, held: &std::fs::File) {
-        use std::os::unix::process::CommandExt;
         let fd = match crate::host::procs::kept_across_exec(held, true) {
             Ok(fd) => fd,
             Err(e) => return eprintln!("restart as {}: its lock would not stay held: {e}", binary.display()),
         };
         let _ = self.beside_where(|_| true, false, true).await;
-        let e =
-            std::process::Command::new(binary).args(std::env::args_os().skip(1)).env(LOCK_FD, fd.to_string()).exec();
+        let e = crate::host::procs::exec(binary, std::env::args_os().skip(1), (LOCK_FD, &fd.to_string()));
         let _ = crate::host::procs::kept_across_exec(held, false);
         eprintln!("restart as {}: {e}", binary.display());
     }
