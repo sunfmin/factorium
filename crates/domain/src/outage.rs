@@ -64,16 +64,14 @@ impl Outage {
 
 /// Doctor's one finding when it cannot read the store at all.
 pub fn finding(error: &str, data: &str) -> Found {
-    Found {
-        key: "store".into(),
-        what: format!("factorium cannot read its store in {data}: {error}"),
-        fix: format!(
+    Found::new(
+        "store".into(),
+        format!("factorium cannot read its store in {data}: {error}"),
+        &format!(
             "a binary and a database that do not match: see which factorium runs (`brew list --versions \
              factorium`) and {data}/daemon.log; link a version that reads this store, or migrate the store"
         ),
-        heard: Vec::new(),
-        quiet: false,
-    }
+    )
 }
 
 /// `ms` since the epoch, as a UTC time a person reads.

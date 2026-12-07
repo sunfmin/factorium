@@ -555,7 +555,7 @@ fn kills(seen: &Seen) -> Vec<Found> {
         let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
         let command: String = p.first.command.chars().take(200).collect();
         let found = Found::new(
-            format!("memguard:{}", p.key()),
+            format!("memguard:{}:{}", p.first.pid, p.first.program()),
             format!(
                 "the host's memory guard killed {}: {command}; heavy commands that ran then and run still: [{}]",
                 p.line(),

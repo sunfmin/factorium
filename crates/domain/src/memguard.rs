@@ -42,32 +42,20 @@ impl Kill {
 /// leaves it running, and the guard names it at its next pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Process {
-    /// Its first kill.
+    /// Its first and last kill (the same when named once), how often the
+    /// guard named it, and the largest size it counted of it, MB.
     pub first: Kill,
-    /// Its last kill; the first when named once.
     pub last: Kill,
-    /// How many times the guard named it.
     pub count: usize,
-    /// The largest size the guard counted of it, MB.
     pub mib: u64,
 }
 
 impl Process {
-    /// Its key: the pid and its program, the same while the guard names it.
-    pub fn key(&self) -> String {
-        format!("{}:{}", self.first.pid, self.first.program())
-    }
-
-    /// Whether the guard named it again: its kill did not take.
-    pub fn lived_on(&self) -> bool {
-        self.count > 1
-    }
-
     /// One line: the first kill, and, named again, how often, until when,
     /// the size it reached, and that the kill did not take.
     pub fn line(&self) -> String {
         let first = self.first.line();
-        if !self.lived_on() {
+        if self.count == 1 {
             return first;
         }
         let (count, last, mib) = (self.count, &self.last.time, self.mib);

@@ -94,16 +94,14 @@ pub fn unrun<'a>(checkout: &'a str, fits: &'a [Fitted]) -> impl Iterator<Item = 
     fits.iter().filter_map(move |f| {
         let State::Unrun { add_to } = &f.state else { return None };
         let (fit, config, call) = (&f.fit, &f.config, &f.call);
-        Some(Found {
-            key: format!("unrun:{checkout}:{fit}"),
-            what: format!("{checkout}: {config} is at its root and its gate never runs `{call}`: {fit} checks nothing"),
-            fix: format!(
+        Some(Found::new(
+            format!("unrun:{checkout}:{fit}"),
+            format!("{checkout}: {config} is at its root and its gate never runs `{call}`: {fit} checks nothing"),
+            &format!(
                 "add `{call}` to {add_to} in {checkout}; or, to leave it out on purpose, say why in its {}: \
                  `[gate.left_out]` `{fit} = \"<why>\"`",
                 declared::FILE
             ),
-            heard: Vec::new(),
-            quiet: false,
-        })
+        ))
     })
 }
