@@ -329,7 +329,7 @@ async fn a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_
 
 /// A stacking's work dir is named by its slot as Orca makes it, then shown as its landing's: a
 /// tick's sweep between the two leaves the second landing's to the stacking, and the second is
-/// stacked on the first, in the asks' order (factorium#693).
+/// stacked on the first, in the asks' order.
 #[tokio::test]
 async fn a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order() {
     let w = World::new();

@@ -126,7 +126,7 @@ impl Dirs {
                 let nth = |sep: &str| if slot == 0 { String::new() } else { format!("{sep}{}", slot + 1) };
                 // Named `<kind> <checkout> <n>` until it is shown as `name`, Orca's slug of it its
                 // path (`<kind>-<checkout>-<n>`): a sweep in between reads its checkout as
-                // [`Made::of`] does, and leaves it to the stacking that makes it (factorium#693).
+                // [`Made::of`] does, and leaves it to the stacking that makes it.
                 let (made_as, branch) = (
                     format!("{} {}{}", kind.name(), c.name, nth(" ")),
                     format!("factorium-line/{}-{}{}", kind.name(), c.name, nth("-")),
