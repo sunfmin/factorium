@@ -125,6 +125,7 @@ async fn an_issue_whose_account_is_used_up_waits_behind_those_that_can_start() {
     assert_eq!((shown["role"].clone(), shown["account"].clone()), (json!(role.to_string_lossy()), json!(null)));
     let t = w.tick().await;
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some(json!("web#2")), "{t:?}");
+    assert!(t.held.is_none(), "the used-up account holds admission only when no issue can start: {t:?}");
     assert_eq!(w.worker_on("web", 2).await["account"], "claude-code", "stablehand's pick: night is used up");
     let skills = w.data().root().join("role/issues/web-2-1").join(SKILLS);
     assert!(skills.is_dir() && std::fs::read_dir(&skills).unwrap().count() == 0, "no skills of its own");
