@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 23030,
-      "test_lines": 23904,
-      "tests": 771,
+      "prod_lines": 23211,
+      "test_lines": 24218,
+      "tests": 782,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 14200,
+      "covered_lines": 14314,
       "uncovered_lines": 107
     }
   },
@@ -211,12 +211,6 @@
       "test": "factorium::scenarios::stall::a_landing_no_gate_runs_for_past_the_stall_bound_is_a_finding_and_lands_once_the_queue_moves",
       "hash": "c97359c87327c193",
       "reason": "Asserts the landing finding naming the forgotten entry, its hold clearing it, and the landing once unqueued; the unpromoted test needs #1 landed first, which removes the landing this one stalls."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::stall::a_worker_hung_in_an_open_turn_past_the_silent_bound_goes_to_the_watch_and_lands_once_restarted",
-      "hash": "ef5c5be6dd34d6a7",
-      "reason": "Asserts hung status, the worker finding and watch_restart clearing it; the watch test's waiting worker never crosses the silent bound, so its CPU/screen setup cannot be folded without changing what it checks."
     },
     {
       "suite": "rust",
@@ -470,8 +464,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 308,
-      "test_seconds": 447.934
+      "uncovered_lines": 315,
+      "test_seconds": 443.182
     }
   }
 }
