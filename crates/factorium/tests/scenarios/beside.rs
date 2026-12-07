@@ -43,10 +43,9 @@ async fn finished(w: &World) -> Tick {
 }
 
 /// While the move's `{long}` holds, issue #2 becomes ready: the next tick
-/// starts its worker, and three more ticks find the move running on. Then
-/// it ends, and the tick after records it, `kind`; answers what that tick
-/// said of the lines.
-async fn starts_while_it_runs(w: &World, dir: &Path, kind: &str) -> Vec<Value> {
+/// starts its worker, and three more ticks find the move running on, its
+/// end, `kind`, not recorded.
+async fn starts_while_it_runs(w: &World, dir: &Path, kind: &str) {
     until_file(&dir.join("started")).await;
     assert!(w.app.moves_run(), "the move runs beside the ticks");
     assert_eq!(w.recorded(kind), 0);
@@ -61,45 +60,32 @@ async fn starts_while_it_runs(w: &World, dir: &Path, kind: &str) -> Vec<Value> {
     }
     assert!(w.app.moves_run() && !dir.join("release").exists());
     assert_eq!(w.recorded(kind), 0, "not before its steps end");
+}
+
+/// The move's `{long}`, holding in `dir`, let end, and the ticks after, which record it, `kind`,
+/// once: what they said of the lines.
+async fn ends(w: &World, dir: &Path, kind: &str) -> Vec<Value> {
+    assert_eq!(w.recorded(kind), 0, "not before its steps end");
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
     let t = finished(w).await;
     assert_eq!(w.recorded(kind), 1, "the ticks after its steps ended record it: {:?}", t.lines);
-    assert!(!w.app.moves_run());
     t.lines
 }
 
-#[tokio::test]
-async fn a_worker_starts_while_a_cut_runs_beside_the_ticks_and_the_cut_is_then_made() {
-    let w = World::new();
-    let dir = w.dir.join("long");
-    declares(&w, &dir, "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"{long}\"]\n").await;
-    // Lands #1 and promotes it (no slow gate); idle, the cut starts beside the ticks.
-    let mut t = lands_alone(&w).await;
-    t.then(w.ticks_to(&dir.join("started")).await);
-    assert_eq!(t.landed[0]["landed"], "web#1", "{t:?}");
-    assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
-    assert!(!t.lines.iter().any(|l| l["cut"] == "web"), "it runs on: {:?}", t.lines);
-    let lines = starts_while_it_runs(&w, &dir, "CutMade").await;
-    let cut = lines.iter().find(|l| l["cut"] == "web").expect("the cut is recorded");
-    assert_eq!(cut["version"], "v0.1.0", "{cut}");
-    assert!(cut["failed"].is_null(), "{cut}");
-    assert!(w.git(&w.dir.join("remotes/web.git"), &["rev-parse", "v0.1.0"]).is_ok(), "tagged");
-}
-
-#[tokio::test]
-async fn a_worker_starts_while_a_promotions_slow_gate_runs_beside_the_ticks_and_it_then_promotes() {
-    let w = World::new();
-    let dir = w.dir.join("long");
-    declares(&w, &dir, "[gate]\nfast = \"true\"\nslow = \"{long}\"\n").await;
-    let main = w.remote_tip("web", "main");
-    let t = lands_alone(&w).await;
-    let landed = t.landed[0]["commit"].as_str().expect("#1 lands").to_string();
-    assert!(t.lines.is_empty(), "the slow gate runs on: {:?}", t.lines);
-    let lines = starts_while_it_runs(&w, &dir, "Promoted").await;
-    assert!(lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == landed.as_str()), "{lines:?}");
-    assert_ne!(main, landed);
-    assert_eq!(w.remote_tip("web", "main"), landed);
+/// Ticks, a minute apart, until `there`, which `what` says: what they said of the lines.
+async fn ticks_until(w: &World, what: &str, there: impl Fn() -> bool) -> Vec<Value> {
+    let mut lines = Vec::new();
+    tokio::time::timeout(STUCK, async {
+        while !there() {
+            w.advance(1);
+            lines.extend(w.tick_alone().await.lines);
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{what}: {lines:?}"));
+    lines
 }
 
 /// Issues `titles` of `web`, numbered from `first`, become ready, and ticks start a worker on
@@ -138,95 +124,71 @@ async fn queued_of_web(w: &World) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_worker_lands_while_a_promotions_slow_gate_runs_and_the_base_moves_to_the_tip_it_read() {
+async fn while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read() {
     let w = World::new();
     let dir = w.dir.join("long");
     declares(&w, &dir, "[gate]\nfast = \"true\"\nslow = \"{long}\"\n").await;
     let main = w.remote_tip("web", "main");
-    let read = lands_alone(&w).await.landed[0]["commit"].as_str().expect("#1 lands").to_string();
-    until_file(&dir.join("started")).await;
-    done_while_it_runs(&w, 2, &["b"]).await;
+    let t = lands_alone(&w).await;
+    let read = t.landed[0]["commit"].as_str().expect("#1 lands").to_string();
+    assert_ne!(main, read);
+    assert!(t.lines.is_empty(), "the slow gate runs on: {:?}", t.lines);
+    starts_while_it_runs(&w, &dir, "Promoted").await;
+    w.done(&w.worker_on("web", 2).await, "b", "x").await;
     let landed = land_while_it_runs(&w, 1).await;
     assert_eq!(landed[0]["landed"], "web#2", "#2 lands while the slow gate of #1's tip runs");
     let two = landed[0]["commit"].as_str().unwrap().to_string();
     assert_eq!(w.remote_tip("web", "proving"), two);
     assert_eq!(w.remote_tip("web", "main"), main, "the base waits for the slow gate");
     assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "no second promotion of web starts beside it");
-    std::fs::write(dir.join("release"), "").unwrap();
-    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its gate ends");
-    let t = finished(&w).await;
-    assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == read.as_str()), "{:?}", t.lines);
+    let lines = ends(&w, &dir, "Promoted").await;
+    assert!(lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == read.as_str()), "{lines:?}");
     assert_eq!(w.remote_tip("web", "main"), read, "the base moves to the tip it read, not past it");
     let t = w.tick().await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == two.as_str()), "then #2's: {:?}", t.lines);
+    assert!(!w.app.moves_run(), "no move runs on");
 }
 
+/// The cut holds its lock from its steps' start to its end: a promotion whose slow gate starts
+/// and ends meanwhile leaves it the lock, and both are made.
 #[tokio::test]
-async fn two_workers_land_while_a_cut_waits_on_its_remote_step_and_their_promotion_is_cut_next() {
+async fn while_a_cut_runs_a_worker_starts_two_land_and_their_promotion_is_made_and_is_cut_next() {
     let w = World::new();
-    let dir = w.dir.join("long");
-    declares(&w, &dir, "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"{long}\"]\n").await;
-    let one = lands_alone(&w).await.landed[0]["commit"].as_str().expect("#1 lands").to_string();
-    w.ticks_to(&dir.join("started")).await;
-    done_while_it_runs(&w, 2, &["b", "c"]).await;
+    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    // Only a promotion past #1's holds in its slow gate: #1's passes at once, and is cut.
+    let slow = format!("if test -e b || test -e c; then {}; fi", w.holds(&g));
+    declares(&w, &dir, &format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n\n[cut]\nsteps = [\"{{long}}\"]\n")).await;
+    let mut t = lands_alone(&w).await;
+    t.then(w.ticks_to(&dir.join("started")).await);
+    assert_eq!(t.landed[0]["landed"], "web#1", "{t:?}");
+    let one = t.landed[0]["commit"].as_str().expect("#1 lands").to_string();
+    assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
+    assert!(!t.lines.iter().any(|l| l["cut"] == "web"), "it runs on: {:?}", t.lines);
+    starts_while_it_runs(&w, &dir, "CutMade").await;
+    done_while_it_runs(&w, 3, &["c"]).await;
+    w.done(&w.worker_on("web", 2).await, "b", "x").await;
     let landed = land_while_it_runs(&w, 2).await;
     let mut issues: Vec<_> = landed.iter().map(|l| l["landed"].as_str().unwrap()).collect();
     issues.sort();
     assert_eq!(issues, ["web#2", "web#3"], "both land while the cut runs");
     let last = landed[1]["commit"].as_str().unwrap().to_string();
-    // And are promoted, the host idle, its push beside the ticks.
-    tokio::time::timeout(STUCK, async {
-        while w.remote_tip("web", "main") != last {
-            w.advance(1);
-            w.tick_alone().await;
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await
-    .expect("and are promoted, the host idle");
-    assert!(w.app.moves_run() && !dir.join("release").exists(), "the cut runs on");
-    assert_eq!(queued_of_web(&w).await, ["cut of web"], "no second cut of web starts beside it");
-    std::fs::write(dir.join("release"), "").unwrap();
-    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
-    let t = finished(&w).await;
-    let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("the cut: {:?}", t.lines));
-    assert_eq!((&cut["version"], &cut["commit"]), (&"v0.1.0".into(), &one.as_str().into()), "of the base it read");
-    let t = w.tick().await;
-    let next = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("owed a cut: {:?}", t.lines));
-    assert_eq!((&next["version"], &next["commit"]), (&"v0.1.1".into(), &last.as_str().into()), "{next}");
-}
-
-#[tokio::test]
-async fn a_promotion_whose_gate_ends_while_a_cut_runs_its_steps_leaves_the_cut_its_lock_and_both_are_made() {
-    let w = World::new();
-    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
-    // Only #2's promotion holds in its slow gate: #1's passes at once, and is cut.
-    let slow = format!("if test -e b; then {}; fi", w.holds(&g));
-    declares(&w, &dir, &format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n\n[cut]\nsteps = [\"{{long}}\"]\n")).await;
-    let one = lands_alone(&w).await.landed[0]["commit"].as_str().expect("#1 lands").to_string();
-    tick_until(&w, &dir.join("started")).await;
-    done_while_it_runs(&w, 2, &["b"]).await;
-    let two = land_while_it_runs(&w, 1).await[0]["commit"].as_str().unwrap().to_string();
     tick_until(&w, &g.join("started")).await;
     let mut both = queued_of_web(&w).await;
     both.sort();
     assert_eq!(both, ["cut of web", "slow gate of web"], "each runs beside the other");
     std::fs::write(g.join("release"), "").unwrap();
-    tokio::time::timeout(STUCK, async {
-        while w.remote_tip("web", "main") != two {
-            w.advance(1);
-            w.tick_alone().await;
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await
-    .expect("#2 is promoted while the cut runs");
+    ticks_until(&w, "both are promoted while the cut runs", || w.remote_tip("web", "main") == last).await;
+    assert!(w.app.moves_run() && !dir.join("release").exists(), "the cut runs on");
     assert_eq!(queued_of_web(&w).await, ["cut of web"], "no second cut of web starts beside it");
-    std::fs::write(dir.join("release"), "").unwrap();
-    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
-    let t = finished(&w).await;
-    let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("the cut: {:?}", t.lines));
+    let lines = ends(&w, &dir, "CutMade").await;
+    let cut = lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("the cut: {lines:?}"));
     assert_eq!((&cut["version"], &cut["commit"]), (&"v0.1.0".into(), &one.as_str().into()), "of the base it read");
+    assert!(cut["failed"].is_null(), "{cut}");
+    assert!(w.git(&w.dir.join("remotes/web.git"), &["rev-parse", "v0.1.0"]).is_ok(), "tagged");
+    let t = w.tick().await;
+    let next = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("owed a cut: {:?}", t.lines));
+    assert_eq!((&next["version"], &next["commit"]), (&"v0.1.1".into(), &last.as_str().into()), "{next}");
+    assert!(!w.app.moves_run(), "no move runs on");
 }
 
 #[tokio::test]
@@ -292,15 +254,12 @@ fn red_once_saying(w: &World, g: &Path, program: &str) -> String {
 
 /// Ticks, a minute apart, until `path` is there.
 async fn tick_until(w: &World, path: &Path) {
-    tokio::time::timeout(STUCK, async {
-        while !path.exists() {
-            w.advance(1);
-            w.tick_alone().await;
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("{} is there", path.display()));
+    ticks_until(w, &format!("{} is there", path.display()), || path.exists()).await;
+}
+
+/// How many times the gate logging in `g` ran.
+fn runs(g: &Path) -> usize {
+    std::fs::read_to_string(g.join("runs")).unwrap().lines().count()
 }
 
 /// The cut's install, once it starts, releases the gate holding in `g`; the cut's steps, held
@@ -334,19 +293,23 @@ async fn a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_wo
     installs_under(&w, &dir, &g).await;
     let landed = land_while_it_runs(&w, 1).await;
     assert_eq!(landed[0]["landed"], "web#2", "{landed:?}");
-    assert_eq!(std::fs::read_to_string(g.join("runs")).unwrap().lines().count(), 2, "its gate ran again");
+    assert_eq!(runs(&g), 2, "its gate ran again");
     assert_eq!(w.recorded("LayerRed"), 0, "its worker is never told red");
 }
 
-/// A gate red as a cut installs `tool`, on another program not found, is its tree's: it is not
-/// run again, and its worker is told red.
+/// A gate's red on a program not found is its tree's, not run again and told its worker, when no
+/// install of that program ran as it did: red on `other` as a cut installs `tool`; then, its
+/// worker done again once that install ended, red on `tool`.
 #[tokio::test]
-async fn a_gate_red_on_a_program_no_cut_installed_is_red_though_a_cut_installed_as_it_ran() {
+async fn a_gate_red_on_a_program_no_cut_installed_as_it_ran_is_red_though_one_installed_another_or_before() {
     let w = World::new();
     links_tool(&w);
     let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    let d = g.display();
     let toml = format!(
-        "[gate]\nfast = \"{}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n",
+        "[gate]\nfast = \"{}; if test -e b && ! test -e {d}/again; then touch {d}/again; \
+         echo './gate.sh: line 74: tool: command not found'; exit 127; fi\"\n\n\
+         [cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n",
         red_once_saying(&w, &g, "other")
     );
     declares(&w, &dir, &toml).await;
@@ -357,51 +320,14 @@ async fn a_gate_red_on_a_program_no_cut_installed_is_red_though_a_cut_installed_
     assert!(w.tick_stacked().await.landed.is_empty(), "#2's gate runs beside the ticks");
     until_file(&g.join("started")).await;
     installs_under(&w, &dir, &g).await;
-    tokio::time::timeout(STUCK, async {
-        while w.recorded("LayerRed") == 0 {
-            w.advance(1);
-            w.tick_alone().await;
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await
-    .expect("its worker is told red");
-    assert_eq!(std::fs::read_to_string(g.join("runs")).unwrap().lines().count(), 1, "its gate ran once");
-}
+    ticks_until(&w, "red on `other`, its worker is told red", || w.recorded("LayerRed") == 1).await;
+    assert_eq!(runs(&g), 1, "red on `other`, its gate ran once");
 
-/// A gate that starts once the cut's install of `tool` ended, red on `tool` not found, is its
-/// tree's: the install no longer runs, so it is not run again, and its worker is told red.
-#[tokio::test]
-async fn a_gate_red_on_a_program_a_cut_installed_before_it_started_is_red() {
-    let w = World::new();
-    links_tool(&w);
-    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
-    std::fs::create_dir_all(&g).unwrap();
-    let d = g.display();
-    let red = format!(
-        "if test -e b; then echo run >> {d}/runs; fi; if test -e b && ! test -e {d}/rerun; then touch {d}/rerun; \
-         echo './gate.sh: line 74: tool: command not found'; exit 127; fi"
-    );
-    let toml = format!("[gate]\nfast = \"{red}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n");
-    declares(&w, &dir, &toml).await;
-    assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
-    w.ticks_to(&dir.join("started")).await;
-    std::fs::write(dir.join("release"), "").unwrap();
-    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
-    finished(&w).await;
-    assert_eq!(w.recorded("CutMade"), 1, "the cut, its install ended, is made");
+    ticks_until(&w, "the cut, its install ended, is made", || w.recorded("CutMade") == 1).await;
     w.advance(1);
-    done_while_it_runs(&w, 2, &["b"]).await;
-    tokio::time::timeout(STUCK, async {
-        while w.recorded("LayerRed") == 0 {
-            w.advance(1);
-            w.tick_alone().await;
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await
-    .expect("its worker is told red");
-    assert_eq!(std::fs::read_to_string(g.join("runs")).unwrap().lines().count(), 1, "its gate ran once");
+    w.done(&w.worker_on("web", 2).await, "fix", "x").await;
+    ticks_until(&w, "red on `tool` after its install, its worker is told red", || w.recorded("LayerRed") == 2).await;
+    assert_eq!(runs(&g), 2, "red on `tool` after its install, its gate ran once more");
 }
 
 /// The same for a promotion's slow gate: not recorded red, it is gated again and the base moves.
@@ -420,16 +346,7 @@ async fn a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again
     let two = land_while_it_runs(&w, 1).await[0]["commit"].as_str().expect("#2 lands").to_string();
     tick_until(&w, &g.join("started")).await;
     installs_under(&w, &dir, &g).await;
-    let mut lines = Vec::new();
-    tokio::time::timeout(STUCK, async {
-        while w.remote_tip("web", "main") != two {
-            w.advance(1);
-            lines.extend(w.tick_alone().await.lines);
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("#2's tip is promoted: {lines:?}"));
+    let lines = ticks_until(&w, "#2's tip is promoted", || w.remote_tip("web", "main") == two).await;
     assert!(lines.iter().all(|l| l["red"].is_null()), "never recorded red: {lines:?}");
-    assert_eq!(std::fs::read_to_string(g.join("runs")).unwrap().lines().count(), 2, "its gate ran again");
+    assert_eq!(runs(&g), 2, "its gate ran again");
 }

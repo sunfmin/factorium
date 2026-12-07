@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 24085,
-      "test_lines": 25326,
-      "tests": 816,
+      "prod_lines": 24423,
+      "test_lines": 25793,
+      "tests": 834,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 14842,
+      "covered_lines": 15053,
       "uncovered_lines": 107
     }
   },
@@ -373,6 +373,24 @@
       "test": "factorium::scenarios::line::a_cut_from_the_cli_restarts_the_daemon_onto_the_new_binary",
       "hash": "6b7a311fd25e9d54",
       "reason": "asserts a busy checkout is not cut by the daemon and a cut by hand in another process makes the next tick restart; the relink test cuts on an idle tick with a stale link"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::while_a_landing_runs_beside_the_ticks_the_next_of_its_checkout_stacks_on_it_and_another_checkouts_lands",
+      "hash": "0e633077d06e2c85",
+      "reason": "Asserts that while web's fast gate holds, web's next landing stacks on it with its own gate asked and api's lands, then web's two land in order; queue's long-gate test asserts only a lone landing's missing stall finding, with one checkout and no second landing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_worker_is_not_told_red",
+      "hash": "150b7a4037be652c",
+      "reason": "Asserts a landing's gate spoilt by an install runs again, lands and is never told red; daemon's test asserts only a tick's fetches and slow moves. The red twin needs its one install to meet a gate red on another program, so sharing a World would take a second cut."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes",
+      "hash": "7d916e1fcc681308",
+      "reason": "Asserts a promotion's spoilt slow gate is never recorded red, runs again and promotes the tip. Held in one World with the landing's spoilt gate, that landing could move proving before the slow gate runs again, changing the tip it gates and how often it runs."
     }
   ],
   "kept_files": [
@@ -452,8 +470,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 333,
-      "test_seconds": 477.646
+      "uncovered_lines": 339,
+      "test_seconds": 494.14
     }
   }
 }
