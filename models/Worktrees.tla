@@ -325,26 +325,56 @@ Shallow == TLCGet("level") < Depth
 (* step, the code's steps of it in order with nothing between, from idle   *)
 (* to idle (crates/factorium/tests/scenarios/fixture/kept_trace.rs).       *)
 
-Whole(S2) == s' = S2 /\ last' = last
-\* A record's list, as a set (truefit.toml's mapping).
+\* `last` of a record: its event, the process whose rule it is held to, the
+\* worktree it acts on, the tip it read, and whether a landing removed the
+\* worktree. S is the state after it, in which a start-over's or a close's
+\* worktree is still the last started attempt's. A record does not say
+\* which worktree a discard took (0).
+Step(e, S) == [
+    act     |-> IF e = "start" THEN "take" ELSE e,
+    p       |-> IF e = "start-over" THEN "over" ELSE IF e = "discard" THEN "discard" ELSE "",
+    t       |-> IF e = "discard" THEN 0 ELSE LastTree(S),
+    tip     |-> S.tipok,
+    removed |-> e = "land" /\ LastTree(S) # 0 /\ ~S.disk[LastTree(S)]]
+Whole(S2, e) == s' = S2 /\ last' = Step(e, S2)
+
+\* A record's state as the model's (truefit.toml's mappings), its processes
+\* idle between steps; its lists as sets.
 Set(q) == {q[i] : i \in DOMAIN q}
+Recorded(r) == [
+    status   |-> r.state.status,
+    taken    |-> r.state.taken,
+    attempts |-> r.state.attempts,
+    started  |-> [a \in Attempts |-> r.state.started[a]],
+    live     |-> [a \in Attempts |-> r.state.live[a]],
+    disk     |-> [t \in Trees |-> r.state.disk[t]],
+    dirty    |-> [t \in Trees |-> Set(r.state.dirty[t])],
+    hasbr    |-> [t \in Trees |-> r.state.hasbr[t]],
+    br       |-> [t \in Trees |-> Set(r.state.br[t])],
+    kept     |-> [t \in Trees |-> Set(r.state.kept[t])],
+    proving  |-> Set(r.state.proving),
+    tipok    |-> r.state.tipok,
+    made     |-> Set(r.state.made),
+    claim    |-> "",
+    pc       |-> [p \in Procs |-> Idle]]
+
 Abandoned(S, p) == AbRemoveF(AbKeepF(AbCommitF(S, p), p), p)
 TraceNext ==
     \/ TakeG(s) /\ DecideG(TakeF(s)) /\ RecordG(DecideF(TakeF(s)))
-       /\ \/ Whole(RecordF(DecideF(TakeF(s))))
-          \/ Whole(UndoF(DecideF(TakeF(s))))
+       /\ \/ Whole(RecordF(DecideF(TakeF(s))), "start")
+          \/ Whole(UndoF(DecideF(TakeF(s))), "undo")
     \/ \E a \in Attempts :
-        \/ EditG(s, a) /\ Whole(EditF(s, a))
-        \/ CommitG(s, a) /\ Whole(CommitF(s, a))
-        \/ FailG(s, a) /\ Whole(FailF(s, a))
-        \/ EndsG(s, a) /\ \E st \in {"ready", "human"} : Whole(EndsF(s, a, st))
-        \/ LandG(s, a) /\ Whole(ReleaseF(LandF(s, a)))
-    \/ ReadyG(s) /\ Whole(ReadyF(s))
-    \/ OverG(s) /\ Whole(Abandoned(OverF(s), "over"))
+        \/ EditG(s, a) /\ Whole(EditF(s, a), "edit")
+        \/ CommitG(s, a) /\ Whole(CommitF(s, a), "commit")
+        \/ FailG(s, a) /\ Whole(FailF(s, a), "fail")
+        \/ EndsG(s, a) /\ \E st \in {"ready", "human"} : Whole(EndsF(s, a, st), "ends")
+        \/ LandG(s, a) /\ Whole(ReleaseF(LandF(s, a)), "land")
+    \/ ReadyG(s) /\ Whole(ReadyF(s), "ready")
+    \/ OverG(s) /\ Whole(Abandoned(OverF(s), "over"), "start-over")
     \/ CloseG(s) /\ LET S1 == CloseF(s) IN
-        IF S1.pc.close.at = "idle" THEN Whole(S1) ELSE Whole(Abandoned(ShutF(S1), "close"))
-    \/ \E t \in Trees : DiscardG(s, t) /\ Whole(Abandoned(DiscardF(s, t), "discard"))
-    \/ Whole([s EXCEPT !.tipok = ~@])
+        IF S1.pc.close.at = "idle" THEN Whole(S1, "close") ELSE Whole(Abandoned(ShutF(S1), "close"), "close")
+    \/ \E t \in Trees : DiscardG(s, t) /\ Whole(Abandoned(DiscardF(s, t), "discard"), "discard")
+    \/ Whole([s EXCEPT !.tipok = ~@], "tip")
 
 -----------------------------------------------------------------------------
 (* The properties, in ADR 0021's words.                                    *)
