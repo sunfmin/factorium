@@ -2013,31 +2013,31 @@ check = ["test a_turn_ending_in_a_thinking_line_then_a_text_line_sends_that_text
 name = "red-idle-run-retried-once-the-base-moves"
 says = "A red run is retried on the next idle host once the base moves past its tip, without waiting for `every`."
 source = "docs/adr/0014-idle-work.md:31"
-check = ["test"]
+check = ["test a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_the_base, a_red_run_is_due_again_once_the_base_moves_past_its_tip_a_green_one_after_every"]
 
 [[promise]]
 name = "refused-link-put-back-on-the-running-keg"
 says = "A link the daemon refuses is put back on the keg it runs (opt, PATH's links, Homebrew's linked record), so every `factorium` on PATH reads the store; the refusal names what it put back, and stands while the link names that version."
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:26"
-check = ["test"]
+check = ["test a_refused_version_is_linked_back_to_the_keg_before_as_brew_links, a_version_from_the_tap_that_fails_its_proof_leaves_the_old_one_running_and_is_a_finding, a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on"]
 
 [[promise]]
 name = "owner-chat-answer-is-the-final-message-each-part-sent-once"
 says = "The turn's end and answer (the text of its final message, not the interim lines the session says while it works) are read from its session file; the answer is replied to the last message given, markdown, split below 30 KB, each part sent once and tried again as every notice is"
 source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:34"
-check = ["test"]
+check = ["test a_chat_turn_replies_its_final_message_text_past_a_thinking_line, an_unquoted_message_is_typed_into_a_session_in_an_orca_terminal_and_its_answer_replied, messages_sent_while_a_turn_runs_are_given_together_to_the_next_turn, a_long_reply_is_sent_in_parts_each_within_what_a_feishu_post_holds, a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once"]
 
 [[promise]]
 name = "owner-chat-turn-past-its-bound-interrupted"
 says = "A turn past `owner_chat_bound` is interrupted, its terminal left open, and he is told what it had said; one that fails is told him and is doctor's finding `owner_chat` until a turn goes well."
 source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:34"
-check = ["test"]
+check = ["test a_turn_past_its_bound_is_interrupted_and_one_that_fails_is_told_and_is_a_finding"]
 
 [[promise]]
 name = "owner-chat-answer-at-most-a-tick-late"
 says = "The owner gets the owner chat's answer once Feishu takes it, at most a tick late, not never."
 source = "docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md:41"
-check = ["test"]
+check = ["test a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once, a_turn_s_reply_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding"]
 
 [[promise]]
 name = "tasks-issues-start-only-in-the-window"
