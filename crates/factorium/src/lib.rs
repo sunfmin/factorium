@@ -183,6 +183,7 @@ fn model() -> Model {
         .command::<line::RecordCut>()
         .command::<line::HoldLandings>()
         .command::<line::AwaitMutants>()
+        .command::<line::RecordListing>()
         .aggregate::<stack::Stacks>()
         .command::<stack::StackLanding>()
         .command::<stack::GreenLayer>()
@@ -274,9 +275,10 @@ struct Memory {
     /// branch head then, not checked again until one of them moves (factorium#307). An entry
     /// is never wrong, so none is taken out: one per worker that waited, in this process.
     merges: std::collections::BTreeMap<Uuid, (String, String)>,
-    /// Each checkout's proving tip slimfit found owes no record of its mutants: a promotion
-    /// waiting its turn does not ask again of the same tip.
-    owes_none: std::collections::BTreeMap<String, String>,
+    /// Each checkout's proving tip whose mutants' listing a promotion went on past: slimfit found
+    /// it owes no record, or its listing failed. A promotion waiting its turn does not list the
+    /// same tip again.
+    listed: std::collections::BTreeMap<String, String>,
     /// Each checkout whose fetch by the lines' pass failed, and why: its moves that read a tip
     /// are refused so.
     unfetched: std::collections::BTreeMap<String, String>,

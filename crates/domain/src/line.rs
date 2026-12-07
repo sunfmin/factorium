@@ -50,6 +50,10 @@ pub struct Line {
     pub moved: Option<i64>,
     /// The last work asked for that a promotion waits for first, before its slow gate.
     pub awaited: Option<Awaited>,
+    /// The range promoted without its mutants because slimfit's listing of it failed, until a
+    /// later listing succeeds or the checkout's slimfit.toml holds no record at the base.
+    #[serde(default)]
+    pub unlisted: Option<Unlisted>,
 }
 
 /// A cut made: its version, and the commit it tagged.
@@ -65,6 +69,18 @@ pub struct Made {
 pub struct Awaited {
     pub number: u64,
     pub at: i64,
+}
+
+/// A range a promotion went on past because slimfit's listing of its mutants failed: from the
+/// base of the first such promotion to the tip of the last, when the last failed (ms), and what
+/// slimfit said: its fault, and its fix where it gave one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Unlisted {
+    pub from: String,
+    pub tip: String,
+    pub at: i64,
+    pub fault: String,
+    pub fix: Option<String>,
 }
 
 /// A cut that failed: its version, why, and the base commit it was taken
@@ -96,14 +112,53 @@ impl CutFailure {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum LineEvent {
-    Landed { number: u64, commit: String, at: i64 },
-    PromotionRed { tip: String, why: String },
-    Promoted { tip: String, at: i64, gated: Option<String>, by_hand: Option<bool>, merged: Option<Merged> },
-    CutMade { version: String, commit: String, at: Option<i64>, base: Option<String>, retried: Option<String> },
-    CutFailed { version: String, why: String, commit: Option<String>, retry_from: Option<i64> },
-    LandingsHeld { why: String },
+    Landed {
+        number: u64,
+        commit: String,
+        at: i64,
+    },
+    PromotionRed {
+        tip: String,
+        why: String,
+    },
+    Promoted {
+        tip: String,
+        at: i64,
+        gated: Option<String>,
+        by_hand: Option<bool>,
+        merged: Option<Merged>,
+    },
+    CutMade {
+        version: String,
+        commit: String,
+        at: Option<i64>,
+        base: Option<String>,
+        retried: Option<String>,
+    },
+    CutFailed {
+        version: String,
+        why: String,
+        commit: Option<String>,
+        retry_from: Option<i64>,
+    },
+    LandingsHeld {
+        why: String,
+    },
     LandingsReleased,
-    Awaited { number: u64, at: i64 },
+    Awaited {
+        number: u64,
+        at: i64,
+    },
+    /// A promotion's listing of its mutants failed: `from..tip`, and what slimfit said.
+    Unlisted {
+        from: String,
+        tip: String,
+        at: i64,
+        fault: String,
+        fix: Option<String>,
+    },
+    /// A listing succeeded, or the checkout holds no record at the base: none is missed now.
+    Relisted,
 }
 
 impl Line {
@@ -146,6 +201,12 @@ impl Line {
             LineEvent::LandingsHeld { why } => s.held = Some(why),
             LineEvent::LandingsReleased => s.held = None,
             LineEvent::Awaited { number, at } => s.awaited = Some(Awaited { number, at }),
+            LineEvent::Unlisted { from, tip, at, fault, fix } => {
+                // Missed again: the range runs from the first one's base.
+                let from = s.unlisted.take().map_or(from, |u| u.from);
+                s.unlisted = Some(Unlisted { from, tip, at, fault, fix });
+            }
+            LineEvent::Relisted => s.unlisted = None,
         }
     }
 }
@@ -513,6 +574,37 @@ pub struct Await {
 
 command!(AwaitMutants, "line.await", Lines, Await, |p| line_id(&p.checkout), |s, p, now| {
     Ok(vec![LineEvent::Awaited { number: p.number, at: now.0 }])
+});
+
+/// What a promotion's listing of its mutants came to: `failed`, what slimfit said of the range
+/// `from..tip`; none, it was listed, or none is owed at the base.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Listing {
+    pub checkout: String,
+    pub failed: Option<ListingFailed>,
+}
+
+/// A listing that failed: of the range `from..tip`, slimfit's fault and its fix, if it gave one.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ListingFailed {
+    pub from: String,
+    pub tip: String,
+    pub fault: String,
+    pub fix: Option<String>,
+}
+
+command!(RecordListing, "line.listing", Lines, Listing, |p| line_id(&p.checkout), |s, p, now| {
+    Ok(match &p.failed {
+        Some(ListingFailed { from, tip, fault, fix }) => vec![LineEvent::Unlisted {
+            from: from.clone(),
+            tip: tip.clone(),
+            at: now.0,
+            fault: fault.clone(),
+            fix: fix.clone(),
+        }],
+        None if s.unlisted.is_some() => vec![LineEvent::Relisted],
+        None => Vec::new(),
+    })
 });
 
 /// What a cut did: the version, the commit it tagged, or why it failed.

@@ -191,8 +191,8 @@ pub struct LineSeen {
 }
 
 impl LineSeen {
-    /// The line's own findings: its local base stuck, its slow gate red, its
-    /// idle work red (unless off here), its cut failed past its retry.
+    /// The line's own findings: its local base stuck, its mutants unlisted, its slow gate red,
+    /// its idle work red (unless off here), its cut failed past its retry.
     fn findings(&self, s: &Settings, f: &mut Vec<Found>) {
         let LineSeen { checkout, line, stuck, idle, idle_off, .. } = self;
         if let Some(Stuck { base, path, behind, ours, dirty }) = stuck {
@@ -208,6 +208,7 @@ impl LineSeen {
                  fast-forwards it. factorium never resets it",
             ));
         }
+        f.extend(line.unlisted.as_ref().map(|u| crate::mutants::unlisted(checkout, u)));
         if let Some((tip, why)) = &line.red {
             f.push(Found::new(
                 format!("promotion:{checkout}:{tip}"),

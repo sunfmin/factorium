@@ -79,6 +79,7 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
     // Its worker took it at once; its brief does not tell it to skip them, nor did #1's, before the setting.
     let wk = w.worker_on("web", 2).await;
     assert!(!brief(&w, "web-2-1").contains(NO_MUTANTS) && !brief(&w, "web-1-1").contains(NO_MUTANTS));
+    assert!(unlisted(&w.app).await.is_empty(), "a listing that succeeded is no finding");
     let doctor = w.app.doctor().await.unwrap();
     let waits = &doctor["mutants"][0];
     assert_eq!((waits["issue"].clone(), waits["left_s"].clone()), (json!("web#2"), json!(1800)), "{doctor}");
@@ -282,4 +283,135 @@ async fn at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordina
     // Its worker counts as live: #4 waits for one more to end.
     assert_eq!(w.tick().await.started, None);
     assert_eq!(w.doctor().await["capped"][0]["live"], 3);
+}
+
+/// slimfit's refusal of the listing, as slimfit prints one (exit 2).
+const REFUSED: &str =
+    r#"{"error": [{"fault": "moonbit-mutants: turtles 0.5.1 is needed, found none", "fix": "moon install turtles"}]}"#;
+
+/// Doctor's findings of `web`'s mutants unlisted.
+async fn unlisted(app: &factorium::App) -> Vec<Value> {
+    let doctor = app.doctor().await.unwrap();
+    let found = doctor["findings"].as_array().unwrap().iter();
+    found.filter(|f| f["key"].as_str().unwrap().starts_with("listing:")).cloned().collect()
+}
+
+/// A listing slimfit refuses holds no promotion back, once: doctor names the range promoted
+/// without its mutants, after a restart too, one finding however many promotions it missed, until
+/// a listing succeeds.
+#[tokio::test]
+async fn a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_listing_succeeds() {
+    let w = World::new();
+    let main = held(&w).await;
+    w.host.slimfit.lock().unwrap().insert("check".into(), REFUSED.into());
+    let listed = |w: &World| w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count();
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
+    let tip = w.remote_tip("web", "proving");
+    assert_eq!(w.remote_tip("web", "main"), tip);
+    for _ in 0..3 {
+        w.advance(5);
+        w.tick().await;
+    }
+    assert_eq!(listed(&w), 1, "listed once, not again and again");
+    let found = unlisted(&w.app).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    let what = found[0]["what"].as_str().unwrap();
+    let range = format!("{}..{}", &main[..10], &tip[..10]);
+    assert!(what.contains("web") && what.contains(&range) && what.contains("turtles 0.5.1"), "{what}");
+    assert!(found[0]["fix"].as_str().unwrap().contains("moon install turtles"), "{found:?}");
+    // Kept in the database: a restarted daemon still names it.
+    assert_eq!(unlisted(&w.run()).await, found);
+
+    // A second promotion its listing misses: still one finding, its range from the first's base.
+    w.stablehand_keeps(&["claude-code"]);
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let wk = w.worker_on("web", 2).await;
+    w.done(&wk, "b", "x").await;
+    let mut lines = w.tick().await.lines;
+    lines.extend(w.tick().await.lines);
+    assert!(lines.iter().any(|l| l["promoted"] == "web"), "{lines:?}");
+    let tip = w.remote_tip("web", "main");
+    let found = unlisted(&w.app).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    let range = format!("{}..{}", &main[..10], &tip[..10]);
+    assert!(found[0]["what"].as_str().unwrap().contains(&range), "{found:?}");
+
+    // A later listing that succeeds, owing nothing: the finding goes.
+    w.host.slimfit.lock().unwrap().insert("check".into(), listing(&tip, 0, &[]));
+    w.app.issue_add("web", "c", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let wk = w.worker_on("web", 3).await;
+    w.done(&wk, "c", "x").await;
+    let mut lines = w.tick().await.lines;
+    lines.extend(w.tick().await.lines);
+    assert!(lines.iter().any(|l| l["promoted"] == "web"), "{lines:?}");
+    assert!(unlisted(&w.app).await.is_empty());
+}
+
+/// Once the checkout's slimfit.toml no longer holds the record at the base, its promotion clears
+/// the finding of a listing that failed.
+#[tokio::test]
+async fn a_failed_listing_is_no_finding_once_slimfit_holds_no_record_at_the_base() {
+    let w = World::new();
+    held(&w).await;
+    w.host.slimfit.lock().unwrap().insert("check".into(), REFUSED.into());
+    w.tick().await;
+    assert_eq!(unlisted(&w.app).await.len(), 1);
+    w.stablehand_keeps(&["claude-code"]);
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let wk = w.worker_on("web", 2).await;
+    w.done(&wk, "slimfit.toml", "[[suite]]\nname = \"rust\"\npreset = \"rust\"\n").await;
+    let mut lines = w.tick().await.lines;
+    lines.extend(w.tick().await.lines);
+    assert!(lines.iter().any(|l| l["promoted"] == "web"), "{lines:?}");
+    assert!(unlisted(&w.app).await.is_empty());
+}
+
+/// A listing that fails every time, its promotion's slow gate waiting its turn in a busy queue:
+/// the tip is listed once, not once a tick, and promoted once the queue has room.
+#[tokio::test]
+async fn a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_waits_its_turn() {
+    let w = World::new();
+    // #2 keeps working all along: the promotion falls due by its bound.
+    w.two_at_work().await;
+    w.host.slimfit.lock().unwrap().insert("check".into(), REFUSED.into());
+    w.done(&w.worker_on("web", 1).await, "slimfit.toml", HELD).await;
+    assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
+    let listed = |w: &World| w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count();
+    let lines = w
+        .while_busy(async {
+            w.advance(31);
+            let mut lines = Vec::new();
+            for _ in 0..4 {
+                lines.extend(w.tick().await.lines);
+                w.advance(1);
+            }
+            lines
+        })
+        .await;
+    assert!(!lines.iter().any(|l| l["promoted"] == "web"), "its slow gate waited its turn: {lines:?}");
+    assert_eq!(listed(&w), 1, "{lines:?}");
+    let mut lines = w.tick().await.lines;
+    lines.extend(w.tick().await.lines);
+    assert!(lines.iter().any(|l| l["promoted"] == "web"), "{lines:?}");
+    assert_eq!(listed(&w), 1);
+    assert_eq!(unlisted(&w.app).await.len(), 1);
+}
+
+/// What a listing that failed is kept as: slimfit's faults and fixes where it refused, else the
+/// end of what it printed, and so when it could not start or printed nothing.
+#[test]
+fn a_failed_listing_keeps_slimfits_fault_and_fix_else_the_end_of_its_output() {
+    use factorium_domain::mutants::listed;
+    let two = r#"{"error": [{"fault": "a", "fix": "fa"}, {"fault": "b"}]}"#;
+    assert_eq!(listed(false, two, ""), Err(("a; b".into(), Some("fa".into()))));
+    let (said, fix) = listed(true, "1\n2\n3\n4\n5\n6\nnot json", "").unwrap_err();
+    assert_eq!((said.as_str(), fix), ("it answered no listing: 3\n4\n5\n6\nnot json", None));
+    let not_found = "slimfit: No such file or directory (os error 2)";
+    assert_eq!(listed(false, "", not_found).unwrap_err().0, format!("it failed: {not_found}"));
+    assert_eq!(listed(false, "", "").unwrap_err().0, "it failed, printing nothing");
+    assert_eq!(listed(true, r#"{"landing": {}}"#, "").unwrap()["landing"], json!({}));
 }

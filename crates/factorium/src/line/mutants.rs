@@ -17,7 +17,7 @@ use factorium_domain::mutants;
 use factorium_domain::settings::Time;
 use factorium_domain::when::utc;
 use factorium_host::{Git, Said};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{Did, Doing, Ticket};
 use crate::beside::Task;
@@ -35,8 +35,10 @@ impl App {
     /// What the promotion of `c`'s proving `tip`, in the checkout `git`, holding `ticket`, does
     /// about its mutants before its slow gate: `Ok`, it goes on to it with its ticket; else what it
     /// did instead: filed the issue that owes them, waits for it, or lists them beside the ticks.
-    /// `listed`: its listing of `tip` that ended, if one did. A listing slimfit refuses holds
-    /// nothing back: the slow gate runs slimfit too.
+    /// `listed`: its listing of `tip` that ended, if one did. A listing that fails (slimfit
+    /// refuses, cannot start, or answers no listing) holds nothing back, as an owed issue past
+    /// `mutants_bound` does not (docs/adr/0006-mutants-are-owed-at-promotion.md): it is kept on the
+    /// line, which doctor names, until a later listing succeeds.
     pub(super) async fn mutants_first(
         &self,
         c: &Checkout,
@@ -46,6 +48,10 @@ impl App {
         listed: Option<Listing>,
     ) -> Answer<Result<Ticket, Did>> {
         let Some(target) = git.shown(tip, "slimfit.toml").and_then(|t| mutants::held_at(&t)) else {
+            // Held no longer at the base: no listing is missed.
+            if self.state::<Lines>(line_id(&c.name)).await?.unlisted.is_some() {
+                self.submit::<line::RecordListing>(line::Listing { checkout: c.name.clone(), failed: None }).await?;
+            }
             return Ok(Ok(ticket));
         };
         // One mutants issue open per checkout: while it is, the promotion waits for it or goes on.
@@ -61,7 +67,7 @@ impl App {
                 return Ok(Ok(ticket));
             }
         }
-        if self.memory.lock().unwrap().owes_none.get(&c.name).is_some_and(|t| t == tip) {
+        if self.memory.lock().unwrap().listed.get(&c.name).is_some_and(|t| t == tip) {
             return Ok(Ok(ticket));
         }
         // Listed beside the ticks, in the promotion's work dir, which its gate takes (it has its
@@ -76,13 +82,24 @@ impl App {
             return Ok(Err(Err("lists its mutants beside the ticks".into())));
         };
         let said = said.result().await.unwrap_or_default();
-        let Some(listing) = serde_json::from_str::<Value>(&said.out).ok().filter(|_| said.ok) else {
-            return Ok(Ok(ticket));
+        let listed = mutants::listed(said.ok, &said.out, &said.err);
+        let failed = match &listed {
+            Ok(_) => None,
+            Err((fault, fix)) => {
+                let from = self.fetched(c, git, &c.base)?;
+                let (fault, fix, tip) = (fault.clone(), fix.clone(), tip.to_string());
+                Some(line::ListingFailed { from, tip, fault, fix })
+            }
         };
-        if !mutants::owes(&listing) {
-            self.memory.lock().unwrap().owes_none.insert(c.name.clone(), tip.to_string());
-            return Ok(Ok(ticket));
-        }
+        self.submit::<line::RecordListing>(line::Listing { checkout: c.name.clone(), failed }).await?;
+        let listing = match listed {
+            Ok(listing) if mutants::owes(&listing) => listing,
+            // Owes none, or not listed: a promotion of the same tip waiting its turn lists it no more.
+            _ => {
+                self.memory.lock().unwrap().listed.insert(c.name.clone(), tip.to_string());
+                return Ok(Ok(ticket));
+            }
+        };
         let _ = self.work_dir_done(LineDir::Promotion, &c.name, &dir);
         let from = listing["landing"]["from"].as_str().unwrap_or(&target).to_string();
         let (title, body, task) = mutants::issue(&c.proving, &target, &from, tip);

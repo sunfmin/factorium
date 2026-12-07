@@ -31,6 +31,14 @@ Each worker picked and ran its change's mutants before `done`: 21 of 86,
   The issue stays open, for the range it was filed for; one is open per
   checkout at a time, so a later promotion files none while it is.
 - A promotion by hand goes on whatever is owed.
+- A listing that fails (slimfit refuses it, cannot start, or answers no
+  listing) holds the promotion back no more than a survivor would: it goes
+  on, once, and the tip is not listed again while its slow gate waits its
+  turn. The range it went on past, and what slimfit said, is kept on the
+  checkout's line: a doctor finding until a later listing succeeds or
+  `slimfit.toml` no longer sets `mutants_target`. No gate runs the
+  listing, so nothing else would show it (the owner agreed to a doctor
+  finding).
 - `doctor`'s `mutants` names each promotion waiting so, its issue and when
   the wait ends.
 
