@@ -138,6 +138,9 @@ pub struct FakeOrca {
     /// While set, this runs with the worktree when one is asked to be
     /// removed, before Orca removes it.
     pub while_removing: Mutex<Option<Closing>>,
+    /// While set, this runs with the worktree when it is asked to be shown
+    /// as a name, before Orca shows it so: what a tick sees in that time.
+    pub while_naming: Mutex<Option<Closing>>,
     /// While set, a `terminal send --wait-submit` that starts no turn (to a
     /// busy agent, one Orca does not see, or one in a dialog) takes this long
     /// before it answers, as real Orca waits its whole window for a turn that
@@ -212,6 +215,13 @@ impl FakeOrca {
             if let Some(mut during) = during {
                 during(flag(args, "--worktree"));
                 *self.while_removing.lock().unwrap() = Some(during);
+            }
+        }
+        if args[..2] == ["worktree", "set"] && args.contains(&"--display-name") {
+            let during = self.while_naming.lock().unwrap().take();
+            if let Some(mut during) = during {
+                during(flag(args, "--worktree"));
+                *self.while_naming.lock().unwrap() = Some(during);
             }
         }
         // Outside every lock: Orca waits on one terminal while it types at another.

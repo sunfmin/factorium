@@ -326,3 +326,42 @@ async fn a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_
     let t = w.until_landed().await;
     assert_eq!(issues(&t.landed), ["web#1"], "{t:?}");
 }
+
+/// A stacking's work dir is named by its slot as Orca makes it, then shown as its landing's: a
+/// tick's sweep between the two leaves the second landing's to the stacking, and the second is
+/// stacked on the first, in the asks' order (factorium#693).
+#[tokio::test]
+async fn a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order() {
+    let w = World::new();
+    let dir = w.dir.join("gates");
+    hold(&dir, 1, true);
+    let log = all_done(&w, &dir, &[None, None]).await;
+    let (reached, at) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let mut once = Some((reached, wait));
+    *w.host.orca.while_naming.lock().unwrap() = Some(Box::new(move |wt: &str| {
+        if wt.ends_with("landing-web-2")
+            && let Some((reached, wait)) = once.take()
+        {
+            reached.send(()).unwrap();
+            let _ = wait.recv();
+        }
+    }));
+    w.tick_alone().await;
+    tokio::time::timeout(STUCK, async {
+        while at.try_recv().is_err() {
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .expect("#2's work dir is made and not yet named");
+    // The sweep runs while the stacking names #2's work dir.
+    w.advance(1);
+    w.tick_alone().await;
+    go.send(()).unwrap();
+    until_started(&w, &log, 2).await;
+    let doctor = w.doctor().await;
+    let stack: Vec<_> = doctor["landing"].as_array().unwrap().iter().map(|l| l["stack"].clone()).collect();
+    assert_eq!((stack[0]["depth"].clone(), stack[1]["depth"].clone()), (json!(1), json!(2)), "{doctor}");
+    assert_eq!(stack[1]["on"], stack[0]["merge"], "#2 merged onto #1's: {doctor}");
+}
