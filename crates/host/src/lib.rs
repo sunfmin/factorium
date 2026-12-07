@@ -2,7 +2,7 @@
 //! the host's readings, its processes, and the programs the app reads the
 //! answers of. Every one the app reaches through [`Host`] so that a scenario
 //! stands in for it; git and shell commands are always real. Orca, Homebrew,
-//! stablehand, lightbox and the log are programs
+//! stablehand, lightbox, rolesmith and the log are programs
 //! whose answers the app reads: a scenario stands in for the programs, never
 //! for what is made of their answers.
 
@@ -16,6 +16,7 @@ pub mod orca;
 pub mod procs;
 pub mod proof;
 pub mod reading;
+pub mod rolesmith;
 pub mod shell;
 pub mod stablehand;
 
@@ -28,6 +29,7 @@ pub use memguard::Memguard;
 pub use orca::{Delivery, Listed, Orca, Term};
 pub use procs::Proc;
 pub use reading::Reading;
+pub use rolesmith::Rolesmith;
 pub use shell::{PLACE, Priority, Programs, Ran, Said, System, end, run};
 
 /// What the app asks of the machine beyond git and the shell.

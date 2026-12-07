@@ -474,7 +474,7 @@ run = ["crates/factorium/tests/contract/standin", "fake"]
 real = ["crates/factorium/tests/contract/standin", "real"]
 needs = "rolesmith on PATH, with the source `felix` (sunfmin/lore) added"
 version = ["rolesmith", "--version"]
-# What factorium handles after a step took effect (fakes::ROLESMITH_FAULTS):
+# What factorium handles after a step took effect (fixture/rolesmith.rs):
 # a `tool install` refused, those programs before the failing one
 # installed: it checks again and keeps why the install failed for doctor
 # beside what is still lacking, its issues wait, and the same lack is not
