@@ -602,10 +602,13 @@ async fn no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks() {
 
     let handle = w.worker_on("web", 1).await["terminal"].as_str().unwrap().to_string();
     w.set_busy(&handle, true, false);
-    *w.host.orca.window.lock().unwrap() = Some(std::time::Duration::from_secs(2));
+    // Held until released, not for a 2 s window: under load 121-147 a fast gate (2026-12-08) failed
+    // here, its tick slower than the window, the note typed and the restart due.
+    let typing = w.host.orca.hold_typing();
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
     let t = w.tick_alone().await;
     assert_eq!((t.roles.len(), t.restart), (1, None), "typed beside the ticks still");
+    drop(typing);
     w.app.held_ended().await;
     assert!(w.tick_alone().await.restart.is_some(), "due again once its outcome is recorded");
 }

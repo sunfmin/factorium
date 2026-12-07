@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use factorium::host::{Clock, Followed, Git, Host, ManualClock, Printed, Proc, Programs, Reading, Said};
 use factum::Uuid;
@@ -153,6 +153,11 @@ pub struct FakeOrca {
     /// before it answers, as real Orca waits its whole window for a turn that
     /// does not start; sends to other terminals are not held up by it.
     pub window: Mutex<Option<std::time::Duration>>,
+    /// While set, such a send waits until it is cleared
+    /// ([`FakeOrca::hold_typing`]): Orca's window held open for as long as
+    /// a test needs, however slow the host.
+    typing_held: Mutex<bool>,
+    typing_released: Condvar,
 }
 
 fn said(ok: bool, out: Value) -> Said {
@@ -181,6 +186,16 @@ fn flag<'a>(args: &[&'a str], name: &str) -> &'a str {
 /// program the key ended).
 pub const ORCA_FAULTS: [&str; 3] = ["send-refused", "remove-refused", "refused-after-key"];
 
+/// Typing held by [`FakeOrca::hold_typing`], until this is dropped.
+pub struct TypingHeld<'a>(&'a FakeOrca);
+
+impl Drop for TypingHeld<'_> {
+    fn drop(&mut self) {
+        *self.0.typing_held.lock().unwrap() = false;
+        self.0.typing_released.notify_all();
+    }
+}
+
 impl FakeOrca {
     /// Sets, or clears, the failure `name` (one of [`ORCA_FAULTS`]).
     pub fn fault(&self, name: &str, on: bool) {
@@ -191,6 +206,14 @@ impl FakeOrca {
             _ => panic!("no Orca fault {name}: {ORCA_FAULTS:?}"),
         };
         *flag.lock().unwrap() = on;
+    }
+
+    /// Holds every `terminal send --wait-submit` that starts no turn until
+    /// the guard it answers is dropped: a test that fails while it holds
+    /// releases it as it unwinds, and ends rather than hangs.
+    pub fn hold_typing(&self) -> TypingHeld<'_> {
+        *self.typing_held.lock().unwrap() = true;
+        TypingHeld(self)
     }
 
     /// How long `orca <args>` takes, if it is a slow screen read.
@@ -236,13 +259,13 @@ impl FakeOrca {
             let t = self.terminals.lock().unwrap();
             t.get(flag(args, "--terminal")).is_some_and(|t| t.busy || t.unobserved || t.dialog)
         };
-        let takes = *self.window.lock().unwrap();
-        if let Some(takes) = takes
-            && args[..2] == ["terminal", "send"]
-            && args.contains(&"--wait-submit")
-            && no_turn()
-        {
-            std::thread::sleep(takes);
+        if args[..2] == ["terminal", "send"] && args.contains(&"--wait-submit") && no_turn() {
+            let takes = *self.window.lock().unwrap();
+            if let Some(takes) = takes {
+                std::thread::sleep(takes);
+            }
+            let held = self.typing_held.lock().unwrap();
+            drop(self.typing_released.wait_while(held, |held| *held).unwrap());
         }
         if let Some(takes) = self.read_takes(args) {
             std::thread::sleep(takes);
