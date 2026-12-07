@@ -3,6 +3,7 @@
 //! 0.1.80_1 made one tick take 118764 ms, 107864 ms of it proving, in an
 //! online backup of the live 340 MB database that restarted on each write.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -10,33 +11,27 @@ use std::time::{Duration, Instant};
 use factorium::Tick;
 use serde_json::Value;
 
-use crate::fixture::{CLAUDE, NEEDS_NEWER, OPENS, STUCK, World, program, proved};
+use crate::fixture::{CLAUDE, LOOK, NEEDS_NEWER, OPENS, STUCK, World, bounded, program, proved};
 
-/// One that answers `doctor` on the database, as [`OPENS`] does, seconds later.
-const SLOW: &str = r#"#!/bin/sh
-echo "$2" >> "$(dirname "$0")/proved"
-sleep 6
-echo '{"findings": []}'
-"#;
-
-/// One that answers `doctor` seconds later that it cannot open the database, as [`NEEDS_NEWER`].
-const SLOW_NEEDS_NEWER: &str = r#"#!/bin/sh
-echo "$2" >> "$(dirname "$0")/proved"
-sleep 6
-echo 'Error: no such column: handed_back'; exit 1
-"#;
-
-/// Ticks until one asks for the restart onto the newer binary, each within
-/// `tick_bound`: answers how many it took.
-async fn ticks_until_restart(w: &World, tick_bound: Duration) -> usize {
-    ticks_until(w, tick_bound, |t| t.restart.is_some()).await.0
+/// A binary whose `doctor` holds in `dir` ([`World::holds`]) until the scenario releases it, then
+/// runs `answers`: its proof is as slow as the scenario needs, however loaded the host. A tick
+/// that returns before the release did not wait on the proof.
+fn held(w: &World, dir: &Path, answers: &str) -> String {
+    let holds = w.holds(dir);
+    format!("#!/bin/sh\necho \"$2\" >> \"$(dirname \"$0\")/proved\"\n({holds}) || exit 1\n{answers}\n")
 }
 
-/// Ticks until one is `done`, each within `tick_bound`: answers how many it took, and that one. A
+/// What a [`held`] binary that opens the database answers, as [`OPENS`].
+const OPENED: &str = r#"echo '{"findings": []}'"#;
+
+/// What a [`held`] binary that cannot open the database answers, as [`NEEDS_NEWER`].
+const NEEDED_NEWER: &str = "echo 'Error: no such column: handed_back'; exit 1";
+
+/// Ticks until one asks for the restart onto the newer binary. A
 /// tick that blocks on a proof cannot be timed out on its own runtime: past
 /// [`STUCK`] a watchdog ends the run, red, so it never holds the heavy queue
 /// (factorium#241's old copy never ended).
-async fn ticks_until(w: &World, tick_bound: Duration, done: impl Fn(&Tick) -> bool) -> (usize, Tick) {
+async fn ticks_until_restart(w: &World) {
     let (_done, watched) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = watched.recv_timeout(STUCK) {
@@ -45,29 +40,22 @@ async fn ticks_until(w: &World, tick_bound: Duration, done: impl Fn(&Tick) -> bo
         }
     });
     let begun = Instant::now();
-    for ticks in 1.. {
-        let at = Instant::now();
-        let t = w.tick_alone().await;
-        assert!(at.elapsed() < tick_bound, "tick {ticks} waited on the proof: {:?}", at.elapsed());
-        assert!(!t.slow, "{t:?}");
-        if done(&t) {
-            return (ticks, t);
-        }
+    while w.tick_alone().await.restart.is_none() {
         assert!(begun.elapsed() < STUCK, "the proof ends within its bound");
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(LOOK).await;
     }
-    unreachable!()
 }
 
 #[tokio::test]
 async fn a_swaps_proof_of_a_slow_binary_runs_beside_the_ticks() {
     let w = World::new();
     w.running_as(&w.app, "web");
-    w.links_newer("web", SLOW);
-    let begun = Instant::now();
-    let ticks = ticks_until_restart(&w, Duration::from_secs(3)).await;
-    assert!(ticks > 1, "the first tick only started it");
-    assert!(begun.elapsed() >= Duration::from_secs(6), "it swaps once proven");
+    let dir = w.dir.join("proof");
+    w.links_newer("web", &held(&w, &dir, OPENED));
+    assert_eq!(w.ticks_to(&dir.join("started")).await.restart, None, "the ticks only started it");
+    assert_eq!(w.tick_alone().await.restart, None, "it swaps once proven");
+    std::fs::write(dir.join("release"), "").unwrap();
+    ticks_until_restart(&w).await;
 }
 
 #[tokio::test]
@@ -92,11 +80,10 @@ async fn a_proof_on_a_database_written_to_all_the_time_ends_within_its_bound() {
         })
     };
     w.links_newer("web", OPENS);
-    let begun = Instant::now();
-    ticks_until_restart(&w, Duration::from_secs(3)).await;
+    // Copied in one read, it ends; started over on each write, it is still running past STUCK.
+    ticks_until_restart(&w).await;
     stop.store(true, Ordering::Relaxed);
     writes.join().unwrap();
-    assert!(begun.elapsed() < Duration::from_secs(10), "copied in one read: {:?}", begun.elapsed());
 }
 
 /// Homebrew links `version` of `formula`, a binary that is `script`.
@@ -131,29 +118,28 @@ async fn a_binary_proven_failing_on_the_host_leaves_the_next_version_to_be_prove
     assert_eq!(proved(&w, "web", "0.1.0").len(), 1);
     // The next version is a binary of its own: proven, and swapped to.
     links(&w, "web", "0.1.1", OPENS);
-    ticks_until_restart(&w, Duration::from_secs(3)).await;
+    ticks_until_restart(&w).await;
     assert_eq!(proved(&w, "web", "0.1.1").len(), 1);
 }
 
 /// Lands, promotes and cuts one change of `web`, whose cut installs the
-/// daemon's own formula, its binary `script` (6 s to answer `doctor`): ticks,
-/// each within 3 s, until its proof runs; one more tick records nothing, and
-/// the line's moves end only once the proof did, at least 5 s on; the tick
-/// after records the cut. Answers the cut as recorded, and the restart that
-/// tick asks for.
-async fn cut_proven_beside_the_ticks(w: &World, script: &str) -> (Value, Option<String>) {
+/// daemon's own formula, its binary [`held`], then `answers`: ticks until its
+/// proof runs; one more tick, the proof held, records nothing; released, the
+/// line's moves end with the proof, and the tick after records the cut.
+/// Answers the cut as recorded, and the restart that tick asks for.
+async fn cut_proven_beside_the_ticks(w: &World, answers: &str) -> (Value, Option<String>) {
     w.running_as(&w.app, "web");
-    w.next_binary("web", script);
+    let dir = w.dir.join("proof");
+    w.next_binary("web", &held(w, &dir, answers));
     let wk = w.working(CLAUDE, "a").await;
     w.done(&wk, "a", "x").await;
     let cut = |t: &Tick| t.lines.iter().find(|l| l["cut"] == "web").cloned();
-    let (_, t) = ticks_until(w, Duration::from_secs(3), |_| !proved(w, "web", "0.1.0").is_empty()).await;
+    let t = w.ticks_to(&dir.join("started")).await;
     assert!(cut(&t).is_none(), "not before its proof ends: {:?}", t.lines);
-    let (_, t) = ticks_until(w, Duration::from_secs(3), |_| true).await;
+    let t = w.tick_alone().await;
     assert!(cut(&t).is_none() && w.app.moves_run(), "a tick while it is proven records nothing: {:?}", t.lines);
-    let at = Instant::now();
-    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its proof ends");
-    assert!(at.elapsed() >= Duration::from_secs(5), "the moves end with the proof: {:?}", at.elapsed());
+    std::fs::write(dir.join("release"), "").unwrap();
+    bounded("its proof's end", w.app.held_ended()).await;
     let t = w.tick_alone().await;
     (cut(&t).expect("the tick after its proof ended records the cut"), t.restart)
 }
@@ -164,7 +150,7 @@ async fn cut_proven_beside_the_ticks(w: &World, script: &str) -> (Value, Option<
 #[tokio::test]
 async fn a_cuts_proof_of_a_slow_binary_runs_beside_the_ticks_and_the_cut_is_then_made() {
     let w = World::new();
-    let (cut, restart) = cut_proven_beside_the_ticks(&w, SLOW).await;
+    let (cut, restart) = cut_proven_beside_the_ticks(&w, OPENED).await;
     assert!(cut["failed"].is_null() && cut["installed"] == "web" && cut["version"] == "v0.1.0", "{cut}");
     assert_eq!(w.recorded("CutMade"), 1);
     assert!(restart.is_some(), "the tick that records it swaps to the proven binary");
@@ -173,7 +159,7 @@ async fn a_cuts_proof_of_a_slow_binary_runs_beside_the_ticks_and_the_cut_is_then
 #[tokio::test]
 async fn a_cuts_proof_of_a_slow_binary_that_fails_records_the_cut_failed_with_the_proofs_reason() {
     let w = World::new();
-    let (cut, restart) = cut_proven_beside_the_ticks(&w, SLOW_NEEDS_NEWER).await;
+    let (cut, restart) = cut_proven_beside_the_ticks(&w, NEEDED_NEWER).await;
     let why = cut["failed"].as_str().expect("the cut fails");
     assert!(why.contains("installed web, but") && why.contains("no such column: handed_back"), "{why}");
     assert_eq!(restart, None, "the old binary runs on");
