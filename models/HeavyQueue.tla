@@ -6,7 +6,7 @@
 (* and the rules of the daemon that runs.                 Each command on  *)
 (* it (heavy.queue, heavy.start, heavy.end, heavy.runs, heavy.rules) is    *)
 (* one indivisible step, as the store runs one command at a time; its      *)
-(* start rule is crates/domain/src/neutral/queue.rs. The processes that    *)
+(* start rule is crates/domain/src/heavy/queue.rs. The processes that      *)
 (* ask it (crates/factorium/src/heavy.rs) are the waiters: a CLI run that  *)
 (* waits for its turn (`worker exclusive`, `heavy run`, a gate run by      *)
 (* hand), or idle work that asks once and runs beside the ticks. Each      *)
@@ -21,7 +21,10 @@
 (* one or more (`ask`), granted all at once: "host" by room, as above; a   *)
 (* named one by its `Slots`. One waiting for a named resource whose slots  *)
 (* are all held, or outside the window its hold named, is passed over in   *)
-(* every queue, as a stale one is. Each resource's line puts one waiting   *)
+(* every queue, as a stale one is (so is one asking for a named resource   *)
+(* whose probe failed, Queue::down: no step here takes one down). The      *)
+(* waiting stand in one order over the whole queue (Queue::whole), each    *)
+(* resource's line a part of it: it puts one waiting                       *)
 (* past the starve bound first, then the shortest declared hold (a command *)
 (* declares none, read as `Default`), oldest first. A worker's hold, once  *)
 (* granted, stays held after its waiter answers, until released, and its   *)
@@ -40,7 +43,9 @@
 (* none is passed over for it (ADR 0015, 2026-11-27), and a line move's    *)
 (* entry is never ended for it.                                            *)
 (* A landing's fast gate goes ahead of workers' and programs' entries not  *)
-(* marked, behind those marked (docs/adr/0010).                           *)
+(* marked, behind those marked (docs/adr/0010), until one has waited the   *)
+(* landing-first bound (ADR 0060): that bound is past every Horizon here,  *)
+(* so none has (`Order::aged`).                                            *)
 (*                                                                         *)
 (* Time: `now` is the time of the last step, in the config's units. A     *)
 (* step happens at any time from `now` to `now + MaxStep`, up to Horizon.  *)
@@ -135,7 +140,7 @@ Init ==
     /\ last = [act |-> "init", i |-> 0, t |-> 0, busy |-> 0, calm |-> FALSE, read |-> 0]
 
 -----------------------------------------------------------------------------
-(* The queue as heavy.rs's Queue and neutral/queue.rs read it.            *)
+(* The queue as heavy.rs's Queue and heavy/queue.rs read it.              *)
 
 Present == {i \in Ids : q[i].in}
 Waiting == {i \in Present : q[i].started_at = None}
@@ -213,6 +218,8 @@ QueueOf(r, t) == {j \in Present : r \in Res(j) /\ ~CoveredC(j, r)
                                   /\ (q[j].started_at # None \/ ~PassedOver(j, t))}
 LineOf(r, t) == {j \in QueueOf(r, t) : q[j].started_at = None}
 RunningIn(r, t) == QueueOf(r, t) \ LineOf(r, t)
+\* `whole`: the waiting entries in at least one resource's line at t.
+Whole(t) == {j \in Waiting : ~PassedOver(j, t) /\ \E r \in Res(j) : ~CoveredC(j, r)}
 
 \* Queued before: by (queued_at, id), as `oldest` orders them.
 Older(a, b) == \/ q[a].queued_at < q[b].queued_at
@@ -242,10 +249,13 @@ FirstKey(S, t) == Key(CHOOSE a \in S : \A b \in S \ {a} : KeyLt(Key(a, t), Key(b
 \* that gives way (`gives`: one that yields, or a landing's gate), just
 \* before the first of them; one marked urgent ahead of every entry that
 \* gives way and is not marked, just before the first of them, behind those
-\* past their bound; and a landing's gate there too, behind the marked
-\* ones. Broken (`no_urgent`), the mark is not read; (`urgent_first`) a
-\* marked one goes ahead of those past their bound; (`no_lands`) a
-\* landing's gate is not told from another line move.
+\* past their bound; and a landing's gate behind the marked ones, just
+\* before the first of those that yield and are not marked. L is the whole
+\* queue's line (Whole): a resource's is that order with only its own, so
+\* two entries stand alike on every line they share. Broken (`no_urgent`),
+\* the mark is not read; (`urgent_first`) a marked one goes ahead of those
+\* past their bound; (`no_lands`) a landing's gate is not told from another
+\* line move.
 MarkedC(i) == ask[i].urgent /\ Bug # "no_urgent"
 LandsC(i) == ask[i].lands /\ Bug # "no_lands"
 Gives(i) == q[i].yields \/ LandsC(i)
@@ -256,7 +266,8 @@ Rank(i, t) == IF Overdue(i, t) THEN IF MarkedC(i) /\ Bug = "urgent_first" THEN 1
               ELSE 3
 PlaceOf(i, L, t) ==
     LET y == IF Rank(i, t) = 0 THEN {j \in L : Gives(j)}
-             ELSE IF Rank(i, t) \in {1, 2} THEN {j \in L : Gives(j) /\ ~MarkedC(j)}
+             ELSE IF Rank(i, t) = 1 THEN {j \in L : Gives(j) /\ ~MarkedC(j)}
+             ELSE IF Rank(i, t) = 2 THEN {j \in L : q[j].yields /\ ~MarkedC(j)}
              ELSE {} IN
     IF y # {} /\ KeyLt(FirstKey(y, t), Key(i, t)) THEN FirstKey(y, t) ELSE Key(i, t)
 KeyLess(i, j, L, t) ==
@@ -268,7 +279,7 @@ NextIn(r, t) ==
     LET L == LineOf(r, t) IN
     IF Bug = "no_line_ahead" THEN OldestOf(L)
     ELSE IF Bug = "by_id" THEN CHOOSE i \in L : \A j \in L : i <= j
-    ELSE CHOOSE i \in L : \A j \in L \ {i} : KeyLess(i, j, L, t)
+    ELSE CHOOSE i \in L : \A j \in L \ {i} : KeyLess(i, j, Whole(t), t)
 
 \* queue.rs's `may_start` on "host"'s queue, after heavy.start's rules
 \* check: beside what holds it, the first of its line starts while it fits
@@ -640,6 +651,8 @@ Started == Asked /\ q[Who].started_at = None /\ q'[Who].started_at # None
 \* or outside their window; urgent issues pass none over.
 InLine(r, t) == {j \in Waiting : r \in Res(j) /\ ~Covered(j, r) /\ j \notin Stale
                                  /\ ~Full(j) /\ ~Outside(j, t)}
+\* Every resource's line at t: the one order's entries.
+InLines(t) == UNION {InLine(r, t) : r \in {"host"} \cup Named}
 HostIdle == ~\E j \in Running : "host" \in Res(j)
 
 \* What an ask leaves (its `last`): a waiter's ask changes no entry but its
@@ -688,19 +701,20 @@ Prior(a, b, t) ==
 \* landing's gate) that a line move past its bound (this one) goes ahead
 \* of; or, not past its bound itself, behind one giving way and not marked
 \* urgent that an urgent one (this one) goes ahead of; or, neither past its
-\* bound nor marked itself, behind one giving way and not marked that a
-\* landing's gate (this one) goes ahead of.
+\* bound nor marked itself, behind a worker's or a program's not marked
+\* that a landing's gate (this one) goes ahead of. The one gone ahead of
+\* may wait in another resource's line: the order is the whole queue's.
 GivesWay(i) == q[i].yields \/ ask[i].lands
 InOrder ==
     [][ Started /\ ~ask[Who].short =>
         \A r \in Res(Who) : Covered(Who, r) \/
             \A j \in InLine(r, At) \ {Who} :
                 \/ Prior(Who, j, At)
-                \/ Overdue(Who, At) /\ \E y \in InLine(r, At) : GivesWay(y) /\ (y = j \/ Prior(y, j, At))
+                \/ Overdue(Who, At) /\ \E y \in InLines(At) : GivesWay(y) /\ (y = j \/ Prior(y, j, At))
                 \/ /\ ask[Who].urgent /\ ~Overdue(j, At)
-                   /\ \E y \in InLine(r, At) : GivesWay(y) /\ ~ask[y].urgent /\ (y = j \/ Prior(y, j, At))
+                   /\ \E y \in InLines(At) : GivesWay(y) /\ ~ask[y].urgent /\ (y = j \/ Prior(y, j, At))
                 \/ /\ ask[Who].lands /\ ~Overdue(j, At) /\ ~ask[j].urgent
-                   /\ \E y \in InLine(r, At) : GivesWay(y) /\ ~ask[y].urgent /\ (y = j \/ Prior(y, j, At)) ]_vars
+                   /\ \E y \in InLines(At) : q[y].yields /\ ~ask[y].urgent /\ (y = j \/ Prior(y, j, At)) ]_vars
 
 \* A line move past its bound goes ahead of workers' and programs' waiting
 \* entries and landings' gates: none of those starts while one waits in
