@@ -1682,7 +1682,7 @@ check = ["test a_db_kept_with_parked_issues_reads_them_as_waiting_for_human_unre
 [[promise]]
 name = "installs-only-at-its-cut"
 says = "a host one of whose checkouts declares the cut of the daemon's own formula (its base, as last fetched, names it in `[cut]`) installs it at that cut, and only then"
-source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:21"
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:22"
 check = ["test a_host_that_cuts_the_daemons_formula_installs_it_only_at_the_cut, a_cut_of_the_daemons_own_formula_asks_for_a_restart"]
 
 [[promise]]
@@ -1891,15 +1891,21 @@ source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:16"
 check = ["test a_swaps_proof_of_a_slow_binary_runs_beside_the_ticks, a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on"]
 
 [[promise]]
+name = "newer-tracker-left-until-nothing-takes-over"
+says = "A tracker a newer version built is left to it: the daemon's ticks fail `newer_version` until it swaps. Once nothing takes over (the link's proof failed, or the daemon went back from it), the daemon rebuilds the tracker as its own version."
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:21"
+check = ["test a_daemon_leaves_the_tracker_a_newer_binary_built_and_swaps_to_it, a_daemon_that_refuses_the_newer_binary_rebuilds_the_tracker_it_built, a_rollback_rebuilds_the_tracker_the_newer_binary_built"]
+
+[[promise]]
 name = "upgrade-failure-is-a-finding"
 says = "a failure is a finding (`daemon:upgrade`), as a link whose proof failed is (`daemon:refused:<version>`)."
-source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:22"
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:23"
 check = ["test a_failed_upgrade_is_a_finding_until_one_works, a_version_from_the_tap_that_fails_its_proof_leaves_the_old_one_running_and_is_a_finding"]
 
 [[promise]]
 name = "upgrade-only-while-no-move-runs"
 says = "Every other host upgrades from the tap each `upgrade_every`, while no line move runs"
-source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:22"
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:23"
 kept = "upgrade.rs ties the upgrade to `upgrade_every`, and upgrade.rs (src) holds it while moves_run(), but no scenario runs a move beside a due upgrade and sees it wait; a test that does is owed"
 kept_until = "2027-01-31"
 
@@ -1986,7 +1992,7 @@ check = ["test"]
 [[promise]]
 name = "refused-link-put-back-on-the-running-keg"
 says = "A link the daemon refuses is put back on the keg it runs (opt, PATH's links, Homebrew's linked record), so every `factorium` on PATH reads the store; the refusal names what it put back, and stands while the link names that version."
-source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:25"
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:26"
 check = ["test"]
 
 [[promise]]

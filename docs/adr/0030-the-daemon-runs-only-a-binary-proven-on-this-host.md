@@ -18,6 +18,7 @@ event an older daemon cannot read.
   passed. A cut proves its install right after it; one that fails is a
   failed cut, and the old binary runs on.
 - A daemon of an older version whose store holds a newer event fails its ticks; a failed tick still starts that proof and swaps once it passed.
+- A tracker a newer version built is left to it: the daemon's ticks fail `newer_version` until it swaps. Once nothing takes over (the link's proof failed, or the daemon went back from it), the daemon rebuilds the tracker as its own version.
 - Which host installs: a host one of whose checkouts declares the cut of the daemon's own formula (its base, as last fetched, names it in `[cut]`) installs it at that cut, and only then.
 - Every other host upgrades from the tap each `upgrade_every`, while no
   line move runs; a failure is a finding (`daemon:upgrade`), as a link
