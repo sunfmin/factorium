@@ -30,6 +30,9 @@ pub struct Episode {
     pub rounds: u32,
     /// How its last round ended, if one did.
     pub ended: Option<RoundEnd>,
+    /// It starts no round ([`Found::quiet`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
 }
 
 /// How an episode's round ended: when (ms), and what the watch reported;
@@ -54,6 +57,7 @@ impl Episode {
     /// ago (ms) with rounds left.
     fn due(&self, now: i64, again: i64, rounds_max: u32) -> bool {
         match &self.ended {
+            _ if self.quiet => false,
             _ if self.round.is_none() => true,
             Some(e) => now - e.at >= again && self.rounds < rounds_max,
             None => false,
@@ -206,8 +210,8 @@ impl Aggregate for Watches {
                 kept(&mut s.unclosed, (terminal, why));
             }
             WatchEvent::Looked { at } => s.last_look = at,
-            WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard }, at } => {
-                s.episodes.insert(key, Episode { what, fix, opened_at: at, heard, ..Episode::default() });
+            WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard, quiet }, at } => {
+                s.episodes.insert(key, Episode { what, fix, opened_at: at, heard, quiet, ..Episode::default() });
             }
             WatchEvent::EpisodeHeard { key, heard } => {
                 if let Some(e) = s.episodes.get_mut(&key) {
@@ -288,6 +292,16 @@ pub struct Found {
     /// What was said about it: comments on a waiting worker's issue.
     #[serde(default)]
     pub heard: Vec<String>,
+    /// A doctor line the watch has nothing to do for: its episode starts no round.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
+}
+
+impl Found {
+    /// A finding the watch starts rounds for, nothing said of it yet.
+    pub fn new(key: String, what: String, fix: &str) -> Self {
+        Found { key, what, fix: fix.into(), heard: Vec::new(), quiet: false }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -310,6 +324,7 @@ pub struct Look {
 // past its bound ends; and, with none running, the oldest episode due a
 // round starts one, once the watch's session can take it: one never
 // rounded first, then one still standing `again` after its round ended.
+// A quiet one starts none.
 command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
     let mut ev = vec![WatchEvent::Looked { at: now.0 }];
     for f in &p.found {
@@ -335,7 +350,7 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
             .filter(|(k, e)| e.due(now.0, p.again, p.rounds_max) && !gone.contains(k) && ended != Some(*k))
             .min_by_key(|(_, e)| (e.round.is_some(), e.ended.as_ref().map_or(e.opened_at, |d| d.at)))
             .map(|(k, _)| k.clone())
-            .or_else(|| p.found.iter().find(|f| !s.episodes.contains_key(&f.key)).map(|f| f.key.clone()));
+            .or_else(|| p.found.iter().find(|f| !f.quiet && !s.episodes.contains_key(&f.key)).map(|f| f.key.clone()));
         if let Some(episode) = next {
             ev.push(WatchEvent::RoundStarted { n: s.rounds + 1, episode, at: now.0 });
         }
