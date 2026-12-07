@@ -35,10 +35,11 @@ async fn order(rows: Vec<IssueRow>, live: &[&str]) -> Vec<String> {
         claim: None,
         blockers: Vec::new(),
         not_before: None,
+        by_window: false,
     });
     let asked = async |_: &Ready| Ok::<_, ()>(Vec::new());
     let (reading, settings) = (Default::default(), Default::default());
-    let decided = start::decide(ready.collect(), live, u64::MAX, &reading, &settings, 0, Until::All, asked);
+    let decided = start::decide(ready.collect(), live, u64::MAX, &reading, &settings, (0, None), Until::All, asked);
     let verdicts = decided.await.unwrap();
     verdicts.all.iter().map(|v| v.ready.issue()).collect()
 }

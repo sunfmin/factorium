@@ -67,7 +67,7 @@ pub fn finding(error: &str, data: &str) -> Found {
     Found::new(
         "store".into(),
         format!("factorium cannot read its store in {data}: {error}"),
-        &format!(
+        format!(
             "a binary and a database that do not match: see which factorium runs (`brew list --versions \
              factorium`) and {data}/daemon.log; link a version that reads this store, or migrate the store"
         ),
