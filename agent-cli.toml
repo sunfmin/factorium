@@ -1,8 +1,14 @@
 # factorium is a tool made by hand, before `agent-cli new`: no skeleton, no
-# capability (`agent-cli help alignment`).
+# capability (`agent-cli help alignment`). packaging/release.sh builds the
+# macOS universal binary alone (docs/adr/0004, `agent-cli help release`).
 name = "factorium"
 with = []
-release = true
+release = "macos"
+
+# A command is one method of `App`, called in-process: no `Request` is sent.
+[[departure]]
+rule = "handle"
+adr = "docs/adr/0067-a-command-is-an-app-method-not-a-request.md"
 
 # Its crates carry no Flux specs: scenarios and mutation hold the rules.
 [[departure]]

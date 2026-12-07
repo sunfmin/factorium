@@ -139,6 +139,8 @@ async fn an_unquoted_message_is_typed_into_a_session_in_an_orca_terminal_and_its
     answers(&w, &dir, "好的，我看了。").await;
     w.tick().await;
     assert_eq!(replies(&w), vec![("om_m1".to_string(), "好的，我看了。".to_string())]);
+    let sent = w.host.ran.lock().unwrap().iter().filter(|r| r.contains("+messages-reply")).cloned().collect::<Vec<_>>();
+    assert!(sent.len() == 1 && sent[0].contains(" --markdown "), "as markdown: {sent:?}");
 
     // What the turn took, read from the session's file, is doctor's to read; nothing fails.
     let d = w.doctor().await;
