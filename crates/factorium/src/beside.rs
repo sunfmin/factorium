@@ -123,6 +123,7 @@ kinds! {
     Upgrade(crate::upgrade::Upgrading) => |u| u.0,
     Repair(crate::probe::Repairing) => |r| r.1,
     RoleCheck(crate::needs::RoleCheck) => |c| c.task,
+    Sending(crate::notices::Sending) => |s| s.run,
 }
 
 impl Work {
@@ -136,6 +137,9 @@ impl Work {
             Work::Upgrade(_) => Restart::Collected,
             // A down resource's repair (a VM's restart): ended halfway, it may leave the VM half up.
             Work::Repair(_) => Restart::Ended,
+            // The calls to Feishu: each records what came of it, and a send ended halfway is sent
+            // again under its idempotency key, the same message; a tick logs what it did.
+            Work::Sending(_) => Restart::Collected,
             // A move of a line ([`Work::moves_line`]): what it did moves the line once a tick reads it.
             _ if self.moves_line() => Restart::Collected,
             // Idle work and a role's check give way to anything: the next daemon runs it again once due.
@@ -152,7 +156,7 @@ impl Work {
             | Work::StackPush(_)
             | Work::PromotionPush(_)
             | Work::Listing(_) => true,
-            Work::Typing(_) | Work::Upgrade(_) | Work::Repair(_) | Work::RoleCheck(_) => false,
+            Work::Typing(_) | Work::Upgrade(_) | Work::Repair(_) | Work::RoleCheck(_) | Work::Sending(_) => false,
         }
     }
 

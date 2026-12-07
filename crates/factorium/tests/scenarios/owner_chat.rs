@@ -397,13 +397,13 @@ async fn a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once() {
     let t = w.tick().await;
     let ended = t.heard.iter().find(|c| c["turn"] == "om_m1").expect("the turn ended");
     assert!(ended["failed"].is_null(), "the turn itself went well: {ended}");
-    assert!(t.heard.iter().any(|h| h["failed"] == "chat:om_m1/0"), "{:?}", t.heard);
+    assert!(t.notices.iter().any(|h| h["failed"] == "chat:om_m1/0"), "{:?}", t.notices);
     assert!(replies(&w).is_empty());
     assert!(w.finding("owner_chat").await.is_none(), "the turn is no finding");
 
     w.host.lark.lock().unwrap().fault("reply-refused", false);
     let t = w.tick().await;
-    assert!(t.heard.iter().any(|h| h["sent"] == "chat:om_m1/0"), "{:?}", t.heard);
+    assert!(t.notices.iter().any(|h| h["sent"] == "chat:om_m1/0"), "{:?}", t.notices);
     w.tick().await;
     assert_eq!(replies(&w), vec![("om_m1".to_string(), "都好".to_string())], "sent once");
     assert!(w.doctor().await["notices"]["failing"].as_object().unwrap().is_empty());

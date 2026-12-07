@@ -246,7 +246,7 @@ impl App {
         let mut did = self.hear(feishu.as_ref(), &settings, false).await?;
         if let Some(f) = &feishu {
             did.extend(self.chat_turns(f, &settings).await?);
-            did.extend(self.send_queued(f).await?);
+            did.extend(self.send_beside().await?);
         }
         Ok(did)
     }

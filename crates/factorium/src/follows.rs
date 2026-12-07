@@ -28,15 +28,9 @@ impl App {
         self.submit::<notice::RecordFollow>(notice::StartFollow { answer: answer.into(), follow }).await
     }
 
-    /// Each follow not ended, its replies due sent in order, each once; one that fails is
-    /// recorded failing, and its follow's later replies wait for it.
-    pub(crate) async fn follow_answers(
-        &self,
-        feishu: &Feishu<'_>,
-        settings: &Settings,
-        log: &Notices,
-        did: &mut Vec<Value>,
-    ) -> Answer<()> {
+    /// Each follow not ended, its replies due queued in order, each once: the sender sends them
+    /// in order, and a follow's later replies wait for one that failed.
+    pub(crate) async fn follow_answers(&self, feishu: &Feishu<'_>, settings: &Settings, log: &Notices) -> Answer<()> {
         let bound = settings.ms(Time::FollowBound);
         for (answer, f) in &log.follows {
             let sent = |p| log.followed(answer, p);
@@ -50,9 +44,7 @@ impl App {
                 let text = self.follow_text(f, part, &course, bound).await?;
                 let key = Key::Follow { answer: answer.clone(), part };
                 let reply = Reply { to: f.message_id.clone(), text, markdown: false };
-                if !self.send_once(feishu, log, key, Notice::Reply(reply), did).await? {
-                    break;
-                }
+                self.queue(vec![(key, Notice::Reply(reply))]).await?;
             }
         }
         Ok(())
