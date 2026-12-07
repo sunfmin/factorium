@@ -12,9 +12,9 @@ repository = "https://github.com/sunfmin/factorium"
 factorium-domain = { path = "crates/domain" }
 factorium-harness = { path = "crates/harness" }
 factorium-host = { path = "crates/host" }
-factum = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
-factum-core = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
-factum-sqlite = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
+factum = { git = "https://github.com/sunfmin/factum", rev = "32894cccf931ec8d614af9d76453a5bd7a94c6e1" }
+factum-core = { git = "https://github.com/sunfmin/factum", rev = "32894cccf931ec8d614af9d76453a5bd7a94c6e1" }
+factum-sqlite = { git = "https://github.com/sunfmin/factum", rev = "32894cccf931ec8d614af9d76453a5bd7a94c6e1" }
 agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "9f826babe8df4e6e6fdb763ea72854f3f8c7f506" }
 # The one reader of another command's answer (`agent-cli help compose`): the move pipe.
 agent-cli-runtime = { git = "https://github.com/sunfmin/agent-cli", rev = "9f826babe8df4e6e6fdb763ea72854f3f8c7f506", features = ["input"] }
