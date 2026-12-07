@@ -200,6 +200,8 @@ pub struct LineSeen {
     pub mutants: Option<(u64, i64)>,
     /// The fits configured at its base's root, and whether its gate runs each.
     pub fits: Vec<Fitted>,
+    /// Its promotion and its cut in flight, each as its lock says.
+    pub moving: Vec<line::InFlight>,
 }
 
 /// A checkout's local base behind origin's that is not fast-forwarded,
@@ -687,11 +689,12 @@ fn stalls(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, Stri
             &format!("{unqueue}; the next tick gates the landing. If the daemon does not tick, see its daemon.log"),
         );
     }
-    for LineSeen { checkout, line, cuts, mutants, .. } in &seen.lines {
+    for LineSeen { checkout, line, cuts, mutants, moving, .. } in &seen.lines {
+        let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
         if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &line::bounds(s)))
             && owed.overdue()
             && line.red.is_none()
-            && !q.moving(checkout, LineJob::Gate(Kind::Slow))
+            && !runs(Move::Promote)
             // Its open mutants issue, within its bound, holds the promotion back on purpose.
             && !mutants.is_some_and(|(_, until)| now < until)
         {
@@ -711,7 +714,7 @@ fn stalls(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, Stri
             && owed.overdue()
             && *cuts
             && line.cut_failed.is_none()
-            && !q.moving(checkout, LineJob::Cut)
+            && !runs(Move::Cut)
         {
             add(
                 format!("uncut:{checkout}"),
