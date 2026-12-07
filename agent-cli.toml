@@ -8,3 +8,8 @@ release = true
 [[departure]]
 rule = "flux"
 adr = "docs/adr/0035-no-flux-scenarios-and-mutation-hold-the-rules.md"
+
+# Its effects are three crates, and main.rs is the process edge.
+[[departure]]
+rule = "crates"
+adr = "docs/adr/0066-effects-are-three-crates-not-one.md"
