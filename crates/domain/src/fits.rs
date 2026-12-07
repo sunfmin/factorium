@@ -103,6 +103,7 @@ pub fn unrun<'a>(checkout: &'a str, fits: &'a [Fitted]) -> impl Iterator<Item = 
                 declared::FILE
             ),
             heard: Vec::new(),
+            quiet: false,
         })
     })
 }

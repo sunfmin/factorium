@@ -223,6 +223,7 @@ pub struct Stuck {
 
 pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     let mut f = Vec::new();
+    let guard = kills(seen);
     for WaitingSeen { worker: id, issue, why, heard, .. } in
         seen.waiting.iter().filter(|w| w.parked.is_empty() && w.limited.is_none())
     {
@@ -233,10 +234,10 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
                   `factorium watch restart` or `tell` it, or leave its issue to a person (`issue wait-for-human`)"
                 .into(),
             heard: heard.clone(),
+            quiet: false,
         });
     }
-    let mut add =
-        |key: String, what: String, fix: &str| f.push(Found { key, what, fix: fix.into(), heard: Vec::new() });
+    let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
     for LineSeen { checkout, line, stuck, idle, idle_off, fits, .. } in &seen.lines {
         for Found { key, what, fix, .. } in fits::unrun(checkout, fits) {
             add(key, what, &fix);
@@ -332,7 +333,6 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     }
     stalls(seen, s, now, &mut add);
     resources(seen, s, now, &mut add);
-    kills(seen, &mut add);
     if let Some((since, why)) = &seen.held
         && now - since >= s.ms(Time::HeldFor)
     {
@@ -524,6 +524,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
             &format!("close it: `orca terminal close --terminal {handle}`"),
         );
     }
+    f.extend(guard);
     f
 }
 
@@ -534,32 +535,39 @@ pub const KILL_SHOWN: i64 = 3_600_000;
 /// child it waits on is one for a moment at most.
 pub const ZOMBIES_MAX: usize = 3;
 
-/// Each kill the host's memory guard made in the last [`KILL_SHOWN`]: what it
-/// killed, and the heavy commands that ran then and run still.
-fn kills(seen: &Seen, add: &mut impl FnMut(String, String, &str)) {
+/// Each process the host's memory guard named in the last [`KILL_SHOWN`],
+/// one finding however often it was named (ADR 0065): what it killed, and
+/// the heavy commands that ran then and run still. One that touches no heavy
+/// command and names no factorium process is quiet: the watch starts no
+/// round for it.
+fn kills(seen: &Seen) -> Vec<Found> {
+    let mut f = Vec::new();
     if let Some(why) = &seen.kills_unread {
-        add(
+        f.push(Found::new(
             "memguard:unread".into(),
             format!("{}; reds name no kill of it while this lasts", crate::memguard::unread(why)),
             "access to the host's log is the owner's to give (a user in admin reads it); factorium does not get \
              round it. This clears at the first read that goes well",
-        );
+        ));
     }
-    for k in &seen.kills {
-        let ran = seen.queue.running().filter(|e| e.started_at.is_some_and(|t| t <= k.at));
+    for p in crate::memguard::processes(&seen.kills) {
+        let ran = seen.queue.running().filter(|e| e.started_at.is_some_and(|t| t <= p.last.at));
         let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
-        let command: String = k.command.chars().take(200).collect();
-        add(
-            format!("memguard:{}:{}", k.at, k.pid),
+        let command: String = p.first.command.chars().take(200).collect();
+        let found = Found::new(
+            format!("memguard:{}", p.key()),
             format!(
                 "the host's memory guard killed {}: {command}; heavy commands that ran then and run still: [{}]",
-                k.line(),
+                p.line(),
                 ran.join(", ")
             ),
             "a red of a run it killed names the kill; nothing to undo. Kills that come again: the setting \
-             `memory_used_max_mib` holds starts under the guard's bound, once the owner gives its measure",
+             `memory_used_max_mib` holds starts under the guard's bound, once the owner gives its measure. A kill \
+             that did not take is the host's (its process is shielded or ignores the signal), not factorium's",
         );
+        f.push(Found { quiet: ran.is_empty() && !command.contains("factorium"), ..found });
     }
+    f
 }
 
 /// How long a resource given back because its holder died stays a finding, ms.
@@ -757,5 +765,5 @@ pub fn no_daemon(why: &str, service: Option<&str>, log: &str) -> Found {
              (`launchctl list | grep factorium`: its pid and last exit), {log} says how the last daemon ended"
         ),
     };
-    Found { key: "daemon:none".into(), what: format!("no daemon runs: {why}"), fix, heard: Vec::new() }
+    Found::new("daemon:none".into(), format!("no daemon runs: {why}"), &fix)
 }

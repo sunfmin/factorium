@@ -72,6 +72,7 @@ pub fn finding(error: &str, data: &str) -> Found {
              factorium`) and {data}/daemon.log; link a version that reads this store, or migrate the store"
         ),
         heard: Vec::new(),
+        quiet: false,
     }
 }
 
