@@ -1,0 +1,10 @@
+{
+  "tree": "f55d76f69a7b51da4f828f68f0085b3aa6b835ac+d1fba762150c532c",
+  "lines": 134,
+  "serves": "factorium#709",
+  "considered": "Reusing admission::order/capped/Live as they were (moved into start, deleted from admission); keeping doctor's ReadySeen beside the verdicts (deleted, with ready_seen, capped and unstarted); the Asked/Unready answer types and Ready.role (deleted per the review); the hand-built Seen scenario (deleted). What remains: the start module (order, cap, typed reasons, verdict views), the gatherer App::verdicts, the eight-reason and one-key scenarios, and a stablehand pick hook in the fixture for the claim race.",
+  "reviewer": "codex:01a24ec6-32e9-7792-930f-2abbee808dcd:default",
+  "author": "claude-code:15e035a8-ea67-5968-bc3a-224c25cadb43:opus",
+  "cut": "In crates/domain/src/start.rs and crates/factorium/src/daemon/start.rs, return typed kit and role reasons directly from the callback, build them where the kit error and role directory are already available, and delete Asked, Unready, Ready.role, and the second round of reason assembly. In crates/domain/src/start.rs, share a host-reason iterator between held and unstarted so held can take the first reason without collecting and deduplicating the whole list. In crates/factorium/tests/scenarios/next.rs, use Tokio tests and await the ordering helper directly to delete the custom block_on wrapper.",
+  "answer": "Made all three cuts: the callback answers Vec<Reason> (the role sentence kept in domain as Reason::role), Asked, Unready and Ready.role deleted; held and unstarted share Verdicts::of_host; next.rs is a tokio test awaiting order, block_on deleted. The rest is the one verdict module the issue asks for and the scenarios its acceptance names."
+}

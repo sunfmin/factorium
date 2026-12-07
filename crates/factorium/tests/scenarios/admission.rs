@@ -509,36 +509,6 @@ async fn a_ready_issue_that_waits_for_a_blocker_is_no_reason() {
     assert!(w.doctor().await.get("unstarted").is_none(), "web#2 waits for web#1");
 }
 
-/// doctor's reasons from a reading and the kit's answer alone: the heavy queue's wait is none.
-#[test]
-fn every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_start() {
-    use factorium_domain::admission::Reading;
-    use factorium_domain::doctor::{ReadySeen, Seen, unstarted};
-    use factorium_domain::heavy::{Ask, Entry, Queue};
-    let used = |issue: &str| ReadySeen {
-        issue: issue.into(),
-        waits: false,
-        kit: Some("codex: every account is used up".into()),
-    };
-    let queued = Entry { ask: Ask { what: "cargo test".into(), ..Ask::default() }, queued_at: 0, ..Entry::default() };
-    let seen = Seen {
-        ready: vec![used("web#1"), used("web#2")],
-        reading: Reading { cpu_busy: 100, load: 300, memory_free: 3, disk_free: 500 * GIB, ..Reading::default() },
-        queue: Queue { entries: vec![queued], ..Queue::default() },
-        ..Seen::default()
-    };
-    let s = Default::default();
-    assert_eq!(unstarted(&seen, &s), ["memory: 3% free, under 15%", "kit: codex: every account is used up"]);
-    // One issue the kit can start: the kit holds nothing.
-    let mut one = seen.clone();
-    one.ready.push(ReadySeen { issue: "web#3".into(), ..ReadySeen::default() });
-    assert!(!unstarted(&one, &s).iter().any(|w| w.starts_with("kit")));
-    // Room, and an issue the kit can start: nothing holds.
-    let room = Reading { memory_free: 50, memory_used_mib: 0, disk_free: 500 * GIB, ..Reading::default() };
-    let free = Seen { ready: vec![ReadySeen::default()], reading: room, ..Seen::default() };
-    assert_eq!(unstarted(&free, &s), Vec::<String>::new());
-}
-
 /// Each way the host's reading lacks room is its own kind of hold on the
 /// heavy queue: what `held` and `by_reason` name it by.
 #[test]

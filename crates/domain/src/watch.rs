@@ -99,6 +99,8 @@ pub struct Watch {
     pub last_look: i64,
     /// Admission held since then, for this reason.
     pub held: Option<(i64, String)>,
+    /// The kind of `held`'s reason; none for one noted before kinds were kept.
+    pub held_kind: Option<crate::start::Kind>,
     /// The report whose owner's part the owner has seen.
     pub seen: u64,
     /// Until when (ms) the owner has read the Decided records (`decided --read`).
@@ -161,6 +163,9 @@ pub enum WatchEvent {
     AdmissionHeld {
         why: String,
         at: i64,
+        /// None in one kept before kinds were.
+        #[serde(default)]
+        kind: Option<crate::start::Kind>,
     },
     AdmissionOpen,
     HumanSeen {
@@ -224,8 +229,8 @@ impl Aggregate for Watches {
                     e.ended = Some(RoundEnd { at: s.last_look, report: None });
                 }
             }
-            WatchEvent::AdmissionHeld { why, at } => s.held = Some((at, why)),
-            WatchEvent::AdmissionOpen => s.held = None,
+            WatchEvent::AdmissionHeld { why, at, kind } => (s.held, s.held_kind) = (Some((at, why)), kind),
+            WatchEvent::AdmissionOpen => (s.held, s.held_kind) = (None, None),
             WatchEvent::HumanSeen { round } => s.seen = round,
             WatchEvent::DecidedRead { at } => s.decided_read = at,
             WatchEvent::Reported(r) => {
@@ -360,16 +365,15 @@ command!(FileReport, "watch.report", Watches, Filed, |_p| watch_id(), |s, p, now
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Held {
-    /// Why admission holds; `None`: it admits.
-    pub why: Option<String>,
+    /// What holds the start; `None`: nothing does.
+    pub why: Option<crate::start::Reason>,
 }
 
-// Admission's state: held for one reason stays held since it began.
+// Admission's state: held for one kind of reason stays held since it began.
 command!(NoteAdmission, "watch.admission", Watches, Held, |_p| watch_id(), |s, p, now| {
-    let kind = |w: &str| w.split(':').next().unwrap_or(w).to_string();
     Ok(match (&p.why, &s.held) {
-        (Some(w), Some((_, h))) if kind(w) == kind(h) => Vec::new(),
-        (Some(w), _) => vec![WatchEvent::AdmissionHeld { why: w.clone(), at: now.0 }],
+        (Some(w), Some(_)) if Some(w.kind) == s.held_kind => Vec::new(),
+        (Some(w), _) => vec![WatchEvent::AdmissionHeld { why: w.why.clone(), at: now.0, kind: Some(w.kind) }],
         (None, Some(_)) => vec![WatchEvent::AdmissionOpen],
         (None, None) => Vec::new(),
     })

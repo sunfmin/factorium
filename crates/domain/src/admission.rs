@@ -4,23 +4,13 @@
 //! hold none (ADR 0058). Whether the host has room for one more heavy
 //! command, which the CPU does hold, is read here too ([`room`], [`calm`]).
 //!
-//! Which ready issue starts next (ADR 0020): the one whose checkout
-//! has the fewest live workers; among those, one a live worker of its
-//! checkout waits for (parked behind it); then the one ready longest; then
-//! by checkout and number, so the order is total. A checkout with
-//! `workers_per_checkout` live workers, parked ones among them, starts none
-//! but an urgent issue's, one that starts ahead (a promotion's mutants
-//! issue, which admission still holds) or one a live worker of
-//! its own waits for (else its parked workers hold the place it needs, ADR 0057);
-//! that worker still counts as live.
-
-use std::collections::{BTreeMap, BTreeSet};
+//! Which ready issue starts, and what else holds one, is the start's
+//! ([`crate::start`]), of which admission is a part.
 
 use serde::{Deserialize, Serialize};
 
-use crate::issue::Across;
 use crate::settings::{Setting, Settings};
-use crate::tracker::IssueRow;
+use crate::start::{Kind, Reason};
 
 /// What the host read, as the rules see it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -95,64 +85,19 @@ pub fn calm(r: &Reading, s: &Settings) -> Result<(), String> {
 /// Whether one more worker may start, urgent or not: only memory and disk,
 /// which a session takes, hold it; else the first of [`holds`].
 pub fn admit(r: &Reading, s: &Settings) -> Result<(), String> {
-    first(holds(r, s))
+    first(holds(r, s).into_iter().map(|h| h.why))
 }
 
 /// Every reason [`admit`] holds a start, the disk first: each reading
 /// beside its limit, in the limit's unit.
-pub fn holds(r: &Reading, s: &Settings) -> Vec<String> {
-    [low_disk(r, s), low_memory(r, s), over_memory(r, s)].into_iter().flatten().collect()
+pub fn holds(r: &Reading, s: &Settings) -> Vec<Reason> {
+    let disk = low_disk(r, s).map(|why| Reason { kind: Kind::Disk, why });
+    let memory =
+        [low_memory(r, s), over_memory(r, s)].into_iter().flatten().map(|why| Reason { kind: Kind::Memory, why });
+    disk.into_iter().chain(memory).collect()
 }
 
 /// Whether the disk is under its floor: the time to reclaim `target/`.
 pub fn disk_short(r: &Reading, s: &Settings) -> bool {
     r.disk_free < s.get(Setting::DiskFloorGib) * GIB
-}
-
-/// What the live workers hold of each checkout: how many there are, and
-/// the issues of their own checkout that their issues wait for (a worker
-/// whose issue is blocked is parked behind them).
-#[derive(Clone, Debug, Default)]
-pub struct Live {
-    workers: BTreeMap<String, usize>,
-    awaited: BTreeSet<(String, u64)>,
-}
-
-impl Live {
-    /// From each live worker's checkout and what its issue waits for.
-    pub fn of<'a>(workers: impl IntoIterator<Item = (&'a str, &'a [Across])>) -> Live {
-        let mut live = Live::default();
-        for (checkout, waits) in workers {
-            *live.workers.entry(checkout.to_string()).or_default() += 1;
-            let own = waits.iter().filter(|a| a.checkout == checkout);
-            live.awaited.extend(own.map(|a| (a.checkout.clone(), a.number)));
-        }
-        live
-    }
-
-    /// How many live workers `checkout` has, those in landing and those parked among them.
-    pub fn on(&self, checkout: &str) -> usize {
-        self.workers.get(checkout).copied().unwrap_or(0)
-    }
-
-    /// Whether a live worker of its own checkout waits for `issue`.
-    pub fn awaits(&self, issue: &IssueRow) -> bool {
-        self.awaited.contains(&(issue.checkout.clone(), issue.number))
-    }
-}
-
-/// `ready` in the order they start, given the `live` workers.
-pub fn order(mut ready: Vec<IssueRow>, live: &Live) -> Vec<IssueRow> {
-    let key = |r: &IssueRow| (live.on(&r.checkout), !live.awaits(r), r.ready_at, r.checkout.clone(), r.number);
-    ready.sort_by_cached_key(key);
-    ready
-}
-
-/// Whether its checkout's cap holds the start of `issue`: neither urgent,
-/// nor starting ahead, nor waited for by a live worker of its checkout
-/// (parked behind it, that worker frees its place only once it starts),
-/// and its checkout runs `cap` live workers or more, those in landing and
-/// those parked among them.
-pub fn capped(live: &Live, issue: &IssueRow, cap: u64) -> bool {
-    !issue.urgent && !issue.ahead && !live.awaits(issue) && live.on(&issue.checkout) as u64 >= cap
 }

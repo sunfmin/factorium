@@ -83,6 +83,10 @@ Each command's `--help` says how it works; the ADRs say why.
   issue's follow-ups and a record's overrules from it.
 - **Hold**: a worker's hold of a resource across commands (`worker hold`),
   until `worker release` or its worker ends.
+- **Verdict**: whether a ready issue starts now, or what holds it, each
+  reason of a kind (claim, blocker, not before, cap, kit, role, memory,
+  disk): decided once, by the start, which the tick starts by and doctor
+  shows (`ready`, `unstarted`, `capped`, `not_before`).
 - **Look**: the watch's reading of doctor's findings, with no model.
 - **Episode**: one condition doctor finds, while it stands.
 - **Round**: a brief, an hour (`round_bound`), and the watch's report on
