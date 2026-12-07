@@ -648,11 +648,27 @@ version = ["lightbox", "--version"]
 # A project waiting, or a review awaited, needs pictures added from a repo
 # with an origin and an agent waiting in `lightbox review`: the scenarios
 # stand in for both (crates/factorium/tests/scenarios/inbox.rs).
+
+# What factorium handles after a step took effect (fixture/lightbox.rs):
+# an `inbox` refused once the day's digest was cut (the digest goes all the
+# same, that day's inbox card never does, and doctor says lightbox's words).
+faults = ["inbox-refused"]
+
 [[standin.case]]
 name = "inbox"
 stdin = """
 {"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": "out"}
 {"run": ["lightbox", "inbox", "--db", "/dev/null/lightbox.db"], "read": ["/faults/*/code"]}
+"""
+
+# An inbox refused: the real one of a store that is no database, made in the
+# case's directory.
+[[standin.case]]
+name = "inbox-refused"
+fault = "inbox-refused"
+stdin = """
+{"run": ["sh", "-c", "echo this file is no database of lightbox > '{dir}/lightbox.db'"]}
+{"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": ["/error", "/faults"]}
 """
 
 # The heavy queue's design (docs/adr/0010-admission-and-the-heavy-queue.md), model-checked by TLC
