@@ -237,19 +237,44 @@ fn links_tool(w: &World) {
 }
 
 /// A gate step that, in a tree holding `b`, the first time holds (in `g`) until the cut's install
-/// releases it, then finds `tool` missing; else passes. Each run in such a tree is logged in
-/// `g/runs`.
-fn spoilt_once(w: &World, g: &Path) -> String {
-    red_once_saying(w, g, "tool")
-}
-
-/// [`spoilt_once`], its red saying `program` is not found.
-fn red_once_saying(w: &World, g: &Path, program: &str) -> String {
+/// releases it, then is red, saying what the shell command `says` prints; else passes. Each run
+/// in such a tree is logged in `g/runs`.
+fn red_once(w: &World, g: &Path, says: &str) -> String {
     let (hold, d) = (w.holds(g), g.display());
     format!(
         "if test -e b; then echo run >> {d}/runs; fi; if test -e b && ! test -e {d}/rerun; then touch {d}/rerun; \
-         ({hold}); echo './gate.sh: line 74: {program}: command not found'; exit 127; fi"
+         ({hold}); {says}; exit 1; fi"
     )
+}
+
+/// Says `program` is not found, as a gate's shell does.
+fn not_found(program: &str) -> String {
+    format!("echo './gate.sh: line 74: {program}: command not found'")
+}
+
+/// What `slimfit check` says of a failing test: the log's path alone, `line`, the test's own
+/// words, only in that log.
+fn logs(line: &str) -> String {
+    let log = ".slimfit/out/rust/test.log";
+    format!(
+        "mkdir -p .slimfit/out/rust; echo '{line}' > {log}; \
+         echo 'slimfit: test command exited exit status: 100; log' $PWD/{log}"
+    )
+}
+
+/// #2's landing gate, `fast`, holding in `g`, is released as the cut of #1 installs `tool`.
+async fn gated_as_tool_installs(w: &World, g: &Path, fast: &str) {
+    links_tool(w);
+    let dir = w.dir.join("long");
+    let toml = format!("[gate]\nfast = \"{fast}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n");
+    declares(w, &dir, &toml).await;
+    assert_eq!(lands_alone(w).await.landed[0]["landed"], "web#1");
+    w.ticks_to(&dir.join("started")).await;
+    done_while_it_runs(w, 2, &["b"]).await;
+    w.advance(1);
+    assert!(w.tick_stacked().await.landed.is_empty(), "#2's gate runs beside the ticks");
+    until_file(&g.join("started")).await;
+    installs_under(w, &dir, g).await;
 }
 
 /// Ticks, a minute apart, until `path` is there.
@@ -275,26 +300,32 @@ async fn installs_under(w: &World, dir: &Path, g: &Path) {
 /// Homebrew unlinks a formula's keg before it links the new one: a landing's gate that runs
 /// the formula's program in that moment finds it missing. Its red, on `tool: command not found`
 /// while the cut installed `tool`, is the install's, not the change's: the gate runs again, and
-/// the worker is never told red.
+/// the worker is never told red. So too when only the test log its output names says it.
 #[tokio::test]
 async fn a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_worker_is_not_told_red() {
+    for says in [not_found("tool"), logs("sh: tool: command not found")] {
+        let w = World::new();
+        let g = w.dir.join("gate");
+        gated_as_tool_installs(&w, &g, &red_once(&w, &g, &says)).await;
+        let landed = land_while_it_runs(&w, 1).await;
+        assert_eq!(landed[0]["landed"], "web#2", "{says}: {landed:?}");
+        assert_eq!(runs(&g), 2, "{says}: its gate ran again");
+        assert_eq!(w.recorded("LayerRed"), 0, "{says}: its worker is never told red");
+    }
+}
+
+/// A test that fails for another reason as a cut installs `tool` is its tree's red, told its
+/// worker: its log says `tool` is there, and a source file the output names, which says it is
+/// not found, is no log.
+#[tokio::test]
+async fn a_gate_red_on_a_test_failing_for_another_reason_as_a_cut_installs_is_red() {
     let w = World::new();
-    links_tool(&w);
-    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
-    let toml =
-        format!("[gate]\nfast = \"{}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n", spoilt_once(&w, &g));
-    declares(&w, &dir, &toml).await;
-    assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
-    w.ticks_to(&dir.join("started")).await;
-    done_while_it_runs(&w, 2, &["b"]).await;
-    w.advance(1);
-    assert!(w.tick_stacked().await.landed.is_empty(), "#2's gate runs beside the ticks");
-    until_file(&g.join("started")).await;
-    installs_under(&w, &dir, &g).await;
-    let landed = land_while_it_runs(&w, 1).await;
-    assert_eq!(landed[0]["landed"], "web#2", "{landed:?}");
-    assert_eq!(runs(&g), 2, "its gate ran again");
-    assert_eq!(w.recorded("LayerRed"), 0, "its worker is never told red");
+    let g = w.dir.join("gate");
+    let source = "echo 'tool: command not found' > a.rs; echo 'failed in' $PWD/a.rs";
+    let says = format!("{}; {source}", logs("assertion failed: tool answered 2"));
+    gated_as_tool_installs(&w, &g, &red_once(&w, &g, &says)).await;
+    ticks_until(&w, "its worker is told red", || w.recorded("LayerRed") == 1).await;
+    assert_eq!(runs(&g), 1, "its gate ran once");
 }
 
 /// A gate's red on a program not found is its tree's, not run again and told its worker, when no
@@ -303,23 +334,14 @@ async fn a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_wo
 #[tokio::test]
 async fn a_gate_red_on_a_program_no_cut_installed_as_it_ran_is_red_though_one_installed_another_or_before() {
     let w = World::new();
-    links_tool(&w);
-    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    let g = w.dir.join("gate");
     let d = g.display();
-    let toml = format!(
-        "[gate]\nfast = \"{}; if test -e b && ! test -e {d}/again; then touch {d}/again; \
-         echo './gate.sh: line 74: tool: command not found'; exit 127; fi\"\n\n\
-         [cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n",
-        red_once_saying(&w, &g, "other")
+    let fast = format!(
+        "{}; if test -e b && ! test -e {d}/again; then touch {d}/again; {}; exit 127; fi",
+        red_once(&w, &g, &not_found("other")),
+        not_found("tool")
     );
-    declares(&w, &dir, &toml).await;
-    assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
-    w.ticks_to(&dir.join("started")).await;
-    done_while_it_runs(&w, 2, &["b"]).await;
-    w.advance(1);
-    assert!(w.tick_stacked().await.landed.is_empty(), "#2's gate runs beside the ticks");
-    until_file(&g.join("started")).await;
-    installs_under(&w, &dir, &g).await;
+    gated_as_tool_installs(&w, &g, &fast).await;
     ticks_until(&w, "red on `other`, its worker is told red", || w.recorded("LayerRed") == 1).await;
     assert_eq!(runs(&g), 1, "red on `other`, its gate ran once");
 
@@ -336,7 +358,7 @@ async fn a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again
     let w = World::new();
     links_tool(&w);
     let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
-    let slow = spoilt_once(&w, &g);
+    let slow = red_once(&w, &g, &not_found("tool"));
     let toml =
         format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n");
     declares(&w, &dir, &toml).await;

@@ -9,7 +9,8 @@ use factorium_domain::heavy::{self, Loads};
 use factorium_domain::named;
 use factorium_host::{Git, Ran};
 use factum::Uuid;
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use crate::heavy::{Done, Job, OnEnded, Took, Turn};
 use crate::{Answer, App, fail};
@@ -185,7 +186,7 @@ impl App {
 
     /// Notes the install of `formula` started at `from` ended now, its keg `keg`: each program in
     /// its `bin` is its own too.
-    pub(crate) fn install_ended(&self, formula: &str, from: i64, keg: Option<&std::path::Path>) {
+    pub(crate) fn install_ended(&self, formula: &str, from: i64, keg: Option<&Path>) {
         let bin = keg.and_then(|k| std::fs::read_dir(k.join("bin")).ok());
         let more: Vec<String> =
             bin.into_iter().flatten().flatten().map(|p| p.file_name().to_string_lossy().into_owned()).collect();
@@ -201,19 +202,34 @@ impl App {
         }
     }
 
-    /// Why the red of a gate that ran as `done` is an install's, not its tree's: its red step
-    /// says a program an install ran while it ran is missing. It is run again, not recorded.
-    pub(crate) fn spoilt(&self, done: &Done) -> Option<String> {
+    /// Why the red of a gate that ran in `dir` as `done` is an install's, not its tree's: its red
+    /// step, or a log it names ([`logs`]), says a program an install ran while it ran is missing.
+    /// It is run again, not recorded.
+    pub(crate) fn spoilt(&self, dir: &Path, done: &Done) -> Option<String> {
         let red = done.rans.last().filter(|r| !r.ok && !r.timed_out)?;
         let (started, now) = (done.started_at?, self.now());
+        let logged = logs(dir, &red.said);
         let m = self.memory.lock().unwrap();
         let during = m.installs.iter().filter(|i| i.from <= now && started <= i.to.unwrap_or(now));
-        let program = during.flat_map(|i| &i.programs).find(|p| missing(&red.said, p))?;
+        let program = during.flat_map(|i| &i.programs).find(|p| missing(&red.said, p) || missing(&logged, p))?;
         Some(format!(
             "its gate found `{program}` missing as factorium installed it (Homebrew unlinks the keg before \
              it links the new one): it runs again"
         ))
     }
+}
+
+/// What the `.log` files `said` names hold, a relative one `dir`'s: a test runner (`slimfit check`)
+/// may keep a failing test's words there and print only the path. No other file it names is read:
+/// a source may quote such words.
+fn logs(dir: &Path, said: &str) -> String {
+    let named: BTreeSet<&str> = said
+        .split(|c: char| c.is_whitespace() || "\"'`(),;".contains(c))
+        .map(|w| w.trim_end_matches(['.', ':']))
+        .filter(|w| w.ends_with(".log"))
+        .collect();
+    let held = named.into_iter().filter_map(|log| std::fs::read(dir.join(log)).ok());
+    held.map(|b| String::from_utf8_lossy(&b).into_owned() + "\n").collect()
 }
 
 /// Whether a line of `said` says `program` is not there: `not found` or `No such file or
