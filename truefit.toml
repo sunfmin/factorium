@@ -1173,6 +1173,7 @@ name = "calm"
 says = "only `memory_used_max_mib` holds it, for `queue_wait_bound` at most"
 source = "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:27"
 check = ["model heavy-calm"]
+why = "factorium has no `truefit sim`: the model checks every order the waiters can ask in, which is what a sim would sample"
 
 [[promise]]
 name = "urgent-ahead"
