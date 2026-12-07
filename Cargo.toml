@@ -15,9 +15,9 @@ factorium-host = { path = "crates/host" }
 factum = { git = "https://github.com/sunfmin/factum", rev = "32894cccf931ec8d614af9d76453a5bd7a94c6e1" }
 factum-core = { git = "https://github.com/sunfmin/factum", rev = "32894cccf931ec8d614af9d76453a5bd7a94c6e1" }
 factum-sqlite = { git = "https://github.com/sunfmin/factum", rev = "32894cccf931ec8d614af9d76453a5bd7a94c6e1" }
-agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "e8cbdb574f1bfbc1c87b60c0131c0dfd2719a257" }
+agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "07e5001ce03e9caab3d3b97dfba0f4b4d354de80" }
 # The one reader of another command's answer (`agent-cli help compose`): the move pipe.
-agent-cli-runtime = { git = "https://github.com/sunfmin/agent-cli", rev = "e8cbdb574f1bfbc1c87b60c0131c0dfd2719a257", features = ["input"] }
+agent-cli-runtime = { git = "https://github.com/sunfmin/agent-cli", rev = "07e5001ce03e9caab3d3b97dfba0f4b4d354de80", features = ["input"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v5", "v7", "serde"] }
