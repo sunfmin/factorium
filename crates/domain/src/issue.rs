@@ -694,15 +694,39 @@ macro_rules! on_issue {
     };
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// What an edit changes of issue `number` of `checkout`, all of it or, refused, none.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Edit {
     pub checkout: String,
     pub number: u64,
     pub title: Option<String>,
     pub body: Option<String>,
+    /// The role of the workers that start from now.
+    #[serde(default)]
+    pub role: RoleEdit,
+    /// The owner's mark, put on or taken away.
+    #[serde(default)]
+    pub urgent: Option<bool>,
     /// Numbers for the body's Decided records that have none yet, in order.
     #[serde(default)]
     pub fresh: Vec<u64>,
+}
+
+impl Edit {
+    /// An edit of the issue that changes nothing yet.
+    pub fn of(checkout: &str, number: u64) -> Edit {
+        Edit { checkout: checkout.into(), number, ..Edit::default() }
+    }
+}
+
+/// An edit of the role: an `Option` of an `Option` would read back from
+/// JSON the role taken away as the role kept.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub enum RoleEdit {
+    #[default]
+    Keep,
+    Name(String),
+    Remove,
 }
 
 /// How many of `body`'s Decided records need a number, edited into `issue`.
@@ -714,43 +738,32 @@ on_issue!(EditIssue, "issue.edit", Edit, |s, p, now| {
     let title = p.title.clone().unwrap_or_else(|| s.title.clone());
     let body = p.body.clone().unwrap_or_else(|| s.body.clone());
     if title.trim().is_empty() {
-        no("no_title", "an issue needs a title")
-    } else if body.trim().is_empty() {
-        no("no_body", NO_BODY)
-    } else if title == s.title && body == s.body {
-        Ok(Vec::new())
-    } else {
+        return no("no_title", "an issue needs a title");
+    }
+    if body.trim().is_empty() {
+        return no("no_body", NO_BODY);
+    }
+    let role = match &p.role {
+        RoleEdit::Keep => s.on.role.clone(),
+        RoleEdit::Name(role) => Some(role.clone()),
+        RoleEdit::Remove => None,
+    };
+    let urgent = p.urgent.unwrap_or(s.urgent);
+    let mut events = Vec::new();
+    if role != s.on.role {
+        events.push(IssueEvent::RoleNamed { role });
+    }
+    if urgent != s.urgent {
+        events.push(IssueEvent::UrgentMarked { urgent });
+    }
+    if title != s.title || body != s.body {
         // A record whose head stays keeps its number; one new takes a fresh one.
         let Some(decided) = decided::remarked(&decided::in_body(&body), &s.decided, &p.fresh) else {
             return no("no_numbers", "the body changed since its numbers were given: number it again");
         };
-        Ok(vec![IssueEvent::IssueEdited { title, body, decided }])
+        events.push(IssueEvent::IssueEdited { title, body, decided });
     }
-});
-
-/// Issue `number` of `checkout` names `role` for the workers that start
-/// from now, or, `None`, no role.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct NameRole {
-    pub checkout: String,
-    pub number: u64,
-    pub role: Option<String>,
-}
-
-on_issue!(NameIssueRole, "issue.name_role", NameRole, |s, p, now| {
-    only(s.on.role != p.role, IssueEvent::RoleNamed { role: p.role.clone() })
-});
-
-/// Issue `number` of `checkout` marked urgent by the owner, or no longer.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Urgency {
-    pub checkout: String,
-    pub number: u64,
-    pub urgent: bool,
-}
-
-on_issue!(MarkUrgent, "issue.mark_urgent", Urgency, |s, p, now| {
-    only(s.urgent != p.urgent, IssueEvent::UrgentMarked { urgent: p.urgent })
+    Ok(events)
 });
 
 /// Issue `number` of `checkout` waits for `by`, for `why`, or, with

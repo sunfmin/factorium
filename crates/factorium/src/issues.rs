@@ -151,14 +151,6 @@ impl App {
         self.submit::<factorium_domain::heavy::NoteHalt>(halt).await
     }
 
-    /// `issue edit --urgent`/`--no-urgent`: the owner's mark, which puts its
-    /// start, its worker's heavy commands and its landing ahead (docs/adr/0015-an-urgent-issue-halts-the-host.md).
-    pub async fn issue_mark_urgent(&self, checkout: &str, number: u64, urgent: bool) -> Answer {
-        self.issue(checkout, number).await?;
-        self.submit::<MarkUrgent>(Urgency { checkout: checkout.into(), number, urgent }).await?;
-        self.issue_show(checkout, number).await
-    }
-
     /// Opens `open` as the checkout's next issue; answers its number.
     pub(crate) async fn open_issue(&self, mut open: Open) -> Answer<u64> {
         open.decided = self.give_numbers(decided::in_body(&open.body).len()).await?;
@@ -284,15 +276,36 @@ impl App {
         }))
     }
 
-    pub async fn issue_edit(&self, checkout: &str, number: u64, title: Option<&str>, body: Option<&str>) -> Answer {
+    /// `issue edit`: changes what `edit` names, all of it or, refused, none
+    /// (its `fresh` numbers are given here). A title or body changed reaches
+    /// a live worker. A role, checked as at [`App::issue_add_on`], is for the
+    /// workers that start from now: a live one keeps the directory it started
+    /// in, and the change is kept as a comment saying from what to what, so
+    /// the next worker's brief carries why its role differs. The urgent mark
+    /// puts its start, its worker's heavy commands and its landing ahead
+    /// (docs/adr/0015-an-urgent-issue-halts-the-host.md).
+    pub async fn issue_edit(&self, mut edit: Edit) -> Answer {
+        if let RoleEdit::Name(role) = &edit.role {
+            self.role_here(Some(role))?;
+        }
         // A record the edit adds takes the next number; one it keeps keeps its
         // own. Another edit that came first refuses it (`no_numbers`): edit again.
-        let i = self.issue(checkout, number).await?;
-        let fresh = self.give_numbers(unnumbered(&i, body.unwrap_or(&i.body))).await?;
-        let (title, body) = (title.map(Into::into), body.map(Into::into));
-        self.submit::<EditIssue>(Edit { checkout: checkout.into(), number, title, body, fresh }).await?;
-        let passed = match i.worker {
-            Some(worker) => self.pass_edit(worker, &i, &self.issue(checkout, number).await?).await?,
+        let was = self.issue(&edit.checkout, edit.number).await?;
+        edit.fresh = self.give_numbers(unnumbered(&was, edit.body.as_ref().unwrap_or(&was.body))).await?;
+        self.submit::<EditIssue>(&edit).await?;
+        let (checkout, number) = (edit.checkout.as_str(), edit.number);
+        let is = self.issue(checkout, number).await?;
+        if was.on.role != is.on.role {
+            let named = |r: &Option<String>| r.as_ref().map_or("no role".to_string(), |r| format!("`{r}`"));
+            let text = format!(
+                "The owner changed this issue's role from {} to {}: each attempt that starts from now starts with it; a worker already started keeps the role it started with.",
+                named(&was.on.role),
+                named(&is.on.role)
+            );
+            self.note(checkout, number, Author::Factorium, &text).await?;
+        }
+        let passed = match was.worker {
+            Some(worker) => self.pass_edit(worker, &was, &is).await?,
             None => None,
         };
         let mut shown = self.issue_show(checkout, number).await?;
@@ -303,28 +316,6 @@ impl App {
             }
         }
         Ok(shown)
-    }
-
-    /// `issue edit --role`/`--no-role`: names `role` (checked as at
-    /// [`App::issue_add_on`]) for the workers of the issue that start from
-    /// now, or, `None`, no role. A live worker keeps the directory it
-    /// started in. A change is kept as a comment saying from what to what,
-    /// so the next worker's brief carries why its role differs.
-    pub async fn issue_name_role(&self, checkout: &str, number: u64, role: Option<&str>) -> Answer {
-        let role = role.map(String::from);
-        self.on_here(&On { role: role.clone(), ..On::default() })?;
-        let was = self.issue(checkout, number).await?.on.role;
-        if was != role {
-            self.submit::<NameIssueRole>(NameRole { checkout: checkout.into(), number, role: role.clone() }).await?;
-            let named = |r: &Option<String>| r.as_ref().map_or("no role".to_string(), |r| format!("`{r}`"));
-            let text = format!(
-                "The owner changed this issue's role from {} to {}: each attempt that starts from now starts with it; a worker already started keeps the role it started with.",
-                named(&was),
-                named(&role)
-            );
-            self.note(checkout, number, Author::Factorium, &text).await?;
-        }
-        self.issue_show(checkout, number).await
     }
 
     /// Closes an issue; a worker on it ends. The attempt whose worktree its

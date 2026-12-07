@@ -99,7 +99,7 @@ async fn an_urgent_tasks_issue_and_one_another_waits_for_start_at_noon() {
     w.app.issue_block("web", 3, Blocker::Here(1), Some("needs it"), false).await.unwrap();
     assert_eq!(starts(&w).await, Some(json!("web#2")), "one an open issue not held waits for");
     assert_eq!(starts(&w).await, None, "web#1: only a held issue waits for it");
-    w.app.issue_mark_urgent("web", 1, true).await.unwrap();
+    w.mark_urgent("web", 1, true).await.unwrap();
     assert_eq!(starts(&w).await, Some(json!("web#1")), "urgent");
 }
 

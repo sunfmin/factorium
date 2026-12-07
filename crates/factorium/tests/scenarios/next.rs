@@ -139,7 +139,7 @@ async fn an_urgent_issue_of_a_checkout_at_its_cap_starts() {
     w.app.issue_add("app", "three", "body", false, &[]).await.unwrap();
     assert_eq!(start(&w).await.as_deref(), Some("app#1"));
     assert_eq!(start(&w).await, None, "app is at its cap of 1");
-    w.app.issue_mark_urgent("app", 3, true).await.unwrap();
+    w.mark_urgent("app", 3, true).await.unwrap();
     assert_eq!(start(&w).await.as_deref(), Some("app#3"), "the cap does not hold an urgent issue");
     assert_eq!(start(&w).await, None, "app#2 still waits");
 }

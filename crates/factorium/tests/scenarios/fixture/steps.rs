@@ -4,7 +4,8 @@
 
 use std::path::PathBuf;
 
-use factorium::Tick;
+use factorium::{Answer, Tick};
+use factorium_domain::issue::Edit;
 use factorium_harness::{Asked, Harness};
 use serde_json::Value;
 
@@ -17,6 +18,11 @@ pub struct Landed {
 }
 
 impl World {
+    /// The owner marks `checkout`#`number` urgent, or takes the mark away.
+    pub async fn mark_urgent(&self, checkout: &str, number: u64, urgent: bool) -> Answer {
+        self.app.issue_edit(Edit { urgent: Some(urgent), ..Edit::of(checkout, number) }).await
+    }
+
     /// Worker `wk` commits `file` (`text`) in its worktree and is done:
     /// it asks to land.
     pub async fn done(&self, wk: &Value, file: &str, text: &str) {

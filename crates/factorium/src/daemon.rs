@@ -15,7 +15,7 @@ use factorium_domain::admission;
 use factorium_domain::bump;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{self, NoteTick, Step, Steps, Ticked};
-use factorium_domain::issue::Author;
+use factorium_domain::issue::{Author, Edit};
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
@@ -349,7 +349,10 @@ impl App {
                 && let Some(b) = bump::flux(&pins, built, &open)
             {
                 filed.push(match b.number {
-                    Some(n) => self.issue_edit(&c.name, n, Some(&b.title), Some(&b.body)).await?,
+                    Some(n) => {
+                        let (title, body) = (Some(b.title), Some(b.body));
+                        self.issue_edit(Edit { title, body, ..Edit::of(&c.name, n) }).await?
+                    }
                     None => self.issue_add(&c.name, &b.title, &b.body, false, &[]).await?,
                 });
             }
