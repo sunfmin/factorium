@@ -94,7 +94,13 @@ impl App {
     /// asks to finish without a landing instead, refused when it has commits:
     /// the daemon closes the issue with that evidence, running no gate.
     pub async fn worker_done(&self, worker: Uuid, no_landing: Option<&str>) -> Answer {
-        let st = self.live(worker, Want::Any).await?.started;
+        let live = self.live(worker, Want::Any).await?;
+        // Waiting, it is refused, and the watch hears of it at its next look.
+        if live.waiting {
+            self.submit::<w::NoteDoneRefused>(w::Of { worker }).await?;
+            return Err(Refusal::new("waiting", w::DONE_WHILE_WAITING));
+        }
+        let st = live.started;
         let git = self.host.git(&st.worktree);
         if git.dirty().map_err(fail("git"))? {
             return Err(Refusal::new("dirty", "commit or remove your changes first: landing takes only commits"));

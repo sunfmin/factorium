@@ -474,6 +474,7 @@ pub enum WorkerCmd {
     #[command(verbatim_doc_comment)]
     Gate,
     /// Asks to land your branch. Then stop: you are told if it is red.
+    /// Refused (`waiting`) while you wait for the watch (you escalated, or factorium sent you to it): the watch is told at once, as a round of its own. Stop then; the watch answers in this terminal and sets you working, and you run done again. To tell it more, `worker escalate`.
     #[command(verbatim_doc_comment)]
     Done {
         /// Finishes without a landing, for an issue whose work changes no code (a publish, an upload, a measurement): your issue closes with this evidence (what you did, how you verified it) as its reason, no gate runs, and your session ends. Refused while your branch has commits of its own: those land.

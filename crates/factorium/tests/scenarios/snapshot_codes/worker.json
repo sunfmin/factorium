@@ -22,6 +22,7 @@
     "spent": { "in": 100, "out": 20 },
     "declared": { "why": "a download", "at": 1000, "until": 2000 },
     "limit": { "said": "usage limit", "until": 3000, "at": 1000 },
-    "role_told": { "hash": "r2", "files": { "CLAUDE.md": "f2" } }
+    "role_told": { "hash": "r2", "files": { "CLAUDE.md": "f2" } },
+    "done_refused": 4000
   }
 }

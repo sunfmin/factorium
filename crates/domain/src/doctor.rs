@@ -114,6 +114,10 @@ pub struct WaitingSeen {
     pub parked: Vec<Unmet>,
     /// Parked until its engine's limit resets, then (ms): no finding.
     pub limited: Option<i64>,
+    /// When it ran `worker done` while it waited, refused: a finding of its
+    /// own, whether or not it is parked, so the watch hears at once.
+    #[serde(default)]
+    pub done_refused: Option<i64>,
 }
 
 /// What a parked worker's issue waits for, not met: as the CLI names it,
@@ -255,8 +259,25 @@ pub struct Stuck {
 /// Every finding, each concept's as its module supplies it, in doctor's order.
 pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     let mut f = Vec::new();
+    // One that ran done while it waited: an episode of its own, rounded at
+    // once, not `round_again` after its waiting episode's last.
+    for WaitingSeen { worker: id, issue, why, heard, .. } in seen.waiting.iter().filter(|w| w.done_refused.is_some()) {
+        f.push(Found {
+            key: format!("worker:{id}:done"),
+            what: format!(
+                "worker {id} on {issue} ran `factorium worker done` while it waited, refused: it says its work \
+                 is committed. It waits because: {why}"
+            ),
+            fix: "read its worktree and the comments on its issue; if its work is done, `factorium watch restart` \
+                  it (then it runs done again), else restart it told what is left, or leave its issue to a person \
+                  (`issue wait-for-human`)"
+                .into(),
+            heard: heard.clone(),
+            quiet: false,
+        });
+    }
     for WaitingSeen { worker: id, issue, why, heard, .. } in
-        seen.waiting.iter().filter(|w| w.parked.is_empty() && w.limited.is_none())
+        seen.waiting.iter().filter(|w| w.done_refused.is_none() && w.parked.is_empty() && w.limited.is_none())
     {
         f.push(Found {
             key: format!("worker:{id}"),
