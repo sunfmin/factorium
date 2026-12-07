@@ -622,6 +622,12 @@ impl Queue {
         e.started_at.is_none().then(|| e.asks().into_iter().find_map(down)).flatten()
     }
 
+    /// The waiting entries that need the named resource `name` at `now`: those asking for it, but
+    /// one outside its window. A down one is repaired only for them.
+    pub fn asking(&self, name: &str, now: i64) -> impl Iterator<Item = &Entry> {
+        self.waiting().filter(move |e| e.asks_for(name) && !e.outside(now))
+    }
+
     /// Who holds resource `name`: each holder's `what` and entry, as a finding names them.
     pub fn held_by(&self, name: &str) -> String {
         let by: Vec<String> = self.holders(name).map(|h| format!("`{}` (entry {})", h.ask.what, h.ask.id)).collect();

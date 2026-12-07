@@ -46,7 +46,8 @@ impl Seen {
     }
 
     /// A named resource whose holder is gone, whose worker ended, or that it
-    /// holds past the time it declared; one down; one factorium gave back, for
+    /// holds past the time it declared; one down that an entry asks for
+    /// ([`Queue::asking`]) or holds; one factorium gave back, for
     /// an hour, while its worker lives and has not run on it again (the queue
     /// keeps a give-back only until then).
     pub fn resources(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
@@ -77,6 +78,10 @@ impl Seen {
             }
         }
         for (name, d) in &q.down {
+            let (waiting, held) = (q.asking(name, now).count(), q.holders(name).next().is_some());
+            if waiting == 0 && !held {
+                continue;
+            }
             let declared = s.resources.get(name);
             let probe = declared.and_then(|r| r.probe.as_deref()).unwrap_or_default();
             let repair = match (&d.repair, declared.and_then(|r| r.repair.as_deref())) {
@@ -84,6 +89,7 @@ impl Seen {
                 (None, Some(_)) if !d.repair_due() => {
                     format!("its repair waits for {PROBES_BEFORE_REPAIR} failed probes in a row, {} so far", d.failed)
                 }
+                (None, Some(_)) if !held => "its repair starts at the next tick".to_string(),
                 (None, Some(_)) => format!("its repair waits, as {} holds it and may be using it", q.held_by(name)),
                 (Some(Repair { at, ended: None }), _) => format!("its repair runs, for {} min", min(now - at)),
                 (Some(Repair { at, ended: Some((ok, said)) }), _) => {
@@ -91,7 +97,6 @@ impl Seen {
                     format!("its repair ran {} min ago and {how}, and it is still down", min(now - at))
                 }
             };
-            let waiting = q.waiting().filter(|e| q.down_for(e).is_some_and(|(n, _)| n == name)).count();
             f.push(Found::new(
                 format!("resource:{name}:down"),
                 format!(
@@ -102,7 +107,7 @@ impl Seen {
                 ),
                 "nothing that asks for it starts until a tick's probe finds it up. While its repair runs, or waits for \
                  failed probes, wait for it: each tick probes it once. Held: the next tick after its holder ends \
-                 repairs it, or take the holder off (`factorium unqueue <entry>`). Repaired and still down, or no repair: bring it back by hand (its repair: `factorium \
+                 repairs it if an entry waits for it, or take the holder off (`factorium unqueue <entry>`). Repaired and still down, or no repair: bring it back by hand (its repair: `factorium \
                  settings --resource <name>` shows it), read why it died, and tell the owner",
             ));
         }
