@@ -283,6 +283,7 @@ env = { HOMEBREW_NO_AUTO_UPDATE = "1", HOMEBREW_NO_ENV_HINTS = "1" }
 stdin = """
 {"run": ["brew", "list", "--formula", "factorium-truefit-none"]}
 {"run": ["brew", "list", "--versions", "factorium-truefit-none"], "read": "out"}
+{"run": ["brew", "outdated", "--quiet", "factorium-truefit-none"], "read": "out"}
 {"run": ["brew", "upgrade", "factorium-truefit-none"]}
 {"run": ["brew", "install", "factorium-truefit-none"]}
 """
@@ -296,6 +297,7 @@ stdin = """
 {"run": ["brew", "list", "--formula", "factorium"]}
 {"run": ["brew", "list", "--versions", "factorium"], "read": "out"}
 {"run": ["brew", "--prefix", "factorium"], "read": "out"}
+{"run": ["brew", "outdated", "--quiet", "factorium"], "read": "out"}
 """
 
 # An install and an upgrade brew refuses, though its tap has the formula:
