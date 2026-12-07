@@ -193,7 +193,7 @@ dependencies = [
 
 [[package]]
 name = "factorium"
-version = "0.1.0"
+version = "0.1.262"
 dependencies = [
  "agent-cli-runtime",
  "agent-help",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "factorium-domain"
-version = "0.1.0"
+version = "0.1.262"
 dependencies = [
  "factum-core",
  "jiff",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "factorium-harness"
-version = "0.1.0"
+version = "0.1.262"
 dependencies = [
  "gethostname",
  "ruzstd",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "factorium-host"
-version = "0.1.0"
+version = "0.1.262"
 dependencies = [
  "factorium-domain",
  "jiff",
