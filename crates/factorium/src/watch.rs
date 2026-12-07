@@ -71,10 +71,8 @@ impl App {
     async fn waits_unseen(&self, last_look: i64) -> Answer<bool> {
         for w in self.rows(tracker::workers(Some(Status::Waiting), false)).await? {
             let on = self.issue(&w.checkout, w.number).await?;
-            if w.state.since > last_look || on.heard_since(w.state.since).any(|n| n.at > Some(last_look)) {
-                return Ok(true);
-            }
-            if self.state::<w::Workers>(w.worker).await?.done_refused.is_some_and(|at| at > last_look) {
+            let refused = self.state::<w::Workers>(w.worker).await?.done_refused.is_some_and(|at| at > last_look);
+            if refused || w.state.since > last_look || on.heard_since(w.state.since).any(|n| n.at > Some(last_look)) {
                 return Ok(true);
             }
         }
@@ -182,25 +180,19 @@ impl App {
             said => format!(" Comments on your issue while you waited: {}.", said.join(" / ")),
         };
         let line = format!("{text}{heard} Then go on, and run `factorium worker done` when the work is committed.");
-        // Set working before its line is typed: a worker that acts on it at
-        // once is working when it does. Parked on its
-        // engine's limit it reads nothing before the reset, and working it
-        // needs no setting: either is sent back once its line is typed.
+        // Set working before its line is typed, so it is when it acts on it; one
+        // parked on its engine's limit reads nothing before the reset.
         let first = waiting && !on_limit;
         if first {
             self.submit::<w::Resume>(w::Of { worker }).await?;
         }
         // A brief never handed goes first: the word is about its work.
-        let delivery = match self.tell(&session, from, &line, now).await.and_then(crate::session::heard) {
-            Ok(d) => d,
-            // Not typed: it waits for the watch again, as it did.
-            Err(r) if first => {
-                let why = format!("the word sending it back was not typed: {r}");
-                self.submit::<w::Wait>(w::Because { worker, why }).await?;
-                return Err(r);
-            }
-            Err(r) => return Err(r),
-        };
+        let delivery = self.tell(&session, from, &line, now).await.and_then(crate::session::heard);
+        // Not typed: it waits for the watch again, as it did.
+        if let (Err(r), true) = (&delivery, first) {
+            self.submit::<w::Wait>(w::Because { worker, why: format!("its restart was not typed: {r}") }).await?;
+        }
+        let delivery = delivery?;
         // Missed, the outbox sent it back to the watch ([`Message::lost`]).
         if let Outcome::Missed { why } = &delivery {
             return Ok(json!({ "worker": worker, "resumed": false, "delivery": delivery.word(), "missed": why }));
@@ -212,9 +204,7 @@ impl App {
                 json!({ "worker": worker, "resumed": first, "delivery": delivery.word(), "until": until, "missed": delivery.why() }),
             );
         }
-        if !first {
-            self.submit::<w::Resume>(w::Of { worker }).await?;
-        }
+        self.submit::<w::Resume>(w::Of { worker }).await?;
         Ok(json!({ "worker": worker, "resumed": true, "delivery": delivery.word() }))
     }
 

@@ -227,9 +227,8 @@ pub struct Stuck {
 
 pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     let mut f = Vec::new();
-    // One that ran done while it waited says its work is committed: an
-    // episode of its own, so a round starts at once, not `round_again` after
-    // its waiting episode's last.
+    // One that ran done while it waited: an episode of its own, rounded at
+    // once, not `round_again` after its waiting episode's last.
     for WaitingSeen { worker: id, issue, why, heard, .. } in seen.waiting.iter().filter(|w| w.done_refused.is_some()) {
         f.push(Found {
             key: format!("worker:{id}:done"),
