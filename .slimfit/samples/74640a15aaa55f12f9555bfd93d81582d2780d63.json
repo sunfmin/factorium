@@ -1,0 +1,49 @@
+{
+  "tip": "74640a15aaa55f12f9555bfd93d81582d2780d63",
+  "from": "b0b77b8546b09a3991f8fdb6b246eec2c8128140",
+  "pool": 141,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line.rs:192:42: replace == with != in App::lines",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:106:9: replace App::cut_base -> Answer<Did> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:193:9: replace App::move_listed -> Option<(Ticket, Listing)> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:271:9: replace App::gate_finish -> Answer<Did> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:308:9: replace App::carry -> Answer<Did> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:241:9: replace App::cuts_finished -> Answer<Vec<Value>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:106:9: replace App::cut_base -> Answer<Did> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:147:9: replace App::cut_finish -> Answer<Did> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:180:9: replace App::doctor_view -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:139:9: replace Flight::ended -> &watch::Receiver<()> with Box::leak(Box::new(Receiver::from(())))",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

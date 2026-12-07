@@ -197,6 +197,39 @@ async fn two_workers_land_while_a_cut_waits_on_its_remote_step_and_their_promoti
 }
 
 #[tokio::test]
+async fn a_promotion_whose_gate_ends_while_a_cut_runs_its_steps_leaves_the_cut_its_lock_and_both_are_made() {
+    let w = World::new();
+    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    // Only #2's promotion holds in its slow gate: #1's passes at once, and is cut.
+    let slow = format!("if test -e b; then {}; fi", w.holds(&g));
+    declares(&w, &dir, &format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n\n[cut]\nsteps = [\"{{long}}\"]\n")).await;
+    let one = lands_alone(&w).await.landed[0]["commit"].as_str().expect("#1 lands").to_string();
+    tick_until(&w, &dir.join("started")).await;
+    done_while_it_runs(&w, 2, &["b"]).await;
+    let two = land_while_it_runs(&w, 1).await[0]["commit"].as_str().unwrap().to_string();
+    tick_until(&w, &g.join("started")).await;
+    let mut both = queued_of_web(&w).await;
+    both.sort();
+    assert_eq!(both, ["cut of web", "slow gate of web"], "each runs beside the other");
+    std::fs::write(g.join("release"), "").unwrap();
+    tokio::time::timeout(STUCK, async {
+        while w.remote_tip("web", "main") != two {
+            w.advance(1);
+            w.tick_alone().await;
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .expect("#2 is promoted while the cut runs");
+    assert_eq!(queued_of_web(&w).await, ["cut of web"], "no second cut of web starts beside it");
+    std::fs::write(dir.join("release"), "").unwrap();
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
+    let t = finished(&w).await;
+    let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("the cut: {:?}", t.lines));
+    assert_eq!((&cut["version"], &cut["commit"]), (&"v0.1.0".into(), &one.as_str().into()), "of the base it read");
+}
+
+#[tokio::test]
 async fn while_a_landing_runs_beside_the_ticks_the_next_of_its_checkout_stacks_on_it_and_another_checkouts_lands() {
     let w = World::new();
     let dir = w.dir.join("long");
