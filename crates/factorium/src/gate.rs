@@ -79,9 +79,7 @@ impl App {
         let holds = gate.holds();
         // A resource the host does not declare: red, the fix named, before it is queued.
         if let Err(m) = self.settings().await?.slots(&holds) {
-            let tail = format!("factorium.toml's [gate] resources: {m}");
-            let ran =
-                Ran { ok: false, code: None, said: tail.clone(), tail, took_ms: 0, cpu_ms: None, timed_out: false };
+            let ran = Ran::failed(format!("factorium.toml's [gate] resources: {m}"));
             return Ok(Took::Ran(Gated { green: false, tree, recorded: false, ran: Some(ran), ..Gated::default() }));
         }
         let steps = [cmd];

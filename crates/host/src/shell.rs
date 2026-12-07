@@ -26,6 +26,13 @@ pub struct Ran {
     pub timed_out: bool,
 }
 
+impl Ran {
+    /// One that never started, and why.
+    pub fn failed(why: String) -> Ran {
+        Ran { ok: false, code: None, tail: why.clone(), said: why, took_ms: 0, cpu_ms: None, timed_out: false }
+    }
+}
+
 /// The CPU a command's whole process tree gets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Priority {
@@ -82,7 +89,7 @@ pub fn run(
     let log = std::env::temp_dir().join(format!("factorium-run-{}-{:?}", std::process::id(), at));
     let file = match std::fs::File::create(&log) {
         Ok(f) => f,
-        Err(e) => return failed(format!("cannot make {}: {e}", log.display())),
+        Err(e) => return Ran::failed(format!("cannot make {}: {e}", log.display())),
     };
     let mut cmd = match priority.launcher() {
         [] => Command::new("sh"),
@@ -101,7 +108,7 @@ pub fn run(
     }
     let child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => return failed(format!("cannot start sh: {e}")),
+        Err(e) => return Ran::failed(format!("cannot start sh: {e}")),
     };
     started(child.id());
     let (mut timed_out, mut ended) = (false, false);
@@ -157,10 +164,6 @@ fn in_own_session(cmd: &mut Command) {
     // coverage is lost at exec, so a line of its own would read uncovered.
     let start = || if unsafe { libc::setsid() } == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) };
     unsafe { cmd.pre_exec(start) };
-}
-
-fn failed(why: String) -> Ran {
-    Ran { ok: false, code: None, tail: why.clone(), said: why, took_ms: 0, cpu_ms: None, timed_out: false }
 }
 
 /// The last lines of `said`.
