@@ -119,7 +119,8 @@ async fn settings_help_says_what_it_answers() {
     let unset = w.app.settings_set(Some("owner_chat_dir"), None).await.unwrap();
     assert!(unset["value"].is_null(), "an unset text setting with no default: {unset}");
     let mut answered: Vec<&str> = unset.as_object().unwrap().keys().map(String::as_str).collect();
-    (named.sort(), answered.sort());
+    named.sort();
+    answered.sort();
     assert_eq!(named, answered, "`settings --help` names other fields than it answers:\n{help}");
     assert!(help.contains("`null` while it is unset with no default"), "{help}");
     let text = help.split_once("(`unit` `text`: ").and_then(|(_, r)| r.split_once(')')).expect("the text settings").0;
