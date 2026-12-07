@@ -46,6 +46,11 @@ impl<T: Send + 'static> Task<T> {
         Task { run, ended }
     }
 
+    /// Its end, closed once it ended.
+    pub(crate) fn end(&self) -> &watch::Receiver<()> {
+        &self.ended
+    }
+
     /// Whether it ended, though its handle may not show finished yet.
     pub(crate) fn is_ended(&self) -> bool {
         self.ended.has_changed().is_err()
@@ -105,7 +110,7 @@ macro_rules! kinds {
             /// Its task's end.
             fn ended(&self) -> &watch::Receiver<()> {
                 match self {
-                    $(Work::$kind($k) => &$task.ended,)*
+                    $(Work::$kind($k) => $task,)*
                 }
             }
         }
@@ -113,17 +118,16 @@ macro_rules! kinds {
 }
 
 kinds! {
-    Heavy(crate::heavy::Beside) => |b| b.0.run,
-    CutFinish(crate::line::CutFinishing) => |f| f.end,
-    StackMerge(crate::line::Merging) => |m| m.end,
-    StackPush(crate::line::StackPush) => |p| p.end,
-    PromotionPush(crate::line::PromotionPush) => |p| p.end,
-    Listing(crate::line::Listing) => |l| l.said,
-    Typing(crate::session::Typing) => |t| t.run,
-    Upgrade(crate::upgrade::Upgrading) => |u| u.0,
-    Repair(crate::probe::Repairing) => |r| r.1,
-    RoleCheck(crate::needs::RoleCheck) => |c| c.task,
-    Sending(crate::notices::Sending) => |s| s.run,
+    Heavy(crate::heavy::Beside) => |b| &b.0.run.ended,
+    // A checkout's promotion or cut in flight, whatever its phase: [`crate::line::Flight`].
+    Move(crate::line::Flight) => |f| f.ended(),
+    StackMerge(crate::line::Merging) => |m| &m.end.ended,
+    StackPush(crate::line::StackPush) => |p| &p.end.ended,
+    Typing(crate::session::Typing) => |t| &t.run.ended,
+    Upgrade(crate::upgrade::Upgrading) => |u| &u.0.ended,
+    Repair(crate::probe::Repairing) => |r| &r.1.ended,
+    RoleCheck(crate::needs::RoleCheck) => |c| &c.task.ended,
+    Sending(crate::notices::Sending) => |s| &s.run.ended,
 }
 
 impl Work {
@@ -151,11 +155,7 @@ impl Work {
     fn moves_line(&self) -> bool {
         match self {
             Work::Heavy(b) => b.1.moves_line(),
-            Work::CutFinish(_)
-            | Work::StackMerge(_)
-            | Work::StackPush(_)
-            | Work::PromotionPush(_)
-            | Work::Listing(_) => true,
+            Work::Move(_) | Work::StackMerge(_) | Work::StackPush(_) => true,
             Work::Typing(_) | Work::Upgrade(_) | Work::Repair(_) | Work::RoleCheck(_) | Work::Sending(_) => false,
         }
     }
@@ -168,7 +168,7 @@ impl Work {
     pub(crate) fn dir(&self) -> Option<&Path> {
         match self {
             Work::Heavy(b) => Some(b.1.dir()),
-            Work::Listing(l) => Some(&l.dir),
+            Work::Move(f) => f.dir(),
             _ => None,
         }
     }

@@ -148,10 +148,24 @@ impl Line {
 
 /// One of the line's moves that is owed, not asked for: a landing is asked
 /// for ([`Line::landings`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Move {
     Promote,
     Cut,
+}
+
+/// A promotion or a cut of a checkout in flight, as its lock says: its phase, since when (ms),
+/// and who holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InFlight {
+    #[serde(rename = "move")]
+    pub mv: Move,
+    /// Where it is: its heavy turn (`gating`), its mutants listed (`listing`), its pushes
+    /// (`pushing`), its tag, install and proof (`finishing`).
+    pub phase: String,
+    pub since: i64,
+    pub holder: String,
 }
 
 /// What is due: the move, and for a promotion the proving tip it was judged on.

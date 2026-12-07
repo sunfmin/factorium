@@ -12,7 +12,7 @@ use factorium_domain::worker::{Status, Workers};
 use factorium_host::Git;
 use serde_json::{Value, json};
 
-use super::{Did, Held, follow_base};
+use super::{Did, follow_base};
 use crate::beside::{Task, Work};
 use crate::life::End;
 use crate::{Answer, App};
@@ -25,11 +25,10 @@ pub(crate) struct StackPush {
 }
 
 /// The pushes of a green promotion running beside the ticks, its gate's `load` kept for what it
-/// answers; holding the checkout's promotion lock until it is recorded.
+/// answers; its lock is its promotion's [`super::Ticket`], held until it is recorded.
 pub(crate) struct PromotionPush {
     promotion: line::Promotion,
     load: Option<Loads>,
-    _lock: Held,
     pub(crate) end: Task<Result<(), String>>,
 }
 
@@ -51,18 +50,17 @@ impl App {
     }
 
     /// The pushes of a green `promotion` of `c`, its gate's `load`, started: `each` in turn, the
-    /// base last, holding the checkout's promotion `lock`. The daemon's run beside the ticks
-    /// ([`App::promotions_pushed`]); by hand, they are waited for ([`App::promotion_pushed`]).
+    /// base last. The daemon's run beside the ticks ([`App::promotions_pushed`]); by hand, they are
+    /// waited for ([`App::promotion_pushed`]).
     pub(super) fn push_promotion(
         &self,
         c: &Checkout,
         (promotion, load): (line::Promotion, Option<Loads>),
         each: Vec<(String, String, String)>,
-        lock: Held,
     ) -> PromotionPush {
         let git = self.host.git(&c.path);
         let end = Task::blocking(move || pushes(&git, &each));
-        PromotionPush { promotion, load, _lock: lock, end }
+        PromotionPush { promotion, load, end }
     }
 
     /// The stack push of `c` that ended, recorded as it answered: what landed, or, refused, why
@@ -129,7 +127,8 @@ impl App {
     /// ([`App::promotion_pushed`]).
     pub(super) async fn promotions_pushed(&self) -> Answer<Vec<Value>> {
         let mut did = Vec::new();
-        for p in self.beside_collect::<PromotionPush>(|_| true) {
+        // Each holds its ticket until it is recorded.
+        for (_ticket, p) in self.pushes_ended() {
             did.extend(self.promotion_pushed(p).await?.ok());
         }
         Ok(did)
@@ -138,7 +137,7 @@ impl App {
     /// `p`, a promotion's pushes, recorded once they ended: promoted, its local base following;
     /// or, refused, why it is retried.
     pub(super) async fn promotion_pushed(&self, p: PromotionPush) -> Answer<Did> {
-        let PromotionPush { promotion, load, _lock, end } = p;
+        let PromotionPush { promotion, load, end } = p;
         let c = self.checkout(&promotion.checkout).await?;
         if let Err(e) = end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
             return Ok(Ok(json!({ "promotion": c.name, "retry": e })));
@@ -149,10 +148,5 @@ impl App {
         Ok(Ok(
             json!({ "promoted": c.name, "tip": tip, "gated": gated, "merged": merged, "local": local, "load": load }),
         ))
-    }
-
-    /// Whether the pushes of a promotion of `checkout` run beside the ticks, ended or not.
-    pub(super) fn promotion_pushing(&self, checkout: &str) -> bool {
-        self.beside_any::<PromotionPush>(|p| p.promotion.checkout == checkout)
     }
 }
