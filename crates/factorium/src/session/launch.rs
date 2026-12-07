@@ -106,7 +106,8 @@ impl Caller {
             (_, Caller::Worker(_)) => Err(Refusal::new(
                 "guarded",
                 format!(
-                    "a worker runs only `factorium worker …`, the tracker's reads ({}) and the host's ({}); \
+                    "a worker runs only `factorium worker …`, the tracker's reads ({}), the host's ({}) \
+                     and any command's help (`factorium help <command>`, `factorium <command> --help`); \
                      a worker writes only its own issue, through `factorium worker …`",
                     TRACKER_READS.map(|s| format!("`issue {s}`")).join(", "),
                     HOST_READS.map(|s| format!("`{s}`")).join(", "),
@@ -138,7 +139,8 @@ impl Caller {
     }
 
     /// Refuses the shell `line` its session would run, as the guard hook:
-    /// each factorium command in it as [`Caller::may_run`] says, a worker
+    /// each factorium command in it as [`Caller::may_run`] says, but any
+    /// command's help to every caller ([`asks_help`]), a worker
     /// never pushes, and a worker's `brew install|upgrade|reinstall` runs
     /// only under `factorium worker exclusive`.
     pub fn may_run_line(&self, line: &str) -> Answer<()> {
@@ -157,7 +159,12 @@ impl Caller {
             }
             let Some(command) = words.next() else { continue };
             match command.rsplit('/').next() {
-                Some("factorium") => self.may_run(words.next().unwrap_or(""), words.next().unwrap_or(""))?,
+                Some("factorium") => {
+                    let args: Vec<&str> = words.collect();
+                    if !asks_help(&args) {
+                        self.may_run(args.first().copied().unwrap_or(""), args.get(1).copied().unwrap_or(""))?;
+                    }
+                }
                 Some("git") if matches!(self, Caller::Worker(_)) => {
                     // The subcommand: past git's own options, `-C dir` and `-c x=y` taking a word.
                     while let Some(w) = words.next() {
@@ -192,6 +199,13 @@ impl Caller {
         }
         Ok(())
     }
+}
+
+/// Whether factorium given `args` only prints a command's help, which changes
+/// nothing, so every caller may read it: `help …`, or `-h`/`--help` before any
+/// `--` (past it, a word is the run command's).
+fn asks_help(args: &[&str]) -> bool {
+    args.first() == Some(&"help") || args.iter().take_while(|w| **w != "--").any(|w| ["-h", "--help"].contains(w))
 }
 
 /// The role a session is opened for, and where.
