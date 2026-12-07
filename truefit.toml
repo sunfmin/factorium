@@ -703,6 +703,15 @@ covers = [
   { action = "ShortAtOnce", file = "crates/domain/src/heavy.rs", function = "Queue::passes, StartHeavy" },
 ]
 
+# heavy-starts' shape, with whether each entry is short (.truefit/traces/heavy-short/).
+[model.trace]
+q = '[i \in Ids |-> r.state.q[i]]'
+rules = 'r.state.rules'
+now = 'r.now'
+waiter = '[i \in Ids |-> r.state.waiter[i]]'
+ask = '[i \in Ids |-> [NoAsk EXCEPT !.short = r.state.ask[i].short]]'
+last = 'r.last'
+
 # The bound of memory used (docs/adr/0056-a-red-names-the-host-s-memory-guard-s-kills.md):
 # heavy-starts' rule with a wait for a calm reading, in two waiters, so
 # heavy-starts keeps its time; its traces are heavy-starts' shape
