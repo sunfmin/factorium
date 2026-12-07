@@ -1,4 +1,4 @@
-//! Idle work's issues start only at night (ADR 0014, factorium#738): one
+//! Idle work's issues start only at night (ADR 0014): one
 //! that carries its task starts only within `tasks_window`, 00:00-08:00 in
 //! the host's local time by default, after the other ready ones. Outside it
 //! the issue stays ready, held by the window, which doctor names with when
