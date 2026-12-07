@@ -72,15 +72,13 @@ pub struct Awaited {
 }
 
 /// A range a promotion went on past because slimfit's listing of its mutants failed: from the
-/// base of the first such promotion to the tip of the last, when the last failed (ms), and what
-/// slimfit said: its fault, and its fix where it gave one.
+/// base of the first such promotion to the tip of the last, what slimfit said of the last, and
+/// when it failed (ms).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Unlisted {
-    pub from: String,
-    pub tip: String,
+    #[serde(flatten)]
+    pub failed: ListingFailed,
     pub at: i64,
-    pub fault: String,
-    pub fix: Option<String>,
 }
 
 /// A cut that failed: its version, why, and the base commit it was taken
@@ -108,56 +106,21 @@ impl CutFailure {
 /// recorded before each was kept, and its `merged` in those that merged no
 /// base moved outside factorium; a cut's `base` (the base commit it was cut
 /// from) in those and in one read back. A made cut's `retried`: the why of
-/// the failed try it retried.
+/// the failed try it retried. `Unlisted`: a promotion's listing of its
+/// mutants failed; `Relisted`: one succeeded, or the checkout holds no
+/// record at the base, so none is missed now.
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum LineEvent {
-    Landed {
-        number: u64,
-        commit: String,
-        at: i64,
-    },
-    PromotionRed {
-        tip: String,
-        why: String,
-    },
-    Promoted {
-        tip: String,
-        at: i64,
-        gated: Option<String>,
-        by_hand: Option<bool>,
-        merged: Option<Merged>,
-    },
-    CutMade {
-        version: String,
-        commit: String,
-        at: Option<i64>,
-        base: Option<String>,
-        retried: Option<String>,
-    },
-    CutFailed {
-        version: String,
-        why: String,
-        commit: Option<String>,
-        retry_from: Option<i64>,
-    },
-    LandingsHeld {
-        why: String,
-    },
+    Landed { number: u64, commit: String, at: i64 },
+    PromotionRed { tip: String, why: String },
+    Promoted { tip: String, at: i64, gated: Option<String>, by_hand: Option<bool>, merged: Option<Merged> },
+    CutMade { version: String, commit: String, at: Option<i64>, base: Option<String>, retried: Option<String> },
+    CutFailed { version: String, why: String, commit: Option<String>, retry_from: Option<i64> },
+    LandingsHeld { why: String },
     LandingsReleased,
-    Awaited {
-        number: u64,
-        at: i64,
-    },
-    /// A promotion's listing of its mutants failed: `from..tip`, and what slimfit said.
-    Unlisted {
-        from: String,
-        tip: String,
-        at: i64,
-        fault: String,
-        fix: Option<String>,
-    },
-    /// A listing succeeded, or the checkout holds no record at the base: none is missed now.
+    Awaited { number: u64, at: i64 },
+    Unlisted(Unlisted),
     Relisted,
 }
 
@@ -201,10 +164,12 @@ impl Line {
             LineEvent::LandingsHeld { why } => s.held = Some(why),
             LineEvent::LandingsReleased => s.held = None,
             LineEvent::Awaited { number, at } => s.awaited = Some(Awaited { number, at }),
-            LineEvent::Unlisted { from, tip, at, fault, fix } => {
+            LineEvent::Unlisted(mut u) => {
                 // Missed again: the range runs from the first one's base.
-                let from = s.unlisted.take().map_or(from, |u| u.from);
-                s.unlisted = Some(Unlisted { from, tip, at, fault, fix });
+                if let Some(first) = s.unlisted.take() {
+                    u.failed.from = first.failed.from;
+                }
+                s.unlisted = Some(u);
             }
             LineEvent::Relisted => s.unlisted = None,
         }
@@ -585,7 +550,7 @@ pub struct Listing {
 }
 
 /// A listing that failed: of the range `from..tip`, slimfit's fault and its fix, if it gave one.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ListingFailed {
     pub from: String,
     pub tip: String,
@@ -595,13 +560,7 @@ pub struct ListingFailed {
 
 command!(RecordListing, "line.listing", Lines, Listing, |p| line_id(&p.checkout), |s, p, now| {
     Ok(match &p.failed {
-        Some(ListingFailed { from, tip, fault, fix }) => vec![LineEvent::Unlisted {
-            from: from.clone(),
-            tip: tip.clone(),
-            at: now.0,
-            fault: fault.clone(),
-            fix: fix.clone(),
-        }],
+        Some(failed) => vec![LineEvent::Unlisted(Unlisted { failed: failed.clone(), at: now.0 })],
         None if s.unlisted.is_some() => vec![LineEvent::Relisted],
         None => Vec::new(),
     })

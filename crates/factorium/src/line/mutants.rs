@@ -49,9 +49,7 @@ impl App {
     ) -> Answer<Result<Ticket, Did>> {
         let Some(target) = git.shown(tip, "slimfit.toml").and_then(|t| mutants::held_at(&t)) else {
             // Held no longer at the base: no listing is missed.
-            if self.state::<Lines>(line_id(&c.name)).await?.unlisted.is_some() {
-                self.submit::<line::RecordListing>(line::Listing { checkout: c.name.clone(), failed: None }).await?;
-            }
+            self.submit::<line::RecordListing>(line::Listing { checkout: c.name.clone(), failed: None }).await?;
             return Ok(Ok(ticket));
         };
         // One mutants issue open per checkout: while it is, the promotion waits for it or goes on.

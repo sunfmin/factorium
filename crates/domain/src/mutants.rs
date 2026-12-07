@@ -10,7 +10,7 @@
 use serde_json::Value;
 
 use crate::idle::Task;
-use crate::line::{Awaited, Unlisted};
+use crate::line::{Awaited, ListingFailed, Unlisted};
 use crate::watch::Found;
 
 /// The task kind of a promotion's mutants issue: it starts ahead of the
@@ -68,7 +68,7 @@ const TAIL: usize = 5;
 /// Doctor's finding of `checkout`'s range promoted without its mutants, `unlisted`.
 pub fn unlisted(checkout: &str, u: &Unlisted) -> Found {
     let short = |sha: &str| sha.get(..10).unwrap_or(sha).to_string();
-    let Unlisted { from, tip, at, fault, fix } = u;
+    let Unlisted { failed: ListingFailed { from, tip, fault, fix }, at } = u;
     let then = crate::when::utc(*at);
     Found::new(
         format!("listing:{checkout}"),
