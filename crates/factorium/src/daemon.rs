@@ -286,9 +286,10 @@ impl App {
         steps.begin("reading the owner's sessions", self.now());
         t.heard.extend(Box::pin(self.read_sessions(feishu.as_ref(), &settings)).await?);
         steps.begin("notices to the owner", self.now());
+        // What is due queued; the calls to Feishu run beside the ticks.
         if let Some(f) = &feishu {
-            t.heard.extend(self.send_queued(f).await?);
             t.notices = self.notify(f, &settings).await?;
+            t.notices.extend(self.send_beside().await?);
         }
         steps.begin("upgrading from the tap", self.now());
         t.upgrade = self.upgrade_from_tap(&checkouts, &settings).await?;

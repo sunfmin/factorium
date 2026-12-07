@@ -162,6 +162,15 @@ impl Key {
         matches!(self, Key::Listen(_))
     }
 
+    /// The thread it is a part of, whose later parts wait while it fails: a follow's reply's
+    /// answer, as its replies go in order.
+    pub fn thread(&self) -> Option<&str> {
+        match self {
+            Key::Follow { answer, .. } => Some(answer),
+            _ => None,
+        }
+    }
+
     fn parse(text: &str) -> Option<Key> {
         if let Some(k) = text.strip_suffix(" settled") {
             return Some(Key::Settled(Box::new(Key::from(k.to_string()))));
@@ -311,8 +320,10 @@ pub struct Notices {
     /// Each answer followed on its issue (ADR 0043), by the answer's id; its replies are sent
     /// under [`Key::Follow`].
     pub follows: BTreeMap<String, crate::follow::Follow>,
-    /// Each notice queued, whose text nothing reads again (a tell, a reply): sent once `sent` holds it.
+    /// Each notice queued, to be sent beside the ticks: sent once `sent` holds it.
     pub queued: BTreeMap<Key, Notice>,
+    /// Each card's replacement queued, by its card's key: made once its `sent`'s `shown` holds it.
+    pub replacing: BTreeMap<Key, Shown>,
 }
 
 impl Notices {
@@ -330,6 +341,14 @@ impl Notices {
     /// The notices queued and not sent yet, in their keys' order.
     pub fn unsent(&self) -> impl Iterator<Item = (&Key, &Notice)> {
         self.queued.iter().filter(|(k, _)| !self.sent.contains_key(*k))
+    }
+
+    /// The cards' replacements queued and not made yet, in their keys' order: each card's key,
+    /// the card as sent, and what it is to show.
+    pub fn unshown(&self) -> impl Iterator<Item = (&Key, &Sent, &Shown)> {
+        self.replacing.iter().filter_map(|(k, shown)| {
+            self.sent.get(k).filter(|s| s.shown.as_ref() != Some(shown)).map(|s| (k, s, shown))
+        })
     }
 
     /// The tell message `id` is, if one is.
@@ -390,6 +409,8 @@ pub enum NoticeEvent {
         key: Key,
         notice: Notice,
     },
+    /// A card's replacement queued, to be made.
+    ReplaceQueued(Show),
 }
 
 pub struct NoticeLog;
@@ -439,6 +460,9 @@ impl Aggregate for NoticeLog {
             }
             NoticeEvent::Queued { key, notice } => {
                 s.queued.insert(key, notice);
+            }
+            NoticeEvent::ReplaceQueued(Show { key, shown }) => {
+                s.replacing.insert(key, shown);
             }
         }
     }
@@ -642,4 +666,11 @@ pub struct Queue {
 command!(QueueNotices, "notice.queue", NoticeLog, Queue, |_p| notices_id(), |s, p, now| {
     let new = p.parts.iter().filter(|(k, _)| !s.queued.contains_key(k) && !s.sent.contains_key(k));
     Ok(new.map(|(key, notice)| NoticeEvent::Queued { key: key.clone(), notice: notice.clone() }).collect())
+});
+
+// A card's replacement to queue: made by `Notices::unshown`'s reader, once.
+command!(QueueReplace, "notice.replace", NoticeLog, Show, |_p| notices_id(), |s, p, now| {
+    let shows = |sh: Option<&Shown>| sh == Some(&p.shown);
+    let due = s.sent.get(&p.key).is_some_and(|sent| !shows(sent.shown.as_ref())) && !shows(s.replacing.get(&p.key));
+    crate::only(due, NoticeEvent::ReplaceQueued(p.clone()))
 });

@@ -50,10 +50,12 @@ async fn a_quoted_reply_is_followed_to_its_worker_its_comment_and_its_landing_ea
     // A restart between: nothing sent twice, and the follow goes on.
     let again = w.run();
     again.tick().await.unwrap();
+    again.held_ended().await;
     assert_eq!(replied_to(&w, "om_m1").len(), 2, "{:?}", w.replies());
     again.worker_comment(id(&wk), "on it: renaming the flag first").await.unwrap();
     again.worker_comment(id(&wk), "and a second word").await.unwrap();
     again.tick().await.unwrap();
+    again.held_ended().await;
     let said = replied_to(&w, "om_m1");
     assert_eq!(said.len(), 3, "{said:?}");
     assert!(said[2].contains("on it: renaming the flag first") && said[2].contains("factorium issue show web 1"));
@@ -100,9 +102,11 @@ async fn notices_and_follows_kept_before_each_notice_was_are_read_as_they_were()
 
     let again = w.run();
     again.tick().await.unwrap();
+    again.held_ended().await;
     assert_eq!(replied_to(&w, "om_m1").len(), 2, "nothing sent twice: {:?}", w.replies());
     again.worker_comment(id(&wk), "on it").await.unwrap();
     again.tick().await.unwrap();
+    again.held_ended().await;
     let said = replied_to(&w, "om_m1");
     assert!(said.len() == 3 && said[2].contains("on it"), "the follow goes on: {said:?}");
     let notices = w.doctor().await["notices"].clone();

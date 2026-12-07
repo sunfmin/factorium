@@ -236,6 +236,7 @@ fn model() -> Model {
         .command::<notice::RecordListening>()
         .command::<notice::RecordFollow>()
         .command::<notice::QueueNotices>()
+        .command::<notice::QueueReplace>()
         .aggregate::<owner_chat::OwnerChat>()
         .command::<owner_chat::KeepSaid>()
         .command::<owner_chat::StartTurn>()

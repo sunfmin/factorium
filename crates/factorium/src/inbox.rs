@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use factorium_domain::inbox::{self, Waiting};
-use factorium_domain::notice::{Key, Notice, Notices};
+use factorium_domain::notice::{Key, Notice};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::when;
 use serde_json::{Value, json};
@@ -38,26 +38,16 @@ impl App {
         inbox::read(&said.out)
     }
 
-    /// The inbox's notices this tick: a look at each review an agent waits on, once each; and,
-    /// `due` the digest's slot when it was cut this tick, the daily inbox card, queued so that
-    /// one refused is tried again.
-    pub(crate) async fn notify_inbox(
-        &self,
-        feishu: &Feishu<'_>,
-        settings: &Settings,
-        log: &Notices,
-        due: Option<i64>,
-        did: &mut Vec<Value>,
-    ) -> Answer<()> {
+    /// The inbox's notices this tick, queued: a look at each review an agent waits on, once
+    /// each; and, `due` the digest's slot when it was cut this tick, the daily inbox card.
+    pub(crate) async fn notify_inbox(&self, feishu: &Feishu<'_>, settings: &Settings, due: Option<i64>) -> Answer<()> {
         let Ok(waiting) = self.inbox() else { return Ok(()) };
-        for look in inbox::looks(&waiting) {
-            self.send_once(feishu, log, Key::Look(look.awaited.review), Notice::Look(look), did).await?;
-        }
+        let looks = inbox::looks(&waiting).into_iter().map(|l| (Key::Look(l.awaited.review), Notice::Look(l)));
+        self.queue(looks.collect()).await?;
         let Some(slot) = due else { return Ok(()) };
         let weekly = when::weekday(slot, feishu.offset) == WEEKLY;
         if let Some(card) = inbox::daily(waiting, feishu.now, settings.ms(Time::InboxQuiet), weekly) {
             self.queue(vec![(Key::Inbox(slot), Notice::Inbox(card))]).await?;
-            did.extend(self.send_queued(feishu).await?);
         }
         Ok(())
     }

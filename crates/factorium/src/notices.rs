@@ -1,12 +1,13 @@
-//! What factorium sends the owner (ADRs 0040, 0043, 0045): every kind, a card, a
-//! card's replacement, a reply in a message's thread, a tap's answer, goes through
-//! [`App::send_once`] under its typed key ([`Key`]), or, when nothing reads its text again,
-//! is queued first ([`App::queue`]) and sent by [`App::send_queued`]. Each is sent once, kept in
-//! the database by its key, so a restart sends nothing twice; what fails is tried again each
-//! tick, and past `notice_bound` is a finding. The tick's cards are here: each ask and each
-//! human item as it comes, the Decided records once a day in a digest (and with it the inbox
-//! card, [`crate::inbox`]'s), and each ask's card
-//! replaced as it settles. How a notice looks and goes is [`crate::feishu`]'s.
+//! What factorium sends the owner (ADRs 0040, 0043, 0045): every kind, a card, a reply in a
+//! message's thread, a tap's answer, is queued under its typed key ([`Key`]) by
+//! [`App::queue`], and a card's replacement by [`App::replace`]; no tick calls Feishu. One task
+//! beside the ticks ([`App::send_beside`]) makes the calls, in the keys' order, and records what
+//! came of each, so a call that hangs holds no tick. Each is sent once, kept in the database by
+//! its key, which is also its idempotency key, so a restart sends nothing twice; what fails is
+//! tried again by the next sender, and past `notice_bound` is a finding. The tick's cards are
+//! here: each ask and each human item as it comes, the Decided records once a day in a digest
+//! (and with it the inbox card, [`crate::inbox`]'s), and each ask's card replaced as it settles.
+//! How a notice looks and goes is [`crate::feishu`]'s.
 
 use factorium_domain::issue::IssueRef;
 use factorium_domain::issue::{self, IssueEvent, Issues};
@@ -15,11 +16,27 @@ use factorium_domain::settings::{Settings, Text};
 use factorium_domain::{decided, issue_id, tracker, watch, when};
 use factum::{Aggregate, By, StreamId};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
+use crate::beside::{Task, Work};
 use crate::feishu::{self, Feishu};
-use crate::{Answer, App, Caller};
+use crate::{Answer, App, Caller, Refusal};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
+/// A call to Feishu longer than this (ms) is named in what the sender did.
+const SLOW_MS: i64 = 5_000;
+
+/// The sender beside the ticks ([`App::send_beside`]): what it did, and the keys it tried.
+pub(crate) struct Sending {
+    pub(crate) run: Task<Answer<Sent>>,
+}
+
+/// What a sender did, for the tick's `notices`, and each key it called Feishu for.
+#[derive(Default)]
+pub(crate) struct Sent {
+    did: Vec<Value>,
+    tried: BTreeSet<Key>,
+}
 
 impl App {
     /// Every issue that waits for a person, oldest wait first, as its notice asks it.
@@ -53,20 +70,15 @@ impl App {
         Ok(history)
     }
 
-    /// The tick's cards: what it sent, replaced or failed to.
+    /// The tick's cards, each due queued for the sender beside the ticks: what it did itself,
+    /// a digest cut.
     pub(crate) async fn notify(&self, feishu: &Feishu<'_>, settings: &Settings) -> Answer<Vec<Value>> {
         let mut did = Vec::new();
         let (now, offset) = (feishu.now, feishu.offset);
         let mut log = self.state::<NoticeLog>(notice::notices_id()).await?;
+        let mut due = Vec::new();
         for a in self.ask_notices().await? {
-            self.send_once(
-                feishu,
-                &log,
-                Key::Ask { issue: a.issue.to_string(), since: a.since },
-                Notice::Ask(a),
-                &mut did,
-            )
-            .await?;
+            due.push((Key::Ask { issue: a.issue.to_string(), since: a.since }, Notice::Ask(a)));
         }
         let w = self.state::<watch::Watches>(watch::watch_id()).await?;
         // Whether doctor showed it or not (the watch may run doctor too); a day back at most, so
@@ -74,11 +86,11 @@ impl App {
         for r in w.reports.iter().filter(|r| r.at > now - DAY) {
             let Some(text) = r.human.clone() else { continue };
             let h = Human { round: r.round, episode: r.episode.clone(), text, at: r.at };
-            self.send_once(feishu, &log, Key::Human(r.round), Notice::Human(h), &mut did).await?;
+            due.push((Key::Human(r.round), Notice::Human(h)));
         }
         let slot = digest_slot(settings, now, offset);
-        let due = log.digest_due(slot).then_some(slot);
-        if due.is_some() {
+        let cut = log.digest_due(slot).then_some(slot);
+        if cut.is_some() {
             let from = log.digest.map_or(slot - DAY, |c| c.until);
             let parts = feishu::pack(self.digested(from, now).await?).len();
             self.submit::<notice::CutDigest>(Cut { from, until: now, parts }).await?;
@@ -92,14 +104,14 @@ impl App {
             for part in unsent {
                 let entries = parts.get(part).cloned().unwrap_or_default();
                 let d = Digest { until: cut.until, part, of: cut.parts, entries };
-                let key = Key::Digest { until: cut.until, part };
-                self.send_once(feishu, &log, key, Notice::Digest(d), &mut did).await?;
+                due.push((Key::Digest { until: cut.until, part }, Notice::Digest(d)));
             }
         }
-        self.notify_inbox(feishu, settings, &log, due, &mut did).await?;
-        self.settle_asks(feishu, &log, &mut did).await?;
-        self.mark_digests(feishu, &log, &mut did).await?;
-        self.follow_answers(feishu, settings, &log, &mut did).await?;
+        self.queue(due).await?;
+        self.notify_inbox(feishu, settings, cut).await?;
+        self.settle_asks(&log).await?;
+        self.mark_digests(&log).await?;
+        self.follow_answers(feishu, settings, &log).await?;
         Ok(did)
     }
 
@@ -110,36 +122,7 @@ impl App {
         Ok(found.filter_map(|f| Some(Entry::of(&f.record, f.id?, &f.checkout, f.number))).collect())
     }
 
-    /// Sends `n` under `key` unless `log` holds it sent; records its message, or its failure,
-    /// which is tried again each tick, its caller's or [`App::send_queued`]'s, and past `notice_bound`
-    /// is a finding. Whether it is sent, now or before.
-    pub(crate) async fn send_once(
-        &self,
-        feishu: &Feishu<'_>,
-        log: &Notices,
-        key: Key,
-        n: Notice,
-        did: &mut Vec<Value>,
-    ) -> Answer<bool> {
-        if log.sent.contains_key(&key) {
-            return Ok(true);
-        }
-        match feishu.send(&n, &factorium_domain::id(&key.to_string()).to_string()) {
-            Ok(message_id) => {
-                did.push(json!({ "sent": key, "message_id": message_id }));
-                self.submit::<notice::RecordSent>(notice::Send { key, message_id, notice: n }).await?;
-                Ok(true)
-            }
-            Err(said) => {
-                did.push(json!({ "failed": key, "said": said }));
-                self.submit::<notice::RecordFailed>(notice::Fail { key, said }).await?;
-                Ok(false)
-            }
-        }
-    }
-
-    /// Notices whose text nothing reads again (a tell, a reply, a tap's answer), each under
-    /// its key, kept to be sent by [`App::send_queued`], each once.
+    /// Notices, each under its key, queued for the sender beside the ticks: each sent once.
     pub(crate) async fn queue(&self, parts: Vec<(Key, Notice)>) -> Answer<()> {
         if parts.is_empty() {
             return Ok(());
@@ -147,42 +130,108 @@ impl App {
         self.submit::<notice::QueueNotices>(notice::Queue { parts }).await
     }
 
-    /// Each notice queued and not sent yet, sent ([`App::send_once`]).
-    pub(crate) async fn send_queued(&self, feishu: &Feishu<'_>) -> Answer<Vec<Value>> {
-        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let mut did = Vec::new();
-        for (key, n) in log.unsent() {
-            self.send_once(feishu, &log, key.clone(), n.clone(), &mut did).await?;
+    /// Card `key`'s replacement by one showing `shown`, queued for the sender beside the
+    /// ticks; none if it shows it already, or is queued to.
+    async fn replace(&self, key: &Key, sent: &notice::Sent, shown: Shown) -> Answer<()> {
+        if sent.shown.as_ref() == Some(&shown) {
+            return Ok(());
         }
-        Ok(did)
+        self.submit::<notice::QueueReplace>(notice::Show { key: key.clone(), shown }).await
     }
 
-    /// Whether `tried` replaced notice `key`'s card, `sent`, by one showing `shown`, recorded;
-    /// none tried if it shows it already; one that failed is recorded failing.
-    async fn show(
-        &self,
-        key: &Key,
-        sent: &notice::Sent,
-        shown: Shown,
-        tried: impl FnOnce() -> Result<(), String>,
-        did: &mut Vec<Value>,
-    ) -> Answer<bool> {
-        if sent.shown.as_ref() == Some(&shown) {
-            return Ok(false);
+    /// The sender beside the ticks: what the last one did, once it ended, collected; and one
+    /// started, unless one runs, to send what is queued and make each replacement queued. What
+    /// the one collected now tried is left to the next, so a call that fails is tried again
+    /// once a tick, as before, and a scenario's ticks end.
+    pub(crate) async fn send_beside(&self) -> Answer<Vec<Value>> {
+        let mut sent = Sent::default();
+        for s in self.beside_collect::<Sending>(|_| true) {
+            let ran = s.run.result().await.unwrap_or_else(|e| Err(Refusal::new("panicked", e.to_string())))?;
+            sent.did.extend(ran.did);
+            sent.tried.extend(ran.tried);
         }
-        if let Err(said) = tried() {
-            let key = Key::Settled(Box::new(key.clone()));
-            did.push(json!({ "failed": key, "said": said }));
-            self.submit::<notice::RecordFailed>(notice::Fail { key, said }).await?;
-            return Ok(false);
+        if self.beside_any::<Sending>(|_| true) {
+            return Ok(sent.did);
         }
-        self.submit::<notice::RecordShown>(notice::Show { key: key.clone(), shown }).await?;
-        Ok(true)
+        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+        let replaced = log.unshown().map(|(k, ..)| Key::Settled(Box::new(k.clone())));
+        if !log.unsent().map(|(k, _)| k.clone()).chain(replaced).any(|k| !sent.tried.contains(&k)) {
+            return Ok(sent.did);
+        }
+        let app = self.alike()?;
+        let run = Task::blocking(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a tokio runtime");
+            runtime.block_on(async {
+                let settings = app.settings().await?;
+                let Some(feishu) = app.feishu(&settings) else { return Ok(Sent::default()) };
+                app.send_due(&feishu).await
+            })
+        });
+        self.beside_add(Work::Sending(Sending { run }));
+        Ok(sent.did)
+    }
+
+    /// Each notice queued and not sent, in its key's order, sent and recorded; a follow's
+    /// replies after one that failed wait for it. Then each card's replacement queued, made and
+    /// recorded. What failed is recorded failing.
+    async fn send_due(&self, feishu: &Feishu<'_>) -> Answer<Sent> {
+        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+        let mut sent = Sent::default();
+        let mut halted = BTreeSet::new();
+        for (key, n) in log.unsent() {
+            if key.thread().is_some_and(|t| halted.contains(t)) {
+                continue;
+            }
+            sent.tried.insert(key.clone());
+            let id = factorium_domain::id(&key.to_string()).to_string();
+            match self.call_timed(key, || feishu.send(n, &id), &mut sent.did) {
+                Ok(message_id) => {
+                    sent.did.push(json!({ "sent": key, "message_id": message_id }));
+                    let (key, notice) = (key.clone(), n.clone());
+                    self.submit::<notice::RecordSent>(notice::Send { key, message_id, notice }).await?;
+                }
+                Err(said) => {
+                    halted.extend(key.thread());
+                    self.failed(key.clone(), said, &mut sent.did).await?;
+                }
+            }
+        }
+        for (key, card, shown) in log.unshown() {
+            let settled = Key::Settled(Box::new(key.clone()));
+            sent.tried.insert(settled.clone());
+            if let Err(said) = self.call_timed(&settled, || feishu.replace(card, shown), &mut sent.did) {
+                self.failed(settled, said, &mut sent.did).await?;
+                continue;
+            }
+            self.submit::<notice::RecordShown>(notice::Show { key: key.clone(), shown: shown.clone() }).await?;
+            sent.did.push(match shown {
+                Shown::Outcome(o) => json!({ "settled": key, "status": o.status, "by": o.by }),
+                Shown::Overruled(overruled) => json!({ "marked": key, "overruled": overruled }),
+            });
+        }
+        Ok(sent)
+    }
+
+    /// `call`, Feishu's for `key`, named in `did` when it took over [`SLOW_MS`].
+    fn call_timed<T>(&self, key: &Key, call: impl FnOnce() -> T, did: &mut Vec<Value>) -> T {
+        let at = self.now();
+        let answered = call();
+        let ms = self.now() - at;
+        if ms > SLOW_MS {
+            did.push(json!({ "slow": key, "ms": ms }));
+        }
+        answered
+    }
+
+    /// The call for `key` failed, saying `said`: recorded, tried again by the next sender.
+    async fn failed(&self, key: Key, said: String, did: &mut Vec<Value>) -> Answer<()> {
+        did.push(json!({ "failed": key, "said": said }));
+        self.submit::<notice::RecordFailed>(notice::Fail { key, said }).await
     }
 
     /// Each ask's card whose issue's standing changed since it was sent, or
-    /// last replaced, replaced by one showing what became of it.
-    async fn settle_asks(&self, feishu: &Feishu<'_>, log: &Notices, did: &mut Vec<Value>) -> Answer<()> {
+    /// last replaced, queued to be replaced by one showing what became of it.
+    async fn settle_asks(&self, log: &Notices) -> Answer<()> {
         for (key, sent) in &log.sent {
             let Notice::Ask(ask) = &sent.notice else { continue };
             let (checkout, number) = (ask.issue.checkout.as_str(), ask.issue.number);
@@ -194,17 +243,14 @@ impl App {
             let Some(outcome) = notice::outcome(self.issue_history(checkout, number).await?, ask.since) else {
                 continue;
             };
-            let tried = || feishu.settle(&sent.message_id, ask, &outcome);
-            if self.show(key, sent, Shown::Outcome(outcome.clone()), tried, did).await? {
-                did.push(json!({ "settled": key, "status": outcome.status, "by": outcome.by }));
-            }
+            self.replace(key, sent, Shown::Outcome(outcome)).await?;
         }
         Ok(())
     }
 
-    /// Each digest card of the last week replaced, as the overrules of the
+    /// Each digest card of the last week queued to be replaced, as the overrules of the
     /// records on it change, by one showing them overruled.
-    async fn mark_digests(&self, feishu: &Feishu<'_>, log: &Notices, did: &mut Vec<Value>) -> Answer<()> {
+    async fn mark_digests(&self, log: &Notices) -> Answer<()> {
         const WEEK: i64 = 7 * DAY;
         let recent: Vec<_> = log
             .sent
@@ -217,10 +263,7 @@ impl App {
             if sent.shown.is_none() && overruled.is_empty() {
                 continue;
             }
-            let tried = || feishu.mark(&sent.message_id, d, &overruled);
-            if self.show(key, sent, Shown::Overruled(overruled.clone()), tried, did).await? {
-                did.push(json!({ "marked": key, "overruled": overruled }));
-            }
+            self.replace(key, sent, Shown::Overruled(overruled)).await?;
         }
         Ok(())
     }

@@ -126,6 +126,7 @@ async fn an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time() {
     w.tick().await;
     let again = w.run();
     again.tick().await.unwrap();
+    again.held_ended().await;
     assert_eq!(lark_runs(&w).len(), 1, "sent once, across a restart: {:?}", lark_runs(&w));
     assert_eq!(w.doctor().await["notices"]["sent"], 1);
 }

@@ -89,8 +89,8 @@ impl World {
         for (title, body) in asks {
             w.app.issue_add("web", title, body, true, &[]).await.unwrap();
         }
-        w.tick().await;
-        let t = w.tick().await;
+        let mut t = w.tick().await;
+        t.then(w.tick().await);
         assert!(t.heard.iter().any(|h| h["ready"] == true), "{:?}", t.heard);
         let msgs = (1..=asks.len() as u64).map(|n| w.card_of(n)).collect();
         (w, msgs)

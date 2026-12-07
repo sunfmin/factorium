@@ -12,7 +12,7 @@ use std::time::Duration;
 use factorium_domain::decided::{Labeled, chosen, labeled};
 use factorium_domain::inbox::{Inbox, Look, Waiting};
 use factorium_domain::issue::Status;
-use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Tell};
+use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Sent, Shown, Tell};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when;
 use factorium_host::{Followed, Programs};
@@ -187,15 +187,15 @@ impl Feishu<'_> {
         }
     }
 
-    /// Replaces the card of message `id`, the ask `ask`, by one showing `outcome`.
-    pub fn settle(&self, id: &str, ask: &Ask, outcome: &Outcome) -> Result<(), String> {
-        self.patch(id, &self.settled(ask, outcome))
-    }
-
-    /// Replaces the card of message `id`, the digest part `d`, by one showing
-    /// the records `overruled` overruled.
-    pub fn mark(&self, id: &str, d: &Digest, overruled: &[String]) -> Result<(), String> {
-        self.patch(id, &self.digest(d, overruled))
+    /// Replaces card `sent` by one showing `shown`: an ask's by what became of it, a digest
+    /// part's by its records overruled. A card of another kind is never replaced.
+    pub fn replace(&self, sent: &Sent, shown: &Shown) -> Result<(), String> {
+        let card = match (&sent.notice, shown) {
+            (Notice::Ask(a), Shown::Outcome(o)) => self.settled(a, o),
+            (Notice::Digest(d), Shown::Overruled(overruled)) => self.digest(d, overruled),
+            _ => return Err(format!("no replacement of this card shows {shown:?}")),
+        };
+        self.patch(&sent.message_id, &card)
     }
 
     /// Puts reaction `emoji` (an `emoji_type`, e.g. `OnIt`) on message `id`.
