@@ -112,3 +112,20 @@ async fn a_place_kept_past_a_day_goes_once_another_entry_leaves() {
     leaves("echo c").await;
     assert_eq!(kept().await, ["echo b", "echo c"], "past a day, it went");
 }
+
+/// A place is kept for the command its asker asked: the same worker asking
+/// another command neither takes it nor drops it.
+#[tokio::test]
+async fn a_workers_place_is_kept_per_command() {
+    let w = World::new();
+    w.run().under_rules("1.0.1").daemon_start().await.unwrap();
+    let old = w.run().under_rules("1.0.0");
+    let worker = Some(Uuid::now_v7());
+    for what in ["echo a", "echo b"] {
+        let refused = old.worker_exclusive(worker, &w.dir, what).await;
+        assert_eq!(refused.expect_err("refused under replaced rules").code, "stale");
+    }
+    let depth = w.run().heavy_depth().await.unwrap();
+    let kept: Vec<&str> = depth["kept"].as_array().unwrap().iter().map(|k| k["what"].as_str().unwrap()).collect();
+    assert_eq!(kept, ["echo a", "echo b"], "its other command left its first place kept");
+}

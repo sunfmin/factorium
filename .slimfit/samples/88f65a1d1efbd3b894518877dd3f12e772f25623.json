@@ -1,0 +1,33 @@
+{
+  "tip": "88f65a1d1efbd3b894518877dd3f12e772f25623",
+  "from": "2337d1dce076cb910f822d05fb77cc5398e5a401",
+  "pool": 287,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:887:64: replace > with < in behind",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:817:9: replace Queue::ends -> Option<Ends> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:513:9: replace <impl Queued for Entry>::declared -> Option<i64> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:312:9: replace Entry::outside -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:131:9: replace App::idle_start -> Answer<Option<Value>> with Answer::from(Some(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:505:9: replace <impl Queued for Entry>::bound_at -> Option<i64> with Some(0)",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
