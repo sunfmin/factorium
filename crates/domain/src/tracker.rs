@@ -120,6 +120,9 @@ pub struct RunRow {
     /// Each time the queue began holding it for another kind of reason while it waited.
     #[serde(default, skip_serializing)]
     pub held_from: Vec<crate::heavy::HeldFrom>,
+    /// It passed the line, a short command ([`crate::heavy::Queue::passes`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bypassed: bool,
 }
 
 /// Every heavy command of `worker`'s, and each gate of its landings, as asked.
@@ -376,9 +379,10 @@ impl Projection for Tracker {
                                 "hold": ask.hold_for.is_some(), "asked_at": place.unwrap_or(at) }),
                         )
                     }
-                    HeavyEvent::HeavyStarted { id, at, load, waited_out, held } => merge_run(
+                    HeavyEvent::HeavyStarted { id, at, load, waited_out, held, bypassed } => merge_run(
                         id,
-                        json!({ "started_at": at, "start_load": load, "waited_out": waited_out, "held_from": held }),
+                        json!({ "started_at": at, "start_load": load, "waited_out": waited_out, "held_from": held,
+                            "bypassed": bypassed }),
                     ),
                     HeavyEvent::HeavyEnded { id, outcome, load, used, .. } => {
                         // Not measured, its row teaches no command's cost.

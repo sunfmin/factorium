@@ -13,7 +13,7 @@ use std::time::Duration;
 use factorium_domain::admission;
 use factorium_domain::heavy::{
     Ask, Begin, End, EndHeavy, Ends, Enqueue, EnqueueHeavy, Entry, Heavy, HeavyEvent, HostLoad, Loads, NoteRules,
-    NoteRun, Outcome, Queue, Reading, Rules, Runs, StartHeavy, Used, Window, cost, queue_id,
+    NoteRun, Outcome, Queue, Reading, Rules, Runs, StartHeavy, Used, Window, cost, queue_id, short,
 };
 use factorium_domain::settings::Time;
 use factorium_domain::tracker;
@@ -58,6 +58,8 @@ pub(crate) struct Job<'a> {
     window: Option<Window>,
     /// The worker whose landing this gate is.
     lands: Option<Uuid>,
+    /// Run by hand: short, it passes the line ([`Queue::passes`]).
+    by_hand: bool,
 }
 
 /// How a command run by hand runs: at background priority, and the
@@ -85,7 +87,7 @@ impl<'a> Job<'a> {
     pub(crate) fn exclusive(what: String, dir: &'a Path, steps: &'a [String], hold_ms: i64, how: Exclusive) -> Self {
         let limit = 4 * Duration::from_millis(hold_ms.max(60_000) as u64);
         let priority = if how.background { Priority::Background } else { Priority::Normal };
-        Job { resources: how.resources, ..Job::new(what, dir, steps, limit, priority) }
+        Job { resources: how.resources, by_hand: true, ..Job::new(what, dir, steps, limit, priority) }
     }
     /// A worker's hold of `resources` across commands, for `hold_for` ms: it runs no step.
     pub(crate) fn hold(resources: Vec<String>, hold_for: i64, window: Option<Window>, dir: &'a Path) -> Self {
@@ -116,7 +118,7 @@ impl<'a> Job<'a> {
     fn new(what: String, dir: &'a Path, steps: &'a [String], limit: Duration, priority: Priority) -> Self {
         let env = Vec::new();
         let (worker, bound_at, resources, hold_for, window, lands) = (None, None, Vec::new(), None, None, None);
-        let (program, whole) = (false, false);
+        let (program, whole, by_hand) = (false, false, false);
         Job {
             costs_as: what.clone(),
             what,
@@ -133,6 +135,7 @@ impl<'a> Job<'a> {
             hold_for,
             window,
             lands,
+            by_hand,
         }
     }
 }
@@ -616,8 +619,9 @@ impl App {
             Some(w) => self.urgent_worker(w).await?,
             None => false,
         };
-        // Learned once, as it is queued: an entry keeps the cost it came with.
-        let cost = if q.holds(id) { None } else { cost(&self.rows(tracker::used_by(&job.costs_as)).await?) };
+        // Learned once, as it is queued: an entry keeps the cost, and whether it is short, it came with.
+        let used = if q.holds(id) { Vec::new() } else { self.rows(tracker::used_by(&job.costs_as)).await? };
+        let (cost, short) = (cost(&used), job.by_hand && short(&used));
         let ask = Ask {
             id,
             what: job.what.clone(),
@@ -634,15 +638,17 @@ impl App {
             urgent,
             costs_as: Some(job.costs_as.clone()),
             cost,
+            short,
         };
         self.submit::<EnqueueHeavy>(Enqueue { ask, keep: settings.ms(Time::HeavyKeep) }).await?;
         let (reading, since) = self.queue_reading();
         let (room, calm) = (admission::room(&reading, &settings), admission::calm(&reading, &settings));
+        let unheld = admission::admit(&reading, &settings).is_ok();
         let (rules, order, wait) = (self.rules.clone(), settings.order(), settings.ms(Time::QueueWaitBound));
         let at = Reading { since, wait, order };
         let load = Some(HostLoad::from(&reading));
         // Held, the ask records only a change of the kind of reason it waits for.
-        let events = self.decide::<StartHeavy>(Begin { id, room, calm, at, rules, load }).await?;
+        let events = self.decide::<StartHeavy>(Begin { id, room, calm, at, rules, load, unheld }).await?;
         Ok(events.iter().any(|e| matches!(tracker::decode(e), Ok(HeavyEvent::HeavyStarted { .. }))))
     }
 
