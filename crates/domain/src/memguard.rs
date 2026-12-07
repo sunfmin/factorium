@@ -33,11 +33,22 @@ impl Kill {
     }
 }
 
-/// What a red says of `kills` during its run; empty for none.
-pub fn said(kills: &[Kill]) -> String {
+/// What a red says of `kills` during its run, or of why they could not be
+/// read; empty for none.
+pub fn said(kills: &Result<Vec<Kill>, String>) -> String {
+    let kills = match kills {
+        Ok(kills) => kills,
+        Err(why) => return format!("\n{}", unread(why)),
+    };
     let lines: Vec<String> = kills.iter().map(Kill::line).collect();
     if lines.is_empty() {
         return String::new();
     }
     format!("\nthe host's memory guard killed, as this ran: {}", lines.join("; "))
+}
+
+/// That the guard's kills could not be read, and `why`: a red and doctor say
+/// it, so no kill is taken for none.
+pub fn unread(why: &str) -> String {
+    format!("the host's memory guard's kills could not be read: {why}")
 }

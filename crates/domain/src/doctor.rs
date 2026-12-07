@@ -73,6 +73,8 @@ pub struct Seen {
     pub owner_chat_failed: Option<crate::owner_chat::Failed>,
     /// The host's memory guard's kills of the last [`KILL_SHOWN`], as its log says them.
     pub kills: Vec<crate::memguard::Kill>,
+    /// Why the host's log could not be read for those kills; none, read.
+    pub kills_unread: Option<String>,
     /// The daemon's children that ended and that it has not reaped.
     pub zombies: usize,
 }
@@ -200,6 +202,8 @@ pub struct LineSeen {
     pub mutants: Option<(u64, i64)>,
     /// The fits configured at its base's root, and whether its gate runs each.
     pub fits: Vec<Fitted>,
+    /// Its promotion and its cut in flight, each as its lock says.
+    pub moving: Vec<line::InFlight>,
 }
 
 /// A checkout's local base behind origin's that is not fast-forwarded,
@@ -533,6 +537,14 @@ pub const ZOMBIES_MAX: usize = 3;
 /// Each kill the host's memory guard made in the last [`KILL_SHOWN`]: what it
 /// killed, and the heavy commands that ran then and run still.
 fn kills(seen: &Seen, add: &mut impl FnMut(String, String, &str)) {
+    if let Some(why) = &seen.kills_unread {
+        add(
+            "memguard:unread".into(),
+            format!("{}; reds name no kill of it while this lasts", crate::memguard::unread(why)),
+            "access to the host's log is the owner's to give (a user in admin reads it); factorium does not get \
+             round it. This clears at the first read that goes well",
+        );
+    }
     for k in &seen.kills {
         let ran = seen.queue.running().filter(|e| e.started_at.is_some_and(|t| t <= k.at));
         let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
@@ -687,11 +699,12 @@ fn stalls(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, Stri
             &format!("{unqueue}; the next tick gates the landing. If the daemon does not tick, see its daemon.log"),
         );
     }
-    for LineSeen { checkout, line, cuts, mutants, .. } in &seen.lines {
+    for LineSeen { checkout, line, cuts, mutants, moving, .. } in &seen.lines {
+        let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
         if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &line::bounds(s)))
             && owed.overdue()
             && line.red.is_none()
-            && !q.moving(checkout, LineJob::Gate(Kind::Slow))
+            && !runs(Move::Promote)
             // Its open mutants issue, within its bound, holds the promotion back on purpose.
             && !mutants.is_some_and(|(_, until)| now < until)
         {
@@ -711,7 +724,7 @@ fn stalls(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, Stri
             && owed.overdue()
             && *cuts
             && line.cut_failed.is_none()
-            && !q.moving(checkout, LineJob::Cut)
+            && !runs(Move::Cut)
         {
             add(
                 format!("uncut:{checkout}"),

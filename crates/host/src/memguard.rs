@@ -18,14 +18,23 @@ pub struct Memguard<'a>(pub &'a dyn Programs);
 impl Memguard<'_> {
     /// The guard's kills from `from` to `to` (ms since the epoch), the
     /// host's local time `offset_min` east of UTC: none on a host whose log
-    /// has none, or no `log`.
-    pub fn kills(&self, from: i64, to: i64, offset_min: i32) -> Vec<Kill> {
+    /// has none, or no `log`. A read `log` failed is no answer of none: it
+    /// is `Err` with what `log` said (a user not in admin is refused the
+    /// log store).
+    pub fn kills(&self, from: i64, to: i64, offset_min: i32) -> Result<Vec<Kill>, String> {
+        if !self.0.found("log") {
+            return Ok(Vec::new());
+        }
         // Whole seconds that hold both ends.
         let (start, end) = (local(from, offset_min), local(to.saturating_add(999), offset_min));
         let args = ["show", "--style", "compact", "--start", &start, "--end", &end, "--predicate", PREDICATE];
         let said = self.0.run("log", &args);
+        if !said.ok {
+            let why = said.err.trim();
+            return Err(if why.is_empty() { "`log show` failed and said nothing".into() } else { why.into() });
+        }
         let kills = said.out.lines().filter_map(|l| parse(l, offset_min));
-        kills.filter(|k| (from - 999..=to).contains(&k.at)).collect()
+        Ok(kills.filter(|k| (from - 999..=to).contains(&k.at)).collect())
     }
 }
 

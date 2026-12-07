@@ -26,6 +26,9 @@ since: (.since|todate)}'`).
   records, at `digest_at`. A line a project: how many pictures wait and
   for how long. No picture and no `127.0.0.1` link, which a phone cannot
   open: it says to go back to the computer and run `lightbox open`.
+  Text items (lightbox's ADR 0013: expectations an agent wrote, to accept
+  or ignore; `pending.text`, none from an older lightbox) are counted
+  apart from the pictures, `N 张 · M 条文字`, each only when some wait.
 - A **look**: a review an agent waits on (`lightbox review`, listed under
   the project's `awaited`) is sent at once, its own card, once by its key
   (ADR 0046), the review's id.

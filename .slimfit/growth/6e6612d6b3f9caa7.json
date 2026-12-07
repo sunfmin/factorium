@@ -1,0 +1,10 @@
+{
+  "tree": "e210144c0bbbe8b5dc57b453243e196db3e658bd+d1fba762150c532c",
+  "lines": 208,
+  "serves": "factorium#714",
+  "considered": "Keeping the three per-phase beside kinds (CutFinish, PromotionPush, Listing) and the Held lock in line.rs, with only the lock's phase written; reusing heavy::moving for doctor; a String phase in InFlight (cut: Phase now lives once in the domain); the named() and a pass-through take (cut)",
+  "reviewer": "codex:01a24fc0-6223-7eb2-ab1f-6ceade8cb722:default",
+  "author": "claude-code:76bf42a0-ab08-54dd-ba4d-8f9fc1906076:opus",
+  "cut": "In crates/factorium/src/line/moves.rs, keep the lock phase writer and reader and delete Flight, Doing, the synthetic gating receiver, and the duplicate collectors. In crates/factorium/src/beside.rs, reuse the existing typed work entries and completion dispatch. In crates/factorium/src/line.rs and line/{cut,mutants,push}.rs, carry the shared phase-writing ticket in the existing task payloads, update it at phase transitions, and pass it from a completed listing to the gate and onward through recording. Have the tick read the same lock state as doctor, with the existing completion check allowing a finished listing to advance.",
+  "answer": "Not cut. factorium#714 asks for one module holding per checkout and move its phase, since, lock AND beside task, and its acceptance says adding a phase touches only that module and the phase's file: Flight/Doing are that holder, and keeping per-phase beside kinds would put every new phase in beside.rs again. The gating receiver carries the ticket while the heavy queue runs the gate (a move gating is in flight for the tick); the tick reading the lock file instead would read its own process's held lock as free (flock is per open file) and could not hand the listing's task on. The two collectors differ in the variant they unwrap; a generic one saves two lines at the cost of two fn arguments. Cut what applied: Phase has one home in the domain, InFlight carries it typed, take's pass-through and named() folded."
+}

@@ -77,7 +77,19 @@ impl App {
                 }
                 _ => None,
             };
-            seen.lines.push(doctor::LineSeen { checkout: c.name, line, cuts, stuck, idle, idle_off, mutants, fits });
+            // Its promotion and cut in flight, as their locks say: whichever process runs them.
+            let moving = crate::line::in_flight(&self.data(), &c.name);
+            seen.lines.push(doctor::LineSeen {
+                checkout: c.name,
+                line,
+                cuts,
+                stuck,
+                idle,
+                idle_off,
+                mutants,
+                fits,
+                moving,
+            });
         }
         seen.stablehand = self.stablehand_seen().await?;
         seen.unmoved = self.unmoved(&self.state::<Kits>(kit_id()).await?);
@@ -101,7 +113,10 @@ impl App {
         seen.notices_failing = self.notices_failing(&self.settings().await?).await?;
         seen.owner_chat_failed = self.chat_failed(&self.settings().await?).await?;
         let now = self.now();
-        seen.kills = self.host.memguard().kills(now - doctor::KILL_SHOWN, now, self.clock.offset_min(now));
+        match self.host.memguard().kills(now - doctor::KILL_SHOWN, now, self.clock.offset_min(now)) {
+            Ok(kills) => seen.kills = kills,
+            Err(why) => seen.kills_unread = Some(why),
+        }
         let dead = self.engine.dead_letters(factorium_domain::tracker::TRACKER).await?;
         if !dead.is_empty() {
             seen.dead_letters.push((factorium_domain::tracker::TRACKER.into(), dead.len()));
@@ -224,6 +239,13 @@ impl App {
                 Some(json!({ "checkout": l.checkout, "issue": issue, "until": until, "utc": utc, "left_s": (until - now) / 1000 }))
             })
             .collect();
+        let moving: Vec<Value> = (seen.lines.iter())
+            .flat_map(|l| l.moving.iter().map(|m| (&l.checkout, m)))
+            .map(|(checkout, m)| {
+                let (since, utc) = (m.since, factorium_domain::when::utc(m.since));
+                json!({ "checkout": checkout, "move": m.mv, "phase": m.phase, "since": since, "utc": utc, "holder": m.holder })
+            })
+            .collect();
         let promoted: Vec<Value> = (seen.lines.iter().filter(|l| l.line.promoted.is_some()))
             .map(|l| json!({ "checkout": l.checkout, "tip": l.line.promoted, "gated": l.line.gated }))
             .collect();
@@ -243,6 +265,10 @@ impl App {
             // Each checkout's last promotion: its tip, and how its gate ran ("slow steps only, tip
             // gated green by <issue>'s landing", or "fast gate and slow steps").
             "promoted": promoted,
+            // Each checkout's promotion and cut in flight, as its lock says: its phase (`gating`, `listing`
+            // its mutants, `pushing`, `finishing` a cut's tag, install and proof), since when (ms, UTC), and
+            // who holds it. One waiting its turn in the heavy queue is not in flight.
+            "moving": moving,
             "findings": findings,
             // Findings the watch's rounds did not end, each with its last report.
             "unresolved": unresolved,
@@ -255,7 +281,7 @@ impl App {
             // What goes to the owner on Feishu (docs/adr/0040): to whom, or why nothing is sent; how many were
             // sent, what fails to, and the last digest and the next.
             "notices": self.notices_view(&settings, &notices, &inbox),
-            // What waits in lightbox for the owner's eyes (docs/adr/0055): each project, its pictures, since when, the
+            // What waits in lightbox for the owner's eyes (docs/adr/0055): each project, its pictures and text items, since when, the
             // reviews agents wait on, and whether it is quiet; or why it is unread. When the next inbox card is due.
             "reviews": self.reviews_view(&settings, self.next_digest(&settings, &notices), &inbox),
             // The owner chat (docs/adr/0042): its directory, or why it is off; each chat's session, its terminal, messages

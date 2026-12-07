@@ -96,7 +96,8 @@ pub struct WorkerRow {
 /// A heavy command's row, by its entry: when it was asked (the place it
 /// took: one kept from its asker's entry that left unstarted is that one's
 /// ask), granted and ended, ms, and how its steps ran (factorium#308).
-/// Asked again under a newer binary's rules, its ask is that one's.
+/// Asked again under a newer binary's rules, its ask is that one's, but for
+/// when it was asked: it keeps its place, so its first ask.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunRow {
     pub entry: Uuid,
@@ -276,8 +277,9 @@ impl Projection for Tracker {
     /// its event does not keep it.
     /// "12": a heavy run's row holds what it took, by the command it teaches the cost of.
     /// "13": and whether it is a gate, by its asker.
+    /// "14": and when it was first asked, kept when asked again.
     fn version(&self) -> u32 {
-        13
+        14
     }
 
     fn tables(&self) -> Vec<Table> {
@@ -377,11 +379,15 @@ impl Projection for Tracker {
                 match decode(e)? {
                     HeavyEvent::HeavyQueued { ask, at, place } => {
                         let (of, lands, hold) = (ask.asker.of(), ask.asker.lands(), ask.asker.hold_for().is_some());
-                        merge_run(
+                        let mut ops = merge_run(
                             ask.id,
                             json!({ "entry": ask.id, "what": ask.what, "of": of, "lands": lands, "hold": hold,
-                                "gate": ask.asker.gates(), "asked_at": place.unwrap_or(at) }),
-                        )
+                                "gate": ask.asker.gates() }),
+                        );
+                        // Asked again (under new rules), it keeps its place: the row its first ask.
+                        let first = json!({ "asked_at": place.unwrap_or(at) });
+                        ops.push(RowOp::Fill { table: RUNS.into(), key: ask.id.to_string(), fields: first });
+                        ops
                     }
                     HeavyEvent::HeavyStarted { id, at, load, waited_out, held, bypassed } => merge_run(
                         id,

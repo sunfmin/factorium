@@ -83,6 +83,10 @@ Each command's `--help` says how it works; the ADRs say why.
   issue's follow-ups and a record's overrules from it.
 - **Hold**: a worker's hold of a resource across commands (`worker hold`),
   until `worker release` or its worker ends.
+- **In flight**: a checkout's promotion or cut from its lock taken until
+  it is recorded, in a phase: gating, listing (its mutants), pushing,
+  finishing (a cut's tag, install, proof). Its lock says the phase: the
+  tick and doctor read one answer. One queued is not in flight.
 - **Verdict**: whether a ready issue starts now, or what holds it, each
   reason of a kind (claim, blocker, not before, cap, kit, role, memory,
   disk): decided once, by the start, which the tick starts by and doctor
