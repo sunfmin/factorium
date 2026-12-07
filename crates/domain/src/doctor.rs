@@ -192,6 +192,9 @@ pub struct LineSeen {
     pub fits: Vec<Fitted>,
     /// Its promotion and its cut in flight, each as its lock says.
     pub moving: Vec<line::InFlight>,
+    /// When a landing's gate of its stack last ended green, ms, while that landing waits in the
+    /// stack for the next tick to land it.
+    pub green_at: Option<i64>,
 }
 
 impl LineSeen {

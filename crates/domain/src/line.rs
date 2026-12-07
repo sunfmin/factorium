@@ -630,7 +630,8 @@ pub fn next_version(last: Option<&str>) -> String {
 
 /// Doctor's stall findings: what the line owes and has not done within its
 /// bound. A heavy queue that starts nothing, a landing of `landing` no fast
-/// gate runs or waits for on a line that does not move, a promotion or a cut past its
+/// gate runs or waits for on a line that does not move (a gate's start and its
+/// green end move it), a promotion or a cut past its
 /// bound with none of `lines`' moves in flight running it.
 pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settings, now: i64, f: &mut Vec<Found>) {
     let stall = s.ms(Time::StallBound);
@@ -667,10 +668,13 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
     let line_of = |c: &str| lines.iter().find(|l| l.checkout == c);
     // An urgent issue's halt holds no line move: a landing that does not move is a stall during it too.
     for LandingSeen { worker: id, checkout, number, since, .. } in landing {
-        let line = line_of(checkout).map(|l| &l.line);
+        let seen = line_of(checkout);
+        let line = seen.map(|l| &l.line);
         let held = line.is_some_and(|l| l.held.is_some());
-        // Behind others on a line that moves (a landing, promotion, cut or job start) it waits its turn.
-        let moved = line.and_then(|l| l.moved).max(q.started(checkout)).unwrap_or(*since).max(*since);
+        // Behind others on a line that moves (a landing, promotion, cut, job start or landing
+        // gate's green end, which the next tick lands) it waits its turn.
+        let green = seen.and_then(|l| l.green_at);
+        let moved = line.and_then(|l| l.moved).max(q.started(checkout)).max(green).unwrap_or(*since).max(*since);
         // Its gate waiting in the queue, whether the queue moves is the `queue:` finding's to say.
         if held || now - moved <= stall || q.asked(checkout, LineJob::Gate(Kind::Fast)) {
             continue;

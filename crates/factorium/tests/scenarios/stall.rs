@@ -97,6 +97,37 @@ async fn a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_
     assert_eq!(w.finding(&key).await, None);
 }
 
+/// As on 2026-12-08 (rounds 783, 785, 787): a landing's gate waits in a long
+/// heavy queue past the stall bound, then runs and ends green; doctor looks
+/// before the next tick lands it. Its gate's green end moves the line.
+#[tokio::test]
+async fn a_landing_whose_gate_waited_past_the_stall_bound_and_just_ended_green_is_no_stall() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    w.done(&wk, "a", "x").await;
+    let key = format!("landing:{}", id(&wk));
+    w.while_busy(async {
+        assert!(w.tick_stacked().await.landed.is_empty(), "its gate waits behind the busy command");
+        w.advance(11);
+        assert_eq!(w.finding(&key).await, None, "its gate waits in the queue");
+    })
+    .await;
+    // The queue moves: a tick starts its gate, which ends green beside the ticks, and the next
+    // tick records it green; the landing lands at a later one.
+    w.gated().await;
+    let t = w.tick_alone().await;
+    let d = w.doctor().await;
+    assert_eq!(d["landing"][0]["stack"]["gate"], "green", "{t:?}");
+    assert!(w.heavy().await.is_empty(), "its gate left the heavy queue");
+    assert_eq!(w.finding(&key).await, None, "its gate just ended green: the next tick lands it");
+    // No tick past the stall bound after its green end: the line stalls.
+    w.advance(11);
+    let found = w.finding(&key).await.expect("its gate ended green 11 min ago and no tick landed it");
+    assert!(found["what"].as_str().unwrap().contains("its line has not moved for 11 min"), "{found}");
+    assert_eq!(w.tick().await.landed[0]["landed"], "web#1", "the line moves");
+    assert_eq!(w.finding(&key).await, None);
+}
+
 #[tokio::test]
 async fn a_landing_whose_gate_waits_in_a_queue_that_starts_nothing_is_the_queues_finding_alone() {
     let w = World::new();

@@ -408,8 +408,21 @@ fn merge_onto(dirs: &Dirs, c: &Checkout, git: &Git, tip: &str, below: Option<&La
         }
     }
     let (worker, number, slot, dir) = (l.worker, l.number, l.slot, here.dir.display().to_string());
-    let (green, red) = (None, None);
-    Ok(Merge::Stacked(Layer { worker, number, on, head, merged, message, regenerated, dir, slot, green, red }))
+    let (green, green_at, red) = (None, None, None);
+    Ok(Merge::Stacked(Layer {
+        worker,
+        number,
+        on,
+        head,
+        merged,
+        message,
+        regenerated,
+        dir,
+        slot,
+        green,
+        green_at,
+        red,
+    }))
 }
 
 /// Whether `m` is the gate of `layer` of `checkout`.
