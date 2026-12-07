@@ -269,7 +269,10 @@ async fn a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_refused
     crate::fixture::each(&cases, |(then, text, code)| async move {
         let (w, wk, _) = changed(None, then, text).await;
         w.host.stablehand.lock().unwrap().portable("team", "claude-code", "sk-1");
-        w.app.settings_set(Some("pick_bound"), Some(1)).await.unwrap();
+        // Only the one that is to pass its bound has one a loaded host's shell could pass too.
+        if *code == "picker_timed_out" {
+            w.app.settings_set(Some("pick_bound"), Some(1)).await.unwrap();
+        }
         refused(w.app.worker_pick_mutants(id(&wk), None).await, code);
         assert_eq!(kept(&w).await, Vec::<Value>::new(), "{code}: nothing is kept of it");
         assert!(no_secrets_left(&w), "{code}: no secrets file outlives the ask");
