@@ -21,6 +21,10 @@ slimfit check
 # (truefit.toml): the stand-ins alone, never the real programs.
 truefit contract
 
+# Each model truefit.toml declares has its states recorded (models/margin.sh
+# --names): names only, no model run; the models themselves are ./slow.sh's.
+models/margin.sh --names
+
 # Each document in its one home, within its budget, and no tracked file
 # citing this host's tracker anew (docfit.toml; `docfit check --help`).
 docfit check

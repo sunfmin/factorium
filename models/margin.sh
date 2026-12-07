@@ -14,21 +14,34 @@
 #
 #   models/margin.sh [<truefit model's arguments>]
 #   models/margin.sh --record [<truefit model's arguments>]
+#   models/margin.sh --names
 #
 # --record writes each passing model's states into models/margin.json,
 # keeping the others' records, and refuses a model past half its limit:
 # record on an idle host, after shrinking its bounds or deciding that its
 # growth is meant. Commit the record with the change that grew the model.
+#
+# --names runs no model: it fails naming each model truefit.toml declares
+# that models/margin.json does not record, so the fast gate holds a new
+# model's record at its landing, not the slow gate at the promotion.
 set -eu
 cd "$(dirname "$0")/.."
 record=models/margin.json
 
 recorded=$(cat "$record" 2>/dev/null || echo "{}")
 mode=check
-if [ "${1:-}" = --record ]; then
-  mode=record
-  shift
-fi
+case "${1:-}" in
+  --record) mode=record; shift ;;
+  --names)
+    missing=$(awk '/^\[\[model\]\]/ { m = 1; next }
+      m && /^name *=/ { sub(/^name *= *"/, ""); sub(/".*/, ""); print; m = 0 }' truefit.toml |
+      jq -Rr --argjson rec "$recorded" 'select($rec[.] == null)')
+    if [ -n "$missing" ]; then
+      printf 'models/margin.sh: declared in truefit.toml, no record in models/margin.json; run models/margin.sh --record <name> on an idle host (shrink its bounds first if it takes past half its limit) and commit models/margin.json:\n%s\n' "$missing" >&2
+      exit 1
+    fi
+    exit 0 ;;
+esac
 
 status=0
 report=$(truefit model "$@") || status=$?
