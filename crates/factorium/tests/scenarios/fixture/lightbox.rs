@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use super::flag;
 
-/// lightbox as factorium runs it (lightbox 0.1.30): `inbox` answers each project with
-/// pictures waiting for the owner's verdict, `{"inbox": [...]}`, from the rows a scenario
+/// lightbox as factorium runs it (lightbox 0.1.47): `inbox` answers each project with
+/// pictures waiting and the cards they are dealt into for the owner's verdict, `{"inbox": [...]}`, from the rows a scenario
 /// sets; a store whose directory it cannot make (`--db` under a file), or any read while a
 /// scenario sets `refused`, is refused as lightbox refuses it, on stdout, exit 1.
 #[derive(Default)]

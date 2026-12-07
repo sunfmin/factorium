@@ -68,7 +68,9 @@ fn read(out: &str) -> Result<Vec<Waiting>, String> {
             let (pictures, since) = (count(&r["pending"]), ms(&r["since"]));
             // Text items (lightbox ADR 0013); an older lightbox answers none.
             let texts = r["pending"]["text"].as_u64().unwrap_or_default();
-            Ok(Waiting { project: project.into(), pictures, texts, since, awaited: awaited.collect() })
+            // The cards its inbox page deals the pictures into (lightbox 0.1.47); an older lightbox answers none.
+            let cards = r["cards"].as_u64();
+            Ok(Waiting { project: project.into(), pictures, cards, texts, since, awaited: awaited.collect() })
         })
         .collect()
 }
