@@ -48,6 +48,6 @@ their limit are two minutes, which the watch reads as a hung daemon.
   and `a_daemon_that_restarts_between_a_send_and_its_record_sends_no_second_message`
   in `crates/factorium/tests/scenarios/notices.rs`;
   `a_listing_feishu_holds_holds_no_tick_and_the_answer_it_lists_is_handled_once_it_answers`
-  in `feishu_answers.rs`;
+  in `crates/factorium/tests/scenarios/feishu_answers.rs`;
   `a_message_kept_whose_reaction_feishu_holds_starts_its_turn_and_is_reacted_once_it_answers`
-  in `owner_chat.rs`.
+  in `crates/factorium/tests/scenarios/owner_chat.rs`.
