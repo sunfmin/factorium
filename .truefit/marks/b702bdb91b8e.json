@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Measured over the 24 hours to 2026-12-07 on factorium's host, from the heavy queue's queue and start events: 511 worker commands started after a cut queued later than them, and each of these cuts had started past its bound (89 of the 288 cuts that day, 74 of them asked already past it). A cut within its bound overtook none.",
+  "source": "docs/adr/0063-a-late-line-move-goes-first.md:13"
+}

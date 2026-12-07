@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Over the ticks daemon.log kept from 2026-12-06 09:02 to 2026-12-07 11:51 (1605), the step took 310 ms at the median, 2.2 s at p90, 7.9 s at p99, and 56.9 s at most; 32 passed 5 s, some sending nothing new.",
+  "source": "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md:8"
+}

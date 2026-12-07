@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Memory and disk still hold it, as they hold a worker's start ([ADR 0058](0058-admission-holds-a-start-only-on-what-it-takes.md)); held so, it waits its turn as any other.",
+  "source": "docs/adr/0061-a-short-command-passes-the-heavy-line.md:24"
+}

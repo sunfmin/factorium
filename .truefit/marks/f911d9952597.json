@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The issues that count are the target checkout's open issues that a worker filed (`worker file`, read from the issue's first comment) within `duplicate_window`, a setting, 6 hours by default (0: none count). An issue filed from the filer's own issue, by this worker or an earlier attempt of it, does not count: a series of follow-ups is deliberate.",
+  "source": "docs/adr/0047-a-worker-meeting-an-open-issue-s-defect-waits-on-it.md:24"
+}

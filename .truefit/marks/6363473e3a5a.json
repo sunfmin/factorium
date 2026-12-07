@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A library's landings reach its dependents only once it is cut; the cut bound sets how long that takes.",
+  "source": "docs/adr/0050-a-dependency-that-cuts-is-followed-at-its-cuts.md:34"
+}

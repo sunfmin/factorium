@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "ADR 0051 holds every start while the last minute's load average is past `load_max` (100% of the cores). macOS counts in that load threads that wait on no core: on I/O, in kernel waits.",
+  "source": "docs/adr/0052-the-load-bound-holds-only-while-the-cpu-is-busy.md:7"
+}

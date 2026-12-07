@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A load past the bound with the CPU at most half busy shows in a held start's reason no more; the entry's `start_load` keeps both readings.",
+  "source": "docs/adr/0052-the-load-bound-holds-only-while-the-cpu-is-busy.md:35"
+}

@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "factorium never stops a resource that is up: that is the owner's, by hand (`colima stop`).",
+  "source": "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:29"
+}

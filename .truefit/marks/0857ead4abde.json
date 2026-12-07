@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "One timeout does not tell a dead VM from a busy host, and a repair of a Docker only slow ends every container: four red gates that day.",
+  "source": "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:35"
+}

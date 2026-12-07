@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "An ask was the only way another tool could reach him, and asks are kept for what costs money or needs his own hands, refused as duplicates, and settled only by his `ready` or `close`. Pictures come too often for one card each: lightbox's store took 81 batches in a day and a half (2026-12-05 14:42 UTC to 2026-12-06 morning, by `lightbox db export`, batches per project), and on 2026-12-07 `lightbox inbox` answered six projects waiting, 23 to 2087 pictures each (`lightbox inbox | jq -c '.inbox[] | {project, pending: (.pending.new+.pending.changed+.pending.unjudged), since: (.since|todate)}'`).",
+  "source": "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:12"
+}

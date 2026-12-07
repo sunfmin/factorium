@@ -1261,8 +1261,8 @@ check = ["test gates_run_at_factoriums_priority_and_a_cut_below_it, a_workers_ba
 
 [[promise]]
 name = "line-ahead"
-says = "A line move (promotion, cut) past its bound goes ahead of workers' and programs' waiting entries, taking the next free slot"
-source = "docs/adr/0010-admission-and-the-heavy-queue.md:27"
+says = "a line move (promotion, cut) past its bound goes ahead of every worker's and program's waiting command, however long they have waited"
+source = "docs/adr/0063-a-late-line-move-goes-first.md:23"
 check = ["model heavy-starts"]
 
 [[promise]]
@@ -1467,9 +1467,9 @@ check = ["test past_moved_reds_max_of_them_in_a_row_it_goes_to_the_watch"]
 
 [[promise]]
 name = "base-moved-only-by-promotion"
-says = "anything else that moves the base turns promotion red"
-source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:17"
-check = ["test a_base_moved_outside_factorium_turns_promotion_red_and_stays"]
+says = "the base is moved only by promotion, and only by fast-forward to a tip its gates passed"
+source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:16"
+check = ["test a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted, a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red"]
 
 [[promise]]
 name = "proving-only-gated"
@@ -2014,3 +2014,177 @@ name = "owner-chat-answer-at-most-a-tick-late"
 says = "The owner gets the owner chat's answer once Feishu takes it, at most a tick late, not never."
 source = "docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md:41"
 check = ["test"]
+
+[[promise]]
+name = "tasks-issues-start-only-in-the-window"
+says = "Its issues start only at night: within `tasks_window` (`00:00-08:00`, host time), after the other ready ones, and so does the tasks line run past `every` plus `tasks_bound`. Outside it they stay ready, held, no finding; one urgent, one an issue not held waits for, or one started is not held."
+source = "docs/adr/0014-idle-work.md:20"
+check = ["test a_tasks_issue_is_held_at_noon_and_starts_at_midnight_after_the_others, a_window_may_cross_midnight_and_off_holds_nothing, an_urgent_tasks_issue_and_one_another_waits_for_start_at_noon, a_worker_live_when_the_window_closes_goes_on, the_overdue_tasks_line_waits_for_the_window"]
+
+[[promise]]
+name = "guard-every-write"
+says = "every write stays guarded"
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:27"
+check = ["test the_guard_hook_refuses_a_worker_an_owner_command_and_a_push"]
+
+[[promise]]
+name = "worker-reads-change-nothing"
+says = "They change nothing"
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:31"
+kept = "spent.rs compares the store before and after `spent`, but no test does so for `doctor`, `workers` and `changes`; one that does is owed"
+kept_until = "2027-01-31"
+
+[[promise]]
+name = "none-only-with-a-listed-likeliest"
+says = "A picker that answers none names the listed candidate likeliest to survive: one that never saw the candidates cannot, so its none is not taken."
+source = "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:15"
+check = ["test a_picker_that_says_none_is_worth_one_answers_the_record_of_that, a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_refused_and_nothing_is_kept"]
+
+[[promise]]
+name = "outside-base-merged-gated-promoted"
+says = "The promotion that finds the base not an ancestor of the proving tip merges the base onto the tip, one merge commit (never a rebase, never a force), runs the fast gate then the slow steps on it, pushes proving to it, then fast-forwards the base to it, and records the base commit and the commits it brought in."
+source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:22"
+check = ["test a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted"]
+
+[[promise]]
+name = "outside-merge-red-pushes-nothing"
+says = "Only a merge that conflicts (outside `[gate] regenerated`, taken from proving's copy as a landing's are) or whose gate is red turns promotion red, nothing pushed, and stays red until proving moves."
+source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:27"
+check = ["test a_base_moved_outside_that_does_not_merge_into_proving_turns_promotion_red_and_stays, a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red"]
+
+[[promise]]
+name = "outside-kept"
+says = "The outside commits stay in the base's history, and reach it only through the gates"
+source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:34"
+check = ["test a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted, a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red"]
+
+[[promise]]
+name = "duplicates-only-other-workers-recent-filings"
+says = "The issues that count are the target checkout's open issues that a worker filed (`worker file`, read from the issue's first comment) within `duplicate_window`, a setting, 6 hours by default (0: none count). An issue filed from the filer's own issue, by this worker or an earlier attempt of it, does not count: a series of follow-ups is deliberate."
+source = "docs/adr/0047-a-worker-meeting-an-open-issue-s-defect-waits-on-it.md:24"
+check = ["test a_second_worker_meeting_the_same_defect_waits_on_the_first_issue, naming_each_listed_issue_distinct_files_and_keeps_the_whys, an_issue_a_person_filed_is_not_listed_whoever_comments_first"]
+
+[[promise]]
+name = "refused-take-files-nothing"
+says = "`issue take` is every check the other host's side made: it refuses an issue whose checkout it lacks or whose origin is another repo, and files nothing then."
+source = "docs/adr/0048-factorium-carries-no-transport.md:30"
+check = ["test a_move_the_other_host_cannot_take_files_nothing_there_and_waits_here_until_ready"]
+
+[[promise]]
+name = "stopped-move-resumed-or-filed-once"
+says = "Every such state is one a person resumes with `issue ready`, or ends by running the pipe again, which files it there once."
+source = "docs/adr/0048-factorium-carries-no-transport.md:41"
+check = ["test a_move_the_other_host_cannot_take_files_nothing_there_and_waits_here_until_ready, a_move_run_again_files_it_there_once_and_as_it_was"]
+
+[[promise]]
+name = "uncut-dependency-bumped-to-its-base-tip"
+says = "A dependency that declares no `[cut]` is bumped to its base tip"
+source = "docs/adr/0050-a-dependency-that-cuts-is-followed-at-its-cuts.md:23"
+check = ["test a_pin_behind_its_checkouts_base_gets_one_bump_issue"]
+
+[[promise]]
+name = "library-followed-only-at-its-cuts"
+says = "A library's landings reach its dependents only once it is cut"
+source = "docs/adr/0050-a-dependency-that-cuts-is-followed-at-its-cuts.md:34"
+check = ["test a_pin_of_a_checkout_that_cuts_is_bumped_to_its_latest_cut_alone"]
+
+[[promise]]
+name = "probes-before-the-lines"
+says = "Each tick runs every probe before the lines ask for their gates."
+source = "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:17"
+kept = "daemon.rs probes before the lines' moves, but in down.rs each gate asks for a resource an earlier tick found down, so none breaks if the order turns; a test whose resource dies before the tick that asks for its gate is owed"
+kept_until = "2027-01-31"
+
+[[promise]]
+name = "down-resource-passed-over"
+says = "One failing makes its resource down: the heavy queue passes over every waiting entry that asks for it, as for a full one."
+source = "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:17"
+check = ["test a_gate_asking_for_a_resource_down_waits_while_its_repair_runs_and_lands_once_it_is_up, a_probe_that_fails_twice_and_then_passes_runs_no_repair_and_what_waits_for_it_starts"]
+why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has a full resource but none down; a start is one command on the queue's state, which holds what is down (heavy.rs passed_over), and down.rs has a landing's gate and a program's command each wait while it is down and start once it is up"
+why_until = "2027-01-31"
+
+[[promise]]
+name = "repair-once-after-three-failed-probes-while-asked"
+says = "A down resource's repair runs beside the ticks, once in a down episode, after 3 failed probes in a row (a pass starts the count again; the down record keeps it across a restart), while an entry waiting in the queue asks for it, its daily window open, and no running entry holds it: the holder may be using it, and only the watch can judge that."
+source = "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:21"
+check = ["test three_failed_probes_in_a_row_run_the_repair_once, a_probe_that_fails_twice_and_then_passes_runs_no_repair_and_what_waits_for_it_starts, the_count_of_failed_probes_survives_a_restart_of_the_daemon, a_resource_down_with_nobody_asking_stays_down_quietly_until_an_entry_asks_for_it, an_entry_outside_its_window_asks_for_no_repair_until_it_opens, a_resource_down_under_a_holder_is_left_to_the_watch_and_repaired_once_it_ends"]
+why = "factorium has no `truefit sim`, and no model has a probe or a repair; one tick decides a repair (probe.rs probe_resources), and down.rs drives each of its conditions: the count, a pass, a restart, nobody asking, a closed window and a holder"
+why_until = "2027-01-31"
+
+[[promise]]
+name = "up-resource-never-stopped"
+says = "factorium never stops a resource that is up"
+source = "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:29"
+check = ["test a_probe_that_fails_twice_and_then_passes_runs_no_repair_and_what_waits_for_it_starts"]
+
+[[promise]]
+name = "no-gate-while-its-resource-is-down"
+says = "A gate that names a resource with a probe never runs while it is down"
+source = "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:51"
+check = ["test a_gate_asking_for_a_resource_down_waits_while_its_repair_runs_and_lands_once_it_is_up"]
+
+[[promise]]
+name = "one-open-flux-bump"
+says = "one open bump of Flux per checkout (any title starting \"Bump Flux to \"), none while every Flux pin is that rev"
+source = "docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md:29"
+check = ["test a_flux_pin_unlike_the_installed_toolchains_rev_gets_one_bump_retargeted_as_it_moves"]
+
+[[promise]]
+name = "flux-bump-filed-once-installed"
+says = "A Flux nightly reaches every checkout pinning Flux as one issue each, as soon as the host installs it, whether or not a landing is waiting."
+source = "docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md:38"
+check = ["test a_flux_pin_unlike_the_installed_toolchains_rev_gets_one_bump_retargeted_as_it_moves"]
+
+[[promise]]
+name = "inbox-texts-counted-apart"
+says = "No picture and no `127.0.0.1` link, which a phone cannot open: it says to go back to the computer and run `lightbox open`. Text items (lightbox's ADR 0013: expectations an agent wrote, to accept or ignore; `pending.text`, none from an older lightbox) are counted apart from the pictures, `N 张 · M 条文字`, each only when some wait."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:27"
+check = ["test the_inbox_card_goes_with_the_digest_a_line_a_project_and_a_quiet_one_only_on_monday, text_items_waiting_are_counted_apart_from_the_pictures_and_an_older_lightbox_s_none_read_as_none"]
+
+[[promise]]
+name = "awaited-review-within-a-tick-backlog-daily"
+says = "An agent blocked on the owner's verdict reaches him within a tick; the backlog, once a day."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:50"
+check = ["test a_review_an_agent_waits_on_is_sent_at_once_and_once, the_inbox_card_goes_with_the_digest_a_line_a_project_and_a_quiet_one_only_on_monday"]
+
+[[promise]]
+name = "quiet-project-weekly-only"
+says = "A quiet project still counts in doctor; Feishu names it weekly only."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:52"
+check = ["test the_inbox_card_goes_with_the_digest_a_line_a_project_and_a_quiet_one_only_on_monday"]
+
+[[promise]]
+name = "red-names-the-guard-s-kills"
+says = "Every red read from that tail says it."
+source = "docs/adr/0056-a-red-names-the-host-s-memory-guard-s-kills.md:26"
+check = ["test a_red_run_names_each_kill_the_guard_made_as_it_ran_and_none_from_before, a_red_landing_names_the_kill_in_its_red"]
+
+[[promise]]
+name = "short-held-by-memory-and-disk"
+says = "Memory and disk still hold it, as they hold a worker's start"
+source = "docs/adr/0061-a-short-command-passes-the-heavy-line.md:24"
+check = ["test a_command_is_short_by_the_90th_percentile_of_its_last_5_runs"]
+
+[[promise]]
+name = "line-move-within-its-bound"
+says = "promoted within `promotion_bound`, cut within `cut_bound`"
+source = "docs/adr/0063-a-late-line-move-goes-first.md:26"
+check = ["test a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entries_and_one_just_due_keeps_its_place, a_landing_unpromoted_past_the_promotion_bound_is_a_finding_and_is_promoted_once_the_queue_moves, a_promotion_uncut_past_the_cut_bound_is_a_finding_and_is_cut_once_the_queue_moves"]
+
+[[promise]]
+name = "line-move-within-its-bound-passes-none"
+says = "Within its bound a line move keeps its own place in the order: it passes no worker's command queued before it."
+source = "docs/adr/0063-a-late-line-move-goes-first.md:29"
+check = ["test the_line_ranks_past_its_bound_then_urgent_then_a_landings_gate_then_the_rest, a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entries_and_one_just_due_keeps_its_place"]
+
+[[promise]]
+name = "tick-only-queues-notices"
+says = "The tick only decides what is due: each notice is queued under its key (as tells and replies were already), and each card's replacement (an ask settled, a digest's records overruled) is queued by its card's key."
+source = "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md:16"
+check = ["test a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_once_it_answers, an_ask_s_card_is_replaced_as_it_settles_its_panel_collapsed_with_the_acts_of_now, a_digest_card_is_replaced_at_each_overrule_of_a_record_on_it"]
+
+[[promise]]
+name = "notice-at-most-a-tick-later"
+says = "A notice reaches the owner a tick later at most than it would have."
+source = "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md:44"
+check = ["test an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time, a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_once_it_answers"]

@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Within its bound a line move keeps its own place in the order: it passes no worker's command queued before it.",
+  "source": "docs/adr/0063-a-late-line-move-goes-first.md:29"
+}

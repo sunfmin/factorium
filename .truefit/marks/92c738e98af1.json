@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A notice reaches the owner a tick later at most than it would have.",
+  "source": "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md:44"
+}

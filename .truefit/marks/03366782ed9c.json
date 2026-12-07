@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "As ADR 0050: one open bump of Flux per checkout (any title starting \"Bump Flux to \"), none while every Flux pin is that rev.",
+  "source": "docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md:29"
+}
