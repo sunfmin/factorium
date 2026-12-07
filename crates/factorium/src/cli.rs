@@ -532,14 +532,14 @@ pub enum WorkerCmd {
         #[arg(long, value_name = "N: WHY", verbatim_doc_comment)]
         distinct_from: Vec<Distinct>,
     },
-    /// Has a second agent, a fresh session factorium starts, pick your change's mutants from slimfit's candidates, given slimfit's goal (`slimfit help picker`) and your diff. Answers the picks, or why none, by whom, and the commands that run and record them.
+    /// Has a second agent, a fresh session factorium starts, pick your change's mutants from slimfit's candidates, given slimfit's goal (`slimfit help picker`) and your diff (past 400000 bytes, its largest files are only named, those with candidates last). Answers the picks, or why none, by whom, and the commands that run and record them.
     #[command(verbatim_doc_comment)]
     PickMutants {
         /// Takes the change against this ref, as `slimfit check --target` does: everything your HEAD adds since its merge base with it, its diff and its candidates; the commands answered take it too. A promotion's mutants issue names it: the range's base.
         #[arg(long, value_name = "REF", verbatim_doc_comment)]
         target: Option<String>,
     },
-    /// Has a second agent, a fresh session factorium starts, judge whether your change could be smaller, given slimfit's goal (`slimfit help reviewer`) and your diff. Answers its verdict (`as_is` with why, or `cut`), by whom, and the command that writes the growth record.
+    /// Has a second agent, a fresh session factorium starts, judge whether your change could be smaller, given slimfit's goal (`slimfit help reviewer`) and your diff (past 400000 bytes, its largest files are only named). Answers its verdict (`as_is` with why, or `cut`), by whom, and the command that writes the growth record.
     #[command(verbatim_doc_comment)]
     ReviewGrowth,
     /// Runs a heavy command once the machine has room, after those queued before it, at a gate's priority. Answers `ok`, `code`, `took_ms`, `tail` and `load`, and exits with its exit code, but 1 when `ok` is false and its code is 0 or none: read `ok`, it alone says the command ran to its end and passed.

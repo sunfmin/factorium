@@ -157,7 +157,8 @@ async fn picked_against_a_target_the_diff_listing_and_commands_are_of_the_range_
 
 #[tokio::test]
 async fn a_picker_that_says_none_is_worth_one_answers_the_record_of_that() {
-    let (w, wk, _) = changed(None, "", "```json\n{\"none\": \"only a log line\"}\n```").await;
+    let none = format!("```json\n{{\"none\": \"only a log line\", \"likeliest\": \"{KILLS}\"}}\n```");
+    let (w, wk, _) = changed(None, "", &none).await;
     let answer = w.app.worker_pick_mutants(id(&wk), None).await.unwrap();
     assert_eq!(answer["none"], "only a log line");
     let next = answer["next"].as_str().unwrap();
@@ -258,6 +259,9 @@ async fn a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_refused
         (String::new(), bad("src/a.rs:9:9: not listed"), "picker_answer"),
         (String::new(), format!(r#"{{"picks": [{}]}}"#, six.join(",")), "picker_answer"),
         (String::new(), r#"{"picks": [], "none": "two\nlines"}"#.into(), "picker_answer"),
+        // A none that names no listed candidate: its picker may have seen none of them.
+        (String::new(), r#"{"none": "no candidates were provided"}"#.into(), "picker_answer"),
+        (String::new(), r#"{"none": "w", "likeliest": "src/a.rs:9:9: not listed"}"#.into(), "picker_answer"),
         (String::new(), "I would pick the comparison.".into(), "picker_answer"),
         (String::new(), format!(r#"{{"picks": [{{"name": "{KILLS}", "why": " "}}]}}"#), "picker_answer"),
         (String::new(), "} I would pick { nothing".into(), "picker_answer"),
@@ -311,6 +315,44 @@ async fn on_a_grouped_listing_a_pick_slimfit_lists_only_under_its_function_is_ta
             // The prompt keeps the grouped listing as slimfit gave it.
             assert!(picker.asked().0.contains(&grouped), "{name}");
         }
+    });
+}
+
+/// Recorded data a change adds is no reason a second agent cannot be asked:
+/// past what a question holds, the largest files' diffs are left out, each
+/// still named, those that hold candidates last.
+#[tokio::test]
+async fn a_diff_past_what_a_question_holds_leaves_out_its_largest_files_those_with_candidates_last() {
+    let lines = |word: &str, bytes: usize| format!("{word}\n").repeat(bytes / (word.len() + 1));
+    let cases = ["picker", "reviewer"];
+    crate::fixture::each(&cases, |role| async move {
+        let none = format!(r#"{{"none": "w", "likeliest": "{KILLS}"}}"#);
+        let (w, wk, agent) = changed(None, "", if *role == "picker" { &none } else { AS_IS }).await;
+        let listing = json!({"candidates": {"rust": [{"name": KILLS, "file": "big.rs"}]}}).to_string();
+        w.slimfit(GOAL, &listing);
+        w.host.slimfit.lock().unwrap().insert("help reviewer".into(), REVIEW_GOAL.into());
+        let tree = worktree(&wk);
+        w.commit(&tree, "big.rs", &lines("// source", 250_000));
+        w.commit(&tree, "corpus.json", &lines("recorded", 2_000_000));
+        w.commit(&tree, "more.json", &lines("sampled", 200_000));
+        match *role {
+            "picker" => w.app.worker_pick_mutants(id(&wk), None).await,
+            _ => w.app.worker_review_growth(id(&wk)).await,
+        }
+        .unwrap();
+
+        let (asked, _, _) = agent.asked();
+        assert!(asked.len() < 500_000, "{role}: {} bytes", asked.len());
+        assert!(asked.contains("+fn a(x: u8) -> bool { x == 1 }"), "{role}: a small file is whole");
+        // The picker keeps the file its candidate is in, though the larger; the reviewer has no candidates.
+        let (kept, out) = if *role == "picker" { ("+// source", "more.json") } else { ("+sampled", "big.rs") };
+        assert!(asked.contains(kept) && !asked.contains("+recorded"), "{role}");
+        for file in ["corpus.json", out] {
+            let named = format!("diff --git a/{file} b/{file}\n(left out for its size: ");
+            assert!(asked.contains(&named), "{role}: {file} is named");
+        }
+        assert_eq!(asked.matches("(left out for its size: ").count(), 2, "{role}: no more than must be");
+        assert_eq!(asked.contains(&listing), *role == "picker");
     });
 }
 
