@@ -230,3 +230,20 @@ async fn a_worker_files_a_follow_up_on_its_own_checkout_that_waits_for_its_issue
     assert_eq!(w.run().cut("web").await.unwrap()["installed"], "web");
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#3"));
 }
+
+/// A follow-up a worker files on its own checkout, given another issue of
+/// it to wait for, still waits for the worker's issue too: only a wait
+/// naming the worker's own issue stands in for that one.
+#[tokio::test]
+async fn a_follow_up_given_another_issue_of_its_checkout_still_waits_for_its_workers_issue() {
+    let w = World::new();
+    two_checkouts(&w).await;
+    w.app.issue_add("web", "change", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "other", "body", false, &[]).await.unwrap();
+    assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
+    let worker = crate::fixture::id(&w.worker_on("web", 1).await);
+    let other = wait("web#2");
+    let how = factorium::Filing { blocked_by: std::slice::from_ref(&other), ..Default::default() };
+    let filed = w.app.worker_file(worker, "web", "after both", "body", how).await.unwrap();
+    assert_eq!((filed["number"].clone(), filed["blocked_by"].clone()), (json!(3), json!([2, 1])));
+}
