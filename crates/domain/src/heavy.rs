@@ -13,13 +13,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::admission;
 use crate::declared::Kind;
-use crate::settings::{Setting, Settings, Time};
+use crate::settings::{Setting, Settings};
 use crate::worker::Status;
 use crate::{command, id, no};
 
 pub mod queue;
 mod seen;
-use queue::{Held, Holds, Queued, Room};
+use queue::{Held, Holds, Room};
 pub use seen::Seen;
 
 pub fn queue_id() -> Uuid {
@@ -326,6 +326,23 @@ impl Entry {
     pub fn until(&self) -> Option<i64> {
         Some(self.started_at?.saturating_add(self.ask.asker.hold_for()?))
     }
+
+    /// As a finding names it, so the watch can take it off: `what` and its id.
+    pub fn named(&self) -> String {
+        format!("`{}` (entry {})", self.ask.what, self.ask.id)
+    }
+
+    /// The CPU it is read to take, in hundredths of a core.
+    fn cost(&self) -> u64 {
+        self.ask.cost.unwrap_or(COST_UNKNOWN)
+    }
+
+    /// Since when it waits in the line at `now`, ms: when it was queued, or,
+    /// with a window, as that opened, if later.
+    fn joined(&self, now: i64) -> i64 {
+        let opened = self.ask.asker.window().and_then(|w| w.open_for(now)).map(|open| now - open);
+        opened.map_or(self.queued_at, |o| o.max(self.queued_at))
+    }
 }
 
 /// The resource every heavy command asked for before resources were named:
@@ -508,59 +525,8 @@ impl Left {
 }
 
 /// How long a left entry's place is kept at most, whatever the keep bound:
-/// so the kept places stay few. A day, ms.
-const LEFT_KEPT_MAX: i64 = 24 * 3600 * 1000;
-
-impl Queued for Entry {
-    fn id(&self) -> Uuid {
-        self.ask.id
-    }
-
-    fn what(&self) -> &str {
-        &self.ask.what
-    }
-
-    fn queued_at(&self) -> i64 {
-        self.queued_at
-    }
-
-    fn started_at(&self) -> Option<i64> {
-        self.started_at
-    }
-
-    // A line move past its bound goes ahead of workers' and programs' entries.
-    fn yields(&self) -> bool {
-        self.ask.asker.yields()
-    }
-
-    // An urgent issue's worker's entry, or its landing's gate.
-    fn urgent(&self) -> bool {
-        self.ask.urgent
-    }
-
-    // A line's fast gate, of the worker it lands.
-    fn lands(&self) -> bool {
-        self.ask.asker.lands()
-    }
-
-    fn bound_at(&self) -> Option<i64> {
-        self.ask.asker.bound_at()
-    }
-
-    fn cost(&self) -> u64 {
-        self.ask.cost.unwrap_or(COST_UNKNOWN)
-    }
-
-    fn declared(&self) -> Option<i64> {
-        self.ask.asker.hold_for()
-    }
-
-    // One with a window joins the line as its window opens.
-    fn joined(&self, now: i64) -> i64 {
-        let opened = self.ask.asker.window().and_then(|w| w.open_for(now)).map(|open| now - open);
-        opened.map_or(self.queued_at, |o| o.max(self.queued_at))
-    }
-}
+/// so the kept places stay few.
+const LEFT_KEPT_MAX: i64 = crate::when::DAY;
 
 impl Queue {
     pub fn running(&self) -> impl Iterator<Item = &Entry> {
@@ -569,6 +535,18 @@ impl Queue {
 
     pub fn waiting(&self) -> impl Iterator<Item = &Entry> {
         queue::waiting(&self.entries)
+    }
+
+    /// The entry `id`, waiting or running.
+    pub fn entry(&self, id: Uuid) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.ask.id == id)
+    }
+
+    /// `change` done to the entry `id`, if it is queued still.
+    fn change(&mut self, id: Uuid, change: impl FnOnce(&mut Entry)) {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.ask.id == id) {
+            change(e)
+        }
     }
 
     /// The capacity rule of resource `name`: [`HOST`]'s is room, a named
@@ -628,10 +606,9 @@ impl Queue {
         self.waiting().filter(move |e| e.asks_for(name) && !e.outside(now))
     }
 
-    /// Who holds resource `name`: each holder's `what` and entry, as a finding names them.
+    /// Who holds resource `name`, each as [`Entry::named`].
     pub fn held_by(&self, name: &str) -> String {
-        let by: Vec<String> = self.holders(name).map(|h| format!("`{}` (entry {})", h.ask.what, h.ask.id)).collect();
-        by.join(", ")
+        self.holders(name).map(Entry::named).collect::<Vec<_>>().join(", ")
     }
 
     /// Whether named resource `name`'s slots are all held, for `e`: none
@@ -678,7 +655,7 @@ impl Queue {
     /// waiting for a full resource wait for it alone, and hold up nothing else.
     pub fn oldest(&self, now: i64) -> Option<&Entry> {
         let first = queue::oldest(&self.queue_of(HOST, now)).map(|e| e.ask.id);
-        first.and_then(|id| self.entries.iter().find(|e| e.ask.id == id))
+        first.and_then(|id| self.entry(id))
     }
 
     /// Each resource declared to it (`slots`), [`HOST`], and each other an
@@ -773,10 +750,7 @@ impl Queue {
             let q = self.queue_of(name, now);
             let first = whole.iter().find(|w| q.iter().any(|e| e.ask.id == w.ask.id));
             match self.rule(name) {
-                Rule::Room => {
-                    let wait = at.settings.ms(Time::QueueWaitBound);
-                    queue::may_start(&q, first, id, self.room(at), at.calm(), wait, now)?
-                }
+                Rule::Room => queue::may_start(&q, first, id, self.room(at), at, now)?,
                 Rule::Slots(_) => match first {
                     Some(n) if n.ask.id == id => {}
                     Some(n) => return Err((Held::Behind, format!("waits for {name} {}", behind(n, e, now, order)))),
@@ -796,15 +770,15 @@ impl Queue {
         if let Some(e) = self.entries.iter().find(|e| e.asks_for(HOST)) {
             return Err(format!("the heavy queue holds `{}`", e.ask.what));
         }
-        at.room().map(|_| ())
+        at.room().map(|_| ()).map_err(|(_, why)| why)
     }
 
     /// The room the reading `at` found, or why none: each command started
     /// since its window began, whatever it asked for, is pending.
-    fn room(&self, at: &Reading) -> Result<Room, String> {
+    fn room(&self, at: &Reading) -> Result<Room, Holds> {
         let since = at.since();
         let unshown = |e: &&Entry| !e.is_hold() && e.started_at.is_some_and(|t| t >= since);
-        at.room().map(|free| Room { free, pending: self.running().filter(unshown).map(Queued::cost).sum() })
+        at.room().map(|free| Room { free, pending: self.running().filter(unshown).map(Entry::cost).sum() })
     }
 
     /// Whether `e` is an urgent issue's: marked so when it asked, or of a
@@ -816,7 +790,7 @@ impl Queue {
     /// Whether the waiting urgent `u` has no room for resource `name`
     /// that `e` holds: the host's reading `room` found none for its cost, or
     /// a named one's slots are all held.
-    fn no_room(&self, u: &Entry, name: &str, room: &Result<Room, String>) -> bool {
+    fn no_room(&self, u: &Entry, name: &str, room: &Result<Room, Holds>) -> bool {
         if name == HOST { !room.as_ref().is_ok_and(|r| r.fits(u.cost()).is_ok()) } else { self.full(u, name) }
     }
 
@@ -825,10 +799,10 @@ impl Queue {
     /// worker's hold), holding a resource an urgent entry waits for with
     /// no room for it there, by `room`, the host's reading. With room the
     /// urgent entry starts next, and nothing is cut (ADR 0015).
-    fn halted(&self, e: &Entry, room: &Result<Room, String>) -> bool {
+    fn halted(&self, e: &Entry, room: &Result<Room, Holds>) -> bool {
         let wants =
             |u: &Entry| self.urgent(u) && e.asks().into_iter().any(|r| u.asks_for(r) && self.no_room(u, r, room));
-        !self.halt.is_empty() && e.yields() && !self.urgent(e) && !e.is_hold() && self.waiting().any(wants)
+        !self.halt.is_empty() && e.ask.asker.yields() && !self.urgent(e) && !e.is_hold() && self.waiting().any(wants)
     }
 
     /// Whether `e` waits under rules older than the queue's.
@@ -846,15 +820,14 @@ impl Queue {
 
     /// Whether `id` is queued, waiting or running.
     pub fn holds(&self, id: Uuid) -> bool {
-        self.entries.iter().any(|e| e.ask.id == id)
+        self.entry(id).is_some()
     }
 
     /// Whether the running `id` holds others in [`HOST`]'s queue up past
     /// `bound` and must end. Only a command holding the host is: a named
     /// resource is never cut short.
     pub fn overheld(&self, id: Uuid, now: i64, bound: i64) -> bool {
-        self.entries.iter().any(|e| e.ask.id == id && e.asks_for(HOST))
-            && queue::overheld(&self.queue_of(HOST, now), id, now, bound)
+        self.entry(id).is_some_and(|e| e.asks_for(HOST)) && queue::overheld(&self.queue_of(HOST, now), id, now, bound)
     }
 
     /// Why the running `id` must end at `now`, if it must: unqueued, a
@@ -898,12 +871,14 @@ impl Reading {
     /// The CPU free for heavy commands beside what runs, in hundredths of a
     /// core: what the reading leaves under `cpu_busy_max`; else why there is
     /// no room for any, the disk first, then the CPU, then memory.
-    pub fn room(&self) -> Result<u64, String> {
+    pub fn room(&self) -> Result<u64, Holds> {
         let (r, s) = (&self.host, &self.settings);
         let max = s.get(Setting::CpuBusyMax);
         let busy = (r.cpu_busy > max).then(|| format!("cpu: {}% busy, over {max}%", r.cpu_busy));
-        let why = [admission::low_disk(r, s), busy, admission::low_memory(r, s), admission::over_memory(r, s)];
-        why.into_iter().flatten().next().map_or(Ok(()), Err)?;
+        let disk = admission::low_disk(r, s).map(|why| (Held::Disk, why));
+        let memory = || admission::low_memory(r, s).map(|why| (Held::Memory, why));
+        disk.or(busy.map(|why| (Held::Cpu, why))).or_else(memory).map_or(Ok(()), Err)?;
+        self.calm()?;
         // A percent of the CPU is a hundredth of a core for each core.
         Ok(max.saturating_sub(r.cpu_busy).saturating_mul(r.cores))
     }
@@ -912,8 +887,8 @@ impl Reading {
     /// why not: the queue starts its oldest with nothing running only so (or
     /// once it has waited `queue_wait_bound`), as the host's memory guard
     /// would kill what it starts.
-    pub fn calm(&self) -> Result<(), String> {
-        admission::over_memory(&self.host, &self.settings).map_or(Ok(()), Err)
+    pub fn calm(&self) -> Result<(), Holds> {
+        admission::over_memory(&self.host, &self.settings).map_or(Ok(()), |why| Err((Held::Memory, why)))
     }
 
     /// Whether memory and disk hold no start ([`crate::admission::admit`]):
@@ -937,9 +912,14 @@ fn behind(next: &Entry, e: &Entry, now: i64, order: queue::Order) -> String {
         "a line move past its bound".to_string()
     } else if next.ask.urgent && !e.ask.urgent {
         "an urgent issue's".to_string()
-    } else if next.lands() && e.yields() && !e.ask.urgent && !e.lands() && !order.aged(e, now) {
+    } else if next.ask.asker.lands()
+        && e.ask.asker.yields()
+        && !e.ask.urgent
+        && !e.ask.asker.lands()
+        && !order.aged(e, now)
+    {
         format!("a landing's gate, until it has waited {}", span(order.landing_first))
-    } else if e.lands() && order.aged(next, now) {
+    } else if e.ask.asker.lands() && order.aged(next, now) {
         "waiting past the landing-first bound".to_string()
     } else if order.starved(next, now) {
         "waiting past the starve bound".to_string()
@@ -1073,66 +1053,49 @@ impl Aggregate for Heavy {
                 s.left.retain(|l| !l.of(&ask.what, &ask.asker));
                 s.entries.push(Entry { ask, queued_at: place.unwrap_or(at), ..Entry::default() })
             }
-            HeavyEvent::HeavyStarted { id, at, load, waited_out, .. } => {
-                for e in s.entries.iter_mut().filter(|e| e.ask.id == id) {
-                    e.started_at = Some(at);
-                    e.load = Loads { start_load: load, waited_out, end_load: None };
-                }
-            }
+            HeavyEvent::HeavyStarted { id, at, load, waited_out, .. } => s.change(id, |e| {
+                e.started_at = Some(at);
+                e.load = Loads { start_load: load, waited_out, end_load: None };
+            }),
             HeavyEvent::HeavyEnded { id, kept_at, gone, .. } => {
+                let Some(i) = s.entries.iter().position(|e| e.ask.id == id) else { return };
+                let e = s.entries.remove(i);
+                let (started, worker) = (e.started_at.is_some(), e.ask.asker.worker());
                 if let Some(at) = kept_at {
                     s.left.retain(|l| at - l.left_at <= LEFT_KEPT_MAX);
-                    let left = s.entries.iter().find(|e| e.ask.id == id && e.started_at.is_none() && e.yields());
-                    s.left.extend(left.map(|e| Left {
-                        what: e.ask.what.clone(),
-                        asker: e.ask.asker.clone(),
-                        queued_at: e.queued_at,
-                        left_at: at,
-                    }));
+                    if !started && e.ask.asker.yields() {
+                        let (what, asker) = (e.ask.what.clone(), e.ask.asker.clone());
+                        s.left.push(Left { what, asker, queued_at: e.queued_at, left_at: at });
+                    }
                 }
-                // A worker's own command, or hold, on a resource given back from it ended as its
-                // holder: what needed the resource has run again.
-                if gone.is_none()
-                    && let Some(e) = s.entries.iter().find(|e| e.ask.id == id && e.started_at.is_some())
-                    && let Some(w) = e.ask.asker.worker()
-                {
-                    s.given_back.retain(|g| g.worker != Some(w) || !e.asks_for(&g.resource));
+                match gone.filter(|_| started) {
+                    Some((at, why)) => {
+                        s.given_back.retain(|g| at - g.at <= LEFT_KEPT_MAX);
+                        s.given_back.extend(e.asks().into_iter().filter(|r| *r != HOST).map(|resource| GivenBack {
+                            resource: resource.into(),
+                            entry: id,
+                            what: e.ask.what.clone(),
+                            worker,
+                            why: why.clone(),
+                            at,
+                        }));
+                    }
+                    // A worker's own command, or hold, on a resource given back from it ended as its
+                    // holder: what needed the resource has run again.
+                    None if started && worker.is_some() => {
+                        s.given_back.retain(|g| g.worker != worker || !e.asks_for(&g.resource))
+                    }
+                    None => {}
                 }
-                if let Some((at, why)) = gone
-                    && let Some(e) = s.entries.iter().find(|e| e.ask.id == id && e.started_at.is_some())
-                {
-                    s.given_back.retain(|g| at - g.at <= LEFT_KEPT_MAX);
-                    let named = e.asks().into_iter().filter(|r| *r != HOST).map(String::from);
-                    let (entry, what, worker) = (e.ask.id, e.ask.what.clone(), e.ask.asker.worker());
-                    s.given_back.extend(named.map(|resource| GivenBack {
-                        resource,
-                        entry,
-                        what: what.clone(),
-                        worker,
-                        why: why.clone(),
-                        at,
-                    }));
-                }
-                s.entries.retain(|e| e.ask.id != id)
             }
-            HeavyEvent::HeavyReleasing { id, gone } => s
-                .entries
-                .iter_mut()
-                .filter(|e| e.ask.id == id)
-                .for_each(|e| e.releasing = Some(Releasing { gone: gone.clone() })),
-            HeavyEvent::HeavyRuns(Runs { id, session }) => {
-                s.entries.iter_mut().filter(|e| e.ask.id == id).for_each(|e| e.session = Some(session))
-            }
+            HeavyEvent::HeavyReleasing { id, gone } => s.change(id, |e| e.releasing = Some(Releasing { gone })),
+            HeavyEvent::HeavyRuns(Runs { id, session }) => s.change(id, |e| e.session = Some(session)),
             HeavyEvent::HeavyRules(Rules { version }) => s.rules = version,
             HeavyEvent::HeavyHalted(Halt { by, workers }) => (s.halt, s.halt_for) = (by, workers),
             HeavyEvent::HeavyDown(Downs { down }) => s.down = down,
-            HeavyEvent::HeavyMarked { id, urgent } => {
-                s.entries.iter_mut().filter(|e| e.ask.id == id).for_each(|e| e.ask.urgent = urgent)
-            }
-            HeavyEvent::HeavyHeld { id, at, kind } => {
-                let waits = s.entries.iter_mut().filter(|e| e.ask.id == id && e.started_at.is_none());
-                waits.for_each(|e| e.held.push(HeldFrom { at, kind }))
-            }
+            HeavyEvent::HeavyMarked { id, urgent } => s.change(id, |e| e.ask.urgent = urgent),
+            // Recorded only of one that waits.
+            HeavyEvent::HeavyHeld { id, at, kind } => s.change(id, |e| e.held.push(HeldFrom { at, kind })),
         }
     }
 }
@@ -1250,7 +1213,7 @@ pub struct Enqueue {
 command!(EnqueueHeavy, "heavy.queue", Heavy, Enqueue, |_p| queue_id(), |s, p, now| {
     let a = &p.ask;
     // Queued already under these rules: nothing to do, but follow its issue's mark while it waits.
-    let Some(e) = s.entries.iter().find(|e| e.ask.id == a.id && e.ask.rules == a.rules) else {
+    let Some(e) = s.entry(a.id).filter(|e| e.ask.rules == a.rules) else {
         let place = s.place(&a.what, &a.asker, now.0, p.keep);
         return Ok(vec![HeavyEvent::HeavyQueued { ask: a.clone(), at: now.0, place }]);
     };
@@ -1329,7 +1292,7 @@ pub enum Outcome {
 // A hold is never cut short, and the commands inside it took no slot of their own (ADR 0011): ended
 // while they run, it is releasing, and it ends with the last of them, so `slots = n` holds throughout.
 command!(EndHeavy, "heavy.end", Heavy, End, |_p| queue_id(), |s, p, now| {
-    let Some(e) = s.entries.iter().find(|e| e.ask.id == p.id) else { return Ok(Vec::new()) };
+    let Some(e) = s.entry(p.id) else { return Ok(Vec::new()) };
     if s.inside(e).next().is_some() {
         return crate::only(e.releasing.is_none(), HeavyEvent::HeavyReleasing { id: p.id, gone: p.gone.clone() });
     }
@@ -1353,7 +1316,7 @@ pub struct Runs {
 }
 
 command!(NoteRun, "heavy.runs", Heavy, Runs, |_p| queue_id(), |s, p, _now| {
-    let started = s.entries.iter().any(|e| e.ask.id == p.id && e.started_at.is_some());
+    let started = s.entry(p.id).is_some_and(|e| e.started_at.is_some());
     crate::only(started, HeavyEvent::HeavyRuns(p.clone()))
 });
 

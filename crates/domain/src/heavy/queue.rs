@@ -13,6 +13,9 @@
 
 use uuid::Uuid;
 
+use super::{Entry, Reading};
+use crate::settings::Time;
+
 /// Why the queue held a waiting entry, by kind: what
 /// `issue show --steps` answers on its row as `held`, and `spent` as
 /// `split.heavy_queued.by_reason`.
@@ -44,46 +47,8 @@ pub enum Held {
     Disk,
 }
 
-impl Held {
-    /// The kind of a reason the host's reading gave (`Reading::room`,
-    /// `Reading::calm`): each starts with what it lacks, `cpu: …`.
-    pub fn of_reading(why: &str) -> Held {
-        match why.split(':').next() {
-            Some("disk") => Held::Disk,
-            Some("memory") => Held::Memory,
-            _ => Held::Cpu,
-        }
-    }
-}
-
 /// Why an entry is held: its kind, and the reason as said.
 pub type Holds = (Held, String);
-
-/// One entry of the queue, as the rule reads it: the caller's entry says
-/// what the rule needs through this.
-pub trait Queued {
-    fn id(&self) -> Uuid;
-    /// What it is, to say what another waits behind.
-    fn what(&self) -> &str;
-    fn queued_at(&self) -> i64;
-    fn started_at(&self) -> Option<i64>;
-    /// Whether one past its bound goes ahead of it.
-    fn yields(&self) -> bool;
-    /// Whether it goes ahead of those that yield and are not, behind one past its bound.
-    fn urgent(&self) -> bool;
-    /// Whether it is a landing's gate: it goes ahead of those that yield
-    /// and are not urgent, behind one past its bound and the urgent ones.
-    fn lands(&self) -> bool;
-    /// When what it does passes its bound, ms, if it has one.
-    fn bound_at(&self) -> Option<i64>;
-    /// The CPU it is read to take, in hundredths of a core.
-    fn cost(&self) -> u64;
-    /// How long it declared it holds what it waits for, ms; none: the default.
-    fn declared(&self) -> Option<i64>;
-    /// Since when it waits in the line at `now`, ms: when it was queued,
-    /// unless it joined the line later.
-    fn joined(&self, now: i64) -> i64;
-}
 
 /// How the line is ordered: how long one waits before it goes ahead of all
 /// those that have not, how long one that declares no hold is read to
@@ -98,52 +63,52 @@ pub struct Order {
 
 impl Order {
     /// Whether `e` has waited in the line past the starve bound at `now`.
-    pub fn starved<E: Queued>(self, e: &E, now: i64) -> bool {
+    pub fn starved(self, e: &Entry, now: i64) -> bool {
         now - e.joined(now) > self.starve
     }
 
     /// Whether `e`, one that yields, has waited in the line past the
     /// landing-first bound at `now`: landings' gates queued after it no
     /// longer go ahead of it (ADR 0060).
-    pub fn aged<E: Queued>(self, e: &E, now: i64) -> bool {
-        e.yields() && !e.lands() && now - e.joined(now) > self.landing_first
+    pub fn aged(self, e: &Entry, now: i64) -> bool {
+        e.ask.asker.yields() && !e.ask.asker.lands() && now - e.joined(now) > self.landing_first
     }
 
     /// How long `e` is read to hold, ms: what it declared, or the default.
-    pub fn holds<E: Queued>(self, e: &E) -> i64 {
-        e.declared().unwrap_or(self.default)
+    pub fn holds(self, e: &Entry) -> i64 {
+        e.ask.asker.hold_for().unwrap_or(self.default)
     }
 
     /// Where `e` stands in the line by its own: the starved first, oldest
     /// first; then the shortest hold, oldest first.
-    fn key<E: Queued>(self, e: &E, now: i64) -> (bool, i64, i64, Uuid) {
+    fn key(self, e: &Entry, now: i64) -> (bool, i64, i64, Uuid) {
         let starved = self.starved(e, now);
-        (!starved, if starved { 0 } else { self.holds(e) }, e.queued_at(), e.id())
+        (!starved, if starved { 0 } else { self.holds(e) }, e.queued_at, e.ask.id)
     }
 }
 
 /// Whether `e` gives way to those ranked ahead of it: one that yields,
 /// or a landing's gate, which goes behind one past its bound and the urgent.
-fn gives<E: Queued>(e: &E) -> bool {
-    e.yields() || e.lands()
+fn gives(e: &Entry) -> bool {
+    e.ask.asker.yields() || e.ask.asker.lands()
 }
 
 /// Whether `e` is past its bound at `now`.
-fn overdue<E: Queued>(e: &E, now: i64) -> bool {
-    e.bound_at().is_some_and(|b| now > b)
+fn overdue(e: &Entry, now: i64) -> bool {
+    e.ask.asker.bound_at().is_some_and(|b| now > b)
 }
 
-pub fn running<E: Queued>(entries: &[E]) -> impl Iterator<Item = &E> {
-    entries.iter().filter(|e| e.started_at().is_some())
+pub fn running(entries: &[Entry]) -> impl Iterator<Item = &Entry> {
+    entries.iter().filter(|e| e.started_at.is_some())
 }
 
-pub fn waiting<E: Queued>(entries: &[E]) -> impl Iterator<Item = &E> {
-    entries.iter().filter(|e| e.started_at().is_none())
+pub fn waiting(entries: &[Entry]) -> impl Iterator<Item = &Entry> {
+    entries.iter().filter(|e| e.started_at.is_none())
 }
 
 /// The waiting entry queued first.
-pub fn oldest<E: Queued>(entries: &[E]) -> Option<&E> {
-    waiting(entries).min_by_key(|e| (e.queued_at(), e.id()))
+pub fn oldest(entries: &[Entry]) -> Option<&Entry> {
+    waiting(entries).min_by_key(|e| (e.queued_at, e.ask.id))
 }
 
 /// The waiting entries in the order they start at `now`, by `order`; but
@@ -155,16 +120,16 @@ pub fn oldest<E: Queued>(entries: &[E]) -> Option<&E> {
 /// that waited past the landing-first bound keeps its own place, oldest first
 /// with landings' gates. Given every resource's waiting entries at once, it is the one order of
 /// which each resource's line is a part (`Queue::whole`).
-pub fn line<E: Queued>(entries: &[E], now: i64, order: Order) -> Vec<&E> {
-    let first = |of: fn(&E) -> bool| waiting(entries).filter(|e| of(e)).map(|e| order.key(e, now)).min();
-    let (first_giving, first_ordinary) = (first(gives), first(|e| gives(e) && !e.urgent()));
-    let young = |e: &E| e.yields() && !e.lands() && !e.urgent() && !order.aged(e, now);
+pub fn line(entries: &[Entry], now: i64, order: Order) -> Vec<&Entry> {
+    let first = |of: fn(&Entry) -> bool| waiting(entries).filter(|e| of(e)).map(|e| order.key(e, now)).min();
+    let (first_giving, first_ordinary) = (first(gives), first(|e| gives(e) && !e.ask.urgent));
+    let young = |e: &Entry| e.ask.asker.yields() && !e.ask.asker.lands() && !e.ask.urgent && !order.aged(e, now);
     let first_young = waiting(entries).filter(|e| young(e)).map(|e| order.key(e, now)).min();
-    let mut line: Vec<&E> = waiting(entries).collect();
+    let mut line: Vec<&Entry> = waiting(entries).collect();
     line.sort_by_cached_key(|e| {
-        let own = order.key(*e, now);
+        let own = order.key(e, now);
         // Past its bound first, then urgent, then a landing's gate, then the rest, at a place they share.
-        let (ahead_of, rank) = match (overdue(*e, now), e.urgent(), e.lands()) {
+        let (ahead_of, rank) = match (overdue(e, now), e.ask.urgent, e.ask.asker.lands()) {
             (true, _, _) => (first_giving, 0),
             (false, true, _) => (first_ordinary, 1),
             (false, false, true) => (first_young, 2),
@@ -173,11 +138,6 @@ pub fn line<E: Queued>(entries: &[E], now: i64, order: Order) -> Vec<&E> {
         (ahead_of.map_or(own, |w| own.min(w)), rank, own)
     });
     line
-}
-
-/// The waiting entry that starts next at `now`: the first of its [`line`].
-pub fn next<E: Queued>(entries: &[E], now: i64, order: Order) -> Option<&E> {
-    line(entries, now, order).into_iter().next()
 }
 
 /// The CPU a reading found room for, in hundredths of a core: `free`, what
@@ -203,39 +163,36 @@ impl Room {
 }
 
 /// Whether `id` may start at `now`, `first` being the first of the line (of the
-/// whole queue's one order, those waiting in `entries`), given the room the host has (or why
-/// none) and whether it is calm (its memory used under its bound, or why
-/// not); else why not. With nothing running, the first of the line starts on
-/// a calm reading, room or not, or once the oldest waiting has waited `wait`
-/// ms, however recent the first: memory used outside the queue holds the
-/// line no longer than that.
-pub fn may_start<E: Queued>(
-    entries: &[E],
-    first: Option<&E>,
+/// whole queue's one order, those waiting in `entries`), given the host's reading `at` and the
+/// room it leaves (or why none); else why not. With nothing running, the first of the line starts
+/// on a calm reading ([`Reading::calm`]), room or not, or once the oldest waiting has waited
+/// `queue_wait_bound`, however recent the first: memory used outside the queue holds the line no
+/// longer than that.
+pub fn may_start(
+    entries: &[Entry],
+    first: Option<&Entry>,
     id: Uuid,
-    room: Result<Room, String>,
-    calm: Result<(), String>,
-    wait: i64,
+    room: Result<Room, Holds>,
+    at: &Reading,
     now: i64,
 ) -> Result<(), Holds> {
     let first = match first {
-        Some(e) if e.id() == id => e,
-        Some(e) => return Err((Held::Behind, format!("waits behind {}", e.what()))),
+        Some(e) if e.ask.id == id => e,
+        Some(e) => return Err((Held::Behind, format!("waits behind {}", e.ask.what))),
         None => return Err((Held::Behind, "not waiting".into())),
     };
-    let reading = |why: String| (Held::of_reading(&why), why);
     if running(entries).next().is_none() {
-        let waited_out = oldest(entries).is_some_and(|o| now - o.queued_at() > wait);
-        return calm.or_else(|why| if waited_out { Ok(()) } else { Err(why) }).map_err(reading);
+        let waited_out = oldest(entries).is_some_and(|o| now - o.queued_at > at.settings.ms(Time::QueueWaitBound));
+        return if waited_out { Ok(()) } else { at.calm() };
     }
-    room.map_err(reading)?.fits(first.cost())
+    room?.fits(first.cost())
 }
 
 /// Whether the running `id` holds others up past `bound` and must end.
-pub fn overheld<E: Queued>(entries: &[E], id: Uuid, now: i64, bound: i64) -> bool {
-    let Some(e) = entries.iter().find(|e| e.id() == id) else { return false };
-    let waiting_since = waiting(entries).map(|w| w.queued_at()).min();
-    match (e.started_at(), waiting_since) {
+pub fn overheld(entries: &[Entry], id: Uuid, now: i64, bound: i64) -> bool {
+    let Some(e) = entries.iter().find(|e| e.ask.id == id) else { return false };
+    let waiting_since = waiting(entries).map(|w| w.queued_at).min();
+    match (e.started_at, waiting_since) {
         (Some(started), Some(since)) => now - started.max(since) > bound,
         _ => false,
     }

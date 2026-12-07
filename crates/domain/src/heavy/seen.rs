@@ -101,7 +101,7 @@ impl Seen {
                 format!("resource:{name}:down"),
                 format!(
                     "{name} is down since {} ({} min): its probe `{probe}` failed, {}; {repair}; {waiting} waiting for it",
-                    crate::outage::utc(d.since),
+                    crate::when::utc(d.since),
                     min(now - d.since),
                     d.why
                 ),

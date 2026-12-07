@@ -305,7 +305,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     if let Some((since, why)) = &seen.held
         && now - since >= s.ms(Time::HeldFor)
     {
-        let kind = seen.held_kind.map_or("admission", |k| k.name());
+        let kind = seen.held_kind.map_or("admission".into(), |k| k.name());
         f.push(Found::new(
             format!("held:{kind}"),
             format!("admission held for {} min: {why}", (now - since) / 60_000),
