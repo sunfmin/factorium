@@ -50,7 +50,7 @@ pub struct Seen {
     pub kept_dirs: Vec<KeptDir>,
     /// Ready issues no worker holds, of listed checkouts, oldest first.
     pub ready: Vec<ReadySeen>,
-    /// Admission's reading, as the tick reads it.
+    /// The host's reading, as the tick reads it.
     pub reading: Reading,
     /// Why stablehand, the accounts' one home, cannot be asked which account
     /// a session starts on, if it cannot: no worker starts then.
@@ -98,15 +98,15 @@ pub struct ReadySeen {
 }
 
 /// Why admission starts none of the ready issues now: each reason it holds
-/// (the host's readings beside their settings, the workers' share, the
-/// heavy queue's wait) and, when no issue's harness or account can start,
-/// the kit's. Empty when no issue may start yet, or one could start now.
-pub fn unstarted(seen: &Seen, s: &Settings, now: i64) -> Vec<String> {
+/// (the host's memory and disk beside their settings) and, when no issue's
+/// harness or account can start, the kit's. Empty when no issue may start
+/// yet, or one could start now.
+pub fn unstarted(seen: &Seen, s: &Settings) -> Vec<String> {
     let mut ready = seen.ready.iter().filter(|r| !r.waits).peekable();
     if ready.peek().is_none() {
         return Vec::new();
     }
-    let mut why = admission::holds(&seen.reading, &seen.queue, now, s);
+    let mut why = admission::holds(&seen.reading, s);
     // Each issue's kit answer, or none once one issue's kit can start.
     let kit: Option<Vec<&String>> = ready.map(|r| r.kit.as_ref()).collect();
     for kit in kit.into_iter().flatten().map(|k| format!("kit: {k}")) {

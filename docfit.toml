@@ -62,5 +62,6 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md" = "adr"
 "docs/adr/0056-a-red-names-the-host-s-memory-guard-s-kills.md" = "adr"
 "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md" = "adr"
+"docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md" = "adr"
 "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md" = "adr"
 "GLOSSARY.md" = "glossary"

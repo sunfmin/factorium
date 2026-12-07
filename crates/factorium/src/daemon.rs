@@ -265,7 +265,7 @@ impl App {
         steps.begin("idle work's start", self.now());
         // Idle work, once the lines and the workers have what they need.
         t.idle.extend(self.idle_start(&checkouts, &load, &settings, &live).await?);
-        if admission::disk_short(&load.room(), &settings) {
+        if admission::disk_short(&load.reading(), &settings) {
             self.reclaim();
         }
         steps.begin("sweeping work dirs", self.now());

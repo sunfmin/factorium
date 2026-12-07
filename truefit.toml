@@ -1149,10 +1149,17 @@ check = ["test every_reason_admission_holds_is_named_and_the_kit_only_when_no_is
 
 [[promise]]
 name = "admission-from-readings"
-says = "whether one more worker may start now, from the host's readings alone"
-source = "docs/adr/0010-admission-and-the-heavy-queue.md:15"
-check = ["test nothing_starts_while_the_host_has_no_room_and_a_long_hold_goes_to_the_watch, memory_disk_and_the_workers_share_each_hold_admission, a_heavy_command_waiting_past_the_queue_wait_bound_holds_admission"]
-why = "admission is a function of one tick's readings and nothing else; admission.rs drives each reading, the queue's wait among them"
+says = "Admission holds a worker's start only on the host's memory (`memory_free_min`, `memory_used_max_mib`) and disk (`disk_floor_gib`)."
+source = "docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md:20"
+check = ["test nothing_starts_while_the_host_has_no_room_and_a_long_hold_goes_to_the_watch, memory_and_disk_each_hold_admission, a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host"]
+why = "admission is a function of one tick's readings and nothing else; admission.rs drives each reading that holds it, and the queue's wait, the CPU and the load, which do not"
+
+[[promise]]
+name = "unstarted-never-names-the-load"
+says = "doctor's `unstarted` names memory, disk or the kit, never the queue, the CPU or the load"
+source = "docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md:38"
+check = ["test every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_start, a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host"]
+why = "a function of one reading, with no order of events to break it"
 
 [[promise]]
 name = "at-once"
@@ -1692,7 +1699,7 @@ check = ["test a_worker_cannot_file_an_issue_urgent"]
 name = "urgent-start-held-only-by-floors"
 says = "Its start goes before every other ready issue, held only by the memory and disk floors, never by the load."
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:18"
-check = ["test on_a_host_held_at_the_queue_wait_bound_only_an_urgent_start_goes_and_only_the_floors_hold_it, an_urgent_ready_issue_starts_first_past_the_load_and_a_blocked_one_waits_for_its_block"]
+check = ["test an_urgent_ready_issue_starts_first_and_a_blocked_one_waits_for_its_block, admission_held_by_memory_or_disk_during_a_halt_is_its_own_finding"]
 
 [[promise]]
 name = "urgent-landing-next-never-cuts-a-gate"
@@ -1702,9 +1709,9 @@ check = ["test an_urgent_landing_lands_next_after_the_gate_already_running_befor
 
 [[promise]]
 name = "cap-holds-no-mutants-issue"
-says = "A checkout at its `workers_per_checkout` does not hold that issue; admission's load rules do"
+says = "A checkout at its `workers_per_checkout` does not hold that issue; admission does"
 source = "docs/adr/0006-mutants-are-owed-at-promotion.md:25"
-check = ["test at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits"]
+check = ["test at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits"]
 
 [[promise]]
 name = "promotion-waits-at-most-mutants-bound"
@@ -1720,10 +1727,10 @@ check = ["test halted_workers_start_and_other_checkouts_land_promote_and_cut"]
 why = "factorium has no `truefit sim`; models/HeavyQueue.tla's `halted` never picks a line move's entry, but heavy-urgent checks no invariant of this name; the pick is one decision of one tick under the daemon's lock, and urgent.rs lands, promotes and cuts other checkouts during a halt, none failed"
 
 [[promise]]
-name = "cap-holds-no-mutants-issue-load-does"
+name = "cap-holds-no-mutants-issue-admission-does"
 says = "It holds no promotion's mutants issue"
 source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:21"
-check = ["test at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits"]
+check = ["test at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits"]
 
 [[promise]]
 name = "cap-past-only-the-issue-parked-workers-wait-for"
@@ -1747,7 +1754,7 @@ check = ["test a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_fo
 name = "capped-names-only-held-issues"
 says = "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or one that starts ahead."
 source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:58"
-check = ["test at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits, a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_issue_starts"]
+check = ["test at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits, a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_issue_starts"]
 
 [[promise]]
 name = "worktrees-made-in-orca-removed-when-done"

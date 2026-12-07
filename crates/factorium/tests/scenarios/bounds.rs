@@ -10,15 +10,13 @@ fn cores() -> f64 {
     std::thread::available_parallelism().unwrap().get() as f64
 }
 
-/// Why a tick with `reading` (and the workers' processes `procs`) holds the
-/// start, if it does.
-async fn held(reading: Reading, procs: Vec<Proc>) -> Option<String> {
+/// Why a tick with `reading` holds the start, if it does.
+async fn held(reading: Reading) -> Option<String> {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     *w.host.reading.lock().unwrap() = reading;
-    *w.host.procs.lock().unwrap() = procs;
     w.tick().await.held
 }
 
@@ -33,37 +31,43 @@ const ROOM: Reading = Reading {
 
 #[tokio::test]
 async fn each_admission_bound_has_room_at_its_value_and_none_past_it() {
-    // The defaults: disk 20 GiB, cpu 75%, load 100% of the cores, memory 15%, the workers 80%.
-    let workers =
-        |share: f64| vec![Proc { pid: 9, cpu: share * cores(), worker: Some("x".into()), ..Default::default() }];
+    // The defaults: disk 20 GiB, memory 15%.
     at_once!(
-        async { assert_eq!(held(Reading { disk_free: 20 * GIB, ..ROOM }, vec![]).await, None) },
+        async { assert_eq!(held(Reading { disk_free: 20 * GIB, ..ROOM }).await, None) },
         async {
-            let disk = held(Reading { disk_free: 20 * GIB - 1, ..ROOM }, vec![]).await.unwrap();
+            let disk = held(Reading { disk_free: 20 * GIB - 1, ..ROOM }).await.unwrap();
             assert_eq!(
                 disk, "disk: 19.9 GiB free, under the floor of 20 GiB",
                 "tenths cut, never rounded up to the floor"
             );
         },
-        async { assert_eq!(held(Reading { cpu_busy: 75, ..ROOM }, vec![]).await, None) },
-        async { assert_eq!(held(Reading { cpu_busy: 76, ..ROOM }, vec![]).await.unwrap(), "cpu: 76% busy, over 75%") },
-        // The load holds only while the CPU is busier than half of `cpu_busy_max`.
-        async { assert_eq!(held(Reading { load: 100, cpu_busy: 38, ..ROOM }, vec![]).await, None) },
+        async { assert_eq!(held(Reading { memory_free: 15, ..ROOM }).await, None) },
         async {
-            let load = held(Reading { load: 101, cpu_busy: 38, ..ROOM }, vec![]).await.unwrap();
-            assert_eq!(load, "load: 101% of the cores, over 100%, with the CPU 38% busy, over half of 75%");
-        },
-        async { assert_eq!(held(Reading { load: 101, cpu_busy: 37, ..ROOM }, vec![]).await, None) },
-        // Seen 2026-12-04 on 18 cores: a load of 26 with the CPU 87% idle waits for no core.
-        async { assert_eq!(held(Reading { load: 146, cpu_busy: 13, ..ROOM }, vec![]).await, None) },
-        async { assert_eq!(held(Reading { memory_free: 15, ..ROOM }, vec![]).await, None) },
-        async {
-            let memory = held(Reading { memory_free: 14, ..ROOM }, vec![]).await.unwrap();
+            let memory = held(Reading { memory_free: 14, ..ROOM }).await.unwrap();
             assert_eq!(memory, "memory: 14% free, under 15%");
         },
-        async { assert_eq!(held(ROOM, workers(80.0)).await, None) },
-        async { assert_eq!(held(ROOM, workers(81.0)).await.unwrap(), "workers: 81% of the CPU, over their 80%") },
     );
+}
+
+/// The heavy queue's own bounds, the defaults: cpu 75%, load 100% of the
+/// cores while the CPU is busier than half of `cpu_busy_max`.
+#[test]
+fn the_queue_s_cpu_and_load_bounds_have_room_at_their_value_and_none_past_it() {
+    use factorium_domain::admission::{Reading, room};
+    let at = |cpu_busy, load| {
+        room(
+            &Reading { cpu_busy, load, memory_free: 60, memory_used_mib: 0, disk_free: 500 * GIB },
+            &Default::default(),
+        )
+    };
+    assert_eq!(at(75, 0), Ok(()));
+    assert_eq!(at(76, 0).unwrap_err(), "cpu: 76% busy, over 75%");
+    assert_eq!(at(38, 100), Ok(()));
+    let load = "load: 101% of the cores, over 100%, with the CPU 38% busy, over half of 75%";
+    assert_eq!(at(38, 101).unwrap_err(), load);
+    assert_eq!(at(37, 101), Ok(()));
+    // Seen 2026-12-04 on 18 cores: a load of 26 with the CPU 87% idle waits for no core.
+    assert_eq!(at(13, 146), Ok(()));
 }
 
 /// A build output in a landing's cache, as a gate leaves it.

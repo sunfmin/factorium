@@ -4,10 +4,8 @@
 //! past its bound; its landing takes the next turn of its checkout's line,
 //! never cutting a running gate short. Blocks still hold it.
 
-use factorium_domain::admission::{self, Reading as Read};
 use factorium_domain::heavy::queue::{self, Order};
 use factorium_domain::heavy::{Ask, Ends, Entry, Heavy, HeavyEvent, Queue, Reading};
-use factorium_domain::settings::Settings;
 use factum::Aggregate;
 use factum::Uuid;
 use serde_json::Value;
@@ -41,25 +39,6 @@ fn with_resources(mut e: Entry, names: &[&str]) -> Entry {
 
 fn ids(line: Vec<&Entry>) -> Vec<u128> {
     line.iter().map(|e| e.ask.id.as_u128()).collect()
-}
-
-#[test]
-fn on_a_host_held_at_the_queue_wait_bound_only_an_urgent_start_goes_and_only_the_floors_hold_it() {
-    let s = Settings::default();
-    let q = Queue { entries: vec![workers(1, 0, false)], ..Queue::default() };
-    let now = 301_000;
-    let room =
-        Read { cpu_busy: 95, load: 0, memory_free: 60, memory_used_mib: 0, disk_free: 500 << 30, workers_cpu: 0 };
-    let held = admission::admit(&room, &q, now, &s).unwrap_err();
-    assert!(held.starts_with("cpu"), "{held}");
-    let why = admission::holds(&room, &q, now, &s);
-    assert!(why.iter().any(|w| w.starts_with("queue: `1` has waited 301s")), "{why:?}");
-    assert_eq!(admission::admit_urgent(&room, &s), Ok(()), "the load holds no urgent start");
-    let low = Read { memory_free: 5, ..room };
-    assert!(admission::admit_urgent(&low, &s).unwrap_err().starts_with("memory"));
-    assert_eq!(admission::admit_urgent(&Read { memory_free: 15, ..room }, &s), Ok(()), "at the floor, it starts");
-    let full = Read { disk_free: 1 << 30, ..room };
-    assert!(admission::admit_urgent(&full, &s).unwrap_err().starts_with("disk"));
 }
 
 #[test]
@@ -117,7 +96,7 @@ async fn starts(w: &World, n: u64) -> Value {
 }
 
 #[tokio::test]
-async fn an_urgent_ready_issue_starts_first_past_the_load_and_a_blocked_one_waits_for_its_block() {
+async fn an_urgent_ready_issue_starts_first_and_a_blocked_one_waits_for_its_block() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
@@ -129,18 +108,11 @@ async fn an_urgent_ready_issue_starts_first_past_the_load_and_a_blocked_one_wait
     assert_eq!(w.app.issue_mark_urgent("web", 3, true).await.unwrap()["urgent"], true);
     assert_eq!(rows(&w.app.issue_list(Some("web"), false).await.unwrap())[2]["urgent"], true);
     w.app.issue_mark_urgent("web", 2, true).await.unwrap();
-    w.host.reading.lock().unwrap().cpu_busy = 95;
     let started = starts(&w, 2).await;
     assert_eq!(started["urgent"]["ahead_of"], serde_json::json!(["web#1"]), "{started}");
-    assert!(started["urgent"]["past"][0].as_str().unwrap().starts_with("cpu"), "{started}");
-    // #3 waits for #2. #2's worker holds no start of #1: the load holds it, with the load's why.
-    let t = w.tick().await;
-    assert!(t.started.is_none(), "#3 waits for #2, #1 for the load: {:?}", t.held);
-    assert!(t.held.as_deref().unwrap().starts_with("cpu"), "the load holds it, not the halt: {:?}", t.held);
     let found: Vec<_> = w.findings().await.into_iter().map(|f| f["what"].as_str().unwrap().to_string()).collect();
     assert!(found.iter().any(|f| f.starts_with("urgent web#2 goes first")), "the halt stands: {found:?}");
-    // The load allows it: #1 starts during the halt, in the ordinary order.
-    w.host.reading.lock().unwrap().cpu_busy = 10;
+    // #3 waits for #2: #1 starts during the halt, in the ordinary order.
     assert!(starts(&w, 1).await["urgent"].is_null());
     // `--no-urgent` takes the mark off.
     w.app.issue_mark_urgent("web", 3, false).await.unwrap();
@@ -447,7 +419,7 @@ async fn an_urgent_start_goes_ahead_of_no_ready_issue_whose_block_is_unmet() {
 }
 
 #[tokio::test]
-async fn admission_held_by_the_load_during_a_halt_is_the_load_s_finding_and_a_full_disk_is_its_own() {
+async fn admission_held_by_memory_or_disk_during_a_halt_is_its_own_finding() {
     let w = World::new();
     w.two_at_work().await;
     w.app.issue_mark_urgent("web", 2, true).await.unwrap();
@@ -455,14 +427,14 @@ async fn admission_held_by_the_load_during_a_halt_is_the_load_s_finding_and_a_fu
     let found = async || -> Vec<String> {
         w.findings().await.into_iter().map(|f| f["what"].as_str().unwrap().to_string()).collect()
     };
-    w.host.reading.lock().unwrap().cpu_busy = 95;
-    assert!(w.tick().await.held.unwrap().starts_with("cpu"), "the load holds it, not the halt");
+    w.host.reading.lock().unwrap().memory_free = 5;
+    assert!(w.tick().await.held.unwrap().starts_with("memory"), "memory holds it, not the halt");
     w.advance(31);
     w.tick().await;
     let f = found().await;
     assert!(f.iter().any(|f| f.starts_with("urgent web#2 goes first")), "{f:?}");
-    assert!(f.iter().any(|f| f.contains("admission held") && f.contains("cpu")), "the load's own finding: {f:?}");
-    w.host.reading.lock().unwrap().cpu_busy = 10;
+    assert!(f.iter().any(|f| f.contains("admission held") && f.contains("memory")), "memory's own finding: {f:?}");
+    w.host.reading.lock().unwrap().memory_free = 60;
     starts(&w, 3).await;
 
     // An urgent issue held by a full disk: the disk holds it, not the halt.

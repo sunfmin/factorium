@@ -1,6 +1,6 @@
 # 10. Admission and the heavy queue read the host, not a number
 
-Status: accepted
+Status: accepted; what holds admission is [ADR 0058](0058-admission-holds-a-start-only-on-what-it-takes.md)'s
 
 ## Context
 
@@ -12,13 +12,13 @@ heavy commands (builds, test suites, gates), and a time a gate compares
 
 ## Decision
 
-- Admission is whether one more worker may start now, from the host's readings alone: CPU busy share (less what runs in started heavy slots),
-  free memory, the disk floor, factorium's own share caps, the accounts'
-  windows, and the heavy queue keeping up (no heavy command waiting its
-  turn past `queue_wait_bound`). No concurrency number.
+- Admission is whether one more worker may start now, from the host's readings alone:
+  which of them is ADR 0058's.
+  The accounts' windows hold a start too.
+  No concurrency number.
 - The resource `host` is the heavy queue: every gate run, a worker's
   `worker exclusive`, a program's `heavy run`. It starts each when the
-  host has room, by the same readings as admission; it never starves the oldest (alone, it waits for `load_max` at most `queue_wait_bound`: ADR 0051), starts one beside what runs only on a reading taken `heavy_settle` after the last start, or `heavy_settle_idle` after it on a reading at most half of `cpu_busy_max`, and ends one that holds others up past the hold bound, an urgent issue's too; a worker's `worker hold` never (ADR 0011).
+  host has room (CPU, load, memory, disk); it never starves the oldest (alone, it waits for `load_max` at most `queue_wait_bound`: ADR 0051), starts one beside what runs only on a reading taken `heavy_settle` after the last start, or `heavy_settle_idle` after it on a reading at most half of `cpu_busy_max`, and ends one that holds others up past the hold bound, an urgent issue's too; a worker's `worker hold` never (ADR 0011).
 - A start shows in the reading (a minute's busy share) only slowly: near
   the limit a burst could pass it unseen, so `heavy_settle` (30s) holds;
   well under it, `heavy_settle_idle` (5s). Nine cargo builds on this host
@@ -35,5 +35,5 @@ heavy commands (builds, test suites, gates), and a time a gate compares
 ## Consequences
 
 - The queue holds the busy share near the limit, and the load it holds
-  back shows only in its wait, which admission reads.
+  back shows only in its wait.
 - A daemon restart or a client that asks again loses no turn.
