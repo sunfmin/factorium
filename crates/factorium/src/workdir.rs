@@ -123,10 +123,13 @@ impl Dirs {
         let path = match mine.filter(|m| m.path.is_dir()) {
             Some(m) => m.path,
             None => {
-                let nth = if slot == 0 { String::new() } else { format!("-{}", slot + 1) };
+                let nth = |sep: &str| if slot == 0 { String::new() } else { format!("{sep}{}", slot + 1) };
+                // Named `<kind> <checkout> <n>` until it is shown as `name`, Orca's slug of it its
+                // path (`<kind>-<checkout>-<n>`): a sweep in between reads its checkout as
+                // [`Made::of`] does, and leaves it to the stacking that makes it.
                 let (made_as, branch) = (
-                    format!("{} {}{nth}", kind.name(), c.name),
-                    format!("factorium-line/{}-{}{nth}", kind.name(), c.name),
+                    format!("{} {}{}", kind.name(), c.name, nth(" ")),
+                    format!("factorium-line/{}-{}{}", kind.name(), c.name, nth("-")),
                 );
                 let path = orca.worktree(Path::new(&c.path), &made_as, &branch, rev, &comment).map_err(fail("orca"))?;
                 if let Err(e) = orca.show_as(&path, &name) {
