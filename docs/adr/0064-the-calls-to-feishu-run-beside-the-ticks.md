@@ -25,7 +25,14 @@ their limit are two minutes, which the watch reads as a hung daemon.
   queued is not sent and none runs.
 - A sender's failures are tried again by the next, not by the one started
   on the tick that collected them: once a tick, as before.
-- A call over 5 s is named in the tick's `notices` (`slow`, `ms`).
+- The reaction on a message kept for the owner chat is a notice too,
+  queued under its message's key (`react:<id>`) and made by the sender.
+- The listing of the owner's chat for answers no listener heard runs
+  beside the ticks too, one at a time; the pass that collects it handles
+  what it found, each once as before. One that failed is listed again by
+  the next pass, not the one that read it.
+- A call over 5 s is named: a send's in the tick's `notices`, the
+  listing's in its `heard` (`slow`, `ms`).
 - A restart waits until a tick collected the sender. A daemon that dies
   between a send and its record sends it again under the same
   idempotency key: Feishu answers the same message.
@@ -35,8 +42,12 @@ their limit are two minutes, which the watch reads as a hung daemon.
 - A Feishu that does not answer holds no tick: the lines move and workers
   start; the notice goes once it answers.
 - A notice reaches the owner a tick later at most than it would have.
-- Still in the tick: the listing of the owner's chat for answers no
-  listener heard, and the reaction on a message kept for the owner chat.
+- An answer listed from the owner's chat is handled a pass later than
+  it would have been.
 - Scenarios: `a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_once_it_answers`
   and `a_daemon_that_restarts_between_a_send_and_its_record_sends_no_second_message`
-  in `crates/factorium/tests/scenarios/notices.rs`.
+  in `crates/factorium/tests/scenarios/notices.rs`;
+  `a_listing_feishu_holds_holds_no_tick_and_the_answer_it_lists_is_handled_once_it_answers`
+  in `feishu_answers.rs`;
+  `a_message_kept_whose_reaction_feishu_holds_starts_its_turn_and_is_reacted_once_it_answers`
+  in `owner_chat.rs`.
