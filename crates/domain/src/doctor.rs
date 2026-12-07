@@ -73,6 +73,8 @@ pub struct Seen {
     pub owner_chat_failed: Option<crate::owner_chat::Failed>,
     /// The host's memory guard's kills of the last [`KILL_SHOWN`], as its log says them.
     pub kills: Vec<crate::memguard::Kill>,
+    /// Why the host's log could not be read for those kills; none, read.
+    pub kills_unread: Option<String>,
     /// The daemon's children that ended and that it has not reaped.
     pub zombies: usize,
 }
@@ -533,6 +535,14 @@ pub const ZOMBIES_MAX: usize = 3;
 /// Each kill the host's memory guard made in the last [`KILL_SHOWN`]: what it
 /// killed, and the heavy commands that ran then and run still.
 fn kills(seen: &Seen, add: &mut impl FnMut(String, String, &str)) {
+    if let Some(why) = &seen.kills_unread {
+        add(
+            "memguard:unread".into(),
+            format!("{}; reds name no kill of it while this lasts", crate::memguard::unread(why)),
+            "access to the host's log is the owner's to give (a user in admin reads it); factorium does not get \
+             round it. This clears at the first read that goes well",
+        );
+    }
     for k in &seen.kills {
         let ran = seen.queue.running().filter(|e| e.started_at.is_some_and(|t| t <= k.at));
         let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
