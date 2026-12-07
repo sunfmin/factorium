@@ -161,11 +161,23 @@ pub enum Move {
 pub struct InFlight {
     #[serde(rename = "move")]
     pub mv: Move,
-    /// Where it is: its heavy turn (`gating`), its mutants listed (`listing`), its pushes
-    /// (`pushing`), its tag, install and proof (`finishing`).
-    pub phase: String,
+    pub phase: Phase,
     pub since: i64,
     pub holder: String,
+}
+
+/// Where a move in flight is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    /// Its heavy turn: a promotion's gate, a cut's steps.
+    Gating,
+    /// A promotion's mutants listed by slimfit.
+    Listing,
+    /// A green promotion's pushes.
+    Pushing,
+    /// A cut's tag, install and proof.
+    Finishing,
 }
 
 /// What is due: the move, and for a promotion the proving tip it was judged on.

@@ -13,6 +13,7 @@
 use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 
+pub(crate) use factorium_domain::line::Phase;
 use factorium_domain::line::{InFlight, Move};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -22,20 +23,6 @@ use crate::App;
 use crate::beside::Work;
 use crate::data::Data;
 use crate::lock::{self, Taken};
-
-/// Where a move in flight is ([`factorium_domain::line::InFlight`]'s `phase`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Phase {
-    /// Its heavy turn: a promotion's gate, a cut's steps.
-    Gating,
-    /// A promotion's mutants listed by slimfit ([`super::mutants`]).
-    Listing,
-    /// A green promotion's pushes ([`super::push`]).
-    Pushing,
-    /// A cut's tag, install and proof ([`super::cut`]).
-    Finishing,
-}
 
 /// A promotion or a cut of a checkout that runs: its lock across processes, held until it is
 /// recorded, which says who holds it and, once it is under way, its phase and since when. Dropped,
@@ -78,22 +65,14 @@ fn lock_of(data: &Data, checkout: &str, mv: Move) -> PathBuf {
     }
 }
 
-/// The name of a move of the kind `mv`, in the words of a refusal.
-fn named(mv: Move) -> &'static str {
-    match mv {
-        Move::Promote => "promotion",
-        Move::Cut => "cut",
-    }
-}
-
 /// Takes the lock of a move `mv` of `checkout`, naming `holder` and this process; or, held by
 /// another, why it does not run: who holds it.
-pub(crate) fn take(data: &Data, checkout: &str, mv: Move, holder: &str) -> Result<Ticket, String> {
+fn take(data: &Data, checkout: &str, mv: Move, holder: &str) -> Result<Ticket, String> {
     let holder = format!("{holder}, pid {}", std::process::id());
     match lock::take(&lock_of(data, checkout, mv), &holder) {
         Ok(lock) => Ok(Ticket { checkout: checkout.into(), mv, holder, phase: None, lock }),
         Err(taken) => {
-            let what = named(mv);
+            let what = if mv == Move::Promote { "promotion" } else { "cut" };
             let held = match taken {
                 Taken::Held(held) => held.lines().next().unwrap_or_default().to_string(),
                 Taken::Fails(e) => e,
@@ -115,9 +94,8 @@ pub(crate) fn in_flight(data: &Data, checkout: &str) -> Vec<InFlight> {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let mut lines = text.lines();
         let holder = lines.next().unwrap_or_default().to_string();
-        if let Some(said) = lines.next().and_then(|l| serde_json::from_str::<Said>(l).ok()) {
-            let phase = serde_json::to_value(said.phase).ok().and_then(|p| p.as_str().map(String::from));
-            moving.push(InFlight { mv, phase: phase.unwrap_or_default(), since: said.since, holder });
+        if let Some(Said { phase, since }) = lines.next().and_then(|l| serde_json::from_str(l).ok()) {
+            moving.push(InFlight { mv, phase, since, holder });
         }
     }
     moving
