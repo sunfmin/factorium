@@ -1376,7 +1376,7 @@ check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch,
 
 [[promise]]
 name = "landing-moves"
-says = "a landing no gate runs for on a line that has not moved for `stall_bound`"
+says = "a landing no fast gate of its checkout runs or waits for on a line that has not moved for `stall_bound`"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:17"
 check = ["model line-live"]
 
