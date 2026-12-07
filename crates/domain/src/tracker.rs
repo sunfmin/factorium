@@ -110,6 +110,9 @@ pub struct RunRow {
     /// A hold across commands (`worker hold`), not a command.
     #[serde(default)]
     pub hold: bool,
+    /// A gate, a line's or a worker's.
+    #[serde(default)]
+    pub gate: bool,
     pub asked_at: i64,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
@@ -272,8 +275,9 @@ impl Projection for Tracker {
     /// "11": and what it was filed from, read from its title and body when
     /// its event does not keep it.
     /// "12": a heavy run's row holds what it took, by the command it teaches the cost of.
+    /// "13": and whether it is a gate, by its asker.
     fn version(&self) -> u32 {
-        12
+        13
     }
 
     fn tables(&self) -> Vec<Table> {
@@ -372,11 +376,11 @@ impl Projection for Tracker {
                 };
                 match decode(e)? {
                     HeavyEvent::HeavyQueued { ask, at, place } => {
-                        let of = ask.worker.or(ask.lands);
+                        let (of, lands, hold) = (ask.asker.of(), ask.asker.lands(), ask.asker.hold_for().is_some());
                         merge_run(
                             ask.id,
-                            json!({ "entry": ask.id, "what": ask.what, "of": of, "lands": ask.lands.is_some(),
-                                "hold": ask.hold_for.is_some(), "asked_at": place.unwrap_or(at) }),
+                            json!({ "entry": ask.id, "what": ask.what, "of": of, "lands": lands, "hold": hold,
+                                "gate": ask.asker.gate().is_some(), "asked_at": place.unwrap_or(at) }),
                         )
                     }
                     HeavyEvent::HeavyStarted { id, at, load, waited_out, held, bypassed } => merge_run(

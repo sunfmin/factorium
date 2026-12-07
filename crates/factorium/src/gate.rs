@@ -83,19 +83,23 @@ impl App {
             return Ok(Took::Ran(Gated { green: false, tree, recorded: false, ran: Some(ran), ..Gated::default() }));
         }
         let steps = [cmd];
-        let job = |what| Job::gate(what, &here.dir, &steps, limit, holds.clone());
+        let (gate, checkout_) = (heavy::LineJob::Gate(kind), checkout.to_string());
+        let job = |asker, what| Job::gate(asker, what, &here.dir, &steps, limit, holds.clone());
+        let line = |bound_at| heavy::Asker::Line { checkout: checkout_.clone(), job: gate, bound_at };
         let (job, turn) = match at {
-            At::Commit { bound_at, .. } => {
-                (job(heavy::LineJob::Gate(kind).of(checkout)).of(None, bound_at), Turn::Wait)
-            }
+            At::Commit { bound_at, .. } => (job(line(bound_at), gate.label(checkout)), Turn::Wait),
             At::Beside { bound_at, lands, of, .. } => {
                 let turn = Turn::Beside { key: Some(record_key(checkout, &tree, kind)), yields: false, of };
-                (job(heavy::LineJob::Gate(kind).of(checkout)).of(None, bound_at).landing(lands), turn)
+                let asker = match lands {
+                    Some(worker) => heavy::Asker::Landing { checkout: checkout_.clone(), worker, bound_at },
+                    None => line(bound_at),
+                };
+                (job(asker, gate.label(checkout)), turn)
             }
             At::Worktree { worker, number } => {
-                let gate = heavy::LineJob::Gate(kind);
-                let job = job(gate.of(&format!("{checkout}#{number}"))).costs_as(gate.of(checkout));
-                (job.of(Some(worker), None), Turn::Wait)
+                let asker = heavy::Asker::Worker { worker: Some(worker), gate: Some(kind) };
+                let job = job(asker, gate.label(&format!("{checkout}#{number}"))).costs_as(gate.label(checkout));
+                (job, Turn::Wait)
             }
         };
         let done = match self.heavy(job, turn).await? {

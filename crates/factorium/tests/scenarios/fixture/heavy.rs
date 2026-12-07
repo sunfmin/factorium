@@ -6,6 +6,8 @@ use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
+use factorium_domain::admission;
+use factorium_domain::heavy::{Asker, Reading};
 use factum::Uuid;
 
 use super::World;
@@ -193,7 +195,36 @@ pub async fn escaped(dir: &Path) -> Escaped {
     Escaped([grouped, orphan])
 }
 
-/// The id of the heavy entry doctor shows as `what`.
-pub async fn entry(w: &World, what: &str) -> Uuid {
-    w.queued_entry(what).await["id"].as_str().unwrap().parse().unwrap()
+/// The id of the heavy entry doctor shows asked by `asker`.
+pub async fn entry(w: &World, asker: &Asker) -> Uuid {
+    let asker = serde_json::to_value(asker).unwrap();
+    let all = w.heavy().await;
+    let e = all.iter().find(|e| e["asker"] == asker).unwrap_or_else(|| panic!("{asker} is not queued: {all:?}"));
+    e["id"].as_str().unwrap().parse().unwrap()
+}
+
+/// The host's reading at `at`, as the queue is asked with it under the
+/// default settings: room for `free` hundredths of a core, and nothing else
+/// holds a start.
+pub fn room(at: i64, free: u64) -> Reading {
+    let host =
+        admission::Reading { cpu_busy: 89, cores: free, memory_free: 100, disk_free: 1 << 50, ..Default::default() };
+    Reading { host, at, settings: Default::default() }
+}
+
+/// [`room`] with none: the CPU past `cpu_busy_max`.
+pub fn no_room(at: i64) -> Reading {
+    let mut r = room(at, 0);
+    r.host.cpu_busy = 99;
+    r
+}
+
+/// A command run by hand by worker `n`.
+pub fn by_worker(n: u128) -> Asker {
+    Asker::Worker { worker: Some(Uuid::from_u128(n)), gate: None }
+}
+
+/// A line move of `web` (its cut) due by `bound_at`.
+pub fn line_due(bound_at: i64) -> Asker {
+    Asker::Line { checkout: "web".into(), job: factorium_domain::heavy::LineJob::Cut, bound_at: Some(bound_at) }
 }

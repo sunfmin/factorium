@@ -81,7 +81,7 @@ fn present(e: &Entry, rel: impl Fn(i64) -> i64) -> Value {
         "queued_at": rel(e.queued_at),
         "started_at": e.started_at.map_or(-1, &rel),
         "yields": e.yields(),
-        "bound_at": e.ask.bound_at.map_or(-1, &rel),
+        "bound_at": e.ask.asker.bound_at().map_or(-1, &rel),
         "noted": e.session.is_some(),
         "releasing": e.releasing.is_some(),
     })

@@ -74,7 +74,7 @@ impl Load {
     /// within `hold` ms and alive, keeps it from being silent: one waiting
     /// for a resource is waiting, not silent.
     pub(crate) fn worker(&self, worker: Uuid, now: i64, hold: i64) -> Share {
-        let mine = |e: &Entry| e.ask.worker == Some(worker);
+        let mine = |e: &Entry| e.ask.asker.worker() == Some(worker);
         let (held, tag) = (self.granted(mine), Some(worker.to_string()));
         let procs: Vec<_> = self.procs.iter().filter(|p| p.worker == tag && !held.contains(&p.pid)).collect();
         let cpu = procs.iter().map(|p| p.cpu).sum::<f64>();

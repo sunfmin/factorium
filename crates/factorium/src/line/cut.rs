@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::heavy::{Ends, LineJob};
+use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Lines, next_version};
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
@@ -112,7 +112,7 @@ impl App {
         );
         let here = self.work_dir(c, LineDir::Cut, 0, &format!("{} {version}", c.name), &about, &base)?;
         // The steps share the work dir, so they take one turn of the queue.
-        let job = Job::cut(LineJob::Cut.of(&c.name), &here.dir, &cut.steps, &version, cut.limit).of(None, bound_at);
+        let job = Job::cut(&c.name, bound_at, &here.dir, &cut.steps, &version, cut.limit);
         let key = format!("cut:{}:{version}:{base}", c.name);
         let (checkout, dir, steps) = (c.name.clone(), here.dir.clone(), cut.steps.clone());
         let cutting = Cutting { checkout, dir, version, base, steps, by_hand, lock };

@@ -6,9 +6,8 @@ use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::heavy::Queue;
+use crate::heavy::{Asker, Queue};
 use crate::issue::{Issue, Status as IssueStatus};
-use crate::worker::Status;
 use crate::{command, id};
 
 /// The id of the stream of `checkout`'s idle work.
@@ -16,18 +15,15 @@ pub fn idle_id(checkout: &str) -> Uuid {
     id(&format!("idle:{checkout}"))
 }
 
-/// What the queue calls idle work: this, then its checkout.
-const JOB: &str = "idle work of ";
-
-/// What the queue calls the idle work of `checkout`.
+/// The label of the idle work of `checkout`, as its entry's `what` shows it.
 pub fn job(checkout: &str) -> String {
-    format!("{JOB}{checkout}")
+    format!("idle work of {checkout}")
 }
 
 /// The idle work the queue holds, waiting or running, if any: the host runs
 /// one at a time, however it was started.
 pub fn queued(queue: &Queue) -> Option<&crate::heavy::Entry> {
-    queue.entries.iter().find(|e| e.ask.what.starts_with(JOB))
+    queue.entries.iter().find(|e| matches!(e.ask.asker, Asker::Idle { .. }))
 }
 
 /// One run that ended: when it started, on which base tip, and how it went.
@@ -64,19 +60,6 @@ impl Idle {
     pub fn red(&self) -> Option<&Run> {
         self.last.as_ref().filter(|r| !r.green)
     }
-}
-
-/// Whether the host is idle, or why not: no live worker works (each waits
-/// for the watch), the `host` queue holds nothing, and the host has room.
-pub fn host_idle(workers: &[Status], queue: &Queue, room: Result<(), String>) -> Result<(), String> {
-    if workers.iter().any(|s| *s != Status::Waiting && *s != Status::Ended) {
-        return Err("a worker works".into());
-    }
-    // A named resource held or waited for (a device) loads nothing of the host's.
-    if let Some(e) = queue.entries.iter().find(|e| e.asks_for(crate::heavy::HOST)) {
-        return Err(format!("the heavy queue holds `{}`", e.ask.what));
-    }
-    room
 }
 
 #[derive(Serialize, Deserialize)]

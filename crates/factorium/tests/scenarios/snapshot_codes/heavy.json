@@ -1,21 +1,79 @@
 {
-  "code": "1",
+  "code": "2",
   "state": {
     "entries": [
       {
-        "id": "01900000-0000-7000-8000-000000000001", "what": "fast gate of web", "pid": 4304, "worker": "01900000-0000-7000-8000-000000000002", "program": true, "bound_at": 900,
-        "rules": "0.1.0", "resources": ["phone"], "slots": { "phone": 1 }, "hold_for": 60000,
-        "window": { "from": 1320, "to": 420, "offset": 540 }, "lands": "01900000-0000-7000-8000-000000000003", "urgent": true,
-        "costs_as": "fast gate of web", "cost": 620,
-        "queued_at": 1000, "started_at": 1100, "session": 7, "releasing": { "gone": "its session ended" },
-        "start_load": { "load": 120, "cpu_busy": 40 }, "waited_out": true, "end_load": { "load": 90, "cpu_busy": 35 }
+        "id": "01900000-0000-7000-8000-000000000001",
+        "what": "hold of phone",
+        "pid": 4304,
+        "rules": "0.1.0",
+        "resources": [
+          "phone"
+        ],
+        "slots": {
+          "phone": 1
+        },
+        "urgent": true,
+        "costs_as": "fast gate of web",
+        "cost": 620,
+        "queued_at": 1000,
+        "started_at": 1100,
+        "session": 7,
+        "releasing": {
+          "gone": "its session ended"
+        },
+        "start_load": {
+          "load": 120,
+          "cpu_busy": 40
+        },
+        "waited_out": true,
+        "end_load": {
+          "load": 90,
+          "cpu_busy": 35
+        },
+        "asker": {
+          "by": "hold",
+          "worker": "01900000-0000-7000-8000-000000000002",
+          "hold_for": 60000,
+          "window": {
+            "from": 1320,
+            "to": 420,
+            "offset": 540
+          }
+        }
       }
     ],
     "rules": "0.1.0",
-    "left": [ { "what": "tests", "worker": "01900000-0000-7000-8000-000000000002", "program": false, "queued_at": 1000, "left_at": 1200 } ],
-    "slots": { "phone": 1 },
-    "given_back": [ { "resource": "phone", "entry": "01900000-0000-7000-8000-000000000001", "what": "soak", "worker": "01900000-0000-7000-8000-000000000002", "why": "held past its hold", "at": 1300 } ],
-    "halt": ["web#1"],
-    "halt_for": ["01900000-0000-7000-8000-000000000003"]
+    "left": [
+      {
+        "what": "tests",
+        "queued_at": 1000,
+        "left_at": 1200,
+        "asker": {
+          "by": "worker",
+          "worker": "01900000-0000-7000-8000-000000000002",
+          "gate": "fast"
+        }
+      }
+    ],
+    "slots": {
+      "phone": 1
+    },
+    "given_back": [
+      {
+        "resource": "phone",
+        "entry": "01900000-0000-7000-8000-000000000001",
+        "what": "soak",
+        "worker": "01900000-0000-7000-8000-000000000002",
+        "why": "held past its hold",
+        "at": 1300
+      }
+    ],
+    "halt": [
+      "web#1"
+    ],
+    "halt_for": [
+      "01900000-0000-7000-8000-000000000003"
+    ]
   }
 }

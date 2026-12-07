@@ -4,6 +4,8 @@
 //! `unqueue`d mutation runs ran on, and their `cargo-mutants` had left the
 //! tree).
 
+use factorium_domain::heavy::Asker;
+
 use crate::fixture::{STUCK, World, entry, escaped, escaping};
 
 #[tokio::test]
@@ -14,7 +16,7 @@ async fn unqueue_ends_a_running_entrys_whole_process_tree_and_its_waiter_says_so
     let cli = w.run();
     let owner = async {
         let pids = escaped(&dir).await;
-        let id = entry(&w, &line).await;
+        let id = entry(&w, &Asker::default()).await;
         let unqueued = w.run().unqueue(id).await.unwrap();
         assert_eq!(unqueued["ended"], true, "{unqueued}");
         // Ended by the time unqueue answers, not once its waiter looks.

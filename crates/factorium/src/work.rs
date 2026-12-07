@@ -12,9 +12,10 @@ use serde_json::json;
 
 use crate::duplicates::Distinct;
 use crate::gate::At;
-use crate::heavy::{Asker, Exclusive};
+use crate::heavy::Exclusive;
 use crate::session::Session;
 use crate::{Answer, App, Refusal, fail};
+use factorium_domain::heavy::Asker;
 
 /// Which live workers [`App::live`] accepts: never one not started
 /// (`no_worker`) or ended (`ended`); `Working`, not one waiting (`waiting`).
@@ -231,7 +232,7 @@ impl App {
     /// [`App::worker_exclusive`] as `how` says: at background priority, or
     /// holding a resource the repo declares, for as long as it declares.
     pub async fn worker_exclusive_as(&self, worker: Option<Uuid>, dir: &Path, cmd: &str, how: Exclusive) -> Answer {
-        self.exclusive(Asker::Worker(worker), dir, cmd, how).await
+        self.exclusive(Asker::Worker { worker, gate: None }, dir, cmd, how).await
     }
 
     /// [`App::worker_exclusive`] at background priority: for work whose

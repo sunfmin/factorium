@@ -11,10 +11,9 @@
 //! `factorium idle` runs it all now, in its own process, waiting its turn:
 //! it too yields to nothing, and is recorded and files its tasks the same way.
 
-use factorium_domain::admission;
 use factorium_domain::checkout::Checkout;
-use factorium_domain::heavy::{Heavy, queue_id};
-use factorium_domain::idle::{self, Idles, RecordIdle, Run, ToFile, host_idle, idle_id};
+use factorium_domain::heavy::{self, Heavy, queue_id};
+use factorium_domain::idle::{self, Idles, RecordIdle, Run, ToFile, idle_id};
 use factorium_domain::issue::Open;
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::tracker::{self, WorkerRow};
@@ -55,7 +54,7 @@ impl App {
     /// it was unqueued, or gave way as the host is no longer idle, the `live` workers busy.
     pub(crate) async fn idle_check(&self, live: &[WorkerRow]) -> Answer<Option<Value>> {
         let workers: Vec<_> = live.iter().map(|w| w.state.status).collect();
-        let busy = host_idle(&workers, &Default::default(), Ok(())).is_err();
+        let busy = heavy::working(&workers).is_err();
         let Some((idle, ended)) = self.beside::<Running>(|_| true, busy).await?.pop() else {
             return Ok(None);
         };
@@ -133,7 +132,8 @@ impl App {
             return Ok(None);
         }
         let workers: Vec<_> = live.iter().map(|w| w.state.status).collect();
-        let idle = host_idle(&workers, &load.queue, admission::room(&load.reading(), settings).map(|_| ())).is_ok();
+        let at = heavy::Reading { host: load.reading(), at: self.now(), settings: settings.clone() };
+        let idle = load.queue.idle(&workers, &at).is_ok();
         // Due by what the base declared as last fetched: no fetch while none is due.
         let mut due = Vec::new();
         for c in checkouts.iter().filter(|c| !c.idle_off) {
@@ -154,7 +154,7 @@ impl App {
         let Some(idle) = self.idle_ready(c, overdue).await? else { return Ok(None) };
         let (checkout, tip, dir, steps) =
             (idle.checkout.clone(), idle.tip.clone(), idle.dir.clone(), idle.steps.clone());
-        let job = Job::idle(idle::job(&checkout), &dir, &steps, idle.limit);
+        let job = Job::idle(&checkout, &dir, &steps, idle.limit);
         let turn = Turn::Beside { key: None, yields: !overdue, of: Box::new(idle) };
         if let Took::Waits = self.heavy(job, turn).await? {
             let _ = self.work_dir_done(LineDir::Idle, &checkout, &dir);
@@ -208,7 +208,7 @@ impl App {
             );
             return Err(Refusal::new("no_idle", why));
         };
-        let job = Job::idle(idle::job(&c.name), &idle.dir, &idle.steps, idle.limit);
+        let job = Job::idle(&c.name, &idle.dir, &idle.steps, idle.limit);
         let rans = self.heavy(job, Turn::Wait).await?.waited().rans;
         self.idle_ran(idle, rans).await
     }

@@ -45,8 +45,8 @@ pub enum Held {
 }
 
 impl Held {
-    /// The kind of a reason the host's reading gave (`admission::room`,
-    /// `admission::calm`): each starts with what it lacks, `cpu: …`.
+    /// The kind of a reason the host's reading gave (`Reading::room`,
+    /// `Reading::calm`): each starts with what it lacks, `cpu: …`.
     pub fn of_reading(why: &str) -> Held {
         match why.split(':').next() {
             Some("disk") => Held::Disk,
