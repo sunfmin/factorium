@@ -246,4 +246,10 @@ async fn a_follow_up_given_another_issue_of_its_checkout_still_waits_for_its_wor
     let how = factorium::Filing { blocked_by: std::slice::from_ref(&other), ..Default::default() };
     let filed = w.app.worker_file(worker, "web", "after both", "body", how).await.unwrap();
     assert_eq!((filed["number"].clone(), filed["blocked_by"].clone()), (json!(3), json!([2, 1])));
+
+    // A time to wait for names no issue: it stands in for none either.
+    let later = Wait::new(Blocker::NotBefore(w.app_now() + 60_000), "after the night's runs");
+    let how = factorium::Filing { blocked_by: std::slice::from_ref(&later), ..Default::default() };
+    let filed = w.app.worker_file(worker, "web", "after it, later", "body", how).await.unwrap();
+    assert_eq!((filed["number"].clone(), filed["blocked_by"].clone()), (json!(4), json!([1])));
 }

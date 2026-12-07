@@ -222,3 +222,33 @@ async fn a_follow_reply_that_fails_is_tried_each_tick_counted_in_doctor_and_past
     assert_eq!(notices["follows"], json!({ "open": 1, "replies": 0 }));
     crate::notices::fails_then_found(&w, "notice:follow:om_m1/not_taken").await;
 }
+
+#[tokio::test]
+async fn a_follow_s_later_reply_waits_for_the_one_before_it_that_failed_and_both_go_in_order() {
+    let (w, card) = asked(true).await;
+    w.feed(MESSAGES, &message("om_m1", OWNER, Some(&card), "go on", 1));
+    w.tick().await;
+    assert_eq!(replied_to(&w, "om_m1").len(), 1, "the receipt alone");
+    let recalled = |gone: bool| {
+        let lark = w.host.lark.lock().unwrap();
+        let ids = &mut lark.listeners.lock().unwrap().ids;
+        if gone { ids.remove("om_m1") } else { ids.insert("om_m1".into()) }
+    };
+    // Feishu refuses who took it; then the worker comments.
+    recalled(true);
+    let wk = taken(&w, 1).await;
+    w.tick().await;
+    w.app.worker_comment(id(&wk), "on it").await.unwrap();
+    w.tick().await;
+    w.tick().await;
+    let notices = w.doctor().await["notices"].clone();
+    let failing: Vec<_> = notices["failing"].as_object().unwrap().keys().cloned().collect();
+    assert_eq!(failing, ["follow:om_m1/taken"], "the comment's is not tried before it: {notices}");
+
+    recalled(false);
+    w.tick().await;
+    w.tick().await;
+    let said = replied_to(&w, "om_m1");
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[1].starts_with("web#1 由 worker ") && said[2].contains("on it"), "in order: {said:?}");
+}
