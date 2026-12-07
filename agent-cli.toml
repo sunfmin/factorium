@@ -1,8 +1,9 @@
 # factorium is a tool made by hand, before `agent-cli new`: no skeleton, no
-# capability (`agent-cli help alignment`).
+# capability (`agent-cli help alignment`). packaging/release.sh builds the
+# macOS universal binary alone (docs/adr/0004, `agent-cli help release`).
 name = "factorium"
 with = []
-release = true
+release = "macos"
 
 # Its crates carry no Flux specs: scenarios and mutation hold the rules.
 [[departure]]
