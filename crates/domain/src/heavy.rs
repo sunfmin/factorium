@@ -137,6 +137,21 @@ pub fn cost(runs: &[Used]) -> Option<u64> {
     (sum(|u| u.cpu_ms) * 100).checked_div(sum(|u| u.took_ms))
 }
 
+/// How long a command's runs take at most, at their 90th percentile, for it
+/// to pass the line: 30 s, ms
+/// (docs/adr/0060-a-short-command-passes-the-heavy-line.md).
+pub const SHORT_MS: u64 = 30_000;
+
+/// Whether a command whose last runs took `runs` is short: [`LEARNS_FROM`]
+/// of them measured, the 90th percentile of their time (nearest rank) under
+/// [`SHORT_MS`]. With fewer it is not: nothing says it is short.
+pub fn short(runs: &[Used]) -> bool {
+    let mut took: Vec<u64> = runs.iter().map(|u| u.took_ms).collect();
+    took.sort_unstable();
+    let rank = (took.len() * 9).div_ceil(10);
+    took.len() >= LEARNS_FROM && took.get(rank.saturating_sub(1)).is_some_and(|p90| *p90 < SHORT_MS)
+}
+
 /// How a hold given back while its worker's own commands ran inside it
 /// ends, once the last of them ends.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -592,6 +607,15 @@ impl Queue {
         self.held_back(id, room, calm, at, now).map_err(|(_, why)| why)
     }
 
+    /// Whether the waiting `id` passes the line at `now`: a short command
+    /// asking for [`HOST`] alone, not passed over, while memory and disk hold
+    /// no start (`unheld`, [`crate::admission::admit`]). The CPU's room holds
+    /// it not: it is gone before a reading would show it.
+    pub fn passes(&self, id: Uuid, unheld: bool, now: i64) -> bool {
+        let short = |e: &&Entry| e.ask.id == id && e.ask.short && e.asks() == [HOST];
+        unheld && self.waiting().find(short).is_some_and(|e| self.passed_over(e, now).is_none())
+    }
+
     /// [`Queue::may_start`], with the kind of why not.
     pub fn held_back(
         &self,
@@ -804,6 +828,9 @@ pub enum HeavyEvent {
         /// Each time the queue began holding it for another kind of reason while it waited.
         #[serde(default)]
         held: Vec<HeldFrom>,
+        /// It passed the line, a short command ([`Queue::passes`]).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        bypassed: bool,
     },
     /// A running hold given back while its worker's own commands run
     /// inside it: it ends when the last of them ends.
@@ -978,6 +1005,11 @@ pub struct Ask {
     /// no run to learn it from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cost: Option<u64>,
+    /// A command run by hand that was [`short`] as it was queued: asking for
+    /// [`HOST`] alone, it starts at once, passing the line and the CPU's
+    /// room, while memory and disk hold no start ([`Queue::passes`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub short: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1018,6 +1050,10 @@ pub struct Begin {
     /// The host's reading `room` and `calm` were read from, kept as the start's.
     #[serde(default)]
     pub load: Option<HostLoad>,
+    /// Memory and disk hold no start, by that reading
+    /// ([`crate::admission::admit`]): a short command passes the line.
+    #[serde(default)]
+    pub unheld: bool,
 }
 
 command!(StartHeavy, "heavy.start", Heavy, Begin, |_p| queue_id(), |s, p, now| {
@@ -1025,14 +1061,15 @@ command!(StartHeavy, "heavy.start", Heavy, Begin, |_p| queue_id(), |s, p, now| {
         let why = format!("asks under the rules of {}, which {} replaced", p.rules, s.rules);
         return no("stale", why);
     }
-    match s.held_back(p.id, p.room.clone(), p.calm.clone(), p.at, now.0) {
+    let bypassed = s.passes(p.id, p.unheld, now.0);
+    match if bypassed { Ok(()) } else { s.held_back(p.id, p.room.clone(), p.calm.clone(), p.at, now.0) } {
         Ok(()) => {
             // Holding the host, past `memory_used_max_mib` it starts only once it waited out `queue_wait_bound`:
             // beside anything holding the host a start needs room, which that reading denies.
             let host = |e: &Entry| e.ask.id == p.id && e.asks_for(HOST) && !s.covered(e, HOST);
-            let waited_out = p.calm.is_err() && s.entries.iter().any(host);
+            let waited_out = !bypassed && p.calm.is_err() && s.entries.iter().any(host);
             let held = s.waiting().find(|e| e.ask.id == p.id).map(|e| e.held.clone()).unwrap_or_default();
-            Ok(vec![HeavyEvent::HeavyStarted { id: p.id, at: now.0, load: p.load, waited_out, held }])
+            Ok(vec![HeavyEvent::HeavyStarted { id: p.id, at: now.0, load: p.load, waited_out, held, bypassed }])
         }
         // Held, it waits: recorded only as the kind of reason changes, not at every ask.
         Err((kind, _)) => {

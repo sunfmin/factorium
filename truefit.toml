@@ -686,6 +686,23 @@ now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
 last = 'r.last'
 
+# A short command run by hand passes the line
+# (docs/adr/0060-a-short-command-passes-the-heavy-line.md): heavy-starts'
+# waiters, each of which may be short.
+[[model]]
+name = "heavy-short"
+spec = "models/HeavyQueue.tla"
+config = "models/HeavyShort.cfg"
+limit = 120
+commit = "COMMIT"
+covers = [
+  { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::exclusive" },
+  { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "short, EnqueueHeavy" },
+  { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy, admission::admit)" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, Queue::passes, Queue::may_start" },
+  { action = "ShortAtOnce", file = "crates/domain/src/heavy.rs", function = "Queue::passes, StartHeavy" },
+]
+
 # The bound of memory used (docs/adr/0056-a-red-names-the-host-s-memory-guard-s-kills.md):
 # heavy-starts' rule with a wait for a calm reading, in two waiters, so
 # heavy-starts keeps its time; its traces are heavy-starts' shape
@@ -1167,6 +1184,13 @@ name = "accounted"
 says = "The first of the line starts beside what runs while the CPU read, the cost of each command started since that reading and its own cost stay at or under `cpu_busy_max` (90%)"
 source = "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:22"
 check = ["model heavy-starts"]
+
+[[promise]]
+name = "short-at-once"
+says = "A short command starts at once: no line, no CPU room"
+source = "docs/adr/0060-a-short-command-passes-the-heavy-line.md:24"
+check = ["model heavy-short"]
+why = "factorium has no `truefit sim`: the model checks every order the waiters can ask in, which is what a sim would sample"
 
 [[promise]]
 name = "calm"

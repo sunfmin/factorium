@@ -76,6 +76,7 @@ CONSTANTS
     Default,    \* hold_default: what a command, which declares none, is read to hold
     Urgent,     \* whether issues are marked urgent, and halt the queue, and a
                 \* landing's gate is told from other line moves
+    Shorts,     \* whether a command run by hand may be short (ADR 0060)
     Bug         \* "none", or a broken variant
 
 None == -1
@@ -91,10 +92,11 @@ Absent == [in |-> FALSE, queued_at |-> None, started_at |-> None,
 \* What entry i asks for, as heavy::Entry holds it besides: its resources,
 \* its declared hold (None: a command), its window's opening (None: any
 \* time), its worker (NoWorker: none), its urgent mark, whether it is a
-\* landing's gate (`lands`), and the CPU it is read to take (`cost`).
+\* landing's gate (`lands`), the CPU it is read to take (`cost`), and
+\* whether it is a short command run by hand (`short`).
 NoWorker == ""
 NoAsk == [res |-> {"host"}, hold |-> None, win |-> None, worker |-> NoWorker, urgent |-> FALSE,
-          lands |-> FALSE, cost |-> 1]
+          lands |-> FALSE, cost |-> 1, short |-> FALSE]
 
 VARIABLES
     q,           \* q[i]: entry i (Absent when the queue holds none)
@@ -292,11 +294,21 @@ HostMay(i, busy, calm, read, t) ==
            /\ IF Bug = "head_waits" THEN t - q[i].queued_at > Wait ELSE WaitedOut(i, t)
     ELSE FitsC(i, busy, read, t)
 
+\* Queue::passes (ADR 0060): a short command asking for "host" alone
+\* starts at once, line and room or not, while memory and disk hold no start.
+\* A reading here tells the memory apart only with nothing holding "host"
+\* (Readings): beside what does, one past the bound may be the disk's, which
+\* the code holds a short one on and this lets start. Broken
+\* (`short_queues`), it waits its turn.
+Passes(i, calm) == ask[i].short /\ Res(i) = {"host"} /\ calm /\ Bug # "short_queues"
+
 \* Queue::may_start: "start", or "wait": not passed over, and next in each
 \* of its resources' queues it is not covered in, all at once, by each
 \* one's rule: "host"'s room; a named one's slots (a full one is passed over).
+\* A short one passes them (Passes).
 MayStart(i, busy, calm, read, t) ==
     IF PassedOver(i, t) \/ (Bug = "full_holds" /\ FullC(i)) THEN "wait"
+    ELSE IF Passes(i, calm) THEN "start"
     ELSE IF \A r \in Res(i) : CoveredC(i, r)
                 \/ (r = "host" /\ HostMay(i, busy, calm, read, t))
                 \/ (r # "host" /\ NextIn(r, t) = i)
@@ -352,7 +364,8 @@ Entry(t, yields, bound) == [Absent EXCEPT !.in = TRUE, !.queued_at = t,
 \* hold`) declares how long it holds, asks for named ones alone, and may
 \* name its window. A line move may be a landing's gate (`lands`). A
 \* worker's entry (one that yields) or a landing's gate is marked urgent
-\* if its issue is.
+\* if its issue is. A command run by hand (a CLI run, no line move, no
+\* hold) may be short.
 Arrive(i, kind, r, yields, bound, a) ==
     /\ waiter[i].phase = "none"
     /\ kind = "beside" => ~yields /\ bound = None
@@ -363,6 +376,7 @@ Arrive(i, kind, r, yields, bound, a) ==
     /\ a.win # None => a.hold # None
     /\ a.lands => Urgent /\ kind = "wait" /\ ~yields
     /\ a.urgent => Urgent /\ (yields \/ a.lands)
+    /\ a.short => kind = "wait" /\ bound = None /\ a.hold = None /\ ~a.lands
     /\ \E t \in Times :
         /\ now' = t
         /\ q' = [q EXCEPT ![i] = Entry(t, yields, bound)]
@@ -558,7 +572,8 @@ Release(i) ==
 \* What an entry may ask for; marked urgent, or a landing's gate, only under Urgent.
 Flags == IF Urgent THEN BOOLEAN ELSE {FALSE}
 AskOf == [res : Asks, hold : {None} \cup Holds, win : {None} \cup Opens,
-          worker : {NoWorker} \cup Workers, urgent : Flags, lands : Flags, cost : Costs]
+          worker : {NoWorker} \cup Workers, urgent : Flags, lands : Flags, cost : Costs,
+          short : IF Shorts THEN BOOLEAN ELSE {FALSE}]
 
 \* Any process, of any kind and rules, asking for anything, for any free id.
 Arrives ==
@@ -677,7 +692,7 @@ Prior(a, b, t) ==
 \* landing's gate (this one) goes ahead of.
 GivesWay(i) == q[i].yields \/ ask[i].lands
 InOrder ==
-    [][ Started =>
+    [][ Started /\ ~ask[Who].short =>
         \A r \in Res(Who) : Covered(Who, r) \/
             \A j \in InLine(r, At) \ {Who} :
                 \/ Prior(Who, j, At)
@@ -693,7 +708,7 @@ InOrder ==
 \* leaves it in the line.)
 LineAhead ==
     \A i \in Ids :
-        (StartedBy(i) /\ GivesWay(i) /\ ~Overdue(i, last.t)) =>
+        (StartedBy(i) /\ ~ask[i].short /\ GivesWay(i) /\ ~Overdue(i, last.t)) =>
             \A r \in Res(i) : Covered(i, r) \/ ~\E j \in InLine(r, last.t) : Overdue(j, last.t)
 
 \* An urgent entry goes ahead of workers' and programs' waiting entries
@@ -701,14 +716,14 @@ LineAhead ==
 \* marked waits in its line.
 UrgentAhead ==
     \A i \in Ids :
-        (StartedBy(i) /\ GivesWay(i) /\ ~ask[i].urgent /\ ~Overdue(i, last.t)) =>
+        (StartedBy(i) /\ ~ask[i].short /\ GivesWay(i) /\ ~ask[i].urgent /\ ~Overdue(i, last.t)) =>
             \A r \in Res(i) : Covered(i, r) \/ ~\E j \in InLine(r, last.t) : ask[j].urgent
 
 \* A landing's gate goes ahead of workers' and programs' waiting entries
 \* not marked urgent: none of those starts while one waits in its line.
 LandingAhead ==
     \A i \in Ids :
-        (StartedBy(i) /\ q[i].yields /\ ~ask[i].urgent) =>
+        (StartedBy(i) /\ ~ask[i].short /\ q[i].yields /\ ~ask[i].urgent) =>
             \A r \in Res(i) : Covered(i, r) \/ ~\E j \in InLine(r, last.t) : ask[j].lands
 
 \* With nothing else holding "host", one asking for it starts only on a
@@ -731,10 +746,18 @@ OutWaited ==
 
 \* It starts one beside what holds "host" only while the CPU read, the cost
 \* of each started since that reading's window began and its own cost are at
-\* or under the bound.
+\* or under the bound; but a short one (ShortAtOnce).
 Accounted ==
     \A i \in Ids :
-        (StartedBy(i) /\ "host" \in Res(i) /\ ~IdleBut(i)) => Fits(i, last.busy, last.read)
+        (StartedBy(i) /\ ~ask[i].short /\ "host" \in Res(i) /\ ~IdleBut(i)) => Fits(i, last.busy, last.read)
+
+\* A short command run by hand, asking for "host" alone under the daemon's
+\* rules, starts when it asks while memory and disk hold no start (a calm
+\* reading), whatever runs and waits and the CPU (ADR 0060).
+ShortAtOnce ==
+    [][ (/\ Asked /\ q[Who].started_at = None /\ ask[Who].short /\ Res(Who) = {"host"}
+         /\ waiter[Who].rules >= rules /\ last'.calm)
+        => q'[Who].started_at # None ]_vars
 
 \* `slots = n`: n holders at most. A start takes a slot of each named
 \* resource it asks for (but those its worker's hold holds) only while one
@@ -877,6 +900,7 @@ BrokenVariants == [
     no_halt          |-> "Halt",         \* a halt never cuts short
     no_urgent        |-> "UrgentAhead",  \* the urgent mark is not read in the line
     urgent_first     |-> "LineAhead",    \* an urgent one goes ahead of a line move past its bound
-    no_lands         |-> "LandingAhead"    \* a landing's gate is ranked as another line move
+    no_lands         |-> "LandingAhead",   \* a landing's gate is ranked as another line move
+    short_queues     |-> "ShortAtOnce"     \* a short command waits its turn (before ADR 0060)
 ]
 =============================================================================
