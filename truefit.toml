@@ -1183,7 +1183,7 @@ check = ["test an_issue_s_worker_starts_as_its_role_on_its_account_and_its_time_
 name = "used-up-account-waits"
 says = "its issue waits, behind ready issues that can start, and holds admission (`kit: …`, the pick's reasons) only when none can"
 source = "docs/adr/0009-accounts-are-stablehands.md:26"
-check = ["test every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_start, while_the_pick_answers_none_the_issue_waits_until_its_until"]
+check = ["test an_issue_whose_account_is_used_up_waits_behind_those_that_can_start, memory_disk_and_the_kit_each_hold_the_tick_and_doctor_names_them, while_the_pick_answers_none_the_issue_waits_until_its_until"]
 
 [[promise]]
 name = "admission-from-readings"
