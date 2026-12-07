@@ -154,3 +154,27 @@ fn an_inbox_card_s_key_and_a_look_s_read_back_as_kept() {
     assert_eq!(Key::from(Key::Inbox(1_700_000_000_000).to_string()), Key::Inbox(1_700_000_000_000));
     assert_eq!(Key::from(Key::Look(7).to_string()), Key::Look(7));
 }
+
+#[tokio::test]
+async fn text_items_waiting_are_counted_apart_from_the_pictures_and_an_older_lightbox_s_none_read_as_none() {
+    let w = World::new();
+    owner_set(&w).await;
+    let now = w.clock.now();
+    let mut texts = project("github.com/sunfmin/trot-cli", 0, now - HOUR, json!([]));
+    texts["pending"] = json!({ "new": 0, "changed": 0, "unjudged": 0, "text": 2 });
+    // An older lightbox's `pending`, without `text`.
+    let older = project("github.com/sunfmin/rollmind", 4, now - HOUR, json!([]));
+    inbox(&w, vec![texts, older]);
+    w.tick().await;
+    let sent = cards(&w);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let card = &sent[0].1;
+    assert!(card.contains("**github.com/sunfmin/trot-cli**　2 条文字"), "text items, not 0 pictures: {card}");
+    assert!(!card.contains("0 张"), "{card}");
+    assert!(card.contains("**github.com/sunfmin/rollmind**　5 张 · "), "pictures alone: {card}");
+    assert!(!card.contains("0 条文字"), "{card}");
+    let projects = w.doctor().await["reviews"]["projects"].clone();
+    let counts: Vec<_> =
+        projects.as_array().unwrap().iter().map(|p| (p["pictures"].clone(), p["texts"].clone())).collect();
+    assert_eq!(counts, [(json!(0), json!(2)), (json!(5), json!(0))], "{projects}");
+}
