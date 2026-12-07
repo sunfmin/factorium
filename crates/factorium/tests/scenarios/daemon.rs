@@ -226,10 +226,9 @@ async fn a_daemon_with_more_than_a_few_zombie_children_is_a_finding() {
     // Its children running, and zombies of another parent, are none of its.
     let mut procs = vec![child(10, daemon, false), child(11, 4242, true), child(12, 4242, true)];
     procs.extend((20..23).map(|pid| child(pid, daemon, true)));
-    *w.host.procs.lock().unwrap() = procs.clone();
-    assert_eq!(w.finding("daemon:zombies").await, None, "3 is a few");
-    procs.push(child(23, daemon, true));
     *w.host.procs.lock().unwrap() = procs;
+    assert_eq!(w.finding("daemon:zombies").await, None, "3 is a few");
+    w.host.procs.lock().unwrap().push(child(23, daemon, true));
     let found = w.finding("daemon:zombies").await.expect("4 zombies of the daemon are a finding");
     assert!(found["what"].as_str().unwrap().contains("4 zombie children"), "{found}");
 }

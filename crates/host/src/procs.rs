@@ -58,26 +58,23 @@ fn parse(line: &str) -> Option<Proc> {
 /// child it has was started by the image it replaced, which held the only
 /// handles to wait on them (a daemon's listeners and gates, when it swaps to
 /// a new binary). Unreaped, each would stay a zombie as long as this process
-/// lives. Answers how many it adopted.
+/// lives.
 #[allow(unsafe_code)]
-pub fn reap_inherited() -> usize {
+pub fn reap_inherited() {
     let me = std::process::id();
     // The system ps, not one first on PATH: a test counts the ticks by that one.
-    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return 0 };
-    let children: Vec<libc::pid_t> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            let pid = words.next()?.parse().ok()?;
-            (words.next()?.parse() == Ok(me)).then_some(pid)
-        })
-        .collect();
-    for &pid in &children {
+    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return };
+    let said = String::from_utf8_lossy(&out.stdout);
+    let children = said.lines().filter_map(|line| {
+        let mut words = line.split_whitespace();
+        let pid: libc::pid_t = words.next()?.parse().ok()?;
+        (words.next()?.parse() == Ok(me)).then_some(pid)
+    });
+    for pid in children {
         // SAFETY: waitpid writes only the status it is handed; `pid` is a
         // child of this process no handle of its own waits on.
         std::thread::spawn(move || unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) });
     }
-    children.len()
 }
 
 /// The live processes of session `session`: what a run started in a
