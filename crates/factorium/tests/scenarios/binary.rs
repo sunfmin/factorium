@@ -533,7 +533,13 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     assert_eq!(hook("factorium spent factorium 198..222 && factorium workers && factorium changes", true), Some(0));
     assert_eq!(hook("factorium decided D1 --overrule x", true), Some(2));
     // Any command's help changes nothing: a worker reads it, but not the command it describes.
-    for help in ["factorium help settings", "factorium settings --help", "factorium issue close -h", "factorium help"] {
+    for help in [
+        "factorium help settings",
+        "factorium settings --help",
+        "factorium issue close -h",
+        "factorium help",
+        "factorium heavy run --help",
+    ] {
         assert_eq!(hook(help, true), Some(0), "{help}");
     }
     for owner in [

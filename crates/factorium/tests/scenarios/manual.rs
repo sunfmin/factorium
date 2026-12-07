@@ -131,3 +131,14 @@ async fn settings_help_says_what_it_answers() {
         assert!(!text.contains(&format!("`{}`", s.name())), "`{}` is named as text: {text}", s.name());
     }
 }
+
+/// `heavy run --help` says how a cut's step (or another line move's) holds
+/// a resource: the named one alone, never `host`, which the move holds, and
+/// within four hold bounds, not the move's `limit`.
+#[test]
+fn heavy_run_s_help_says_how_a_cut_s_step_holds_a_resource() {
+    let help = cli::manual().command_help(&["heavy", "run"]).unwrap();
+    for says in ["a `[cut]` step", "never `host`", "four hold bounds", "not the cut's `limit`"] {
+        assert!(help.contains(says), "`heavy run --help` does not say {says:?}:\n{help}");
+    }
+}

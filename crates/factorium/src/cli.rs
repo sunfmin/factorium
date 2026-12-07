@@ -583,7 +583,9 @@ pub enum WorkerCmd {
 
 #[derive(Subcommand)]
 pub enum HeavyCmd {
-    /// Runs a heavy command once the machine has room, by the queue's rule, beside workers' and gates' (a line move past its bound, and a landing's fast gate, go ahead of it, as of a worker's), at a gate's priority. Exits with its exit code. With `--resource`, it holds those resources instead, all at once, as `worker exclusive --resource` does.
+    /// Runs a heavy command once the machine has room, by the queue's rule, beside workers' and gates' (a line move past its bound, and a landing's fast gate, go ahead of it, as of a worker's), at a gate's priority. Exits with its exit code. With `--resource`, it holds those resources instead, all at once, as `worker exclusive --resource` does. Its limit is four hold bounds (`hold_bound`), a minute at least.
+    ///
+    /// From inside a `[cut]` step (or any other line move's step), name the resource alone, never `host` (named, or by naming none): `factorium heavy run --resource ios-simulator -- <command>`. The move already holds `host` and runs on, and a `--resource` run waits only for a free slot of what it names. Asking for `host`, the step would wait for host room beside its own move's cost, and a move holding `host` while anything waits in host's queue past the hold bound is ended, so the step waits on its own cut. Its limit stays four hold bounds, not the cut's `limit`.
     #[command(verbatim_doc_comment)]
     Run {
         /// Runs it at background priority instead: gates get the CPU first.
