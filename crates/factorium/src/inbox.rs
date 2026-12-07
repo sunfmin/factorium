@@ -39,8 +39,8 @@ impl App {
         Ok(())
     }
 
-    /// Doctor's `reviews`: what `lightbox inbox` answers now, each project with how many
-    /// pictures and text items wait, since when, the reviews agents wait on and whether it is quiet; or why
+    /// Doctor's `reviews`: what `lightbox inbox` answers now, each project with how much there
+    /// is to look at (`to_look`: its `cards`, or its `pictures` from a lightbox that deals none) and text items, since when, the reviews agents wait on and whether it is quiet; or why
     /// it is unread. And when the next inbox card is due: with the next digest, and the next
     /// Monday's for a quiet project.
     pub(crate) fn reviews_view(&self, settings: &Settings, next: i64, read: &Result<Vec<Waiting>, String>) -> Value {
@@ -60,6 +60,8 @@ impl App {
                     .map(|w| {
                         json!({
                             "project": w.project,
+                            "to_look": w.to_look().count(),
+                            "cards": w.cards,
                             "pictures": w.pictures,
                             "texts": w.texts,
                             "since": w.since.map(when::utc),

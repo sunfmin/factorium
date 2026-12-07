@@ -23,12 +23,16 @@ since: (.since|todate)}'`).
 
 - A fifth kind of notice, the **inbox card**: what `lightbox inbox`
   (lightbox on PATH) answers, sent once a day with the digest of Decided
-  records, at `digest_at`. A line a project: how many pictures wait and
-  for how long. No picture and no `127.0.0.1` link, which a phone cannot
+  records, at `digest_at`. A line a project: how much waits and for how
+  long. No picture and no `127.0.0.1` link, which a phone cannot
   open: it says to go back to the computer and run `lightbox open`.
   Text items (lightbox's ADR 0013: expectations an agent wrote, to accept
   or ignore; `pending.text`, none from an older lightbox) are counted
   apart from the pictures, `N 张 · M 条文字`, each only when some wait.
+- What there is to look at is told by `lightbox inbox`'s `cards` (0.1.47
+  on), `N 组`, a flow or screen each; 3022 pictures were 77 cards on
+  2026-12-07; an older lightbox, by its pictures, `N 张`. doctor:
+  `to_look`. Nothing to look at nor awaited: no line.
 - A **look**: a review an agent waits on (`lightbox review`, listed under
   the project's `awaited`) is sent at once, its own card, once by its key
   (ADR 0046), the review's id.
