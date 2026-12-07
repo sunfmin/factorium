@@ -6,7 +6,7 @@ Status: accepted
 
 agent-cli's `crates` rule (`agent-cli help crates`) wants pure crates, one
 effect library crate holding `handle(Request) -> Answer`, and a binary
-crate whose `main.rs` is one line. factorium is split otherwise:
+crate whose main file is one line. factorium is split otherwise:
 
 - `crates/domain` is pure: it reads no clock and touches no host.
   `agent-cli doctor` knows a pure crate only by `[package.metadata.flux]`,
@@ -17,7 +17,7 @@ crate whose `main.rs` is one line. factorium is split otherwise:
   on the other.
 - `crates/factorium` holds `App`, the one entry every command goes through
   ([ADR 0032](0032-tests-only-at-the-outermost-layer.md)), and the binary,
-  whose `main.rs` is the process edge ([ADR 0002](0002-binary-is-the-process-edge.md)).
+  whose `crates/factorium/src/main.rs` is the process edge ([ADR 0002](0002-binary-is-the-process-edge.md)).
 
 ## Decision
 
@@ -35,6 +35,6 @@ Considered, and not taken:
 ## Consequences
 
 - The departure silences the whole rule: doctor no longer reports
-  `main.rs` either, whose shape ADR 0002 decides, nor a further effect crate.
+  `crates/factorium/src/main.rs` either, whose shape ADR 0002 decides, nor a further effect crate.
 - If factorium adopts Flux, or doctor learns of a pure crate without it,
   this is decided again.
