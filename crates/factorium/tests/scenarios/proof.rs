@@ -15,7 +15,8 @@ use crate::fixture::{CLAUDE, LOOK, NEEDS_NEWER, OPENS, STUCK, World, bounded, pr
 
 /// A binary whose `doctor` holds in `dir` ([`World::holds`]) until the scenario releases it, then
 /// runs `answers`: its proof is as slow as the scenario needs, however loaded the host. A tick
-/// that returns before the release did not wait on the proof.
+/// that returns before the release did not wait on the proof; one that waits is red past
+/// [`STUCK`], as `started` never coming, since the tick never returned to look.
 fn held(w: &World, dir: &Path, answers: &str) -> String {
     let holds = w.holds(dir);
     format!("#!/bin/sh\necho \"$2\" >> \"$(dirname \"$0\")/proved\"\n({holds}) || exit 1\n{answers}\n")
