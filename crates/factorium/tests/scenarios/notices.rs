@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 
-use crate::fixture::{CLAUDE, OWNER, World, id, refused};
+use crate::fixture::{CLAUDE, OWNER, World, bounded, id, paused, refused};
 
 /// Every act a card may carry.
 const ACTS: [&str; 7] = ["ready", "close", "comment_ready", "comment", "refile", "overrule", "choose"];
@@ -128,6 +128,77 @@ async fn an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time() {
     again.tick().await.unwrap();
     again.held_ended().await;
     assert_eq!(lark_runs(&w).len(), 1, "sent once, across a restart: {:?}", lark_runs(&w));
+    assert_eq!(w.doctor().await["notices"]["sent"], 1);
+}
+
+/// The ask web#1, its send to Feishu taken and its answer held until the sender returned is
+/// sent; the call takes 6 s of the world's clock.
+async fn ask_held() -> (World, std::sync::mpsc::Sender<()>) {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    owner_set(&w).await;
+    let (hold, starts, end) = paused();
+    let clock = w.clock.clone();
+    *w.host.while_lark.lock().unwrap() = Some(Box::new(move || {
+        hold();
+        clock.advance(6_000);
+    }));
+    w.app.issue_add("web", "Name it", "What do we call the flag?", true, &[]).await.unwrap();
+    let t = bounded("a tick", w.tick_alone()).await;
+    assert!(!t.notices.iter().any(|n| n["sent"].is_string()), "the tick sends nothing itself: {:?}", t.notices);
+    bounded("the send beside the ticks", starts).await.unwrap();
+    assert_eq!(cards(&w).len(), 1, "Feishu took it");
+    assert_eq!(w.doctor().await["notices"]["sent"], 0, "its answer not come");
+    (w, end)
+}
+
+#[tokio::test]
+async fn a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_once_it_answers() {
+    let (w, end) = ask_held().await;
+    w.app.issue_add("web", "Go", "Based on proving 1a2b.\n\nRename the flag.", false, &[]).await.unwrap();
+    let mut started = None;
+    for _ in 0..3 {
+        let t = bounded("a tick while Feishu does not answer", w.tick_alone()).await;
+        assert!(!t.notices.iter().any(|n| n["sent"].is_string()), "{:?}", t.notices);
+        started = started.or(t.started);
+    }
+    assert!(started.is_some(), "a worker starts while Feishu does not answer");
+    assert_eq!(lark_runs(&w).len(), 1, "one sender at a time: {:?}", lark_runs(&w));
+
+    end.send(()).unwrap();
+    bounded("the sender's end", w.app.held_ended()).await;
+    let t = w.tick().await;
+    let ask = |k: &Value| k.as_str().is_some_and(|k| k.starts_with("ask:web#1@"));
+    let sent: Vec<_> = t.notices.iter().filter(|n| ask(&n["sent"])).collect();
+    assert_eq!(sent.len(), 1, "{:?}", t.notices);
+    let slow = t.notices.iter().find(|n| n["slow"].is_string()).expect("the slow call logged");
+    assert!(ask(&slow["slow"]) && slow["ms"] == 6_000, "{slow}");
+    assert_eq!(w.doctor().await["notices"]["sent"], 1);
+    w.tick().await;
+    assert_eq!((cards(&w).len(), lark_runs(&w).len()), (1, 1), "sent once: {:?}", lark_runs(&w));
+}
+
+#[tokio::test]
+async fn a_daemon_that_restarts_between_a_send_and_its_record_sends_no_second_message() {
+    let (w, end) = ask_held().await;
+    // The daemon that sent it is gone before it recorded the send; the next sends it again.
+    let again = w.run();
+    again.tick().await.unwrap();
+    bounded("the next daemon's sender", again.held_ended()).await;
+    let runs = lark_runs(&w);
+    assert_eq!(runs.len(), 2, "sent again, its answer unrecorded: {runs:?}");
+    let key = |r: &str| r.split("--idempotency-key ").nth(1).map(str::to_string);
+    assert_eq!(key(&runs[0]), key(&runs[1]), "under the same key: {runs:?}");
+    assert_eq!(cards(&w).len(), 1, "no second message");
+    assert_eq!(w.doctor().await["notices"]["sent"], 1);
+
+    // The first's answer, late: it records nothing more, and nothing is sent again.
+    end.send(()).unwrap();
+    bounded("the first daemon's sender", w.app.held_ended()).await;
+    again.tick().await.unwrap();
+    bounded("the next daemon's sender", again.held_ended()).await;
+    assert_eq!((cards(&w).len(), lark_runs(&w).len()), (1, 2), "{:?}", lark_runs(&w));
     assert_eq!(w.doctor().await["notices"]["sent"], 1);
 }
 

@@ -1507,6 +1507,9 @@ pub struct FakeHost {
     pub gone: Mutex<bool>,
     /// lark-cli: the cards it delivered to the owner on Feishu.
     pub lark: Mutex<FakeLark>,
+    /// Runs, once, after the next lark-cli call did what it asks and before its answer reaches
+    /// factorium: a call Feishu took and has not answered yet.
+    pub while_lark: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// lightbox: what its inbox answers.
     pub lightbox: Mutex<FakeLightbox>,
     /// How far the host's local time is ahead of UTC, seconds: +09:00.
@@ -1526,7 +1529,7 @@ impl FakeHost {
         let (sleeps_take, while_listing) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
         let (bootstrap_refused, lark, while_upgrading, while_rolesmith) = Default::default();
-        let (lightbox, log) = Default::default();
+        let (lightbox, log, while_lark) = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
             orca,
@@ -1552,6 +1555,7 @@ impl FakeHost {
             sleeps_take,
             gone,
             lark,
+            while_lark,
             lightbox,
             utc_offset: Mutex::new(9 * 3600),
             clock,
@@ -1645,7 +1649,13 @@ impl Programs for FakeHost {
                 }
                 self.rolesmith.lock().unwrap().answer(args)
             }
-            "lark-cli" => self.lark.lock().unwrap().answer(args),
+            "lark-cli" => {
+                let said = self.lark.lock().unwrap().answer(args);
+                // Taken first: a call made while it holds is not held behind its lock.
+                let during = self.while_lark.lock().unwrap().take();
+                during.into_iter().for_each(|d| d());
+                said
+            }
             "lightbox" => self.lightbox.lock().unwrap().answer(args),
             "ps" => Said { ok: true, out: self.brew.lock().unwrap().ps.clone(), err: String::new() },
             "log" => Said { ok: true, out: self.log.lock().unwrap().clone(), err: String::new() },
