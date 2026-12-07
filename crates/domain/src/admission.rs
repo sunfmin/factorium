@@ -32,7 +32,7 @@ pub struct Reading {
 const GIB: u64 = 1 << 30;
 
 /// Why the disk is under its floor, if it is.
-fn low_disk(r: &Reading, s: &Settings) -> Option<String> {
+pub fn low_disk(r: &Reading, s: &Settings) -> Option<String> {
     disk_short(r, s).then(|| {
         // In tenths cut, not rounded: a byte under the floor never reads as the floor.
         let tenths = (r.disk_free as u128 * 10 / GIB as u128) as u64;
@@ -42,7 +42,7 @@ fn low_disk(r: &Reading, s: &Settings) -> Option<String> {
 }
 
 /// Why too little memory is free, if it is.
-fn low_memory(r: &Reading, s: &Settings) -> Option<String> {
+pub fn low_memory(r: &Reading, s: &Settings) -> Option<String> {
     let min = s.get(Setting::MemoryFreeMin);
     (r.memory_free < min).then(|| format!("memory: {}% free, under {min}%", r.memory_free))
 }

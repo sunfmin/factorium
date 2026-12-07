@@ -221,7 +221,7 @@ pub fn no_room(at: i64) -> Reading {
 
 /// A command run by hand by worker `n`.
 pub fn by_worker(n: u128) -> Asker {
-    Asker::Worker { worker: Some(Uuid::from_u128(n)), gate: None }
+    Asker::Worker { worker: Some(Uuid::from_u128(n)), gate: false }
 }
 
 /// A line move of `web` (its cut) due by `bound_at`.

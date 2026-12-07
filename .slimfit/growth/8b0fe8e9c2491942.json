@@ -1,0 +1,10 @@
+{
+  "tree": "d0df4a30a579318dbac7e2a23cd814fac0f01df8+9e392fd99e852a7a",
+  "lines": 73,
+  "serves": "factorium#710",
+  "considered": "Keeping Ask's flags and adding only a kind field (the illegal combinations stay); upcasting old events with factum's upcasts instead of a decode-time reader (a new event version makes an old binary's waiters fail to read the log mid-cut); leaving room/calm in admission.rs (the issue asks they move)",
+  "reviewer": "codex:01a24ef9-e753-7710-890e-dbd8b4ed31d6:default",
+  "author": "claude-code:6fd06a17-834c-562e-9f50-bbc28b5ef641:opus",
+  "cut": "In crates/domain/src/heavy.rs, share the common queue fields between Ask and its legacy decoder with a flattened Serde struct, preserving the wire format. In crates/domain/src/admission.rs and crates/domain/src/heavy.rs, reuse the disk and memory guards directly so Reading::room can check disk, CPU, then memory without partitioning a vector. In crates/domain/src/heavy.rs and crates/domain/src/tracker.rs, replace Asker::gate() with the boolean predicate its only caller needs. The workspace tool was unavailable, so this review is based on the supplied diff.",
+  "answer": "Made two: Reading::room now chains admission's low_disk, low_memory and over_memory directly (no partition), and Asker::gate() became gates() -> bool, the worker variant's gate a bool. Declined the shared flattened struct: Ask's fields would move under a nested struct, rewriting ~30 call sites (a.rules, a.urgent, a.costs_as...) to save about ten declaration lines; and Asked is private, read only at decode."
+}

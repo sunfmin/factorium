@@ -232,7 +232,7 @@ impl App {
     /// [`App::worker_exclusive`] as `how` says: at background priority, or
     /// holding a resource the repo declares, for as long as it declares.
     pub async fn worker_exclusive_as(&self, worker: Option<Uuid>, dir: &Path, cmd: &str, how: Exclusive) -> Answer {
-        self.exclusive(Asker::Worker { worker, gate: None }, dir, cmd, how).await
+        self.exclusive(Asker::Worker { worker, gate: false }, dir, cmd, how).await
     }
 
     /// [`App::worker_exclusive`] at background priority: for work whose

@@ -248,7 +248,7 @@ fn a_command_is_short_by_the_90th_percentile_of_its_last_5_runs() {
 #[test]
 fn past_the_memory_bound_with_nothing_running_the_head_starts_once_the_oldest_waited_out_the_bound() {
     let s = 1_000;
-    let oldest = with(entry(1, 0), |a| a.asker = Asker::Worker { worker: Some(Uuid::from_u128(9)), gate: None });
+    let oldest = with(entry(1, 0), |a| a.asker = Asker::Worker { worker: Some(Uuid::from_u128(9)), gate: false });
     let line = Asker::Line { checkout: "web".into(), job: LineJob::Cut, bound_at: Some(MIN) };
     let cut = with(entry(2, 282 * s), |a| a.asker = line);
     let q = Queue { entries: vec![oldest.clone(), cut.clone()], ..Queue::default() };

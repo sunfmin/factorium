@@ -67,7 +67,7 @@ pub enum Asker {
     Landing { checkout: String, worker: Uuid, bound_at: Option<i64> },
     /// A command run by hand (`worker exclusive`), or the `gate` of a
     /// worker's worktree: by `worker`, none outside a worker's session.
-    Worker { worker: Option<Uuid>, gate: Option<Kind> },
+    Worker { worker: Option<Uuid>, gate: bool },
     /// A worker's hold across commands (`worker hold`), for `hold_for` ms by
     /// its declaration: once granted, it outlives its waiter until `worker
     /// release` or its worker ends; never cut short before then, past it a
@@ -82,7 +82,7 @@ pub enum Asker {
 
 impl Default for Asker {
     fn default() -> Asker {
-        Asker::Worker { worker: None, gate: None }
+        Asker::Worker { worker: None, gate: false }
     }
 }
 
@@ -147,12 +147,11 @@ impl Asker {
         }
     }
 
-    /// The kind of gate it runs, a line's or a worker's, if it runs one.
-    pub fn gate(&self) -> Option<Kind> {
-        match (self, self.line()) {
-            (Asker::Worker { gate, .. }, _) => *gate,
-            (_, Some((_, LineJob::Gate(kind)))) => Some(kind),
-            _ => None,
+    /// Whether it runs a gate, a line's or a worker's.
+    pub fn gates(&self) -> bool {
+        match self {
+            Asker::Worker { gate, .. } => *gate,
+            _ => matches!(self.line(), Some((_, LineJob::Gate(_)))),
         }
     }
 }
@@ -854,10 +853,8 @@ impl Reading {
         let (r, s) = (&self.host, &self.settings);
         let max = s.get(Setting::CpuBusyMax);
         let busy = (r.cpu_busy > max).then(|| format!("cpu: {}% busy, over {max}%", r.cpu_busy));
-        let (disk, memory): (Vec<_>, Vec<_>) =
-            admission::holds(r, s).into_iter().partition(|h| h.kind == crate::start::Kind::Disk);
-        let why = disk.into_iter().map(|h| h.why).chain(busy).chain(memory.into_iter().map(|h| h.why)).next();
-        why.map_or(Ok(()), Err)?;
+        let why = [admission::low_disk(r, s), busy, admission::low_memory(r, s), admission::over_memory(r, s)];
+        why.into_iter().flatten().next().map_or(Ok(()), Err)?;
         // A percent of the CPU is a hundredth of a core for each core.
         Ok(max.saturating_sub(r.cpu_busy).saturating_mul(r.cores))
     }
@@ -1176,7 +1173,7 @@ impl Asked {
         let jobs = [LineJob::Gate(Kind::Fast), LineJob::Gate(Kind::Slow), LineJob::Cut];
         let line = jobs.into_iter().find_map(|j| Some((j, self.what.strip_prefix(&j.label(""))?.to_string())));
         let bound_at = self.bound_at;
-        let gate = line.as_ref().and_then(|(j, _)| if let LineJob::Gate(k) = j { Some(*k) } else { None });
+        let gate = line.as_ref().is_some_and(|(j, _)| *j != LineJob::Cut);
         match (self.worker, self.hold_for, self.lands, line) {
             (Some(worker), Some(hold_for), _, _) => Asker::Hold { worker, hold_for, window: self.window },
             _ if self.program => Asker::Program,

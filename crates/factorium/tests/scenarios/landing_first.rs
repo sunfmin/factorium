@@ -24,7 +24,7 @@ fn entry(n: u128, what: &str, queued_at: i64, f: impl FnOnce(&mut Ask)) -> Entry
 
 /// A worker's waiting entry `n`, queued at `queued_at`.
 fn workers(n: u128, queued_at: i64, urgent: bool) -> Entry {
-    let worker = Asker::Worker { worker: Some(Uuid::from_u128(100 + n)), gate: None };
+    let worker = Asker::Worker { worker: Some(Uuid::from_u128(100 + n)), gate: false };
     entry(n, &n.to_string(), queued_at, |a| (a.asker, a.urgent) = (worker, urgent))
 }
 

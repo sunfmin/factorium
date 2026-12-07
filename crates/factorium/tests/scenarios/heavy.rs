@@ -25,7 +25,7 @@ fn with(mut e: Entry, f: impl FnOnce(&mut Ask)) -> Entry {
 fn a_line_move_past_its_bound_goes_ahead_of_a_programs_entry_as_of_a_workers() {
     let line =
         with(entry(3, 2), |a| a.asker = Asker::Line { checkout: "web".into(), job: LineJob::Cut, bound_at: Some(5) });
-    let worker = Asker::Worker { worker: Some(Uuid::from_u128(9)), gate: None };
+    let worker = Asker::Worker { worker: Some(Uuid::from_u128(9)), gate: false };
     for asker in [with(entry(1, 1), |a| a.asker = Asker::Program), with(entry(1, 1), |a| a.asker = worker.clone())] {
         let q = Queue { entries: vec![asker, line.clone()], ..Queue::default() };
         assert_eq!(queue::next(&q.entries, 6, queue::Order::default()).map(|e| e.ask.id), Some(line.ask.id));
@@ -56,7 +56,7 @@ fn a_workers_command_inside_its_hold_takes_no_slot_of_its_own() {
     let w = Uuid::from_u128(9);
     let held = Asker::Hold { worker: w, hold_for: 60, window: None };
     let hold = Entry { started_at: Some(1), ..with(on(entry(1, 0), &["FMGG"]), |a| a.asker = held) };
-    let mine = with(on(entry(2, 2), &["FMGG"]), |a| a.asker = Asker::Worker { worker: Some(w), gate: None });
+    let mine = with(on(entry(2, 2), &["FMGG"]), |a| a.asker = Asker::Worker { worker: Some(w), gate: false });
     let theirs = on(entry(3, 1), &["FMGG"]);
     let q = Queue { entries: vec![hold, mine.clone(), theirs.clone()], ..Queue::default() };
     assert_eq!(q.may_start(mine.ask.id, &at(10), 10), Ok(()));
@@ -102,12 +102,12 @@ fn an_event_log_with_the_old_asker_fields_reads_with_its_askers_in_the_same_orde
     assert_eq!(
         askers,
         [
-            Asker::Worker { worker: Some(worker), gate: None },
+            Asker::Worker { worker: Some(worker), gate: false },
             Asker::Program,
             Asker::Landing { checkout: web(), worker: lands, bound_at: Some(600 * MIN) },
             Asker::Line { checkout: web(), job: LineJob::Gate(Kind::Slow), bound_at: Some(0) },
             Asker::Hold { worker, hold_for: MIN, window },
-            Asker::Worker { worker: Some(worker), gate: Some(Kind::Fast) },
+            Asker::Worker { worker: Some(worker), gate: true },
             Asker::Idle { checkout: "api".into() },
             Asker::Line { checkout: "api".into(), job: LineJob::Cut, bound_at: None },
         ]

@@ -97,7 +97,7 @@ impl App {
                 (job(asker, gate.label(checkout)), turn)
             }
             At::Worktree { worker, number } => {
-                let asker = heavy::Asker::Worker { worker: Some(worker), gate: Some(kind) };
+                let asker = heavy::Asker::Worker { worker: Some(worker), gate: true };
                 let job = job(asker, gate.label(&format!("{checkout}#{number}"))).costs_as(gate.label(checkout));
                 (job, Turn::Wait)
             }

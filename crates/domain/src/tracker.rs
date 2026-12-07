@@ -380,7 +380,7 @@ impl Projection for Tracker {
                         merge_run(
                             ask.id,
                             json!({ "entry": ask.id, "what": ask.what, "of": of, "lands": lands, "hold": hold,
-                                "gate": ask.asker.gate().is_some(), "asked_at": place.unwrap_or(at) }),
+                                "gate": ask.asker.gates(), "asked_at": place.unwrap_or(at) }),
                         )
                     }
                     HeavyEvent::HeavyStarted { id, at, load, waited_out, held, bypassed } => merge_run(

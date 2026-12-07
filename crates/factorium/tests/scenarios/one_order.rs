@@ -91,7 +91,7 @@ fn random(rng: &mut Rng, n: u128) -> Entry {
     let worker = Uuid::from_u128(1000 + n);
     let asker = match (kind, hold_for) {
         (0, Some(hold_for)) => Asker::Hold { worker, hold_for, window: None },
-        (0, None) => Asker::Worker { worker: Some(worker), gate: None },
+        (0, None) => Asker::Worker { worker: Some(worker), gate: false },
         (1, _) => Asker::Program,
         (2, _) => Asker::Landing { checkout: "web".into(), worker: Uuid::from_u128(2000 + n), bound_at },
         _ => Asker::Line { checkout: "web".into(), job: LineJob::Gate(Kind::Slow), bound_at },
