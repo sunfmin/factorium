@@ -1,0 +1,10 @@
+{
+  "tree": "f940cdaa09d04157656e7cc6b4f172cbb9b2a4fe+b3510531e08e3fb3",
+  "lines": 38,
+  "serves": "factorium#700",
+  "considered": "procs::list's ps call (reused: Proc gained a zombie flag so doctor reads zombies from the Load it already reads, no second ps); closing the listeners before exec (dropped: it would not reach a gate left running across the exec, while reaping what the new image inherits covers both); a waitpid(-1) reaper (dropped: it would steal the reap from the Child handles shell::run and follow hold)",
+  "reviewer": "codex:01a24e23-709e-78a0-a298-e755b85ca645:default",
+  "author": "claude-code:c7042c93-58b3-5e27-b40b-68d3ac460a27:opus",
+  "cut": "In crates/host/src/procs.rs, drop the unused return count from reap_inherited and spawn each waiter directly from the completed ps output, removing the temporary PID vector. In crates/factorium/tests/scenarios/daemon.rs, move the initial process list into the fixture and push the fourth zombie there, removing the clone and reassignment. In crates/factorium/tests/scenarios/stall.rs, set worker in the original Proc literal and remove the struct update.",
+  "answer": "Made all three cuts: reap_inherited returns nothing and waits on each child straight from ps's lines; the daemon scenario pushes its fourth zombie into the fixture's list; stall.rs sets worker in the one Proc literal. The rest is the reaper, the doctor finding and its bound, which the issue asks for."
+}

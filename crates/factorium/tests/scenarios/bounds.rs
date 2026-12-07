@@ -102,7 +102,7 @@ async fn after_holding(procs: impl Fn(String) -> Vec<Proc>) -> (String, String) 
 }
 
 fn proc(tag: &str, cpu: f64, rss_kib: u64) -> Proc {
-    Proc { pid: 77, ppid: 1, cpu, rss_kib, command: "cargo build".into(), worker: Some(tag.into()) }
+    Proc { pid: 77, ppid: 1, cpu, rss_kib, command: "cargo build".into(), worker: Some(tag.into()), zombie: false }
 }
 
 #[tokio::test]

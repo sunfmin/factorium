@@ -215,6 +215,24 @@ async fn a_daemon_that_restarted_as_its_own_pid_is_no_other_daemon() {
     assert_eq!(ran, json!({ "stopped": true, "ticks": 0 }));
 }
 
+/// Zombie children of the daemon, past a few, are a finding: each is a child
+/// it started and never reaped, holding a pid for as long as it runs.
+#[tokio::test]
+async fn a_daemon_with_more_than_a_few_zombie_children_is_a_finding() {
+    let w = World::new();
+    let daemon = std::process::id();
+    std::fs::write(w.data().pid(), daemon.to_string()).unwrap();
+    let child = |pid: u32, ppid: u32, zombie: bool| factorium_host::Proc { pid, ppid, zombie, ..Default::default() };
+    // Its children running, and zombies of another parent, are none of its.
+    let mut procs = vec![child(10, daemon, false), child(11, 4242, true), child(12, 4242, true)];
+    procs.extend((20..23).map(|pid| child(pid, daemon, true)));
+    *w.host.procs.lock().unwrap() = procs;
+    assert_eq!(w.finding("daemon:zombies").await, None, "3 is a few");
+    w.host.procs.lock().unwrap().push(child(23, daemon, true));
+    let found = w.finding("daemon:zombies").await.expect("4 zombies of the daemon are a finding");
+    assert!(found["what"].as_str().unwrap().contains("4 zombie children"), "{found}");
+}
+
 /// The pid file, locked as a daemon locks it while it runs, saying `said`.
 /// A scenario beside this one forks the test process to start a step, and
 /// until that child execs it holds a copy of each open file, with the lock

@@ -92,6 +92,11 @@ fn main() -> ExitCode {
         eprintln!("factorium refuses this: {why}");
         return ExitCode::from(code);
     }
+    // A daemon swaps to a new binary by exec, as the same pid: the children
+    // the image before it left running are reaped, before it starts any.
+    if matches!(cli.command, Top::Run) {
+        factorium::host::procs::reap_inherited();
+    }
     // These exit with the `code` they answer: the command's, or where the issues waited on ended.
     let exclusive = matches!(
         cli.command,

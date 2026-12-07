@@ -85,6 +85,7 @@ impl App {
         // Admission's reading: what the heavy queue granted left out, as the tick reads it.
         let load = self.load().await?;
         seen.reading = load.admission();
+        seen.zombies = self.daemon_pid().map_or(0, |pid| load.zombies_of(pid));
         let gone = self.gone_holders(&seen.queue, |pid| load.alive(pid)).await?;
         seen.holders_gone = gone.into_iter().map(|(id, why)| (id, why.into())).collect();
         seen.given_back_ended = self.ended_of(seen.queue.given_back.iter().filter_map(|g| g.worker)).await?;
