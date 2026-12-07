@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use factorium_domain::admission::Reading;
 use factorium_domain::daemon::{Daemons, daemon_id};
 use factorium_domain::settings::{Setting, Settings};
-use factorium_domain::start::{self, Asked, Kind, Reason, Unready, Until, Verdicts};
+use factorium_domain::start::{self, Kind, Reason, Until, Verdicts};
 use factorium_domain::tracker::{self, WorkerRow};
 use factorium_domain::watch::{Held, NoteAdmission};
 use factum::Value;
@@ -71,7 +71,9 @@ impl App {
             if !listed.contains_key(&r.checkout) {
                 listed.insert(r.checkout.clone(), self.checkout(&r.checkout).await.ok());
             }
-            let Some(checkout) = &listed[&r.checkout] else { continue };
+            if listed[&r.checkout].is_none() {
+                continue;
+            }
             let mut issue = self.issue(&r.checkout, r.number).await?;
             if until == Until::Start {
                 // Claimed, a command acts on its worktrees: it starts once that is done. A claim
@@ -84,32 +86,29 @@ impl App {
                 .filter(|w| w.met.is_none() && w.why.is_some())
                 .map(|w| w.on)
                 .collect();
-            let role = checkout.role_for(issue.on.role.as_deref()).map(|(r, _)| r.to_string());
             let claim = issue.claim.as_ref().map(ToString::to_string);
             let (on, not_before) = (issue.on, issue.not_before);
-            ready.push(start::Ready { row: r, on, claim, blockers, not_before, role });
+            ready.push(start::Ready { row: r, on, claim, blockers, not_before });
         }
         let live = self.live_on(workers).await?;
         let cap = settings.get(Setting::WorkersPerCheckout);
         let lacking = self.state::<Daemons>(daemon_id()).await?.roles;
         // A role's readiness, asked once.
-        let mut roles = BTreeMap::<String, Option<Unready>>::new();
-        let ask = async |r: &start::Ready| -> Answer<Asked> {
-            let kit = self.choice(&r.row.checkout, &r.on).await.err().map(|e| e.message);
-            let mut role = None;
-            if let Some(dir) = &r.role {
-                if !roles.contains_key(dir) {
-                    let found = lacking.get(dir).map(|l| Unready::Lacks(l.what()));
-                    // The tick reads what its checks found ready; doctor, what they found lacking.
-                    let ready = match until {
-                        Until::Start => self.role_ready(dir).await?,
-                        Until::All => found.is_none(),
-                    };
-                    roles.insert(dir.clone(), (!ready).then(|| found.unwrap_or(Unready::Unchecked)));
-                }
-                role = roles[dir].clone();
+        let mut roles = BTreeMap::<String, Option<Reason>>::new();
+        let ask = async |r: &start::Ready| -> Answer<Vec<Reason>> {
+            let kit = self.choice(&r.row.checkout, &r.on).await.err().map(|e| Reason::new(Kind::Kit, e.message));
+            let checkout = listed[&r.row.checkout].as_ref().expect("a listed checkout");
+            let Some((dir, _)) = checkout.role_for(r.on.role.as_deref()) else { return Ok(kit.into_iter().collect()) };
+            if !roles.contains_key(dir) {
+                let found = lacking.get(dir).map(|l| l.what());
+                // The tick reads what its checks found ready; doctor, what they found lacking.
+                let ready = match until {
+                    Until::Start => self.role_ready(dir).await?,
+                    Until::All => found.is_none(),
+                };
+                roles.insert(dir.into(), (!ready).then(|| Reason::role(dir, found)));
             }
-            Ok(Asked { kit, role })
+            Ok(kit.into_iter().chain(roles[dir].clone()).collect())
         };
         start::decide(ready, live, cap, reading, settings, self.now(), until, ask).await
     }

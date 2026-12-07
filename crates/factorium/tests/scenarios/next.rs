@@ -4,7 +4,7 @@
 //! start in turn, not every one.
 
 use factorium_domain::issue::{On, Standing};
-use factorium_domain::start::{self, Asked, Live, Ready, Until};
+use factorium_domain::start::{self, Live, Ready, Until};
 use factorium_domain::tracker::{Holder, IssueRow};
 
 use serde_json::json;
@@ -27,7 +27,7 @@ fn ready(checkout: &str, number: u64, ready_at: i64) -> IssueRow {
 }
 
 /// The issues of `rows` in the order the start reads them, `live` holding a worker of each checkout named.
-fn order(rows: Vec<IssueRow>, live: &[&str]) -> Vec<String> {
+async fn order(rows: Vec<IssueRow>, live: &[&str]) -> Vec<String> {
     let live = Live::of(live.iter().map(|c| (*c, &[][..])));
     let ready = rows.into_iter().map(|row| Ready {
         row,
@@ -35,30 +35,24 @@ fn order(rows: Vec<IssueRow>, live: &[&str]) -> Vec<String> {
         claim: None,
         blockers: Vec::new(),
         not_before: None,
-        role: None,
     });
-    let asked = async |_: &Ready| Ok::<_, ()>(Asked { kit: None, role: None });
+    let asked = async |_: &Ready| Ok::<_, ()>(Vec::new());
     let (reading, settings) = (Default::default(), Default::default());
     let decided = start::decide(ready.collect(), live, u64::MAX, &reading, &settings, 0, Until::All, asked);
-    let verdicts = block_on(decided).unwrap();
+    let verdicts = decided.await.unwrap();
     verdicts.all.iter().map(|v| v.ready.issue()).collect()
 }
 
-/// `f` run to its end on this thread: the start asks nothing that waits here.
-fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
-    tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(f)
-}
-
-#[test]
-fn the_checkout_with_the_fewest_live_workers_goes_first_then_the_oldest_ready() {
+#[tokio::test]
+async fn the_checkout_with_the_fewest_live_workers_goes_first_then_the_oldest_ready() {
     let rows = || vec![ready("app", 1, 10), ready("app", 2, 20), ready("web", 7, 30), ready("api", 3, 5)];
-    assert_eq!(order(rows(), &[]), ["api#3", "app#1", "app#2", "web#7"], "none live: the oldest ready first");
-    assert_eq!(order(rows(), &["api"]), ["app#1", "app#2", "web#7", "api#3"], "api has a worker: it goes last");
-    assert_eq!(order(rows(), &["app", "api"]), ["web#7", "api#3", "app#1", "app#2"]);
-    assert_eq!(order(rows(), &["app", "app", "web", "api"]), ["api#3", "web#7", "app#1", "app#2"]);
+    assert_eq!(order(rows(), &[]).await, ["api#3", "app#1", "app#2", "web#7"], "none live: the oldest ready first");
+    assert_eq!(order(rows(), &["api"]).await, ["app#1", "app#2", "web#7", "api#3"], "api has a worker: it goes last");
+    assert_eq!(order(rows(), &["app", "api"]).await, ["web#7", "api#3", "app#1", "app#2"]);
+    assert_eq!(order(rows(), &["app", "app", "web", "api"]).await, ["api#3", "web#7", "app#1", "app#2"]);
     // Ready at once: checkout and number decide, so the order is total.
     let same = vec![ready("web", 1, 0), ready("app", 2, 0), ready("app", 1, 0)];
-    assert_eq!(order(same, &[]), ["app#1", "app#2", "web#1"]);
+    assert_eq!(order(same, &[]).await, ["app#1", "app#2", "web#1"]);
 }
 
 async fn started(w: &World) -> String {

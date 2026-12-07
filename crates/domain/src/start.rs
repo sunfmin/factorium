@@ -88,6 +88,15 @@ impl Reason {
     pub fn claim(issue: &str, what: impl Display) -> Reason {
         Reason::new(Kind::Claim, format!("{issue}: {what}"))
     }
+
+    /// The role `dir` not ready: its last check found it lacking `what`, or, none, no check
+    /// on what this host has now has found it ready yet.
+    pub fn role(dir: &str, lacks: Option<String>) -> Reason {
+        match lacks {
+            Some(what) => Reason::new(Kind::Role, format!("{dir} lacks what its workers need: {what}")),
+            None => Reason::new(Kind::Role, format!("{dir} is not checked on this host yet")),
+        }
+    }
 }
 
 /// A ready issue no worker holds, of a listed checkout, as the start reads it.
@@ -102,8 +111,6 @@ pub struct Ready {
     pub blockers: Vec<String>,
     /// Not to start before then (ms), if set.
     pub not_before: Option<i64>,
-    /// The role its worker starts with, by its directory, if one.
-    pub role: Option<String>,
 }
 
 impl Ready {
@@ -127,24 +134,6 @@ impl Ready {
         }
         why
     }
-}
-
-/// Why a role is not ready for a start.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Unready {
-    /// Its last check found it lacking this.
-    Lacks(String),
-    /// No check on what this host has now has found it ready yet.
-    Unchecked,
-}
-
-/// What the start asks of the kit and the role, for one issue nothing else holds.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Asked {
-    /// Why no harness or account can start it now, if none can.
-    pub kit: Option<String>,
-    /// Why its role is not ready, if it is not.
-    pub role: Option<Unready>,
 }
 
 /// How far the start decides.
@@ -202,22 +191,25 @@ impl Verdicts {
     /// What holds the host's start, while none starts: the first reason of
     /// the host's ([`Kind::of_host`]) any issue is held by.
     pub fn held(&self) -> Option<&Reason> {
-        self.unstarted().into_iter().next()
+        self.of_host().next()
     }
 
     /// Every reason of the host's that holds an issue, each once, while none
     /// starts; none while one does, or none is held but by its own waits.
     pub fn unstarted(&self) -> Vec<&Reason> {
-        if self.first_start().is_some() {
-            return Vec::new();
-        }
         let mut why: Vec<&Reason> = Vec::new();
-        for r in self.all.iter().flat_map(|v| &v.holds).filter(|r| r.kind.of_host()) {
+        for r in self.of_host() {
             if !why.contains(&r) {
                 why.push(r);
             }
         }
         why
+    }
+
+    /// The reasons of the host's that hold issues, in their order, while none starts.
+    fn of_host(&self) -> impl Iterator<Item = &Reason> {
+        let none = self.first_start().is_none();
+        self.all.iter().filter(move |_| none).flat_map(|v| &v.holds).filter(|r| r.kind.of_host())
     }
 
     /// Each checkout at its cap that holds ready issues, by checkout.
@@ -240,7 +232,8 @@ impl Verdicts {
 
 /// The verdicts on `ready`, the `live` workers holding what they do of each
 /// checkout, its cap `cap`, at `now`, the host read as `reading`; `ask`
-/// answers the kit and the role of an issue nothing else holds.
+/// answers what the kit and the role hold of an issue nothing else holds
+/// (a [`Kind::Kit`] reason, [`Reason::role`]).
 #[allow(clippy::too_many_arguments)]
 pub async fn decide<E>(
     ready: Vec<Ready>,
@@ -250,7 +243,7 @@ pub async fn decide<E>(
     s: &Settings,
     now: i64,
     until: Until,
-    mut ask: impl AsyncFnMut(&Ready) -> Result<Asked, E>,
+    mut ask: impl AsyncFnMut(&Ready) -> Result<Vec<Reason>, E>,
 ) -> Result<Verdicts, E> {
     let mut ready = ready;
     ready.sort_by_cached_key(|r| {
@@ -277,14 +270,8 @@ pub async fn decide<E>(
         } else if until == Until::Start && !admission.is_empty() {
             admission.clone()
         } else {
-            let asked = ask(&r).await?;
             let mut holds = admission.clone();
-            holds.extend(asked.kit.map(|k| Reason::new(Kind::Kit, k)));
-            let dir = r.role.as_deref().unwrap_or_default();
-            holds.extend(asked.role.map(|u| match u {
-                Unready::Lacks(what) => Reason::new(Kind::Role, format!("{dir} lacks what its workers need: {what}")),
-                Unready::Unchecked => Reason::new(Kind::Role, format!("{dir} is not checked on this host yet")),
-            }));
+            holds.extend(ask(&r).await?);
             holds
         };
         let first = holds.is_empty() && !all.iter().any(Verdict::starts);
