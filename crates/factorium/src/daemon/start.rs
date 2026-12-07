@@ -87,8 +87,14 @@ impl App {
                 .map(|w| w.on)
                 .collect();
             let claim = issue.claim.as_ref().map(ToString::to_string);
+            let by_window = start::may_wait(&issue);
             let (on, not_before) = (issue.on, issue.not_before);
-            ready.push(start::Ready { row: r, on, claim, blockers, not_before });
+            ready.push(start::Ready { row: r, on, claim, blockers, not_before, by_window });
+        }
+        let window = settings.tasks_window(self.clock.offset_min(self.now()));
+        if window.is_some() && ready.iter().any(|r| r.by_window) {
+            let held = self.by_window().await?;
+            ready.iter_mut().for_each(|r| r.by_window &= held.contains(&(r.row.checkout.clone(), r.row.number)));
         }
         let live = self.live_on(workers).await?;
         let cap = settings.get(Setting::WorkersPerCheckout);
@@ -110,7 +116,17 @@ impl App {
             }
             Ok(kit.into_iter().chain(roles[dir].clone()).collect())
         };
-        start::decide(ready, live, cap, reading, settings, self.now(), until, ask).await
+        start::decide(ready, live, cap, reading, settings, (self.now(), window), until, ask).await
+    }
+
+    /// The open issues the tasks window holds while it is closed
+    /// ([`start::by_window`]), read from every open issue.
+    async fn by_window(&self) -> Answer<std::collections::BTreeSet<(String, u64)>> {
+        let mut open = Vec::new();
+        for r in self.rows(tracker::issues(None, false)).await? {
+            open.push(self.issue(&r.checkout, r.number).await?);
+        }
+        Ok(start::by_window(&open))
     }
 
     /// What the `workers` hold of each checkout ([`start::Live`]): how

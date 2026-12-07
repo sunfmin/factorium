@@ -280,10 +280,18 @@ const DAY_MIN: i64 = 24 * 60;
 impl Window {
     /// How long it has been open at `now`, ms; none: it is closed.
     pub fn open_for(&self, now: i64) -> Option<i64> {
-        let day = DAY_MIN * 60_000;
-        let since = (now + i64::from(self.offset - self.from as i32) * 60_000).rem_euclid(day);
-        let len = (i64::from(self.to) - i64::from(self.from)).rem_euclid(DAY_MIN) * 60_000;
-        (since < len).then_some(since)
+        self.opens_at(now).is_none().then(|| self.since_opening(now))
+    }
+
+    /// When it next opens after `now`, ms; none while it is open.
+    pub fn opens_at(&self, now: i64) -> Option<i64> {
+        let (since, len) = (self.since_opening(now), (i64::from(self.to) - i64::from(self.from)).rem_euclid(DAY_MIN));
+        (since >= len * 60_000).then(|| now + DAY_MIN * 60_000 - since)
+    }
+
+    /// How long since it last opened at `now`, ms.
+    fn since_opening(&self, now: i64) -> i64 {
+        (now + i64::from(self.offset - self.from as i32) * 60_000).rem_euclid(DAY_MIN * 60_000)
     }
 
     /// As the owner names it: `22:00-07:00`.

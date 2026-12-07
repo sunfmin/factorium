@@ -1,0 +1,10 @@
+{
+  "tree": "b68bb3d1cbbc7f34dd01ce9c701e20dc2cd413dc+d1fba762150c532c",
+  "lines": 60,
+  "serves": "factorium#738",
+  "considered": "Reusing heavy::Window and when::window/local of worker hold --between for the window, its parse and its display; Ready::waits for both the hold and the ordinary order; a one-level waiter check instead of the fixpoint in start::by_window (rejected: a task waited for only by a task that is itself freed would stay held)",
+  "reviewer": "codex:01a25152-a6c4-7362-ac58-3bba1d581ce1:default",
+  "author": "claude-code:4328920f-7aa2-5ee7-81d2-1929c2a4c2d4:opus",
+  "cut": "In crates/domain/src/heavy.rs and crates/domain/src/start.rs, share the elapsed-since-opening calculation with `Window::open_for` and have the next-opening query return `None` while open, removing `Ready::windowed` and the second open check. In crates/domain/src/start.rs and crates/factorium/src/daemon/start.rs, pass keyed `Issue` values to `by_window` and read their existing `waits` directly, deleting `start::Open` and the field-by-field conversion.",
+  "answer": "Made both: Window::opens_at answers None while open and open_for shares since_opening with it, Ready::windowed is gone; by_window takes &[Issue] and reads waits, start::Open and its conversion are gone. Growth 83 -> 60; the rest is the setting, the window hold and its reason, the waiter fixpoint and the overdue gate the issue asks for."
+}

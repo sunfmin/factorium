@@ -17,6 +17,12 @@ a fit's tasks would flood the tracker and conflict with each other.
   filed as an issue, unless one of that kind is open, or one for the same
   task closed by a landing the tip read does not hold yet. So each kind has at most one open issue, no kind waits on another, and a verdict to leave a task is the tool's keep in the repo.
 - A host may stay busy for days: once a checkout's last run started more than `every` plus `tasks_bound` ago, its tasks line runs without an idle host, alone, at background priority.
+- Its issues start only at night: within `tasks_window` (`00:00-08:00`, host time), after the other ready ones, and so does the tasks line run past `every` plus `tasks_bound`.
+  Outside it they stay ready, held, no finding; one urgent, one an issue not held waits for, or one started is not held.
+
+  Why: from 17:00 to 23:20 one evening this host landed 120 issues, 60 of them idle work's tasks, while full (load 205 on 18 cores, the daemon 123 s without a tick).
+  The owner: 「按你的建议，自动整理的票挪到夜里跑」.
+
 - By hand, `factorium idle <checkout>` runs it now at background priority: a tick that finds the host busy does not end it, and `unqueue` ends it whole.
   Its tasks are filed by the same rule, so it never files a second open issue of a kind.
   It is refused when the base declares no `[idle]`, and while idle work of any checkout runs or waits on the host, naming that entry and `factorium unqueue <id>`.
