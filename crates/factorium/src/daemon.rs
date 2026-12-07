@@ -328,6 +328,9 @@ impl App {
         let mut filed = Vec::new();
         // Read once a tick, and only once a checkout pins Flux.
         let mut toolchain = None;
+        // Each checkout's origin, read at most once a pass, when a pin is first compared with it:
+        // read again for each checkout that pins, it was one git process a pair.
+        let mut origins: Vec<Option<Option<String>>> = vec![None; checkouts.len()];
         for c in checkouts {
             let proving = c.fetched_proving();
             let pins = self.host.git(&c.path).shown(&proving, "Cargo.toml").map(|t| bump::pins(&t)).unwrap_or_default();
@@ -349,10 +352,11 @@ impl App {
                     None => self.issue_add(&c.name, &b.title, &b.body, false, &[]).await?,
                 });
             }
-            for d in checkouts.iter().filter(|d| d.name != c.name && !bump::open(&d.name, &open)) {
+            for (i, d) in checkouts.iter().enumerate().filter(|(_, d)| d.name != c.name && !bump::open(&d.name, &open))
+            {
                 let git = self.host.git(&d.path);
-                let Some(pin) = git.origin().ok().and_then(|u| pins.iter().find(|p| bump::same_repo(&p.url, &u)))
-                else {
+                let origin = origins[i].get_or_insert_with(|| git.origin().ok());
+                let Some(pin) = origin.as_ref().and_then(|u| pins.iter().find(|p| bump::same_repo(&p.url, u))) else {
                     continue;
                 };
                 let Ok(tip) = git.sha(&d.fetched_base()) else { continue };
