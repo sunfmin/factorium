@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use factorium_domain::declared::Gating;
-use factorium_domain::issue::{Author, FILED_BY, IssueRef, Wait};
+use factorium_domain::issue::{Author, Blocker, FILED_BY, IssueRef, Wait};
 use factorium_domain::worker::{self as w, Started, Status, Workers};
 use factum::Uuid;
 use serde_json::json;
@@ -197,7 +197,8 @@ impl App {
     /// filed issue names the issue and worker that filed it, the worker's
     /// issue the issue it filed. Filed on the worker's own checkout, it also
     /// waits for the worker's issue, whose unlanded change a follow-up
-    /// usually builds on (factorium#184), unless `independent`, for that
+    /// usually builds on (factorium#184), unless `independent` or `blocked_by`
+    /// already names the worker's issue (its cut, say), for that
     /// why. Refused `maybe_duplicate` while the checkout holds open issues
     /// other workers filed lately that `distinct` does not name
     /// ([`App::not_duplicate`]); the whys it names are kept on the filed
@@ -207,7 +208,14 @@ impl App {
         self.checkout(checkout).await.map_err(|r| if r.code == "no_checkout" { not_here(checkout) } else { r })?;
         self.not_duplicate(checkout, Some(&IssueRef::new(&st.checkout, st.number)), how.distinct).await?;
         let mut blocked_by = how.blocked_by.to_vec();
-        if checkout == st.checkout && !how.independent {
+        // A wait on the worker's issue it was given (its cut, say) is kept:
+        // the one put after it would replace it.
+        let names_own = |b: &Wait| match b.by.clone().of(checkout) {
+            Blocker::Here(n) => n == st.number,
+            Blocker::Across(a) => (a.checkout.as_str(), a.number) == (st.checkout.as_str(), st.number),
+            Blocker::NotBefore(_) => false,
+        };
+        if checkout == st.checkout && !how.independent && !how.blocked_by.iter().any(names_own) {
             let why = format!("a follow-up its worker filed: it builds on #{}'s change", st.number);
             blocked_by.push(Wait::new(st.number, &why));
         }
