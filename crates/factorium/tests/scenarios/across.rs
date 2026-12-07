@@ -201,3 +201,32 @@ async fn a_worker_files_a_follow_up_on_its_own_checkout_that_waits_for_its_issue
     let t = w.lands("web", 1, "a").await.tick;
     assert_eq!(started(&t).as_deref(), Some("web#2"));
 }
+
+/// A follow-up a worker files on its own checkout, given its own issue's
+/// cut to wait for, waits for that cut, for the why given, not only for
+/// the landing.
+#[tokio::test]
+async fn a_worker_files_a_follow_up_on_its_own_checkout_that_waits_for_its_issues_cut() {
+    let w = World::new();
+    two_checkouts(&w).await;
+    w.app.issue_add("web", "change", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "busy", "body", false, &[]).await.unwrap();
+    assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
+    assert_eq!(started(&w.tick().await).as_deref(), Some("web#2"));
+    let worker = crate::fixture::id(&w.worker_on("web", 1).await);
+    let cut = Wait::new(by("web#1@cut"), "measures the runs of the cut");
+    let how = factorium::Filing { blocked_by: std::slice::from_ref(&cut), ..Default::default() };
+    let filed = w.app.worker_file(worker, "web", "measure", "after web#1's cut", how).await.unwrap();
+    assert_eq!((filed["blocked_by"].clone(), filed["blocked_across"].clone()), (json!([]), json!(["web#1@cut"])));
+    let waits = filed["waits"].as_array().unwrap();
+    assert_eq!((waits.len(), waits[0]["on"].clone()), (1, json!("web#1@cut")), "{waits:?}");
+    assert_eq!(waits[0]["why"], "measures the runs of the cut");
+
+    // web#1 lands; web#2 keeps web busy, so nothing is promoted or cut.
+    let t = w.lands("web", 1, "a").await.tick;
+    assert_eq!(started(&t), None, "landed is not cut");
+    w.run().promote("web").await.unwrap();
+    assert_eq!(started(&w.tick().await), None, "promoted is not cut");
+    assert_eq!(w.run().cut("web").await.unwrap()["installed"], "web");
+    assert_eq!(started(&w.tick().await).as_deref(), Some("web#3"));
+}
