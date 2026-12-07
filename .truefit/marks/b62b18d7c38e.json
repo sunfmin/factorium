@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A picker that answers none names the listed candidate likeliest to survive: one that never saw the candidates cannot, so its none is not taken.",
+  "source": "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:15"
+}

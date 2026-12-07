@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The tick only decides what is due: each notice is queued under its key (as tells and replies were already), and each card's replacement (an ask settled, a digest's records overruled) is queued by its card's key.",
+  "source": "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md:16"
+}

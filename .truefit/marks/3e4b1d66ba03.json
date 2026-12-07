@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The load bound holds a start only while the CPU is also busier than half of `cpu_busy_max`, the mark at which the queue's settle shortens (`heavy_settle_idle`, ADR 0010). Admission, the queue beside what runs, and the oldest with nothing running (`calm`) all read it so.",
+  "source": "docs/adr/0052-the-load-bound-holds-only-while-the-cpu-is-busy.md:21"
+}

@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The verify step of agent-cli's skeleton refuses a tree whose flux-rs.git pins differ from the rev the installed toolchain was built from, so from then on every landing in the 14 Rust checkouts pinning Flux went red.",
+  "source": "docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md:8"
+}

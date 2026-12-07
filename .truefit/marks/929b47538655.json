@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Only a merge that conflicts (outside `[gate] regenerated`, taken from proving's copy as a landing's are) or whose gate is red turns promotion red, nothing pushed, and stays red until proving moves.",
+  "source": "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:27"
+}

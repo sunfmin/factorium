@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Keeping the holds, or only the CPU's and the load's, was turned down: a worker's CPU shows only through its heavy commands, which the queue bounds.",
+  "source": "docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md:29"
+}

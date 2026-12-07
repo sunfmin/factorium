@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Each tick runs every probe before the lines ask for their gates.",
+  "source": "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:17"
+}

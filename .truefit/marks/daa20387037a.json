@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "It was moved to the dependency's base tip, so every landing of a library filed a round of bumps across all its dependents: two landings of one library half an hour apart cost a worker in each of five dependents twice over, and the dependents ran on code the library never released.",
+  "source": "docs/adr/0050-a-dependency-that-cuts-is-followed-at-its-cuts.md:8"
+}

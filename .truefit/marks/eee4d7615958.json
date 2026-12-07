@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A down resource's repair runs beside the ticks, once in a down episode, after 3 failed probes in a row (a pass starts the count again; the down record keeps it across a restart), while an entry waiting in the queue asks for it, its daily window open, and no running entry holds it: the holder may be using it, and only the watch can judge that.",
+  "source": "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:21"
+}

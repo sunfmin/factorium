@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "factorium is the one writer of a managed repo's base: the base is moved only by promotion, and only by fast-forward to a tip its gates passed.",
+  "source": "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:16"
+}

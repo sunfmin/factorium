@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Admission and the heavy queue read the CPU's busy share (ADR 0010). It stops at 100%, and what runs outside the queue's slots it reads only as busy.",
+  "source": "docs/adr/0051-past-the-load-bound-nothing-starts-not-even-alone.md:7"
+}

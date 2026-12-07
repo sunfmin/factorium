@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Its bound is what the line promises every landing: promoted within `promotion_bound`, cut within `cut_bound`. Workers' commands queue without pause, so a move that only waited its turn could miss its bound without limit; a worker's command it passes waits one run more.",
+  "source": "docs/adr/0063-a-late-line-move-goes-first.md:25"
+}

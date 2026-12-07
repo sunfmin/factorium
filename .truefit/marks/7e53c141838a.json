@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Nothing filed the bumps: ADR 0050 follows only a dependency that is a checkout, and Flux is none.",
+  "source": "docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md:13"
+}
