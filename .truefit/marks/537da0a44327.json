@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A worker whose issue is blocked on another issue is parked behind it ([ADR 0020](0020-an-issue-waits-with-a-why.md)) and stays live: it counts toward its checkout's `workers_per_checkout`. On 2026-12-07 agent-cli ran 6 live workers of a cap of 6, one parked behind a ready issue of agent-cli that fixed a gate red on every other landing.",
+  "source": "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md:7",
+  "why": "the ADR's status line and its context: what happened, not what the system promises"
+}

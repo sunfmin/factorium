@@ -27,7 +27,8 @@ fn ready(checkout: &str, number: u64, ready_at: i64) -> IssueRow {
 }
 
 fn order(rows: Vec<IssueRow>, live: &[&str]) -> Vec<String> {
-    admission::order(rows, live.iter().copied()).into_iter().map(|r| format!("{}#{}", r.checkout, r.number)).collect()
+    let live = admission::Live::of(live.iter().map(|c| (*c, &[][..])));
+    admission::order(rows, &live).into_iter().map(|r| format!("{}#{}", r.checkout, r.number)).collect()
 }
 
 #[test]
@@ -128,4 +129,43 @@ async fn an_urgent_issue_of_a_checkout_at_its_cap_starts() {
     w.app.issue_mark_urgent("app", 3, true).await.unwrap();
     assert_eq!(start(&w).await.as_deref(), Some("app#3"), "the cap does not hold an urgent issue");
     assert_eq!(start(&w).await, None, "app#2 still waits");
+}
+
+#[tokio::test]
+async fn a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_for() {
+    let w = World::new();
+    w.checkout("app").await;
+    w.kit().await;
+    w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
+    w.app.settings_set(Some("workers_per_checkout"), Some(2)).await.unwrap();
+    for title in ["one", "two", "three", "four"] {
+        w.app.issue_add("app", title, "body", false, &[]).await.unwrap();
+        w.advance(1);
+    }
+    assert_eq!(start(&w).await.as_deref(), Some("app#1"));
+    assert_eq!(start(&w).await.as_deref(), Some("app#2"));
+    assert_eq!(start(&w).await, None, "app is at its cap of 2");
+    // app#1's worker parked behind app#4: app#4 frees it, so the cap does not hold it.
+    w.app.issue_block("app", 1, 4, Some("needs #4's fix"), false).await.unwrap();
+    let capped = w.doctor().await["capped"].clone();
+    assert_eq!(capped, json!([{ "checkout": "app", "live": 2, "cap": 2, "waiting": ["app#3"] }]), "not app#4");
+    assert_eq!(start(&w).await.as_deref(), Some("app#4"), "past the cap, ahead of app#3");
+    assert_eq!(start(&w).await, None, "app#3 still waits for the cap");
+    assert_eq!(w.doctor().await["capped"][0]["live"], 3, "app#4's worker counts as live");
+}
+
+#[tokio::test]
+async fn within_a_checkout_the_issue_a_parked_worker_waits_for_starts_first() {
+    let w = World::new();
+    w.checkout("app").await;
+    w.kit().await;
+    w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
+    for title in ["one", "two", "three"] {
+        w.app.issue_add("app", title, "body", false, &[]).await.unwrap();
+        w.advance(1);
+    }
+    assert_eq!(start(&w).await.as_deref(), Some("app#1"));
+    w.app.issue_block("app", 1, 3, Some("needs #3's fix"), false).await.unwrap();
+    assert_eq!(start(&w).await.as_deref(), Some("app#3"), "app#1's worker waits for it, nothing for app#2");
+    assert_eq!(start(&w).await.as_deref(), Some("app#2"));
 }

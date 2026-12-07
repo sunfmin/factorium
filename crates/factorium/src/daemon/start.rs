@@ -63,10 +63,20 @@ impl App {
         Ok((None, None))
     }
 
+    /// What the `workers` hold of each checkout ([`admission::Live`]): how
+    /// many, and what their issues wait for.
+    pub(crate) async fn live_on(&self, workers: &[WorkerRow]) -> Answer<admission::Live> {
+        let mut issues = Vec::new();
+        for w in workers {
+            issues.push((w.checkout.as_str(), self.issue(&w.checkout, w.number).await?.waits));
+        }
+        Ok(admission::Live::of(issues.iter().map(|(c, waits)| (*c, waits.as_slice()))))
+    }
+
     /// The ready issues no worker holds, in the ordinary order they start
     /// ([`admission::order`]): the checkout with the fewest of the `live` workers first.
-    async fn ready(&self, live: &[WorkerRow]) -> Answer<Vec<IssueRow>> {
-        Ok(admission::order(self.rows(tracker::untaken()).await?, live.iter().map(|w| w.checkout.as_str())))
+    async fn ready(&self, live: &admission::Live) -> Answer<Vec<IssueRow>> {
+        Ok(admission::order(self.rows(tracker::untaken()).await?, live))
     }
 
     /// The ready issues no worker holds and nothing open blocks, ahead of
@@ -74,7 +84,7 @@ impl App {
     /// it in the ordinary order ([`App::ready`]).
     async fn ahead_of(&self, checkout: &str, number: u64, live: &[WorkerRow]) -> Answer<Vec<String>> {
         let mut ahead = Vec::new();
-        for r in self.ready(live).await? {
+        for r in self.ready(&self.live_on(live).await?).await? {
             if (r.checkout.as_str(), r.number) == (checkout, number) {
                 break;
             }
@@ -90,21 +100,22 @@ impl App {
     /// urgent ones first, then those that start ahead (a promotion's mutants
     /// issue), then in the ordinary order ([`App::ready`]);
     /// whose checkout is under its cap (`workers_per_checkout`), unless it is
-    /// urgent or starts ahead; whose account, if it names one, can start now, and whose role
+    /// urgent, starts ahead or a live worker of its checkout waits for it; whose account, if it names one, can start now, and whose role
     /// has what it needs of this host, as its last check beside the ticks found ([`App::role_ready`]).
     async fn next_issue(&self, workers: &[WorkerRow]) -> Answer<Option<IssueRow>> {
-        let live = admission::live(workers.iter().map(|w| w.checkout.as_str()));
+        let live = self.live_on(workers).await?;
         let cap = self.settings().await?.get(Setting::WorkersPerCheckout);
         let mut checked = std::collections::BTreeSet::new();
         // Roles that hold their issues this tick: asked once.
         let mut lacking = std::collections::BTreeSet::new();
         let mut held = None;
-        let mut rows = self.ready(workers).await?;
+        let mut rows = self.ready(&live).await?;
         // Those that start ahead (a promotion's mutants issue), then the urgent before all.
         urgent_first(&mut rows, |r| r.ahead);
         urgent_first(&mut rows, |r| r.urgent);
         for r in rows {
             // Its checkout at its cap, it waits for one of its workers to end: doctor's `capped`.
+            // One its parked worker waits for goes past: that worker frees its place only once it starts.
             if admission::capped(&live, &r, cap) {
                 continue;
             }

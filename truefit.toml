@@ -1726,6 +1726,24 @@ source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:21"
 check = ["test at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits"]
 
 [[promise]]
+name = "cap-past-only-the-issue-parked-workers-wait-for"
+says = "Past the cap goes only that issue; its worker counts as live."
+source = "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md:18"
+check = ["test a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_for"]
+
+[[promise]]
+name = "cap-over-by-at-most-awaited-issues"
+says = "A checkout runs past its cap by at most the issues its parked workers wait for, each until it starts and frees them."
+source = "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md:28"
+check = ["test a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_for"]
+
+[[promise]]
+name = "capped-never-names-an-awaited-issue"
+says = "doctor's `capped` never names such an issue; its `live` counts the parked workers, as the setting's `what` says."
+source = "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md:30"
+check = ["test a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_for"]
+
+[[promise]]
 name = "capped-names-only-held-issues"
 says = "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or one that starts ahead."
 source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:58"

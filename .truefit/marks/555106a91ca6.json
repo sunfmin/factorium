@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The cap held that issue for 74 minutes, until the watch raised the cap: with enough workers parked behind one ready issue, it never starts.",
+  "source": "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md:11",
+  "why": "the ADR's status line and its context: what happened, not what the system promises"
+}
