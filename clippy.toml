@@ -1,0 +1,7 @@
+# std's exec points the process's `environ` at its own copy under a lock other
+# readers share and frees it when the exec fails: a thread starting a program
+# meanwhile reads freed memory. `factorium_host::procs::exec` hands execve a
+# copy of its own.
+disallowed-methods = [
+    { path = "std::os::unix::process::CommandExt::exec", reason = "use factorium_host::procs::exec: std's exec swaps the process's environ while other threads read it" },
+]

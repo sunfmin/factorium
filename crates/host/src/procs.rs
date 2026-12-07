@@ -135,6 +135,44 @@ pub fn alive(pid: u32) -> bool {
     answered == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+/// Runs `program` in place of this process, as the same pid, handed `args`
+/// and this process's environment with `var` set; answers only if it cannot.
+/// The environment it hands is its own copy: std's `CommandExt::exec` points
+/// the process's `environ` at its copy while it tries, under a lock other
+/// readers share, and frees it when the exec fails, so a thread starting a
+/// program meanwhile read freed memory (a NUL byte in a git argument, or a
+/// crash). A failed exec here leaves the process as it was.
+#[allow(unsafe_code)]
+pub fn exec(
+    program: &std::path::Path,
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+    var: (&str, &str),
+) -> std::io::Error {
+    use std::ffi::{CString, OsString};
+    use std::os::unix::ffi::OsStrExt;
+    let c = |s: &std::ffi::OsStr| {
+        CString::new(s.as_bytes())
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "nul byte found in provided data"))
+    };
+    let own = std::env::vars_os().filter(|(k, _)| k != var.0);
+    let env = own.chain([(var.0.into(), var.1.into())]).map(|(mut k, v): (OsString, OsString)| {
+        k.push("=");
+        k.push(v);
+        c(&k)
+    });
+    let argv = std::iter::once(program.as_os_str().to_owned()).chain(args).map(|a| c(&a));
+    let (argv, env) = match (argv.collect::<Result<Vec<_>, _>>(), env.collect::<Result<Vec<_>, _>>()) {
+        (Ok(argv), Ok(env)) => (argv, env),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    let pointers = |v: &[CString]| v.iter().map(|s| s.as_ptr()).chain([std::ptr::null()]).collect::<Vec<_>>();
+    let (argp, envp) = (pointers(&argv), pointers(&env));
+    // SAFETY: each array ends in a null pointer, and the strings they point
+    // at live, unchanged, until execve returns: it only returns on failure.
+    unsafe { libc::execve(argv[0].as_ptr(), argp.as_ptr(), envp.as_ptr()) };
+    std::io::Error::last_os_error()
+}
+
 /// Whether `file` stays open in a program this process runs (`exec`s, or
 /// starts), as a lock it holds must through an exec; files open closing in
 /// them by default. Answers its descriptor.
