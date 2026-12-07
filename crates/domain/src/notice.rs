@@ -162,15 +162,6 @@ impl Key {
         matches!(self, Key::Listen(_))
     }
 
-    /// The thread it is a part of, whose later parts wait while it fails: a follow's reply's
-    /// answer, as its replies go in order.
-    pub fn thread(&self) -> Option<&str> {
-        match self {
-            Key::Follow { answer, .. } => Some(answer),
-            _ => None,
-        }
-    }
-
     fn parse(text: &str) -> Option<Key> {
         if let Some(k) = text.strip_suffix(" settled") {
             return Some(Key::Settled(Box::new(Key::from(k.to_string()))));

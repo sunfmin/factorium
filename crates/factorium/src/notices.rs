@@ -1,6 +1,6 @@
 //! What factorium sends the owner (ADRs 0040, 0043, 0045): every kind, a card, a reply in a
 //! message's thread, a tap's answer, is queued under its typed key ([`Key`]) by
-//! [`App::queue`], and a card's replacement by [`App::replace`]; no tick calls Feishu. One task
+//! [`App::queue`], and a card's replacement by its card's key; no tick calls Feishu. One task
 //! beside the ticks ([`App::send_beside`]) makes the calls, in the keys' order, and records what
 //! came of each, so a call that hangs holds no tick. Each is sent once, kept in the database by
 //! its key, which is also its idempotency key, so a restart sends nothing twice; what fails is
@@ -130,23 +130,15 @@ impl App {
         self.submit::<notice::QueueNotices>(notice::Queue { parts }).await
     }
 
-    /// Card `key`'s replacement by one showing `shown`, queued for the sender beside the
-    /// ticks; none if it shows it already, or is queued to.
-    async fn replace(&self, key: &Key, shown: Shown) -> Answer<()> {
-        self.submit::<notice::QueueReplace>(notice::Show { key: key.clone(), shown }).await
-    }
-
     /// The sender beside the ticks: what the last one did, once it ended, collected; and one
     /// started, unless one runs, to send what is queued and make each replacement queued. What
     /// the one collected now tried is left to the next, so a call that fails is tried again
     /// once a tick, as before, and a scenario's ticks end.
     pub(crate) async fn send_beside(&self) -> Answer<Vec<Value>> {
-        let mut sent = Called::default();
-        for s in self.beside_collect::<Sending>(|_| true) {
-            let ran = s.run.result().await.unwrap_or_else(|e| Err(Refusal::new("panicked", e.to_string())))?;
-            sent.did.extend(ran.did);
-            sent.tried.extend(ran.tried);
-        }
+        let sent = match self.beside_collect::<Sending>(|_| true).pop() {
+            Some(s) => s.run.result().await.unwrap_or_else(|e| Err(Refusal::new("panicked", e.to_string())))?,
+            None => Called::default(),
+        };
         if self.beside_any::<Sending>(|_| true) {
             return Ok(sent.did);
         }
@@ -176,7 +168,11 @@ impl App {
         let mut sent = Called::default();
         let mut halted = BTreeSet::new();
         for (key, n) in log.unsent() {
-            if key.thread().is_some_and(|t| halted.contains(t)) {
+            let follow = match key {
+                Key::Follow { answer, .. } => Some(answer),
+                _ => None,
+            };
+            if follow.is_some_and(|a| halted.contains(a)) {
                 continue;
             }
             sent.tried.insert(key.clone());
@@ -188,7 +184,7 @@ impl App {
                     self.submit::<notice::RecordSent>(notice::Send { key, message_id, notice }).await?;
                 }
                 Err(said) => {
-                    halted.extend(key.thread());
+                    halted.extend(follow);
                     self.failed(key.clone(), said, &mut sent.did).await?;
                 }
             }
@@ -240,7 +236,8 @@ impl App {
             let Some(outcome) = notice::outcome(self.issue_history(checkout, number).await?, ask.since) else {
                 continue;
             };
-            self.replace(key, Shown::Outcome(outcome)).await?;
+            let shown = Shown::Outcome(outcome);
+            self.submit::<notice::QueueReplace>(notice::Show { key: key.clone(), shown }).await?;
         }
         Ok(())
     }
@@ -260,7 +257,8 @@ impl App {
             if sent.shown.is_none() && overruled.is_empty() {
                 continue;
             }
-            self.replace(key, Shown::Overruled(overruled)).await?;
+            let shown = Shown::Overruled(overruled);
+            self.submit::<notice::QueueReplace>(notice::Show { key: key.clone(), shown }).await?;
         }
         Ok(())
     }
