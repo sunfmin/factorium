@@ -189,7 +189,7 @@ pub fn held() -> Rows<IssueRow> {
 }
 
 /// The ready issues no worker holds, by checkout and number; the order
-/// they start in is [`crate::admission::order`]'s.
+/// they start in is the start's ([`crate::start::decide`]).
 pub fn untaken() -> Rows<IssueRow> {
     let q = Query::table(ISSUES).filter("status", Op::Eq, json!(IssueStatus::Ready)).filter("taken", Op::Eq, false);
     Rows::of(q.order_by("checkout", false).order_by("number", false))

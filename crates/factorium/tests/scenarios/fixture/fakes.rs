@@ -1469,6 +1469,8 @@ pub struct FakeHost {
     pub reading_procs: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// stablehand: its accounts and the limits reported.
     pub stablehand: Mutex<FakeStablehand>,
+    /// Runs before each `stablehand pick` answers: what happens between a start's read and its take.
+    pub while_picking: Mutex<Option<Box<dyn FnMut() + Send>>>,
     /// slimfit: its whole command line, else its subcommand → what it prints
     /// (`help picker`, `help reviewer`, `check`).
     pub slimfit: Mutex<BTreeMap<String, String>>,
@@ -1529,7 +1531,7 @@ impl FakeHost {
         let (sleeps_take, while_listing) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
         let (bootstrap_refused, lark, while_upgrading, while_rolesmith) = Default::default();
-        let (lightbox, log, while_lark) = Default::default();
+        let (lightbox, log, while_lark, while_picking) = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
             orca,
@@ -1539,6 +1541,7 @@ impl FakeHost {
             log,
             reading_procs,
             stablehand,
+            while_picking,
             slimfit,
             slimfit_function_refused,
             while_listing,
@@ -1628,7 +1631,14 @@ impl Programs for FakeHost {
                 let keeps_keg = env.contains(&("HOMEBREW_NO_INSTALL_CLEANUP", "1"));
                 self.brew.lock().unwrap().answer(&self.root, args, keeps_keg)
             }
-            "stablehand" => self.stablehand.lock().unwrap().answer(args, self.clock.now()),
+            "stablehand" => {
+                let during = (args.first() == Some(&"pick")).then(|| self.while_picking.lock().unwrap().take());
+                if let Some(mut during) = during.flatten() {
+                    during();
+                    *self.while_picking.lock().unwrap() = Some(during);
+                }
+                self.stablehand.lock().unwrap().answer(args, self.clock.now())
+            }
             "slimfit" => {
                 if args.contains(&"--function") && *self.slimfit_function_refused.lock().unwrap() {
                     return Said { ok: false, out: SLIMFIT_FUNCTION_REFUSED.into(), err: String::new() };

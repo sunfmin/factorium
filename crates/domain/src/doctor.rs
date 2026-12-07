@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::admission::{self, Reading};
+use crate::admission::Reading;
 use crate::daemon::Daemon;
 use crate::declared::Kind;
 use crate::fits::{self, Fitted};
@@ -28,6 +28,8 @@ pub struct Seen {
     pub queue: Queue,
     /// Admission held, since when (ms) and why, as the watch keeps it.
     pub held: Option<(i64, String)>,
+    /// The kind of what holds it, none if noted before kinds were kept.
+    pub held_kind: Option<crate::start::Kind>,
     /// Projections with dead letters, and how many each has.
     pub dead_letters: Vec<(String, usize)>,
     /// The owner's part of the watch's reports not yet seen.
@@ -48,8 +50,9 @@ pub struct Seen {
     /// The line's work dirs whose job is gone, kept as they hold commits
     /// found nowhere else.
     pub kept_dirs: Vec<KeptDir>,
-    /// Ready issues no worker holds, of listed checkouts, oldest first.
-    pub ready: Vec<ReadySeen>,
+    /// The start's verdict on each ready issue no worker holds, of listed
+    /// checkouts, in the order they start.
+    pub ready: crate::start::Verdicts,
     /// The host's reading, as the tick reads it.
     pub reading: Reading,
     /// Why stablehand, the accounts' one home, cannot be asked which account
@@ -81,40 +84,6 @@ pub struct StablehandSeen {
     pub found: bool,
     /// What failed: the command and what it answered.
     pub why: String,
-}
-
-/// A ready issue no worker holds, as admission would take it.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct ReadySeen {
-    /// checkout#number.
-    pub issue: String,
-    /// What it waits for before it may start (an open blocker, its time, a
-    /// claim): admission does not consider it yet.
-    #[serde(default)]
-    pub waits: bool,
-    /// Why the kit starts nothing for it now (no harness, its accounts used
-    /// up), if it cannot.
-    pub kit: Option<String>,
-}
-
-/// Why admission starts none of the ready issues now: each reason it holds
-/// (the host's memory and disk beside their settings) and, when no issue's
-/// harness or account can start, the kit's. Empty when no issue may start
-/// yet, or one could start now.
-pub fn unstarted(seen: &Seen, s: &Settings) -> Vec<String> {
-    let mut ready = seen.ready.iter().filter(|r| !r.waits).peekable();
-    if ready.peek().is_none() {
-        return Vec::new();
-    }
-    let mut why = admission::holds(&seen.reading, s);
-    // Each issue's kit answer, or none once one issue's kit can start.
-    let kit: Option<Vec<&String>> = ready.map(|r| r.kit.as_ref()).collect();
-    for kit in kit.into_iter().flatten().map(|k| format!("kit: {k}")) {
-        if !why.contains(&kit) {
-            why.push(kit);
-        }
-    }
-    why
 }
 
 /// A work dir of the line whose job is gone, kept: the commits it holds
@@ -363,7 +332,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     if let Some((since, why)) = &seen.held
         && now - since >= s.ms(Time::HeldFor)
     {
-        let kind = why.split(':').next().unwrap_or(why);
+        let kind = seen.held_kind.map_or("admission", |k| k.name());
         add(
             format!("held:{kind}"),
             format!("admission held for {} min: {why}", (now - since) / 60_000),

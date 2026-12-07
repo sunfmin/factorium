@@ -35,6 +35,7 @@ pub mod review;
 pub mod settings;
 pub mod spent;
 pub mod stack;
+pub mod start;
 pub mod steps;
 pub mod tracker;
 pub mod watch;

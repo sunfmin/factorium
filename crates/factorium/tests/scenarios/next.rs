@@ -3,8 +3,8 @@
 //! by checkout and number. One checkout with many ready issues takes a
 //! start in turn, not every one.
 
-use factorium_domain::admission;
-use factorium_domain::issue::Standing;
+use factorium_domain::issue::{On, Standing};
+use factorium_domain::start::{self, Asked, Live, Ready, Until};
 use factorium_domain::tracker::{Holder, IssueRow};
 
 use serde_json::json;
@@ -26,9 +26,27 @@ fn ready(checkout: &str, number: u64, ready_at: i64) -> IssueRow {
     }
 }
 
+/// The issues of `rows` in the order the start reads them, `live` holding a worker of each checkout named.
 fn order(rows: Vec<IssueRow>, live: &[&str]) -> Vec<String> {
-    let live = admission::Live::of(live.iter().map(|c| (*c, &[][..])));
-    admission::order(rows, &live).into_iter().map(|r| format!("{}#{}", r.checkout, r.number)).collect()
+    let live = Live::of(live.iter().map(|c| (*c, &[][..])));
+    let ready = rows.into_iter().map(|row| Ready {
+        row,
+        on: On::default(),
+        claim: None,
+        blockers: Vec::new(),
+        not_before: None,
+        role: None,
+    });
+    let asked = async |_: &Ready| Ok::<_, ()>(Asked { kit: None, role: None });
+    let (reading, settings) = (Default::default(), Default::default());
+    let decided = start::decide(ready.collect(), live, u64::MAX, &reading, &settings, 0, Until::All, asked);
+    let verdicts = block_on(decided).unwrap();
+    verdicts.all.iter().map(|v| v.ready.issue()).collect()
+}
+
+/// `f` run to its end on this thread: the start asks nothing that waits here.
+fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(f)
 }
 
 #[test]

@@ -8,8 +8,9 @@ use factorium_domain::kit::{Kits, kit_id};
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::stack::{Stacks, stack_id};
+use factorium_domain::start::Until;
 use factorium_domain::tracker;
-use factorium_domain::{admission, daemon, decided, doctor, heavy, watch, worker};
+use factorium_domain::{daemon, decided, doctor, heavy, watch, worker};
 use factum::Value;
 use serde_json::json;
 
@@ -78,18 +79,19 @@ impl App {
             };
             seen.lines.push(doctor::LineSeen { checkout: c.name, line, cuts, stuck, idle, idle_off, mutants, fits });
         }
-        seen.ready = self.ready_seen().await?;
         seen.stablehand = self.stablehand_seen().await?;
         seen.unmoved = self.unmoved(&self.state::<Kits>(kit_id()).await?);
         seen.queue = self.state::<heavy::Heavy>(heavy::queue_id()).await?;
         let load = self.load().await?;
         seen.reading = load.reading();
+        let (workers, settings) = (self.live_workers().await?, self.settings().await?);
+        seen.ready = self.verdicts(&workers, &settings, &seen.reading, Until::All).await?;
         seen.zombies = self.daemon_pid().map_or(0, |pid| load.zombies_of(pid));
         let gone = self.gone_holders(&seen.queue, |pid| load.alive(pid)).await?;
         seen.holders_gone = gone.into_iter().map(|(id, why)| (id, why.into())).collect();
         seen.given_back_ended = self.ended_of(seen.queue.given_back.iter().filter_map(|g| g.worker)).await?;
         let w = self.state::<watch::Watches>(watch::watch_id()).await?;
-        seen.held = w.held.clone();
+        (seen.held, seen.held_kind) = (w.held.clone(), w.held_kind);
         seen.daemon = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
         seen.human = w.reports.iter().filter(|r| r.round > w.seen).filter_map(|r| r.human.clone()).collect();
         (seen.orphans, seen.unclosed) = self.orphans(&w).await?;
@@ -104,49 +106,6 @@ impl App {
             seen.dead_letters.push((factorium_domain::tracker::TRACKER.into(), dead.len()));
         }
         Ok(seen)
-    }
-
-    /// Each ready issue no worker holds, of a listed checkout, as the
-    /// daemon's next start reads it (claims are read, not cleared): whether
-    /// it waits for a blocker or a claim, and why the kit cannot start it.
-    async fn ready_seen(&self) -> Answer<Vec<doctor::ReadySeen>> {
-        let mut ready = Vec::new();
-        for r in self.rows(tracker::untaken()).await? {
-            if self.checkout(&r.checkout).await.is_err() {
-                continue;
-            }
-            let i = self.issue(&r.checkout, r.number).await?;
-            let waits = i.claim.is_some() || !self.blockers(&i).await?.iter().all(|w| w.met.is_some());
-            // As the daemon's next start does, any pick refused holds it.
-            let kit = match waits {
-                true => None,
-                false => self.choice(&r.checkout, &i.on).await.err().map(|e| e.message),
-            };
-            ready.push(doctor::ReadySeen { issue: format!("{}#{}", r.checkout, r.number), waits, kit });
-        }
-        Ok(ready)
-    }
-
-    /// Each checkout at its cap (`workers_per_checkout`) that holds ready
-    /// issues: its live workers (parked ones among them), the cap, and those
-    /// issues (none urgent, starting ahead or waited for by a live worker of
-    /// its checkout, none waiting for a blocker, its time or a claim), in
-    /// the order they start.
-    async fn capped(&self, ready: &[doctor::ReadySeen], cap: u64) -> Answer<Vec<Value>> {
-        let workers = self.live_workers().await?;
-        let live = self.live_on(&workers).await?;
-        let mut held = std::collections::BTreeMap::<String, Vec<String>>::new();
-        for r in admission::order(self.rows(tracker::untaken()).await?, &live) {
-            let issue = format!("{}#{}", r.checkout, r.number);
-            let waits = ready.iter().find(|s| s.issue == issue).is_none_or(|s| s.waits);
-            if !waits && admission::capped(&live, &r, cap) {
-                held.entry(r.checkout).or_default().push(issue);
-            }
-        }
-        Ok(held
-            .into_iter()
-            .map(|(c, waiting)| json!({ "checkout": c, "live": live.on(&c), "cap": cap, "waiting": waiting }))
-            .collect())
     }
 
     /// Every issue that waits for a person, oldest wait first: its title,
@@ -222,21 +181,19 @@ impl App {
         if let Some(last) = w.reports.last() {
             self.submit::<watch::SeeHuman>(watch::Seen { round: last.round }).await?;
         }
-        let unstarted = doctor::unstarted(&seen, &settings);
+        let unstarted: Vec<&String> = seen.ready.unstarted().into_iter().map(|r| &r.why).collect();
         let holds: Vec<_> =
             seen.lines.iter().filter_map(|l| Some((l.checkout.clone(), l.line.held.clone()?))).collect();
         let parked: Vec<Value> = (seen.waiting.iter().filter(|w| !w.parked.is_empty()))
             .map(|w| json!({ "worker": w.worker, "issue": w.issue, "why": w.why, "waits_for": w.parked }))
             .collect();
         // Ready issues no worker holds, not to start before their time.
-        let mut timed = Vec::new();
-        for r in self.rows(tracker::untaken()).await? {
-            let i = self.issue(&r.checkout, r.number).await?;
-            if let Some(at) = i.not_before.filter(|at| *at > self.now()) {
-                let issue = format!("{}#{}", r.checkout, r.number);
-                timed.push(json!({ "issue": issue, "until": at, "utc": factorium_domain::when::utc(at) }));
-            }
-        }
+        let timed: Vec<Value> = (seen.ready.timed())
+            .map(|(issue, at)| json!({ "issue": issue, "until": at, "utc": factorium_domain::when::utc(at) }))
+            .collect();
+        let ready: Vec<Value> = (seen.ready.all.iter())
+            .map(|v| json!({ "issue": v.ready.issue(), "urgent": v.ready.row.urgent, "holds": v.holds }))
+            .collect();
         let limited: Vec<Value> = (seen.waiting.iter())
             .filter_map(|w| Some(json!({ "worker": w.worker, "issue": w.issue, "why": w.why, "until": w.limited? })))
             .collect();
@@ -318,7 +275,11 @@ impl App {
             // Each checkout at its cap of live workers (`workers_per_checkout`, those in landing and those parked
             // among them), with the ready issues waiting for one of them to end; an urgent one is not held, nor
             // one a parked worker of its checkout waits for (it starts past the cap).
-            "capped": self.capped(&seen.ready, settings.get(factorium_domain::settings::Setting::WorkersPerCheckout)).await?,
+            "capped": seen.ready.capped(),
+            // Each ready issue no worker holds, of a listed checkout, in the order the tick starts them, and what
+            // holds it (`holds`, each its `kind`: claim, blocker, not before, cap, kit, role, memory, disk; and
+            // `why`): none, it may start now.
+            "ready": ready,
             // Ready issues parked until their time (ms, and in UTC): none starts before it.
             "not_before": timed,
             // Waiting workers parked until their engine's limit resets, until when (ms).
