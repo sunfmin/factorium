@@ -1,6 +1,6 @@
 # 56. A red names the host's memory guard's kills
 
-Status: accepted. Adds to [ADR 0051](0051-past-the-load-bound-nothing-starts-not-even-alone.md)
+Status: accepted. Adds to [ADR 0051](0051-past-the-load-bound-nothing-starts-not-even-alone.md); amended by [ADR 0065](0065-a-process-the-memory-guard-names-again-is-one-episode.md)
 
 ## Context
 

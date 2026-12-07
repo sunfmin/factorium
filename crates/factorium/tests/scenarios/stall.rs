@@ -443,7 +443,11 @@ async fn check_snapshots(w: &World) {
 fn landing_beside(entries: Vec<Entry>) -> Vec<String> {
     let ask = LandingSeen { worker: "w".into(), checkout: "web".into(), number: 2, since: 0, urgent: false };
     let queue = Queue { entries, rules: "0.2.0".into(), ..Queue::default() };
-    let seen = Seen { landing: vec![ask], queue, ..Seen::default() };
+    let seen = Seen {
+        landing: vec![ask],
+        heavy: factorium_domain::heavy::Seen { queue, ..Default::default() },
+        ..Seen::default()
+    };
     findings(&seen, &Default::default(), 11 * 60_000).into_iter().map(|f| f.key).collect()
 }
 

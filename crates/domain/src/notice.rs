@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::command;
 use crate::issue::{Asker, IssueEvent, IssueRef, Status};
+use crate::watch::Found;
 
 /// An issue waiting for the owner, as it was when it started to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -680,3 +681,36 @@ command!(QueueReplace, "notice.replace", NoticeLog, Show, |_p| notices_id(), |s,
     let due = s.sent.get(&p.key).is_some_and(|sent| !shows(sent.shown.as_ref())) && !shows(s.replacing.get(&p.key));
     crate::only(due, NoticeEvent::ReplaceQueued(p.clone()))
 });
+
+/// Doctor's finding of each of `failing` past its bound: a notice that has
+/// not gone out, or a listener that has not been ready.
+pub fn findings(failing: &BTreeMap<Key, Failing>, s: &crate::settings::Settings, now: i64, f: &mut Vec<Found>) {
+    use crate::settings::Time;
+    for (key, failing) in failing {
+        let (min, listener) = ((now - failing.since) / 60_000, key.listener());
+        if now - failing.since < s.ms(if listener { Time::ListenBound } else { Time::NoticeBound }) {
+            continue;
+        }
+        let (what, fix) = match listener {
+            true => (
+                format!(
+                    "the owner's answers on Feishu are not heard: {key} has not been ready for {min} min; lark-cli \
+                     said: {}",
+                    failing.said
+                ),
+                "do what lark-cli said (its login: `lark-cli auth status`; another consumer of the same event, which \
+                 Feishu allows one of: `lark-cli event status`); each tick starts it again. Until it runs, the owner's \
+                 taps fail in his client and his replies are listed from his chat once it does",
+            ),
+            false => (
+                format!(
+                    "the notice {key} to the owner has failed for {min} min, {} tries; lark-cli answered: {}",
+                    failing.tries, failing.said
+                ),
+                "do what lark-cli's answer says (its login: `lark-cli auth status`; the owner's open_id: the setting \
+                 `feishu_owner`); each tick tries it again",
+            ),
+        };
+        f.push(Found::new(format!("notice:{key}"), what, fix));
+    }
+}
