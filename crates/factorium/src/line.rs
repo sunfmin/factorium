@@ -280,7 +280,7 @@ impl App {
         let gated = match ended {
             GateEnded::Answered(gated) => Ok(gated),
             // An install's red is no verdict on the tree: nothing is recorded, and it is gated again.
-            GateEnded::Beside(Ok(done)) => match self.spoilt(&done) {
+            GateEnded::Beside(Ok(done)) => match self.spoilt(&here.dir, &done) {
                 Some(why) => Err(why),
                 None => Ok(self.gate_ran(&c.name, &here, &moving.rev, false, moving.gating.kind(), done).await?),
             },

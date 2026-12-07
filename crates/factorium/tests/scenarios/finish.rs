@@ -3,24 +3,22 @@
 //! pushes held others. The tick that finds a move's steps ended only starts its finish; the tick
 //! that finds that ended records it, and no other move of its kind of that checkout starts between.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use factorium::Tick;
 
-use crate::fixture::{CLAUDE, LOOK, World, bounded, paused};
+use crate::fixture::{CLAUDE, LOOK, STUCK, World, bounded, paused};
 
-/// A tick of the daemon, bounded: one that waited on a finish takes past it.
-const TICK_BOUND: Duration = Duration::from_secs(3);
-
-/// One tick, within [`TICK_BOUND`].
+/// One tick, within [`STUCK`]: a finish is held at least that long unless the scenario ends it, so
+/// a tick that waited on one takes past it, and one a loaded host stalls does not.
 async fn tick_quick(w: &World) -> Tick {
     let at = Instant::now();
     let t = w.tick_alone().await;
-    assert!(at.elapsed() < TICK_BOUND, "the tick waited on a finish: {:?}", at.elapsed());
+    assert!(at.elapsed() < STUCK, "the tick waited on a finish: {:?}", at.elapsed());
     t
 }
 
-/// Ticks, each within [`TICK_BOUND`], until `done` holds.
+/// Ticks, each within [`STUCK`], until `done` holds.
 async fn ticks_until(w: &World, what: &str, mut done: impl FnMut(&Tick) -> bool) -> Tick {
     bounded(what, async {
         loop {
