@@ -202,8 +202,17 @@ async fn a_worker_hung_in_an_open_turn_past_the_silent_bound_goes_to_the_watch_a
     let (cwd, me, terminal) = (wk["worktree"].as_str().unwrap(), id(&wk), wk["terminal"].as_str().unwrap());
     w.claude_session(cwd, true, 1_800_000_000);
     let cpu = |percent: f64| {
-        let p = Proc { pid: 7, ppid: 1, cpu: percent, rss_kib: 1 << 20, command: "cargo test".into(), worker: None };
-        *w.host.procs.lock().unwrap() = vec![Proc { worker: Some(me.to_string()), ..p }];
+        let worker = Some(me.to_string());
+        let p = Proc {
+            pid: 7,
+            ppid: 1,
+            cpu: percent,
+            rss_kib: 1 << 20,
+            command: "cargo test".into(),
+            worker,
+            zombie: false,
+        };
+        *w.host.procs.lock().unwrap() = vec![p];
     };
     let status = || async { worker(&w.app).await["status"].as_str().unwrap().to_string() };
 

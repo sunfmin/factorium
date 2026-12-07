@@ -52,6 +52,11 @@ impl Load {
         self.alive.contains(&pid)
     }
 
+    /// How many of `parent`'s children had ended, not yet reaped, as read.
+    pub(crate) fn zombies_of(&self, parent: u32) -> usize {
+        self.procs.iter().filter(|p| p.ppid == parent && p.zombie).count()
+    }
+
     /// The host's reading, as admission, idle work and doctor read it.
     pub(crate) fn reading(&self) -> Reading {
         rules(&self.host)

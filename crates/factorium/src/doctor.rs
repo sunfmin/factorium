@@ -84,6 +84,7 @@ impl App {
         seen.queue = self.state::<heavy::Heavy>(heavy::queue_id()).await?;
         let load = self.load().await?;
         seen.reading = load.reading();
+        seen.zombies = self.daemon_pid().map_or(0, |pid| load.zombies_of(pid));
         let gone = self.gone_holders(&seen.queue, |pid| load.alive(pid)).await?;
         seen.holders_gone = gone.into_iter().map(|(id, why)| (id, why.into())).collect();
         seen.given_back_ended = self.ended_of(seen.queue.given_back.iter().filter_map(|g| g.worker)).await?;

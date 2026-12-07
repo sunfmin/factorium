@@ -70,6 +70,8 @@ pub struct Seen {
     pub owner_chat_failed: Option<crate::owner_chat::Failed>,
     /// The host's memory guard's kills of the last [`KILL_SHOWN`], as its log says them.
     pub kills: Vec<crate::memguard::Kill>,
+    /// The daemon's children that ended and that it has not reaped.
+    pub zombies: usize,
 }
 
 /// stablehand, as a start asks it, failing.
@@ -466,6 +468,18 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
             ),
         );
     }
+    if seen.zombies > ZOMBIES_MAX {
+        add(
+            "daemon:zombies".into(),
+            format!(
+                "the daemon has {} zombie children: processes it started that ended and that it never reaped; each \
+                 holds a pid until the daemon ends",
+                seen.zombies
+            ),
+            "find which spawn leaves its child unwaited (`ps -axo pid,ppid,stat,etime,comm` lists them, with when \
+             each started) and wait on it; `factorium stop` and `factorium service install` clears them meanwhile",
+        );
+    }
     if let Some(why) = seen.daemon.upgrade.as_ref().and_then(|u| u.failed.as_ref()) {
         add(
             "daemon:upgrade".into(),
@@ -542,6 +556,10 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
 
 /// How long a kill by the host's memory guard stays a finding, ms.
 pub const KILL_SHOWN: i64 = 3_600_000;
+
+/// How many zombie children the daemon may have before doctor names them: a
+/// child it waits on is one for a moment at most.
+pub const ZOMBIES_MAX: usize = 3;
 
 /// Each kill the host's memory guard made in the last [`KILL_SHOWN`]: what it
 /// killed, and the heavy commands that ran then and run still.
