@@ -164,3 +164,38 @@ async fn a_landing_its_worker_leaves_before_it_lands_records_what_it_left_for() 
     assert!(ms(escalated, "ended_at") < ms(closed, "asked_at"), "{landings}");
     assert_eq!(closed["commit"], Value::Null, "{landings}");
 }
+
+/// A landing's gate asked again under a newer binary's rules keeps its
+/// place in the queue, and its step keeps its first ask: the wait before
+/// the second ask is counted.
+#[tokio::test]
+async fn a_landings_gate_asked_again_under_new_rules_counts_its_wait_from_its_first_ask() {
+    use factorium_host::Clock;
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    w.done(&wk, "a", "x").await;
+    let newer = w.run().under_rules("99.0.0");
+    let first = w
+        .while_busy(async {
+            let first = w.clock.now();
+            assert!(w.tick().await.landed.is_empty(), "the landing waits behind what runs");
+            w.advance(5);
+            // A newer binary's daemon asks for the same gate again, under its rules.
+            newer.tick().await.unwrap();
+            newer.held_ended().await;
+            first
+        })
+        .await;
+    // The newer daemon ticks on: its gate starts beside the ticks, and the next tick lands it.
+    let lands = async {
+        while newer.tick().await.unwrap().landed.is_empty() {
+            newer.held_ended().await;
+        }
+    };
+    tokio::time::timeout(STUCK, lands).await.expect("it lands");
+
+    let gate = steps_of(&w, 1).await["landings"][0]["gates"][0].clone();
+    assert_eq!(gate["what"], "fast gate of web", "{gate}");
+    assert!(ms(&gate, "asked_at") <= first, "its first ask, not the second: {gate}");
+    assert!(ms(&gate, "queued_ms") >= 5 * 60_000, "its wait before the second ask counted: {gate}");
+}
