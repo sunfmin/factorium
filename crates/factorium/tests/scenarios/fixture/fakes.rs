@@ -1631,7 +1631,7 @@ impl Programs for FakeHost {
             }
             "lightbox" => self.lightbox.lock().unwrap().answer(args),
             "ps" => Said { ok: true, out: self.brew.lock().unwrap().ps.clone(), err: String::new() },
-            "log" => Said { ok: true, out: self.log.lock().unwrap().clone(), err: String::new() },
+            "log" => super::log::answer(&self.log.lock().unwrap(), args),
             "sleep" => {
                 if let Some(then) = self.while_sleeping.lock().unwrap().take() {
                     then();

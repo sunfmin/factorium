@@ -24,7 +24,6 @@ mod line;
 mod listeners;
 mod load;
 mod lock;
-mod memguard;
 mod moved;
 mod needs;
 mod notices;

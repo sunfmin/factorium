@@ -39,6 +39,8 @@
 #[allow(dead_code)]
 #[path = "../tests/scenarios/fixture/fakes.rs"]
 mod fakes;
+#[path = "../tests/scenarios/fixture/log.rs"]
+mod log;
 
 use std::collections::BTreeMap;
 use std::io::BufRead;
