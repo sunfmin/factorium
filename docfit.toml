@@ -72,3 +72,4 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0066-effects-are-three-crates-not-one.md" = "adr"
 "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md" = "adr"
 "GLOSSARY.md" = "glossary"
+"skills/factorium/SKILL.md" = "skill"
