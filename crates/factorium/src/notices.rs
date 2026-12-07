@@ -26,12 +26,13 @@ const DAY: i64 = 24 * 60 * 60 * 1000;
 /// A call to Feishu longer than this (ms) is named in what the sender did.
 pub(crate) const SLOW_MS: i64 = 5_000;
 
-/// The sender beside the ticks ([`App::send_beside`]): what it did, and the keys it tried.
+/// The sender beside the ticks ([`App::send_beside`]): what it did, and the keys it handled.
 pub(crate) struct Sending {
     pub(crate) run: Task<Answer<Called>>,
 }
 
-/// What a sender did, for the tick's `notices`, and each key it called Feishu for.
+/// What a sender did, for the tick's `notices`, and each key it called Feishu for, or left
+/// waiting for one before it that failed.
 #[derive(Default)]
 pub(crate) struct Called {
     did: Vec<Value>,
@@ -172,10 +173,12 @@ impl App {
                 Key::Follow { answer, .. } => Some(answer),
                 _ => None,
             };
+            // One that waits is left to the next sender too: else each tick starts one for it,
+            // which holds a restart for as long as the one before it fails.
+            sent.tried.insert(key.clone());
             if follow.is_some_and(|a| halted.contains(a)) {
                 continue;
             }
-            sent.tried.insert(key.clone());
             let id = factorium_domain::id(&key.to_string()).to_string();
             match self.call_timed(key, || feishu.send(n, &id), &mut sent.did) {
                 Ok(message_id) => {

@@ -6,7 +6,7 @@
 use factorium_domain::issue::{Blocker, Wait};
 use serde_json::{Value, json};
 
-use crate::fixture::{MESSAGES, OWNER, TAPS, World, id, message, tap};
+use crate::fixture::{MESSAGES, OWNER, TAPS, World, bounded, id, message, tap};
 
 /// [`World::asking`] web#1 alone: its card's message_id.
 async fn asked(kit: bool) -> (World, String) {
@@ -227,28 +227,25 @@ async fn a_follow_reply_that_fails_is_tried_each_tick_counted_in_doctor_and_past
 async fn a_follow_s_later_reply_waits_for_the_one_before_it_that_failed_and_both_go_in_order() {
     let (w, card) = asked(true).await;
     w.feed(MESSAGES, &message("om_m1", OWNER, Some(&card), "go on", 1));
-    w.tick().await;
-    assert_eq!(replied_to(&w, "om_m1").len(), 1, "the receipt alone");
-    let recalled = |gone: bool| {
-        let lark = w.host.lark.lock().unwrap();
-        let ids = &mut lark.listeners.lock().unwrap().ids;
-        if gone { ids.remove("om_m1") } else { ids.insert("om_m1".into()) }
-    };
-    // Feishu refuses who took it; then the worker comments.
-    recalled(true);
     let wk = taken(&w, 1).await;
     w.tick().await;
+    assert_eq!(replied_to(&w, "om_m1").len(), 2, "the receipt and who took it");
+    // Feishu refuses the reply of the worker's comment; then the issue lands.
+    w.host.lark.lock().unwrap().fault("reply-refused", true);
     w.app.worker_comment(id(&wk), "on it").await.unwrap();
     w.tick().await;
-    w.tick().await;
+    // Bounded: the reply that waits starts no sender tick after tick, which would hold a restart.
+    bounded("the ticks while a reply waits", Box::pin(w.lands("web", 1, "a.txt"))).await;
+    bounded("the next tick", w.tick()).await;
+    assert!(!w.app.restart_held(false), "a restart waits for no reply that fails");
     let notices = w.doctor().await["notices"].clone();
     let failing: Vec<_> = notices["failing"].as_object().unwrap().keys().cloned().collect();
-    assert_eq!(failing, ["follow:om_m1/taken"], "the comment's is not tried before it: {notices}");
+    assert_eq!(failing, ["follow:om_m1/answer"], "the landing's is not tried before it: {notices}");
 
-    recalled(false);
+    w.host.lark.lock().unwrap().fault("reply-refused", false);
     w.tick().await;
     w.tick().await;
     let said = replied_to(&w, "om_m1");
-    assert_eq!(said.len(), 3, "{said:?}");
-    assert!(said[1].starts_with("web#1 由 worker ") && said[2].contains("on it"), "in order: {said:?}");
+    assert_eq!(said.len(), 4, "{said:?}");
+    assert!(said[2].contains("on it") && said[3].starts_with("web#1 已落地："), "in order: {said:?}");
 }
