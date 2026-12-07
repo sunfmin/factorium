@@ -79,6 +79,7 @@ impl App {
             };
             // Its promotion and cut in flight, as their locks say: whichever process runs them.
             let moving = crate::line::in_flight(&self.data(), &c.name);
+            let green_at = self.state::<Stacks>(stack_id(&c.name)).await?.green_at();
             seen.lines.push(doctor::LineSeen {
                 checkout: c.name,
                 line,
@@ -89,6 +90,7 @@ impl App {
                 mutants,
                 fits,
                 moving,
+                green_at,
             });
         }
         seen.stablehand = self.stablehand_seen().await?;
