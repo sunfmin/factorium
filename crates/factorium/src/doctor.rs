@@ -113,7 +113,10 @@ impl App {
         seen.notices_failing = self.notices_failing(&self.settings().await?).await?;
         seen.owner_chat_failed = self.chat_failed(&self.settings().await?).await?;
         let now = self.now();
-        seen.kills = self.host.memguard().kills(now - doctor::KILL_SHOWN, now, self.clock.offset_min(now));
+        match self.host.memguard().kills(now - doctor::KILL_SHOWN, now, self.clock.offset_min(now)) {
+            Ok(kills) => seen.kills = kills,
+            Err(why) => seen.kills_unread = Some(why),
+        }
         let dead = self.engine.dead_letters(factorium_domain::tracker::TRACKER).await?;
         if !dead.is_empty() {
             seen.dead_letters.push((factorium_domain::tracker::TRACKER.into(), dead.len()));

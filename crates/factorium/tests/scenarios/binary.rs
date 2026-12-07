@@ -37,10 +37,13 @@ pub(crate) fn sh(dir: &Path, line: &str) {
     assert!(ok.success(), "{line}");
 }
 
-/// The programs through which the binary reaches the host's own service and
-/// sessions: each a stub that fails, so no test stops, opens or reads the
-/// real ones (a test's `stop` once booted out the host's daemon).
-const HOST_PROGRAMS: [&str; 4] = ["launchctl", "orca", "stablehand", "brew"];
+/// The programs through which the binary reaches the host's own service,
+/// sessions and log, each a stub with the exit code beside it, so no test
+/// stops, opens or reads the real ones (a test's `stop` once booted out the
+/// host's daemon): each fails but `log`, a log with no memory guard kills,
+/// so a red's tail is its command's whatever the host's log holds or
+/// refuses.
+const HOST_PROGRAMS: [(&str, u8); 5] = [("launchctl", 1), ("orca", 1), ("stablehand", 1), ("brew", 1), ("log", 0)];
 
 /// The binary on `dir`'s database (`XDG_DATA_HOME`) and an empty `HOME` (a
 /// fresh host), in no role, with [`HOST_PROGRAMS`] stubbed out, run in `dir`.
@@ -49,8 +52,8 @@ pub(crate) fn bin(dir: &Dir) -> Command {
     if !stubs.exists() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(&stubs).unwrap();
-        for p in HOST_PROGRAMS {
-            std::fs::write(stubs.join(p), "#!/bin/sh\nexit 1\n").unwrap();
+        for (p, code) in HOST_PROGRAMS {
+            std::fs::write(stubs.join(p), format!("#!/bin/sh\nexit {code}\n")).unwrap();
             std::fs::set_permissions(stubs.join(p), std::fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
