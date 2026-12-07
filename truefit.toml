@@ -1112,6 +1112,7 @@ name = "worktrees"
 spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
+next = "TraceNext"
 commit = "5ebf183a106a25a3b19d064b4944082d30d46acd"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
@@ -1143,6 +1144,13 @@ covers = [
   { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::doctor (orphaned)" },
 ]
 
+# worktrees-run's records under this model's two attempts
+# (.truefit/traces/worktrees/), each with the step that reached it, which
+# NoStartOverUnderWorker reads.
+[model.trace]
+s = 'Recorded(r)'
+last = 'Step(r.event, Recorded(r))'
+
 # A scenario's run, as kept_trace.rs records it (crates/factorium/tests/
 # scenarios/fixture/kept_trace.rs): each record one whole tick, command
 # or worker's step (TraceNext); the properties are worktrees'.
@@ -1157,9 +1165,8 @@ covers = [
   { action = "TraceNext", file = "crates/factorium/tests/scenarios/fixture/kept_trace.rs", function = "KeptTrace::state" },
 ]
 
-# Each record's state as the model's, its processes idle between steps.
 [model.trace]
-s = '[status |-> r.state.status, taken |-> r.state.taken, attempts |-> r.state.attempts, started |-> [a \in Attempts |-> r.state.started[a]], live |-> [a \in Attempts |-> r.state.live[a]], disk |-> [t \in Trees |-> r.state.disk[t]], dirty |-> [t \in Trees |-> Set(r.state.dirty[t])], hasbr |-> [t \in Trees |-> r.state.hasbr[t]], br |-> [t \in Trees |-> Set(r.state.br[t])], kept |-> [t \in Trees |-> Set(r.state.kept[t])], proving |-> Set(r.state.proving), tipok |-> r.state.tipok, made |-> Set(r.state.made), claim |-> "", pc |-> [p \in Procs |-> Idle]]'
+s = 'Recorded(r)'
 
 # The promises the README and the ADRs make, each tied to the check
 # that keeps it (`truefit promise`; the candidates' marks are in
