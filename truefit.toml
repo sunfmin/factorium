@@ -673,21 +673,20 @@ covers = [
   { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
   { action = "InOrder", file = "crates/domain/src/heavy/queue.rs", function = "line, next" },
   { action = "LineAhead", file = "crates/domain/src/heavy/queue.rs", function = "line, next" },
-  { action = "Settled", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
+  { action = "Accounted", file = "crates/domain/src/heavy.rs", function = "Queue::room, Queued::cost" },
+  { action = "Accounted", file = "crates/domain/src/heavy/queue.rs", function = "may_start, Room::fits" },
 ]
 
 # heavy-ends' shape, three entries (.truefit/traces/heavy-starts/): each
-# ask's reading and the last start before it are the step's own (`last`),
-# never the queue's records.
+# ask's reading is the step's own (`last`), never the queue's records.
 [model.trace]
 q = '[i \in Ids |-> r.state.q[i]]'
-last_start = 'r.state.last_start'
 rules = 'r.state.rules'
 now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
 last = 'r.last'
 
-# The load bound (docs/adr/0051-past-the-load-bound-nothing-starts-not-even-alone.md):
+# The bound of memory used (docs/adr/0056-a-red-names-the-host-s-memory-guard-s-kills.md):
 # heavy-starts' rule with a wait for a calm reading, in two waiters, so
 # heavy-starts keeps its time; its traces are heavy-starts' shape
 # (.truefit/traces/heavy-calm/).
@@ -701,14 +700,13 @@ covers = [
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (admission::calm, QueueWaitBound)" },
   { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
   { action = "Calm", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
-  { action = "Calm", file = "crates/domain/src/admission.rs", function = "calm, overloaded" },
+  { action = "Calm", file = "crates/domain/src/admission.rs", function = "calm, over_memory" },
   { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
   { action = "OutWaited", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
 ]
 
 [model.trace]
 q = '[i \in Ids |-> r.state.q[i]]'
-last_start = 'r.state.last_start'
 rules = 'r.state.rules'
 now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
@@ -747,7 +745,6 @@ covers = [
 # what else an entry asks for is NoAsk's, as this config's constants fix it.
 [model.trace]
 q = '[i \in Ids |-> r.state.q[i]]'
-last_start = 'r.state.last_start'
 rules = 'r.state.rules'
 now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
@@ -821,7 +818,6 @@ covers = [
 # (.truefit/traces/heavy-ends/).
 [model.trace]
 q = '[i \in Ids |-> r.state.q[i]]'
-last_start = 'r.state.last_start'
 rules = 'r.state.rules'
 now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
@@ -852,7 +848,6 @@ covers = [
 # the waiters' own, never the queue's records.
 [model.trace]
 q = '[i \in Ids |-> r.state.q[i]]'
-last_start = 'r.state.last_start'
 rules = 'r.state.rules'
 now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
@@ -875,7 +870,6 @@ covers = [
 # last step are left free.
 [model.trace]
 q = '[i \in Ids |-> IF i > Len(r.state.q) THEN Absent ELSE LET e == r.state.q[i] IN [in |-> e.in, queued_at |-> e.queued_at \div 500, started_at |-> e.started_at \div 500, yields |-> e.yields, bound_at |-> e.bound_at \div 500, noted |-> e.noted, releasing |-> e.releasing]]'
-last_start = 'r.state.last_start \div 500'
 rules = 'r.state.rules'
 now = 'r.now \div 500'
 
@@ -1163,16 +1157,22 @@ why = "a function of one reading, with no order of events to break it"
 
 [[promise]]
 name = "at-once"
-says = "never starves the oldest (alone, it waits for `load_max` at most `queue_wait_bound`: ADR 0051)"
+says = "never starves the oldest (alone, it waits for `memory_used_max_mib` at most `queue_wait_bound`: ADR 0056)"
 source = "docs/adr/0010-admission-and-the-heavy-queue.md:21"
 check = ["model heavy-starts", "model heavy-calm"]
 why = "factorium has no `truefit sim`: the model checks every order the waiters can ask in, which is what a sim would sample"
 
 [[promise]]
-name = "settled"
-says = "starts one beside what runs only on a reading taken `heavy_settle` after the last start, or `heavy_settle_idle` after it on a reading at most half of `cpu_busy_max`"
-source = "docs/adr/0010-admission-and-the-heavy-queue.md:21"
+name = "accounted"
+says = "The first of the line starts beside what runs while the CPU read, the cost of each command started since that reading and its own cost stay at or under `cpu_busy_max` (90%)"
+source = "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:22"
 check = ["model heavy-starts"]
+
+[[promise]]
+name = "calm"
+says = "only `memory_used_max_mib` holds it, for `queue_wait_bound` at most"
+source = "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:27"
+check = ["model heavy-calm"]
 
 [[promise]]
 name = "urgent-ahead"

@@ -5,7 +5,6 @@
 use std::path::Path;
 
 use factorium::host::Reading;
-use factorium_domain::settings::{Settings, Time};
 use serde_json::json;
 
 use crate::fixture::{CLAUDE, OPENS_ONCE, POLL, STUCK, World, finding_keys, id, until_file, worker};
@@ -335,42 +334,18 @@ async fn the_daemon_starts_no_promotion_while_promote_by_hand_runs() {
     assert!(!w.tick().await.lines.iter().any(|l| l["promoted"] == "web"), "nothing left to promote");
 }
 
-/// Seen 2026-11-18 (factorium#102): three `worker exclusive` asked in the
-/// same second beside a running entry, and all three started on readings
-/// that could not yet show each other's load.
+/// Three `worker exclusive` asked in the same second beside a running entry,
+/// all on readings that cannot yet show each other's load (factorium#102):
+/// they start in one pass while their costs fit, 4 cores each with no run to
+/// learn from, and the next once a reading shows those before it.
 #[tokio::test]
-async fn beside_what_runs_asks_in_one_second_start_one_per_settled_reading() {
-    // Room near the busy limit: the whole `heavy_settle`.
-    one_per_settled_reading(60, 0, Settings::default().ms(Time::HeavySettle)).await;
-}
-
-/// On a reading well under the busy limit (at most half of it), a start's
-/// load leaves room to spare: the next starts `heavy_settle_idle` after it.
-#[tokio::test]
-async fn beside_what_runs_on_an_idle_reading_start_one_per_shorter_settle() {
-    one_per_settled_reading(10, 0, Settings::default().ms(Time::HeavySettleIdle)).await;
-}
-
-/// Seen 2026-12-04 on 18 cores: a load of 26 (146% of the cores) with the
-/// CPU 87% idle, other users' sessions and daemons waiting on no core, held
-/// nine heavy commands for minutes. A load past `load_max` with the CPU at
-/// most half of `cpu_busy_max` busy waits for no core: the queue starts beside
-/// what runs as on any idle reading, one per `heavy_settle_idle`.
-#[tokio::test]
-async fn beside_what_runs_a_load_past_the_bound_with_the_cpu_idle_starts_one_per_shorter_settle() {
-    one_per_settled_reading(13, 146, Settings::default().ms(Time::HeavySettleIdle)).await;
-}
-
-/// Three ask in the same second beside a running entry, on a reading of
-/// `cpu_busy` and `load`: one starts per reading taken `settle` ms after the
-/// last start.
-async fn one_per_settled_reading(cpu_busy: u64, load: u64, settle: i64) {
+async fn beside_what_runs_asks_in_one_second_start_while_their_costs_fit() {
     let w = World::new();
     w.running_on().await;
-    // The running one started a settle interval ago; the host has room.
-    w.clock.advance(settle);
+    // 18 cores 45% busy leave 8.1 under the bound: two of them, not three.
     let r = *w.host.reading.lock().unwrap();
-    *w.host.reading.lock().unwrap() = Reading { cpu_busy, load, ..r };
+    *w.host.reading.lock().unwrap() = Reading { cpu_busy: 45, cpu_over_ms: 5_000, cores: 18, load: 300, ..r };
+    w.clock.advance(5_001);
     let dirs: Vec<_> = (0..3).map(|k| w.dir.join(format!("ask{k}"))).collect();
     let lines: Vec<_> = dirs.iter().map(|d| w.holds(d)).collect();
     let clis: Vec<_> = (0..3).map(|_| w.run()).collect();
@@ -384,13 +359,16 @@ async fn one_per_settled_reading(cpu_busy: u64, load: u64, settle: i64) {
             w.until(async || w.clock.asleep() == 3).await;
             w.heavy().await.iter().filter(|e| !e["started_at"].is_null()).count() - 1
         };
-        assert_eq!(after().await, 1, "one starts on the reading the others saw");
-        w.clock.advance(settle - POLL);
-        assert_eq!(after().await, 1, "a reading short of the settle interval starts none");
-        w.clock.advance(POLL);
-        assert_eq!(after().await, 2, "a reading the settle interval later starts the next");
-        w.clock.advance(settle);
-        assert_eq!(after().await, 3);
+        // One that asked before its turn asks again a poll later, the reading's window still reaching back.
+        after().await;
+        for _ in 0..3 {
+            w.clock.advance(POLL);
+            after().await;
+        }
+        assert_eq!(after().await, 2, "the third's cost is past what the two leave");
+        // The reading does not show them, in a test: their room is free again.
+        w.clock.advance(5_001);
+        assert_eq!(after().await, 3, "a reading taken after their start counts them no more");
         for d in &dirs {
             std::fs::write(d.join("release"), "").unwrap();
         }
@@ -398,6 +376,38 @@ async fn one_per_settled_reading(cpu_busy: u64, load: u64, settle: i64) {
     let (ran, ()) = tokio::time::timeout(STUCK, async { tokio::join!(asks, looks) }).await.expect("all three run");
     for r in [ran.0, ran.1, ran.2] {
         assert_eq!(r.unwrap()["ok"], true);
+    }
+}
+
+/// A command's cost is learned from its own last runs, by the checkout it
+/// ran in: a run that spins teaches about a core, one that sleeps none, and
+/// the same command elsewhere learns nothing from them.
+#[tokio::test]
+async fn a_commands_cost_is_learned_from_its_last_runs_in_the_same_checkout() {
+    let w = World::new();
+    let wk = crate::fixture::id(&w.working(crate::fixture::CLAUDE, "a").await);
+    let held = w.dir.join("held");
+    let spins = format!(
+        "perl -e 'while (times() < 0.3) {{}}'; test ! -e {0}/on || {{ {1}; }}",
+        w.dir.display(),
+        w.holds(&held)
+    );
+    let run = async |worker| w.run().worker_exclusive(worker, &w.dir, &spins).await.unwrap();
+    assert_eq!(run(Some(wk)).await["ok"], true);
+    std::fs::write(w.dir.join("on"), "").unwrap();
+    for (worker, learned) in [(Some(wk), true), (None, false)] {
+        let body = async {
+            until_file(&held.join("started")).await;
+            let entry = w.queued_entry(&spins).await;
+            std::fs::write(held.join("release"), "").unwrap();
+            entry
+        };
+        let (_, entry) = tokio::time::timeout(STUCK, async { tokio::join!(run(worker), body) }).await.expect("it runs");
+        let cost = entry["cost"].as_u64();
+        assert_eq!(cost.is_some_and(|c| (5..=110).contains(&c)), learned, "{entry}");
+        for f in ["started", "release"] {
+            std::fs::remove_file(held.join(f)).unwrap();
+        }
     }
 }
 
@@ -410,20 +420,6 @@ async fn with_nothing_running_the_oldest_starts_at_once_however_recent_the_last_
         let ran = tokio::time::timeout(STUCK, w.run().worker_exclusive(None, &w.dir, line)).await;
         assert_eq!(ran.expect("starts at once").unwrap()["ok"], true, "{line}");
     }
-}
-
-/// With nothing running, a load past `load_max` on an idle CPU (the reading
-/// of 2026-12-04: 146% of the cores, 13% busy) is calm: the oldest starts
-/// at once, not after `queue_wait_bound`.
-#[tokio::test]
-async fn with_nothing_running_a_load_past_the_bound_with_the_cpu_idle_starts_the_oldest_at_once() {
-    let w = World::new();
-    let r = *w.host.reading.lock().unwrap();
-    *w.host.reading.lock().unwrap() = Reading { cpu_busy: 13, load: 146, ..r };
-    let ran = tokio::time::timeout(STUCK, w.run().worker_exclusive(None, &w.dir, "echo one")).await;
-    let ran = ran.expect("starts at once").unwrap();
-    assert_eq!(ran["load"]["start_load"], json!({ "load": 146, "cpu_busy": 13 }), "{ran}");
-    assert_eq!(ran["load"]["waited_out"], json!(null), "{ran}");
 }
 
 /// Seen 2026-11-18 (factorium#106): two `worker exclusive` of binaries older
@@ -465,7 +461,7 @@ async fn a_waiter_under_rules_a_newer_binary_replaced_does_not_start() {
     let looks = async {
         // The busy one runs, both wait: all three asleep on the clock.
         w.until(async || w.queued().await.len() >= 3 && w.clock.asleep() == 3).await;
-        // The upgrade: the daemon runs the new binary; a settled reading with room, for one start.
+        // The upgrade: the daemon runs the new binary; a reading with room.
         w.run().under_rules("1.0.1").daemon_start().await.unwrap();
         w.host.reading.lock().unwrap().cpu_busy = 10;
         w.clock.advance(30_000);
@@ -487,45 +483,4 @@ async fn a_waiter_under_rules_a_newer_binary_replaced_does_not_start() {
     let exec = format!("and exec {}: Permission denied", link.display());
     assert!(refused.message.contains(&exec), "it execs the binary Homebrew links now: {refused}");
     assert!(w.queued().await.is_empty(), "the refused waiter left the queue");
-}
-
-/// Seen 2026-12-04: gates started with nothing else in the
-/// queue at load 33-62 on 18 cores, beside simulator boots it never held,
-/// and went red on timing. With nothing running, the oldest starts only on
-/// a reading under `load_max` (100% of the cores), room or not, or once it
-/// has waited `queue_wait_bound`, so a load the queue cannot end never holds
-/// it for ever. A start past it is marked so with its reading.
-#[tokio::test]
-async fn with_nothing_running_past_the_load_bound_the_oldest_waits_for_the_load_or_the_wait_bound() {
-    let w = World::new();
-    // No room, but calm: nothing running is reason enough.
-    w.host.reading.lock().unwrap().cpu_busy = 99;
-    let (cli, bound) = (w.run(), Settings::default().ms(Time::QueueWaitBound));
-    // Each waits past a poll, then starts: once the load falls to 100%, or,
-    // with the load as it is, once it has waited past the bound.
-    for (what, before, calms) in [("echo calms", 0, true), ("echo waits", bound - POLL, false)] {
-        w.host.reading.lock().unwrap().load = 101;
-        let waits = async || {
-            w.until(async || w.clock.asleep() == 1).await;
-            let e = w.heavy().await.into_iter().find(|e| e["what"] == what).unwrap();
-            assert!(e["started_at"].is_null(), "it started on an overloaded host: {e}");
-        };
-        let body = async {
-            w.until_queued(what).await;
-            waits().await;
-            w.clock.advance(before);
-            w.poll(1).await;
-            waits().await;
-            if calms {
-                w.host.reading.lock().unwrap().load = 100;
-            }
-            w.poll(1).await;
-        };
-        let ran = async { tokio::join!(cli.worker_exclusive(None, &w.dir, what), body).0 };
-        let ran = tokio::time::timeout(STUCK, ran).await.expect(what).unwrap();
-        assert_eq!(ran["ok"], true, "{what}");
-        let (load, waited_out) = if calms { (100, json!(null)) } else { (101, json!(true)) };
-        assert_eq!(ran["load"]["start_load"], json!({ "load": load, "cpu_busy": 99 }), "{what}: {ran}");
-        assert_eq!(ran["load"]["waited_out"], waited_out, "{what}: {ran}");
-    }
 }

@@ -22,6 +22,8 @@ async fn held(reading: Reading) -> Option<String> {
 
 const ROOM: Reading = Reading {
     cpu_busy: 10,
+    cpu_over_ms: 0,
+    cores: 18,
     load: 0,
     memory_free: 60,
     memory_used_mib: 0,
@@ -49,25 +51,17 @@ async fn each_admission_bound_has_room_at_its_value_and_none_past_it() {
     );
 }
 
-/// The heavy queue's own bounds, the defaults: cpu 75%, load 100% of the
-/// cores while the CPU is busier than half of `cpu_busy_max`.
+/// The heavy queue's own bound, the default: the CPU's 90%, and what it
+/// leaves free in hundredths of a core. The load average bounds nothing.
 #[test]
-fn the_queue_s_cpu_and_load_bounds_have_room_at_their_value_and_none_past_it() {
+fn the_queue_s_cpu_bound_has_room_at_its_value_and_none_past_it() {
     use factorium_domain::admission::{Reading, room};
-    let at = |cpu_busy, load| {
-        room(
-            &Reading { cpu_busy, load, memory_free: 60, memory_used_mib: 0, disk_free: 500 * GIB },
-            &Default::default(),
-        )
+    let at = |cpu_busy| {
+        let r = Reading { cpu_busy, load: 300, cores: 18, memory_free: 60, disk_free: 500 * GIB, ..Reading::default() };
+        room(&r, &Default::default())
     };
-    assert_eq!(at(75, 0), Ok(()));
-    assert_eq!(at(76, 0).unwrap_err(), "cpu: 76% busy, over 75%");
-    assert_eq!(at(38, 100), Ok(()));
-    let load = "load: 101% of the cores, over 100%, with the CPU 38% busy, over half of 75%";
-    assert_eq!(at(38, 101).unwrap_err(), load);
-    assert_eq!(at(37, 101), Ok(()));
-    // Seen 2026-12-04 on 18 cores: a load of 26 with the CPU 87% idle waits for no core.
-    assert_eq!(at(13, 146), Ok(()));
+    assert_eq!((at(20), at(90)), (Ok(1260), Ok(0)));
+    assert_eq!(at(91).unwrap_err(), "cpu: 91% busy, over 90%");
 }
 
 /// A build output in a landing's cache, as a gate leaves it.
@@ -150,14 +144,4 @@ async fn a_worker_sent_back_to_work_is_hot_only_after_holding_over_again() {
     w.tick().await;
     let wk = worker(&w.app).await;
     assert!(wk["status"] == "waiting" && wk["why"].as_str().unwrap().starts_with("hot: cpu 51%"), "{wk}");
-}
-
-/// The heavy queue's shorter settle: a reading at half the busy limit is
-/// idle, one past it is not (the default limit 75%: 37% is, 38% is not).
-#[test]
-fn a_reading_at_half_the_busy_limit_is_idle_and_one_past_it_is_not() {
-    use factorium_domain::admission::{Reading, idle};
-    let (s, busy) = (Default::default(), |cpu_busy| Reading { cpu_busy, ..Reading::default() });
-    assert!(idle(&busy(37), &s));
-    assert!(!idle(&busy(38), &s));
 }

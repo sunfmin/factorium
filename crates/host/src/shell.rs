@@ -3,9 +3,9 @@
 //! group or its parent.
 
 use std::io::Read;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 /// How a command ran.
@@ -19,6 +19,9 @@ pub struct Ran {
     /// Everything it printed, as `tail` is of it.
     pub said: String,
     pub took_ms: u64,
+    /// The CPU time it and every process it started and waited for took;
+    /// none for one ended before its time, whose processes' time is lost.
+    pub cpu_ms: Option<u64>,
     /// It ran past its limit and was ended.
     pub timed_out: bool,
 }
@@ -96,15 +99,15 @@ pub fn run(
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let mut child = match cmd.spawn() {
+    let child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return failed(format!("cannot start sh: {e}")),
     };
     started(child.id());
     let (mut timed_out, mut ended) = (false, false);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
+    let waited = loop {
+        match reaped(child.id()) {
+            Ok(Some(waited)) => break Some(waited),
             Ok(None) => {}
             Err(_) => break None,
         }
@@ -120,9 +123,28 @@ pub fn run(
         let _ = f.read_to_string(&mut said);
     }
     let _ = std::fs::remove_file(&log);
-    let code = status.and_then(|s| s.code());
+    let code = waited.and_then(|(status, _)| status.code());
+    let cpu_ms = waited.filter(|_| !ended).map(|(_, cpu_ms)| cpu_ms);
     let took_ms = at.elapsed().as_millis() as u64;
-    Ran { ok: !ended && code == Some(0), code, tail: tail(&said), said, took_ms, timed_out }
+    Ran { ok: !ended && code == Some(0), code, tail: tail(&said), said, took_ms, cpu_ms, timed_out }
+}
+
+/// The child `pid`, if it ended: how, and the CPU time, ms, it and its
+/// descendants took, but those nobody waited for.
+#[allow(unsafe_code)]
+fn reaped(pid: u32) -> std::io::Result<Option<(ExitStatus, u64)>> {
+    let (mut status, mut used) = (0, unsafe { std::mem::zeroed::<libc::rusage>() });
+    // SAFETY: wait4 writes one status and one rusage into the two given it.
+    match unsafe { libc::wait4(pid as libc::pid_t, &mut status, libc::WNOHANG, &mut used) } {
+        -1 => Err(std::io::Error::last_os_error()),
+        0 => Ok(None),
+        _ => {
+            // Only tv_usec's type differs between macOS and Linux.
+            #[allow(clippy::unnecessary_cast)]
+            let ms = |t: libc::timeval| t.tv_sec as u64 * 1000 + t.tv_usec as u64 / 1000;
+            Ok(Some((ExitStatus::from_raw(status), ms(used.ru_utime) + ms(used.ru_stime))))
+        }
+    }
 }
 
 /// Starts `cmd` as the leader of a new session (and so of a new process
@@ -138,7 +160,7 @@ fn in_own_session(cmd: &mut Command) {
 }
 
 fn failed(why: String) -> Ran {
-    Ran { ok: false, code: None, tail: why.clone(), said: why, took_ms: 0, timed_out: false }
+    Ran { ok: false, code: None, tail: why.clone(), said: why, took_ms: 0, cpu_ms: None, timed_out: false }
 }
 
 /// The last lines of `said`.

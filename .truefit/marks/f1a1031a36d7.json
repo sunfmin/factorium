@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "With nothing running the first starts whatever the CPU; only `memory_used_max_mib` holds it, for `queue_wait_bound` at most ([ADR 0056](0056-a-red-names-the-host-s-memory-guard-s-kills.md)).",
+  "source": "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:27"
+}

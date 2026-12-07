@@ -31,12 +31,16 @@ Each command's `--help` says how it works; the ADRs say why.
    ([ADR 0058](docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md)).
 9. **Resource** and **heavy command**: a resource is a name and a capacity
    rule, with one queue each: a named resource of `slots = n`, or `host`,
-   as many as the host's readings allow, which is the heavy queue. A heavy
+   as many as the host's readings have room for, which is the heavy queue. A heavy
    command asks for one or more (`worker exclusive`, `heavy run`, every
    gate run; none named is `host`)
    ([ADR 0011](docs/adr/0011-resources-queue-shortest-hold-first.md)).
    One with a probe is **down** while it fails: what asks for it waits
    ([ADR 0053](docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md)).
+
+   A heavy command's **cost** is the cores its last runs took: `host` starts it while the
+   CPU read, the cost of those started since and its own stay within bound
+   ([ADR 0059](docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md)).
 10. **Hot worker**: a worker whose processes take more than their share of
     CPU, memory, disk written, disk held or process creation, or that
     stalled holding build locks. Its evidence is taken at once; it is a

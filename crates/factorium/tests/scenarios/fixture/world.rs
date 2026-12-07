@@ -146,6 +146,8 @@ impl World {
         let clock = Arc::new(ManualClock::new(1_800_000_000_000));
         let reading = Reading {
             cpu_busy: 10,
+            cpu_over_ms: 0,
+            cores: 18,
             load: 0,
             memory_free: 60,
             memory_used_mib: 0,

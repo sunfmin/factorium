@@ -1,6 +1,6 @@
 # 51. Past the load bound nothing starts, not even alone
 
-Status: accepted; for the heavy queue alone since [ADR 0058](0058-admission-holds-a-start-only-on-what-it-takes.md)
+Status: superseded by [ADR 0059](0059-the-heavy-queue-starts-by-learned-cost.md)
 
 ## Context
 

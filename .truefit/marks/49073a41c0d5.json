@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Replaces the settle of [ADR 0010](0010-admission-and-the-heavy-queue.md), and [ADR 0051](0051-past-the-load-bound-nothing-starts-not-even-alone.md) and [ADR 0052](0052-the-load-bound-holds-only-while-the-cpu-is-busy.md)",
+  "source": "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:3",
+  "why": "a pointer, the reason or how the measure is taken; the rule itself is the promise accounted"
+}

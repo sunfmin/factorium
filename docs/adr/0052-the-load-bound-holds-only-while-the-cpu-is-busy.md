@@ -1,6 +1,6 @@
 # 52. The load bound holds only while the CPU is busy
 
-Status: accepted. Replaces the rule of [ADR 0051](0051-past-the-load-bound-nothing-starts-not-even-alone.md)'s load bound; for the heavy queue alone since [ADR 0058](0058-admission-holds-a-start-only-on-what-it-takes.md)
+Status: superseded by [ADR 0059](0059-the-heavy-queue-starts-by-learned-cost.md)
 
 ## Context
 

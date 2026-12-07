@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::checkout::{Add, Checkout, CheckoutEvent};
-use crate::heavy::{HeavyEvent, Loads, Outcome};
+use crate::heavy::{HeavyEvent, LEARNS_FROM, Loads, Outcome, Used};
 use crate::issue::{Filed, IssueEvent, IssueRef, Standing, Status as IssueStatus};
 
 use crate::worker::{self, Status as WorkerStatus, WorkerEvent};
@@ -125,6 +125,13 @@ pub struct RunRow {
 /// Every heavy command of `worker`'s, and each gate of its landings, as asked.
 pub fn runs_of(worker: Uuid) -> Rows<RunRow> {
     Rows::of(Query::table(RUNS).filter("of", Op::Eq, worker.to_string()).order_by("asked_at", false))
+}
+
+/// What the last runs measured of the command `costs_as` took, newest first:
+/// what its cost is learned from ([`crate::heavy::cost`]).
+pub fn used_by(costs_as: &str) -> Rows<Used> {
+    let runs = Query::table(RUNS).filter("costs_as", Op::Eq, costs_as);
+    Rows::of(runs.order_by("ended_at", true).limit(LEARNS_FROM))
 }
 
 /// What the CLI prints of a row: its columns kept only for queries left out.
@@ -261,8 +268,9 @@ impl Projection for Tracker {
     /// "10": each issue's row keeps when it became ready, from the log.
     /// "11": and what it was filed from, read from its title and body when
     /// its event does not keep it.
+    /// "12": a heavy run's row holds what it took, by the command it teaches the cost of.
     fn version(&self) -> u32 {
-        11
+        12
     }
 
     fn tables(&self) -> Vec<Table> {
@@ -271,7 +279,9 @@ impl Projection for Tracker {
             Table::new(ISSUES, &["checkout", "number", "status", "taken", "from"])
                 .index(&["checkout", "status", "number"]),
             Table::new(WORKERS, &["checkout", "number", "status", "since", "started_at"]).index(&["status"]),
-            Table::new(RUNS, &["of", "asked_at"]).index(&["of"]),
+            Table::new(RUNS, &["of", "asked_at", "costs_as", "ended_at"])
+                .index(&["of"])
+                .index(&["costs_as", "ended_at"]),
         ]
     }
 
@@ -370,8 +380,14 @@ impl Projection for Tracker {
                         id,
                         json!({ "started_at": at, "start_load": load, "waited_out": waited_out, "held_from": held }),
                     ),
-                    HeavyEvent::HeavyEnded { id, outcome, load, .. } => {
-                        merge_run(id, json!({ "ended_at": at, "outcome": outcome, "end_load": load }))
+                    HeavyEvent::HeavyEnded { id, outcome, load, used, .. } => {
+                        let (costs_as, used) = used.unzip();
+                        let (cpu_ms, took_ms) = used.map(|u| (u.cpu_ms, u.took_ms)).unzip();
+                        merge_run(
+                            id,
+                            json!({ "ended_at": at, "outcome": outcome, "end_load": load,
+                                "costs_as": costs_as, "cpu_ms": cpu_ms, "took_ms": took_ms }),
+                        )
                     }
                     HeavyEvent::HeavyRuns(_)
                     | HeavyEvent::HeavyHeld { .. }

@@ -80,7 +80,8 @@ impl App {
         // A resource the host does not declare: red, the fix named, before it is queued.
         if let Err(m) = self.settings().await?.slots(&holds) {
             let tail = format!("factorium.toml's [gate] resources: {m}");
-            let ran = Ran { ok: false, code: None, said: tail.clone(), tail, took_ms: 0, timed_out: false };
+            let ran =
+                Ran { ok: false, code: None, said: tail.clone(), tail, took_ms: 0, cpu_ms: None, timed_out: false };
             return Ok(Took::Ran(Gated { green: false, tree, recorded: false, ran: Some(ran), ..Gated::default() }));
         }
         let steps = [cmd];
@@ -94,7 +95,9 @@ impl App {
                 (job(heavy::LineJob::Gate(kind).of(checkout)).of(None, bound_at).landing(lands), turn)
             }
             At::Worktree { worker, number } => {
-                (job(heavy::LineJob::Gate(kind).of(&format!("{checkout}#{number}"))).of(Some(worker), None), Turn::Wait)
+                let gate = heavy::LineJob::Gate(kind);
+                let job = job(gate.of(&format!("{checkout}#{number}"))).costs_as(gate.of(checkout));
+                (job.of(Some(worker), None), Turn::Wait)
             }
         };
         let done = match self.heavy(job, turn).await? {
