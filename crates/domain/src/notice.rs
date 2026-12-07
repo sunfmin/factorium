@@ -95,6 +95,14 @@ pub struct Reply {
     pub markdown: bool,
 }
 
+/// A reaction `emoji` (an `emoji_type`, e.g. `OnIt`) put on message `to`: the owner chat's
+/// mark that his message was taken (ADR 0042).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct React {
+    pub to: String,
+    pub emoji: String,
+}
+
 /// A tap answered through its token: its card replaced at once by `card`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tap {
@@ -102,7 +110,8 @@ pub struct Tap {
     pub card: serde_json::Value,
 }
 
-/// What factorium sends the owner, each once under its [`Key`]: a card, a reply, a tap's answer.
+/// What factorium sends the owner, each once under its [`Key`]: a card, a reply, a tap's answer,
+/// a reaction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Notice {
     Ask(Ask),
@@ -111,6 +120,8 @@ pub enum Notice {
     Tell(Tell),
     Reply(Reply),
     Tap(Tap),
+    /// A reaction on one of the owner's messages.
+    React(React),
     /// The daily card of what waits in lightbox (ADR 0055).
     Inbox(crate::inbox::Inbox),
     /// A review an agent waits on, sent at once (ADR 0055).
@@ -121,7 +132,7 @@ impl Notice {
     /// Whether it is a card the owner may tap or quote: an ask, a human item, a digest's part, a
     /// tell, an inbox card, a look.
     pub fn card(&self) -> bool {
-        !matches!(self, Notice::Reply(_) | Notice::Tap(_))
+        !matches!(self, Notice::Reply(_) | Notice::Tap(_) | Notice::React(_))
     }
 }
 
@@ -144,6 +155,8 @@ pub enum Key {
     Chat { to: String, part: usize },
     /// The acknowledgement of the owner's answer `id`: a tap's, or a message's reply.
     Ack(String),
+    /// The reaction on the owner's message `.0`, kept for his chat.
+    React(String),
     /// The replacement of `.0`'s card, apart from its send.
     Settled(Box<Key>),
     /// Listener `event`'s readiness, or the listing of the owner's chat (`listing`).
@@ -179,6 +192,7 @@ impl Key {
             "tell" => parted().map(|(id, part)| Key::Tell { id, part })?,
             "chat" => parted().map(|(to, part)| Key::Chat { to, part })?,
             "ack" => Key::Ack(rest.into()),
+            "react" => Key::React(rest.into()),
             "listen" => Key::Listen(rest.into()),
             "follow" => {
                 let (answer, part) = rest.rsplit_once('/')?;
@@ -212,6 +226,7 @@ impl std::fmt::Display for Key {
             Key::Follow { answer, part } => write!(f, "follow:{answer}/{}", crate::named(part)),
             Key::Chat { to, part } => write!(f, "chat:{to}/{part}"),
             Key::Ack(id) => write!(f, "ack:{id}"),
+            Key::React(id) => write!(f, "react:{id}"),
             Key::Settled(k) => write!(f, "{k} settled"),
             Key::Listen(event) => write!(f, "listen:{event}"),
             Key::Inbox(slot) => write!(f, "inbox:{slot}"),

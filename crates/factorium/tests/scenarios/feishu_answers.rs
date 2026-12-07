@@ -6,7 +6,7 @@
 use factorium::host::Clock;
 use serde_json::{Value, json};
 
-use crate::fixture::{MESSAGES, OWNER, TAPS, World, message, tap, tap_by};
+use crate::fixture::{MESSAGES, OWNER, TAPS, World, bounded, message, paused, tap, tap_by};
 
 /// The same message as the owner's chat lists it (`GET /open-apis/im/v1/messages`).
 fn listed(id: &str, quoting: Option<&str>, text: &str, at: i64) -> Value {
@@ -253,6 +253,43 @@ async fn a_message_sent_while_no_listener_ran_is_handled_once_after_the_next_sta
     assert_eq!(comments(&w, 2).await, vec!["call it --fast".to_string()]);
     assert_eq!(comments(&w, 1).await.len(), 1);
     assert_eq!(w.replies().len(), 2, "{:?}", w.replies());
+}
+
+/// How many times the owner's chat was listed: each listing first reads the chat of a card.
+fn listings(w: &World) -> usize {
+    w.host.ran.lock().unwrap().iter().filter(|r| r.starts_with("lark-cli api GET /open-apis/im/v1/messages/")).count()
+}
+
+#[tokio::test]
+async fn a_listing_feishu_holds_holds_no_tick_and_the_answer_it_lists_is_handled_once_it_answers() {
+    let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
+    let at = w.clock.now();
+    w.host.lark.lock().unwrap().messages.push(listed("om_m1", Some(&msgs[0]), "go on", at + 1));
+    let (hold, starts, end) = paused();
+    let clock = w.clock.clone();
+    *w.host.while_lark.lock().unwrap() = Some(Box::new(move || {
+        hold();
+        clock.advance(6_000);
+    }));
+    let before = listings(&w);
+    w.advance(6);
+    for _ in 0..3 {
+        bounded("a tick while Feishu holds the listing", w.tick_alone()).await;
+    }
+    bounded("the listing beside the ticks", starts).await.unwrap();
+    assert_eq!(listings(&w) - before, 1, "one listing at a time");
+    assert_eq!(issue(&w, 1).await["status"], "waiting_for_human", "not handled before it answers");
+
+    end.send(()).unwrap();
+    bounded("the listing's end", w.app.held_ended()).await;
+    let t = w.tick().await;
+    let slow = t.heard.iter().find(|h| h["slow"].is_string()).expect("the slow listing logged");
+    assert_eq!(slow, &json!({ "slow": "listen:listing", "ms": 6_000 }));
+    assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
+    w.advance(6);
+    w.tick().await;
+    assert_eq!(comments(&w, 1).await.len(), 1, "handled once");
+    assert_eq!(w.replies().len(), 1, "{:?}", w.replies());
 }
 
 #[tokio::test]

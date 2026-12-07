@@ -160,8 +160,8 @@ pub(crate) struct Feishu<'a> {
 
 impl Feishu<'_> {
     /// Sends `notice`, `key` its idempotency key (at most 50 characters): a card to the owner,
-    /// a reply in a message's thread, or a tap's answer through its token. Answers the message
-    /// it is (none for a tap's answer), or lark-cli's answer.
+    /// a reply in a message's thread, a tap's answer through its token, or a reaction. Answers the
+    /// message it is (none for a tap's answer or a reaction), or lark-cli's answer.
     pub fn send(&self, notice: &Notice, key: &str) -> Result<String, String> {
         let id = |out: &Value| {
             [&out["data"]["message_id"], &out["message_id"]].into_iter().find_map(Value::as_str).map(str::to_string)
@@ -175,6 +175,10 @@ impl Feishu<'_> {
             Notice::Tap(t) => {
                 let data = json!({ "token": t.token, "card": t.card }).to_string();
                 self.call(&["api", "POST", "/open-apis/interactive/v1/card/update", "--as", "bot", "--data", &data])?;
+                Ok(String::new())
+            }
+            Notice::React(r) => {
+                self.react(&r.to, &r.emoji)?;
                 Ok(String::new())
             }
             _ => {
@@ -262,7 +266,7 @@ impl Feishu<'_> {
             Notice::Tell(t) => tell(t),
             Notice::Inbox(i) => self.inbox(i),
             Notice::Look(l) => self.look(l),
-            Notice::Reply(_) | Notice::Tap(_) => Value::Null,
+            Notice::Reply(_) | Notice::Tap(_) | Notice::React(_) => Value::Null,
         }
     }
 

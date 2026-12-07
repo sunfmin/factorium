@@ -2,7 +2,7 @@
 //! while `owner_chat_dir` is set, answered by an interactive Claude Code
 //! session in that directory, in an Orca terminal of its chat's that he can
 //! watch and type in, on the account stablehand picks, as his own sessions
-//! there run. Each message gets a reaction at once and waits for its chat's
+//! there run. Each message gets a reaction, sent beside the ticks, and waits for its chat's
 //! turn; a chat's turn is typed through its session's outbox once neither a
 //! turn of ours nor one he typed runs, given every message that waits, and
 //! its end and answer are read from the session's file. A terminal gone is
@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-use factorium_domain::notice::{Key, Notice, Reply};
+use factorium_domain::notice::{Key, Notice, React, Reply};
 use factorium_domain::outbox::{Outcome, Sender};
 use factorium_domain::owner_chat::{self, Chats, OwnerChat, Said};
 use factorium_domain::settings::{Settings, Text, Time};
@@ -31,8 +31,9 @@ pub(crate) const REPLY_BYTES: usize = 20_000;
 const ON: Harness = Harness::ClaudeCode;
 
 impl App {
-    /// The owner's message `m`, quoting no card, kept for his chat's next turn and marked
-    /// taken; none while `owner_chat_dir` is unset.
+    /// The owner's message `m`, quoting no card, kept for his chat's next turn, and its reaction
+    /// marking it taken queued for the sender beside the ticks; none while `owner_chat_dir` is
+    /// unset.
     pub(crate) async fn chat_kept(&self, feishu: &Feishu<'_>, m: &Message) -> Answer<Option<Value>> {
         if self.settings().await?.text(Text::OwnerChatDir).is_none() {
             return Ok(None);
@@ -41,11 +42,9 @@ impl App {
         let at = if m.at > 0 { m.at } else { feishu.now };
         let said = Said { id: m.id.clone(), text: m.text.trim().to_string(), at };
         self.submit::<owner_chat::KeepSaid>(owner_chat::Keep { chat: m.chat.clone(), said }).await?;
-        let mut did = json!({ "message": m.id, "chat": m.chat, "kept": true });
-        if let Err(said) = feishu.react(&m.id, TAKEN) {
-            did["unreacted"] = json!(said);
-        }
-        Ok(Some(did))
+        let react = React { to: m.id.clone(), emoji: TAKEN.into() };
+        self.queue(vec![(Key::React(m.id.clone()), Notice::React(react))]).await?;
+        Ok(Some(json!({ "message": m.id, "chat": m.chat, "kept": true })))
     }
 
     /// Each chat's turn that ended, replied and recorded; each chat with messages waiting and
