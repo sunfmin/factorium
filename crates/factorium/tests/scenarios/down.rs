@@ -11,9 +11,10 @@ use std::path::Path;
 
 use factorium::host::Clock;
 use factorium::{App, Exclusive};
+use factorium_domain::heavy::Down;
 use factorium_domain::settings::Resource;
 use factum::Uuid;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::fixture::{LOOK, POLL, STUCK, World, finding_keys, until_file};
 
@@ -224,6 +225,17 @@ async fn the_count_of_failed_probes_survives_a_restart_of_the_daemon() {
         assert!(has(&probed, "up"), "{probed:?}");
     })
     .await;
+}
+
+/// A resource recorded down before its failed probes were counted had failed one: two more make
+/// its repair due.
+#[test]
+fn a_resource_down_from_before_the_count_was_kept_has_failed_one_probe() {
+    let mut down: Down = serde_json::from_value(json!({ "since": 0, "why": "dead" })).unwrap();
+    down.failed_again("dead".into());
+    assert!(!down.repair_due(), "two failed probes");
+    down.failed_again("dead".into());
+    assert!(down.repair_due(), "three failed probes");
 }
 
 #[tokio::test]

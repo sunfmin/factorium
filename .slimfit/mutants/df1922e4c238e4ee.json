@@ -1,0 +1,40 @@
+{
+  "tree": "d2cd08a9369039bd5fd4fbddbd9e215f8c08a539+ee510dead3764c72",
+  "picker": "codex:01a251a5-aa5a-7601-93f7-b62dc0521967:default",
+  "author": "claude-code:c9733c3f-42a3-5e00-9633-7d05627b6d1d:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:400:5: replace one_failed -> u32 with 0",
+        "why": "The restart scenario reloads a saved count, leaving legacy down records without a count untested.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/mutants.rs:49:55: replace && with || in listed",
+        "why": "The parser assertions leave room for a failed process with valid JSON and no error field to be accepted as a listing.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:74:102: replace > with >= in App::waits_unseen",
+        "why": "The refusal scenario advances the clock before calling done, leaving a refusal exactly at the last look's timestamp untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:185:29: replace && with || in App::restart",
+        "why": "The restart ordering test uses a waiting worker with no engine limit, leaving premature resume of a rate-limited worker unchecked there.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/doctor.rs:284:88: replace && with || in findings",
+        "why": "The refusal scenario checks the selected done episode, so a duplicate ordinary waiting finding could go unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 228
+}

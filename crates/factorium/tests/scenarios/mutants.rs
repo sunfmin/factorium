@@ -413,5 +413,7 @@ fn a_failed_listing_keeps_slimfits_fault_and_fix_else_the_end_of_its_output() {
     let not_found = "slimfit: No such file or directory (os error 2)";
     assert_eq!(listed(false, "", not_found).unwrap_err().0, format!("it failed: {not_found}"));
     assert_eq!(listed(false, "", "").unwrap_err().0, "it failed, printing nothing");
-    assert_eq!(listed(true, r#"{"landing": {}}"#, "").unwrap()["landing"], json!({}));
+    let listing = r#"{"landing": {}}"#;
+    assert_eq!(listed(true, listing, "").unwrap()["landing"], json!({}));
+    assert_eq!(listed(false, listing, ""), Err((format!("it failed: {listing}"), None)), "it failed: no listing");
 }
