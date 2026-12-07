@@ -1,8 +1,9 @@
 //! A worker's mutants, picked by a second agent: the one question it is
 //! asked — slimfit's goal for the picker, the change's diff and its
-//! candidates, as slimfit and git gave them — and what its answer must be
-//! to be taken: picks by the exact names listed, each with one line of why,
-//! or one line of why none is worth one. The rules of picking are slimfit's
+//! candidates, as slimfit and git gave them (a diff too large, cut to fit)
+//! — and what its answer must be to be taken: picks by the exact names
+//! listed, each with one line of why, or one line of why none is worth one
+//! and the listed name likeliest to survive. The rules of picking are slimfit's
 //! (`slimfit help picker`), not restated here.
 
 use serde::Deserialize;
@@ -10,6 +11,11 @@ use serde_json::{Value, json};
 
 /// At most this many picks: slimfit runs no more of one change.
 pub const MOST: usize = 5;
+
+/// The most bytes of a diff a question holds: with slimfit's listing (200000
+/// bytes at most before it is grouped) and its goal, well within the
+/// 1048576 characters Codex takes.
+const DIFF_MOST: usize = 400_000;
 
 /// What the picker answered, as taken.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +32,7 @@ struct Said {
     #[serde(default)]
     picks: Vec<Pick>,
     none: Option<String>,
+    likeliest: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -35,18 +42,52 @@ struct Pick {
 }
 
 /// The question the picker is asked: `goal` (slimfit's picker topic), the
-/// change's `diff` and slimfit's `listing` (`check --mutants`), each as
-/// given, then the one form its answer takes.
+/// change's `diff`, as [`fitted`], and slimfit's `listing` (`check
+/// --mutants`), each as given, then the one form its answer takes.
 pub fn question(goal: &str, diff: &str, listing: &str) -> String {
     let how = how(&form());
     format!("{goal}\n\n# The diff\n\n```diff\n{diff}\n```\n\n# The candidates\n\n```json\n{listing}\n```\n\n{how}")
+}
+
+/// The change's `diff` as a question holds it: whole up to [`DIFF_MOST`]
+/// bytes; past it, the largest files' diffs left out until it fits, those of
+/// files slimfit's `listing` has candidates in last, each still named with
+/// its size.
+pub fn fitted(diff: &str, listing: &Value) -> String {
+    // Only a file's header starts a line so: a line of its contents starts with ` `, `+`, `-` or `\`.
+    let starts = diff.match_indices("diff --git ").map(|(at, _)| at);
+    let mut starts: Vec<usize> = starts.filter(|at| *at == 0 || diff[..*at].ends_with('\n')).collect();
+    starts.push(diff.len());
+    let mut files: Vec<String> = starts.windows(2).map(|w| diff[w[0]..w[1]].to_string()).collect();
+    let header = |file: &str| file.lines().next().unwrap_or_default().to_string();
+    let within: Vec<String> = ["candidates", "functions"]
+        .iter()
+        .flat_map(|of| entries(listing, of))
+        .filter_map(|e| Some(format!("/{}", e["file"].as_str()?)))
+        .collect();
+    let mut order: Vec<usize> = (0..files.len()).collect();
+    order.sort_by_key(|i| {
+        let named = header(&files[*i]);
+        (within.iter().any(|f| named.ends_with(f.as_str())), std::cmp::Reverse(files[*i].len()))
+    });
+    let mut size = diff.len();
+    for i in order {
+        if size <= DIFF_MOST {
+            break;
+        }
+        let was = files[i].len();
+        files[i] = format!("{}\n(left out for its size: {was} bytes)\n", header(&files[i]));
+        size = size - was + files[i].len();
+    }
+    files.concat()
 }
 
 /// The one form the picker's answer takes.
 pub fn form() -> String {
     format!(
         "{{\"picks\": [{{\"name\": \"<a candidate's exact name>\", \"why\": \"<one line>\"}}]}} with at most {MOST} \
-         picks, or {{\"none\": \"<one line of why no mutant is worth running>\"}}."
+         picks, or {{\"none\": \"<one line of why no mutant is worth running>\", \"likeliest\": \"<the exact name of \
+         the candidate likeliest to survive all the same>\"}}, `likeliest` left out only when slimfit lists no candidate."
     )
 }
 
@@ -105,8 +146,14 @@ pub fn unlisted(author: &str) -> (Value, String) {
 /// The candidates' names in slimfit's `listing` (`{"candidates": {suite:
 /// [{"name", …}]}}`).
 fn names(listing: &Value) -> Vec<&str> {
-    let suites = listing["candidates"].as_object().into_iter().flat_map(|s| s.values());
-    suites.filter_map(Value::as_array).flatten().filter_map(|c| c["name"].as_str()).collect()
+    entries(listing, "candidates").filter_map(|c| c["name"].as_str()).collect()
+}
+
+/// Every suite's entries `of` slimfit's `listing` (`candidates`, or a
+/// grouped one's `functions`).
+fn entries<'a>(listing: &'a Value, of: &str) -> impl Iterator<Item = &'a Value> {
+    let suites = listing[of].as_object().into_iter().flat_map(|s| s.values());
+    suites.filter_map(Value::as_array).flatten()
 }
 
 /// The one JSON object in the `text` a second agent answered as `role`
@@ -121,7 +168,10 @@ pub fn object<T: serde::de::DeserializeOwned>(text: &str, role: &str) -> Result<
 
 /// The picker's answer `text` taken against slimfit's `listing`: its one
 /// JSON object (fenced or not), picks of listed names only, each why one
-/// line; or why it is not taken, in one line, without the text. A grouped
+/// line, or why none, which names a listed candidate when there is one: a
+/// picker whose question was cut before the candidates can name none, and
+/// its none is no judgement of them; or why it is not taken, in one line,
+/// without the text. A grouped
 /// listing (`functions`) spells out only some of its candidates: a pick it
 /// does not is taken when slimfit lists it in full, as `full` answers the
 /// `--function` listing of the functions named (`<file>: <function>`).
@@ -129,14 +179,18 @@ pub fn read(text: &str, listing: &Value, full: impl Fn(&[String]) -> Result<Valu
     let said: Said = object(text, "picker")?;
     let one_line = |why: &str| !why.trim().is_empty() && !why.contains('\n');
     let mut listed: Vec<String> = names(listing).into_iter().map(String::from).collect();
-    let unspelled: Vec<&str> =
-        said.picks.iter().map(|p| p.name.as_str()).filter(|n| !listed.iter().any(|l| l == n)).collect();
+    let bare = listed.is_empty() && entries(listing, "functions").next().is_none();
+    let named = said.picks.iter().map(|p| &p.name).chain(&said.likeliest);
+    let unspelled: Vec<&str> = named.filter(|n| !listed.contains(n)).map(String::as_str).collect();
     let within = functions(listing, &unspelled);
     if !within.is_empty() {
         listed.extend(names(&full(&within)?).into_iter().map(String::from));
     }
     match (said.picks.is_empty(), said.none) {
-        (true, Some(why)) if one_line(&why) => Ok(Picked::None(why.trim().into())),
+        (true, Some(why)) if one_line(&why) => match bare || said.likeliest.is_some_and(|l| listed.contains(&l)) {
+            true => Ok(Picked::None(why.trim().into())),
+            false => Err("the picker answered none, and no candidate slimfit lists as its `likeliest`".into()),
+        },
         (false, None) if said.picks.len() <= MOST => {
             let mut picks = Vec::new();
             for p in said.picks {
@@ -158,12 +212,10 @@ pub fn read(text: &str, listing: &Value, full: impl Fn(&[String]) -> Result<Valu
 /// "function", …}]}}`) that may hold the `picked` names, as `--function`
 /// takes them: those in the file a name starts with (`<file>:<line>:…`).
 fn functions(listing: &Value, picked: &[&str]) -> Vec<String> {
-    let suites = listing["functions"].as_object().into_iter().flat_map(|s| s.values());
-    let all = suites.filter_map(Value::as_array).flatten();
     let in_file =
         |f: &&Value| f["file"].as_str().is_some_and(|file| picked.iter().any(|n| n.starts_with(&format!("{file}:"))));
     let key = |f: &Value| Some(format!("{}: {}", f["file"].as_str()?, f["function"].as_str()?));
-    all.filter(in_file).filter_map(key).collect()
+    entries(listing, "functions").filter(in_file).filter_map(key).collect()
 }
 
 /// What the line an issue keeps says of an answer taken on the second ask.
