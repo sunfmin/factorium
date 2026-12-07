@@ -9,6 +9,9 @@
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
+use crate::declared::Kind;
+use crate::doctor::{LandingSeen, LineSeen};
+use crate::heavy::{LineJob, Queue};
 use crate::settings::{Settings, Time};
 use crate::watch::Found;
 use crate::worker::Status;
@@ -578,15 +581,7 @@ pub fn next_version(last: Option<&str>) -> String {
 /// bound. A heavy queue that starts nothing, a landing of `landing` no fast
 /// gate runs or waits for on a line that does not move, a promotion or a cut past its
 /// bound with none of `lines`' moves in flight running it.
-pub fn stalls(
-    lines: &[crate::doctor::LineSeen],
-    landing: &[crate::doctor::LandingSeen],
-    q: &crate::heavy::Queue,
-    s: &Settings,
-    now: i64,
-) -> Vec<Found> {
-    use crate::declared::Kind;
-    use crate::heavy::LineJob;
+pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settings, now: i64) -> Vec<Found> {
     let mut f = Vec::new();
     let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
     let stall = s.ms(Time::StallBound);
@@ -622,7 +617,7 @@ pub fn stalls(
     }
     let line_of = |c: &str| lines.iter().find(|l| l.checkout == c);
     // An urgent issue's halt holds no line move: a landing that does not move is a stall during it too.
-    for crate::doctor::LandingSeen { worker: id, checkout, number, since, .. } in landing {
+    for LandingSeen { worker: id, checkout, number, since, .. } in landing {
         let line = line_of(checkout).map(|l| &l.line);
         let held = line.is_some_and(|l| l.held.is_some());
         // Behind others on a line that moves (a landing, promotion, cut or job start) it waits its turn.
@@ -643,7 +638,7 @@ pub fn stalls(
              of this checkout, and fix what stops them; the next tick gates the landing",
         );
     }
-    for crate::doctor::LineSeen { checkout, line, cuts, mutants, moving, .. } in lines {
+    for LineSeen { checkout, line, cuts, mutants, moving, .. } in lines {
         let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
         if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &bounds(s)))
             && owed.overdue()
