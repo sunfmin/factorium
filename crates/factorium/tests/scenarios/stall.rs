@@ -435,7 +435,12 @@ fn landing_beside_a_slow_gate(started: i64) -> Vec<String> {
         started_at: Some(started * min),
         ..Entry::default()
     };
-    let seen = Seen { landing: vec![ask], queue: Queue { entries: vec![gate], ..Queue::default() }, ..Seen::default() };
+    let queue = Queue { entries: vec![gate], ..Queue::default() };
+    let seen = Seen {
+        landing: vec![ask],
+        heavy: factorium_domain::heavy::Seen { queue, ..Default::default() },
+        ..Seen::default()
+    };
     findings(&seen, &Default::default(), 11 * min).into_iter().map(|f| f.key).collect()
 }
 

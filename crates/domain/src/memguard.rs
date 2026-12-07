@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::watch::Found;
+
 /// One kill, as the guard said it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kill {
@@ -40,4 +42,28 @@ pub fn said(kills: &[Kill]) -> String {
         return String::new();
     }
     format!("\nthe host's memory guard killed, as this ran: {}", lines.join("; "))
+}
+
+/// How long a kill by the host's memory guard stays a finding, ms.
+pub const KILL_SHOWN: i64 = 3_600_000;
+
+/// Doctor's finding of each of `kills`, those of the last [`KILL_SHOWN`]:
+/// what it killed, and the heavy commands of `queue` that ran then and run still.
+pub fn findings(kills: &[Kill], queue: &crate::heavy::Queue) -> Vec<Found> {
+    let found = kills.iter().map(|k| {
+        let ran = queue.running().filter(|e| e.started_at.is_some_and(|t| t <= k.at));
+        let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
+        let command: String = k.command.chars().take(200).collect();
+        Found::new(
+            format!("memguard:{}:{}", k.at, k.pid),
+            format!(
+                "the host's memory guard killed {}: {command}; heavy commands that ran then and run still: [{}]",
+                k.line(),
+                ran.join(", ")
+            ),
+            "a red of a run it killed names the kill; nothing to undo. Kills that come again: the setting \
+             `memory_used_max_mib` holds starts under the guard's bound, once the owner gives its measure",
+        )
+    });
+    found.collect()
 }

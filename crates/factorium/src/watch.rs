@@ -81,7 +81,7 @@ impl App {
     /// Looks now: findings to episodes, a round if none runs.
     pub async fn look(&self, settings: &Settings) -> Answer {
         let before = self.state::<Watches>(watch_id()).await?;
-        let found = doctor::findings(&self.seen().await?, settings, self.now());
+        let found = doctor::findings(&self.seen(&self.load().await?).await?, settings, self.now());
         let terminal = self.ensure_watch(&before).await?;
         let started = self.state::<Watches>(watch_id()).await?;
         let session = match (&terminal, self.watch_session(&started)) {

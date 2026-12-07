@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::needs::Lacking;
+use crate::settings::{Setting, Settings};
+use crate::watch::Found;
 use crate::{command, id};
 
 pub fn daemon_id() -> factum_core::Uuid {
@@ -344,4 +346,128 @@ pub fn down(p: &Probe, tick_every: i64, now: i64) -> Option<String> {
     let silent = now - p.ticked?;
     (silent > hang_bound(tick_every))
         .then(|| format!("pid {pid} holds its lock and has not ticked for {} s: it hangs", silent / 1000))
+}
+
+/// How many zombie children the daemon may have before doctor names them: a
+/// child it waits on is one for a moment at most.
+pub const ZOMBIES_MAX: usize = 3;
+
+/// The daemon as doctor reads it: what it keeps, and its children that
+/// ended and that it has not reaped.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Seen {
+    pub kept: Daemon,
+    pub zombies: usize,
+}
+
+impl Seen {
+    /// Doctor's findings of the daemon: what it could not find at start, a role
+    /// it lacks, its failing or slow ticks, a rollback, a swap refused, its
+    /// zombies, an upgrade failed.
+    pub fn findings(&self, s: &Settings, now: i64) -> Vec<Found> {
+        let (d, mut f) = (&self.kept, Vec::new());
+        let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
+        for program in &d.missing {
+            add(
+                format!("missing:{program}"),
+                format!("the daemon cannot find `{program}` on its PATH: {}", d.path),
+                "install it, or put its directory on the service's PATH (run `factorium service install` from a shell \
+                 that finds it); the daemon checks again when it starts",
+            );
+        }
+        for (dir, lacking) in &d.roles {
+            let fixes: Vec<String> = lacking.fixes().iter().map(|f| format!("`{f}`")).collect();
+            let fixes = if fixes.is_empty() {
+                String::new()
+            } else {
+                format!("run what rolesmith gives: {}; ", fixes.join(", "))
+            };
+            add(
+                format!("role:{dir}"),
+                format!("role {dir} lacks what its workers need, so no worker starts with it: {}", lacking.what()),
+                &format!(
+                    "{fixes}`rolesmith doctor --project {dir}` passes once all is there; the daemon checks again before \
+                     each start with it, and starts its issues then"
+                ),
+            );
+        }
+        if let Some(failing) = &d.failing
+            && failing.ticks >= s.get(Setting::TickFailuresMax)
+        {
+            add(
+                "daemon:ticks".into(),
+                format!("the daemon's last {} ticks failed: {}", failing.ticks, failing.error),
+                "find what the error names (a program, a repo, the database) and fix it; daemon.log has every tick",
+            );
+        }
+        if let Some(slow) = d.slow.as_ref().filter(|s| s.stands()) {
+            add(
+                format!("daemon:slow-tick:{}", slow.longest.step),
+                format!(
+                    "a daemon tick took {} s, past half the hang bound, {} min ago; it spent {} s in {}{}",
+                    slow.took_ms / 1000,
+                    (now - slow.at) / 60_000,
+                    slow.longest.ms / 1000,
+                    slow.longest.step,
+                    slow.error.as_ref().map(|e| format!("; the tick failed: {e}")).unwrap_or_default()
+                ),
+                "find what that step waits for (a child process, the network, a lock: `sample` the daemon while it \
+                 runs) and move it beside the ticks, as the lines' gates are; twice as slow reads as a hung daemon",
+            );
+        }
+        if let Some(r) = &d.rolled_back {
+            add(
+                "daemon:rollback".into(),
+                format!("the daemon went back from factorium {} to {}: its ticks failed: {}", r.from, r.to, r.error),
+                &format!(
+                    "{} cannot run here: fix what the error names and cut a newer version; the daemon swaps to that \
+                     once Homebrew links it, never to {} again",
+                    r.from, r.from
+                ),
+            );
+        }
+        if let Some(r) = &d.refused {
+            let (links, runs) = match &r.back {
+                Some(back) => (
+                    "which Homebrew linked",
+                    format!(
+                        "Homebrew's link is put back to factorium {back}, which the daemon runs, and the keg of {} kept",
+                        r.version
+                    ),
+                ),
+                None => ("which Homebrew links", "the old binary runs on".into()),
+            };
+            add(
+                format!("daemon:refused:{}", r.version),
+                format!("the daemon does not swap to factorium {}, {links}: {}", r.version, r.why),
+                &format!(
+                    "{runs}; fix what the error names (the copy it names is kept for a look) and cut a \
+                     newer version; the daemon swaps to that once Homebrew links it and it proves, never to {}",
+                    r.version
+                ),
+            );
+        }
+        if self.zombies > ZOMBIES_MAX {
+            add(
+                "daemon:zombies".into(),
+                format!(
+                    "the daemon has {} zombie children: processes it started that ended and that it never reaped; each \
+                     holds a pid until the daemon ends",
+                    self.zombies
+                ),
+                "find which spawn leaves its child unwaited (`ps -axo pid,ppid,stat,etime,comm` lists them, with when \
+                 each started) and wait on it; `factorium stop` and `factorium service install` clears them meanwhile",
+            );
+        }
+        if let Some(why) = d.upgrade.as_ref().and_then(|u| u.failed.as_ref()) {
+            add(
+                "daemon:upgrade".into(),
+                format!("the daemon could not upgrade its own formula from the tap: {why}"),
+                "fix what brew says (the network, the tap, a lock); the daemon tries again each `upgrade_every`, and \
+                 a try that works ends this",
+            );
+        }
+        f
+    }
 }

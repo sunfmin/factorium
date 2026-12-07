@@ -12,6 +12,7 @@ use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::command;
+use crate::watch::Found;
 
 /// What the owner says to start a fresh session.
 pub const FRESH: &str = "/new";
@@ -270,3 +271,17 @@ command!(CloseChat, "owner_chat.close", OwnerChat, Close, |_p| owner_chat_id(), 
     let open = s.chats.get(&p.chat).is_some_and(|c| c.terminal.is_some());
     crate::only(open, ChatEvent::Closed(p.clone()))
 });
+
+/// Doctor's finding of the owner chat's last turn, `failed`, until one goes well.
+pub fn finding(failed: &Failed, now: i64) -> Found {
+    Found::new(
+        "owner_chat".into(),
+        format!(
+            "the owner chat's last turn failed {} min ago, and he was told: {}",
+            (now - failed.at) / 60_000,
+            failed.why
+        ),
+        "do what its error says (the account: `stablehand status`; the directory: the setting `owner_chat_dir`); \
+         the next turn that goes well clears this",
+    )
+}

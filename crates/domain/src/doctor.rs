@@ -4,17 +4,16 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::admission::Reading;
-use crate::daemon::Daemon;
-use crate::declared::Kind;
 use crate::fits::{self, Fitted};
-use crate::heavy::{HOST, LineJob, Queue, Repair};
 use crate::idle::{Idle, Run};
-use crate::line::{self, Line, Move};
-use crate::settings::{Setting, Settings, Time};
+use crate::line::{self, Line};
+use crate::settings::{Settings, Time};
 use crate::watch::Found;
+use crate::{daemon, heavy, memguard, notice, owner_chat};
 
-/// What doctor reads.
+/// What doctor reads for its findings: each concept's own state, beside what
+/// a finding reads of more than one (the lines, the landings and the queue
+/// make the stalls; a kill names the queue's commands running).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Seen {
@@ -24,18 +23,16 @@ pub struct Seen {
     pub lines: Vec<LineSeen>,
     /// Workers asking to land, oldest ask first, as the lander takes them.
     pub landing: Vec<LandingSeen>,
-    /// The heavy-command queue.
-    pub queue: Queue,
+    /// The heavy-command queue, and what is read of its holders.
+    pub heavy: heavy::Seen,
     /// Admission held, since when (ms) and why, as the watch keeps it.
     pub held: Option<(i64, String)>,
     /// The kind of what holds it, none if noted before kinds were kept.
     pub held_kind: Option<crate::start::Kind>,
     /// Projections with dead letters, and how many each has.
     pub dead_letters: Vec<(String, usize)>,
-    /// The owner's part of the watch's reports not yet seen.
-    pub human: Vec<String>,
-    /// The daemon: what it could not find at start, its failing ticks.
-    pub daemon: Daemon,
+    /// The daemon: what it keeps, and its children not reaped.
+    pub daemon: daemon::Seen,
     /// Orca terminals titled as factorium's that no live worker or the
     /// watch holds.
     pub orphans: Vec<Terminal>,
@@ -50,31 +47,18 @@ pub struct Seen {
     /// The line's work dirs whose job is gone, kept as they hold commits
     /// found nowhere else.
     pub kept_dirs: Vec<KeptDir>,
-    /// The start's verdict on each ready issue no worker holds, of listed
-    /// checkouts, in the order they start.
-    pub ready: crate::start::Verdicts,
-    /// The host's reading, as the tick reads it.
-    pub reading: Reading,
     /// Why stablehand, the accounts' one home, cannot be asked which account
     /// a session starts on, if it cannot: no worker starts then.
     pub stablehand: Option<StablehandSeen>,
     /// The kit's commands stablehand refused when they moved to it, of the
     /// engines it keeps no command for yet.
     pub unmoved: Vec<(String, crate::kit::Refused)>,
-    /// The running entries holding a named resource whose holder is gone,
-    /// and why: a command's waiter died, or its worker ended.
-    pub holders_gone: Vec<(factum_core::Uuid, String)>,
-    /// The workers of the queue's give-backs that have ended: none of them
-    /// will run on the resource again.
-    pub given_back_ended: Vec<factum_core::Uuid>,
     /// Notices to the owner, and their cards' replacements, that fail to send, by key.
     pub notices_failing: std::collections::BTreeMap<crate::notice::Key, crate::notice::Failing>,
     /// The owner chat's last turn, failed, until one goes well; none while it is off.
     pub owner_chat_failed: Option<crate::owner_chat::Failed>,
-    /// The host's memory guard's kills of the last [`KILL_SHOWN`], as its log says them.
-    pub kills: Vec<crate::memguard::Kill>,
-    /// The daemon's children that ended and that it has not reaped.
-    pub zombies: usize,
+    /// The host's memory guard's kills of the last [`memguard::KILL_SHOWN`], as its log says them.
+    pub kills: Vec<memguard::Kill>,
 }
 
 /// stablehand, as a start asks it, failing.
@@ -204,41 +188,13 @@ pub struct LineSeen {
     pub moving: Vec<line::InFlight>,
 }
 
-/// A checkout's local base behind origin's that is not fast-forwarded,
-/// because something of it would be lost.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Stuck {
-    pub base: String,
-    /// The checkout's path.
-    pub path: String,
-    /// Commits of origin's base it lacks.
-    pub behind: u64,
-    /// Its own commits, not on origin's base.
-    pub ours: u64,
-    /// Whether it is checked out over changes not committed.
-    pub dirty: bool,
-}
-
-pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
-    let mut f = Vec::new();
-    for WaitingSeen { worker: id, issue, why, heard, .. } in
-        seen.waiting.iter().filter(|w| w.parked.is_empty() && w.limited.is_none())
-    {
-        f.push(Found {
-            key: format!("worker:{id}"),
-            what: format!("worker {id} on {issue} waits: {why}"),
-            fix: "read its terminal and worktree and the comments on its issue; fix what stops it, then \
-                  `factorium watch restart` or `tell` it, or leave its issue to a person (`issue wait-for-human`)"
-                .into(),
-            heard: heard.clone(),
-        });
-    }
-    let mut add =
-        |key: String, what: String, fix: &str| f.push(Found { key, what, fix: fix.into(), heard: Vec::new() });
-    for LineSeen { checkout, line, stuck, idle, idle_off, fits, .. } in &seen.lines {
-        for Found { key, what, fix, .. } in fits::unrun(checkout, fits) {
-            add(key, what, &fix);
-        }
+impl LineSeen {
+    /// The line's own findings: its local base stuck, its slow gate red, its
+    /// idle work red (unless off here), its cut failed past its retry.
+    fn findings(&self, s: &Settings) -> Vec<Found> {
+        let LineSeen { checkout, line, stuck, idle, idle_off, .. } = self;
+        let mut f = Vec::new();
+        let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
         if let Some(Stuck { base, path, behind, ours, dirty }) = stuck {
             let why = if *dirty {
                 "it is checked out over changes not committed".to_string()
@@ -267,10 +223,10 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
                  passed, tries again",
             );
         }
-        if let Some(f @ line::CutFailure { version, why, .. }) = &line.cut_failed
-            && f.retry_at(s.ms(Time::CutRetry)).is_none()
+        if let Some(c @ line::CutFailure { version, why, .. }) = &line.cut_failed
+            && c.retry_at(s.ms(Time::CutRetry)).is_none()
         {
-            let first = f.earlier.as_ref().map_or(String::new(), |e| format!(" twice: first: {e}; then"));
+            let first = c.earlier.as_ref().map_or(String::new(), |e| format!(" twice: first: {e}; then"));
             add(
                 format!("cut:{checkout}:{version}"),
                 format!("{checkout}: cutting {version} failed{first}: {why}"),
@@ -278,59 +234,51 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
                  holds; the next promotion of a newer commit owes the cut again, or a cut by hand tries it now",
             );
         }
+        f
     }
-    if !seen.queue.halt.is_empty() {
-        let by = seen.queue.halt.join(", ");
-        add(
-            format!("halt:{by}"),
-            format!(
-                "urgent {by} goes first: its heavy commands start ahead of those not urgent, and one not urgent \
-                 that runs is cut short only while an urgent one waits with no room for it; with none waiting the \
-                 rest start by the ordinary order and room; workers start as admission allows, and landings, \
-                 promotions and cuts go on, behind the urgent issue's heavy commands"
-            ),
-            "nothing to do while it works: once it lands, or is closed or `issue edit --no-urgent`, the next tick \
-             lifts it",
-        );
+}
+
+/// A checkout's local base behind origin's that is not fast-forwarded,
+/// because something of it would be lost.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Stuck {
+    pub base: String,
+    /// The checkout's path.
+    pub path: String,
+    /// Commits of origin's base it lacks.
+    pub behind: u64,
+    /// Its own commits, not on origin's base.
+    pub ours: u64,
+    /// Whether it is checked out over changes not committed.
+    pub dirty: bool,
+}
+
+/// Every finding, each concept's as its module supplies it, in doctor's order.
+pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
+    let mut f = Vec::new();
+    for WaitingSeen { worker: id, issue, why, heard, .. } in
+        seen.waiting.iter().filter(|w| w.parked.is_empty() && w.limited.is_none())
+    {
+        f.push(Found {
+            key: format!("worker:{id}"),
+            what: format!("worker {id} on {issue} waits: {why}"),
+            fix: "read its terminal and worktree and the comments on its issue; fix what stops it, then \
+                  `factorium watch restart` or `tell` it, or leave its issue to a person (`issue wait-for-human`)"
+                .into(),
+            heard: heard.clone(),
+        });
     }
-    for (key, failing) in &seen.notices_failing {
-        let (min, listener) = ((now - failing.since) / 60_000, key.listener());
-        if now - failing.since < s.ms(if listener { Time::ListenBound } else { Time::NoticeBound }) {
-            continue;
-        }
-        let (what, fix) = match listener {
-            true => (
-                format!(
-                    "the owner's answers on Feishu are not heard: {key} has not been ready for {min} min; lark-cli \
-                     said: {}",
-                    failing.said
-                ),
-                "do what lark-cli said (its login: `lark-cli auth status`; another consumer of the same event, which \
-                 Feishu allows one of: `lark-cli event status`); each tick starts it again. Until it runs, the owner's \
-                 taps fail in his client and his replies are listed from his chat once it does",
-            ),
-            false => (
-                format!(
-                    "the notice {key} to the owner has failed for {min} min, {} tries; lark-cli answered: {}",
-                    failing.tries, failing.said
-                ),
-                "do what lark-cli's answer says (its login: `lark-cli auth status`; the owner's open_id: the setting \
-                 `feishu_owner`); each tick tries it again",
-            ),
-        };
-        add(format!("notice:{key}"), what, fix);
+    for l in &seen.lines {
+        f.extend(fits::unrun(&l.checkout, &l.fits));
+        f.extend(l.findings(s));
     }
-    if let Some(f) = &seen.owner_chat_failed {
-        add(
-            "owner_chat".into(),
-            format!("the owner chat's last turn failed {} min ago, and he was told: {}", (now - f.at) / 60_000, f.why),
-            "do what its error says (the account: `stablehand status`; the directory: the setting `owner_chat_dir`); \
-             the next turn that goes well clears this",
-        );
-    }
-    stalls(seen, s, now, &mut add);
-    resources(seen, s, now, &mut add);
-    kills(seen, &mut add);
+    f.extend(seen.heavy.halt());
+    f.extend(notice::findings(&seen.notices_failing, s, now));
+    f.extend(seen.owner_chat_failed.as_ref().map(|failed| owner_chat::finding(failed, now)));
+    f.extend(line::stalls(&seen.lines, &seen.landing, &seen.heavy.queue, s, now));
+    f.extend(seen.heavy.resources(s, now));
+    f.extend(memguard::findings(&seen.kills, &seen.heavy.queue));
+    let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
     if let Some((since, why)) = &seen.held
         && now - since >= s.ms(Time::HeldFor)
     {
@@ -362,103 +310,8 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
             &format!("keep a command for it that stablehand takes: `stablehand command set '{engine}=<command>'`"),
         );
     }
-    for program in &seen.daemon.missing {
-        add(
-            format!("missing:{program}"),
-            format!("the daemon cannot find `{program}` on its PATH: {}", seen.daemon.path),
-            "install it, or put its directory on the service's PATH (run `factorium service install` from a shell \
-             that finds it); the daemon checks again when it starts",
-        );
-    }
-    for (dir, lacking) in &seen.daemon.roles {
-        let fixes: Vec<String> = lacking.fixes().iter().map(|f| format!("`{f}`")).collect();
-        let fixes =
-            if fixes.is_empty() { String::new() } else { format!("run what rolesmith gives: {}; ", fixes.join(", ")) };
-        add(
-            format!("role:{dir}"),
-            format!("role {dir} lacks what its workers need, so no worker starts with it: {}", lacking.what()),
-            &format!(
-                "{fixes}`rolesmith doctor --project {dir}` passes once all is there; the daemon checks again before \
-                 each start with it, and starts its issues then"
-            ),
-        );
-    }
-    if let Some(failing) = &seen.daemon.failing
-        && failing.ticks >= s.get(Setting::TickFailuresMax)
-    {
-        add(
-            "daemon:ticks".into(),
-            format!("the daemon's last {} ticks failed: {}", failing.ticks, failing.error),
-            "find what the error names (a program, a repo, the database) and fix it; daemon.log has every tick",
-        );
-    }
-    if let Some(slow) = seen.daemon.slow.as_ref().filter(|s| s.stands()) {
-        add(
-            format!("daemon:slow-tick:{}", slow.longest.step),
-            format!(
-                "a daemon tick took {} s, past half the hang bound, {} min ago; it spent {} s in {}{}",
-                slow.took_ms / 1000,
-                (now - slow.at) / 60_000,
-                slow.longest.ms / 1000,
-                slow.longest.step,
-                slow.error.as_ref().map(|e| format!("; the tick failed: {e}")).unwrap_or_default()
-            ),
-            "find what that step waits for (a child process, the network, a lock: `sample` the daemon while it \
-             runs) and move it beside the ticks, as the lines' gates are; twice as slow reads as a hung daemon",
-        );
-    }
-    if let Some(r) = &seen.daemon.rolled_back {
-        add(
-            "daemon:rollback".into(),
-            format!("the daemon went back from factorium {} to {}: its ticks failed: {}", r.from, r.to, r.error),
-            &format!(
-                "{} cannot run here: fix what the error names and cut a newer version; the daemon swaps to that \
-                 once Homebrew links it, never to {} again",
-                r.from, r.from
-            ),
-        );
-    }
-    if let Some(r) = &seen.daemon.refused {
-        let (links, runs) = match &r.back {
-            Some(back) => (
-                "which Homebrew linked",
-                format!(
-                    "Homebrew's link is put back to factorium {back}, which the daemon runs, and the keg of {} kept",
-                    r.version
-                ),
-            ),
-            None => ("which Homebrew links", "the old binary runs on".into()),
-        };
-        add(
-            format!("daemon:refused:{}", r.version),
-            format!("the daemon does not swap to factorium {}, {links}: {}", r.version, r.why),
-            &format!(
-                "{runs}; fix what the error names (the copy it names is kept for a look) and cut a \
-                 newer version; the daemon swaps to that once Homebrew links it and it proves, never to {}",
-                r.version
-            ),
-        );
-    }
-    if seen.zombies > ZOMBIES_MAX {
-        add(
-            "daemon:zombies".into(),
-            format!(
-                "the daemon has {} zombie children: processes it started that ended and that it never reaped; each \
-                 holds a pid until the daemon ends",
-                seen.zombies
-            ),
-            "find which spawn leaves its child unwaited (`ps -axo pid,ppid,stat,etime,comm` lists them, with when \
-             each started) and wait on it; `factorium stop` and `factorium service install` clears them meanwhile",
-        );
-    }
-    if let Some(why) = seen.daemon.upgrade.as_ref().and_then(|u| u.failed.as_ref()) {
-        add(
-            "daemon:upgrade".into(),
-            format!("the daemon could not upgrade its own formula from the tap: {why}"),
-            "fix what brew says (the network, the tap, a lock); the daemon tries again each `upgrade_every`, and \
-             a try that works ends this",
-        );
-    }
+    f.extend(seen.daemon.findings(s, now));
+    let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
     for (p, n) in &seen.dead_letters {
         add(
             format!("dead:{p}"),
@@ -523,211 +376,6 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
         );
     }
     f
-}
-
-/// How long a kill by the host's memory guard stays a finding, ms.
-pub const KILL_SHOWN: i64 = 3_600_000;
-
-/// How many zombie children the daemon may have before doctor names them: a
-/// child it waits on is one for a moment at most.
-pub const ZOMBIES_MAX: usize = 3;
-
-/// Each kill the host's memory guard made in the last [`KILL_SHOWN`]: what it
-/// killed, and the heavy commands that ran then and run still.
-fn kills(seen: &Seen, add: &mut impl FnMut(String, String, &str)) {
-    for k in &seen.kills {
-        let ran = seen.queue.running().filter(|e| e.started_at.is_some_and(|t| t <= k.at));
-        let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
-        let command: String = k.command.chars().take(200).collect();
-        add(
-            format!("memguard:{}:{}", k.at, k.pid),
-            format!(
-                "the host's memory guard killed {}: {command}; heavy commands that ran then and run still: [{}]",
-                k.line(),
-                ran.join(", ")
-            ),
-            "a red of a run it killed names the kill; nothing to undo. Kills that come again: the setting \
-             `memory_used_max_mib` holds starts under the guard's bound, once the owner gives its measure",
-        );
-    }
-}
-
-/// How long a resource given back because its holder died stays a finding, ms.
-const GIVEN_BACK_SHOWN: i64 = 3_600_000;
-
-/// A named resource whose holder is gone, whose worker ended, or that it
-/// holds past the time it declared; one factorium gave back, for an hour,
-/// while its worker lives and has not run on it again (the queue keeps a
-/// give-back only until then).
-fn resources(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, String, &str)) {
-    let q = &seen.queue;
-    let min = |ms: i64| ms / 60_000;
-    let unqueue = "read its worker's terminal and issue; if it no longer holds it for anyone, take it off with \
-                   `factorium unqueue <entry>`: the resource goes to the next waiting for it";
-    let all = q.resources(now, s.order());
-    for e in q.running() {
-        let named: Vec<&str> = e.asks().into_iter().filter(|r| *r != HOST).collect();
-        if named.is_empty() {
-            continue;
-        }
-        let worker = e.ask.asker.worker().map_or(String::new(), |w| format!(", worker {w}"));
-        let by = format!("`{}` (entry {}{worker})", e.ask.what, e.ask.id);
-        let waiting: usize = all.iter().filter(|r| named.contains(&r.name.as_str())).map(|r| r.waiting.len()).sum();
-        let why = if let Some((_, gone)) = seen.holders_gone.iter().find(|(id, _)| *id == e.ask.id) {
-            Some(format!("and {gone}; the next tick gives it back"))
-        } else {
-            e.until().filter(|u| now > *u).map(|u| format!("past the time it declared, by {} min", min(now - u)))
-        };
-        if let Some(why) = why {
-            add(
-                format!("resource:{}", e.ask.id),
-                format!("{} held by {by}, {why}; {waiting} waiting for it", named.join(" and ")),
-                unqueue,
-            );
-        }
-    }
-    for (name, d) in &q.down {
-        let declared = s.resources.get(name);
-        let probe = declared.and_then(|r| r.probe.as_deref()).unwrap_or_default();
-        let repair = match (&d.repair, declared.and_then(|r| r.repair.as_deref())) {
-            (None, None) => "it declares no repair".to_string(),
-            (None, Some(_)) => format!("its repair waits, as {} holds it and may be using it", q.held_by(name)),
-            (Some(Repair { at, ended: None }), _) => format!("its repair runs, for {} min", min(now - at)),
-            (Some(Repair { at, ended: Some((ok, said)) }), _) => {
-                let how = if *ok { "exited 0".to_string() } else { format!("failed, {said}") };
-                format!("its repair ran {} min ago and {how}, and it is still down", min(now - at))
-            }
-        };
-        let waiting = q.waiting().filter(|e| q.down_for(e).is_some_and(|(n, _)| n == name)).count();
-        add(
-            format!("resource:{name}:down"),
-            format!(
-                "{name} is down since {} ({} min): its probe `{probe}` failed, {}; {repair}; {waiting} waiting for it",
-                crate::outage::utc(d.since),
-                min(now - d.since),
-                d.why
-            ),
-            "nothing that asks for it starts until a tick's probe finds it up. While its repair runs, wait for it. \
-             Held: the next tick after its holder ends repairs it, or take the holder off (`factorium unqueue \
-             <entry>`). Repaired and still down, or no repair: bring it back by hand (its repair: `factorium \
-             settings --resource <name>` shows it), read why it died, and tell the owner",
-        );
-    }
-    let ended = |g: &&crate::heavy::GivenBack| g.worker.is_some_and(|w| seen.given_back_ended.contains(&w));
-    for g in q.given_back.iter().filter(|g| now - g.at <= GIVEN_BACK_SHOWN && !ended(g)) {
-        let worker = g.worker.map_or(String::new(), |w| format!(" of worker {w}"));
-        add(
-            format!("resource:{}:{}", g.entry, g.resource),
-            format!(
-                "{} was given back {} min ago: its holder `{}` (entry {}){worker} held it, and {}",
-                g.resource,
-                min(now - g.at),
-                g.what,
-                g.entry,
-                g.why
-            ),
-            "read the worker's terminal and issue: what it ran on the resource may have ended unfinished; whoever \
-             needs it runs it again",
-        );
-    }
-}
-
-/// What the line owes and has not done within its bound: a heavy queue
-/// that starts nothing, a landing no gate runs for on a line that does not
-/// move, a promotion or a cut past its bound with none running.
-fn stalls(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, String, &str)) {
-    let q = &seen.queue;
-    let stall = s.ms(Time::StallBound);
-    let min = |ms: i64| ms / 60_000;
-    // What waits first in the queue, named so the watch can take it off.
-    let oldest = q.oldest(now);
-    let head = oldest.map_or(String::new(), |e| {
-        let ago = min(now - e.queued_at);
-        format!("; the heavy queue's oldest waiting is `{}` (entry {}), queued {ago} min ago", e.ask.what, e.ask.id)
-    });
-    let unqueue = "if an entry of the heavy queue (doctor's `heavy`) does not move — its owner no longer asks for it, \
-                   or it runs past the hold bound — take it off with `factorium unqueue <entry>`; an owner still \
-                   alive queues again behind the rest";
-    if let Some(e) = oldest {
-        let waited = now - e.queued_at;
-        let idle = q.running().next().is_none();
-        if (idle && waited > stall) || waited > s.ms(Time::HoldBound) + stall {
-            let running: Vec<String> = q.running().map(|r| format!("`{}` (entry {})", r.ask.what, r.ask.id)).collect();
-            let running = if idle { "nothing runs".into() } else { format!("running: {}", running.join(", ")) };
-            add(
-                format!("queue:{}", e.ask.id),
-                format!(
-                    "the heavy queue has started nothing for {} min: {} waiting and {running}; its oldest, `{}` \
-                     (entry {}), does not start",
-                    min(waited),
-                    q.waiting().count(),
-                    e.ask.what,
-                    e.ask.id
-                ),
-                unqueue,
-            );
-        }
-    }
-    let line_of = |c: &str| seen.lines.iter().find(|l| l.checkout == c);
-    // An urgent issue's halt holds no line move: a landing that does not move is a stall during it too.
-    for LandingSeen { worker: id, checkout, number, since, .. } in &seen.landing {
-        let line = line_of(checkout).map(|l| &l.line);
-        let held = line.is_some_and(|l| l.held.is_some());
-        // Behind others on a line that moves (a landing, promotion, cut or job start) it waits its turn.
-        let moved = line.and_then(|l| l.moved).max(q.started(checkout)).unwrap_or(*since).max(*since);
-        if held || now - moved <= stall || q.moving(checkout, LineJob::Gate(Kind::Fast)) {
-            continue;
-        }
-        add(
-            format!("landing:{id}"),
-            format!(
-                "{checkout}#{number} has waited {} min to land, no gate runs for it, and its line has not moved for \
-                 {} min{head}",
-                min(now - since),
-                min(now - moved)
-            ),
-            &format!("{unqueue}; the next tick gates the landing. If the daemon does not tick, see its daemon.log"),
-        );
-    }
-    for LineSeen { checkout, line, cuts, mutants, moving, .. } in &seen.lines {
-        let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
-        if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &line::bounds(s)))
-            && owed.overdue()
-            && line.red.is_none()
-            && !runs(Move::Promote)
-            // Its open mutants issue, within its bound, holds the promotion back on purpose.
-            && !mutants.is_some_and(|(_, until)| now < until)
-        {
-            add(
-                format!("unpromoted:{checkout}"),
-                format!(
-                    "{checkout}#{} landed {} min ago and is not promoted, past the promotion bound of {} min, and \
-                     no promotion runs{head}",
-                    o.number,
-                    min(now - owed.since),
-                    min(owed.bound)
-                ),
-                &format!("{unqueue}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
-            );
-        }
-        if let Some(owed) = line.owed(Move::Cut, now, &line::bounds(s))
-            && owed.overdue()
-            && *cuts
-            && line.cut_failed.is_none()
-            && !runs(Move::Cut)
-        {
-            add(
-                format!("uncut:{checkout}"),
-                format!(
-                    "{checkout}: what landed {} min ago is promoted and not cut, past the cut bound of {} min, and \
-                     no cut runs{head}",
-                    min(now - owed.since),
-                    min(owed.bound)
-                ),
-                &format!("{unqueue}; then the next tick cuts, or `factorium cut {checkout}` cuts now"),
-            );
-        }
-    }
 }
 
 /// No daemon runs, for `why` ([`crate::daemon::down`]): nothing lands,

@@ -10,6 +10,7 @@ use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{Settings, Time};
+use crate::watch::Found;
 use crate::worker::Status;
 use crate::{command, line_id, no};
 
@@ -571,4 +572,113 @@ pub fn next_version(last: Option<&str>) -> String {
         Some((a, b, c)) => format!("v{a}.{b}.{}", c + 1),
         None => "v0.1.0".into(),
     }
+}
+
+/// Doctor's stall findings: what the line owes and has not done within its
+/// bound. A heavy queue that starts nothing, a landing of `landing` no gate
+/// runs for on a line that does not move, a promotion or a cut past its
+/// bound with none of `lines`' moves in flight running it.
+pub fn stalls(
+    lines: &[crate::doctor::LineSeen],
+    landing: &[crate::doctor::LandingSeen],
+    q: &crate::heavy::Queue,
+    s: &Settings,
+    now: i64,
+) -> Vec<Found> {
+    use crate::declared::Kind;
+    use crate::heavy::LineJob;
+    let mut f = Vec::new();
+    let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
+    let stall = s.ms(Time::StallBound);
+    let min = |ms: i64| ms / 60_000;
+    // What waits first in the queue, named so the watch can take it off.
+    let oldest = q.oldest(now);
+    let head = oldest.map_or(String::new(), |e| {
+        let ago = min(now - e.queued_at);
+        format!("; the heavy queue's oldest waiting is `{}` (entry {}), queued {ago} min ago", e.ask.what, e.ask.id)
+    });
+    let unqueue = "if an entry of the heavy queue (doctor's `heavy`) does not move — its owner no longer asks for it, \
+                   or it runs past the hold bound — take it off with `factorium unqueue <entry>`; an owner still \
+                   alive queues again behind the rest";
+    if let Some(e) = oldest {
+        let waited = now - e.queued_at;
+        let idle = q.running().next().is_none();
+        if (idle && waited > stall) || waited > s.ms(Time::HoldBound) + stall {
+            let running: Vec<String> = q.running().map(|r| format!("`{}` (entry {})", r.ask.what, r.ask.id)).collect();
+            let running = if idle { "nothing runs".into() } else { format!("running: {}", running.join(", ")) };
+            add(
+                format!("queue:{}", e.ask.id),
+                format!(
+                    "the heavy queue has started nothing for {} min: {} waiting and {running}; its oldest, `{}` \
+                     (entry {}), does not start",
+                    min(waited),
+                    q.waiting().count(),
+                    e.ask.what,
+                    e.ask.id
+                ),
+                unqueue,
+            );
+        }
+    }
+    let line_of = |c: &str| lines.iter().find(|l| l.checkout == c);
+    // An urgent issue's halt holds no line move: a landing that does not move is a stall during it too.
+    for crate::doctor::LandingSeen { worker: id, checkout, number, since, .. } in landing {
+        let line = line_of(checkout).map(|l| &l.line);
+        let held = line.is_some_and(|l| l.held.is_some());
+        // Behind others on a line that moves (a landing, promotion, cut or job start) it waits its turn.
+        let moved = line.and_then(|l| l.moved).max(q.started(checkout)).unwrap_or(*since).max(*since);
+        if held || now - moved <= stall || q.moving(checkout, LineJob::Gate(Kind::Fast)) {
+            continue;
+        }
+        add(
+            format!("landing:{id}"),
+            format!(
+                "{checkout}#{number} has waited {} min to land, no gate runs for it, and its line has not moved for \
+                 {} min{head}",
+                min(now - since),
+                min(now - moved)
+            ),
+            &format!("{unqueue}; the next tick gates the landing. If the daemon does not tick, see its daemon.log"),
+        );
+    }
+    for crate::doctor::LineSeen { checkout, line, cuts, mutants, moving, .. } in lines {
+        let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
+        if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &bounds(s)))
+            && owed.overdue()
+            && line.red.is_none()
+            && !runs(Move::Promote)
+            // Its open mutants issue, within its bound, holds the promotion back on purpose.
+            && !mutants.is_some_and(|(_, until)| now < until)
+        {
+            add(
+                format!("unpromoted:{checkout}"),
+                format!(
+                    "{checkout}#{} landed {} min ago and is not promoted, past the promotion bound of {} min, and \
+                     no promotion runs{head}",
+                    o.number,
+                    min(now - owed.since),
+                    min(owed.bound)
+                ),
+                &format!("{unqueue}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
+            );
+        }
+        if let Some(owed) = line.owed(Move::Cut, now, &bounds(s))
+            && owed.overdue()
+            && *cuts
+            && line.cut_failed.is_none()
+            && !runs(Move::Cut)
+        {
+            add(
+                format!("uncut:{checkout}"),
+                format!(
+                    "{checkout}: what landed {} min ago is promoted and not cut, past the cut bound of {} min, and \
+                     no cut runs{head}",
+                    min(now - owed.since),
+                    min(owed.bound)
+                ),
+                &format!("{unqueue}; then the next tick cuts, or `factorium cut {checkout}` cuts now"),
+            );
+        }
+    }
+    f
 }

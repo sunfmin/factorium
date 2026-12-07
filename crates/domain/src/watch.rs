@@ -290,6 +290,13 @@ pub struct Found {
     pub heard: Vec<String>,
 }
 
+impl Found {
+    /// A finding nothing was said about.
+    pub fn new(key: String, what: String, fix: impl Into<String>) -> Found {
+        Found { key, what, fix: fix.into(), heard: Vec::new() }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Look {
     pub found: Vec<Found>,
