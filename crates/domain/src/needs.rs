@@ -1,15 +1,10 @@
 //! What a role directory needs on this host before a worker starts with it
-//! (factorium#277): `rolesmith doctor --project <dir>` says, from the roles
-//! its `rolesmith.toml` records. A program it lacks is installed first
-//! (`rolesmith tool install --project <dir>`); what is still lacking after,
-//! an optokens Secret among it, holds the role's issues and is the watch's,
-//! each thing named with the fix rolesmith gives.
+//! (factorium#277), as host's `Rolesmith` reads it of the roles its
+//! `rolesmith.toml` records. A program it lacks is installed first; what is
+//! still lacking after, an optokens Secret among it, holds the role's issues
+//! and is the watch's, each thing named with the fix rolesmith gives.
 
 use serde::{Deserialize, Serialize};
-
-/// The file that makes a role directory one rolesmith checks: without it
-/// the role needs nothing of the host.
-pub const RECORD: &str = "rolesmith.toml";
 
 /// One thing a role needs that this host lacks, as rolesmith names it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,26 +59,4 @@ impl Lacking {
         }
         fixes
     }
-}
-
-/// What `rolesmith doctor --project <dir> --json` answered: `None`, nothing
-/// lacking; else what is. `ok` is whether it exited 0, `out` its stdout,
-/// `err` its stderr. A refusal that names nothing (no rolesmith, a record
-/// it cannot read) lacks rolesmith's message itself.
-pub fn read_doctor(ok: bool, out: &str, err: &str) -> Option<Lacking> {
-    if ok {
-        return None;
-    }
-    let answer: serde_json::Value = serde_json::from_str(out.trim()).unwrap_or_default();
-    let error = &answer["error"];
-    let lacks: Vec<Lack> = serde_json::from_value(error["missing"].clone()).unwrap_or_default();
-    let failed = lacks.is_empty().then(|| refusal(error, err));
-    Some(Lacking { lacks, failed })
-}
-
-/// Why rolesmith refused: its JSON error's message, else its stderr.
-pub fn refusal(error: &serde_json::Value, err: &str) -> String {
-    let said = error["message"].as_str().map_or_else(|| err.trim().to_string(), str::to_string);
-    let said = said.strip_prefix("rolesmith: ").unwrap_or(&said).to_string();
-    if said.is_empty() { "it failed and said nothing".into() } else { said }
 }

@@ -12,8 +12,8 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use factorium_domain::daemon::{Daemons, NoteRole, RoleChecked, daemon_id};
-use factorium_domain::needs::{self, Lacking};
-use factorium_host::Programs;
+use factorium_domain::needs::Lacking;
+use factorium_host::rolesmith::{RECORD, Rolesmith};
 
 use crate::beside::{Task, Work};
 use crate::{Answer, App};
@@ -40,20 +40,13 @@ fn changed(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
-/// `rolesmith doctor --project <dir>`, and a program it lacks installed (`rolesmith tool
-/// install --project <dir>`), unless an install already left the same lack (`before`), and
-/// checked again: what it lacks after.
-fn check(programs: &dyn Programs, dir: &str, before: Option<&Lacking>) -> Option<Lacking> {
-    let doctor = || {
-        let said = programs.run("rolesmith", &["doctor", "--project", dir, "--json"]);
-        needs::read_doctor(said.ok, &said.out, &said.err)
-    };
-    let mut lacking = doctor();
+/// Checks `dir`, installs a program it lacks, unless an install already left the same lack
+/// (`before`), and checks again: what it lacks after.
+fn check(rolesmith: &Rolesmith, dir: &str, before: Option<&Lacking>) -> Option<Lacking> {
+    let mut lacking = rolesmith.doctor(dir);
     if lacking.as_ref().is_some_and(|l| l.to_install(before)) {
-        let said = programs.run("rolesmith", &["tool", "install", "--project", dir, "--json"]);
-        let answer: serde_json::Value = serde_json::from_str(said.out.trim()).unwrap_or_default();
-        let failed = (!said.ok).then(|| needs::refusal(&answer["error"], &said.err));
-        lacking = doctor().map(|after| match failed {
+        let failed = rolesmith.install(dir).err();
+        lacking = rolesmith.doctor(dir).map(|after| match failed {
             Some(why) => Lacking { failed: Some(format!("`rolesmith tool install` failed: {why}")), ..after },
             None => after,
         });
@@ -72,14 +65,14 @@ impl App {
     /// started beside the ticks, never run here; a role found ready still starts while it runs.
     /// A directory without `rolesmith.toml` needs nothing.
     pub(crate) async fn role_ready(&self, dir: &str) -> Answer<bool> {
-        let Some(record) = changed(&Path::new(dir).join(needs::RECORD)) else { return Ok(true) };
+        let Some(record) = changed(&Path::new(dir).join(RECORD)) else { return Ok(true) };
         let stamp: Stamp = std::iter::once(Some(record)).chain(self.host.path().iter().map(|p| changed(p))).collect();
         let ready_at = self.memory.lock().unwrap().roles.get(dir).filter(|(_, s)| *s == stamp).map(|(at, _)| *at);
         let due = ready_at.is_none_or(|at| self.now() - at >= RECHECK_MS);
         if due && !self.beside_any::<RoleCheck>(|c| c.dir == dir) {
             let before = self.state::<Daemons>(daemon_id()).await?.roles.remove(dir);
             let (host, d) = (self.host.clone(), dir.to_string());
-            let task = Task::blocking(move || check(host.programs(), &d, before.as_ref()));
+            let task = Task::blocking(move || check(&Rolesmith(host.programs()), &d, before.as_ref()));
             self.beside_add(Work::RoleCheck(RoleCheck { dir: dir.into(), at: self.now(), stamp, task }));
         }
         Ok(ready_at.is_some())

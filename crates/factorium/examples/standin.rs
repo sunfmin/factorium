@@ -33,7 +33,7 @@
 //! `TRUEFIT_FAULT`, if set, names a failure the fake answers throughout
 //! (`fakes::ORCA_FAULTS`, `fakes::BREW_FAULTS`,
 //! `fakes::STABLEHAND_FAULTS`, `fakes::SLIMFIT_FAULTS`,
-//! `fakes::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`); `real` never
+//! `fakes::rolesmith::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`); `real` never
 //! reads it.
 
 #[allow(dead_code)]
@@ -215,7 +215,7 @@ fn main() {
                 Ok(f) if fakes::STABLEHAND_FAULTS.contains(&f.as_str()) => {
                     host.stablehand.lock().unwrap().fault(&f, true)
                 }
-                Ok(f) if fakes::ROLESMITH_FAULTS.contains(&f.as_str()) => {
+                Ok(f) if fakes::rolesmith::ROLESMITH_FAULTS.contains(&f.as_str()) => {
                     host.rolesmith.lock().unwrap().fault(&f, true)
                 }
                 Ok(f) if fakes::SLIMFIT_FAULTS.contains(&f.as_str()) => host.slimfit_fault(&f, true),
