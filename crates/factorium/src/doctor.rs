@@ -278,7 +278,7 @@ impl App {
             // What goes to the owner on Feishu (docs/adr/0040): to whom, or why nothing is sent; how many were
             // sent, what fails to, and the last digest and the next.
             "notices": self.notices_view(&settings, &notices, &inbox),
-            // What waits in lightbox for the owner's eyes (docs/adr/0055): each project, its pictures, since when, the
+            // What waits in lightbox for the owner's eyes (docs/adr/0055): each project, its pictures and text items, since when, the
             // reviews agents wait on, and whether it is quiet; or why it is unread. When the next inbox card is due.
             "reviews": self.reviews_view(&settings, self.next_digest(&settings, &notices), &inbox),
             // The owner chat (docs/adr/0042): its directory, or why it is off; each chat's session, its terminal, messages

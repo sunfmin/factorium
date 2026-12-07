@@ -1,4 +1,4 @@
-//! lightbox: the owner's inbox of pictures waiting for his verdict
+//! lightbox: the owner's inbox of pictures and text items waiting for his verdict
 //! (sunfmin/lightbox, ADR 0055). Every call is `lightbox …`, run through
 //! [`Programs`]; its command lines and what its answers mean are read here
 //! and nowhere else. The scenarios' stand-in is `fixture/lightbox.rs`, held
@@ -66,7 +66,9 @@ fn read(out: &str) -> Result<Vec<Waiting>, String> {
                 since: ms(&a["since"]).unwrap_or_default(),
             });
             let (pictures, since) = (count(&r["pending"]), ms(&r["since"]));
-            Ok(Waiting { project: project.into(), pictures, since, awaited: awaited.collect() })
+            // Text items (lightbox ADR 0013); an older lightbox answers none.
+            let texts = r["pending"]["text"].as_u64().unwrap_or_default();
+            Ok(Waiting { project: project.into(), pictures, texts, since, awaited: awaited.collect() })
         })
         .collect()
 }

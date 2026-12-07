@@ -1,5 +1,5 @@
-//! The owner's inbox on lightbox (ADR 0055): each project with pictures waiting for his
-//! verdict, as host's `Lightbox` reads it from `lightbox inbox`, and what of it the notices show him: a daily
+//! The owner's inbox on lightbox (ADR 0055): each project with pictures or text items
+//! waiting for his verdict, as host's `Lightbox` reads it from `lightbox inbox`, and what of it the notices show him: a daily
 //! card, a project quiet past `inbox_quiet` only on Monday's, and each review an agent waits
 //! on at once.
 
@@ -14,13 +14,17 @@ pub struct Awaited {
     pub since: i64,
 }
 
-/// A project with pictures waiting for the owner's verdict.
+/// A project with pictures or text items waiting for the owner's verdict.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Waiting {
     /// `host/owner/repo`.
     pub project: String,
     /// How many pictures wait: new, changed and unjudged.
     pub pictures: u64,
+    /// How many text items wait (lightbox ADR 0013): expectations an agent wrote, to accept or ignore.
+    /// None in a notice queued before they were counted.
+    #[serde(default)]
+    pub texts: u64,
     /// When the one waiting longest began to (ms); none while none waits.
     pub since: Option<i64>,
     pub awaited: Vec<Awaited>,
@@ -47,6 +51,8 @@ pub struct Inbox {
 pub struct Look {
     pub project: String,
     pub pictures: u64,
+    #[serde(default)]
+    pub texts: u64,
     pub awaited: Awaited,
 }
 
@@ -61,6 +67,11 @@ pub fn daily(waiting: Vec<Waiting>, now: i64, quiet: i64, weekly: bool) -> Optio
 /// Each review an agent waits on in `waiting`, as its card shows it.
 pub fn looks(waiting: &[Waiting]) -> impl Iterator<Item = Look> + '_ {
     waiting.iter().flat_map(|w| {
-        w.awaited.iter().map(|a| Look { project: w.project.clone(), pictures: w.pictures, awaited: a.clone() })
+        w.awaited.iter().map(|a| Look {
+            project: w.project.clone(),
+            pictures: w.pictures,
+            texts: w.texts,
+            awaited: a.clone(),
+        })
     })
 }
