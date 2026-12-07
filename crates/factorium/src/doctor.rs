@@ -52,7 +52,8 @@ impl App {
             }
             let limited = wk.waits_on_limit().map(|l| l.until);
             let worker = w.worker.to_string();
-            seen.waiting.push(doctor::WaitingSeen { worker, issue, why, heard, parked, limited });
+            let done_refused = wk.done_refused;
+            seen.waiting.push(doctor::WaitingSeen { worker, issue, why, heard, parked, limited, done_refused });
         }
         for w in self.rows(tracker::workers(Some(worker::Status::Landing), false)).await? {
             let (worker, since) = (w.worker.to_string(), w.state.since);

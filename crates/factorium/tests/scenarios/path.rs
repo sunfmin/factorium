@@ -475,7 +475,8 @@ async fn an_escalation_waits_for_the_watch() {
         (waiting["status"].clone(), waiting["why"].clone()),
         (json!("waiting"), json!("escalated: which API version?"))
     );
-    refused(w.app.worker_done(id(&wk), None).await, "nothing");
+    // Waiting, done is refused before anything else is asked of it.
+    refused(w.app.worker_done(id(&wk), None).await, "waiting");
 }
 
 #[tokio::test]

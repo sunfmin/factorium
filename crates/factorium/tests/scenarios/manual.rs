@@ -103,3 +103,13 @@ fn worker_s_help_names_the_owner_commands_a_worker_runs() {
     };
     assert!(refused("issue comment") && refused("issue close"), "a worker writes only its own issue");
 }
+
+/// `worker done --help` names its refusal while the worker waits for the
+/// watch, and what the worker does then.
+#[test]
+fn worker_done_s_help_names_its_refusal_while_waiting() {
+    let help = cli::manual().command_help(&["worker", "done"]).unwrap();
+    for says in ["Refused (`waiting`) while you wait for the watch", "you run done again", "worker escalate"] {
+        assert!(help.contains(says), "{says}:\n{help}");
+    }
+}
