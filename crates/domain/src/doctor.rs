@@ -568,7 +568,7 @@ fn resources(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, S
         if named.is_empty() {
             continue;
         }
-        let worker = e.ask.worker.map_or(String::new(), |w| format!(", worker {w}"));
+        let worker = e.ask.asker.worker().map_or(String::new(), |w| format!(", worker {w}"));
         let by = format!("`{}` (entry {}{worker})", e.ask.what, e.ask.id);
         let waiting: usize = all.iter().filter(|r| named.contains(&r.name.as_str())).map(|r| r.waiting.len()).sum();
         let why = if let Some((_, gone)) = seen.holders_gone.iter().find(|(id, _)| *id == e.ask.id) {
@@ -673,7 +673,7 @@ fn stalls(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, Stri
         let held = line.is_some_and(|l| l.held.is_some());
         // Behind others on a line that moves (a landing, promotion, cut or job start) it waits its turn.
         let moved = line.and_then(|l| l.moved).max(q.started(checkout)).unwrap_or(*since).max(*since);
-        if held || now - moved <= stall || q.runs(checkout, LineJob::Gate(Kind::Fast)) {
+        if held || now - moved <= stall || q.moving(checkout, LineJob::Gate(Kind::Fast)) {
             continue;
         }
         add(
@@ -691,7 +691,7 @@ fn stalls(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, Stri
         if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &line::bounds(s)))
             && owed.overdue()
             && line.red.is_none()
-            && !q.runs(checkout, LineJob::Gate(Kind::Slow))
+            && !q.moving(checkout, LineJob::Gate(Kind::Slow))
             // Its open mutants issue, within its bound, holds the promotion back on purpose.
             && !mutants.is_some_and(|(_, until)| now < until)
         {
@@ -711,7 +711,7 @@ fn stalls(seen: &Seen, s: &Settings, now: i64, add: &mut impl FnMut(String, Stri
             && owed.overdue()
             && *cuts
             && line.cut_failed.is_none()
-            && !q.runs(checkout, LineJob::Cut)
+            && !q.moving(checkout, LineJob::Cut)
         {
             add(
                 format!("uncut:{checkout}"),

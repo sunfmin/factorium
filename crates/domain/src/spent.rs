@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::heavy::LineJob;
 use crate::heavy::queue::Held;
 use crate::steps::{Run, Steps};
 use crate::worker::Tokens;
@@ -271,7 +270,7 @@ impl Split {
 fn command(r: &Run) -> &'static str {
     if r.run.hold {
         "hold"
-    } else if LineJob::is_gate(&r.run.what) {
+    } else if r.run.gate {
         "gate"
     } else {
         "exclusive"

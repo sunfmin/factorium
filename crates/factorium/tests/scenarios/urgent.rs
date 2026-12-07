@@ -5,12 +5,12 @@
 //! never cutting a running gate short. Blocks still hold it.
 
 use factorium_domain::heavy::queue::{self, Order};
-use factorium_domain::heavy::{Ask, Ends, Entry, Heavy, HeavyEvent, Queue, Reading};
+use factorium_domain::heavy::{Ask, Asker, Ends, Entry, Heavy, HeavyEvent, Queue, Reading};
 use factum::Aggregate;
 use factum::Uuid;
 use serde_json::Value;
 
-use crate::fixture::{LOOK, POLL, STUCK, World, id};
+use crate::fixture::{LOOK, POLL, STUCK, World, by_worker, id, line_due, no_room, room as with_room};
 
 const MIN: i64 = 60_000;
 
@@ -22,13 +22,7 @@ const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN, landing_first
 
 /// A worker's waiting entry `n`, queued at `queued_at`.
 fn workers(n: u128, queued_at: i64, urgent: bool) -> Entry {
-    let ask = Ask {
-        id: Uuid::from_u128(n),
-        what: n.to_string(),
-        worker: Some(Uuid::from_u128(100 + n)),
-        urgent,
-        ..Ask::default()
-    };
+    let ask = Ask { id: Uuid::from_u128(n), what: n.to_string(), asker: by_worker(100 + n), urgent, ..Ask::default() };
     Entry { ask, queued_at, ..Entry::default() }
 }
 
@@ -46,9 +40,9 @@ fn an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_p
     let (a, b, u) = (workers(1, 0, false), workers(2, MIN, false), workers(3, 2 * MIN, true));
     let q = Queue { entries: vec![a.clone(), b.clone(), u.clone()], ..Queue::default() };
     assert_eq!(ids(queue::line(&q.entries, 3 * MIN, ORDER)), [3, 1, 2]);
-    let at = Reading { since: 3 * MIN, order: ORDER, ..Reading::default() };
-    assert_eq!(q.may_start(u.ask.id, Ok(u64::MAX), Ok(()), at, 3 * MIN), Ok(()));
-    assert_eq!(q.may_start(a.ask.id, Ok(u64::MAX), Ok(()), at, 3 * MIN).unwrap_err(), "waits behind 3");
+    let at = with_room(3 * MIN, u64::MAX);
+    assert_eq!(q.may_start(u.ask.id, &at, 3 * MIN), Ok(()));
+    assert_eq!(q.may_start(a.ask.id, &at, 3 * MIN).unwrap_err(), "waits behind 3");
     let host = &q.resources(3 * MIN, ORDER)[0];
     assert_eq!(host.waiting[1].why.as_deref(), Some("behind `3`, an urgent issue's"));
     assert!(host.waiting[0].urgent && !host.waiting[1].urgent);
@@ -58,7 +52,7 @@ fn an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_p
         queued_at: 3 * MIN,
         ..Entry::default()
     };
-    late.ask.bound_at = Some(0);
+    late.ask.asker = line_due(0);
     let v = workers(5, 3 * MIN, true);
     let q = Queue { entries: vec![a, b, u, late, v], ..Queue::default() };
     assert_eq!(ids(queue::line(&q.entries, 4 * MIN, ORDER)), [4, 3, 5, 1, 2]);
@@ -191,7 +185,7 @@ async fn an_urgent_worker_s_gate_goes_ahead_of_an_entry_not_urgent_that_waited_l
             let waiting = rows(&host["waiting"]);
             assert_eq!((waiting[0]["worker"].as_str(), waiting[0]["urgent"].as_bool()), (Some(&*two.to_string()), Some(true)), "{host}");
             assert!(waiting[1]["why"].as_str().unwrap().ends_with("an urgent issue's"), "{host}");
-            let heavy = rows(&r["heavy"]).iter().find(|e| e["worker"] == two.to_string()).cloned().unwrap();
+            let heavy = rows(&r["heavy"]).iter().find(|e| e["asker"]["worker"] == two.to_string()).cloned().unwrap();
             assert_eq!(heavy["urgent"], true, "{heavy}");
         };
         tokio::select! {
@@ -230,7 +224,7 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
         ask: Ask {
             id: Uuid::from_u128(2),
             what: "fast gate of web".into(),
-            lands: Some(Uuid::from_u128(200)),
+            asker: Asker::Landing { checkout: "web".into(), worker: Uuid::from_u128(200), bound_at: None },
             ..Ask::default()
         },
         queued_at: MIN,
@@ -238,8 +232,7 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
     };
     let running = Entry { started_at: Some(0), ..workers(4, 0, false) };
     let (exclusive, urgent) = (workers(1, 0, false), workers(3, 2 * MIN, true));
-    let program =
-        Entry { ask: Ask { program: true, worker: None, ..workers(7, 0, false).ask }, ..workers(7, 0, false) };
+    let program = Entry { ask: Ask { asker: Asker::Program, ..workers(7, 0, false).ask }, ..workers(7, 0, false) };
     // Its worker's command, queued before its issue was marked.
     let own = Entry { started_at: Some(0), ..workers(5, 0, false) };
     let cut = Entry {
@@ -256,22 +249,20 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
         program.clone(),
         cut.clone(),
     ];
-    let (halt, halt_for) = (vec!["web#3".into()], vec![own.ask.worker.unwrap()]);
+    let (halt, halt_for) = (vec!["web#3".into()], vec![own.ask.asker.worker().unwrap()]);
     let q = Queue { entries, halt, halt_for, ..Queue::default() };
     // Within `landing_first_bound` of the oldest: the landing's gate still goes first.
     let now = 4 * MIN;
-    let at = Reading { since: now, order: ORDER, ..Reading::default() };
-    let (room, none): (Result<u64, String>, _) = (Ok(u64::MAX), Err("cpu: 95% busy".to_string()));
+    let (room, none) = (with_room(now, u64::MAX), no_room(now));
     // The urgent entry starts next: the landing's gate and the rest wait behind it.
-    assert_eq!(q.may_start(urgent.ask.id, room.clone(), Ok(()), at, now), Ok(()));
+    assert_eq!(q.may_start(urgent.ask.id, &room, now), Ok(()));
     for e in [&gate, &exclusive, &program] {
-        assert_eq!(q.may_start(e.ask.id, room.clone(), Ok(()), at, now).unwrap_err(), "waits behind 3");
+        assert_eq!(q.may_start(e.ask.id, &room, now).unwrap_err(), "waits behind 3");
     }
     let whys: Vec<_> = q.resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
     let behind = Some("behind `3`, an urgent issue's".to_string());
     assert_eq!(whys, [None, behind.clone(), behind.clone(), behind], "behind urgent only as the next ahead");
-    let ends =
-        |q: &Queue, e: &Entry, room: &Result<u64, String>| q.ends(e.ask.id, now, i64::MAX, false, room.clone(), now);
+    let ends = |q: &Queue, e: &Entry, at: &Reading| q.ends(e.ask.id, now, i64::MAX, false, at);
     assert_eq!(ends(&q, &running, &room), None, "room for the urgent entry: it starts, nothing is cut short");
     assert_eq!(ends(&q, &running, &none), Some(Ends::Halted), "no room for it: cut short for it");
     assert_eq!(ends(&q, &cut, &none), None, "a line move is never cut short by the halt");
@@ -287,18 +278,10 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
     let quiet =
         Queue { entries: q.entries.iter().filter(|e| e.ask.id != urgent.ask.id).cloned().collect(), ..q.clone() };
     assert_eq!(ends(&quiet, &running, &none), None, "no urgent entry waits: it runs on");
-    assert_eq!(
-        quiet.may_start(gate.ask.id, room.clone(), Ok(()), at, now),
-        Ok(()),
-        "no urgent entry waits: the gate starts"
-    );
+    assert_eq!(quiet.may_start(gate.ask.id, &room, now), Ok(()), "no urgent entry waits: the gate starts");
     let idle = Queue { entries: quiet.entries.iter().filter(|e| e.ask.id != gate.ask.id).cloned().collect(), ..quiet };
-    assert_eq!(
-        idle.may_start(exclusive.ask.id, room.clone(), Ok(()), at, now),
-        Ok(()),
-        "a command not urgent starts with room"
-    );
-    assert!(idle.may_start(exclusive.ask.id, none.clone(), Ok(()), at, now).is_err(), "and waits for room as ever");
+    assert_eq!(idle.may_start(exclusive.ask.id, &room, now), Ok(()), "a command not urgent starts with room");
+    assert!(idle.may_start(exclusive.ask.id, &none, now).is_err(), "and waits for room as ever");
     let q = Queue { halt: Vec::new(), halt_for: Vec::new(), ..q };
     assert_eq!(ends(&q, &running, &none), None, "lifted, nothing is cut");
     assert_eq!(ids(queue::line(&q.entries, now, ORDER)), [3, 2, 1, 7], "lifted: as before");
@@ -464,23 +447,22 @@ fn an_urgent_command_holding_the_host_past_the_hold_bound_while_one_waits_is_end
     let marked = Entry { started_at: Some(0), ..workers(1, 0, true) };
     let halting = Entry { started_at: Some(0), ..workers(2, 0, false) };
     let waiter = workers(3, MIN, false);
-    let (room, none): (Result<u64, String>, _) = (Ok(u64::MAX), Err("cpu: 95% busy".to_string()));
     for running in [&marked, &halting] {
-        let (halt, halt_for) = (vec!["web#3".into()], vec![halting.ask.worker.unwrap()]);
+        let (halt, halt_for) = (vec!["web#3".into()], vec![halting.ask.asker.worker().unwrap()]);
         let q = Queue { entries: vec![running.clone(), waiter.clone()], halt, halt_for, ..Queue::default() };
         assert!(q.urgent(running), "it is the urgent issue's");
-        let ends = |q: &Queue, now: i64, room: &Result<u64, String>| {
-            q.ends(running.ask.id, now, bound, false, room.clone(), now)
-        };
-        for r in [&room, &none] {
-            assert_eq!(ends(&q, MIN + bound, r), None, "not yet past the bound since the waiter queued");
-            assert_eq!(ends(&q, MIN + bound + 1, r), Some(Ends::Held), "past it, room {r:?}");
+        // With room, or none.
+        let at = |now: i64, room: bool| if room { with_room(now, u64::MAX) } else { no_room(now) };
+        let ends = |q: &Queue, now: i64, room: bool| q.ends(running.ask.id, now, bound, false, &at(now, room));
+        for room in [true, false] {
+            assert_eq!(ends(&q, MIN + bound, room), None, "not yet past the bound since the waiter queued");
+            assert_eq!(ends(&q, MIN + bound + 1, room), Some(Ends::Held), "past it, room {room}");
         }
         let alone = Queue { entries: vec![running.clone()], ..q.clone() };
-        assert_eq!(ends(&alone, 10 * bound, &none), None, "no one waits: it runs on");
+        assert_eq!(ends(&alone, 10 * bound, false), None, "no one waits: it runs on");
         let stale = Entry { ask: Ask { rules: "0".into(), ..waiter.ask.clone() }, ..waiter.clone() };
         let replaced = Queue { entries: vec![running.clone(), stale], rules: "1".into(), ..q.clone() };
-        assert_eq!(ends(&replaced, 10 * bound, &none), None, "one under replaced rules holds up nothing");
+        assert_eq!(ends(&replaced, 10 * bound, false), None, "one under replaced rules holds up nothing");
     }
 }
 

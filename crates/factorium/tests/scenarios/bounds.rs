@@ -55,10 +55,18 @@ async fn each_admission_bound_has_room_at_its_value_and_none_past_it() {
 /// leaves free in hundredths of a core. The load average bounds nothing.
 #[test]
 fn the_queue_s_cpu_bound_has_room_at_its_value_and_none_past_it() {
-    use factorium_domain::admission::{Reading, room};
+    use factorium_domain::admission;
+    use factorium_domain::heavy::Reading;
     let at = |cpu_busy| {
-        let r = Reading { cpu_busy, load: 300, cores: 18, memory_free: 60, disk_free: 500 * GIB, ..Reading::default() };
-        room(&r, &Default::default())
+        let host = admission::Reading {
+            cpu_busy,
+            load: 300,
+            cores: 18,
+            memory_free: 60,
+            disk_free: 500 * GIB,
+            ..Default::default()
+        };
+        Reading { host, ..Reading::default() }.room()
     };
     assert_eq!((at(20), at(90)), (Ok(1260), Ok(0)));
     assert_eq!(at(91).unwrap_err(), "cpu: 91% busy, over 90%");

@@ -34,8 +34,8 @@ async fn a_programs_command_waits_its_turn_behind_a_workers_and_runs_at_its_stat
         assert_eq!((depth["running"].as_u64(), depth["waiting"].as_u64()), (Some(1), Some(2)), "{depth}");
         let entries = depth["entries"].as_array().unwrap();
         let of = |what: &str| entries.iter().find(|e| e["what"] == what).unwrap().clone();
-        assert_eq!(of(&by_program)["program"], true, "{depth}");
-        assert_eq!(of(&by_worker)["program"], false, "{depth}");
+        assert_eq!(of(&by_program)["asker"]["by"], "program", "{depth}");
+        assert_eq!(of(&by_worker)["asker"]["by"], "worker", "{depth}");
         w.host.reading.lock().unwrap().cpu_busy = 10;
         std::fs::write(busy.join("release"), "").unwrap();
         // The waiters ask again as the clock moves, until both ran.

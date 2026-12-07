@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use factorium_domain::heavy::Asker;
 use serde_json::{Value, json};
 
 use crate::fixture::{STUCK, World, entry, escaped, escaping, nice_is, own_nice, until_file, worker};
@@ -434,13 +435,17 @@ async fn unqueue_ends_running_idle_work_and_its_whole_process_tree() {
     assert!(started(&w.tick().await.idle));
     let pids = escaped(&dir).await;
     assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "it runs on");
-    let id = entry(&w, "idle work of web").await;
+    let id = entry(&w, &Asker::Idle { checkout: "web".into() }).await;
     let unqueued = w.run().unqueue(id).await.unwrap();
     assert_eq!(unqueued["ended"], true, "{unqueued}");
     assert_eq!(pids.left(), Vec::<u32>::new(), "still running");
     let t = w.tick().await;
     assert!(t.idle.iter().any(|v| v["idle"] == "web" && v["yielded"] == "unqueued"), "{:?}", t.idle);
-    assert_ne!(entry(&w, "idle work of web").await, id, "unrecorded, it is due again: a new entry");
+    assert_ne!(
+        entry(&w, &Asker::Idle { checkout: "web".into() }).await,
+        id,
+        "unrecorded, it is due again: a new entry"
+    );
     assert_eq!(w.app.doctor().await.unwrap()["idle"][0]["last"], json!(null), "an unqueued run is no run");
     // The daemon stops: the run it started again ends with it.
     w.app.run(&std::sync::atomic::AtomicBool::new(true), None).await.unwrap();
@@ -538,7 +543,7 @@ async fn idle_by_hand_is_refused_without_idle_work_and_while_idle_work_runs() {
     declares(&w, &[w.holds(&dir)], 3600, 60).await;
     assert!(started(&w.tick().await.idle));
     until_file(&dir.join("started")).await;
-    let id = entry(&w, "idle work of web").await;
+    let id = entry(&w, &Asker::Idle { checkout: "web".into() }).await;
     let runs = w.run().idle_now("web").await.unwrap_err();
     assert_eq!(runs.code, "idle_runs", "{}", runs.message);
     assert!(runs.message.contains(&format!("`factorium unqueue {id}`")), "{}", runs.message);

@@ -24,7 +24,7 @@ impl App {
         let stack = self.state::<Stacks>(stack_id(checkout)).await?;
         let Some(at) = stack.layers.iter().position(|l| l.worker.to_string() == worker) else { return Ok(Value::Null) };
         let layer = &stack.layers[at];
-        let entry = queue.entries.iter().find(|e| e.ask.lands == Some(layer.worker));
+        let entry = queue.entries.iter().find(|e| e.ask.asker.lands() && e.ask.asker.of() == Some(layer.worker));
         let gate = match (&layer.green, &layer.red, entry) {
             (Some(_), _, _) if at == 0 => "green".to_string(),
             (Some(_), _, _) => "green, waits for the gates below it".into(),
