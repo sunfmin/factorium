@@ -143,7 +143,7 @@ impl Text {
             Text::DigestAt if crate::when::minute_of_day(v).is_none() => {
                 Err(format!("`{v}` is no time of day: give one as HH:MM, e.g. 08:30"))
             }
-            Text::TasksWindow if v != OFF && crate::when::window(v).is_err() => Err(format!(
+            Text::TasksWindow if v != "off" && crate::when::window(v).is_err() => Err(format!(
                 "`{v}` is no window such as `00:00-08:00`, nor `off`: two times of day, HH:MM, that differ"
             )),
             Text::OwnerChatDir if !v.starts_with('/') => {
@@ -153,9 +153,6 @@ impl Text {
         }
     }
 }
-
-/// The value of `tasks_window` that holds nothing.
-const OFF: &str = "off";
 
 /// What a setting's value counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,7 +253,7 @@ impl Settings {
     /// The daily window idle work's issues start in (`tasks_window`), on a
     /// host `offset` minutes east of UTC; none: `off`.
     pub fn tasks_window(&self, offset: i32) -> Option<crate::heavy::Window> {
-        let (from, to) = crate::when::window(self.text(Text::TasksWindow).filter(|v| *v != OFF)?).ok()?;
+        let (from, to) = crate::when::window(self.text(Text::TasksWindow).filter(|v| *v != "off")?).ok()?;
         Some(crate::heavy::Window { from, to, offset })
     }
 

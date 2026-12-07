@@ -267,22 +267,11 @@ pub async fn decide<E>(
 ) -> Result<Verdicts, E> {
     let mut ready = ready;
     ready.sort_by_cached_key(|r| {
-        (
-            r.by_window && window.is_some(),
-            live.on(&r.row.checkout),
-            !live.awaits(&r.row),
-            r.row.ready_at,
-            r.row.checkout.clone(),
-            r.row.number,
-        )
+        let (last, r) = (r.by_window && window.is_some(), &r.row);
+        (last, live.on(&r.checkout), !live.awaits(r), r.ready_at, r.checkout.clone(), r.number)
     });
     // The ordinary order, each with whether it is urgent or waits for anything: what an urgent start goes ahead of.
-    let waits = |r: &Ready| {
-        r.row.urgent
-            || !r.blockers.is_empty()
-            || r.not_before.is_some_and(|at| at > now)
-            || r.windowed(now, window).is_some()
-    };
+    let waits = |r: &Ready| r.row.urgent || r.waits(now, window).iter().any(|w| w.kind != Kind::Claim);
     let ordinary: Vec<(String, bool)> = ready.iter().map(|r| (r.issue(), waits(r))).collect();
     urgent_first(&mut ready, |r| r.row.ahead);
     urgent_first(&mut ready, |r| r.row.urgent);
