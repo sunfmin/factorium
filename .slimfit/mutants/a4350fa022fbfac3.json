@@ -1,0 +1,7 @@
+{
+  "tree": "65908c889a52e4e1424641c4fd1ded6307025733+d1fba762150c532c",
+  "picker": "codex:01a25135-9dbc-7392-a3e5-1453ae3aacfe:default",
+  "author": "claude-code:ba7e09b9-69f8-5313-a11a-9b56f2841ba4:opus",
+  "none": "The guard tests already cover both help flags, the help subcommand, refusal of owner commands, and the `--` boundary. The settings changes only update help text, with no listed mutants.",
+  "added_lines": 11
+}

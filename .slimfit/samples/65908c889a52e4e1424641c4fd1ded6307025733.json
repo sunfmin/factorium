@@ -1,0 +1,37 @@
+{
+  "tip": "65908c889a52e4e1424641c4fd1ded6307025733",
+  "from": "c4a73fc80df0c10e0990d770466b84587c1d469c",
+  "pool": 16,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/launch.rs:164:24: delete ! in Caller::may_run_line",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:208:69: replace != with == in asks_help",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:149:9: replace Caller::may_run_line -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:106:13: delete match arm (_, Caller::Worker(_)) in Caller::may_run",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:149:9: replace Caller::may_run_line -> Answer<()> with Answer::new(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:208:18: replace == with != in asks_help",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:162:17: delete match arm Some(\"factorium\") in Caller::may_run_line",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

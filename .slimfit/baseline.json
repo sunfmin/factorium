@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 23889,
-      "test_lines": 24943,
-      "tests": 800,
+      "prod_lines": 24085,
+      "test_lines": 25326,
+      "tests": 816,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 14698,
+      "covered_lines": 14842,
       "uncovered_lines": 107
     }
   },
@@ -208,12 +208,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::stall::a_landing_no_gate_runs_for_past_the_stall_bound_is_a_finding_and_lands_once_the_queue_moves",
-      "hash": "c97359c87327c193",
-      "reason": "Asserts the landing finding naming the forgotten entry, its hold clearing it, and the landing once unqueued; the unpromoted test needs #1 landed first, which removes the landing this one stalls."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::stall::a_landing_unpromoted_past_the_promotion_bound_is_a_finding_and_is_promoted_once_the_queue_moves",
       "hash": "51a7fd1404812b71",
       "reason": "Asserts the unpromoted finding past the promotion bound behind a forgotten entry; the falls-due test needs a live queue of worker entries that ends, conflicting with a stuck forgotten head."
@@ -235,12 +229,6 @@
       "test": "factorium::scenarios::stall::a_heavy_queue_held_by_what_runs_is_a_finding_only_past_the_hold_bound_and_the_stall_bound",
       "hash": "5773c66136f0241c",
       "reason": "Asserts the queue finding only past hold+stall bounds while something runs at full CPU; the nothing-runs test's setup conflicts (its finding fires at 11 min)."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::stall::a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not",
-      "hash": "d24d6416fe57ce20",
-      "reason": "Pure domain check of findings() for a slow gate started 5 vs 0 min in; no scenario asserts that boundary, and it costs 5 ms."
     },
     {
       "suite": "rust",
@@ -464,8 +452,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 332,
-      "test_seconds": 485.236
+      "uncovered_lines": 333,
+      "test_seconds": 477.646
     }
   }
 }
