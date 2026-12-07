@@ -1,0 +1,40 @@
+{
+  "tree": "74640a15aaa55f12f9555bfd93d81582d2780d63+f08cad9d43c637a0",
+  "picker": "codex:01a25018-976b-7c30-b9d3-86ef09a0dd36:default",
+  "author": "claude-code:62ab3886-eee9-5e8f-b326-781ddb5c4537:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/beside.rs:180:13: delete match arm Work::Move(f) in Work::dir",
+        "why": "The paused listing scenario may pass without a sweep that would remove its work directory while slimfit is still using it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:75:30: replace == with != in take",
+        "why": "Lock contention still refuses the second move, so a test may miss that the refusal names the wrong kind of move.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:187:54: replace && with || in App::move_gated",
+        "why": "When a cut and promotion gate overlap, completing one could take both tickets, while either gate can complete correctly in isolation.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:211:9: replace App::listings_unread with ()",
+        "why": "The shown listing test consumes its result, leaving open whether a completed listing that is no longer due releases its lock.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/mutants.rs:64:81: replace == with != in App::mutants_first",
+        "why": "A promotion can still succeed unless the tests check whether a cached result that owes no mutants is reused only for the same proving tip.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 363
+}
