@@ -484,3 +484,37 @@ async fn a_waiter_under_rules_a_newer_binary_replaced_does_not_start() {
     assert!(refused.message.contains(&exec), "it execs the binary Homebrew links now: {refused}");
     assert!(w.queued().await.is_empty(), "the refused waiter left the queue");
 }
+
+/// A `worker exclusive` whose last 5 runs in its checkout were short
+/// starts at once with the line full: it passes the line, and its run says
+/// so with no wait. One with no runs to learn from waits its turn.
+#[tokio::test]
+async fn a_command_whose_last_runs_were_short_passes_a_full_line() {
+    let w = World::new();
+    let wk = id(&w.working(CLAUDE, "a").await);
+    let run = async |line: &'static str| w.run().worker_exclusive(Some(wk), &w.dir, line).await.unwrap();
+    for _ in 0..5 {
+        assert_eq!(run("echo short").await["ok"], true);
+    }
+    // The line is full: something runs, and the CPU leaves no room.
+    w.running_on().await;
+    w.host.reading.lock().unwrap().cpu_busy = 99;
+    let ran = tokio::time::timeout(STUCK, run("echo short")).await.expect("it starts at once");
+    assert_eq!(ran["ok"], true);
+
+    let mut other = std::pin::pin!(run("echo other"));
+    tokio::select! {
+        _ = &mut other => panic!("one with no runs to learn from waits its turn"),
+        () = w.until_queued("echo other") => {}
+    }
+    let other = w.queued_entry("echo other").await;
+    assert!(other["started_at"].is_null(), "{other}");
+
+    let shown = w.app.issue_show_steps("web", 1).await.unwrap();
+    let heavy = &shown["spent"]["attempts"][0]["steps"]["heavy"];
+    let runs: Vec<_> = heavy.as_array().unwrap().iter().filter(|r| r["what"] == "echo short").collect();
+    assert_eq!(runs.len(), 6, "{heavy}");
+    let passed: Vec<_> = runs.iter().filter(|r| r["bypassed"] == true).collect();
+    let [last] = passed.as_slice() else { panic!("the sixth alone passed the line: {heavy}") };
+    assert_eq!(last["queued_ms"], 0, "{last}");
+}

@@ -1,4 +1,4 @@
-# 61. The calls to Feishu run beside the ticks
+# 64. The calls to Feishu run beside the ticks
 
 Status: accepted. Changes where [ADR 0046](0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md)'s sends run; its keys, its once and its retries stand
 

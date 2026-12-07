@@ -40,7 +40,10 @@ Each command's `--help` says how it works; the ADRs say why.
 
    A heavy command's **cost** is the cores its last runs took: `host` starts it while the
    CPU read, the cost of those started since and its own stay within bound
-   ([ADR 0061](docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md)).
+   ([ADR 0059](docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md)).
+   A command run by hand is **short** when its last 5 runs took under 30 s at
+   their 90th percentile: it **bypasses** the line and starts at once
+   ([ADR 0061](docs/adr/0061-a-short-command-passes-the-heavy-line.md)).
 10. **Hot worker**: a worker whose processes take more than their share of
     CPU, memory, disk written, disk held or process creation, or that
     stalled holding build locks. Its evidence is taken at once; it is a
@@ -95,7 +98,7 @@ Each command's `--help` says how it works; the ADRs say why.
 
   The tick only queues a notice, or a card's replacement; the sender, one
   task beside the ticks, calls Feishu
-  ([ADR 0061](docs/adr/0061-the-calls-to-feishu-run-beside-the-ticks.md)).
+  ([ADR 0064](docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md)).
 
   An answer that acted on an issue is then followed on it, and replied to
   once each with who took it, its worker's first comment, and how it

@@ -1,7 +1,7 @@
 {
-  "commit": "50376e30f975b85dd244e13ea12c7d42f6bc4a9c",
+  "commit": "8d9c00d88ec852ec4bd0806ffad918100b65904a",
   "date": "2026-12-07",
-  "inputs": "07d43e049a72eea23e5346a55aaea80a07640d7d08072d57cd2cc806e05ad008",
+  "inputs": "4fa47d42e701e683ac066b1e4d024e7838ccdb7ceee5d1e79a36fe71eb8e1d92",
   "result": "passes",
   "traces": {
     "accept": [
