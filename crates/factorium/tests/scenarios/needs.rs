@@ -199,3 +199,23 @@ fn only_a_program_is_installed_and_never_twice_for_the_same_lack() {
     assert!(both.to_install(Some(&entries)), "a lack an install did not see yet");
     assert!(!both.to_install(Some(&both)), "an install already left it so");
 }
+
+#[tokio::test]
+async fn an_install_that_gives_the_program_leaves_only_the_entry_lacking_and_no_failure() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let ios = role(&w, "ios", true);
+    {
+        let mut rolesmith = w.host.rolesmith.lock().unwrap();
+        rolesmith.lacks_program(&ios, "metal");
+        rolesmith.lacks_entry(&ios, "apple-id");
+    }
+    let on = On { role: Some(ios.clone()), account: None, model: None };
+    w.app.issue_add_on("web", "One", "body", None, &[], on).await.unwrap();
+    assert_eq!(started(&tick_checking(&w).await), None);
+    assert_eq!(started(&tick_checking(&w).await), None, "the entry still lacking holds it");
+    let found = w.finding(&format!("role:{ios}")).await.expect("a finding for the watch");
+    let what = found["what"].as_str().unwrap();
+    assert!(what.ends_with("so no worker starts with it: entry `apple-id` (no optokens Secret)"), "{what}");
+}

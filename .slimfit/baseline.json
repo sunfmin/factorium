@@ -411,6 +411,12 @@
       "metric": "uncovered_lines",
       "reason": "The rise from 255 to 276 came mostly from the owner-side steps between ticks (answers.rs, listeners.rs, daemon/process.rs: +14) and the stablehand adapter; hear_between's 9 lines are since covered by a scenario asserting a tap is applied between ticks. What remains is 1-4 line rare branches in effect code (refusals, IO-failure messages, a proof's record failing, fallback arms), several flickering run to run; a test for each would only run them, not decide more.",
       "suite": "rust"
+    },
+    {
+      "level": 333.0,
+      "metric": "uncovered_lines",
+      "reason": "The rise from 276 to 333 came with work moved beside the ticks (Feishu's calls, role checks, a promotion's and a cut's moves), the host adapters (lightbox, rolesmith, the CPU ticks, exec) and resources' probes and repairs. Six spans that decide something are since covered by scenarios: a repair that left its resource down or none declared, a follow's later reply waiting for the failed one (which found it holding every restart), a filed wait for a time, an install leaving an entry lacking, an inbox of pictures and texts. Of the lines brought since 2e49df3ffbc6, 32 stay: 1-3 line branches for a failed OS call or timeout, a panicked task, a lost lock, a record that fails, older records' defaults, arms no caller reaches, and the real host's PATH; a test would only run them. The chat listing's failure is an uncovered task of its own.",
+      "suite": "rust"
     }
   ],
   "loosened": [

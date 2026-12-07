@@ -321,3 +321,43 @@ async fn a_resource_down_under_a_holder_is_left_to_the_watch_and_repaired_once_i
     assert!(dir.join("repaired").exists());
     assert!(!finding_keys(&w.doctor().await).iter().any(|k| k.starts_with("resource:docker")));
 }
+
+#[tokio::test]
+async fn a_resource_its_repair_leaves_down_or_that_declares_none_is_named_so_and_repaired_at_most_once() {
+    let w = World::new();
+    let dir = w.dir.join("docker");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (up, repairs) = (dir.join("up"), dir.join("repairs"));
+    let noted = format!("echo ran >> {}", repairs.display());
+    for (repair, says) in [
+        (
+            Some(format!("{noted}; echo 'colima: no such VM'; exit 1")),
+            "its repair ran 2 min ago and failed, exit 1: colima: no such VM, and it is still down",
+        ),
+        (Some(noted.clone()), "its repair ran 2 min ago and exited 0, and it is still down"),
+        (None, "it declares no repair"),
+    ] {
+        let repaired = usize::from(repair.is_some());
+        let _ = std::fs::remove_file(&repairs);
+        let docker =
+            Resource { slots: 4, probe: Some(format!("test -e {}", up.display())), repair, ..Resource::default() };
+        w.app.resource_declare("docker", Some(docker), false).await.unwrap();
+        assert!(has(&w.tick_alone().await.probed, "down"));
+        while_asked(&w, async {
+            // The third failed probe starts the repair, if it declares one; two ticks more start none.
+            for _ in 0..4 {
+                w.advance(1);
+                w.tick().await;
+            }
+            let what = finding(&w, "resource:docker:down").await.expect("the watch's");
+            assert!(what.contains(says), "{says}: {what}");
+            let ran = std::fs::read_to_string(&repairs).unwrap_or_default().lines().count();
+            assert_eq!(ran, repaired, "{says}");
+            std::fs::write(&up, "").unwrap();
+            ticks_until(&w, "up").await;
+        })
+        .await;
+        std::fs::remove_file(&up).unwrap();
+        std::fs::remove_file(dir.join("ran")).unwrap();
+    }
+}

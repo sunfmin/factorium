@@ -188,7 +188,9 @@ async fn text_items_waiting_are_counted_apart_from_the_pictures_and_an_older_lig
     texts["pending"] = json!({ "new": 0, "changed": 0, "unjudged": 0, "text": 2 });
     // An older lightbox's `pending`, without `text`.
     let older = project("github.com/sunfmin/rollmind", 4, now - HOUR, json!([]));
-    inbox(&w, vec![texts, older]);
+    let mut both = project("github.com/sunfmin/lightbox", 2, now - HOUR, json!([]));
+    both["pending"]["text"] = json!(7);
+    inbox(&w, vec![texts, older, both]);
     w.tick().await;
     let sent = cards(&w);
     assert_eq!(sent.len(), 1, "{sent:?}");
@@ -197,10 +199,11 @@ async fn text_items_waiting_are_counted_apart_from_the_pictures_and_an_older_lig
     assert!(!card.contains("0 张"), "{card}");
     assert!(card.contains("**github.com/sunfmin/rollmind**　5 张 · "), "pictures alone: {card}");
     assert!(!card.contains("0 条文字"), "{card}");
+    assert!(card.contains("**github.com/sunfmin/lightbox**　3 张 · 7 条文字"), "both, each counted: {card}");
     let projects = w.doctor().await["reviews"]["projects"].clone();
     let counts: Vec<_> =
         projects.as_array().unwrap().iter().map(|p| (p["pictures"].clone(), p["texts"].clone())).collect();
-    assert_eq!(counts, [(json!(0), json!(2)), (json!(5), json!(0))], "{projects}");
+    assert_eq!(counts, [(json!(0), json!(2)), (json!(5), json!(0)), (json!(3), json!(7))], "{projects}");
 }
 
 #[tokio::test]
