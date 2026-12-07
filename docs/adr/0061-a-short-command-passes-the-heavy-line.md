@@ -1,4 +1,4 @@
-# 60. A short command run by hand passes the heavy line
+# 61. A short command run by hand passes the heavy line
 
 Status: accepted. Adds to [ADR 0059](0059-the-heavy-queue-starts-by-learned-cost.md)
 

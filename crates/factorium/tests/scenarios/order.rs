@@ -10,7 +10,7 @@ use factorium_domain::settings::Settings;
 use factum::Uuid;
 
 const MIN: i64 = 60_000;
-const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN };
+const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN, landing_first: 5 * MIN };
 
 fn entry(n: u128, queued_at: i64) -> Entry {
     Entry { ask: Ask { id: Uuid::from_u128(n), what: n.to_string(), ..Ask::default() }, queued_at, ..Entry::default() }

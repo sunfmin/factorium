@@ -43,7 +43,7 @@ Each command's `--help` says how it works; the ADRs say why.
    ([ADR 0059](docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md)).
    A command run by hand is **short** when its last 5 runs took under 30 s at
    their 90th percentile: it **bypasses** the line and starts at once
-   ([ADR 0060](docs/adr/0060-a-short-command-passes-the-heavy-line.md)).
+   ([ADR 0061](docs/adr/0061-a-short-command-passes-the-heavy-line.md)).
 10. **Hot worker**: a worker whose processes take more than their share of
     CPU, memory, disk written, disk held or process creation, or that
     stalled holding build locks. Its evidence is taken at once; it is a

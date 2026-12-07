@@ -76,7 +76,7 @@ CONSTANTS
     Default,    \* hold_default: what a command, which declares none, is read to hold
     Urgent,     \* whether issues are marked urgent, and halt the queue, and a
                 \* landing's gate is told from other line moves
-    Shorts,     \* whether a command run by hand may be short (ADR 0060)
+    Shorts,     \* whether a command run by hand may be short (ADR 0061)
     Bug         \* "none", or a broken variant
 
 None == -1
@@ -294,7 +294,7 @@ HostMay(i, busy, calm, read, t) ==
            /\ IF Bug = "head_waits" THEN t - q[i].queued_at > Wait ELSE WaitedOut(i, t)
     ELSE FitsC(i, busy, read, t)
 
-\* Queue::passes (ADR 0060): a short command asking for "host" alone
+\* Queue::passes (ADR 0061): a short command asking for "host" alone
 \* starts at once, line and room or not, while memory and disk hold no start.
 \* A reading here tells the memory apart only with nothing holding "host"
 \* (Readings): beside what does, one past the bound may be the disk's, which
@@ -753,7 +753,7 @@ Accounted ==
 
 \* A short command run by hand, asking for "host" alone under the daemon's
 \* rules, starts when it asks while memory and disk hold no start (a calm
-\* reading), whatever runs and waits and the CPU (ADR 0060). An invariant
+\* reading), whatever runs and waits and the CPU (ADR 0061). An invariant
 \* of the state an ask leaves (its `last`), as AtOnce: told to wait, it is
 \* still waiting.
 ShortAtOnce ==
@@ -903,6 +903,6 @@ BrokenVariants == [
     no_urgent        |-> "UrgentAhead",  \* the urgent mark is not read in the line
     urgent_first     |-> "LineAhead",    \* an urgent one goes ahead of a line move past its bound
     no_lands         |-> "LandingAhead",   \* a landing's gate is ranked as another line move
-    short_queues     |-> "ShortAtOnce"     \* a short command waits its turn (before ADR 0060)
+    short_queues     |-> "ShortAtOnce"     \* a short command waits its turn (before ADR 0061)
 ]
 =============================================================================

@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A landing waits at most the bound for each older command, then for the commands that waited past it.",
+  "source": "docs/adr/0060-no-command-waits-behind-landings-past-five-minutes.md:35"
+}

@@ -687,7 +687,7 @@ waiter = '[i \in Ids |-> r.state.waiter[i]]'
 last = 'r.last'
 
 # A short command run by hand passes the line
-# (docs/adr/0060-a-short-command-passes-the-heavy-line.md): heavy-starts'
+# (docs/adr/0061-a-short-command-passes-the-heavy-line.md): heavy-starts'
 # waiters, each of which may be short.
 [[model]]
 name = "heavy-short"
@@ -1197,7 +1197,7 @@ check = ["model heavy-starts"]
 [[promise]]
 name = "short-at-once"
 says = "A short command starts at once: no line, no CPU room"
-source = "docs/adr/0060-a-short-command-passes-the-heavy-line.md:24"
+source = "docs/adr/0061-a-short-command-passes-the-heavy-line.md:24"
 check = ["model heavy-short"]
 why = "factorium has no `truefit sim`: the model checks every order the waiters can ask in, which is what a sim would sample"
 
@@ -1219,6 +1219,13 @@ name = "landing-ahead"
 says = "then a landing's fast gate, oldest first"
 source = "docs/adr/0010-admission-and-the-heavy-queue.md:27"
 check = ["model heavy-urgent"]
+
+[[promise]]
+name = "landing-first-bound"
+says = "Then that one goes oldest first with the landings' gates: ahead of each queued after it, behind each queued before it."
+source = "docs/adr/0060-no-command-waits-behind-landings-past-five-minutes.md:19"
+check = ["test a_workers_entry_waiting_past_the_landing_first_bound_starts_before_a_landings_gate_queued_after_it"]
+why = "the order is one pure function (heavy/queue.rs line) of the entries one tick reads and the time; models/HeavyQueue.tla orders landings' gates with no clock, and the scenario drives one past the bound and one short of it through it"
 
 [[promise]]
 name = "halt"

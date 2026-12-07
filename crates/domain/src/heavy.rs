@@ -139,7 +139,7 @@ pub fn cost(runs: &[Used]) -> Option<u64> {
 
 /// How long a command's runs take at most, at their 90th percentile, for it
 /// to pass the line: 30 s, ms
-/// (docs/adr/0060-a-short-command-passes-the-heavy-line.md).
+/// (docs/adr/0061-a-short-command-passes-the-heavy-line.md).
 pub const SHORT_MS: u64 = 30_000;
 
 /// Whether a command whose last runs took `runs` is short: [`LEARNS_FROM`]
@@ -756,8 +756,10 @@ fn behind(next: &Entry, e: &Entry, now: i64, order: queue::Order) -> String {
         "a line move past its bound".to_string()
     } else if next.ask.urgent && !e.ask.urgent {
         "an urgent issue's".to_string()
-    } else if next.ask.lands.is_some() && e.yields() && !e.ask.urgent && e.ask.lands.is_none() {
-        "a landing's gate".to_string()
+    } else if next.ask.lands.is_some() && e.yields() && !e.ask.urgent && e.ask.lands.is_none() && !order.aged(e, now) {
+        format!("a landing's gate, until it has waited {}", span(order.landing_first))
+    } else if e.ask.lands.is_some() && order.aged(next, now) {
+        "waiting past the landing-first bound".to_string()
     } else if order.starved(next, now) {
         "waiting past the starve bound".to_string()
     } else if next.ask.hold_for.is_none() && e.ask.hold_for.is_none() {

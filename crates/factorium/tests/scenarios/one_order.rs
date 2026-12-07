@@ -8,7 +8,7 @@ use factorium_domain::heavy::{Ask, Entry, HOST, Queue, Reading};
 use factum::Uuid;
 
 const MIN: i64 = 60_000;
-const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN };
+const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN, landing_first: 5 * MIN };
 
 fn entry(n: u128, what: &str, queued_at: i64, resources: &[&str], f: impl FnOnce(&mut Ask)) -> Entry {
     let resources = resources.iter().map(|r| r.to_string()).collect();
@@ -17,8 +17,8 @@ fn entry(n: u128, what: &str, queued_at: i64, resources: &[&str], f: impl FnOnce
     Entry { ask, queued_at, ..Entry::default() }
 }
 
-fn starts(q: &Queue, id: Uuid, now: i64) -> Result<(), String> {
-    q.may_start(id, Ok(u64::MAX), Ok(()), Reading { since: now, order: ORDER, ..Reading::default() }, now)
+fn starts(q: &Queue, id: Uuid, now: i64, order: Order) -> Result<(), String> {
+    q.may_start(id, Ok(u64::MAX), Ok(()), Reading { since: now, order, ..Reading::default() }, now)
 }
 
 #[test]
@@ -36,12 +36,14 @@ fn a_landings_gate_and_an_older_promotion_gate_on_two_shared_resources_do_not_wa
     let slots = [("ios-simulator".to_string(), 2), ("postgres".to_string(), 1)].into();
     let q = Queue { entries, slots, ..Queue::default() };
     let now = 15 * MIN;
+    // The workers' commands not yet past `landing_first_bound`, as that round had no such bound.
+    let order = Order { landing_first: 60 * MIN, ..ORDER };
     // Every slot free: one of the two gates starts.
     let started: Vec<Uuid> =
-        [promotion.ask.id, landing.ask.id].into_iter().filter(|id| starts(&q, *id, now).is_ok()).collect();
-    assert_eq!(started, [landing.ask.id], "{:?}", starts(&q, promotion.ask.id, now));
+        [promotion.ask.id, landing.ask.id].into_iter().filter(|id| starts(&q, *id, now, order).is_ok()).collect();
+    assert_eq!(started, [landing.ask.id], "{:?}", starts(&q, promotion.ask.id, now, order));
     // doctor shows the landing's gate first on both lines.
-    for r in q.resources(now, ORDER).iter().filter(|r| r.name != "postgres") {
+    for r in q.resources(now, order).iter().filter(|r| r.name != "postgres") {
         assert_eq!(r.waiting[0].entry, landing.ask.id, "{}", r.name);
         assert_eq!(r.waiting[0].why, None, "{}", r.name);
     }
@@ -114,7 +116,7 @@ fn on_random_queues_every_two_entries_stand_in_one_order_on_every_line_they_shar
         }
         // Nothing runs and every slot is free: the queue never waits on itself.
         assert!(
-            q.entries.iter().any(|e| starts(&q, e.ask.id, now).is_ok()),
+            q.entries.iter().any(|e| starts(&q, e.ask.id, now, ORDER).is_ok()),
             "round {round}: none starts: {:?}",
             q.entries
         );

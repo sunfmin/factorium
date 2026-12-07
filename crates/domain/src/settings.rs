@@ -94,6 +94,7 @@ settings! {
     PickBound "pick_bound" 600 "a worker's second agent (`worker pick-mutants`, `worker review-growth`) is ended, red, past this";
     UpgradeEvery "upgrade_every" 3600 "a daemon whose host cuts no version of its own formula upgrades it from the tap this often, while no line move runs";
     StarveBound "starve_bound" 14400 "one waiting this long for a resource goes ahead of all others, oldest first, however long it declared it holds";
+    LandingFirstBound "landing_first_bound" 300 "a landing's gate goes ahead of a worker's or a program's heavy command waiting for `host` only until it has waited this long: then the two go oldest first; `starve_bound` orders named resources' holds, not this";
     HoldDefault "hold_default" 1800 "a command that declares no hold of its resource is read as holding it this long, in the shortest-first order of its queue";
     InboxQuiet "inbox_quiet" 1209600 "a project whose pictures have waited this long in lightbox's inbox (`lightbox inbox`), no agent waiting on its review, leaves the daily inbox card for a line on Monday's";
     NoticeBound "notice_bound" 1800 "a notice to the owner that fails to send, or its card to be replaced, this long goes to the watch; each tick tries it again";
@@ -245,9 +246,11 @@ impl Settings {
         self.get(S::Time(time)) as i64 * 1000
     }
 
-    /// How each resource's queue is ordered: `starve_bound` and `hold_default`.
+    /// How each resource's queue is ordered: `starve_bound`, `hold_default`
+    /// and `landing_first_bound`.
     pub fn order(&self) -> crate::heavy::queue::Order {
-        crate::heavy::queue::Order { starve: self.ms(T::StarveBound), default: self.ms(T::HoldDefault) }
+        let (starve, default) = (self.ms(T::StarveBound), self.ms(T::HoldDefault));
+        crate::heavy::queue::Order { starve, default, landing_first: self.ms(T::LandingFirstBound) }
     }
 
     /// The slots of each named resource `names` asks for that is declared;
