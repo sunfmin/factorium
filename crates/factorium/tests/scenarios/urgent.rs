@@ -18,7 +18,7 @@ const MIN: i64 = 60_000;
 fn rows(list: &Value) -> &[Value] {
     list.as_array().map_or(&[], Vec::as_slice)
 }
-const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN };
+const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN, landing_first: 5 * MIN };
 
 /// A worker's waiting entry `n`, queued at `queued_at`.
 fn workers(n: u128, queued_at: i64, urgent: bool) -> Entry {
@@ -258,7 +258,8 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
     ];
     let (halt, halt_for) = (vec!["web#3".into()], vec![own.ask.worker.unwrap()]);
     let q = Queue { entries, halt, halt_for, ..Queue::default() };
-    let now = 300 * MIN;
+    // Within `landing_first_bound` of the oldest: the landing's gate still goes first.
+    let now = 4 * MIN;
     let at = Reading { since: now, order: ORDER, ..Reading::default() };
     let (room, none): (Result<u64, String>, _) = (Ok(u64::MAX), Err("cpu: 95% busy".to_string()));
     // The urgent entry starts next: the landing's gate and the rest wait behind it.

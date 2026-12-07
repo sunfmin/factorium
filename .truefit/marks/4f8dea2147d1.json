@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A landing's fast gate went ahead of every worker's and program's waiting heavy command, with no bound: `starve_bound` (4 h) moved one only ahead of other commands, never of a landing's gate.",
+  "source": "docs/adr/0060-no-command-waits-behind-landings-past-five-minutes.md:7"
+}

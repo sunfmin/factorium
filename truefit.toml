@@ -1188,6 +1188,13 @@ source = "docs/adr/0010-admission-and-the-heavy-queue.md:27"
 check = ["model heavy-urgent"]
 
 [[promise]]
+name = "landing-first-bound"
+says = "Then that one goes oldest first with the landings' gates: ahead of each queued after it, behind each queued before it."
+source = "docs/adr/0060-no-command-waits-behind-landings-past-five-minutes.md:19"
+check = ["test a_workers_entry_waiting_past_the_landing_first_bound_starts_before_a_landings_gate_queued_after_it"]
+why = "the order is one pure function (heavy/queue.rs line) of the entries one tick reads and the time; models/HeavyQueue.tla orders landings' gates with no clock, and the scenario drives one past the bound and one short of it through it"
+
+[[promise]]
 name = "halt"
 says = "once its worker starts, until the issue closes or is unmarked, a worker's or program's heavy command not urgent that runs is cut short once an urgent one waits with no room for what it holds"
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:24"
