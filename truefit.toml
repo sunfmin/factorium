@@ -640,7 +640,7 @@ needs = "lightbox on PATH"
 ready = ["lightbox", "--version"]
 version = ["lightbox", "--version"]
 # factorium reads `lightbox inbox` of the host's own store (docs/adr/0055;
-# fakes::FakeLightbox). A case runs it on a store of its own, `--db` in the
+# fixture/lightbox.rs). A case runs it on a store of its own, `--db` in the
 # case's directory, never the host's: an empty one, and one under a file,
 # which it cannot make.
 # A project waiting, or a review awaited, needs pictures added from a repo

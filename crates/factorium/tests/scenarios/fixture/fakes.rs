@@ -11,6 +11,10 @@ use factorium::host::{Clock, Followed, Git, Host, ManualClock, Printed, Proc, Pr
 use factum::Uuid;
 use serde_json::{Value, json};
 
+#[path = "lightbox.rs"]
+mod lightbox;
+pub use lightbox::FakeLightbox;
+
 /// A terminal the stand-in Orca keeps: what started it, what was typed at
 /// it, and what it shows.
 #[derive(Clone, Debug, Default)]
@@ -1166,37 +1170,6 @@ pub const OWNER_CHAT: &str = "oc_owner";
 /// every reaction refused, as Feishu refuses either on a message it does
 /// not hold.
 pub const LARK_FAULTS: [&str; 3] = ["answer-refused", "reply-refused", "react-refused"];
-
-/// lightbox as factorium runs it (lightbox 0.1.30): `inbox` answers each project with
-/// pictures waiting for the owner's verdict, `{"inbox": [...]}`, from the rows a scenario
-/// sets; a store whose directory it cannot make (`--db` under a file), or any read while a
-/// scenario sets `refused`, is refused as lightbox refuses it, on stdout, exit 1.
-#[derive(Default)]
-pub struct FakeLightbox {
-    /// The projects `inbox` answers, each as lightbox prints it.
-    pub inbox: Vec<Value>,
-    /// The fault every read is refused with, while set.
-    pub refused: Option<String>,
-}
-
-impl FakeLightbox {
-    fn answer(&self, args: &[&str]) -> Said {
-        let db = flag(args, "--db");
-        if args.first() != Some(&"inbox") {
-            return Said { ok: false, out: String::new(), err: format!("lightbox: no fake for {args:?}") };
-        }
-        let unmade = !db.is_empty() && Path::new(db).parent().is_some_and(|p| std::fs::create_dir_all(p).is_err());
-        if let Some(message) = self.refused.as_deref().or(unmade.then_some("the store: File exists (os error 17)")) {
-            let fault = json!({ "code": "store", "message": message, "fix": "check that the store's path is a file this user can write" });
-            return Said {
-                ok: false,
-                out: json!({ "error": message, "faults": [fault] }).to_string(),
-                err: String::new(),
-            };
-        }
-        Said { ok: true, out: format!("{}\n", json!({ "inbox": self.inbox })), err: String::new() }
-    }
-}
 
 /// lark-cli as factorium runs it, as its bot (lark-cli 1.0.100): `im
 /// +messages-send` delivers a card to the owner alone, the same message for

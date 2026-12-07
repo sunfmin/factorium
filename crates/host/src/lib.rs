@@ -2,7 +2,7 @@
 //! the host's readings, its processes, and the programs the app reads the
 //! answers of. Every one the app reaches through [`Host`] so that a scenario
 //! stands in for it; git and shell commands are always real. Orca, Homebrew,
-//! stablehand and the log are programs
+//! stablehand, lightbox and the log are programs
 //! whose answers the app reads: a scenario stands in for the programs, never
 //! for what is made of their answers.
 
@@ -10,6 +10,7 @@ pub mod brew;
 pub mod clock;
 pub mod follow;
 pub mod git;
+pub mod lightbox;
 pub mod memguard;
 pub mod orca;
 pub mod procs;
@@ -22,6 +23,7 @@ pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use follow::{Followed, Printed};
 pub use git::{Git, Lag, NoMerge};
+pub use lightbox::Lightbox;
 pub use memguard::Memguard;
 pub use orca::{Delivery, Listed, Orca, Term};
 pub use procs::Proc;

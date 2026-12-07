@@ -1,10 +1,9 @@
 //! The owner's inbox on lightbox (ADR 0055): each project with pictures waiting for his
-//! verdict, as `lightbox inbox` answers it, and what of it the notices show him: a daily
+//! verdict, as host's `Lightbox` reads it from `lightbox inbox`, and what of it the notices show him: a daily
 //! card, a project quiet past `inbox_quiet` only on Monday's, and each review an agent waits
 //! on at once.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 /// A review a `lightbox review` opened and the owner has yet to submit: an agent waits on it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,27 +48,6 @@ pub struct Look {
     pub project: String,
     pub pictures: u64,
     pub awaited: Awaited,
-}
-
-/// The projects `lightbox inbox` answered, `out` its stdout; or why it is no answer.
-pub fn read(out: &str) -> Result<Vec<Waiting>, String> {
-    let v: Value = serde_json::from_str(out).map_err(|e| format!("lightbox inbox answered no JSON ({e}): {out}"))?;
-    let rows = v["inbox"].as_array().ok_or_else(|| format!("lightbox inbox answered no `inbox` list: {out}"))?;
-    let ms = |v: &Value| v.as_i64().map(|s| s * 1000);
-    let count = |p: &Value| ["new", "changed", "unjudged"].iter().filter_map(|k| p[k].as_u64()).sum();
-    rows.iter()
-        .map(|r| {
-            let project = r["project"].as_str().ok_or_else(|| format!("a project without its name: {r}"))?;
-            let awaited = r["awaited"].as_array().into_iter().flatten();
-            let awaited = awaited.map(|a| Awaited {
-                review: a["review"].as_u64().unwrap_or_default(),
-                batch: a["batch"].as_u64().unwrap_or_default(),
-                since: ms(&a["since"]).unwrap_or_default(),
-            });
-            let (pictures, since) = (count(&r["pending"]), ms(&r["since"]));
-            Ok(Waiting { project: project.into(), pictures, since, awaited: awaited.collect() })
-        })
-        .collect()
 }
 
 /// The daily card at `now` of `waiting`, a project quiet past `quiet` (ms) on it only
