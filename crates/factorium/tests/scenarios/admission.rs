@@ -19,25 +19,25 @@ async fn ready(w: &World) {
 async fn nothing_starts_while_the_host_has_no_room_and_a_long_hold_goes_to_the_watch() {
     let w = World::new();
     ready(&w).await;
-    w.host.reading.lock().unwrap().cpu_busy = 90;
+    w.host.reading.lock().unwrap().memory_free = 5;
     let t = w.tick().await;
     assert!(t.started.is_none());
-    assert!(t.held.unwrap().starts_with("cpu"));
+    assert!(t.held.unwrap().starts_with("memory"));
     w.advance(29);
     w.tick().await;
     assert_eq!(w.findings().await, Vec::<serde_json::Value>::new(), "not held long yet");
     w.advance(2);
     w.tick().await;
     let found = w.findings().await[0]["what"].as_str().unwrap().to_string();
-    assert!(found.contains("admission held") && found.contains("cpu"), "{found}");
+    assert!(found.contains("admission held") && found.contains("memory"), "{found}");
 
-    w.host.reading.lock().unwrap().cpu_busy = 20;
+    w.host.reading.lock().unwrap().memory_free = 60;
     assert!(w.tick().await.started.is_some());
     assert_eq!(w.findings().await, Vec::<serde_json::Value>::new(), "the hold ended");
 }
 
 #[tokio::test]
-async fn memory_disk_and_the_workers_share_each_hold_admission() {
+async fn memory_and_disk_each_hold_admission() {
     let w = World::new();
     ready(&w).await;
     w.host.reading.lock().unwrap().memory_free = 5;
@@ -52,10 +52,7 @@ async fn memory_disk_and_the_workers_share_each_hold_admission() {
     };
     assert!(w.tick().await.held.unwrap().starts_with("disk"));
     w.host.reading.lock().unwrap().disk_free = 500 * GIB;
-    let cores = std::thread::available_parallelism().unwrap().get() as f64;
-    *w.host.procs.lock().unwrap() =
-        vec![Proc { pid: 9, cpu: 90.0 * cores, worker: Some("x".into()), ..Default::default() }];
-    assert!(w.tick().await.held.unwrap().starts_with("workers"));
+    assert!(w.tick().await.started.is_some(), "room in both: it starts");
 }
 
 #[tokio::test]
@@ -135,86 +132,37 @@ async fn what_a_worker_runs_in_its_heavy_slot_does_not_count_against_its_share()
     assert!(hot["status"] == "waiting" && hot["why"].as_str().unwrap().starts_with("hot: cpu"), "{hot}");
 }
 
+/// A worker's start is no heavy command: the queue bounds what loads the
+/// host, so neither its wait nor the CPU nor the load holds a start
+/// (docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md).
 #[tokio::test]
-async fn load_the_heavy_queue_granted_does_not_hold_admission_and_load_outside_it_does() {
+async fn a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host() {
     let w = World::new();
     ready(&w).await;
     let cores = std::thread::available_parallelism().unwrap().get() as f64;
-    // A sweep's shard: under the `worker exclusive` that holds the slot, this process.
-    let sweep = Proc {
-        pid: 77,
-        ppid: std::process::id(),
-        cpu: 90.0 * cores,
-        command: "cargo mutants".into(),
-        ..Default::default()
-    };
-    let dir = w.dir.join("slot");
-    let line = &w.holds(&dir);
-    let body = async {
-        until_file(&dir.join("started")).await;
-        *w.host.procs.lock().unwrap() = vec![sweep.clone()];
-        w.host.reading.lock().unwrap().cpu_busy = 95;
-        w.host.reading.lock().unwrap().load = 150;
-        let t = w.tick().await;
-        assert!(t.started.is_some(), "the slot's load is the queue's to bound: {:?}", t.held);
-        let doctor = w.app.doctor().await.unwrap();
-        assert_eq!(doctor["reading"]["cpu_busy"], 5, "doctor reads as admission does: {doctor}");
-        assert_eq!(doctor["reading"]["load"], 60, "the slot's cores leave the load too: {doctor}");
-        std::fs::write(dir.join("release"), "").unwrap();
-    };
-    let cli = w.run();
-    let ran = async { tokio::join!(cli.worker_exclusive(None, &dir, line), body) };
-    let (held, ()) = tokio::time::timeout(STUCK, ran).await.expect("the slot's command ends");
-    assert_eq!(held.unwrap()["ok"], true);
-    // The same load outside any slot holds admission.
-    *w.host.procs.lock().unwrap() = vec![Proc { ppid: 1, ..sweep }];
-    let t = w.tick().await;
-    assert!(t.started.is_none() && t.held.as_deref().unwrap().starts_with("cpu: 95%"), "{:?}", t.held);
-    let doctor = w.app.doctor().await.unwrap();
-    assert_eq!(doctor["reading"]["cpu_busy"], 95, "doctor reads as admission does: {doctor}");
-    assert_eq!(doctor["reading"]["load"], 150, "doctor reads as admission does: {doctor}");
-}
-
-/// Seen 2026-11-21 (factorium#194): one entry ran, twelve waited, and
-/// admission went on starting workers. The queue starts beside what runs
-/// only while the host has room, so it held the host's reading near the
-/// busy limit; admission's reading leaves out the running slot, so it read
-/// room each time the host dipped under it, and every new worker's heavy
-/// commands only waited behind the rest (guild#29 72 minutes).
-#[tokio::test]
-async fn a_heavy_command_waiting_past_the_queue_wait_bound_holds_admission() {
-    let w = World::new();
-    ready(&w).await;
-    let cores = std::thread::available_parallelism().unwrap().get() as f64;
-    // The running slot's load, under the `worker exclusive` that holds it (this process).
-    let slot = Proc { pid: 77, ppid: std::process::id(), cpu: 90.0 * cores, ..Default::default() };
     let dir = w.dir.join("slot");
     let line = &w.holds(&dir);
     let (holder, waiter) = (w.run(), w.run());
     let body = async {
         until_file(&dir.join("started")).await;
-        *w.host.procs.lock().unwrap() = vec![slot.clone()];
-        // No room beside it: the next one waits.
-        w.host.reading.lock().unwrap().cpu_busy = 95;
+        // Every core busy, outside any slot, with workers' own processes.
+        *w.host.procs.lock().unwrap() =
+            vec![Proc { pid: 77, ppid: 1, cpu: 100.0 * cores, worker: Some("x".into()), ..Default::default() }];
+        w.host.reading.lock().unwrap().cpu_busy = 100;
+        w.host.reading.lock().unwrap().load = 300;
         let mut next = std::pin::pin!(waiter.worker_exclusive(None, &w.dir, "echo next"));
         tokio::select! { _ = &mut next => panic!("it started beside a busy host"), () = w.until_queued("echo next") => {} }
-        // Waiting up to the bound is no backlog.
-        w.clock.advance(300_000);
+        w.clock.advance(301_000);
+        let doctor = w.doctor().await;
+        assert!(doctor.get("unstarted").is_none(), "nothing holds the ready issues: {doctor}");
+        assert_eq!(doctor["reading"]["cpu_busy"], 100, "the host as it reads: {doctor}");
         let t = w.tick().await;
-        assert!(t.started.is_some(), "waiting the bound is no backlog: {:?}", t.held);
-        w.clock.advance(1_000);
-        let t = w.tick().await;
-        let why = t.held.as_deref().unwrap_or_default().to_string();
-        assert!(t.started.is_none() && why.starts_with("queue: `echo next` has waited 301s"), "{why}");
-        // The slot ends; the waiting one runs; admission opens again.
+        assert!(t.started.is_some(), "a worker's start is not heavy: {:?}", t.held);
         std::fs::write(dir.join("release"), "").unwrap();
         w.gone(line).await;
-        // The waiter asks again a poll on: with nothing running, it starts.
+        // Past `queue_wait_bound` with nothing running, the waiter starts whatever the load.
         let ran = async { tokio::join!(next, w.poll(1)).0 };
         assert_eq!(ran.await.unwrap()["ok"], true);
-        *w.host.procs.lock().unwrap() = vec![];
-        w.host.reading.lock().unwrap().cpu_busy = 10;
-        assert!(w.tick().await.started.is_some(), "nothing waits: admission opens");
     };
     let ran = async { tokio::join!(holder.worker_exclusive(None, &dir, line), body) };
     let (held, ()) = tokio::time::timeout(STUCK, ran).await.expect("both commands end");
@@ -328,7 +276,7 @@ async fn settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_th
     let w = World::new();
     let all = w.app.settings_set(None, None).await.unwrap();
     let all = all.as_array().unwrap();
-    assert_eq!(all.len(), 44, "every setting is listed, the text ones among them");
+    assert_eq!(all.len(), 43, "every setting is listed, the text ones among them");
     let unsaid: Vec<_> = all.iter().filter(|s| s["what"].as_str().is_none_or(str::is_empty)).collect();
     assert!(unsaid.is_empty(), "every setting says what it bounds: {unsaid:?}");
     let held = all.iter().find(|s| s["name"] == "held_for").unwrap();
@@ -336,15 +284,15 @@ async fn settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_th
     let cpu = all.iter().find(|s| s["name"] == "cpu_busy_max").unwrap();
     assert_eq!(cpu["unit"], "percent");
 
-    for (name, value) in [("held_fr", None), ("held_fr", Some(1))] {
+    for (name, value) in [("held_fr", None), ("held_fr", Some(1)), ("workers_cpu_share", None)] {
         let no = w.app.settings_set(Some(name), value).await.unwrap_err();
-        assert_eq!(no.code, "no_setting", "a typo is refused, not a panic");
+        assert_eq!(no.code, "no_setting", "no such setting: refused, not a panic");
     }
 
     // A time set in seconds bounds in seconds; a share in percent.
     ready(&w).await;
     w.app.settings_set(Some("held_for"), Some(120)).await.unwrap();
-    w.host.reading.lock().unwrap().cpu_busy = 90;
+    w.host.reading.lock().unwrap().memory_free = 10;
     assert!(w.tick().await.started.is_none());
     w.advance(1);
     w.tick().await;
@@ -353,8 +301,8 @@ async fn settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_th
     w.tick().await;
     let found = w.findings().await[0]["what"].as_str().unwrap().to_string();
     assert!(found.contains("admission held"), "{found}");
-    w.app.settings_set(Some("cpu_busy_max"), Some(95)).await.unwrap();
-    assert!(w.tick().await.started.is_some(), "90% is under 95%");
+    w.app.settings_set(Some("memory_free_min"), Some(10)).await.unwrap();
+    assert!(w.tick().await.started.is_some(), "10% is not under 10%");
 }
 
 #[tokio::test]
@@ -482,11 +430,12 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
     let w = World::new();
     w.checkout("web").await;
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    // 18.5 GiB free under the floor of 20, and the CPU over its limit: each named, in its setting's unit.
+    // 18.5 GiB free under the floor of 20, and memory under its own: each named, in its setting's unit;
+    // the CPU, over the queue's limit, is not.
     *w.host.reading.lock().unwrap() = factorium::host::Reading {
         cpu_busy: 90,
-        load: 0,
-        memory_free: 60,
+        load: 300,
+        memory_free: 5,
         memory_used_mib: 0,
         disk_free: 18 * GIB + GIB / 2,
         disk_total: 100 * GIB,
@@ -496,7 +445,7 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
     let unstarted = d["unstarted"].as_array().unwrap();
     assert_eq!(
         unstarted[..2],
-        [json!("disk: 18.5 GiB free, under the floor of 20 GiB"), json!("cpu: 90% busy, over 75%")]
+        [json!("disk: 18.5 GiB free, under the floor of 20 GiB"), json!("memory: 5% free, under 15%")]
     );
     let kit = unstarted[2].as_str().unwrap();
     assert!(kit.starts_with("kit: stablehand picks none (") && kit.ends_with("(no_order))"), "no order to walk: {d}");
@@ -505,7 +454,7 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
     // stablehand walking an order, the host alone holds it.
     w.kit().await;
     let d = w.doctor().await;
-    assert_eq!(d["unstarted"], json!(["disk: 18.5 GiB free, under the floor of 20 GiB", "cpu: 90% busy, over 75%"]));
+    assert_eq!(d["unstarted"], json!(["disk: 18.5 GiB free, under the floor of 20 GiB", "memory: 5% free, under 15%"]));
 
     // An issue could start: no such field.
     *w.host.reading.lock().unwrap() = factorium::host::Reading {
@@ -519,7 +468,7 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
     assert!(w.doctor().await.get("unstarted").is_none());
     assert!(w.tick().await.started.is_some());
     // Nothing ready: none either, however full the host.
-    w.host.reading.lock().unwrap().cpu_busy = 95;
+    w.host.reading.lock().unwrap().memory_free = 5;
     assert!(w.doctor().await.get("unstarted").is_none());
 }
 
@@ -537,7 +486,7 @@ async fn a_ready_issue_that_waits_for_a_blocker_is_no_reason() {
     assert!(w.doctor().await.get("unstarted").is_none(), "web#2 waits for web#1");
 }
 
-/// doctor's reasons from a reading, the heavy queue and the kit's answer alone.
+/// doctor's reasons from a reading and the kit's answer alone: the heavy queue's wait is none.
 #[test]
 fn every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_start() {
     use factorium_domain::admission::Reading;
@@ -548,41 +497,23 @@ fn every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_star
         waits: false,
         kit: Some("codex: every account is used up".into()),
     };
-    let queued =
-        Entry { ask: Ask { what: "cargo test".into(), ..Ask::default() }, queued_at: 1_000_000, ..Entry::default() };
+    let queued = Entry { ask: Ask { what: "cargo test".into(), ..Ask::default() }, queued_at: 0, ..Entry::default() };
     let seen = Seen {
         ready: vec![used("web#1"), used("web#2")],
-        reading: Reading {
-            cpu_busy: 10,
-            load: 0,
-            memory_free: 3,
-            memory_used_mib: 0,
-            disk_free: 500 * GIB,
-            workers_cpu: 90,
-        },
+        reading: Reading { cpu_busy: 100, load: 300, memory_free: 3, memory_used_mib: 0, disk_free: 500 * GIB },
         queue: Queue { entries: vec![queued], ..Queue::default() },
         ..Seen::default()
     };
     let s = Default::default();
-    assert_eq!(
-        unstarted(&seen, &s, 1_301_000),
-        [
-            "memory: 3% free, under 15%",
-            "workers: 90% of the CPU, over their 80%",
-            "queue: `cargo test` has waited 301s for its turn, over 300s",
-            "kit: codex: every account is used up",
-        ]
-    );
-    // Waited its bound and no longer: the queue holds nothing.
-    assert!(!unstarted(&seen, &s, 1_300_000).iter().any(|w| w.starts_with("queue")));
+    assert_eq!(unstarted(&seen, &s), ["memory: 3% free, under 15%", "kit: codex: every account is used up"]);
     // One issue the kit can start: the kit holds nothing.
     let mut one = seen.clone();
     one.ready.push(ReadySeen { issue: "web#3".into(), ..ReadySeen::default() });
-    assert!(!unstarted(&one, &s, 1_301_000).iter().any(|w| w.starts_with("kit")));
+    assert!(!unstarted(&one, &s).iter().any(|w| w.starts_with("kit")));
     // Room, and an issue the kit can start: nothing holds.
     let room = Reading { memory_free: 50, memory_used_mib: 0, disk_free: 500 * GIB, ..Reading::default() };
     let free = Seen { ready: vec![ReadySeen::default()], reading: room, ..Seen::default() };
-    assert_eq!(unstarted(&free, &s, 0), Vec::<String>::new());
+    assert_eq!(unstarted(&free, &s), Vec::<String>::new());
 }
 
 /// Each way the host's reading lacks room is its own kind of hold on the
@@ -593,8 +524,7 @@ fn each_reason_the_reading_gives_is_its_own_kind_of_hold() {
     use factorium_domain::heavy::queue::Held;
     use factorium_domain::settings::Settings;
     let s = Settings::default();
-    let ok =
-        Reading { cpu_busy: 10, load: 10, memory_free: 50, memory_used_mib: 0, disk_free: 500 * GIB, workers_cpu: 0 };
+    let ok = Reading { cpu_busy: 10, load: 10, memory_free: 50, memory_used_mib: 0, disk_free: 500 * GIB };
     let cases = [
         (Reading { disk_free: 0, ..ok }, Held::Disk),
         (Reading { cpu_busy: 99, ..ok }, Held::Cpu),

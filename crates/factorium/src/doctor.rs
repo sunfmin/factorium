@@ -82,9 +82,8 @@ impl App {
         seen.stablehand = self.stablehand_seen().await?;
         seen.unmoved = self.unmoved(&self.state::<Kits>(kit_id()).await?);
         seen.queue = self.state::<heavy::Heavy>(heavy::queue_id()).await?;
-        // Admission's reading: what the heavy queue granted left out, as the tick reads it.
         let load = self.load().await?;
-        seen.reading = load.admission();
+        seen.reading = load.reading();
         let gone = self.gone_holders(&seen.queue, |pid| load.alive(pid)).await?;
         seen.holders_gone = gone.into_iter().map(|(id, why)| (id, why.into())).collect();
         seen.given_back_ended = self.ended_of(seen.queue.given_back.iter().filter_map(|g| g.worker)).await?;
@@ -222,7 +221,7 @@ impl App {
         if let Some(last) = w.reports.last() {
             self.submit::<watch::SeeHuman>(watch::Seen { round: last.round }).await?;
         }
-        let unstarted = doctor::unstarted(&seen, &settings, self.now());
+        let unstarted = doctor::unstarted(&seen, &settings);
         let holds: Vec<_> =
             seen.lines.iter().filter_map(|l| Some((l.checkout.clone(), l.line.held.clone()?))).collect();
         let parked: Vec<Value> = (seen.waiting.iter().filter(|w| !w.parked.is_empty()))

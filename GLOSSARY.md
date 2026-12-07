@@ -26,8 +26,9 @@ Each command's `--help` says how it works; the ADRs say why.
 7. **Account**: an engine subscription, kept in stablehand, its one home
    ([ADR 0009](docs/adr/0009-accounts-are-stablehands.md)).
 8. **Admission**: whether one more worker may start now, from the host's
-   readings alone; no concurrency number
-   ([ADR 0010](docs/adr/0010-admission-and-the-heavy-queue.md)).
+   memory and disk alone; no concurrency number, and no heavy command's wait
+   or load, which are the heavy queue's
+   ([ADR 0058](docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md)).
 9. **Resource** and **heavy command**: a resource is a name and a capacity
    rule, with one queue each: a named resource of `slots = n`, or `host`,
    as many as the host's readings allow, which is the heavy queue. A heavy

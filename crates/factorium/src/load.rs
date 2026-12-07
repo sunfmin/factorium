@@ -1,6 +1,6 @@
 //! The host's load, read once: the host's reading, its processes and the
-//! heavy queue, split by one rule — what the queue granted is the queue's to
-//! bound; the rest counts against the workers' shares and admission.
+//! heavy queue. What the queue granted a worker is the queue's to bound; the
+//! rest of its processes count against its share.
 
 use std::collections::BTreeSet;
 
@@ -52,9 +52,9 @@ impl Load {
         self.alive.contains(&pid)
     }
 
-    /// The queue's reading: nothing left out, as it bounds its own slots.
-    pub(crate) fn room(&self) -> Reading {
-        whole(&self.host)
+    /// The host's reading, as admission, idle work and doctor read it.
+    pub(crate) fn reading(&self) -> Reading {
+        rules(&self.host)
     }
 
     /// The queue's reading as a waiter asks for its turn: the host's alone.
@@ -62,13 +62,7 @@ impl Load {
     /// second, and the listing (`ps -E` of every process) and a `kill` per
     /// entry cost each 0.13 of a core (factorium#194).
     pub(crate) fn queue(host: &dyn Host) -> Reading {
-        whole(&host.reading())
-    }
-
-    /// Admission's reading: every process the queue granted left out.
-    pub(crate) fn admission(&self) -> Reading {
-        // Only what holds the host is the queue's to bound.
-        self.outside(&self.granted(|e| e.asks_for(factorium_domain::heavy::HOST)))
+        rules(&host.reading())
     }
 
     /// `worker`'s part at `now`: an entry of its own waiting, or started
@@ -82,17 +76,6 @@ impl Load {
         let load = health::Load::of(cpu, procs.iter().map(|p| p.rss_kib).sum(), procs.len() as u64, self.cores);
         let live = |e: &Entry| self.alive.contains(&e.ask.pid) && e.started_at.is_none_or(|t| now - t <= hold);
         Share { load, quiet: health::quiet(cpu), heavy: self.queue.entries.iter().any(|e| mine(e) && live(e)) }
-    }
-
-    /// The host's reading with the CPU of the processes in `granted` left out.
-    fn outside(&self, granted: &BTreeSet<u32>) -> Reading {
-        let (inside, outside): (Vec<&Proc>, Vec<_>) = self.procs.iter().partition(|p| granted.contains(&p.pid));
-        let pct = |cpu: f64| (cpu / self.cores as f64).round() as u64;
-        let workers = pct(outside.iter().filter(|p| p.worker.is_some()).map(|p| p.cpu).sum());
-        let (r, slots) = (&self.host, pct(inside.iter().map(|p| p.cpu).sum()));
-        // The slots' cores busy stand for what they add to the load average.
-        let (cpu_busy, load) = (r.cpu_busy.saturating_sub(slots), r.load.saturating_sub(slots));
-        Reading { cpu_busy, load, workers_cpu: workers, ..whole(r) }
     }
 
     /// The pid of each started entry `of` picks, and every process under it.
@@ -109,8 +92,8 @@ impl Load {
     }
 }
 
-/// `r` with nothing left out: the queue's reading.
-fn whole(r: &factorium_host::Reading) -> Reading {
+/// `r` as the rules see it.
+fn rules(r: &factorium_host::Reading) -> Reading {
     let (memory_free, memory_used_mib) = (r.memory_free, r.memory_used_mib);
-    Reading { cpu_busy: r.cpu_busy, load: r.load, memory_free, memory_used_mib, disk_free: r.disk_free, workers_cpu: 0 }
+    Reading { cpu_busy: r.cpu_busy, load: r.load, memory_free, memory_used_mib, disk_free: r.disk_free }
 }

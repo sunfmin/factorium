@@ -133,7 +133,7 @@ impl App {
             return Ok(None);
         }
         let workers: Vec<_> = live.iter().map(|w| w.state.status).collect();
-        let idle = host_idle(&workers, &load.queue, admission::room(&load.room(), settings)).is_ok();
+        let idle = host_idle(&workers, &load.queue, admission::room(&load.reading(), settings)).is_ok();
         // Due by what the base declared as last fetched: no fetch while none is due.
         let mut due = Vec::new();
         for c in checkouts.iter().filter(|c| !c.idle_off) {

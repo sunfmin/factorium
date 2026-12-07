@@ -25,13 +25,8 @@ impl App {
     ) -> Answer<(Option<Value>, Option<String>)> {
         if let Some(IssueRow { checkout, number, urgent, .. }) = self.next_issue(live).await? {
             let mut started = None;
-            let reading = load.admission();
-            // Urgent, only the memory and disk floors hold it; what else held it, it went past.
-            // A halt holds no start: a start not urgent is admission's as at any other time.
-            let held = match urgent {
-                true => admission::admit_urgent(&reading, settings),
-                false => admission::admit(&reading, &load.queue, self.now(), settings),
-            };
+            // Urgent or not, halted or not: a start is admission's alone.
+            let held = admission::admit(&load.reading(), settings);
             // What it goes ahead of, read while it is still among the ready ones.
             let ahead_of = match (urgent, &held) {
                 (true, Ok(())) => self.ahead_of(&checkout, number, live).await?,
@@ -41,8 +36,7 @@ impl App {
                 Ok(()) => match self.start_worker(&checkout, number).await {
                     Ok(mut s) => {
                         if urgent {
-                            let past = admission::holds(&reading, &load.queue, self.now(), settings);
-                            s["urgent"] = json!({ "ahead_of": ahead_of, "past": past });
+                            s["urgent"] = json!({ "ahead_of": ahead_of });
                         }
                         started = Some(s);
                         // An urgent start halts the host from now, not from the next tick.

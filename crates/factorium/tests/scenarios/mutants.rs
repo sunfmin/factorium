@@ -234,17 +234,17 @@ async fn the_mutants_issue_starts_ahead_of_an_ordinary_one_filed_before_it() {
     let w = World::new();
     held(&w).await;
     w.app.issue_add("web", "ordinary", "body", false, &[]).await.unwrap();
-    // The CPU busy, admission starts neither while #1 lands and its promotion files #3.
-    w.host.reading.lock().unwrap().cpu_busy = 90;
+    // Memory short, admission starts neither while #1 lands and its promotion files #3.
+    w.host.reading.lock().unwrap().memory_free = 5;
     let t = w.tick().await;
     assert!(t.lines.iter().any(|l| l["mutants"] == "web#3") && t.started.is_none(), "{t:?}");
-    w.host.reading.lock().unwrap().cpu_busy = 10;
+    w.host.reading.lock().unwrap().memory_free = 60;
     let t = w.tick().await;
     assert_eq!(t.started.expect("one start")["issue"], "web#3", "ahead of web#2");
 }
 
 /// `web` at its cap of 2 with #2 and #3 live, #4 ready and ordinary, while
-/// #1 lands with the CPU busy and its promotion, due by its bound, files
+/// #1 lands with memory short and its promotion, due by its bound, files
 /// the mutants issue #5.
 async fn at_its_cap(w: &World) {
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
@@ -258,7 +258,7 @@ async fn at_its_cap(w: &World) {
     w.app.issue_add("web", "ordinary", "body", false, &[]).await.unwrap();
     w.host.slimfit.lock().unwrap().insert("check".into(), listing(&w.remote_tip("web", "main"), 3, &[]));
     w.done(&wk, "slimfit.toml", HELD).await;
-    w.host.reading.lock().unwrap().cpu_busy = 90;
+    w.host.reading.lock().unwrap().memory_free = 5;
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
     // Its workers keep the checkout busy: the promotion falls due by its bound.
     w.advance(60);
@@ -266,17 +266,17 @@ async fn at_its_cap(w: &World) {
     assert!(t.lines.iter().any(|l| l["mutants"] == "web#5") && t.started.is_none(), "{t:?}");
 }
 
-/// On a checkout at its cap the mutants issue waits for a busy CPU as an ordinary one does,
+/// On a checkout at its cap the mutants issue waits for memory as an ordinary one does,
 /// then starts past the cap while the ordinary one still waits.
 #[tokio::test]
-async fn at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits() {
+async fn at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits() {
     let w = World::new();
     at_its_cap(&w).await;
     let capped = w.doctor().await["capped"].clone();
     assert_eq!(capped, json!([{ "checkout": "web", "live": 2, "cap": 2, "waiting": ["web#4"] }]), "not web#5");
     let t = w.tick().await;
-    assert!(t.started.is_none() && t.held.as_deref().unwrap_or("").starts_with("cpu"), "the CPU busy: {t:?}");
-    w.host.reading.lock().unwrap().cpu_busy = 10;
+    assert!(t.started.is_none() && t.held.as_deref().unwrap_or("").starts_with("memory"), "memory short: {t:?}");
+    w.host.reading.lock().unwrap().memory_free = 60;
     let t = w.tick().await;
     assert_eq!(t.started.expect("a start")["issue"], "web#5", "the cap does not hold it: {:?}", t.held);
     // Its worker counts as live: #4 waits for one more to end.
