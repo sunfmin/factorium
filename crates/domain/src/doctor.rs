@@ -59,6 +59,8 @@ pub struct Seen {
     pub owner_chat_failed: Option<crate::owner_chat::Failed>,
     /// The host's memory guard's kills of the last [`memguard::KILL_SHOWN`], as its log says them.
     pub kills: Vec<memguard::Kill>,
+    /// Why the host's log could not be read for those kills; none, read.
+    pub kills_unread: Option<String>,
 }
 
 /// stablehand, as a start asks it, failing.
@@ -277,7 +279,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     f.extend(seen.owner_chat_failed.as_ref().map(|failed| owner_chat::finding(failed, now)));
     f.extend(line::stalls(&seen.lines, &seen.landing, &seen.heavy.queue, s, now));
     f.extend(seen.heavy.resources(s, now));
-    f.extend(memguard::findings(&seen.kills, &seen.heavy.queue));
+    f.extend(memguard::findings(&seen.kills, seen.kills_unread.as_deref(), &seen.heavy.queue));
     let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
     if let Some((since, why)) = &seen.held
         && now - since >= s.ms(Time::HeldFor)

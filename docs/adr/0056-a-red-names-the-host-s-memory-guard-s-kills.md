@@ -39,6 +39,11 @@ used while `kern.memorystatus_level` read 72% free, so admission's
 
 - A host with no such guard, or no `log` (Linux), reads none; a red costs
   one `log show` (about 1.5 s), doctor one more.
+- A read of the log that fails (`log show` refused the log store, as for a
+  user not in admin: it exits 77) is no answer of no kills: the red says
+  the kills could not be read and why, and doctor has one finding
+  (`memguard:unread`) while it lasts. Access to the log is the owner's to
+  give; factorium does not get round the refusal.
 - Until the owner turns the bound on, the guard still kills; each kill is
   named once in its red and stands an hour in doctor.
 - If the guard's measure is not top's, the bound is set by what the host

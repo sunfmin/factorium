@@ -105,6 +105,50 @@ async fn doctor_shows_each_kill_of_the_last_hour_with_what_it_killed() {
 }
 
 #[tokio::test]
+async fn a_refused_read_of_the_log_is_said_in_a_red_and_one_finding_not_as_no_kills() {
+    let w = World::new();
+    *w.host.log_refused.lock().unwrap() = true;
+    for _ in 0..2 {
+        let ran = w.run().worker_exclusive(None, &w.dir, "exit 2").await.unwrap();
+        let tail = ran["tail"].as_str().unwrap();
+        assert!(
+            tail.contains("the host's memory guard's kills could not be read: log: Could not open local log store: Operation not permitted"),
+            "{tail}"
+        );
+    }
+    let d = w.doctor().await;
+    let found = d["findings"].as_array().unwrap();
+    let unread: Vec<_> = found.iter().filter(|f| f["key"].as_str().unwrap().starts_with("memguard")).collect();
+    assert_eq!(unread.len(), 1, "one finding while it lasts, not one per red: {found:?}");
+    assert_eq!(unread[0]["key"], "memguard:unread");
+    assert!(unread[0]["what"].as_str().unwrap().contains("Operation not permitted"), "{:?}", unread[0]);
+
+    // Read again, with no kill: nothing said.
+    *w.host.log_refused.lock().unwrap() = false;
+    let ran = w.run().worker_exclusive(None, &w.dir, "exit 2").await.unwrap();
+    assert!(!ran["tail"].as_str().unwrap().contains("memory guard"), "{ran}");
+    let d = w.doctor().await;
+    assert!(
+        !d["findings"].as_array().unwrap().iter().any(|f| f["key"].as_str().unwrap().starts_with("memguard")),
+        "{d}"
+    );
+}
+
+#[tokio::test]
+async fn a_host_with_no_log_program_says_nothing_of_the_guard() {
+    let w = World::new();
+    w.host.missing.lock().unwrap().push("log".into());
+    *w.host.log_refused.lock().unwrap() = true;
+    let ran = w.run().worker_exclusive(None, &w.dir, "exit 2").await.unwrap();
+    assert!(!ran["tail"].as_str().unwrap().contains("memory guard"), "{ran}");
+    let d = w.doctor().await;
+    assert!(
+        !d["findings"].as_array().unwrap().iter().any(|f| f["key"].as_str().unwrap().starts_with("memguard")),
+        "{d}"
+    );
+}
+
+#[tokio::test]
 async fn past_memory_used_max_no_worker_starts_and_off_by_default() {
     /// A world with one ready issue, its host reading `used` MiB used.
     async fn ready(used: u64) -> World {

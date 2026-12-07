@@ -44,6 +44,8 @@ impl App {
         // Waiters of older binaries no longer start once this one runs.
         self.note_rules().await?;
         self.adopt_queued().await?;
+        // Before the first read of the tracker's rows: one a rollback left newer is rebuilt.
+        self.settle().await?;
         // The landing gates its stacks waited for ran in the process this one replaces.
         self.clear_stacks().await?;
         let freed = self.free_unstarted().await?;

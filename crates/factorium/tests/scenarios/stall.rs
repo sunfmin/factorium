@@ -7,6 +7,9 @@
 use std::path::PathBuf;
 
 use factorium::host::Proc;
+use factorium_domain::declared::Kind;
+use factorium_domain::doctor::{LandingSeen, Seen, findings};
+use factorium_domain::heavy::{Ask, Asker, Entry, LineJob, Queue};
 use factum::Uuid;
 use serde_json::Value;
 
@@ -73,32 +76,43 @@ async fn a_heavy_queue_held_by_what_runs_is_a_finding_only_past_the_hold_bound_a
 }
 
 #[tokio::test]
-async fn a_landing_no_gate_runs_for_past_the_stall_bound_is_a_finding_and_lands_once_the_queue_moves() {
+async fn a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_a_tick_gates_it() {
     let w = World::new();
-    w.working(CLAUDE, "a").await;
-    w.app.settings_set(Some("silent_bound"), Some(100_000)).await.unwrap();
-    let stale = forgotten_entry(&w).await;
-    let wk = worker(&w.app).await;
+    let wk = w.working(CLAUDE, "a").await;
     w.done(&wk, "a", "x").await;
-    assert!(w.tick().await.landed.is_empty(), "its gate waits behind the forgotten entry");
     let key = format!("landing:{}", id(&wk));
-    w.advance(9);
-    w.tick().await;
-    assert_eq!(w.finding(&key).await, None, "within the stall bound");
-    w.advance(2);
-    w.tick().await;
-    let found = w.finding(&key).await.expect("landing 11 min and no gate runs");
+    w.advance(10);
+    assert_eq!(w.finding(&key).await, None, "at the stall bound, not past it");
+    w.advance(1);
+    let found = w.finding(&key).await.expect("landing 11 min and no tick asked for its gate");
     let what = found["what"].as_str().unwrap();
-    assert!(what.contains("web#1") && what.contains(&stale.to_string()), "it names what holds it: {found}");
-    assert!(what.contains("waited 11 min to land") && what.contains("queued 11 min ago"), "{found}");
+    assert!(what.contains("web#1 has waited 11 min to land"), "{found}");
+    assert!(found["fix"].as_str().unwrap().contains("daemon.log"), "{found}");
     // Held, its landings wait by the operator's word, not by a stall.
     w.app.hold("web", Some("repairs")).await.unwrap();
     assert_eq!(w.finding(&key).await, None);
     w.app.hold("web", None).await.unwrap();
 
-    w.run().unqueue(stale).await.unwrap();
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1", "the line moves");
     assert_eq!(w.finding(&key).await, None);
+}
+
+#[tokio::test]
+async fn a_landing_whose_gate_waits_in_a_queue_that_starts_nothing_is_the_queues_finding_alone() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    w.app.settings_set(Some("silent_bound"), Some(100_000)).await.unwrap();
+    let stale = forgotten_entry(&w).await;
+    w.done(&wk, "a", "x").await;
+    assert!(w.tick().await.landed.is_empty(), "its gate waits behind the forgotten entry");
+    w.advance(11);
+    w.tick().await;
+    let keys = w.finding_keys().await;
+    let stalls: Vec<_> = keys.iter().filter(|k| k.starts_with("queue:") || k.starts_with("landing:")).collect();
+    assert_eq!(stalls, vec![&format!("queue:{stale}")], "once, and no landing beside it");
+
+    w.run().unqueue(stale).await.unwrap();
+    assert_eq!(w.tick().await.landed[0]["landed"], "web#1", "the line moves");
 }
 
 #[tokio::test]
@@ -356,20 +370,22 @@ async fn a_line_unmoved_past_the_stall_bound_goes_to_the_watch_for_each_landing_
     let order = places(&w).await;
     let seen: Vec<_> = order.iter().map(|(.., place, of)| (*place, *of)).collect();
     assert_eq!(seen, vec![(1, 3), (2, 3), (3, 3)], "each in its place: {order:?}");
-    // The queue busy, the three are stacked and no gate of the line starts.
+    // No tick asks for a gate of the line.
+    w.advance(10);
+    let keys = w.finding_keys().await;
+    assert!(keys.iter().all(|k| !k.starts_with("landing:")), "at the stall bound, not past it: {keys:?}");
+    w.advance(1);
+    for (issue, key, ..) in &order {
+        let found = w.finding(key).await.expect("its line has not moved for 11 min");
+        let what = found["what"].as_str().unwrap();
+        assert!(what.contains(issue.as_str()) && what.contains("waited 11 min to land"), "{found}");
+        assert!(what.contains("its line has not moved for 11 min"), "{found}");
+    }
+    // The queue busy, the three are stacked and their gates wait their turn: no stall of the line.
     w.while_busy(async {
-        w.advance(1);
         assert!(w.tick().await.landed.is_empty());
-        w.advance(9);
         let keys = w.finding_keys().await;
-        assert!(keys.iter().all(|k| !k.starts_with("landing:")), "at the stall bound, not past it: {keys:?}");
-        w.advance(1);
-        for (issue, key, ..) in &order {
-            let found = w.finding(key).await.expect("its line has not moved for 11 min");
-            let what = found["what"].as_str().unwrap();
-            assert!(what.contains(issue.as_str()) && what.contains("waited 11 min to land"), "{found}");
-            assert!(what.contains("its line has not moved for 11 min"), "{found}");
-        }
+        assert!(keys.iter().all(|k| !k.starts_with("landing:")), "their gates wait in the queue: {keys:?}");
     })
     .await;
     let t = w.tick().await;
@@ -400,13 +416,17 @@ async fn a_line_snapshot_this_code_kept_is_read_and_one_older_code_kept_is_folde
     w.while_busy(async {
         let t = w.tick().await;
         assert_eq!(t.landed.len(), 1, "{:?}", t.landed);
+        // Their gates off the queue, only when the line moved says whether they stall.
+        for gate in w.heavy().await.iter().filter(|e| e["what"] == "fast gate of web") {
+            w.run().unqueue(gate["id"].as_str().unwrap().parse().unwrap()).await.unwrap();
+        }
         w.advance(6);
         check_snapshots(&w).await;
     })
     .await;
 }
 
-/// The line moved 6 min ago, and two landings that asked 12 and 11 min ago wait their gates' turn.
+/// The line moved 6 min ago, and two landings that asked 12 and 11 min ago wait, no gate of theirs queued.
 async fn check_snapshots(w: &World) {
     let stalls = async || w.finding_keys().await.into_iter().filter(|k| k.starts_with("landing:")).count();
     assert_eq!(stalls().await, 0, "the line moved 6 min ago");
@@ -418,34 +438,46 @@ async fn check_snapshots(w: &World) {
     assert_eq!(stalls().await, 2, "as kept, the line has not moved since they asked");
 }
 
-/// web#2 has asked to land for 11 min, past the stall bound of 10, and no
-/// fast gate runs for it; a slow gate of web started `started` min in.
-fn landing_beside_a_slow_gate(started: i64) -> Vec<String> {
-    use factorium_domain::declared::Kind;
-    use factorium_domain::doctor::{LandingSeen, Seen, findings};
-    use factorium_domain::heavy::{Ask, Asker, Entry, LineJob, Queue};
-    let min = 60_000;
+/// The findings' keys once web#2 has asked to land for 11 min, past the
+/// stall bound of 10, the heavy queue, under rules 0.2.0, holding `entries`.
+fn landing_beside(entries: Vec<Entry>) -> Vec<String> {
     let ask = LandingSeen { worker: "w".into(), checkout: "web".into(), number: 2, since: 0, urgent: false };
-    let gate = Entry {
-        ask: Ask {
-            what: LineJob::Gate(Kind::Slow).label("web"),
-            asker: Asker::Line { checkout: "web".into(), job: LineJob::Gate(Kind::Slow), bound_at: None },
-            ..Ask::default()
-        },
-        started_at: Some(started * min),
-        ..Entry::default()
-    };
-    let queue = Queue { entries: vec![gate], ..Queue::default() };
+    let queue = Queue { entries, rules: "0.2.0".into(), ..Queue::default() };
     let seen = Seen {
         landing: vec![ask],
         heavy: factorium_domain::heavy::Seen { queue, ..Default::default() },
         ..Seen::default()
     };
-    findings(&seen, &Default::default(), 11 * min).into_iter().map(|f| f.key).collect()
+    findings(&seen, &Default::default(), 11 * 60_000).into_iter().map(|f| f.key).collect()
+}
+
+/// `checkout`'s gate of `kind`, queued at 0 under rules 0.2.0, started `started` min in.
+fn gate(checkout: &str, kind: Kind, started: Option<i64>) -> Entry {
+    let job = LineJob::Gate(kind);
+    let asker = Asker::Line { checkout: checkout.into(), job, bound_at: None };
+    Entry {
+        ask: Ask { what: job.label(checkout), asker, rules: "0.2.0".into(), ..Ask::default() },
+        started_at: started.map(|m| m * 60_000),
+        ..Entry::default()
+    }
 }
 
 #[test]
 fn a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not() {
-    assert_eq!(landing_beside_a_slow_gate(5), Vec::<String>::new(), "its line moved 6 min ago");
-    assert_eq!(landing_beside_a_slow_gate(0), vec!["landing:w".to_string()], "its line has not moved for 11 min");
+    let slow = |started| landing_beside(vec![gate("web", Kind::Slow, Some(started))]);
+    assert_eq!(slow(5), Vec::<String>::new(), "its line moved 6 min ago");
+    assert_eq!(slow(0), vec!["landing:w".to_string()], "its line has not moved for 11 min");
+}
+
+#[test]
+fn a_landing_whose_fast_gate_waits_behind_what_runs_is_no_stall() {
+    let beside = |waits| landing_beside(vec![gate("api", Kind::Slow, Some(0)), waits]);
+    let stalled = vec!["landing:w".to_string()];
+    assert_eq!(beside(gate("web", Kind::Fast, None)), Vec::<String>::new(), "its gate waits its turn");
+    assert_eq!(beside(gate("api", Kind::Fast, None)), stalled, "another checkout's gate is not its own");
+    assert_eq!(beside(gate("web", Kind::Slow, None)), stalled, "a promotion's gate lands nothing");
+    // The daemon asks each tick under its own rules: an entry under older ones is asked for no more.
+    let mut left = gate("web", Kind::Fast, None);
+    left.ask.rules = "0.1.0".into();
+    assert_eq!(beside(left), stalled, "the queue passes it over, and no finding of the queue's names it");
 }

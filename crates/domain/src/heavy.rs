@@ -690,9 +690,10 @@ impl Queue {
         self.running().filter(of).filter_map(|e| e.started_at).max()
     }
 
-    /// Whether the line move `job` of `checkout` runs now: a landing's gate is its line's fast gate.
-    pub fn moving(&self, checkout: &str, job: LineJob) -> bool {
-        self.running().any(|e| e.ask.asker.line() == Some((checkout, job)))
+    /// Whether the line move `job` of `checkout` runs or waits its turn: a landing's gate is its
+    /// line's fast gate. One [`Queue::stale`] does not count: the daemon asks for it no more.
+    pub fn asked(&self, checkout: &str, job: LineJob) -> bool {
+        self.entries.iter().any(|e| e.ask.asker.line() == Some((checkout, job)) && !self.stale(e))
     }
 
     /// Whether `id` may start at `now`, by the host's reading `at`: next in

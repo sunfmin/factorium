@@ -2,6 +2,7 @@
 //! formula links. Every call is `brew …`, run through [`Programs`].
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::shell::Programs;
 
@@ -9,6 +10,9 @@ use crate::shell::Programs;
 /// pushed seconds ago may not show yet, or another brew holds the
 /// formula's lock. 90s in all.
 const TAP_WAITS: [u64; 7] = [0, 2, 4, 8, 16, 30, 30];
+
+/// How long `brew outdated` gets, its update of the taps included.
+const OUTDATED_LIMIT: Duration = Duration::from_secs(60);
 
 /// What an install or upgrade runs with: Homebrew keeps the keg before
 ///, so a version whose proof fails is linked back to it;
@@ -80,6 +84,17 @@ impl Brew<'_> {
         self.brew(&["update", "--quiet"])?;
         let installed = self.brew(&["list", "--formula", formula]).is_ok();
         self.install(if installed { "upgrade" } else { "install" }, formula)
+    }
+
+    /// Whether `brew upgrade` of `formulae` would do nothing: each is
+    /// installed and none is outdated. Homebrew updates its taps before it
+    /// answers whenever it would before that upgrade, so a version just
+    /// published is seen. False when it cannot say, or not in time.
+    pub fn newest(&self, formulae: &[&str]) -> bool {
+        // It fails when one is outdated; one not installed is not.
+        let outdated = [&["outdated", "--quiet"], formulae].concat();
+        self.0.run_within("brew", &outdated, OUTDATED_LIMIT).is_some_and(|said| said.ok)
+            && formulae.iter().all(|f| self.brew(&["list", "--formula", f]).is_ok())
     }
 
     /// `formula`'s keg of `version` (a tag such as `v0.1.1`), canonical, if

@@ -35,8 +35,13 @@ impl Kill {
     }
 }
 
-/// What a red says of `kills` during its run; empty for none.
-pub fn said(kills: &[Kill]) -> String {
+/// What a red says of `kills` during its run, or of why they could not be
+/// read; empty for none.
+pub fn said(kills: &Result<Vec<Kill>, String>) -> String {
+    let kills = match kills {
+        Ok(kills) => kills,
+        Err(why) => return format!("\n{}", unread(why)),
+    };
     let lines: Vec<String> = kills.iter().map(Kill::line).collect();
     if lines.is_empty() {
         return String::new();
@@ -47,9 +52,18 @@ pub fn said(kills: &[Kill]) -> String {
 /// How long a kill by the host's memory guard stays a finding, ms.
 pub const KILL_SHOWN: i64 = 3_600_000;
 
-/// Doctor's finding of each of `kills`, those of the last [`KILL_SHOWN`]:
+/// Doctor's findings of the guard: that its log could not be read, for
+/// `unread_why`; and of each of `kills`, those of the last [`KILL_SHOWN`]:
 /// what it killed, and the heavy commands of `queue` that ran then and run still.
-pub fn findings(kills: &[Kill], queue: &crate::heavy::Queue) -> Vec<Found> {
+pub fn findings(kills: &[Kill], unread_why: Option<&str>, queue: &crate::heavy::Queue) -> Vec<Found> {
+    let unread = unread_why.map(|why| {
+        Found::new(
+            "memguard:unread".into(),
+            format!("{}; reds name no kill of it while this lasts", unread(why)),
+            "access to the host's log is the owner's to give (a user in admin reads it); factorium does not get \
+             round it. This clears at the first read that goes well",
+        )
+    });
     let found = kills.iter().map(|k| {
         let ran = queue.running().filter(|e| e.started_at.is_some_and(|t| t <= k.at));
         let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
@@ -65,5 +79,11 @@ pub fn findings(kills: &[Kill], queue: &crate::heavy::Queue) -> Vec<Found> {
              `memory_used_max_mib` holds starts under the guard's bound, once the owner gives its measure",
         )
     });
-    found.collect()
+    unread.into_iter().chain(found).collect()
+}
+
+/// That the guard's kills could not be read, and `why`: a red and doctor say
+/// it, so no kill is taken for none.
+pub fn unread(why: &str) -> String {
+    format!("the host's memory guard's kills could not be read: {why}")
 }

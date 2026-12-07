@@ -109,7 +109,10 @@ impl App {
         seen.notices_failing = self.notices_failing(&self.settings().await?).await?;
         seen.owner_chat_failed = self.chat_failed(&self.settings().await?).await?;
         let now = self.now();
-        seen.kills = self.host.memguard().kills(now - memguard::KILL_SHOWN, now, self.clock.offset_min(now));
+        match self.host.memguard().kills(now - memguard::KILL_SHOWN, now, self.clock.offset_min(now)) {
+            Ok(kills) => seen.kills = kills,
+            Err(why) => seen.kills_unread = Some(why),
+        }
         let dead = self.engine.dead_letters(factorium_domain::tracker::TRACKER).await?;
         if !dead.is_empty() {
             seen.dead_letters.push((factorium_domain::tracker::TRACKER.into(), dead.len()));
@@ -277,7 +280,7 @@ impl App {
             // What goes to the owner on Feishu (docs/adr/0040): to whom, or why nothing is sent; how many were
             // sent, what fails to, and the last digest and the next.
             "notices": self.notices_view(&settings, &notices, &inbox),
-            // What waits in lightbox for the owner's eyes (docs/adr/0055): each project, its pictures, since when, the
+            // What waits in lightbox for the owner's eyes (docs/adr/0055): each project, its pictures and text items, since when, the
             // reviews agents wait on, and whether it is quiet; or why it is unread. When the next inbox card is due.
             "reviews": self.reviews_view(&settings, self.next_digest(&settings, &notices), &inbox),
             // The owner chat (docs/adr/0042): its directory, or why it is off; each chat's session, its terminal, messages

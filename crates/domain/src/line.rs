@@ -575,8 +575,8 @@ pub fn next_version(last: Option<&str>) -> String {
 }
 
 /// Doctor's stall findings: what the line owes and has not done within its
-/// bound. A heavy queue that starts nothing, a landing of `landing` no gate
-/// runs for on a line that does not move, a promotion or a cut past its
+/// bound. A heavy queue that starts nothing, a landing of `landing` no fast
+/// gate runs or waits for on a line that does not move, a promotion or a cut past its
 /// bound with none of `lines`' moves in flight running it.
 pub fn stalls(
     lines: &[crate::doctor::LineSeen],
@@ -627,18 +627,20 @@ pub fn stalls(
         let held = line.is_some_and(|l| l.held.is_some());
         // Behind others on a line that moves (a landing, promotion, cut or job start) it waits its turn.
         let moved = line.and_then(|l| l.moved).max(q.started(checkout)).unwrap_or(*since).max(*since);
-        if held || now - moved <= stall || q.moving(checkout, LineJob::Gate(Kind::Fast)) {
+        // Its gate waiting in the queue, whether the queue moves is the `queue:` finding's to say.
+        if held || now - moved <= stall || q.asked(checkout, LineJob::Gate(Kind::Fast)) {
             continue;
         }
         add(
             format!("landing:{id}"),
             format!(
-                "{checkout}#{number} has waited {} min to land, no gate runs for it, and its line has not moved for \
-                 {} min{head}",
+                "{checkout}#{number} has waited {} min to land, no fast gate of {checkout} runs or waits in the heavy \
+                 queue, and its line has not moved for {} min",
                 min(now - since),
                 min(now - moved)
             ),
-            &format!("{unqueue}; the next tick gates the landing. If the daemon does not tick, see its daemon.log"),
+            "a tick asks for the landing's gate: read in daemon.log whether the daemon ticks and what its ticks say \
+             of this checkout, and fix what stops them; the next tick gates the landing",
         );
     }
     for crate::doctor::LineSeen { checkout, line, cuts, mutants, moving, .. } in lines {

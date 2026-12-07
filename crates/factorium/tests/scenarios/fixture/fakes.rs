@@ -537,6 +537,15 @@ impl FakeBrew {
                 Some(v) => text(true, format!("{formula} {v}\n")),
                 None => text(false, String::new()),
             },
+            // Fails naming each outdated; one no tap has, it cannot answer; one not installed is not outdated.
+            ["outdated", "--quiet", named @ ..] => {
+                let known = |f: &&str| self.tap.contains_key(*f) || self.installed.contains_key(*f);
+                let newer = |f: &&&str| {
+                    self.installed.get(**f).is_some_and(|v| self.tap.get(**f).is_some_and(|tapped| tapped != v))
+                };
+                let outdated: String = named.iter().filter(newer).map(|f| format!("{f}\n")).collect();
+                text(outdated.is_empty() && named.iter().all(known), outdated)
+            }
             ["upgrade", _] if !self.installed.contains_key(&formula) => text(false, String::new()),
             ["install" | "upgrade", _] if self.refuses.is_some() => {
                 Said { ok: false, out: String::new(), err: self.refuses.clone().unwrap() }
@@ -1353,6 +1362,8 @@ pub struct FakeHost {
     /// The host's log, as `log show --style compact` prints the lines its
     /// predicate picks: the memory guard's kills.
     pub log: Mutex<String>,
+    /// Whether `log show` is refused the host's log, as for a user not in admin.
+    pub log_refused: Mutex<bool>,
     /// Runs each time the processes are read, as every tick does.
     pub reading_procs: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// stablehand: its accounts and the limits reported.
@@ -1419,7 +1430,7 @@ impl FakeHost {
         let (sleeps_take, while_listing) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
         let (bootstrap_refused, lark, while_upgrading, while_rolesmith) = Default::default();
-        let (lightbox, log, while_lark, while_picking) = Default::default();
+        let (lightbox, log, log_refused, while_lark, while_picking) = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
             orca,
@@ -1427,6 +1438,7 @@ impl FakeHost {
             reading,
             procs,
             log,
+            log_refused,
             reading_procs,
             stablehand,
             while_picking,
@@ -1556,7 +1568,7 @@ impl Programs for FakeHost {
             }
             "lightbox" => self.lightbox.lock().unwrap().answer(args),
             "ps" => Said { ok: true, out: self.brew.lock().unwrap().ps.clone(), err: String::new() },
-            "log" => super::log::answer(&self.log.lock().unwrap(), args),
+            "log" => super::log::answer(&self.log.lock().unwrap(), *self.log_refused.lock().unwrap(), args),
             "sleep" => {
                 if let Some(then) = self.while_sleeping.lock().unwrap().take() {
                     then();

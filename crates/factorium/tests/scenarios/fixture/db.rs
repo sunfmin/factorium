@@ -239,6 +239,18 @@ impl World {
             .unwrap();
     }
 
+    /// A newer binary's CLI call built the tracker: its checkpoint is of a
+    /// later version than the code running now.
+    pub fn a_newer_binary_built_the_tracker(&self) {
+        self.migrate("UPDATE checkpoints SET version = version + 1 WHERE projection = 'tracker';");
+    }
+
+    /// The version of the code that built the tracker.
+    pub fn tracker_version(&self) -> i64 {
+        let of = "SELECT version FROM checkpoints WHERE projection = 'tracker'";
+        self.sql().query_row(of, [], |r| r.get(0)).unwrap()
+    }
+
     /// An event older code could not read, as a variant it did not know: a
     /// checkout's idle turned off, written as `IdleTurnedLater`. The tracker
     /// sets it aside as a dead letter (`HeavyHeld`, v0.1.236, read by v0.1.235).
