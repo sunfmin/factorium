@@ -229,7 +229,8 @@ pub struct Resource {
     /// Run each tick: failing, the resource is down, and what asks for it waits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probe: Option<String>,
-    /// Run once in a down episode, while nothing holds the resource.
+    /// Run once in a down episode, once `heavy::PROBES_BEFORE_REPAIR` probes in a row have failed and
+    /// while nothing holds the resource.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repair: Option<String>,
 }
