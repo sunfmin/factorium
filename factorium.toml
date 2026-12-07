@@ -2,6 +2,10 @@
 
 [gate]
 fast = "./gate.sh"
+# Measured 2026-12-07/08, the green gates of 40 landings, started at a load
+# average of 61% to 555% of the 18 cores (factorium's `load`; 11 to 100 in
+# `uptime`): 123-417s, median ~190s (as they ran, not each from an empty
+# target); the limit is ~2.2x the slowest, which started at 438%.
 fast_limit = 900
 slow = "./slow.sh"  # only what gate.sh lacks
 slow_limit = 1800
