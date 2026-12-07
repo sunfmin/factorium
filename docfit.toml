@@ -68,5 +68,6 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0061-a-short-command-passes-the-heavy-line.md" = "adr"
 "docs/adr/0063-a-late-line-move-goes-first.md" = "adr"
 "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md" = "adr"
+"docs/adr/0065-a-process-the-memory-guard-names-again-is-one-episode.md" = "adr"
 "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md" = "adr"
 "GLOSSARY.md" = "glossary"

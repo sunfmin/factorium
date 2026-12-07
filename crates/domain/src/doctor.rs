@@ -265,6 +265,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
                   `factorium watch restart` or `tell` it, or leave its issue to a person (`issue wait-for-human`)"
                 .into(),
             heard: heard.clone(),
+            quiet: false,
         });
     }
     for l in &seen.lines {
@@ -276,7 +277,6 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     f.extend(seen.owner_chat_failed.as_ref().map(|failed| owner_chat::finding(failed, now)));
     line::stalls(&seen.lines, &seen.landing, &seen.heavy.queue, s, now, &mut f);
     seen.heavy.resources(s, now, &mut f);
-    memguard::findings(&seen.kills, seen.kills_unread.as_deref(), &seen.heavy.queue, &mut f);
     if let Some((since, why)) = &seen.held
         && now - since >= s.ms(Time::HeldFor)
     {
@@ -372,6 +372,8 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
             format!("close it: `orca terminal close --terminal {handle}`"),
         ));
     }
+    // Last: a process the guard names stays one finding however often (ADR 0065).
+    memguard::findings(&seen.kills, seen.kills_unread.as_deref(), &seen.heavy.queue, &mut f);
     f
 }
 
@@ -390,5 +392,5 @@ pub fn no_daemon(why: &str, service: Option<&str>, log: &str) -> Found {
              (`launchctl list | grep factorium`: its pid and last exit), {log} says how the last daemon ended"
         ),
     };
-    Found { key: "daemon:none".into(), what: format!("no daemon runs: {why}"), fix, heard: Vec::new() }
+    Found::new("daemon:none".into(), format!("no daemon runs: {why}"), fix)
 }
