@@ -753,11 +753,13 @@ Accounted ==
 
 \* A short command run by hand, asking for "host" alone under the daemon's
 \* rules, starts when it asks while memory and disk hold no start (a calm
-\* reading), whatever runs and waits and the CPU (ADR 0060).
+\* reading), whatever runs and waits and the CPU (ADR 0060). An invariant
+\* of the state an ask leaves (its `last`), as AtOnce: told to wait, it is
+\* still waiting.
 ShortAtOnce ==
-    [][ (/\ Asked /\ q[Who].started_at = None /\ ask[Who].short /\ Res(Who) = {"host"}
-         /\ waiter[Who].rules >= rules /\ last'.calm)
-        => q'[Who].started_at # None ]_vars
+    \A i \in Ids :
+        ~(/\ AskedBy(i) /\ i \in Waiting /\ ask[i].short /\ Res(i) = {"host"}
+          /\ waiter[i].rules >= rules /\ last.calm)
 
 \* `slots = n`: n holders at most. A start takes a slot of each named
 \* resource it asks for (but those its worker's hold holds) only while one
@@ -865,7 +867,7 @@ KeptPlace ==
 \* `read`), which View and StepView leave out: whether each holds
 \* tells states apart too. Where none fails it is View, state for state; a
 \* state that breaks one is never taken for one seen that does not.
-StartView == <<View, AtOnce, Calm, OutWaited, LineAhead, UrgentAhead, LandingAhead, Accounted, CutOnlyWithoutRoom, Halt>>
+StartView == <<View, AtOnce, ShortAtOnce, Calm, OutWaited, LineAhead, UrgentAhead, LandingAhead, Accounted, CutOnlyWithoutRoom, Halt>>
 
 \* The broken variants, each of the code as it could break, and the
 \* property it breaks (`./models/heavy.sh broken`).
