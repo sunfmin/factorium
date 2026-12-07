@@ -293,6 +293,33 @@ async fn a_listing_feishu_holds_holds_no_tick_and_the_answer_it_lists_is_handled
 }
 
 #[tokio::test]
+async fn a_listing_feishu_refuses_is_listed_again_at_the_next_tick_and_is_a_finding_until_one_answers() {
+    let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
+    let at = w.clock.now();
+    w.host.lark.lock().unwrap().messages.push(listed("om_m1", Some(&msgs[0]), "go on", at + 1));
+    // The chat is read off the card: one Feishu does not hold refuses the listing.
+    let held = w.host.lark.lock().unwrap().cards.remove(&msgs[0]).unwrap();
+    let found = async || w.findings().await.into_iter().find(|f| f["key"] == "notice:listen:listing");
+    w.advance(6);
+    for again in ["the listing due", "no time later, though the next is due in 5 min"] {
+        let before = listings(&w);
+        let t = w.tick().await;
+        let failed = t.heard.iter().find(|h| h["listing"] == "failed").expect(again);
+        assert!(failed["said"].as_str().unwrap().contains(&msgs[0]), "what Feishu said: {failed}");
+        assert_eq!(listings(&w) - before, 1, "{again}");
+    }
+    assert_eq!(found().await, None, "within `listen_bound`");
+    w.advance(6);
+    let f = found().await.expect("a finding past `listen_bound`");
+    assert!(f["what"].as_str().unwrap().contains(&msgs[0]), "{f}");
+
+    w.host.lark.lock().unwrap().cards.insert(msgs[0].clone(), held);
+    w.tick().await;
+    assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
+    assert_eq!(found().await, None, "answered: cleared");
+}
+
+#[tokio::test]
 async fn a_tap_applied_whose_answer_feishu_refuses_stands_and_is_not_applied_again() {
     let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
     w.host.lark.lock().unwrap().fault("answer-refused", true);
