@@ -1,0 +1,26 @@
+//! The CPU's ticks, as the host's reading takes its busy share from them.
+
+use std::time::Duration;
+
+use factorium_host::reading::Ticks;
+
+#[test]
+fn no_tick_between_two_samples_is_not_read_as_idle() {
+    let at = |busy, total| Ticks { busy, total };
+    assert_eq!(at(70, 100).busy_since(at(70, 100)), None, "no tick between them");
+    assert_eq!(at(70, 110).busy_since(at(70, 100)), Some(0), "10 ticks, every one idle");
+    assert_eq!(at(79, 112).busy_since(at(70, 100)), Some(75), "9 of 12 ticks busy");
+}
+
+/// A fresh process (`doctor`) reads over 300 ms: the host's ticks must move
+/// in less, not be a snapshot the kernel renews once a second.
+#[test]
+fn the_hosts_ticks_move_between_two_short_reads() {
+    let mut last = Ticks::read().expect("the host's ticks");
+    for pair in 0..5 {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = Ticks::read().expect("the host's ticks");
+        assert!(now.busy_since(last).is_some(), "pair {pair}: no tick in 100 ms, {last:?} then {now:?}");
+        last = now;
+    }
+}

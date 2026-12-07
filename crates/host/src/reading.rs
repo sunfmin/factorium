@@ -37,7 +37,7 @@ const WINDOW: Duration = Duration::from_secs(5);
 /// The CPU's tick samples of the last [`WINDOW`], and the one before it.
 #[derive(Default)]
 pub struct Cpu {
-    samples: std::collections::VecDeque<(Instant, u64, u64)>,
+    samples: std::collections::VecDeque<(Instant, Ticks)>,
 }
 
 pub fn read(cpu: &mut Cpu, data: &Path) -> Reading {
@@ -62,54 +62,84 @@ fn load(cores: u64) -> Option<u64> {
 }
 
 impl Cpu {
-    /// The busy share, in percent, and how long it is over.
+    /// The busy share, in percent, and how long it is over. Unread ticks
+    /// read as idle, as unread memory reads as free.
     fn busy(&mut self) -> (u64, Duration) {
-        let now = Instant::now();
-        // Unread ticks (never seen) read as idle, as unread memory reads as free.
-        let (busy, total) = ticks().unwrap_or_default();
-        self.samples.push_back((now, busy, total));
-        while self.samples.len() > 2 && now.duration_since(self.samples[1].0) >= WINDOW {
-            self.samples.pop_front();
+        loop {
+            let now = Instant::now();
+            let Some(ticks) = Ticks::read() else { return (0, Duration::ZERO) };
+            self.samples.push_back((now, ticks));
+            while self.samples.len() > 2 && now.duration_since(self.samples[1].0) >= WINDOW {
+                self.samples.pop_front();
+            }
+            let (from, first) = self.samples[0];
+            let over = now.duration_since(from);
+            match ticks.busy_since(first) {
+                Some(busy) if over.as_millis() >= 250 => return (busy, over),
+                // Ticks that stand still for a whole window are unread.
+                None if over >= WINDOW => return (0, over),
+                _ => std::thread::sleep(Duration::from_millis(300)),
+            }
         }
-        if self.samples.len() < 2 || now.duration_since(self.samples[0].0).as_millis() < 250 {
-            std::thread::sleep(std::time::Duration::from_millis(300));
-            return self.busy();
-        }
-        let (from, b0, t0) = self.samples[0];
-        let (db, dt) = (busy.saturating_sub(b0), total.saturating_sub(t0));
-        ((db.min(dt) * 100 + dt / 2).checked_div(dt).unwrap_or(0), now.duration_since(from))
     }
 }
 
-#[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
-fn ticks() -> Option<(u64, u64)> {
-    unsafe extern "C" {
-        fn mach_host_self() -> libc::mach_port_t;
-    }
-    let mut info = libc::host_cpu_load_info { cpu_ticks: [0; libc::CPU_STATE_MAX as usize] };
-    let mut count = libc::HOST_CPU_LOAD_INFO_COUNT;
-    // SAFETY: host_statistics writes at most `count` integers into `info`,
-    // which is a host_cpu_load_info of that size.
-    let answered = unsafe {
-        libc::host_statistics(mach_host_self(), libc::HOST_CPU_LOAD_INFO, (&raw mut info).cast(), &mut count)
-    };
-    if answered != libc::KERN_SUCCESS {
-        return None;
-    }
-    let tick = |s: libc::c_int| u64::from(info.cpu_ticks[s as usize]);
-    let busy = tick(libc::CPU_STATE_USER) + tick(libc::CPU_STATE_SYSTEM) + tick(libc::CPU_STATE_NICE);
-    Some((busy, busy + tick(libc::CPU_STATE_IDLE)))
+/// The CPUs' ticks since boot, summed over them.
+#[derive(Clone, Copy, Debug)]
+pub struct Ticks {
+    pub busy: u64,
+    /// The busy and the idle.
+    pub total: u64,
 }
 
-#[cfg(not(target_os = "macos"))]
-fn ticks() -> Option<(u64, u64)> {
-    let stat = std::fs::read_to_string("/proc/stat").ok()?;
-    let line = stat.lines().find(|l| l.starts_with("cpu "))?;
-    let f: Vec<u64> = line.split_whitespace().skip(1).filter_map(|w| w.parse().ok()).collect();
-    let idle = f.get(3)? + f.get(4).copied().unwrap_or(0);
-    let total: u64 = f.iter().take(8).sum();
-    Some((total.saturating_sub(idle), total))
+impl Ticks {
+    /// The ticks now; unread, none. Not `host_statistics`' sum: the kernel
+    /// answers that from a snapshot it renews about once a second, so two
+    /// reads 300 ms apart mostly see no tick.
+    #[cfg(target_os = "macos")]
+    #[allow(unsafe_code)]
+    pub fn read() -> Option<Ticks> {
+        unsafe extern "C" {
+            fn mach_host_self() -> libc::mach_port_t;
+            static mach_task_self_: libc::mach_port_t;
+        }
+        let (mut cpus, mut info, mut count) = (0, std::ptr::null_mut(), 0);
+        // SAFETY: each out pointer is a live local of the type the call writes.
+        let answered = unsafe {
+            let flavor = libc::PROCESSOR_CPU_LOAD_INFO;
+            libc::host_processor_info(mach_host_self(), flavor, &mut cpus, &mut info, &mut count)
+        };
+        if answered != libc::KERN_SUCCESS {
+            return None;
+        }
+        // SAFETY: the kernel answered `cpus` processor_cpu_load_info at `info`.
+        let loads = unsafe { std::slice::from_raw_parts(info.cast::<libc::processor_cpu_load_info>(), cpus as usize) };
+        let sum = |s: libc::c_int| loads.iter().map(|l| u64::from(l.cpu_ticks[s as usize])).sum::<u64>();
+        let busy = sum(libc::CPU_STATE_USER) + sum(libc::CPU_STATE_SYSTEM) + sum(libc::CPU_STATE_NICE);
+        let total = busy + sum(libc::CPU_STATE_IDLE);
+        // SAFETY: `info` is `count` integers the kernel allocated in this task, read for the last time above;
+        // `mach_task_self_` is this task's port, set before main.
+        unsafe { libc::vm_deallocate(mach_task_self_, info as usize, count as usize * size_of::<i32>()) };
+        Some(Ticks { busy, total })
+    }
+
+    /// The ticks now; unread, none.
+    #[cfg(not(target_os = "macos"))]
+    pub fn read() -> Option<Ticks> {
+        let stat = std::fs::read_to_string("/proc/stat").ok()?;
+        let line = stat.lines().find(|l| l.starts_with("cpu "))?;
+        let f: Vec<u64> = line.split_whitespace().skip(1).filter_map(|w| w.parse().ok()).collect();
+        let idle = f.get(3)? + f.get(4).copied().unwrap_or(0);
+        let total: u64 = f.iter().take(8).sum();
+        Some(Ticks { busy: total.saturating_sub(idle), total })
+    }
+
+    /// The busy share since `earlier`, in percent; with no tick between
+    /// them, none: that says nothing of how busy the CPU is.
+    pub fn busy_since(self, earlier: Ticks) -> Option<u64> {
+        let (busy, total) = (self.busy.saturating_sub(earlier.busy), self.total.saturating_sub(earlier.total));
+        (busy.min(total) * 100 + total / 2).checked_div(total)
+    }
 }
 
 #[cfg(target_os = "macos")]
