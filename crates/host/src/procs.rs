@@ -17,6 +17,9 @@ pub struct Proc {
     pub command: String,
     /// The worker it runs for, when its environment names one.
     pub worker: Option<String>,
+    /// It has ended and its parent has not reaped it yet (`ps` state `Z`).
+    #[serde(default)]
+    pub zombie: bool,
 }
 
 const TAG: &str = "FACTORIUM_WORKER=";
@@ -25,7 +28,7 @@ const TAG: &str = "FACTORIUM_WORKER=";
 pub fn list() -> Vec<Proc> {
     let user = std::env::var("USER").unwrap_or_default();
     let mut ps = Command::new("ps");
-    ps.args(["-ww", "-E", "-o", "pid=,ppid=,pcpu=,rss=,command="]);
+    ps.args(["-ww", "-E", "-o", "pid=,ppid=,stat=,pcpu=,rss=,command="]);
     if user.is_empty() {
         ps.arg("-ax")
     } else {
@@ -39,13 +42,42 @@ fn parse(line: &str) -> Option<Proc> {
     let mut words = line.split_whitespace();
     let pid = words.next()?.parse().ok()?;
     let ppid = words.next()?.parse().ok()?;
+    let zombie = words.next()?.starts_with('Z');
     let cpu = words.next()?.parse().ok()?;
     let rss_kib = words.next()?.parse().ok()?;
     let rest: Vec<&str> = words.collect();
     let worker = rest.iter().find_map(|w| w.strip_prefix(TAG)).map(str::to_string);
     let command = rest.iter().take_while(|w| !w.contains('=') || !w.chars().next().is_some_and(char::is_uppercase));
     let command = command.copied().collect::<Vec<_>>().join(" ");
-    Some(Proc { pid, ppid, cpu, rss_kib, command, worker })
+    Some(Proc { pid, ppid, cpu, rss_kib, command, worker, zombie })
+}
+
+/// Reaps every child this process has as it calls this, each on a thread of
+/// its own that waits for it to end: called first thing by a process that
+/// `exec`ed into being, before it starts any child itself, since then every
+/// child it has was started by the image it replaced, which held the only
+/// handles to wait on them (a daemon's listeners and gates, when it swaps to
+/// a new binary). Unreaped, each would stay a zombie as long as this process
+/// lives. Answers how many it adopted.
+#[allow(unsafe_code)]
+pub fn reap_inherited() -> usize {
+    let me = std::process::id();
+    // The system ps, not one first on PATH: a test counts the ticks by that one.
+    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return 0 };
+    let children: Vec<libc::pid_t> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let pid = words.next()?.parse().ok()?;
+            (words.next()?.parse() == Ok(me)).then_some(pid)
+        })
+        .collect();
+    for &pid in &children {
+        // SAFETY: waitpid writes only the status it is handed; `pid` is a
+        // child of this process no handle of its own waits on.
+        std::thread::spawn(move || unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) });
+    }
+    children.len()
 }
 
 /// The live processes of session `session`: what a run started in a

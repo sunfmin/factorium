@@ -995,16 +995,73 @@ fn alive(pid: &str) -> bool {
     Command::new("kill").args(["-0", "--", pid]).stderr(Stdio::null()).status().unwrap().success()
 }
 
+/// `sh -c line` as [`bin`] runs the binary: on its database, environment
+/// and directory, the binary named `$F`.
+fn in_shell(dir: &Dir, line: &str) -> Command {
+    let b = bin(dir);
+    let mut shell = Command::new("sh");
+    shell.args(["-c", line]).env("F", b.get_program()).current_dir(&dir.0);
+    for (k, v) in b.get_envs() {
+        match v {
+            Some(v) => shell.env(k, v),
+            None => shell.env_remove(k),
+        };
+    }
+    shell
+}
+
 /// Starts the daemon on `dir`, its `ps` one that counts: each tick reads the
 /// host's processes through it.
 fn ticking(dir: &Dir) -> Daemon {
+    counting_ps(dir);
+    Daemon::spawn(bin(dir).arg("run").stdout(Stdio::piped()))
+}
+
+/// Puts a `ps` that counts its calls first on `dir`'s PATH, as [`until_tick`] reads them.
+fn counting_ps(dir: &Dir) {
     let calls = dir.0.join("stubs/ps.calls");
     let ps = format!("#!/bin/sh\necho >> '{}'\nexec /bin/ps \"$@\"\n", calls.display());
     let _ = bin(dir);
     std::fs::write(dir.0.join("stubs/ps"), ps).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir.0.join("stubs/ps"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    Daemon::spawn(bin(dir).arg("run").stdout(Stdio::piped()))
+}
+
+/// The children of process `parent` that are zombies, as `ps` lists them.
+fn zombies_of(parent: u32) -> Vec<u32> {
+    let out = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid=,stat="]).output().unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            let zombie = w.get(1)?.parse() == Ok(parent) && w.get(2)?.starts_with('Z');
+            zombie.then(|| w[0].parse().ok()).flatten()
+        })
+        .collect()
+}
+
+/// A daemon swaps to a new binary by `exec`, as the same pid: what the image
+/// before it started and was still running (its two listeners, a gate) are
+/// its children still, with no handle left to wait on them. Here a shell
+/// starts two children and execs the daemon: each is reaped as it ends, never
+/// left a zombie of the daemon (80 of them stood under one on 2026-12-07).
+#[test]
+fn children_a_daemon_inherits_through_an_exec_are_reaped_once_they_end() {
+    let dir = Dir::new();
+    assert!(run(&dir, &["settings", "tick_every", "600"]).0);
+    counting_ps(&dir);
+    let mut shell = in_shell(&dir, r#"sleep 0 & sleep 0 & exec "$F" run"#);
+    let mut daemon = Daemon::spawn(shell.stdout(Stdio::null()).stderr(Stdio::null()));
+    until_tick(&dir, &mut daemon, 1);
+    // A child the daemon itself waits on is a zombie for a moment at most: the
+    // look is taken again until one finds none.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !zombies_of(daemon.id()).is_empty() {
+        assert!(std::time::Instant::now() < until, "zombies of the daemon: {:?}", zombies_of(daemon.id()));
+        std::thread::sleep(crate::fixture::LOOK);
+    }
+    assert!(run(&dir, &["stop"]).0);
+    ended_in_order(&dir, daemon);
 }
 
 /// Until the daemon [`ticking`] on `dir` starts its tick number `ticks`,
@@ -1391,19 +1448,9 @@ fn a_move_goes_through_a_pipe_of_the_three_commands_and_a_broken_pipe_closes_not
     for title in ["Move me", "Keep me"] {
         assert!(run(&dir, &["issue", "add", "web", title, "--body-file", "body"]).0);
     }
-    // The binary in a shell, on the database `bin` gives it: one host is
-    // both ends of the pipe, so take files it here as web#3.
+    // One host is both ends of the pipe, so take files it here as web#3.
     let piped = |line: &str| {
-        let b = bin(&dir);
-        let mut shell = Command::new("sh");
-        shell.args(["-c", line]).env("F", b.get_program());
-        for (k, v) in b.get_envs() {
-            match v {
-                Some(v) => shell.env(k, v),
-                None => shell.env_remove(k),
-            };
-        }
-        let out = shell.output().unwrap();
+        let out = in_shell(&dir, line).output().unwrap();
         let text = String::from_utf8(out.stdout).unwrap();
         (out.status.success(), serde_json::from_str::<Value>(&text).unwrap_or_else(|e| panic!("{e}: {text:?}")))
     };

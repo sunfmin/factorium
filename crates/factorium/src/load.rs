@@ -52,6 +52,11 @@ impl Load {
         self.alive.contains(&pid)
     }
 
+    /// How many of `parent`'s children had ended, not yet reaped, as read.
+    pub(crate) fn zombies_of(&self, parent: u32) -> usize {
+        self.procs.iter().filter(|p| p.ppid == parent && p.zombie).count()
+    }
+
     /// The queue's reading: nothing left out, as it bounds its own slots.
     pub(crate) fn room(&self) -> Reading {
         whole(&self.host)

@@ -78,8 +78,15 @@ async fn a_worker_over_its_share_long_enough_is_hot_with_its_evidence() {
     let wk = w.working(CLAUDE, "a").await;
     let cores = std::thread::available_parallelism().unwrap().get() as f64;
     let tag = Some(wk["worker"].as_str().unwrap().to_string());
-    *w.host.procs.lock().unwrap() =
-        vec![Proc { pid: 77, ppid: 1, cpu: 60.0 * cores, rss_kib: 10, command: "cargo build".into(), worker: tag }];
+    *w.host.procs.lock().unwrap() = vec![Proc {
+        pid: 77,
+        ppid: 1,
+        cpu: 60.0 * cores,
+        rss_kib: 10,
+        command: "cargo build".into(),
+        worker: tag,
+        zombie: false,
+    }];
     w.host.reading.lock().unwrap().cpu_busy = 95;
     w.tick().await;
     assert_eq!(worker(&w.app).await["status"], "working", "over, but not for long");
@@ -110,6 +117,7 @@ async fn what_a_worker_runs_in_its_heavy_slot_does_not_count_against_its_share()
         rss_kib: 10,
         command: "cargo mutants".into(),
         worker: tag,
+        zombie: false,
     };
     let dir = w.dir.join("slot");
     let line = &w.holds(&dir);
@@ -227,7 +235,15 @@ async fn a_worker_s_hot_clock_survives_a_restart_and_stops_once_it_is_back_withi
     let wk = w.working(CLAUDE, "a").await;
     let cores = std::thread::available_parallelism().unwrap().get() as f64;
     let tag = Some(wk["worker"].as_str().unwrap().to_string());
-    let busy = Proc { pid: 77, ppid: 1, cpu: 60.0 * cores, rss_kib: 10, command: "cargo build".into(), worker: tag };
+    let busy = Proc {
+        pid: 77,
+        ppid: 1,
+        cpu: 60.0 * cores,
+        rss_kib: 10,
+        command: "cargo build".into(),
+        worker: tag,
+        zombie: false,
+    };
     let idle = Proc { cpu: 0.0, ..busy.clone() };
     *w.host.procs.lock().unwrap() = vec![busy.clone()];
     w.host.reading.lock().unwrap().cpu_busy = 95;
