@@ -1,0 +1,40 @@
+{
+  "tree": "fb0d496924edffc19c1f0d9b755c8896b45051fc+85590ddbdf79ac5d",
+  "picker": "codex:01a24f15-466d-77a1-adf0-22463884edcc:default",
+  "author": "claude-code:74fe99dd-3932-5455-917c-1740c0591ac6:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:846:17: replace - with + in Reading::since",
+        "why": "The pending-cost fixtures use a zero-length CPU window, so they may miss a sign error that omits commands started during a real sample.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:464:27: replace && with || in Left::of",
+        "why": "A retry by the original asker still works, so catching this requires a different asker with the same label or the original asker with a different label.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:153:13: delete match arm Asker::Worker{gate, ..} in Asker::gates",
+        "why": "The replay test checks the decoded gate flag, while this mutation drops worker gates from the gate category when tracker projects them for spent.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:27:71: replace && with || in App::stacked",
+        "why": "A single queued landing looks correct, but a second landing or the layer worker's own command can be mistaken for the selected layer's gate.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:215:35: replace == with != in App::worker_file",
+        "why": "The new cut scenario checks a qualified blocker, leaving the local-number branch exposed when a follow-up explicitly waits on its own issue.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 334
+}

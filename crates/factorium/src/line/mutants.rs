@@ -19,27 +19,34 @@ use factorium_domain::when::utc;
 use factorium_host::{Git, Said};
 use serde_json::{Value, json};
 
-use super::Did;
-use crate::beside::{Task, Work};
+use super::{Did, Doing, Ticket};
+use crate::beside::Task;
 use crate::{Answer, App, LineDir};
 
 /// slimfit's listing of a promotion's mutants, running beside the ticks: of which proving tip,
-/// in which work dir, and what it says once it ends.
+/// in which work dir, and what it says once it ends. Its promotion's lock is its [`Ticket`].
 pub(crate) struct Listing {
-    checkout: String,
-    tip: String,
+    pub(super) tip: String,
     pub(crate) dir: PathBuf,
     pub(crate) said: Task<Said>,
 }
 
 impl App {
-    /// What the promotion of `c`'s proving `tip`, in the checkout `git`, does about its mutants
-    /// before its slow gate: `None`, it goes on to it; else what it did instead: filed the issue
-    /// that owes them, waits for it, or lists them beside the ticks. A listing slimfit refuses
-    /// holds nothing back: the slow gate runs slimfit too.
-    pub(super) async fn mutants_first(&self, c: &Checkout, git: &Git, tip: &str) -> Answer<Option<Did>> {
+    /// What the promotion of `c`'s proving `tip`, in the checkout `git`, holding `ticket`, does
+    /// about its mutants before its slow gate: `Ok`, it goes on to it with its ticket; else what it
+    /// did instead: filed the issue that owes them, waits for it, or lists them beside the ticks.
+    /// `listed`: its listing of `tip` that ended, if one did. A listing slimfit refuses holds
+    /// nothing back: the slow gate runs slimfit too.
+    pub(super) async fn mutants_first(
+        &self,
+        c: &Checkout,
+        git: &Git,
+        tip: &str,
+        ticket: Ticket,
+        listed: Option<Listing>,
+    ) -> Answer<Result<Ticket, Did>> {
         let Some(target) = git.shown(tip, "slimfit.toml").and_then(|t| mutants::held_at(&t)) else {
-            return Ok(None);
+            return Ok(Ok(ticket));
         };
         // One mutants issue open per checkout: while it is, the promotion waits for it or goes on.
         if let Some(filed) = self.state::<Lines>(line_id(&c.name)).await?.awaited {
@@ -47,28 +54,34 @@ impl App {
             if i.status != Status::Closed {
                 let startable = i.worker.is_some() || self.choice(&c.name, &i.on).await.is_ok();
                 let bound = self.settings().await?.ms(Time::MutantsBound);
-                return Ok(mutants::waits(filed, startable, self.now(), bound).map(|until| {
-                    Err(format!(
-                        "waits for its mutants issue {}#{}, at most until {}",
-                        c.name,
-                        filed.number,
-                        utc(until)
-                    ))
-                }));
+                if let Some(until) = mutants::waits(filed, startable, self.now(), bound) {
+                    let (n, until) = (filed.number, utc(until));
+                    return Ok(Err(Err(format!("waits for its mutants issue {}#{n}, at most until {until}", c.name))));
+                }
+                return Ok(Ok(ticket));
             }
         }
         if self.memory.lock().unwrap().owes_none.get(&c.name).is_some_and(|t| t == tip) {
-            return Ok(None);
+            return Ok(Ok(ticket));
         }
-        let Some((said, dir)) = self.mutants_listed(c, tip, &target).await? else {
-            return Ok(Some(Err("lists its mutants beside the ticks".into())));
+        // Listed beside the ticks, in the promotion's work dir, which its gate takes (it has its
+        // name); a later tick reads what it said.
+        let Some(Listing { said, dir, .. }) = listed else {
+            let here = self.promotion_dir(c, tip)?;
+            let (host, at, target) = (self.host.clone(), here.dir.to_string_lossy().into_owned(), target.clone());
+            let said = Task::blocking(move || {
+                host.programs().run("slimfit", &["check", "--repo", &at, "--mutants", "--target", &target])
+            });
+            self.move_beside(ticket, Doing::Listing(Listing { tip: tip.into(), dir: here.dir, said }));
+            return Ok(Err(Err("lists its mutants beside the ticks".into())));
         };
+        let said = said.result().await.unwrap_or_default();
         let Some(listing) = serde_json::from_str::<Value>(&said.out).ok().filter(|_| said.ok) else {
-            return Ok(None);
+            return Ok(Ok(ticket));
         };
         if !mutants::owes(&listing) {
             self.memory.lock().unwrap().owes_none.insert(c.name.clone(), tip.to_string());
-            return Ok(None);
+            return Ok(Ok(ticket));
         }
         let _ = self.work_dir_done(LineDir::Promotion, &c.name, &dir);
         let from = listing["landing"]["from"].as_str().unwrap_or(&target).to_string();
@@ -77,40 +90,6 @@ impl App {
         let number = self.open_issue(open).await?;
         self.submit::<line::AwaitMutants>(line::Await { checkout: c.name.clone(), number }).await?;
         let filed = format!("{}#{number}", c.name);
-        Ok(Some(Ok(json!({ "promotion": c.name, "mutants": filed, "range": format!("{from}..{tip}") }))))
-    }
-
-    /// The checkouts whose mutants' listing had ended as the pass over the lines began.
-    pub(super) fn mutants_ended(&self) -> Vec<String> {
-        self.beside_find::<Listing, _>(|l| l.said.is_ended().then(|| l.checkout.clone()))
-    }
-
-    /// Lets go each listing of `ended` that the pass did not read: its promotion is no longer
-    /// due. The sweep removes its work dir.
-    pub(super) fn mutants_unread(&self, ended: &[String]) {
-        self.beside_take::<Listing>(|l| ended.contains(&l.checkout));
-    }
-
-    /// What slimfit's listing of `c`'s mutants at `tip` against `target` said once it ended, and
-    /// the work dir it ran in, which the promotion's gate takes (it has its name); `None` while it
-    /// runs beside the ticks, started now if none was. One of another tip is let go once it ends.
-    async fn mutants_listed(&self, c: &Checkout, tip: &str, target: &str) -> Answer<Option<(Said, PathBuf)>> {
-        let ended = self.beside_collect::<Listing>(|l| l.checkout == c.name).pop();
-        if ended.is_none() && self.beside_any::<Listing>(|l| l.checkout == c.name) {
-            return Ok(None);
-        }
-        if let Some(l) = ended {
-            if l.tip == tip {
-                return Ok(Some((l.said.result().await.unwrap_or_default(), l.dir)));
-            }
-            let _ = self.work_dir_done(LineDir::Promotion, &c.name, &l.dir);
-        }
-        let here = self.promotion_dir(c, tip)?;
-        let (host, dir, target) = (self.host.clone(), here.dir.to_string_lossy().into_owned(), target.to_string());
-        let said = Task::blocking(move || {
-            host.programs().run("slimfit", &["check", "--repo", &dir, "--mutants", "--target", &target])
-        });
-        self.beside_add(Work::Listing(Listing { checkout: c.name.clone(), tip: tip.into(), dir: here.dir, said }));
-        Ok(None)
+        Ok(Err(Ok(json!({ "promotion": c.name, "mutants": filed, "range": format!("{from}..{tip}") }))))
     }
 }
