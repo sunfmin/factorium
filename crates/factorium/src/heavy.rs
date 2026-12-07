@@ -575,7 +575,9 @@ impl App {
         if let (Some(Outcome::Red | Outcome::TimedOut), Some(from), Ok(rans)) = (outcome, started_at, &mut rans)
             && let Some(last) = rans.last_mut()
         {
-            last.tail.push_str(&factorium_domain::memguard::said(&self.kills(from, self.now())));
+            let now = self.now();
+            let kills = self.host.memguard().kills(from, now, self.clock.offset_min(now));
+            last.tail.push_str(&factorium_domain::memguard::said(&kills));
         }
         let load =
             self.end_heavy(End { id, outcome, used: rans.as_deref().ok().and_then(used), ..End::default() }).await?;

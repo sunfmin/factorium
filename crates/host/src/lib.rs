@@ -1,8 +1,8 @@
 //! The host's effects: git, Orca's terminals, shell commands under a limit,
 //! the host's readings, its processes, and the programs the app reads the
 //! answers of. Every one the app reaches through [`Host`] so that a scenario
-//! stands in for it; git and shell commands are always real. Orca, Homebrew
-//! and stablehand are programs
+//! stands in for it; git and shell commands are always real. Orca, Homebrew,
+//! stablehand and the log are programs
 //! whose answers the app reads: a scenario stands in for the programs, never
 //! for what is made of their answers.
 
@@ -10,6 +10,7 @@ pub mod brew;
 pub mod clock;
 pub mod follow;
 pub mod git;
+pub mod memguard;
 pub mod orca;
 pub mod procs;
 pub mod proof;
@@ -21,6 +22,7 @@ pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use follow::{Followed, Printed};
 pub use git::{Git, Lag, NoMerge};
+pub use memguard::Memguard;
 pub use orca::{Delivery, Listed, Orca, Term};
 pub use procs::Proc;
 pub use reading::Reading;
@@ -29,7 +31,7 @@ pub use shell::{PLACE, Priority, Programs, Ran, Said, System, end, run};
 /// What the app asks of the machine beyond git and the shell.
 pub trait Host: Send + Sync {
     /// The programs the app runs and reads the answers of: orca, brew,
-    /// stablehand, rolesmith, slimfit.
+    /// stablehand, rolesmith, slimfit, log.
     fn programs(&self) -> &dyn Programs;
     /// The host's reading now.
     fn reading(&self) -> Reading;
@@ -63,6 +65,11 @@ impl dyn Host + '_ {
     /// Homebrew.
     pub fn brew(&self) -> Brew<'_> {
         Brew(self.programs())
+    }
+
+    /// The host's memory guard's kills, as its log keeps them.
+    pub fn memguard(&self) -> Memguard<'_> {
+        Memguard(self.programs())
     }
 
     /// The engine accounts' one home.

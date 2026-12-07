@@ -16,6 +16,7 @@ mod heavy;
 mod hosts;
 mod kept_trace;
 mod line_trace;
+mod log;
 mod read;
 mod sessions;
 mod steps;

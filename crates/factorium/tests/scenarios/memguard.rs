@@ -4,8 +4,7 @@
 //! as a finding; and, with `memory_used_max_mib` set, nothing heavy starts
 //! while the host's memory used is past it.
 
-use factorium::host::Clock;
-use factorium_domain::memguard;
+use factorium::host::{Clock, memguard};
 
 use crate::fixture::{CLAUDE, STUCK, World, until_file, worker};
 
