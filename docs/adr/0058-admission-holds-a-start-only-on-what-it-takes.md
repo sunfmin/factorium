@@ -1,6 +1,6 @@
 # 58. Admission holds a worker's start only on what the start takes
 
-Status: accepted. Replaces what [ADR 0010](0010-admission-and-the-heavy-queue.md), [0051](0051-past-the-load-bound-nothing-starts-not-even-alone.md) and [0052](0052-the-load-bound-holds-only-while-the-cpu-is-busy.md) say of admission; the heavy queue's bounds there stand
+Status: accepted. Replaces what [ADR 0010](0010-admission-and-the-heavy-queue.md), [0051](0051-past-the-load-bound-nothing-starts-not-even-alone.md) and [0052](0052-the-load-bound-holds-only-while-the-cpu-is-busy.md) say of admission; the heavy queue's bounds are [ADR 0059](0059-the-heavy-queue-starts-by-learned-cost.md)'s
 
 ## Context
 

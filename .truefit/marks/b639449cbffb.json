@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Status: accepted; what holds admission is [ADR 0058](0058-admission-holds-a-start-only-on-what-it-takes.md)'s, and what starts beside what runs [ADR 0059](0059-the-heavy-queue-starts-by-learned-cost.md)'s, and how long a landing's gate goes first [ADR 0060](0060-no-command-waits-behind-landings-past-five-minutes.md)'s",
+  "source": "docs/adr/0010-admission-and-the-heavy-queue.md:3"
+}

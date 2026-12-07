@@ -43,6 +43,8 @@ async fn memory_and_disk_each_hold_admission() {
     w.host.reading.lock().unwrap().memory_free = 5;
     assert!(w.tick().await.held.unwrap().starts_with("memory"));
     *w.host.reading.lock().unwrap() = factorium::host::Reading {
+        cpu_over_ms: 0,
+        cores: 18,
         cpu_busy: 10,
         load: 0,
         memory_free: 60,
@@ -168,7 +170,7 @@ async fn a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_bus
         assert!(t.started.is_some(), "a worker's start is not heavy: {:?}", t.held);
         std::fs::write(dir.join("release"), "").unwrap();
         w.gone(line).await;
-        // Past `queue_wait_bound` with nothing running, the waiter starts whatever the load.
+        // With nothing running, the waiter starts whatever the CPU and the load.
         let ran = async { tokio::join!(next, w.poll(1)).0 };
         assert_eq!(ran.await.unwrap()["ok"], true);
     };
@@ -292,15 +294,16 @@ async fn settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_th
     let w = World::new();
     let all = w.app.settings_set(None, None).await.unwrap();
     let all = all.as_array().unwrap();
-    assert_eq!(all.len(), 43, "every setting is listed, the text ones among them");
+    assert_eq!(all.len(), 41, "every setting is listed, the text ones among them");
     let unsaid: Vec<_> = all.iter().filter(|s| s["what"].as_str().is_none_or(str::is_empty)).collect();
     assert!(unsaid.is_empty(), "every setting says what it bounds: {unsaid:?}");
     let held = all.iter().find(|s| s["name"] == "held_for").unwrap();
     assert_eq!((&held["unit"], &held["default"], &held["value"]), (&json!("seconds"), &json!(1800), &json!(1800)));
     let cpu = all.iter().find(|s| s["name"] == "cpu_busy_max").unwrap();
-    assert_eq!(cpu["unit"], "percent");
+    assert_eq!((&cpu["unit"], &cpu["default"]), (&json!("percent"), &json!(90)));
 
-    for (name, value) in [("held_fr", None), ("held_fr", Some(1)), ("workers_cpu_share", None)] {
+    let gone = ["workers_cpu_share", "heavy_settle", "heavy_settle_idle", "load_max"].map(|name| (name, None));
+    for (name, value) in [("held_fr", None), ("held_fr", Some(1))].into_iter().chain(gone) {
         let no = w.app.settings_set(Some(name), value).await.unwrap_err();
         assert_eq!(no.code, "no_setting", "no such setting: refused, not a panic");
     }
@@ -449,6 +452,8 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
     // 18.5 GiB free under the floor of 20, and memory under its own: each named, in its setting's unit;
     // the CPU, over the queue's limit, is not.
     *w.host.reading.lock().unwrap() = factorium::host::Reading {
+        cpu_over_ms: 0,
+        cores: 18,
         cpu_busy: 90,
         load: 300,
         memory_free: 5,
@@ -474,6 +479,8 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
 
     // An issue could start: no such field.
     *w.host.reading.lock().unwrap() = factorium::host::Reading {
+        cpu_over_ms: 0,
+        cores: 18,
         cpu_busy: 10,
         load: 0,
         memory_free: 60,
@@ -516,7 +523,7 @@ fn every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_star
     let queued = Entry { ask: Ask { what: "cargo test".into(), ..Ask::default() }, queued_at: 0, ..Entry::default() };
     let seen = Seen {
         ready: vec![used("web#1"), used("web#2")],
-        reading: Reading { cpu_busy: 100, load: 300, memory_free: 3, memory_used_mib: 0, disk_free: 500 * GIB },
+        reading: Reading { cpu_busy: 100, load: 300, memory_free: 3, disk_free: 500 * GIB, ..Reading::default() },
         queue: Queue { entries: vec![queued], ..Queue::default() },
         ..Seen::default()
     };
@@ -536,20 +543,21 @@ fn every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_star
 /// heavy queue: what `held` and `by_reason` name it by.
 #[test]
 fn each_reason_the_reading_gives_is_its_own_kind_of_hold() {
-    use factorium_domain::admission::{Reading, calm, room};
+    use factorium_domain::admission::{Reading, room};
     use factorium_domain::heavy::queue::Held;
     use factorium_domain::settings::Settings;
     let s = Settings::default();
-    let ok = Reading { cpu_busy: 10, load: 10, memory_free: 50, memory_used_mib: 0, disk_free: 500 * GIB };
+    let ok = Reading { cpu_busy: 10, memory_free: 50, disk_free: 500 * GIB, ..Reading::default() };
     let cases = [
         (Reading { disk_free: 0, ..ok }, Held::Disk),
         (Reading { cpu_busy: 99, ..ok }, Held::Cpu),
-        (Reading { cpu_busy: 70, load: 300, ..ok }, Held::Load),
         (Reading { memory_free: 0, ..ok }, Held::Memory),
     ];
-    assert_eq!(room(&ok, &s), Ok(()));
+    assert!(room(&ok, &s).is_ok());
     for (r, kind) in cases {
         assert_eq!(Held::of_reading(&room(&r, &s).unwrap_err()), kind, "{r:?}");
     }
-    assert_eq!(Held::of_reading(&calm(&cases[2].0, &s).unwrap_err()), Held::Load);
+    // Reasons kept before costs were learned are read as those that took their place.
+    let kept: Vec<Held> = serde_json::from_value(json!(["settle", "load"])).unwrap();
+    assert_eq!(json!(kept), json!(["room", "cpu"]));
 }

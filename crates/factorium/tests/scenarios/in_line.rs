@@ -28,6 +28,8 @@ async fn red_of(w: &World, landed: &[serde_json::Value], n: u64) -> Option<Strin
 async fn a_landing_that_no_longer_merges_once_another_lands_is_told_on_that_tick_ahead_of_its_turn() {
     let w = World::new();
     three_at_work(&w).await;
+    // No room beside a gate that runs: #2's waits for #1's.
+    w.host.reading.lock().unwrap().cpu_busy = 99;
     // #1 and #3 change the same line; #2 asks before #3.
     for (n, file, text) in [(1, "README", "one\n"), (2, "two.txt", "two\n"), (3, "README", "three\n")] {
         w.done(&w.worker_on("web", n).await, file, text).await;
@@ -110,7 +112,7 @@ async fn a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_it
     w.advance(1);
     w.done(&w.worker_on("web", 2).await, "two.txt", "x").await;
 
-    // Both gates run at once: #2's starts beside #1's past the queue's settle.
+    // Both gates run at once: #2's starts beside #1's.
     assert!(w.tick_stacked().await.landed.is_empty());
     w.advance(1);
     assert!(w.tick_alone().await.landed.is_empty());

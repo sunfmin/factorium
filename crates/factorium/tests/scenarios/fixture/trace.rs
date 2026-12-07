@@ -54,8 +54,6 @@ impl World {
             let rules = versions.iter().position(|v| *v == q.rules).map_or(0, |p| p + 1);
             let state = json!({
                 "q": ids.iter().map(slot).collect::<Vec<_>>(),
-                // Never started: the code's 0, the model's -1.
-                "last_start": if q.last_start == 0 { -1 } else { rel(q.last_start) },
                 "rules": rules,
             });
             out += &json!({ "step": step + 1, "event": kind, "now": rel(now), "state": state }).to_string();

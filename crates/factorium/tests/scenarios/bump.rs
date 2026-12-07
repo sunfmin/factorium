@@ -211,3 +211,34 @@ fn a_toolchain_is_read_only_at_a_full_lowercase_commit() {
     assert_eq!(read(&full.to_uppercase()), None, "uppercase hex");
     assert_eq!(read(&full.replace('a', "g")), None, "not hex");
 }
+
+/// The `git remote get-url origin` the host's git runs while `f` runs, as
+/// git's own trace2 counts them: the host's home config names the trace.
+async fn origins_read<F: std::future::Future>(w: &World, f: F) -> usize {
+    let (config, trace) = (w.dir.join("home/.gitconfig"), w.dir.join("trace2.log"));
+    let kept = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{kept}[trace2]\n\tnormalTarget = {}\n", trace.display())).unwrap();
+    f.await;
+    std::fs::write(&config, kept).unwrap();
+    let said = std::fs::read_to_string(&trace).unwrap_or_default();
+    let _ = std::fs::remove_file(&trace);
+    said.lines().filter(|l| l.contains(" start ") && l.ends_with(" remote get-url origin")).count()
+}
+
+#[tokio::test]
+async fn a_pass_reads_each_checkouts_origin_at_most_once_however_many_pin() {
+    let w = World::new();
+    let names = ["a", "b", "c", "d"];
+    let mut paths = Vec::new();
+    for n in names {
+        paths.push(w.checkout(n).await);
+    }
+    // Each pins by rev, none of them another checkout: every pair is looked at, none matches.
+    for p in &paths {
+        pin(&w, p, "https://example.com/none", "0123abc");
+    }
+    w.tick().await;
+    let read = origins_read(&w, async { assert!(w.tick().await.bumped.is_empty()) }).await;
+    let pairs = names.len() * (names.len() - 1);
+    assert!(read <= names.len(), "{read} origins read for {} checkouts ({pairs} pairs)", names.len());
+}

@@ -13,9 +13,11 @@ use std::time::Duration;
 use factorium_domain::admission;
 use factorium_domain::heavy::{
     Ask, Begin, End, EndHeavy, Ends, Enqueue, EnqueueHeavy, Entry, Heavy, HeavyEvent, HostLoad, Loads, NoteRules,
-    NoteRun, Outcome, Queue, Reading, Rules, Runs, StartHeavy, Window, queue_id,
+    NoteRun, Outcome, Queue, Reading, Rules, Runs, StartHeavy, Used, Window, cost, queue_id,
 };
 use factorium_domain::settings::Time;
+use factorium_domain::tracker;
+use factorium_domain::worker::{Status, Workers};
 use factorium_host::{PLACE, Priority, Ran, run};
 use factum::Uuid;
 
@@ -32,6 +34,8 @@ const POLL: u64 = 500;
 /// its priority (docs/adr/0010-admission-and-the-heavy-queue.md), limit and env.
 pub(crate) struct Job<'a> {
     what: String,
+    /// The command its cost is learned as: the same in the same checkout.
+    costs_as: String,
     worker: Option<Uuid>,
     /// Asked by a program of the owner's that is not a worker.
     program: bool,
@@ -97,6 +101,10 @@ impl<'a> Job<'a> {
     pub(crate) fn of_program(self) -> Self {
         Job { program: true, ..self }
     }
+    /// The job, its cost learned as the command `costs_as`.
+    pub(crate) fn costs_as(self, costs_as: String) -> Self {
+        Job { costs_as, ..self }
+    }
     /// The fast gate of `worker`'s landing: no entry of the worker's own.
     pub(crate) fn landing(self, worker: Option<Uuid>) -> Self {
         Job { lands: worker, ..self }
@@ -110,6 +118,7 @@ impl<'a> Job<'a> {
         let (worker, bound_at, resources, hold_for, window, lands) = (None, None, Vec::new(), None, None, None);
         let (program, whole) = (false, false);
         Job {
+            costs_as: what.clone(),
             what,
             worker,
             program,
@@ -221,6 +230,12 @@ fn outcome(rans: &[Ran]) -> Option<Outcome> {
     })
 }
 
+/// What `rans`, a run's steps, took; none: no step ran, or one was not measured.
+fn used(rans: &[Ran]) -> Option<Used> {
+    let cpu_ms = rans.iter().map(|r| r.cpu_ms).sum::<Option<u64>>()?;
+    (!rans.is_empty()).then(|| Used { cpu_ms, took_ms: rans.iter().map(|r| r.took_ms).sum() })
+}
+
 impl App {
     /// Runs a program of the owner's command `cmd` in `dir` through the queue, as a worker's
     /// `worker exclusive` runs: at a gate's priority, or `background`'s.
@@ -250,7 +265,13 @@ impl App {
         let settings = self.settings().await?;
         settings.slots(&how.resources).map_err(|m| Refusal::new("unknown_resource", m))?;
         let (hold_ms, steps) = (settings.ms(Time::HoldBound), [cmd.to_string()]);
-        let job = Job::exclusive(cmd.into(), dir, &steps, hold_ms, how);
+        // The same command costs alike in every worktree of a checkout; asked by no worker, in its directory.
+        let place = match asker {
+            Asker::Worker(Some(w)) => self.state::<Workers>(w).await?.started.map(|s| s.checkout),
+            Asker::Worker(None) | Asker::Program => None,
+        };
+        let costs_as = format!("{cmd} in {}", place.unwrap_or_else(|| dir.display().to_string()));
+        let job = Job::exclusive(cmd.into(), dir, &steps, hold_ms, how).costs_as(costs_as);
         let job = match asker {
             Asker::Worker(worker) => job.of(worker, None),
             Asker::Program => job.of_program(),
@@ -528,7 +549,6 @@ impl App {
 
     /// Whether worker `w` has ended.
     async fn worker_ended(&self, w: Uuid) -> Answer<bool> {
-        use factorium_domain::worker::{Status, Workers};
         Ok(self.state::<Workers>(w).await?.status == Status::Ended)
     }
 
@@ -554,7 +574,8 @@ impl App {
         {
             last.tail.push_str(&factorium_domain::memguard::said(&self.kills(from, self.now())));
         }
-        let load = self.end_heavy(End { id, outcome, ..End::default() }).await?;
+        let load =
+            self.end_heavy(End { id, outcome, used: rans.as_deref().ok().and_then(used), ..End::default() }).await?;
         rans.map(|rans| Done { rans, load, started_at })
     }
 
@@ -589,31 +610,48 @@ impl App {
         let settings = self.settings().await?;
         // Queued, or asked again under these rules (heavy.queue does nothing if it is so
         // queued): a binary that execed in its place keeps its entry.
-        let (what, worker, program, bound_at) = (job.what.clone(), job.worker, job.program, job.bound_at);
-        let (keep, rules) = (settings.ms(Time::HeavyKeep), self.rules.clone());
-        let (resources, hold_for, window, lands) = (job.resources.clone(), job.hold_for, job.window, job.lands);
-        let slots = settings.slots(&resources).map_err(|m| Refusal::new("unknown_resource", m))?;
+        let slots = settings.slots(&job.resources).map_err(|m| Refusal::new("unknown_resource", m))?;
         // Its issue's mark as it is now, at every ask: an edit reaches an entry that waits.
-        let urgent = match worker.or(lands) {
+        let urgent = match job.worker.or(job.lands) {
             Some(w) => self.urgent_worker(w).await?,
             None => false,
         };
-        let ask =
-            Ask { id, what, pid, worker, program, bound_at, rules, resources, slots, hold_for, window, lands, urgent };
-        let ask = Enqueue { ask, keep };
-        self.submit::<EnqueueHeavy>(ask).await?;
-        // Stamped before the host is read: a start after it is not in it.
-        let read_at = self.now();
-        let reading = crate::load::Load::queue(&*self.host);
-        let (room, idle) = (admission::room(&reading, &settings), admission::idle(&reading, &settings));
-        let calm = admission::calm(&reading, &settings);
-        let (settle, settle_idle) = (settings.ms(Time::HeavySettle), settings.ms(Time::HeavySettleIdle));
+        // Learned once, as it is queued: an entry keeps the cost it came with.
+        let cost = if q.holds(id) { None } else { cost(&self.rows(tracker::used_by(&job.costs_as)).await?) };
+        let ask = Ask {
+            id,
+            what: job.what.clone(),
+            pid,
+            worker: job.worker,
+            program: job.program,
+            bound_at: job.bound_at,
+            rules: self.rules.clone(),
+            resources: job.resources.clone(),
+            slots,
+            hold_for: job.hold_for,
+            window: job.window,
+            lands: job.lands,
+            urgent,
+            costs_as: Some(job.costs_as.clone()),
+            cost,
+        };
+        self.submit::<EnqueueHeavy>(Enqueue { ask, keep: settings.ms(Time::HeavyKeep) }).await?;
+        let (reading, since) = self.queue_reading();
+        let (room, calm) = (admission::room(&reading, &settings), admission::calm(&reading, &settings));
         let (rules, order, wait) = (self.rules.clone(), settings.order(), settings.ms(Time::QueueWaitBound));
-        let at = Reading { read_at, settle, settle_idle, idle, wait, order };
+        let at = Reading { since, wait, order };
         let load = Some(HostLoad::from(&reading));
         // Held, the ask records only a change of the kind of reason it waits for.
         let events = self.decide::<StartHeavy>(Begin { id, room, calm, at, rules, load }).await?;
-        Ok(events.iter().any(|e| matches!(factorium_domain::tracker::decode(e), Ok(HeavyEvent::HeavyStarted { .. }))))
+        Ok(events.iter().any(|e| matches!(tracker::decode(e), Ok(HeavyEvent::HeavyStarted { .. }))))
+    }
+
+    /// The host's reading as the queue reads it, and when the window its CPU share is over began.
+    fn queue_reading(&self) -> (admission::Reading, i64) {
+        // Stamped before the host is read: a start after it is not in it.
+        let read_at = self.now();
+        let reading = crate::load::Load::queue(&*self.host);
+        (reading, read_at - reading.cpu_over_ms)
     }
 
     /// Runs the started `id`'s steps, noting the session each runs in, and
@@ -667,8 +705,10 @@ impl App {
         }
         let q = self.state::<Heavy>(queue_id()).await?;
         // The host's room, as a start reads it: an urgent entry with room starts, and cuts nothing short.
-        let room = admission::room(&crate::load::Load::queue(&*self.host), &self.settings().await?);
-        let ends = q.ends(r.id, self.now(), r.hold_ms, r.yields, room).or((r.yields && busy).then_some(Ends::GaveWay));
+        let settings = self.settings().await?;
+        let (reading, since) = self.queue_reading();
+        let ends = q.ends(r.id, self.now(), r.hold_ms, r.yields, admission::room(&reading, &settings), since);
+        let ends = ends.or((r.yields && busy).then_some(Ends::GaveWay));
         // Steps that ended on their own keep how they ran: the halt cuts nothing that ended.
         let ends = ends.filter(|e| *e != Ends::Halted || !r.run.is_ended());
         r.why = r.why.or(ends);

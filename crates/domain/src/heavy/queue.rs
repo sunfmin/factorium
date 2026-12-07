@@ -1,16 +1,15 @@
 //! The heavy-command queue's start rule
 //! (docs/adr/0011-resources-queue-shortest-hold-first.md; the urgent part,
 //! ADR 0015): the shortest declared hold first, none starved past the
-//! starve bound, one start per settled reading beside what runs, the hold bound, and a line move past
-//! its bound ahead of those that give way (one that yields, or a landing's
-//! gate), then an urgent one, then a landing's gate.
+//! starve bound, starts beside what runs while there is room for their cost, the hold bound, and a line
+//! move past its bound ahead of those that give way (one that yields, or a landing's
+//! gate), then an urgent one, then a landing's gate, unless one that yields
+//! waited past the landing-first bound (ADR 0060).
 //!
-//! A reading settles once it was taken `settle` after the last start; on a
-//! reading well under the busy limit ([`Room::Idle`]), `idle` after it,
-//! sooner: a start's load shows in the reading only over its window, so
-//! near the limit a burst of starts could run the host past it before the
-//! reading shows their load, while well under it the next start has room
-//! to spare (docs/adr/0010-admission-and-the-heavy-queue.md).
+//! The CPU reading is a share over a window: what started since the window
+//! began is not all in it yet. So a start beside what runs needs room for its
+//! own cost and for the cost of each started since then ([`Room`],
+//! docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md).
 
 use uuid::Uuid;
 
@@ -30,12 +29,15 @@ pub enum Held {
     Window,
     /// Asked under rules the queue replaced.
     Stale,
-    /// The reading too soon after the last start (`heavy_settle`, `heavy_settle_idle`).
-    Settle,
-    /// The CPU past `cpu_busy_max`.
+    /// Its cost, with those started since the reading, past what `cpu_busy_max`
+    /// leaves free. Kept as `settle` before costs were learned: the wait for
+    /// a reading to show the last start.
+    #[serde(alias = "settle")]
+    Room,
+    /// The CPU past `cpu_busy_max`. `load`, the load average past its bound,
+    /// was kept until that bound went.
+    #[serde(alias = "load")]
     Cpu,
-    /// The load past `load_max`.
-    Load,
     /// Memory under `memory_free_min`.
     Memory,
     /// Disk under `disk_floor_gib`.
@@ -49,7 +51,6 @@ impl Held {
         match why.split(':').next() {
             Some("disk") => Held::Disk,
             Some("memory") => Held::Memory,
-            Some("load") => Held::Load,
             _ => Held::Cpu,
         }
     }
@@ -75,6 +76,8 @@ pub trait Queued {
     fn lands(&self) -> bool;
     /// When what it does passes its bound, ms, if it has one.
     fn bound_at(&self) -> Option<i64>;
+    /// The CPU it is read to take, in hundredths of a core.
+    fn cost(&self) -> u64;
     /// How long it declared it holds what it waits for, ms; none: the default.
     fn declared(&self) -> Option<i64>;
     /// Since when it waits in the line at `now`, ms: when it was queued,
@@ -83,18 +86,27 @@ pub trait Queued {
 }
 
 /// How the line is ordered: how long one waits before it goes ahead of all
-/// those that have not, and how long one that declares no hold is read to
-/// hold, ms.
+/// those that have not, how long one that declares no hold is read to
+/// hold, and how long one that yields waits before landings' gates no
+/// longer go ahead of it, ms.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Order {
     pub starve: i64,
     pub default: i64,
+    pub landing_first: i64,
 }
 
 impl Order {
     /// Whether `e` has waited in the line past the starve bound at `now`.
     pub fn starved<E: Queued>(self, e: &E, now: i64) -> bool {
         now - e.joined(now) > self.starve
+    }
+
+    /// Whether `e`, one that yields, has waited in the line past the
+    /// landing-first bound at `now`: landings' gates queued after it no
+    /// longer go ahead of it (ADR 0060).
+    pub fn aged<E: Queued>(self, e: &E, now: i64) -> bool {
+        e.yields() && !e.lands() && now - e.joined(now) > self.landing_first
     }
 
     /// How long `e` is read to hold, ms: what it declared, or the default.
@@ -138,12 +150,16 @@ pub fn oldest<E: Queued>(entries: &[E]) -> Option<&E> {
 /// one past its bound goes ahead of every entry that gives way, just
 /// before the first of them; an urgent one ahead of every entry that gives
 /// way and is not urgent, just before the first of them, behind those past
-/// their bound; and a landing's gate there too, behind the urgent ones.
-/// Given every resource's waiting entries at once, it is the one order of
+/// their bound; and a landing's gate behind the urgent ones, just before the
+/// first of those that yield, are not urgent and not [`Order::aged`]: one
+/// that waited past the landing-first bound keeps its own place, oldest first
+/// with landings' gates. Given every resource's waiting entries at once, it is the one order of
 /// which each resource's line is a part (`Queue::whole`).
 pub fn line<E: Queued>(entries: &[E], now: i64, order: Order) -> Vec<&E> {
     let first = |of: fn(&E) -> bool| waiting(entries).filter(|e| of(e)).map(|e| order.key(e, now)).min();
     let (first_giving, first_ordinary) = (first(gives), first(|e| gives(e) && !e.urgent()));
+    let young = |e: &E| e.yields() && !e.lands() && !e.urgent() && !order.aged(e, now);
+    let first_young = waiting(entries).filter(|e| young(e)).map(|e| order.key(e, now)).min();
     let mut line: Vec<&E> = waiting(entries).collect();
     line.sort_by_cached_key(|e| {
         let own = order.key(*e, now);
@@ -151,7 +167,7 @@ pub fn line<E: Queued>(entries: &[E], now: i64, order: Order) -> Vec<&E> {
         let (ahead_of, rank) = match (overdue(*e, now), e.urgent(), e.lands()) {
             (true, _, _) => (first_giving, 0),
             (false, true, _) => (first_ordinary, 1),
-            (false, false, true) => (first_ordinary, 2),
+            (false, false, true) => (first_young, 2),
             (false, false, false) => (None, 3),
         };
         (ahead_of.map_or(own, |w| own.min(w)), rank, own)
@@ -164,61 +180,55 @@ pub fn next<E: Queued>(entries: &[E], now: i64, order: Order) -> Option<&E> {
     line(entries, now, order).into_iter().next()
 }
 
-/// When a start is: the last one, and how long the host takes to show the
-/// load a start brings, ms: on a reading near the busy limit (`settle`),
-/// and on one well under it (`idle`); and how long the oldest waiting, with
-/// nothing running, holds the line for the host to be calm (`wait`,
-/// `queue_wait_bound`).
-pub struct Starts {
-    pub last: i64,
-    pub settle: i64,
-    pub idle: i64,
-    pub wait: i64,
-}
-
-/// The room a reading found: near the busy limit, or well under it.
+/// The CPU a reading found room for, in hundredths of a core: `free`, what
+/// it left under the busy limit, and `pending`, the cost of those started
+/// since its window began, which it does not show in full.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Room {
-    Near,
-    Idle,
+pub struct Room {
+    pub free: u64,
+    pub pending: u64,
 }
 
-/// Whether `id` may start, `first` being the first of the line (of the
+impl Room {
+    /// Whether there is room for one more of `cost`; else why not.
+    pub fn fits(self, cost: u64) -> Result<(), Holds> {
+        if self.pending.saturating_add(cost) <= self.free {
+            return Ok(());
+        }
+        let cores = |c: u64| format!("{}.{:02}", c / 100, c % 100);
+        let (cost, pending, free) = (cores(cost), cores(self.pending), cores(self.free));
+        let since = "started since the reading";
+        Err((Held::Room, format!("room: it takes {cost} cores and those {since} {pending}, of {free} free")))
+    }
+}
+
+/// Whether `id` may start at `now`, `first` being the first of the line (of the
 /// whole queue's one order, those waiting in `entries`), given the room the host has (or why
-/// none), whether it is calm (under its load bound, or why not), when the
-/// reading was taken, and the starts before; else why not. With nothing
-/// running, the first of the line starts on a calm reading, room or not,
-/// or once the oldest waiting has waited `starts.wait`, however recent the
-/// first: load outside the queue holds the line no longer than that.
-#[allow(clippy::too_many_arguments)]
+/// none) and whether it is calm (its memory used under its bound, or why
+/// not); else why not. With nothing running, the first of the line starts on
+/// a calm reading, room or not, or once the oldest waiting has waited `wait`
+/// ms, however recent the first: memory used outside the queue holds the
+/// line no longer than that.
 pub fn may_start<E: Queued>(
     entries: &[E],
     first: Option<&E>,
-    starts: Starts,
     id: Uuid,
     room: Result<Room, String>,
     calm: Result<(), String>,
-    read_at: i64,
+    wait: i64,
     now: i64,
 ) -> Result<(), Holds> {
-    match first {
-        Some(e) if e.id() == id => {}
+    let first = match first {
+        Some(e) if e.id() == id => e,
         Some(e) => return Err((Held::Behind, format!("waits behind {}", e.what()))),
         None => return Err((Held::Behind, "not waiting".into())),
-    }
+    };
     let reading = |why: String| (Held::of_reading(&why), why);
     if running(entries).next().is_none() {
-        let waited_out = oldest(entries).is_some_and(|o| now - o.queued_at() > starts.wait);
+        let waited_out = oldest(entries).is_some_and(|o| now - o.queued_at() > wait);
         return calm.or_else(|why| if waited_out { Ok(()) } else { Err(why) }).map_err(reading);
     }
-    let settle = match room.map_err(reading)? {
-        Room::Near => starts.settle,
-        Room::Idle => starts.idle,
-    };
-    if read_at <= starts.last || read_at - starts.last < settle {
-        return Err((Held::Settle, "one start per reading settled after the last start".into()));
-    }
-    Ok(())
+    room.map_err(reading)?.fits(first.cost())
 }
 
 /// Whether the running `id` holds others up past `bound` and must end.

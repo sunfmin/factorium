@@ -3,12 +3,14 @@
 //! inside it, and the host's queue in its old order where none declares a
 //! hold (factorium#286).
 
-use factorium_domain::heavy::queue::{self, Order};
-use factorium_domain::heavy::{Ask, Entry, HOST, Queue, Reading, Window};
+use factorium_domain::admission;
+use factorium_domain::heavy::queue::{self, Held, Order};
+use factorium_domain::heavy::{Ask, Entry, HOST, Queue, Reading, Used, Window, cost};
+use factorium_domain::settings::Settings;
 use factum::Uuid;
 
 const MIN: i64 = 60_000;
-const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN };
+const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN, landing_first: 5 * MIN };
 
 fn entry(n: u128, queued_at: i64) -> Entry {
     Entry { ask: Ask { id: Uuid::from_u128(n), what: n.to_string(), ..Ask::default() }, queued_at, ..Entry::default() }
@@ -31,7 +33,7 @@ fn hold(n: u128, queued_at: i64, min: i64, name: &str) -> Entry {
 }
 
 fn starts(q: &Queue, id: Uuid, now: i64) -> Result<(), String> {
-    q.may_start(id, Ok(()), Ok(()), Reading { read_at: now, settle: 0, order: ORDER, ..Reading::default() }, now)
+    q.may_start(id, Ok(u64::MAX), Ok(()), Reading { since: now, order: ORDER, ..Reading::default() }, now)
 }
 
 /// Why each waiting for resource `name` at `now` is not next, in the order they start.
@@ -141,49 +143,93 @@ fn a_resource_of_two_slots_takes_two_holders_and_the_oldest_waiting_next() {
     assert!(starts(&q, three.ask.id, 10).unwrap_err().starts_with("waits for MAC, held by"));
 }
 
-/// Beside what runs, a reading well under the busy limit shows a start's
-/// load soon enough: the next starts `heavy_settle_idle` after the last;
-/// one near the limit waits the whole `heavy_settle`.
-#[test]
-fn beside_what_runs_a_reading_well_under_the_limit_settles_shorter() {
-    let (running, next) = (Entry { started_at: Some(0), ..entry(1, 0) }, entry(2, 0));
-    let q = Queue { entries: vec![running, next.clone()], last_start: MIN, ..Queue::default() };
-    let at = |after: i64, idle: bool| Reading {
-        read_at: MIN + after,
-        settle: 30_000,
-        settle_idle: 5_000,
-        idle,
-        wait: 0,
-        order: ORDER,
-    };
-    let starts = |after: i64, idle: bool| q.may_start(next.ask.id, Ok(()), Ok(()), at(after, idle), MIN + after);
-    assert_eq!(starts(5_000, true), Ok(()), "well under the limit, the shorter settle");
-    let unsettled = Err("one start per reading settled after the last start".to_string());
-    assert_eq!(starts(4_999, true), unsettled);
-    assert_eq!(starts(5_000, false), unsettled, "near the limit, the whole settle holds");
-    assert_eq!(starts(29_999, false), unsettled);
-    assert_eq!(starts(30_000, false), Ok(()));
+/// Five of `cost` hundredths of a core each queued with nothing running, on
+/// 18 cores read at 20%: how many start in one pass of the line, every one
+/// asking on that one reading.
+fn started_in_one_pass(cost: u64) -> usize {
+    let r = admission::Reading { cpu_busy: 20, cores: 18, memory_free: 60, disk_free: 1 << 40, ..Default::default() };
+    let room = admission::room(&r, &Settings::default());
+    let entries = (1..=5).map(|n| with(entry(n, n as i64), |a| a.cost = Some(cost))).collect();
+    let (mut q, now) = (Queue { entries, ..Queue::default() }, MIN);
+    let at = Reading { since: now, order: ORDER, ..Reading::default() };
+    for i in 0..5 {
+        let may = q.may_start(q.entries[i].ask.id, room.clone(), Ok(()), at, now);
+        q.entries[i].started_at = may.is_ok().then_some(now);
+    }
+    q.running().count()
 }
 
-/// Seen 2026-12-04 20:31-20:32: with nothing running and the load past
-/// `load_max`, `cargo clippy` had waited 397s, past `queue_wait_bound`
+/// Until costs were learned, one started per reading: 2.67 ran at once on
+/// 18 cores 40-50% busy, with 11.3 waiting.
+#[test]
+fn one_pass_starts_as_many_as_their_costs_leave_the_cpu_at_or_under_its_bound() {
+    assert_eq!(started_in_one_pass(200), 5, "20% and 10 cores of 18: 76%");
+    assert_eq!(started_in_one_pass(800), 1, "20% and 16 cores of 18 would be 109%");
+    // The bound itself is room: 20% and 12.6 cores of 18 are 90%.
+    assert_eq!((started_in_one_pass(630), started_in_one_pass(631)), (2, 1));
+}
+
+/// A start counts its cost until a reading whose whole window is after it
+/// shows it; a hold, which runs nothing, never does; and one whose cost no
+/// run taught is read as 4 cores.
+#[test]
+fn a_command_started_since_the_reading_counts_its_cost_until_one_taken_after_its_start() {
+    let running = |e: Entry| Entry { started_at: Some(MIN), ..e };
+    let next = with(entry(2, 0), |a| a.cost = Some(300));
+    let held = |first: &Entry, free: u64, since: i64| {
+        let q = Queue {
+            entries: vec![running(first.clone()), running(hold(3, 0, 5, "MAC")), next.clone()],
+            ..Queue::default()
+        };
+        let at = Reading { since, order: ORDER, ..Reading::default() };
+        q.held_back(next.ask.id, Ok(free), Ok(()), at, 2 * MIN)
+    };
+    let first = with(entry(1, 0), |a| a.cost = Some(250));
+    let why = "room: it takes 3.00 cores and those started since the reading 2.50, of 5.49 free";
+    assert_eq!(held(&first, 549, MIN), Err((Held::Room, why.to_string())), "its window began as it started");
+    assert_eq!(held(&first, 550, MIN), Ok(()));
+    assert_eq!(held(&first, 300, MIN + 1), Ok(()), "a window begun after its start shows it");
+    assert!(held(&first, 299, MIN + 1).is_err(), "its own cost counts on any reading");
+    assert_eq!(
+        (held(&entry(1, 0), 699, MIN).is_ok(), held(&entry(1, 0), 700, MIN)),
+        (false, Ok(())),
+        "4 cores unknown"
+    );
+    // One that asks for a device alone takes the CPU too.
+    let (host, device) = (Entry { started_at: Some(0), ..entry(1, 0) }, running(on(first, &["FMGG"])));
+    let q = Queue { entries: vec![host, device, next.clone()], ..Queue::default() };
+    let at = Reading { since: MIN, order: ORDER, ..Reading::default() };
+    assert_eq!(q.may_start(next.ask.id, Ok(549), Ok(()), at, 2 * MIN).unwrap_err(), why);
+}
+
+/// The cost is the last runs' CPU time over their time: one that ended at
+/// once weighs little.
+#[test]
+fn a_cost_is_the_cpu_time_of_the_last_runs_over_their_time() {
+    let run = |cpu_ms, took_ms| Used { cpu_ms, took_ms };
+    assert_eq!(cost(&[run(80_000, 10_000), run(20, 100)]), Some(792));
+    assert_eq!((cost(&[]), cost(&[run(0, 0)])), (None, None));
+}
+
+/// Seen 2026-12-04 20:31-20:32: with nothing running and the host past its
+/// bound, `cargo clippy` had waited 397s, past `queue_wait_bound`
 /// (300s), while the head of the line was a cut past its bound queued
 /// 115s before: the queue started nothing. With nothing running, the
 /// head starts once the oldest waiting has waited `queue_wait_bound`, the
-/// head's own wait aside: a load the queue cannot end holds the line no
+/// head's own wait aside: memory the queue cannot free holds the line no
 /// longer than that.
 #[test]
-fn past_the_load_bound_with_nothing_running_the_head_starts_once_the_oldest_waited_out_the_bound() {
+fn past_the_memory_bound_with_nothing_running_the_head_starts_once_the_oldest_waited_out_the_bound() {
     let (wait, s) = (300_000, 1_000);
     let oldest = with(entry(1, 0), |a| a.worker = Some(Uuid::from_u128(9)));
     let cut = with(entry(2, 282 * s), |a| a.bound_at = Some(MIN));
     let q = Queue { entries: vec![oldest.clone(), cut.clone()], ..Queue::default() };
-    let load = Err("load: 214% of the cores, over 100%".to_string());
+    let memory = Err("memory: 70000 MiB used, over 61440 MiB".to_string());
     let starts = |id, now| {
-        let at = Reading { read_at: now, wait, order: ORDER, ..Reading::default() };
-        q.may_start(id, Ok(()), load.clone(), at, now)
+        let at = Reading { since: now, wait, order: ORDER };
+        q.may_start(id, Ok(0), memory.clone(), at, now)
     };
-    assert_eq!(starts(cut.ask.id, 300 * s), load, "the oldest has waited the bound, not past it");
+    assert_eq!(starts(cut.ask.id, 300 * s), memory, "the oldest has waited the bound, not past it");
     assert_eq!(starts(cut.ask.id, 397 * s), Ok(()), "the oldest waited past the bound: the head starts");
     assert_eq!(starts(oldest.ask.id, 397 * s).unwrap_err(), "waits behind 2");
 }

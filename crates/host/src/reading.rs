@@ -1,18 +1,23 @@
-//! The host's reading: CPU busy share over the last minute, the load
+//! The host's reading: CPU busy share over the last seconds, the load
 //! average of the last minute, free memory and free disk. Admission and the
-//! heavy-command queue decide on nothing else.
+//! heavy-command queue decide on nothing else of the host's.
 
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reading {
-    /// Percent of the CPU busy, over up to the last minute.
+    /// Percent of the CPU busy, over [`WINDOW`] where its reader has read for that long.
     pub cpu_busy: u64,
-    /// The load average of the last minute, in percent of the cores: what
-    /// waits for a core shows here, past the 100% the busy share stops at.
+    /// How long before it was read the window `cpu_busy` is over may have
+    /// begun, ms, [`WINDOW`] at least: a command started since is not yet
+    /// read as it will run.
+    pub cpu_over_ms: i64,
+    /// The host's cores.
+    pub cores: u64,
+    /// The load average of the last minute, in percent of the cores.
     pub load: u64,
     /// Percent of memory free.
     pub memory_free: u64,
@@ -25,7 +30,11 @@ pub struct Reading {
     pub disk_total: u64,
 }
 
-/// The CPU's tick samples of the last minute.
+/// How long the CPU's busy share is read over, if its reader reads as often:
+/// docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md has the measure.
+const WINDOW: Duration = Duration::from_secs(5);
+
+/// The CPU's tick samples of the last [`WINDOW`], and the one before it.
 #[derive(Default)]
 pub struct Cpu {
     samples: std::collections::VecDeque<(Instant, u64, u64)>,
@@ -33,40 +42,42 @@ pub struct Cpu {
 
 pub fn read(cpu: &mut Cpu, data: &Path) -> Reading {
     let (disk_free, disk_total) = disk(data).unwrap_or((0, 0));
-    let (cpu_busy, load) = (cpu.busy(), load().unwrap_or(0));
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as u64;
+    let ((cpu_busy, over), load) = (cpu.busy(), load(cores).unwrap_or(0));
+    let cpu_over_ms = over.max(WINDOW).as_millis() as i64;
     let (free, used) = memory();
     let (memory_free, memory_used_mib) = (free.unwrap_or(100), used.unwrap_or(0));
-    Reading { cpu_busy, load, memory_free, memory_used_mib, disk_free, disk_total }
+    Reading { cpu_busy, cpu_over_ms, cores, load, memory_free, memory_used_mib, disk_free, disk_total }
 }
 
-/// The last minute's load average, in percent of the cores; unread, none.
+/// The last minute's load average, in percent of `cores`; unread, none.
 #[allow(unsafe_code)]
-fn load() -> Option<u64> {
+fn load(cores: u64) -> Option<u64> {
     let mut avg = [0f64; 1];
     // SAFETY: getloadavg writes at most the 1 sample asked for into `avg`.
     if unsafe { libc::getloadavg(avg.as_mut_ptr(), 1) } != 1 {
         return None;
     }
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
-    Some((avg[0] * 100.0 / cores).round() as u64)
+    Some((avg[0] * 100.0 / cores as f64).round() as u64)
 }
 
 impl Cpu {
-    fn busy(&mut self) -> u64 {
+    /// The busy share, in percent, and how long it is over.
+    fn busy(&mut self) -> (u64, Duration) {
         let now = Instant::now();
         // Unread ticks (never seen) read as idle, as unread memory reads as free.
         let (busy, total) = ticks().unwrap_or_default();
         self.samples.push_back((now, busy, total));
-        while self.samples.len() > 2 && now.duration_since(self.samples[1].0).as_secs() >= 60 {
+        while self.samples.len() > 2 && now.duration_since(self.samples[1].0) >= WINDOW {
             self.samples.pop_front();
         }
         if self.samples.len() < 2 || now.duration_since(self.samples[0].0).as_millis() < 250 {
             std::thread::sleep(std::time::Duration::from_millis(300));
             return self.busy();
         }
-        let (_, b0, t0) = self.samples[0];
+        let (from, b0, t0) = self.samples[0];
         let (db, dt) = (busy.saturating_sub(b0), total.saturating_sub(t0));
-        (db.min(dt) * 100 + dt / 2).checked_div(dt).unwrap_or(0)
+        ((db.min(dt) * 100 + dt / 2).checked_div(dt).unwrap_or(0), now.duration_since(from))
     }
 }
 

@@ -512,7 +512,7 @@ async fn while_a_run_by_hand_runs_the_daemon_starts_no_idle_work_overdue_as_it_i
     let forced = cli.idle_now("web");
     let ticks = async {
         until_file(&dir.join("started")).await;
-        // Room on the host, on a reading past `heavy_settle`: the queue would start another.
+        // Room on the host: the queue would start another.
         w.host.reading.lock().unwrap().cpu_busy = 10;
         w.advance(1);
         let t = w.tick().await;
