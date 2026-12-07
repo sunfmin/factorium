@@ -45,7 +45,7 @@ impl App {
             return Ok(answer);
         };
         let (goal, listing) = (self.slimfit(&["help", "picker"])?, said.out);
-        let question = pick::question(&goal, &diff, &listing);
+        let question = pick::question(&goal, &pick::fitted(&diff, &listed), &listing);
         let quote = factorium_harness::quoted;
         let full = |functions: &[String]| {
             let mut args = args.clone();
@@ -62,7 +62,7 @@ impl App {
     /// reviewer fails, the last one's refusal, and nothing is kept.
     pub async fn worker_review_growth(&self, worker: Uuid) -> Answer {
         let (st, diff) = self.change(worker, None).await?;
-        let question = review::question(&self.slimfit(&["help", "reviewer"])?, &diff);
+        let question = review::question(&self.slimfit(&["help", "reviewer"])?, &pick::fitted(&diff, &Value::Null));
         let (serves, quote) = (format!("{}#{}", st.checkout, st.number), factorium_harness::quoted);
         self.second(&st, worker, "reviewer", &question, review::FORM, |text, t| {
             Ok(review::answer(&review::read(text)?, &serves, t, quote))

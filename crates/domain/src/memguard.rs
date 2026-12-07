@@ -2,8 +2,10 @@
 //! orca-studio.memguard), not factorium's, that past its bound on used
 //! memory kills the largest process and says so through `logger`, one line
 //! naming 杀掉. A run it kills ends red with no word of why; these lines
-//! are that word, put in the red and made a finding (ADR 0056). How they
-//! are read from the host's log is the host's (`factorium_host::memguard`).
+//! are that word, put in the red and made a finding (ADR 0056). A process
+//! it names again lived on past its kill: its lines are one [`Process`]
+//! (ADR 0065). How they are read from the host's log is the host's
+//! (`factorium_host::memguard`).
 
 use serde::{Deserialize, Serialize};
 
@@ -24,13 +26,56 @@ pub struct Kill {
 }
 
 impl Kill {
-    /// One line: when, the pid, the program (its command's first word, without its directory) and
-    /// its size, and the host's use.
+    /// Its command's first word, without its directory.
+    pub fn program(&self) -> &str {
+        self.command.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("")
+    }
+
+    /// One line: when, the pid, the program and its size, and the host's use.
     pub fn line(&self) -> String {
-        let process = self.command.split_whitespace().next().unwrap_or("").rsplit('/').next().unwrap_or("");
-        let (time, pid, mib, used) = (&self.time, self.pid, self.mib, self.used_mib);
+        let (time, pid, process, mib, used) = (&self.time, self.pid, self.program(), self.mib, self.used_mib);
         format!("{time} pid {pid} {process} ({mib} MB; the host {used} MB used)")
     }
+}
+
+/// One process the guard named, once or again: a kill that did not take
+/// leaves it running, and the guard names it at its next pass.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Process {
+    /// Its first and last kill (the same when named once), how often the
+    /// guard named it, and the largest size it counted of it, MB.
+    pub first: Kill,
+    pub last: Kill,
+    pub count: usize,
+    pub mib: u64,
+}
+
+impl Process {
+    /// One line: the first kill, and, named again, how often, until when,
+    /// the size it reached, and that the kill did not take.
+    pub fn line(&self) -> String {
+        let first = self.first.line();
+        if self.count == 1 {
+            return first;
+        }
+        let (count, last, mib) = (self.count, &self.last.time, self.mib);
+        format!("{first}, named {count} times until {last}, to {mib} MB: the guard's kill did not take")
+    }
+}
+
+/// `kills` as the processes they name, in the order of their first kill:
+/// one process per pid and program.
+pub fn processes(kills: &[Kill]) -> Vec<Process> {
+    let mut sorted: Vec<&Kill> = kills.iter().collect();
+    sorted.sort_by_key(|k| k.at);
+    let mut out: Vec<Process> = Vec::new();
+    for k in sorted {
+        match out.iter_mut().find(|p| p.first.pid == k.pid && p.first.program() == k.program()) {
+            Some(p) => (p.last, p.count, p.mib) = (k.clone(), p.count + 1, p.mib.max(k.mib)),
+            None => out.push(Process { first: k.clone(), last: k.clone(), count: 1, mib: k.mib }),
+        }
+    }
+    out
 }
 
 /// What a red says of `kills` during its run, or of why they could not be
@@ -40,7 +85,7 @@ pub fn said(kills: &Result<Vec<Kill>, String>) -> String {
         Ok(kills) => kills,
         Err(why) => return format!("\n{}", unread(why)),
     };
-    let lines: Vec<String> = kills.iter().map(Kill::line).collect();
+    let lines: Vec<String> = processes(kills).iter().map(Process::line).collect();
     if lines.is_empty() {
         return String::new();
     }
