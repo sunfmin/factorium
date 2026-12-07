@@ -7,13 +7,11 @@ Status: accepted. Adds to [ADR 0011](0011-resources-queue-shortest-hold-first.md
 On 2026-12-04 the host's Docker, a colima VM, died twice while `colima
 list` still said `Running`. Its hostagent's process outlived the VM's,
 so nothing in colima's own answer changed. Both times the first sign was
-a red: a worker's runs, then a landing's gate in a sample that needs
-Postgres. The second time the VM's process exited at 21:31 and the watch
-restarted it at 22:49, 78 minutes later.
+a red, a worker's, then a landing's gate. The second time the watch
+restarted it 78 minutes after the VM's process exited.
 
 A gate red for a dead Docker blames the landing for the host. The queue
-already holds an entry for what it asks (a full resource); a resource
-that is not there is held the same way.
+already holds an entry for a full resource; one not there is held alike.
 
 ## Decision
 
@@ -28,12 +26,28 @@ that is not there is held the same way.
   one (`waits for docker, which is down: …`), as it passes over one
   waiting for a full resource. Entries already running are left alone.
 - A down resource's repair runs beside the ticks, once in a down episode,
-  while no running entry holds it; a restart of the daemon waits for it to
-  end. Held, it waits for the holder: the holder may be using it, and only
-  the watch can judge that.
+  after 3 failed probes in a row (one a tick; a pass starts the count
+  again; the down record keeps it across a restart), while no running
+  entry holds it: the holder may be using it, and only the watch can judge
+  that. A restart of the daemon waits for the repair to end.
 - doctor names a down resource from its first tick down: since when, what
-  its probe said, its repair's state, how many wait. The finding goes when
-  a tick's probe finds it up.
+  its probe said, its repair's state (with how many of the 3 probes have
+  failed), how many wait, until a tick's probe finds it up.
+
+### Three failed probes before a repair
+
+On 2026-12-07 `docker` was repaired 14 times, 13 on the first
+failed probe, each for "it ran past 10 s", while the host's load was often
+over 50 on 18 cores. One timeout does not tell a dead VM from a busy host;
+both happen (the 14th went from "it ran past 10 s" at 21:33 to "Cannot
+connect to the Docker daemon" at 21:46).
+
+A repair of a Docker only slow ends every container on the host: four red
+gates of another repo that day ended within a minute of one. So a timeout
+and a refused connection count alike (telling them apart would make
+factorium read a probe's exit), and the probe's limit stays (a longer one
+makes each tick wait longer on a dead Docker), at the cost of two ticks
+more before a dead VM's repair.
 
 ## Consequences
 

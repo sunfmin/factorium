@@ -382,9 +382,41 @@ pub struct Down {
     pub since: i64,
     /// What its probe last said.
     pub why: String,
+    /// How many of its probes have failed in a row, up to [`PROBES_BEFORE_REPAIR`]: its repair
+    /// waits for that many. A record from before the count was kept reads as one.
+    #[serde(default = "one_failed")]
+    pub failed: u32,
     /// Its repair, once one started in this episode: one at most.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repair: Option<Repair>,
+}
+
+/// How many probes in a row fail before a down resource's repair starts: one probe past its
+/// limit does not tell a busy host from a dead VM, and a repair of a Docker only slow ends every
+/// container on the host. A passing probe makes it up and starts the count again.
+pub const PROBES_BEFORE_REPAIR: u32 = 3;
+
+fn one_failed() -> u32 {
+    1
+}
+
+impl Down {
+    /// Down from now, for `why`: its first failed probe.
+    pub fn new(since: i64, why: String) -> Down {
+        Down { since, why, failed: 1, repair: None }
+    }
+
+    /// Its probe failed again, saying `why`: counted up to [`PROBES_BEFORE_REPAIR`], so a long
+    /// episode records no change each tick.
+    pub fn failed_again(&mut self, why: String) {
+        self.why = why;
+        self.failed = (self.failed + 1).min(PROBES_BEFORE_REPAIR);
+    }
+
+    /// Whether enough probes in a row have failed for its repair.
+    pub fn repair_due(&self) -> bool {
+        self.failed >= PROBES_BEFORE_REPAIR
+    }
 }
 
 /// A down resource's repair: when it started, and how it ended once it did.
