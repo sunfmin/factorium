@@ -17,7 +17,7 @@ heavy commands (builds, test suites, gates), and a time a gate compares
   The accounts' windows hold a start too.
   No concurrency number.
 - The resource `host` is the heavy queue: every gate run, a worker's
-  `worker exclusive`, a program's `heavy run`. It starts each when the
+  `worker exclusive` (but a `brew upgrade` of nothing newer), a program's `heavy run`. It starts each when the
   host has room (CPU, memory, disk) for its cost (ADR 0059); it never starves the oldest (alone, it waits for `memory_used_max_mib` at most `queue_wait_bound`: ADR 0056), and ends one that holds others up past the hold bound, an urgent issue's too; a worker's `worker hold` never (ADR 0011).
 - A run is ended whole, by one path whoever ends it: each step in a
   session of its own, TERM then KILL; an unqueued run's waiter answers `unqueued`.

@@ -537,6 +537,15 @@ impl FakeBrew {
                 Some(v) => text(true, format!("{formula} {v}\n")),
                 None => text(false, String::new()),
             },
+            // Fails naming each outdated; one no tap has, it cannot answer; one not installed is not outdated.
+            ["outdated", "--quiet", named @ ..] => {
+                let known = |f: &&str| self.tap.contains_key(*f) || self.installed.contains_key(*f);
+                let newer = |f: &&&str| {
+                    self.installed.get(**f).is_some_and(|v| self.tap.get(**f).is_some_and(|tapped| tapped != v))
+                };
+                let outdated: String = named.iter().filter(newer).map(|f| format!("{f}\n")).collect();
+                text(outdated.is_empty() && named.iter().all(known), outdated)
+            }
             ["upgrade", _] if !self.installed.contains_key(&formula) => text(false, String::new()),
             ["install" | "upgrade", _] if self.refuses.is_some() => {
                 Said { ok: false, out: String::new(), err: self.refuses.clone().unwrap() }
