@@ -29,7 +29,7 @@ async fn declares(w: &World, steps: &[String], every: u64, limit: u64) -> PathBu
 /// said. Between ticks it waits for the run's steps to end, so it ticks a
 /// few times, not once per turn of a spin: one tick starts it, the next
 /// finds it ended.
-async fn ended(w: &World) -> Value {
+pub(crate) async fn ended(w: &World) -> Value {
     let ticks = async {
         for _ in 0..3 {
             if let Some(v) = w.tick().await.idle.into_iter().find(|v| v.get("green").is_some()) {
@@ -117,6 +117,8 @@ async fn a_tick_while_overdue_idle_work_runs_leaves_it_and_its_work_dir_be() {
     w.push_by_hand("web", "main", "factorium.toml", &format!("[idle]\ntasks = {line:?}\nevery = 60\nlimit = 60\n"));
     w.git(&web, &["fetch", "-q", "origin"]).unwrap();
     w.app.settings_set(Some("tasks_bound"), Some(600)).await.unwrap();
+    // At 08:00 the tasks window is closed: off, it holds nothing here (tasks_window.rs tests it).
+    w.app.settings_set_given(Some("tasks_window"), Some("off")).await.unwrap();
     w.host.reading.lock().unwrap().cpu_busy = 99;
     w.advance(1);
     assert!(started(&w.tick().await.idle));
@@ -250,7 +252,7 @@ async fn idle_work_refused_its_start_leaves_the_queue_as_it_found_it() {
 }
 
 /// What slimfit's `next --all` answers with tasks of each `(kind, file)`.
-fn next(tasks: &[(&str, &str)]) -> String {
+pub(crate) fn next(tasks: &[(&str, &str)]) -> String {
     let task = |(kind, file): &(&str, &str)| {
         let summary = format!("{file}: 316 lines, changed in 28 commits in 90 days");
         json!({ "kind": kind, "files": [file], "summary": summary, "steps": "Deepen it.", "accept": "slimfit check" })
@@ -262,7 +264,7 @@ fn next(tasks: &[(&str, &str)]) -> String {
 /// A checkout `web` whose idle work's tasks line reads slimfit 0.1.16, then
 /// what the file it answers holds, at most once a minute. No kit: no worker
 /// takes what is filed, so the host stays idle.
-async fn finds_tasks(w: &World) -> PathBuf {
+pub(crate) async fn finds_tasks(w: &World) -> PathBuf {
     let web = w.checkout("web").await;
     let answer = w.dir.join("next.json");
     let line = format!("echo slimfit 0.1.16 && cat '{}'", answer.display());
@@ -344,6 +346,8 @@ async fn a_landed_task_is_held_back_until_its_landing_is_in_the_tip_read() {
     // a promotion would have it.
     w.git(&w.dir.join("edit"), &["push", "-q", "origin", "main:proving"]).unwrap();
     w.kit().await;
+    // At 08:00 the tasks window is closed: off, it holds nothing here (tasks_window.rs tests it).
+    w.app.settings_set_given(Some("tasks_window"), Some("off")).await.unwrap();
     std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
     w.run().idle_now("web").await.unwrap();
     // #2 keeps the checkout busy, so only the hand promotes.
@@ -366,6 +370,8 @@ async fn tasks_overdue_by_tasks_bound_are_filed_on_a_host_never_idle() {
     let answer = finds_tasks(&w).await;
     std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
     w.app.settings_set(Some("tasks_bound"), Some(600)).await.unwrap();
+    // At 08:00 the tasks window is closed: off, it holds nothing here (tasks_window.rs tests it).
+    w.app.settings_set_given(Some("tasks_window"), Some("off")).await.unwrap();
     // No room on the host, ever: it is never idle.
     w.host.reading.lock().unwrap().cpu_busy = 99;
     w.advance(1);

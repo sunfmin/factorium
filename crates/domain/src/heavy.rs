@@ -284,6 +284,13 @@ impl Window {
         (since < len).then_some(since)
     }
 
+    /// When it next opens at or after `now`, ms: `now` while it is open.
+    pub fn opens_at(&self, now: i64) -> i64 {
+        let day = DAY_MIN * 60_000;
+        let since = (now + i64::from(self.offset - self.from as i32) * 60_000).rem_euclid(day);
+        if self.open_for(now).is_some() { now } else { now + day - since }
+    }
+
     /// As the owner names it: `22:00-07:00`.
     pub fn shown(&self) -> String {
         let hm = |m: u32| format!("{:02}:{:02}", m / 60, m % 60);

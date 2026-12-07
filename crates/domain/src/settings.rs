@@ -104,6 +104,7 @@ settings! {
     OwnerChatBound "owner_chat_bound" 1800 "a turn of the owner chat (`owner_chat_dir`) running this long is interrupted, its terminal left open, and the owner told so with what it had said";
     ; text:
     FeishuOwner "feishu_owner" None, "the owner's Feishu open_id (`ou_…`): each ask and the owner's part of each watch report go to him there as a card at once, and the Decided records in a daily digest; unset (`\"\"`), nothing is sent";
+    TasksWindow "tasks_window" Some("00:00-08:00"), "an issue idle work filed (one carrying its `task`, not a promotion's mutants issue) starts only within this daily window, HH:MM-HH:MM in the host's local time (it may pass midnight), and after the other ready issues; outside it, it stays ready, held by the window, as doctor's `ready` says with when it opens, and the tasks line run past `every` and `tasks_bound` waits for it; none urgent is held, nor one an open issue the window does not hold waits for, nor one already started; `off`: nothing is held";
     DigestAt "digest_at" Some("08:30"), "the daily digest of Decided records is sent at this time of day, HH:MM, in the host's local time";
     OwnerChatDir "owner_chat_dir" None, "the directory, absolute, where the owner's Feishu messages that quote no card are answered: each chat's turns typed into one interactive Claude Code session there, in an Orca terminal of its own he can watch and type in, resumed until he says `/new`, its answer replied on Feishu; unset (`\"\"`), the bot replies that he is to quote a card";
 }
@@ -142,6 +143,9 @@ impl Text {
             Text::DigestAt if crate::when::minute_of_day(v).is_none() => {
                 Err(format!("`{v}` is no time of day: give one as HH:MM, e.g. 08:30"))
             }
+            Text::TasksWindow if v != OFF && crate::when::window(v).is_err() => Err(format!(
+                "`{v}` is no window such as `00:00-08:00`, nor `off`: two times of day, HH:MM, that differ"
+            )),
             Text::OwnerChatDir if !v.starts_with('/') => {
                 Err(format!("`{v}` is no absolute directory: give one as /Users/…"))
             }
@@ -149,6 +153,9 @@ impl Text {
         }
     }
 }
+
+/// The value of `tasks_window` that holds nothing.
+const OFF: &str = "off";
 
 /// What a setting's value counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,6 +251,13 @@ impl Settings {
     /// A time setting, in ms.
     pub fn ms(&self, time: Time) -> i64 {
         self.get(S::Time(time)) as i64 * 1000
+    }
+
+    /// The daily window idle work's issues start in (`tasks_window`), on a
+    /// host `offset` minutes east of UTC; none: `off`.
+    pub fn tasks_window(&self, offset: i32) -> Option<crate::heavy::Window> {
+        let (from, to) = crate::when::window(self.text(Text::TasksWindow).filter(|v| *v != OFF)?).ok()?;
+        Some(crate::heavy::Window { from, to, offset })
     }
 
     /// How each resource's queue is ordered: `starve_bound`, `hold_default`

@@ -7,7 +7,8 @@
 //! next idle window runs it again. What is idle work's own is here: what is
 //! due, its clone, the tasks a run's `tasks` line prints, filed as issues
 //! before it is recorded, and the record. Tasks overdue by `tasks_bound` run
-//! without an idle host, and only them: such a run yields to nothing.
+//! without an idle host, and only them, within the tasks window (ADR 0014):
+//! such a run yields to nothing.
 //! `factorium idle` runs it all now, in its own process, waiting its turn:
 //! it too yields to nothing, and is recorded and files its tasks the same way.
 
@@ -119,7 +120,7 @@ impl App {
     /// on here (`checkout edit --no-idle` turns it off), if none runs: due
     /// `every` after the last run while the host is idle, or sooner once the
     /// base moved past a red last run's tip, or its tasks alone
-    /// once overdue by `tasks_bound`, idle or not.
+    /// once overdue by `tasks_bound`, idle or not, while the tasks window is open.
     pub(crate) async fn idle_start(
         &self,
         checkouts: &[Checkout],
@@ -134,6 +135,9 @@ impl App {
         let workers: Vec<_> = live.iter().map(|w| w.state.status).collect();
         let at = heavy::Reading { host: load.reading(), at: self.now(), settings: settings.clone() };
         let idle = load.queue.idle(&workers, &at).is_ok();
+        // Overdue tasks run only while the tasks window is open: their issues start only then.
+        let window = settings.tasks_window(self.clock.offset_min(self.now()));
+        let night = window.is_none_or(|w| w.open_for(self.now()).is_some());
         // Due by what the base declared as last fetched: no fetch while none is due.
         let mut due = Vec::new();
         for c in checkouts.iter().filter(|c| !c.idle_off) {
@@ -142,7 +146,8 @@ impl App {
                 continue;
             };
             let (state, every) = (self.state::<Idles>(idle_id(&c.name)).await?, work.every as i64 * 1000);
-            let overdue = work.tasks.is_some() && state.passed(every + settings.ms(Time::TasksBound), self.now());
+            let overdue =
+                work.tasks.is_some() && state.passed(every + settings.ms(Time::TasksBound), self.now()) && night;
             // A base that cannot be read has not moved.
             let last_tip = state.last.as_ref().map(|r| r.tip.clone()).unwrap_or_default();
             let tip = git.sha(&c.fetched_base()).unwrap_or(last_tip);

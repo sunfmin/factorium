@@ -92,6 +92,7 @@ mod stall;
 mod start;
 mod state;
 mod steps;
+mod tasks_window;
 mod terminals;
 mod told;
 mod tracker;

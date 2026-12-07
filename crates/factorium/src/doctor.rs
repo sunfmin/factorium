@@ -304,7 +304,7 @@ impl App {
             // one a parked worker of its checkout waits for (it starts past the cap).
             "capped": seen.ready.capped(),
             // Each ready issue no worker holds, of a listed checkout, in the order the tick starts them, and what
-            // holds it (`holds`, each its `kind`: claim, blocker, not before, cap, kit, role, memory, disk; and
+            // holds it (`holds`, each its `kind`: claim, blocker, not before, window (idle work's issue outside `tasks_window`, naming when it opens; no finding), cap, kit, role, memory, disk; and
             // `why`): none, it may start now.
             "ready": ready,
             // Ready issues parked until their time (ms, and in UTC): none starts before it.

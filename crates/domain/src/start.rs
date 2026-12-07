@@ -4,13 +4,14 @@
 //! the rule.
 //!
 //! The order (ADR 0020): the urgent first, then those that start ahead (a
-//! promotion's mutants issue), then the ordinary order: the checkout with the
-//! fewest live workers first; among those, one a live worker of its checkout
+//! promotion's mutants issue), then the ordinary order: idle work's issues
+//! the tasks window holds last (ADR 0014); the checkout with the fewest live
+//! workers first; among those, one a live worker of its checkout
 //! waits for (parked behind it); then the one ready longest; then by checkout
 //! and number, so the order is total.
 //!
 //! What holds one, in turn: its own waits (a claim, an open blocker, its
-//! time), each named; else its checkout's cap (`workers_per_checkout` live
+//! time, the tasks window while it is closed), each named; else its checkout's cap (`workers_per_checkout` live
 //! workers, parked ones among them), which holds none urgent, starting ahead
 //! or waited for by a live worker of its own checkout (else its parked
 //! workers hold the place it needs, ADR 0057); else admission (the host's
@@ -23,6 +24,7 @@ use std::fmt::Display;
 use serde::{Deserialize, Serialize};
 
 use crate::admission::{self, Reading};
+use crate::heavy::Window;
 use crate::issue::{On, urgent_first};
 use crate::settings::Settings;
 use crate::tracker::IssueRow;
@@ -37,6 +39,8 @@ pub enum Kind {
     Blocker,
     /// Its time has not come.
     NotBefore,
+    /// Idle work filed it, and the tasks window is closed.
+    Window,
     /// Its checkout runs `workers_per_checkout` live workers.
     Cap,
     /// No harness or account can start it now.
@@ -56,6 +60,7 @@ impl Kind {
             Kind::Claim => "claim",
             Kind::Blocker => "blocker",
             Kind::NotBefore => "not before",
+            Kind::Window => "window",
             Kind::Cap => "cap",
             Kind::Kit => "kit",
             Kind::Role => "role",
@@ -111,6 +116,9 @@ pub struct Ready {
     pub blockers: Vec<String>,
     /// Not to start before then (ms), if set.
     pub not_before: Option<i64>,
+    /// Whether the tasks window holds it while it is closed ([`by_window`]).
+    #[serde(default)]
+    pub by_window: bool,
 }
 
 impl Ready {
@@ -119,8 +127,14 @@ impl Ready {
         format!("{}#{}", self.row.checkout, self.row.number)
     }
 
-    /// Its own waits at `now` (a claim, its blockers, its time), each named.
-    fn waits(&self, now: i64) -> Vec<Reason> {
+    /// The tasks `window`, if it holds it at `now`: closed, and it is one it holds.
+    fn windowed(&self, now: i64, window: Option<Window>) -> Option<Window> {
+        window.filter(|w| self.by_window && w.open_for(now).is_none())
+    }
+
+    /// Its own waits at `now` (a claim, its blockers, its time, the tasks
+    /// `window` closed), each named.
+    fn waits(&self, now: i64, window: Option<Window>) -> Vec<Reason> {
         let issue = self.issue();
         let mut why = Vec::new();
         if let Some(c) = &self.claim {
@@ -131,6 +145,11 @@ impl Ready {
         }
         if let Some(at) = self.not_before.filter(|at| *at > now) {
             why.push(Reason::new(Kind::NotBefore, format!("{issue} waits until {}", crate::when::utc(at))));
+        }
+        if let Some(w) = self.windowed(now, window) {
+            let opens = crate::when::local(w.opens_at(now), i64::from(w.offset) * 60);
+            let what = format!("{issue}, idle work's task, starts only within `tasks_window` {}", w.shown());
+            why.push(Reason::new(Kind::Window, format!("{what}: it opens at {opens}")));
         }
         why
     }
@@ -231,7 +250,8 @@ impl Verdicts {
 }
 
 /// The verdicts on `ready`, the `live` workers holding what they do of each
-/// checkout, its cap `cap`, at `now`, the host read as `reading`; `ask`
+/// checkout, its cap `cap`, at `now`, the tasks window `window` (none: off),
+/// the host read as `reading`; `ask`
 /// answers what the kit and the role hold of an issue nothing else holds
 /// (a [`Kind::Kit`] reason, [`Reason::role`]).
 #[allow(clippy::too_many_arguments)]
@@ -241,17 +261,28 @@ pub async fn decide<E>(
     cap: u64,
     reading: &Reading,
     s: &Settings,
-    now: i64,
+    (now, window): (i64, Option<Window>),
     until: Until,
     mut ask: impl AsyncFnMut(&Ready) -> Result<Vec<Reason>, E>,
 ) -> Result<Verdicts, E> {
     let mut ready = ready;
     ready.sort_by_cached_key(|r| {
-        let r = &r.row;
-        (live.on(&r.checkout), !live.awaits(r), r.ready_at, r.checkout.clone(), r.number)
+        (
+            r.by_window && window.is_some(),
+            live.on(&r.row.checkout),
+            !live.awaits(&r.row),
+            r.row.ready_at,
+            r.row.checkout.clone(),
+            r.row.number,
+        )
     });
     // The ordinary order, each with whether it is urgent or waits for anything: what an urgent start goes ahead of.
-    let waits = |r: &Ready| r.row.urgent || !r.blockers.is_empty() || r.not_before.is_some_and(|at| at > now);
+    let waits = |r: &Ready| {
+        r.row.urgent
+            || !r.blockers.is_empty()
+            || r.not_before.is_some_and(|at| at > now)
+            || r.windowed(now, window).is_some()
+    };
     let ordinary: Vec<(String, bool)> = ready.iter().map(|r| (r.issue(), waits(r))).collect();
     urgent_first(&mut ready, |r| r.row.ahead);
     urgent_first(&mut ready, |r| r.row.urgent);
@@ -259,7 +290,7 @@ pub async fn decide<E>(
     let mut all = Vec::new();
     let mut ahead_of = Vec::new();
     for r in ready {
-        let waits = r.waits(now);
+        let waits = r.waits(now, window);
         let holds = if !waits.is_empty() {
             waits
         } else if capped(&live, &r.row, cap) {
@@ -326,4 +357,41 @@ impl Live {
 /// and its checkout runs `cap` live workers or more.
 fn capped(live: &Live, issue: &IssueRow, cap: u64) -> bool {
     !issue.urgent && !issue.ahead && !live.awaits(issue) && live.on(&issue.checkout) as u64 >= cap
+}
+
+/// Whether `issue` may wait for the tasks window: idle work filed it (it
+/// carries its task, not a promotion's mutants issue's), it is not urgent,
+/// and no worker holds it.
+pub fn may_wait(issue: &crate::issue::Issue) -> bool {
+    let task = issue.task.as_ref();
+    task.is_some() && !crate::mutants::ahead(task) && !issue.urgent && issue.worker.is_none()
+}
+
+/// An open issue as the tasks window reads it: whether it may wait for the
+/// window ([`may_wait`]), and the issues it waits for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Open {
+    pub issue: (String, u64),
+    pub task: bool,
+    pub waits: Vec<(String, u64)>,
+}
+
+/// The open issues the tasks window holds while it is closed: each that may
+/// wait for it ([`Open::task`]), unless an open issue the window does not
+/// hold waits for it.
+pub fn by_window(open: &[Open]) -> BTreeSet<(String, u64)> {
+    let mut held: BTreeSet<_> = open.iter().filter(|o| o.task).map(|o| o.issue.clone()).collect();
+    loop {
+        let freed: Vec<_> = (open.iter().filter(|o| !held.contains(&o.issue)))
+            .flat_map(|o| &o.waits)
+            .filter(|w| held.contains(*w))
+            .cloned()
+            .collect();
+        if freed.is_empty() {
+            return held;
+        }
+        for w in freed {
+            held.remove(&w);
+        }
+    }
 }
