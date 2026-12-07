@@ -532,6 +532,17 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     assert_eq!(hook("factorium spent --since 24h && factorium doctor", true), Some(0), "the worker's reads");
     assert_eq!(hook("factorium spent factorium 198..222 && factorium workers && factorium changes", true), Some(0));
     assert_eq!(hook("factorium decided D1 --overrule x", true), Some(2));
+    // Any command's help changes nothing: a worker reads it, but not the command it describes.
+    for help in ["factorium help settings", "factorium settings --help", "factorium issue close -h", "factorium help"] {
+        assert_eq!(hook(help, true), Some(0), "{help}");
+    }
+    for owner in [
+        "factorium settings",
+        "factorium settings owner_chat_dir /x",
+        "factorium worker exclusive -- x && factorium settings -- --help",
+    ] {
+        assert_eq!(hook(owner, true), Some(2), "{owner}");
+    }
     assert_eq!(hook("git push origin HEAD", true), Some(2));
     // Only what runs as a command counts: a word that names factorium is no command.
     assert_eq!(hook("cargo test -p factorium && factorium worker exclusive -- make", true), Some(0));

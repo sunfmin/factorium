@@ -103,3 +103,31 @@ fn worker_s_help_names_the_owner_commands_a_worker_runs() {
     };
     assert!(refused("issue comment") && refused("issue close"), "a worker writes only its own issue");
 }
+
+/// `settings --help` says what it answers: the fields of each setting (the
+/// ones it answers, and only those), `value` null while a text setting is
+/// unset with no default, and every text setting named as text.
+#[tokio::test]
+async fn settings_help_says_what_it_answers() {
+    use factorium_domain::settings::{Setting, Text};
+    let w = crate::fixture::World::new();
+    let help = cli::manual().command_help(&["settings"]).unwrap();
+    let shape = help.split_once("Each is `{").and_then(|(_, r)| r.split_once("}`")).expect("the fields").0;
+    let mut named: Vec<&str> = shape.split(", ").map(|f| f.trim_matches('"')).collect();
+    let all = w.app.settings_set(None, None).await.unwrap();
+    assert!(all.is_array(), "with no name, a list: {all}");
+    let unset = w.app.settings_set(Some("owner_chat_dir"), None).await.unwrap();
+    assert!(unset["value"].is_null(), "an unset text setting with no default: {unset}");
+    let mut answered: Vec<&str> = unset.as_object().unwrap().keys().map(String::as_str).collect();
+    named.sort();
+    answered.sort();
+    assert_eq!(named, answered, "`settings --help` names other fields than it answers:\n{help}");
+    assert!(help.contains("`null` while it is unset with no default"), "{help}");
+    let text = help.split_once("(`unit` `text`: ").and_then(|(_, r)| r.split_once(')')).expect("the text settings").0;
+    for t in Text::all() {
+        assert!(text.contains(&format!("`{}`", t.name())), "`{}` is not named as text: {text}", t.name());
+    }
+    for s in Setting::all() {
+        assert!(!text.contains(&format!("`{}`", s.name())), "`{}` is named as text: {text}", s.name());
+    }
+}

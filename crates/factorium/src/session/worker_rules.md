@@ -104,4 +104,5 @@ Your brief (the file you were handed) says what the issue is.
 - You may run only `factorium worker …` commands of factorium (`worker
   file` among them), and its reads that change nothing: of the tracker,
   `issue show` and `issue list`; of the host, `spent`, `doctor`,
-  `workers` and `changes`.
+  `workers` and `changes`; and any command's help, `factorium help
+  <command>` or `factorium <command> --help`.
