@@ -18,7 +18,9 @@ use crate::worker::Status;
 use crate::{command, id, no};
 
 pub mod queue;
+mod seen;
 use queue::{Held, Holds, Queued, Room};
+pub use seen::Seen;
 
 pub fn queue_id() -> Uuid {
     id("heavy")

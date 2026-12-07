@@ -299,7 +299,7 @@ pub struct Found {
 
 impl Found {
     /// A finding the watch starts rounds for, nothing said of it yet.
-    pub fn new(key: String, what: String, fix: &str) -> Self {
+    pub fn new(key: String, what: String, fix: impl Into<String>) -> Found {
         Found { key, what, fix: fix.into(), heard: Vec::new(), quiet: false }
     }
 }
