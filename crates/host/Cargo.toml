@@ -1,6 +1,6 @@
 [package]
 name = "factorium-host"
-description = "The host's effects for factorium: git, Orca terminals, commands with limits, readings, processes, stablehand, Homebrew"
+description = "The host's effects for factorium: git, Orca terminals, commands with limits, readings, processes, stablehand, Homebrew, lightbox"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,8 @@ test = false
 doctest = false
 
 [dependencies]
+# lightbox's inbox is read straight into the domain's `Waiting`, its one shape.
+factorium-domain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 libc = "0.2"

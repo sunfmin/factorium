@@ -3,39 +3,26 @@
 //! digest, and doctor's `reviews`. A lightbox missing or failing sends nothing that day;
 //! doctor says why.
 
-use std::time::Duration;
-
 use factorium_domain::inbox::{self, Waiting};
 use factorium_domain::notice::{Key, Notice};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::when;
+use factorium_host::lightbox::{Lightbox, Unread};
 use serde_json::{Value, json};
 
 use crate::feishu::Feishu;
 use crate::{Answer, App};
 
-/// The program every read runs.
-const LIGHTBOX: &str = "lightbox";
-/// How long a read may take before it is ended, and the inbox unread this pass.
-const LIMIT: Duration = Duration::from_secs(10);
 /// The day of the week a quiet project gets its line: Monday.
 const WEEKLY: i64 = 1;
 
 impl App {
     /// What `lightbox inbox` answers now, or why factorium reads nothing of it.
     pub(crate) fn inbox(&self) -> Result<Vec<Waiting>, String> {
-        let programs = self.host.programs();
-        if !programs.found(LIGHTBOX) {
-            return Err("lightbox is not on PATH: no inbox card or look is sent".into());
-        }
-        let said = programs
-            .run_within(LIGHTBOX, &["inbox"], LIMIT)
-            .ok_or_else(|| format!("`lightbox inbox` did not answer within {}s", LIMIT.as_secs()))?;
-        if !said.ok {
-            let out = [said.err.trim(), said.out.trim()].into_iter().find(|s| !s.is_empty()).unwrap_or_default();
-            return Err(format!("`lightbox inbox` failed: {out}"));
-        }
-        inbox::read(&said.out)
+        Lightbox(self.host.programs()).inbox().map_err(|unread| match unread {
+            Unread::Missing => "lightbox is not on PATH: no inbox card or look is sent".into(),
+            Unread::Failed(why) => why,
+        })
     }
 
     /// The inbox's notices this tick, queued: a look at each review an agent waits on, once

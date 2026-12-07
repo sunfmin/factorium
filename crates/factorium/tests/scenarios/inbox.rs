@@ -1,7 +1,7 @@
 //! The owner's inbox on lightbox (docs/adr/0055): a daily card with the digest, a line a
 //! project, no picture and no link; a project quiet past `inbox_quiet` only on Monday's; a
 //! look at each review an agent waits on, at once and once; and a lightbox missing, no card
-//! and doctor saying why. lightbox is the stand-in's (`fakes::FakeLightbox`).
+//! and doctor saying why. lightbox is the stand-in's (`fixture/lightbox.rs`).
 
 use factorium::host::Clock;
 use serde_json::{Value, json};
