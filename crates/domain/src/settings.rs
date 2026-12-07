@@ -78,7 +78,7 @@ settings! {
     HotFor "hot_for" 120 "a share held this long makes a worker hot";
     SilentBound "silent_bound" 1800 "a worker idle this long without done, or hung with its turn open, goes to the watch";
     HoldBound "hold_bound" 1800 "a heavy command holding others up this long is ended";
-    StallBound "stall_bound" 600 "a heavy queue that starts nothing, or a landing no gate runs for on a line that has not moved, this long goes to the watch";
+    StallBound "stall_bound" 600 "a heavy queue that starts nothing, or a landing no fast gate runs or waits for on a line that has not moved, this long goes to the watch";
     PromotionBound "promotion_bound" 3600 "the oldest unpromoted landing waits at most this long";
     MutantsBound "mutants_bound" 1800 "a promotion waits at most this long, from its filing, for the issue that picks and runs the mutants of what it promotes, where slimfit holds them at the base";
     CutBound "cut_bound" 86400 "the oldest uncut promotion waits at most this long";
