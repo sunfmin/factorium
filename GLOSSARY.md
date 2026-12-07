@@ -89,6 +89,10 @@ Each command's `--help` says how it works; the ADRs say why.
   answer applied once as his command
   ([ADR 0041](docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md)).
 
+  The tick only queues a notice, or a card's replacement; the sender, one
+  task beside the ticks, calls Feishu
+  ([ADR 0059](docs/adr/0059-the-calls-to-feishu-run-beside-the-ticks.md)).
+
   An answer that acted on an issue is then followed on it, and replied to
   once each with who took it, its worker's first comment, and how it
   ended, or that none took it in `follow_bound`

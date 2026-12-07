@@ -284,7 +284,11 @@ async fn a_quoted_reply_applied_whose_reply_feishu_refuses_stands_and_is_not_app
     let t = w.tick().await;
     let heard = t.heard.iter().find(|h| h["message"] == "om_m1").expect("the reply heard");
     assert!(heard["did"].is_string(), "{heard}");
-    assert!(t.notices.iter().any(|h| h["failed"] == "ack:om_m1"), "its reply fails, kept to try again: {:?}", t.notices);
+    assert!(
+        t.notices.iter().any(|h| h["failed"] == "ack:om_m1"),
+        "its reply fails, kept to try again: {:?}",
+        t.notices
+    );
     assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
     assert!(w.replies().is_empty());
 

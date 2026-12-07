@@ -42,7 +42,7 @@ impl App {
     /// each; and, `due` the digest's slot when it was cut this tick, the daily inbox card.
     pub(crate) async fn notify_inbox(&self, feishu: &Feishu<'_>, settings: &Settings, due: Option<i64>) -> Answer<()> {
         let Ok(waiting) = self.inbox() else { return Ok(()) };
-        let looks = inbox::looks(&waiting).into_iter().map(|l| (Key::Look(l.awaited.review), Notice::Look(l)));
+        let looks = inbox::looks(&waiting).map(|l| (Key::Look(l.awaited.review), Notice::Look(l)));
         self.queue(looks.collect()).await?;
         let Some(slot) = due else { return Ok(()) };
         let weekly = when::weekday(slot, feishu.offset) == WEEKLY;
