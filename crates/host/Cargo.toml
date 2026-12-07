@@ -1,6 +1,6 @@
 [package]
 name = "factorium-host"
-description = "The host's effects for factorium: git, Orca terminals, commands with limits, readings, processes, stablehand, Homebrew"
+description = "The host's effects for factorium: git, Orca terminals, commands with limits, readings, processes, stablehand, Homebrew, the memory guard's log"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,8 @@ test = false
 doctest = false
 
 [dependencies]
+# The memory guard's kills it reads from the log are the domain's.
+factorium-domain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 libc = "0.2"
