@@ -210,7 +210,7 @@ impl App {
     async fn pass(&self, steps: &mut Steps) -> Answer<Tick> {
         let mut t = Tick::default();
         steps.begin("settling the store", self.now());
-        self.engine.settle().await?;
+        self.settle().await?;
         let settings = self.settings().await?;
         steps.begin("idle work's check and closing landed and finished issues", self.now());
         // The live workers, read once here and handed to each step that reads them; read again

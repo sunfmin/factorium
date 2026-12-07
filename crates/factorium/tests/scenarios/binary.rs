@@ -605,6 +605,7 @@ fn the_guard_hook_sends_a_workers_brew_install_through_the_heavy_queue() {
     };
     for line in [
         "brew install zig",
+        "brew upgrade",
         "cd x && /opt/homebrew/bin/brew upgrade llvm",
         "HOMEBREW_NO_AUTO_UPDATE=1 brew reinstall zig",
     ] {

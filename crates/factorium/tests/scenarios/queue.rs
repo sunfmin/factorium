@@ -518,3 +518,49 @@ async fn a_command_whose_last_runs_were_short_passes_a_full_line() {
     let [last] = passed.as_slice() else { panic!("the sixth alone passed the line: {heavy}") };
     assert_eq!(last["queued_ms"], 0, "{last}");
 }
+
+/// A worker's `brew upgrade` of formulae none of which is outdated builds nothing: it answers at
+/// once, with no entry, while the host has no room. Any other brew that may build waits its turn.
+#[tokio::test]
+async fn a_brew_upgrade_with_nothing_to_upgrade_never_enters_the_queue() {
+    let w = World::new();
+    // Nothing heavy starts, so no line here reaches the real brew.
+    w.app.settings_set(Some("memory_used_max_mib"), Some(61_440)).await.unwrap();
+    w.host.reading.lock().unwrap().memory_used_mib = 61_441;
+    {
+        let mut brew = w.host.brew.lock().unwrap();
+        for (formula, installed, tap) in
+            [("a/tap/new", "0.2.0", "0.2.0"), ("b", "1", "1"), ("a/tap/old", "0.1.0", "0.2.0")]
+        {
+            brew.installed.insert(formula.into(), installed.into());
+            brew.tap.insert(formula.into(), tap.into());
+        }
+        brew.tap.insert("absent".into(), "1".into());
+    }
+    for line in ["brew upgrade a/tap/new", "brew upgrade a/tap/new b"] {
+        let cli = w.run();
+        let ran = tokio::time::timeout(STUCK, cli.worker_exclusive(None, &w.dir, line)).await;
+        let ran = ran.unwrap_or_else(|_| panic!("{line} waits in the queue")).unwrap();
+        assert_eq!((&ran["ok"], &ran["code"]), (&json!(true), &json!(0)), "{ran}");
+        assert!(ran["tail"].as_str().unwrap().contains("nothing to upgrade"), "{ran}");
+        assert_eq!(w.queued().await, Vec::<String>::new(), "{line}");
+    }
+    for line in [
+        "brew upgrade a/tap/old",
+        "brew upgrade a/tap/new a/tap/old",
+        "brew upgrade",
+        // Brew refuses it, and its refusal is the worker's to read.
+        "brew upgrade absent",
+        // The question fails.
+        "brew upgrade unknown",
+        "brew upgrade --fetch-HEAD b",
+        "brew upgrade b; make",
+        "brew install b",
+        "brew reinstall b",
+    ] {
+        let cli = w.run();
+        let waits = cli.worker_exclusive(None, &w.dir, line);
+        let queued = tokio::time::timeout(STUCK, w.until_queued(line));
+        tokio::select! { r = waits => panic!("{line} did not wait: {r:?}"), q = queued => q.expect(line) };
+    }
+}

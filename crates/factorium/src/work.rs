@@ -238,8 +238,20 @@ impl App {
     }
 
     /// [`App::worker_exclusive`] as `how` says: at background priority, or
-    /// holding a resource the repo declares, for as long as it declares.
+    /// holding a resource the repo declares, for as long as it declares. A
+    /// `brew upgrade` with nothing to upgrade, asking for no resource, is
+    /// answered without running it, so it never waits in the queue.
     pub async fn worker_exclusive_as(&self, worker: Option<Uuid>, dir: &Path, cmd: &str, how: Exclusive) -> Answer {
+        if let Some(formulae) = upgraded(cmd).filter(|_| how.resources.is_empty()) {
+            let (host, named) = (self.host.clone(), formulae.join(" "));
+            let newest = tokio::task::spawn_blocking(move || {
+                host.brew().newest(&formulae.iter().map(String::as_str).collect::<Vec<_>>())
+            });
+            if newest.await.unwrap_or(false) {
+                let tail = format!("nothing to upgrade, so not run: Homebrew has the newest of {named}");
+                return Ok(json!({ "ok": true, "code": 0, "took_ms": 0, "tail": tail, "load": {} }));
+            }
+        }
         self.exclusive(Asker::Worker { worker, gate: false }, dir, cmd, how).await
     }
 
@@ -249,4 +261,13 @@ impl App {
     pub async fn worker_exclusive_background(&self, worker: Option<Uuid>, dir: &Path, cmd: &str) -> Answer {
         self.worker_exclusive_as(worker, dir, cmd, Exclusive { background: true, ..Exclusive::default() }).await
     }
+}
+
+/// The formulae the line `cmd` upgrades, where it is `brew upgrade <formula>…` and no more: an
+/// option, or anything a shell reads as other than a plain word, may make it do something else.
+fn upgraded(cmd: &str) -> Option<Vec<String>> {
+    let named = cmd.strip_prefix("brew upgrade ")?;
+    let plain = |f: &str| !f.starts_with('-') && f.chars().all(|c| c.is_ascii_alphanumeric() || "/._-@+".contains(c));
+    let formulae: Vec<_> = named.split_whitespace().map(str::to_string).collect();
+    (!formulae.is_empty() && formulae.iter().all(|f| plain(f))).then_some(formulae)
 }
