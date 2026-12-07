@@ -1,7 +1,7 @@
 //! The owner's inbox on lightbox (docs/adr/0055): a daily card with the digest, a line a
 //! project, no picture and no link; a project quiet past `inbox_quiet` only on Monday's; a
-//! look at each review an agent waits on, at once and once; and a lightbox missing, no card
-//! and doctor saying why. lightbox is the stand-in's (`fixture/lightbox.rs`).
+//! look at each review an agent waits on, at once and once; and a lightbox missing or
+//! refusing, no card and doctor saying why. lightbox is the stand-in's (`fixture/lightbox.rs`).
 
 use factorium::host::Clock;
 use serde_json::{Value, json};
@@ -139,13 +139,37 @@ async fn a_wait_of_inbox_quiet_exactly_is_not_quiet_two_days_read_in_days_and_th
 }
 
 #[tokio::test]
-async fn lightbox_refusing_on_stdout_alone_is_why_doctor_gives() {
+async fn an_inbox_refused_once_the_digest_is_cut_loses_that_day_s_card_alone_and_doctor_says_why() {
     let w = World::new();
+    w.checkout("web").await;
+    w.app.issue_add("web", "One", "Decided (worker, for Felix): first\nChose: it", false, &[]).await.unwrap();
     owner_set(&w).await;
-    w.host.lightbox.lock().unwrap().refused = Some("the store is locked".into());
-    let why = w.doctor().await["reviews"]["why"].clone();
-    let why = why.as_str().unwrap_or_default();
-    assert!(why.starts_with("`lightbox inbox` failed: ") && why.contains("the store is locked"), "{why}");
+    let now = w.clock.now();
+    let awaited = json!([{ "review": 7, "batch": 9, "since": now / 1000 }]);
+    inbox(&w, vec![project("github.com/sunfmin/rollmind", 4, now - HOUR, awaited)]);
+    w.host.lightbox.lock().unwrap().fault("inbox-refused", true);
+    let t = w.tick().await;
+    assert!(t.notices.iter().any(|n| n["parts"] == 1), "the digest is cut: {:?}", t.notices);
+    let sent = cards(&w);
+    assert!(sent.len() == 1 && sent[0].1.contains("D1"), "the digest alone: {sent:?}");
+    // lightbox's words, which it says on stdout alone.
+    let doctor = w.doctor().await;
+    let why = doctor["reviews"]["why"].as_str().unwrap_or_default();
+    assert!(why.starts_with("`lightbox inbox` failed: ") && why.contains("file is not a database"), "{why}");
+    assert_eq!(doctor["notices"]["inbox"], why, "{}", doctor["notices"]);
+    assert!(!doctor["findings"].to_string().contains("lightbox"), "no finding: {}", doctor["findings"]);
+
+    // It answers again: the look goes at once, the day's card no more.
+    w.host.lightbox.lock().unwrap().fault("inbox-refused", false);
+    w.advance(1);
+    w.tick().await;
+    let sent = cards(&w);
+    assert!(sent.len() == 2 && sent[1].0.contains("agent 在等"), "the look alone: {sent:?}");
+    // 08:30 local the next day, 15.5 hours on: the next digest's card.
+    w.advance(15 * 60 + 30);
+    w.tick().await;
+    let sent = cards(&w);
+    assert!(sent.len() == 3 && sent[2].0 == "待验收 · 2027-01-16", "the next day's card: {sent:?}");
 }
 
 #[test]

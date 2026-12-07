@@ -12,8 +12,8 @@ use factum::Uuid;
 use serde_json::{Value, json};
 
 #[path = "lightbox.rs"]
-mod lightbox;
-pub use lightbox::FakeLightbox;
+pub mod lightbox;
+use lightbox::FakeLightbox;
 #[path = "rolesmith.rs"]
 pub mod rolesmith;
 use rolesmith::FakeRolesmith;

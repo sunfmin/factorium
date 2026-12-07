@@ -33,8 +33,8 @@
 //! `TRUEFIT_FAULT`, if set, names a failure the fake answers throughout
 //! (`fakes::ORCA_FAULTS`, `fakes::BREW_FAULTS`,
 //! `fakes::STABLEHAND_FAULTS`, `fakes::SLIMFIT_FAULTS`,
-//! `fakes::rolesmith::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`); `real` never
-//! reads it.
+//! `fakes::rolesmith::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`,
+//! `fakes::lightbox::LIGHTBOX_FAULTS`); `real` never reads it.
 
 #[allow(dead_code)]
 #[path = "../tests/scenarios/fixture/fakes.rs"]
@@ -221,6 +221,9 @@ fn main() {
                 Ok(f) if fakes::SLIMFIT_FAULTS.contains(&f.as_str()) => host.slimfit_fault(&f, true),
                 Ok(f) if fakes::LAUNCHCTL_FAULTS.contains(&f.as_str()) => host.launchctl_fault(&f, true),
                 Ok(f) if fakes::LARK_FAULTS.contains(&f.as_str()) => host.lark.lock().unwrap().fault(&f, true),
+                Ok(f) if fakes::lightbox::LIGHTBOX_FAULTS.contains(&f.as_str()) => {
+                    host.lightbox.lock().unwrap().fault(&f, true)
+                }
                 Ok(f) => host.orca.fault(&f, true),
                 Err(_) => {}
             }
