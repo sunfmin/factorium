@@ -381,8 +381,9 @@ impl Projection for Tracker {
                         json!({ "started_at": at, "start_load": load, "waited_out": waited_out, "held_from": held }),
                     ),
                     HeavyEvent::HeavyEnded { id, outcome, load, used, .. } => {
-                        let (costs_as, used) = used.unzip();
-                        let (cpu_ms, took_ms) = used.map(|u| (u.cpu_ms, u.took_ms)).unzip();
+                        // Not measured, its row teaches no command's cost.
+                        let (costs_as, Used { cpu_ms, took_ms }) =
+                            used.map_or_else(Default::default, |(c, u)| (Some(c), u));
                         merge_run(
                             id,
                             json!({ "ended_at": at, "outcome": outcome, "end_load": load,

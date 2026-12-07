@@ -610,36 +610,32 @@ impl App {
         let settings = self.settings().await?;
         // Queued, or asked again under these rules (heavy.queue does nothing if it is so
         // queued): a binary that execed in its place keeps its entry.
-        let (what, worker, program, bound_at) = (job.what.clone(), job.worker, job.program, job.bound_at);
-        let (keep, rules) = (settings.ms(Time::HeavyKeep), self.rules.clone());
-        let (resources, hold_for, window, lands) = (job.resources.clone(), job.hold_for, job.window, job.lands);
-        let slots = settings.slots(&resources).map_err(|m| Refusal::new("unknown_resource", m))?;
+        let slots = settings.slots(&job.resources).map_err(|m| Refusal::new("unknown_resource", m))?;
         // Its issue's mark as it is now, at every ask: an edit reaches an entry that waits.
-        let urgent = match worker.or(lands) {
+        let urgent = match job.worker.or(job.lands) {
             Some(w) => self.urgent_worker(w).await?,
             None => false,
         };
         // Learned once, as it is queued: an entry keeps the cost it came with.
         let cost = if q.holds(id) { None } else { cost(&self.rows(tracker::used_by(&job.costs_as)).await?) };
-        let costs_as = Some(job.costs_as.clone());
         let ask = Ask {
             id,
-            what,
+            what: job.what.clone(),
             pid,
-            worker,
-            program,
-            bound_at,
-            rules,
-            resources,
+            worker: job.worker,
+            program: job.program,
+            bound_at: job.bound_at,
+            rules: self.rules.clone(),
+            resources: job.resources.clone(),
             slots,
-            hold_for,
-            window,
-            lands,
+            hold_for: job.hold_for,
+            window: job.window,
+            lands: job.lands,
             urgent,
-            costs_as,
+            costs_as: Some(job.costs_as.clone()),
             cost,
         };
-        self.submit::<EnqueueHeavy>(Enqueue { ask, keep }).await?;
+        self.submit::<EnqueueHeavy>(Enqueue { ask, keep: settings.ms(Time::HeavyKeep) }).await?;
         let (reading, since) = self.queue_reading();
         let (room, calm) = (admission::room(&reading, &settings), admission::calm(&reading, &settings));
         let (rules, order, wait) = (self.rules.clone(), settings.order(), settings.ms(Time::QueueWaitBound));
