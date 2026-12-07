@@ -193,50 +193,47 @@ pub struct LineSeen {
 impl LineSeen {
     /// The line's own findings: its local base stuck, its slow gate red, its
     /// idle work red (unless off here), its cut failed past its retry.
-    fn findings(&self, s: &Settings) -> Vec<Found> {
+    fn findings(&self, s: &Settings, f: &mut Vec<Found>) {
         let LineSeen { checkout, line, stuck, idle, idle_off, .. } = self;
-        let mut f = Vec::new();
-        let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
         if let Some(Stuck { base, path, behind, ours, dirty }) = stuck {
             let why = if *dirty {
                 "it is checked out over changes not committed".to_string()
             } else {
                 format!("it has {ours} commits of its own")
             };
-            add(
+            f.push(Found::new(
                 format!("base:{checkout}"),
                 format!("{checkout}: local {base} in {path} is {behind} commits behind origin/{base}, and {why}"),
                 "commit or put aside the changes, or merge or rebase its own commits onto origin's; the next tick \
                  fast-forwards it. factorium never resets it",
-            );
+            ));
         }
         if let Some((tip, why)) = &line.red {
-            add(
+            f.push(Found::new(
                 format!("promotion:{checkout}:{tip}"),
                 format!("{checkout}: the slow gate is red on proving tip {tip}: {why}"),
                 "find the landing that broke it; open an issue to fix it, or hold landings with `factorium hold`",
-            );
+            ));
         }
         if let Some(Run { tip, tail, .. }) = idle.red().filter(|_| !idle_off) {
-            add(
+            f.push(Found::new(
                 format!("idle:{checkout}:{tip}"),
                 format!("{checkout}: its idle work is red on base tip {tip}: {tail}"),
                 "find what on the base broke it; open an issue to fix it. The next idle run, once `every` has \
                  passed, tries again",
-            );
+            ));
         }
         if let Some(c @ line::CutFailure { version, why, .. }) = &line.cut_failed
             && c.retry_at(s.ms(Time::CutRetry)).is_none()
         {
             let first = c.earlier.as_ref().map_or(String::new(), |e| format!(" twice: first: {e}; then"));
-            add(
+            f.push(Found::new(
                 format!("cut:{checkout}:{version}"),
                 format!("{checkout}: cutting {version} failed{first}: {why}"),
                 "fix the step that failed (an issue if it is the repo's); each tick reads it back and clears this once it \
                  holds; the next promotion of a newer commit owes the cut again, or a cut by hand tries it now",
-            );
+            ));
         }
-        f
     }
 }
 
@@ -272,61 +269,59 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     }
     for l in &seen.lines {
         f.extend(fits::unrun(&l.checkout, &l.fits));
-        f.extend(l.findings(s));
+        l.findings(s, &mut f);
     }
-    f.extend(seen.heavy.halt());
-    f.extend(notice::findings(&seen.notices_failing, s, now));
+    seen.heavy.halt(&mut f);
+    notice::findings(&seen.notices_failing, s, now, &mut f);
     f.extend(seen.owner_chat_failed.as_ref().map(|failed| owner_chat::finding(failed, now)));
-    f.extend(line::stalls(&seen.lines, &seen.landing, &seen.heavy.queue, s, now));
-    f.extend(seen.heavy.resources(s, now));
-    f.extend(memguard::findings(&seen.kills, seen.kills_unread.as_deref(), &seen.heavy.queue));
-    let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
+    line::stalls(&seen.lines, &seen.landing, &seen.heavy.queue, s, now, &mut f);
+    seen.heavy.resources(s, now, &mut f);
+    memguard::findings(&seen.kills, seen.kills_unread.as_deref(), &seen.heavy.queue, &mut f);
     if let Some((since, why)) = &seen.held
         && now - since >= s.ms(Time::HeldFor)
     {
         let kind = seen.held_kind.map_or("admission", |k| k.name());
-        add(
+        f.push(Found::new(
             format!("held:{kind}"),
             format!("admission held for {} min: {why}", (now - since) / 60_000),
             "find what holds the resource: a hot process, a full disk; free it",
-        );
+        ));
     }
     if let Some(StablehandSeen { found, why }) = &seen.stablehand {
         let fix = match found {
             false => "install it: `brew install sunfmin/tap/stablehand`; the next tick asks it again".to_string(),
             true => format!("do what its answer says ({why}); the next tick asks it again"),
         };
-        add(
+        f.push(Found::new(
             "stablehand".into(),
             format!("stablehand cannot say which account a session starts on, so no worker of the kit starts: {why}"),
             &fix,
-        );
+        ));
     }
     for (engine, crate::kit::Refused { command, why }) in &seen.unmoved {
-        add(
+        f.push(Found::new(
             format!("kit:unmoved:{engine}"),
             format!(
                 "the kit's command for {engine}, `{command}`, was not moved to stablehand, which refused it: {why}; \
                  {engine} starts on its bare program"
             ),
-            &format!("keep a command for it that stablehand takes: `stablehand command set '{engine}=<command>'`"),
-        );
+            format!("keep a command for it that stablehand takes: `stablehand command set '{engine}=<command>'`"),
+        ));
     }
-    f.extend(seen.daemon.findings(s, now));
-    let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
+    seen.daemon.findings(s, now, &mut f);
     for (p, n) in &seen.dead_letters {
-        add(
+        f.push(Found::new(
             format!("dead:{p}"),
             format!("projection {p} has {n} dead letters"),
             "a code fix; the daemon retries them at its next start or swap",
-        );
+        ));
     }
     for Terminal { handle, title } in &seen.orphans {
-        add(
+        f.push(Found::new(
             format!("orphan:{handle}"),
             format!("Orca terminal {handle} ({title}) is factorium's, but no live worker or the watch holds it"),
-            &format!("close it: `orca terminal close --terminal {handle}`"),
-        );
+            format!("close it: `orca terminal close --terminal {handle}`"),
+        ));
     }
     for Orphaned { path, branch, kept, why, nested, .. } in &seen.orphaned {
         let (held, first) = match nested.is_empty() {
@@ -336,30 +331,30 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
                 "first move or remove that, then ",
             ),
         };
-        add(
+        f.push(Found::new(
             format!("worktree:{path}"),
             format!("worktree {path} ({branch}) is a worker's, but no open issue's attempt owns it: {why}{held}"),
-            &format!(
+            format!(
                 "{first}remove it: `factorium discard {path}`. What it holds that is nowhere else is kept on \
                  `{kept}`"
             ),
-        );
+        ));
     }
     for KeptDir { name, path, commits } in &seen.kept_dirs {
-        add(
+        f.push(Found::new(
             format!("work_dir:{path}"),
             format!(
                 "work dir {path} ({name}) is the line's, its job is gone, and it holds commits found nowhere else: {}",
                 commits.join("; ")
             ),
-            &format!(
+            format!(
                 "keep what you need of it on a branch (`git -C {path} branch <name> HEAD`), then remove it: \
                  `orca worktree rm --worktree path:{path} --force`"
             ),
-        );
+        ));
     }
     for Unrecorded { worker, issue, harness, home, worktree } in &seen.unrecorded {
-        add(
+        f.push(Found::new(
             format!("unrecorded:{worker}"),
             format!(
                 "worker {worker} on {issue} has run a turn, yet {home}, where its {harness} session's files are read, \
@@ -368,14 +363,14 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
             ),
             "find where its session writes (the home its terminal's line gives it) and open an issue on factorium: \
              `Harness::home` must answer that home. Meanwhile read its screen for what it took",
-        );
+        ));
     }
     for Unclosed { handle, title, why } in &seen.unclosed {
-        add(
+        f.push(Found::new(
             format!("unclosed:{handle}"),
             format!("factorium closed Orca terminal {handle} ({title}), and it is not closed: {why}"),
-            &format!("close it: `orca terminal close --terminal {handle}`"),
-        );
+            format!("close it: `orca terminal close --terminal {handle}`"),
+        ));
     }
     f
 }

@@ -55,20 +55,20 @@ pub const KILL_SHOWN: i64 = 3_600_000;
 /// Doctor's findings of the guard: that its log could not be read, for
 /// `unread_why`; and of each of `kills`, those of the last [`KILL_SHOWN`]:
 /// what it killed, and the heavy commands of `queue` that ran then and run still.
-pub fn findings(kills: &[Kill], unread_why: Option<&str>, queue: &crate::heavy::Queue) -> Vec<Found> {
-    let unread = unread_why.map(|why| {
-        Found::new(
+pub fn findings(kills: &[Kill], unread_why: Option<&str>, queue: &crate::heavy::Queue, f: &mut Vec<Found>) {
+    if let Some(why) = unread_why {
+        f.push(Found::new(
             "memguard:unread".into(),
             format!("{}; reds name no kill of it while this lasts", unread(why)),
             "access to the host's log is the owner's to give (a user in admin reads it); factorium does not get \
              round it. This clears at the first read that goes well",
-        )
-    });
-    let found = kills.iter().map(|k| {
+        ));
+    }
+    for k in kills {
         let ran = queue.running().filter(|e| e.started_at.is_some_and(|t| t <= k.at));
         let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
         let command: String = k.command.chars().take(200).collect();
-        Found::new(
+        f.push(Found::new(
             format!("memguard:{}:{}", k.at, k.pid),
             format!(
                 "the host's memory guard killed {}: {command}; heavy commands that ran then and run still: [{}]",
@@ -77,9 +77,8 @@ pub fn findings(kills: &[Kill], unread_why: Option<&str>, queue: &crate::heavy::
             ),
             "a red of a run it killed names the kill; nothing to undo. Kills that come again: the setting \
              `memory_used_max_mib` holds starts under the guard's bound, once the owner gives its measure",
-        )
-    });
-    unread.into_iter().chain(found).collect()
+        ));
+    }
 }
 
 /// That the guard's kills could not be read, and `why`: a red and doctor say

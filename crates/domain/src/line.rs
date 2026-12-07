@@ -581,9 +581,7 @@ pub fn next_version(last: Option<&str>) -> String {
 /// bound. A heavy queue that starts nothing, a landing of `landing` no fast
 /// gate runs or waits for on a line that does not move, a promotion or a cut past its
 /// bound with none of `lines`' moves in flight running it.
-pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settings, now: i64) -> Vec<Found> {
-    let mut f = Vec::new();
-    let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
+pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settings, now: i64, f: &mut Vec<Found>) {
     let stall = s.ms(Time::StallBound);
     let min = |ms: i64| ms / 60_000;
     // What waits first in the queue, named so the watch can take it off.
@@ -601,7 +599,7 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
         if (idle && waited > stall) || waited > s.ms(Time::HoldBound) + stall {
             let running: Vec<String> = q.running().map(|r| format!("`{}` (entry {})", r.ask.what, r.ask.id)).collect();
             let running = if idle { "nothing runs".into() } else { format!("running: {}", running.join(", ")) };
-            add(
+            f.push(Found::new(
                 format!("queue:{}", e.ask.id),
                 format!(
                     "the heavy queue has started nothing for {} min: {} waiting and {running}; its oldest, `{}` \
@@ -612,7 +610,7 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
                     e.ask.id
                 ),
                 unqueue,
-            );
+            ));
         }
     }
     let line_of = |c: &str| lines.iter().find(|l| l.checkout == c);
@@ -626,7 +624,7 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
         if held || now - moved <= stall || q.asked(checkout, LineJob::Gate(Kind::Fast)) {
             continue;
         }
-        add(
+        f.push(Found::new(
             format!("landing:{id}"),
             format!(
                 "{checkout}#{number} has waited {} min to land, no fast gate of {checkout} runs or waits in the heavy \
@@ -636,7 +634,7 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
             ),
             "a tick asks for the landing's gate: read in daemon.log whether the daemon ticks and what its ticks say \
              of this checkout, and fix what stops them; the next tick gates the landing",
-        );
+        ));
     }
     for LineSeen { checkout, line, cuts, mutants, moving, .. } in lines {
         let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
@@ -647,7 +645,7 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
             // Its open mutants issue, within its bound, holds the promotion back on purpose.
             && !mutants.is_some_and(|(_, until)| now < until)
         {
-            add(
+            f.push(Found::new(
                 format!("unpromoted:{checkout}"),
                 format!(
                     "{checkout}#{} landed {} min ago and is not promoted, past the promotion bound of {} min, and \
@@ -656,8 +654,8 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
                     min(now - owed.since),
                     min(owed.bound)
                 ),
-                &format!("{unqueue}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
-            );
+                format!("{unqueue}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
+            ));
         }
         if let Some(owed) = line.owed(Move::Cut, now, &bounds(s))
             && owed.overdue()
@@ -665,7 +663,7 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
             && line.cut_failed.is_none()
             && !runs(Move::Cut)
         {
-            add(
+            f.push(Found::new(
                 format!("uncut:{checkout}"),
                 format!(
                     "{checkout}: what landed {} min ago is promoted and not cut, past the cut bound of {} min, and \
@@ -673,9 +671,8 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
                     min(now - owed.since),
                     min(owed.bound)
                 ),
-                &format!("{unqueue}; then the next tick cuts, or `factorium cut {checkout}` cuts now"),
-            );
+                format!("{unqueue}; then the next tick cuts, or `factorium cut {checkout}` cuts now"),
+            ));
         }
     }
-    f
 }

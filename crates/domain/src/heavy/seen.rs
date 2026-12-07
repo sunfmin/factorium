@@ -26,10 +26,13 @@ pub struct Seen {
 
 impl Seen {
     /// The urgent issues' halt, while one stands: nothing to fix, said so.
-    pub fn halt(&self) -> Option<Found> {
+    pub fn halt(&self, f: &mut Vec<Found>) {
         let halt = &self.queue.halt;
-        let by = (!halt.is_empty()).then(|| halt.join(", "))?;
-        Some(Found::new(
+        if halt.is_empty() {
+            return;
+        }
+        let by = halt.join(", ");
+        f.push(Found::new(
             format!("halt:{by}"),
             format!(
                 "urgent {by} goes first: its heavy commands start ahead of those not urgent, and one not urgent \
@@ -39,16 +42,15 @@ impl Seen {
             ),
             "nothing to do while it works: once it lands, or is closed or `issue edit --no-urgent`, the next tick \
              lifts it",
-        ))
+        ));
     }
 
     /// A named resource whose holder is gone, whose worker ended, or that it
     /// holds past the time it declared; one down; one factorium gave back, for
     /// an hour, while its worker lives and has not run on it again (the queue
     /// keeps a give-back only until then).
-    pub fn resources(&self, s: &Settings, now: i64) -> Vec<Found> {
-        let (q, mut f) = (&self.queue, Vec::new());
-        let mut add = |key: String, what: String, fix: &str| f.push(Found::new(key, what, fix));
+    pub fn resources(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
+        let q = &self.queue;
         let min = |ms: i64| ms / 60_000;
         let unqueue = "read its worker's terminal and issue; if it no longer holds it for anyone, take it off with \
                        `factorium unqueue <entry>`: the resource goes to the next waiting for it";
@@ -67,11 +69,11 @@ impl Seen {
                 e.until().filter(|u| now > *u).map(|u| format!("past the time it declared, by {} min", min(now - u)))
             };
             if let Some(why) = why {
-                add(
+                f.push(Found::new(
                     format!("resource:{}", e.ask.id),
                     format!("{} held by {by}, {why}; {waiting} waiting for it", named.join(" and ")),
                     unqueue,
-                );
+                ));
             }
         }
         for (name, d) in &q.down {
@@ -87,7 +89,7 @@ impl Seen {
                 }
             };
             let waiting = q.waiting().filter(|e| q.down_for(e).is_some_and(|(n, _)| n == name)).count();
-            add(
+            f.push(Found::new(
                 format!("resource:{name}:down"),
                 format!(
                     "{name} is down since {} ({} min): its probe `{probe}` failed, {}; {repair}; {waiting} waiting for it",
@@ -99,12 +101,12 @@ impl Seen {
                  Held: the next tick after its holder ends repairs it, or take the holder off (`factorium unqueue \
                  <entry>`). Repaired and still down, or no repair: bring it back by hand (its repair: `factorium \
                  settings --resource <name>` shows it), read why it died, and tell the owner",
-            );
+            ));
         }
         let ended = |g: &&GivenBack| g.worker.is_some_and(|w| self.given_back_ended.contains(&w));
         for g in q.given_back.iter().filter(|g| now - g.at <= GIVEN_BACK_SHOWN && !ended(g)) {
             let worker = g.worker.map_or(String::new(), |w| format!(" of worker {w}"));
-            add(
+            f.push(Found::new(
                 format!("resource:{}:{}", g.entry, g.resource),
                 format!(
                     "{} was given back {} min ago: its holder `{}` (entry {}){worker} held it, and {}",
@@ -116,8 +118,7 @@ impl Seen {
                 ),
                 "read the worker's terminal and issue: what it ran on the resource may have ended unfinished; whoever \
                  needs it runs it again",
-            );
+            ));
         }
-        f
     }
 }

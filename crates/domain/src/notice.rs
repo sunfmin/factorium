@@ -684,9 +684,8 @@ command!(QueueReplace, "notice.replace", NoticeLog, Show, |_p| notices_id(), |s,
 
 /// Doctor's finding of each of `failing` past its bound: a notice that has
 /// not gone out, or a listener that has not been ready.
-pub fn findings(failing: &BTreeMap<Key, Failing>, s: &crate::settings::Settings, now: i64) -> Vec<Found> {
+pub fn findings(failing: &BTreeMap<Key, Failing>, s: &crate::settings::Settings, now: i64, f: &mut Vec<Found>) {
     use crate::settings::Time;
-    let mut f = Vec::new();
     for (key, failing) in failing {
         let (min, listener) = ((now - failing.since) / 60_000, key.listener());
         if now - failing.since < s.ms(if listener { Time::ListenBound } else { Time::NoticeBound }) {
@@ -714,5 +713,4 @@ pub fn findings(failing: &BTreeMap<Key, Failing>, s: &crate::settings::Settings,
         };
         f.push(Found::new(format!("notice:{key}"), what, fix));
     }
-    f
 }
