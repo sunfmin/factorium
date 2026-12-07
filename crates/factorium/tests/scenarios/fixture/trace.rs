@@ -6,7 +6,6 @@
 //! its slot, by the order of the ids (which breaks a tie of `queued_at`);
 //! rules are ranked oldest first, 0 for none.
 
-use factorium_domain::heavy::queue::Queued;
 use factorium_domain::heavy::{Entry, Heavy, Queue, older};
 use factum::Aggregate;
 use serde_json::{Value, json};
@@ -80,7 +79,7 @@ fn present(e: &Entry, rel: impl Fn(i64) -> i64) -> Value {
         "in": true,
         "queued_at": rel(e.queued_at),
         "started_at": e.started_at.map_or(-1, &rel),
-        "yields": e.yields(),
+        "yields": e.ask.asker.yields(),
         "bound_at": e.ask.asker.bound_at().map_or(-1, &rel),
         "noted": e.session.is_some(),
         "releasing": e.releasing.is_some(),

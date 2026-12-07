@@ -55,7 +55,7 @@ impl Outage {
              (`brew list --versions factorium`: the versions it keeps; `brew info factorium`). The service runs \
              what Homebrew links, once restarted (`launchctl kickstart -k user/$(id -u)/com.github.sunfmin.factorium`). Tell the owner what you found. \
              This comes again each hour while it lasts.",
-            utc(self.since),
+            crate::when::utc(self.since),
             self.failures,
             self.error
         )
@@ -72,19 +72,4 @@ pub fn finding(error: &str, data: &str) -> Found {
              factorium`) and {data}/daemon.log; link a version that reads this store, or migrate the store"
         ),
     )
-}
-
-/// `ms` since the epoch, as a UTC time a person reads.
-pub fn utc(ms: i64) -> String {
-    let (days, secs) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000) / 1000);
-    // Days to a civil date (H. Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} UTC", secs / 3600, secs / 60 % 60, secs % 60)
 }

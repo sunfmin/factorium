@@ -69,7 +69,7 @@ fn the_queue_s_cpu_bound_has_room_at_its_value_and_none_past_it() {
         Reading { host, ..Reading::default() }.room()
     };
     assert_eq!((at(20), at(90)), (Ok(1260), Ok(0)));
-    assert_eq!(at(91).unwrap_err(), "cpu: 91% busy, over 90%");
+    assert_eq!(at(91).unwrap_err().1, "cpu: 91% busy, over 90%");
 }
 
 /// A build output in a landing's cache, as a gate leaves it.

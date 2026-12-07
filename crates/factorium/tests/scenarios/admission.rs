@@ -524,7 +524,7 @@ fn each_reason_the_reading_gives_is_its_own_kind_of_hold() {
     ];
     assert!(room(&ok).is_ok());
     for (r, kind) in cases {
-        assert_eq!(Held::of_reading(&room(&r).unwrap_err()), kind, "{r:?}");
+        assert_eq!(room(&r).unwrap_err().0, kind, "{r:?}");
     }
     // Reasons kept before costs were learned are read as those that took their place.
     let kept: Vec<Held> = serde_json::from_value(json!(["settle", "load"])).unwrap();

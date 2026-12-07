@@ -28,11 +28,11 @@ fn a_line_move_past_its_bound_goes_ahead_of_a_programs_entry_as_of_a_workers() {
     let worker = Asker::Worker { worker: Some(Uuid::from_u128(9)), gate: false };
     for asker in [with(entry(1, 1), |a| a.asker = Asker::Program), with(entry(1, 1), |a| a.asker = worker.clone())] {
         let q = Queue { entries: vec![asker, line.clone()], ..Queue::default() };
-        assert_eq!(queue::next(&q.entries, 6, queue::Order::default()).map(|e| e.ask.id), Some(line.ask.id));
+        assert_eq!(queue::line(&q.entries, 6, queue::Order::default())[0].ask.id, line.ask.id);
     }
     // A cut, say, neither a worker's nor a program's: it keeps its place.
     let q = Queue { entries: vec![entry(1, 1), line.clone()], ..Queue::default() };
-    assert_eq!(queue::next(&q.entries, 6, queue::Order::default()).map(|e| e.ask.id), Some(Uuid::from_u128(1)));
+    assert_eq!(queue::line(&q.entries, 6, queue::Order::default())[0].ask.id, Uuid::from_u128(1));
 }
 
 fn on(e: Entry, resources: &[&str]) -> Entry {

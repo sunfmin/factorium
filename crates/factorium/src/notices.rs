@@ -13,7 +13,8 @@ use factorium_domain::issue::IssueRef;
 use factorium_domain::issue::{self, IssueEvent, Issues};
 use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Key, Notice, NoticeLog, Notices, Shown};
 use factorium_domain::settings::{Settings, Text};
-use factorium_domain::{decided, issue_id, tracker, watch, when};
+use factorium_domain::when::{self, DAY};
+use factorium_domain::{decided, issue_id, tracker, watch};
 use factum::{Aggregate, By, StreamId};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -22,7 +23,6 @@ use crate::beside::{Task, Work};
 use crate::feishu::{self, Feishu};
 use crate::{Answer, App, Caller, Refusal};
 
-const DAY: i64 = 24 * 60 * 60 * 1000;
 /// A call to Feishu longer than this (ms) is named in what the sender did.
 pub(crate) const SLOW_MS: i64 = 5_000;
 

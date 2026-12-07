@@ -55,18 +55,8 @@ pub enum Kind {
 
 impl Kind {
     /// Its name, as a reason begins with it and a finding's key holds it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Claim => "claim",
-            Kind::Blocker => "blocker",
-            Kind::NotBefore => "not before",
-            Kind::Window => "window",
-            Kind::Cap => "cap",
-            Kind::Kit => "kit",
-            Kind::Role => "role",
-            Kind::Memory => "memory",
-            Kind::Disk => "disk",
-        }
+    pub fn name(self) -> String {
+        crate::named(self).replace('_', " ")
     }
 
     /// Whether it holds the host's start rather than the issue's own: admission

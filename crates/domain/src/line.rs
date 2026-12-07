@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::declared::Kind;
 use crate::doctor::{LandingSeen, LineSeen};
-use crate::heavy::{LineJob, Queue};
+use crate::heavy::{Entry, LineJob, Queue};
 use crate::settings::{Settings, Time};
 use crate::watch::Found;
 use crate::worker::Status;
@@ -640,7 +640,7 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
     let oldest = q.oldest(now);
     let head = oldest.map_or(String::new(), |e| {
         let ago = min(now - e.queued_at);
-        format!("; the heavy queue's oldest waiting is `{}` (entry {}), queued {ago} min ago", e.ask.what, e.ask.id)
+        format!("; the heavy queue's oldest waiting is {}, queued {ago} min ago", e.named())
     });
     let unqueue = "if an entry of the heavy queue (doctor's `heavy`) does not move — its owner no longer asks for it, \
                    or it runs past the hold bound — take it off with `factorium unqueue <entry>`; an owner still \
@@ -649,17 +649,16 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
         let waited = now - e.queued_at;
         let idle = q.running().next().is_none();
         if (idle && waited > stall) || waited > s.ms(Time::HoldBound) + stall {
-            let running: Vec<String> = q.running().map(|r| format!("`{}` (entry {})", r.ask.what, r.ask.id)).collect();
+            let running: Vec<String> = q.running().map(Entry::named).collect();
             let running = if idle { "nothing runs".into() } else { format!("running: {}", running.join(", ")) };
             f.push(Found::new(
                 format!("queue:{}", e.ask.id),
                 format!(
-                    "the heavy queue has started nothing for {} min: {} waiting and {running}; its oldest, `{}` \
-                     (entry {}), does not start",
+                    "the heavy queue has started nothing for {} min: {} waiting and {running}; its oldest, {}, \
+                     does not start",
                     min(waited),
                     q.waiting().count(),
-                    e.ask.what,
-                    e.ask.id
+                    e.named()
                 ),
                 unqueue,
             ));
