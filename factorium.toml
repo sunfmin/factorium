@@ -2,6 +2,9 @@
 
 [gate]
 fast = "./gate.sh"
+# Measured 2026-12-07/08, 24 green landings' gates at load 61-555: 123-263s,
+# median ~190s (as they ran, not each from an empty target); the limit is
+# ~3.4x the slowest.
 fast_limit = 900
 slow = "./slow.sh"  # only what gate.sh lacks
 slow_limit = 1800
