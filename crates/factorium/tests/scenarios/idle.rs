@@ -585,6 +585,10 @@ async fn a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
     let moved = w.remote_tip("web", "main");
     assert_ne!(red["tip"], moved.as_str());
-    let run = ended(&w).await;
+    // The promotion's tick is several: the run it starts may end within them, or after.
+    let run = match t.idle.into_iter().find(|v| v.get("green").is_some()) {
+        Some(run) => run,
+        None => ended(&w).await,
+    };
     assert_eq!((run["tip"].clone(), run["green"].clone()), (json!(moved), json!(true)), "{run}");
 }
