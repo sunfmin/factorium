@@ -128,6 +128,7 @@ kinds! {
     Repair(crate::probe::Repairing) => |r| &r.1.ended,
     RoleCheck(crate::needs::RoleCheck) => |c| &c.task.ended,
     Sending(crate::notices::Sending) => |s| &s.run.ended,
+    Missed(crate::answers::Missing) => |m| &m.run.ended,
 }
 
 impl Work {
@@ -144,6 +145,9 @@ impl Work {
             // The calls to Feishu: each records what came of it, and a send ended halfway is sent
             // again under its idempotency key, the same message; a tick logs what it did.
             Work::Sending(_) => Restart::Collected,
+            // The listing of the owner's chat: what it found is handled once a pass collects it;
+            // ended halfway, the next daemon lists again.
+            Work::Missed(_) => Restart::Collected,
             // A move of a line ([`Work::moves_line`]): what it did moves the line once a tick reads it.
             _ if self.moves_line() => Restart::Collected,
             // Idle work and a role's check give way to anything: the next daemon runs it again once due.
@@ -156,7 +160,12 @@ impl Work {
         match self {
             Work::Heavy(b) => b.1.moves_line(),
             Work::Move(_) | Work::StackMerge(_) | Work::StackPush(_) => true,
-            Work::Typing(_) | Work::Upgrade(_) | Work::Repair(_) | Work::RoleCheck(_) | Work::Sending(_) => false,
+            Work::Typing(_)
+            | Work::Upgrade(_)
+            | Work::Repair(_)
+            | Work::RoleCheck(_)
+            | Work::Sending(_)
+            | Work::Missed(_) => false,
         }
     }
 

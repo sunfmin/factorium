@@ -12,7 +12,7 @@ use factorium::host::Host;
 use factorium_harness::{Harness, Home};
 use serde_json::{Value, json};
 
-use crate::fixture::{ESCAPE, OWNER, Terminal, World, program};
+use crate::fixture::{ESCAPE, OWNER, Terminal, World, bounded, paused, program};
 
 const MESSAGES: &str = "im.message.receive_v1";
 const ON: Harness = Harness::ClaudeCode;
@@ -381,10 +381,34 @@ async fn a_message_kept_whose_reaction_feishu_refuses_is_typed_all_the_same() {
     say(&w, "om_m1", "在吗", 1_000);
     let t = w.tick().await;
     let heard = t.heard.iter().find(|h| h["message"] == "om_m1").expect("the message heard");
-    assert!(heard["kept"] == true && heard["unreacted"].is_string(), "{heard}");
+    assert!(heard["kept"] == true, "{heard}");
+    assert!(t.notices.iter().any(|n| n["failed"] == "react:om_m1"), "{:?}", t.notices);
     assert!(reactions(&w).is_empty());
     let handle = chat(&w).await["terminal"].as_str().unwrap().to_string();
     assert_eq!(terminal(&w, &handle).sent, vec!["在吗".to_string()]);
+}
+
+#[tokio::test]
+async fn a_message_kept_whose_reaction_feishu_holds_starts_its_turn_and_is_reacted_once_it_answers() {
+    let (w, _) = chatting().await;
+    let (hold, starts, end) = paused();
+    *w.host.while_lark.lock().unwrap() = Some(hold);
+    say(&w, "om_m1", "在吗", 1_000);
+    let t = bounded("a tick while Feishu holds the reaction", w.tick_alone()).await;
+    assert!(t.heard.iter().any(|h| h["message"] == "om_m1" && h["kept"] == true), "{:?}", t.heard);
+    assert!(chat(&w).await["running_since"].is_number(), "its turn started in the tick");
+    bounded("the reaction beside the ticks", starts).await.unwrap();
+    let t = bounded("the next tick while Feishu holds it", w.tick_alone()).await;
+    assert!(!t.notices.iter().any(|n| n["sent"].is_string()), "{:?}", t.notices);
+
+    end.send(()).unwrap();
+    bounded("the reaction's end", w.app.held_ended()).await;
+    let t = w.tick().await;
+    assert!(t.notices.iter().any(|n| n["sent"] == "react:om_m1"), "{:?}", t.notices);
+    w.tick().await;
+    assert_eq!(reactions(&w), vec![("om_m1".to_string(), "OnIt".to_string())], "made once");
+    let ran = w.host.ran.lock().unwrap().iter().filter(|r| r.starts_with("lark-cli im reactions create")).count();
+    assert_eq!(ran, 1, "asked once");
 }
 
 #[tokio::test]

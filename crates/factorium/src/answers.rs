@@ -3,7 +3,7 @@
 //! [`crate::listeners`], and applied as his commands against each issue's or
 //! record's standing now. Each is handled once, kept in the database by its
 //! event's or message's id; what Feishu sent while no listener ran is listed
-//! from his chat. A tap is answered at once through its token; the settled card
+//! from his chat beside the ticks, and handled by the pass that collects it. A tap is answered at once through its token; the settled card
 //! then comes from the notices' replacement. A message quoting no card is the
 //! owner chat's ([`crate::owner_chat`], ADR 0042) while `owner_chat_dir` is set.
 
@@ -13,7 +13,9 @@ use factorium_domain::notice::{self, Act, Key, Notice, NoticeLog, Notices, Reply
 use factorium_domain::settings::Settings;
 use serde_json::{Value, json};
 
+use crate::beside::{Task, Work};
 use crate::feishu::{self, Feishu, MESSAGES, Message, Tap};
+use crate::notices::SLOW_MS;
 use crate::{Answer, App, Refusal};
 
 /// How often the owner's chat is listed for messages no listener heard, ms.
@@ -55,13 +57,18 @@ impl App {
             did.extend(self.replied(feishu, m).await?);
         }
         let now = feishu.now;
-        let due = self.messages_listening() && {
+        // A listing that failed is listed again by the next pass, not by the one that read it.
+        let failed = match self.beside_collect::<Missing>(|_| true).pop() {
+            Some(m) => self.missed(feishu, m, &mut did).await?,
+            None => false,
+        };
+        let due = self.messages_listening() && !failed && !self.beside_any::<Missing>(|_| true) && {
             let listed_at = self.memory.lock().unwrap().listed_at;
             heard.ready.contains(&MESSAGES) || listed_at.is_none_or(|at| now - at >= LIST_EVERY)
         };
         if due {
             self.memory.lock().unwrap().listed_at = Some(now);
-            did.extend(self.list_missed(feishu).await?);
+            self.list_beside(feishu).await?;
         }
         Ok(did)
     }
@@ -252,34 +259,65 @@ impl App {
         Ok(Some(did))
     }
 
-    /// The owner's messages no listener heard, listed from his chat since the last handled,
-    /// each handled once; a listing that fails is a listener's failure.
-    async fn list_missed(&self, feishu: &Feishu<'_>) -> Answer<Vec<Value>> {
+    /// The listing of the owner's chat for his messages no listener heard, since the last
+    /// handled, started beside the ticks: none before a card is sent and a message is handled.
+    async fn list_beside(&self, feishu: &Feishu<'_>) -> Answer<()> {
         let log: Notices = self.state::<NoticeLog>(notice::notices_id()).await?;
         let (Some(from), Some(card)) = (log.heard_until, log.cards().max_by_key(|s| s.at)) else {
-            return Ok(Vec::new());
+            return Ok(());
         };
+        let (host, owner, offset, card) =
+            (self.host.clone(), feishu.owner.to_string(), feishu.offset, card.message_id.clone());
+        let run = Task::blocking(move || {
+            let now = host.clock().now();
+            let feishu = Feishu { programs: host.programs(), owner: &owner, offset, now };
+            let said = feishu.since(&card, from - LIST_SLACK);
+            Listed { said, ms: host.clock().now() - now }
+        });
+        self.beside_add(Work::Missed(Missing { run }));
+        Ok(())
+    }
+
+    /// What listing `m` found, each of the owner's messages handled once, into `did`, with the
+    /// listing named when it took over [`SLOW_MS`]: whether it failed, which is a listener's failure.
+    async fn missed(&self, feishu: &Feishu<'_>, m: Missing, did: &mut Vec<Value>) -> Answer<bool> {
+        let listed = m.run.result().await.map_err(|e| Refusal::new("panicked", e.to_string()))?;
         let key = Key::Listen("listing".into());
-        let listed = match feishu.since(&card.message_id, from - LIST_SLACK) {
+        if listed.ms > SLOW_MS {
+            did.push(json!({ "slow": key, "ms": listed.ms }));
+        }
+        let log: Notices = self.state::<NoticeLog>(notice::notices_id()).await?;
+        let listed = match listed.said {
             Ok(listed) => listed,
             Err(said) => {
                 if !log.failing.contains_key(&key) {
                     self.submit::<notice::RecordFailed>(notice::Fail { key, said: said.clone() }).await?;
                 }
-                // Listed again at the next tick, not once the next listing is due.
+                // Listed again at the next pass, not once the next listing is due.
                 self.memory.lock().unwrap().listed_at = None;
-                return Ok(vec![json!({ "listing": "failed", "said": said })]);
+                did.push(json!({ "listing": "failed", "said": said }));
+                return Ok(true);
             }
         };
         if log.failing.contains_key(&key) {
             self.submit::<notice::RecordListening>(notice::Listen { key }).await?;
         }
-        let mut did = Vec::new();
         for m in listed.into_iter().filter(|m| !log.heard.contains(&m.id)) {
             did.extend(self.replied(feishu, m).await?);
         }
-        Ok(did)
+        Ok(false)
     }
+}
+
+/// The listing of the owner's chat beside the ticks ([`App::list_beside`]).
+pub(crate) struct Missing {
+    pub(crate) run: Task<Listed>,
+}
+
+/// What a listing of the owner's chat answered, and what it took (ms).
+pub(crate) struct Listed {
+    said: Result<Vec<Message>, String>,
+    ms: i64,
 }
 
 /// What an answer did, to tell the owner, and the issue it acted on, to follow (ADR 0043).

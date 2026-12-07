@@ -41,13 +41,17 @@ pub async fn bounded<T>(what: &str, comes: impl Future<Output = T>) -> T {
 }
 
 /// A hook that holds whatever runs it until the end it answers is sent or dropped, and the
-/// start it signals once it runs.
+/// start it signals once it runs. Held past [`STUCK`], it panics on the thread it holds: one
+/// that holds a tick's own thread blocks the runtime [`bounded`] times on, so the hold must fail
+/// by itself, a red and not a hung test.
 pub fn paused() -> (Box<dyn FnOnce() + Send>, tokio::sync::oneshot::Receiver<()>, std::sync::mpsc::Sender<()>) {
     let (started, starts) = tokio::sync::oneshot::channel();
     let (end, ends) = std::sync::mpsc::channel::<()>();
     let hook = Box::new(move || {
         let _ = started.send(());
-        let _ = ends.recv();
+        if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = ends.recv_timeout(STUCK) {
+            panic!("held past {STUCK:?}: what it held is waited on where it runs");
+        }
     });
     (hook, starts, end)
 }

@@ -24,7 +24,7 @@ use crate::{Answer, App, Caller, Refusal};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 /// A call to Feishu longer than this (ms) is named in what the sender did.
-const SLOW_MS: i64 = 5_000;
+pub(crate) const SLOW_MS: i64 = 5_000;
 
 /// The sender beside the ticks ([`App::send_beside`]): what it did, and the keys it tried.
 pub(crate) struct Sending {
