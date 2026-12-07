@@ -1,6 +1,6 @@
 # 10. Admission and the heavy queue read the host, not a number
 
-Status: accepted; what holds admission is [ADR 0058](0058-admission-holds-a-start-only-on-what-it-takes.md)'s, and what starts beside what runs [ADR 0059](0059-the-heavy-queue-starts-by-learned-cost.md)'s
+Status: accepted; what holds admission is [ADR 0058](0058-admission-holds-a-start-only-on-what-it-takes.md)'s, and what starts beside what runs [ADR 0059](0059-the-heavy-queue-starts-by-learned-cost.md)'s, and how long a landing's gate goes first [ADR 0060](0060-no-command-waits-behind-landings-past-five-minutes.md)'s
 
 ## Context
 
@@ -24,7 +24,7 @@ heavy commands (builds, test suites, gates), and a time a gate compares
 - Gates first: a gate and a worker's `worker exclusive` run at
   factorium's own priority; heavy work whose time no gate compares runs
   at background priority, its whole process tree: a nice of 10, not Darwin's background band (efficiency cores and throttled disk even when idle), so the CPU goes to a gate before it when they compete, and the run has every core and full disk when the host has room.
-- A line move (promotion, cut) past its bound goes ahead of workers' and programs' waiting entries, taking the next free slot; a running entry is never cut short for it. Behind it, an urgent issue's ([ADR 0015](0015-an-urgent-issue-halts-the-host.md)). Then a landing's fast gate (short, one per checkout), oldest first.
+- A line move (promotion, cut) past its bound goes ahead of workers' and programs' waiting entries, taking the next free slot; a running entry is never cut short for it. Behind it, an urgent issue's ([ADR 0015](0015-an-urgent-issue-halts-the-host.md)). Then a landing's fast gate, oldest first, as many per checkout as it stacks ([ADR 0019](0019-stacked-landing-gates.md)), no cap; but a worker's or program's entry that has waited `landing_first_bound` goes oldest first with them ([ADR 0060](0060-no-command-waits-behind-landings-past-five-minutes.md)).
 - The rules are the running daemon's: an entry waiting under replaced rules is passed over until its asker asks again under the daemon's, so it holds none up.
   An entry that leaves unstarted keeps its place for `heavy_keep`: the same worker (or program) asking the same command again within it takes that place, not the back.
 

@@ -64,5 +64,6 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md" = "adr"
 "docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md" = "adr"
 "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md" = "adr"
+"docs/adr/0060-no-command-waits-behind-landings-past-five-minutes.md" = "adr"
 "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md" = "adr"
 "GLOSSARY.md" = "glossary"

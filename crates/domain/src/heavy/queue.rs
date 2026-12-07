@@ -3,7 +3,8 @@
 //! ADR 0015): the shortest declared hold first, none starved past the
 //! starve bound, starts beside what runs while there is room for their cost, the hold bound, and a line
 //! move past its bound ahead of those that give way (one that yields, or a landing's
-//! gate), then an urgent one, then a landing's gate.
+//! gate), then an urgent one, then a landing's gate, unless one that yields
+//! waited past the landing-first bound (ADR 0060).
 //!
 //! The CPU reading is a share over a window: what started since the window
 //! began is not all in it yet. So a start beside what runs needs room for its
@@ -85,18 +86,27 @@ pub trait Queued {
 }
 
 /// How the line is ordered: how long one waits before it goes ahead of all
-/// those that have not, and how long one that declares no hold is read to
-/// hold, ms.
+/// those that have not, how long one that declares no hold is read to
+/// hold, and how long one that yields waits before landings' gates no
+/// longer go ahead of it, ms.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Order {
     pub starve: i64,
     pub default: i64,
+    pub landing_first: i64,
 }
 
 impl Order {
     /// Whether `e` has waited in the line past the starve bound at `now`.
     pub fn starved<E: Queued>(self, e: &E, now: i64) -> bool {
         now - e.joined(now) > self.starve
+    }
+
+    /// Whether `e`, one that yields, has waited in the line past the
+    /// landing-first bound at `now`: landings' gates queued after it no
+    /// longer go ahead of it (ADR 0060).
+    pub fn aged<E: Queued>(self, e: &E, now: i64) -> bool {
+        e.yields() && !e.lands() && now - e.joined(now) > self.landing_first
     }
 
     /// How long `e` is read to hold, ms: what it declared, or the default.
@@ -140,12 +150,16 @@ pub fn oldest<E: Queued>(entries: &[E]) -> Option<&E> {
 /// one past its bound goes ahead of every entry that gives way, just
 /// before the first of them; an urgent one ahead of every entry that gives
 /// way and is not urgent, just before the first of them, behind those past
-/// their bound; and a landing's gate there too, behind the urgent ones.
-/// Given every resource's waiting entries at once, it is the one order of
+/// their bound; and a landing's gate behind the urgent ones, just before the
+/// first of those that yield, are not urgent and not [`Order::aged`]: one
+/// that waited past the landing-first bound keeps its own place, oldest first
+/// with landings' gates. Given every resource's waiting entries at once, it is the one order of
 /// which each resource's line is a part (`Queue::whole`).
 pub fn line<E: Queued>(entries: &[E], now: i64, order: Order) -> Vec<&E> {
     let first = |of: fn(&E) -> bool| waiting(entries).filter(|e| of(e)).map(|e| order.key(e, now)).min();
     let (first_giving, first_ordinary) = (first(gives), first(|e| gives(e) && !e.urgent()));
+    let young = |e: &E| e.yields() && !e.lands() && !e.urgent() && !order.aged(e, now);
+    let first_young = waiting(entries).filter(|e| young(e)).map(|e| order.key(e, now)).min();
     let mut line: Vec<&E> = waiting(entries).collect();
     line.sort_by_cached_key(|e| {
         let own = order.key(*e, now);
@@ -153,7 +167,7 @@ pub fn line<E: Queued>(entries: &[E], now: i64, order: Order) -> Vec<&E> {
         let (ahead_of, rank) = match (overdue(*e, now), e.urgent(), e.lands()) {
             (true, _, _) => (first_giving, 0),
             (false, true, _) => (first_ordinary, 1),
-            (false, false, true) => (first_ordinary, 2),
+            (false, false, true) => (first_young, 2),
             (false, false, false) => (None, 3),
         };
         (ahead_of.map_or(own, |w| own.min(w)), rank, own)
