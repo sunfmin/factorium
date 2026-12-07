@@ -99,9 +99,9 @@ async fn an_urgent_ready_issue_starts_first_and_a_blocked_one_waits_for_its_bloc
     }
     // #3 is urgent, but waits for #2.
     w.app.issue_block("web", 3, 2, Some("it needs b's API"), false).await.unwrap();
-    assert_eq!(w.app.issue_mark_urgent("web", 3, true).await.unwrap()["urgent"], true);
+    assert_eq!(w.mark_urgent("web", 3, true).await.unwrap()["urgent"], true);
     assert_eq!(rows(&w.app.issue_list(Some("web"), false).await.unwrap())[2]["urgent"], true);
-    w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+    w.mark_urgent("web", 2, true).await.unwrap();
     let started = starts(&w, 2).await;
     assert_eq!(started["urgent"]["ahead_of"], serde_json::json!(["web#1"]), "{started}");
     let found: Vec<_> = w.findings().await.into_iter().map(|f| f["what"].as_str().unwrap().to_string()).collect();
@@ -109,7 +109,7 @@ async fn an_urgent_ready_issue_starts_first_and_a_blocked_one_waits_for_its_bloc
     // #3 waits for #2: #1 starts during the halt, in the ordinary order.
     assert!(starts(&w, 1).await["urgent"].is_null());
     // `--no-urgent` takes the mark off.
-    w.app.issue_mark_urgent("web", 3, false).await.unwrap();
+    w.mark_urgent("web", 3, false).await.unwrap();
     assert_eq!(w.app.issue_show("web", 3).await.unwrap()["urgent"], false);
 }
 
@@ -135,7 +135,7 @@ async fn an_urgent_landing_lands_next_after_the_gate_already_running_before_the_
     // #1's gate starts beside the ticks and ends green; then #4, urgent, asks to land.
     let t = w.tick_alone().await;
     assert!(t.landed.is_empty() && w.app.moves_run(), "#1's gate runs beside the ticks: {t:?}");
-    w.app.issue_mark_urgent("web", 4, true).await.unwrap();
+    w.mark_urgent("web", 4, true).await.unwrap();
     let four = w.worker_on("web", 4).await;
     assert_eq!(four["urgent"], true, "{four}");
     w.done(&four, "f4", "x").await;
@@ -165,7 +165,7 @@ async fn an_urgent_landing_lands_next_after_the_gate_already_running_before_the_
 async fn an_urgent_worker_s_gate_goes_ahead_of_an_entry_not_urgent_that_waited_longer() {
     let w = World::new();
     w.two_at_work().await;
-    w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+    w.mark_urgent("web", 2, true).await.unwrap();
     let (one, two) = (id(&w.worker_on("web", 1).await), id(&w.worker_on("web", 2).await));
     let (a, b) = (w.run(), w.run());
     let mut first = std::pin::pin!(a.worker_exclusive(Some(one), &w.dir, "echo first"));
@@ -304,7 +304,7 @@ async fn halted_workers_start_and_other_checkouts_land_promote_and_cut() {
     for _ in 0..4 {
         w.tick().await;
     }
-    w.app.issue_mark_urgent("app", 2, true).await.unwrap();
+    w.mark_urgent("app", 2, true).await.unwrap();
     w.app.issue_add("app", "c", "body", false, &[]).await.unwrap();
     let t = w.tick().await;
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some("app#3".into()), "{:?}", t.held);
@@ -337,7 +337,7 @@ async fn halted_another_checkout_s_worker_starts_and_its_heavy_command_runs_whil
     w.kit().await;
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    w.app.issue_mark_urgent("web", 1, true).await.unwrap();
+    w.mark_urgent("web", 1, true).await.unwrap();
     w.app.issue_add("api", "a", "body", false, &[]).await.unwrap();
     assert_eq!(w.tick().await.started.unwrap()["issue"], "web#1", "the urgent one first");
     let t = w.tick().await;
@@ -363,7 +363,7 @@ async fn halted_a_running_command_is_cut_short_only_once_the_urgent_gate_waits_w
     let mut running = std::pin::pin!(a.worker_exclusive(Some(one), &w.dir, &line));
     let halted = async {
         crate::fixture::until_file(&dir.join("started")).await;
-        w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+        w.mark_urgent("web", 2, true).await.unwrap();
         w.tick_alone().await;
         // A few polls on, with no urgent command waiting: it runs on.
         for _ in 0..3 {
@@ -400,7 +400,7 @@ async fn an_urgent_start_goes_ahead_of_no_ready_issue_whose_block_is_unmet() {
         w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
     }
     w.app.issue_block("web", 1, 3, Some("it needs c's API"), false).await.unwrap();
-    w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+    w.mark_urgent("web", 2, true).await.unwrap();
     let started = starts(&w, 2).await;
     assert_eq!(started["urgent"]["ahead_of"], serde_json::json!([]), "#1 could not go: {started}");
 }
@@ -409,7 +409,7 @@ async fn an_urgent_start_goes_ahead_of_no_ready_issue_whose_block_is_unmet() {
 async fn admission_held_by_memory_or_disk_during_a_halt_is_its_own_finding() {
     let w = World::new();
     w.two_at_work().await;
-    w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+    w.mark_urgent("web", 2, true).await.unwrap();
     w.app.issue_add("web", "c", "body", false, &[]).await.unwrap();
     let found = async || -> Vec<String> {
         w.findings().await.into_iter().map(|f| f["what"].as_str().unwrap().to_string()).collect()
@@ -426,7 +426,7 @@ async fn admission_held_by_memory_or_disk_during_a_halt_is_its_own_finding() {
 
     // An urgent issue held by a full disk: the disk holds it, not the halt.
     w.app.issue_add("web", "d", "body", false, &[]).await.unwrap();
-    w.app.issue_mark_urgent("web", 4, true).await.unwrap();
+    w.mark_urgent("web", 4, true).await.unwrap();
     w.host.reading.lock().unwrap().disk_free = 5 * crate::fixture::GIB;
     assert!(w.tick().await.held.unwrap().starts_with("disk"));
     w.advance(31);
@@ -474,7 +474,7 @@ async fn an_urgent_worker_s_command_holding_others_up_past_the_hold_bound_is_end
     let w = World::new();
     w.two_at_work().await;
     let (one, two) = (id(&w.worker_on("web", 1).await), id(&w.worker_on("web", 2).await));
-    w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+    w.mark_urgent("web", 2, true).await.unwrap();
     w.tick_alone().await;
     w.host.reading.lock().unwrap().cpu_busy = 99;
     let dir = w.dir.join("urgent");

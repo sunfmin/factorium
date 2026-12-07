@@ -329,6 +329,11 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     let named = issue(&["edit", "web", "3", "--role", role, "--title", "Recount it"]);
     assert_eq!((named["role"].clone(), named["title"].clone()), (json!(role), json!("Recount it")), "{named}");
     assert_eq!(issue(&["edit", "web", "3", "--no-role"])["role"], json!(null));
+    // An edit is one: refused for its title, it names no role and marks nothing.
+    let (ok, answer) = run(&dir, &["issue", "edit", "web", "3", "--urgent", "--role", role, "--title", " "]);
+    assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_title")), "{answer}");
+    let kept = issue(&["show", "web", "3"]);
+    assert_eq!((kept["urgent"].clone(), kept["role"].clone()), (json!(false), json!(null)), "{kept}");
     // A role named at filing is kept on the issue filed.
     let filed = issue(&["add", "web", "Roled", "--body-file", "body", "--role", role, "--waiting-for-human"]);
     assert_eq!(filed["role"], json!(role), "{filed}");

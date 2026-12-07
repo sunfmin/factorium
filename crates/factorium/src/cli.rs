@@ -8,8 +8,7 @@ use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use factorium::{Answer, App, Caller, Distinct, Filing, Refusal};
-use factorium_domain::issue::Until;
-use factorium_domain::issue::{Blocker, Wait};
+use factorium_domain::issue::{Blocker, Edit, RoleEdit, Until, Wait};
 use factorium_domain::when::{self, Since};
 use factum::Uuid;
 
@@ -349,7 +348,7 @@ pub enum IssueCmd {
         #[arg(long, value_name = "DURATION", value_parser = when::duration_ms, verbatim_doc_comment)]
         timeout: Option<i64>,
     },
-    /// Changes an issue's title, body, role or urgent mark. A live worker on it gets the edit at once: its brief is rewritten to the title and body as they are now, and a body changed is typed at its session as a comment is, telling it to read its brief again (a waiting worker's brief is rewritten, and it is not typed at). The answer's `delivery` says how a changed body reached it (`brief`: only its brief), `undelivered` why it did not. Refused: a title or body that the edit leaves empty or only whitespace (`no_title`, `no_body`).
+    /// Changes an issue's title, body, role or urgent mark. A live worker on it gets the edit at once: its brief is rewritten to the title and body as they are now, and a body changed is typed at its session as a comment is, telling it to read its brief again (a waiting worker's brief is rewritten, and it is not typed at). The answer's `delivery` says how a changed body reached it (`brief`: only its brief), `undelivered` why it did not. Refused, changing nothing of what it names: a title or body that the edit leaves empty or only whitespace (`no_title`, `no_body`), a role that is not a directory named by its absolute path (`no_role`).
     #[command(verbatim_doc_comment)]
     Edit {
         checkout: String,
@@ -708,13 +707,13 @@ impl Top {
                 }
                 IssueCmd::Edit { checkout, number, title, body, body_file, role, no_role, urgent, no_urgent } => {
                     let body = body_text(body, body_file)?;
-                    if role.is_some() || no_role {
-                        app.issue_name_role(&checkout, number, role.as_deref()).await?;
-                    }
-                    if urgent || no_urgent {
-                        app.issue_mark_urgent(&checkout, number, urgent).await?;
-                    }
-                    app.issue_edit(&checkout, number, title.as_deref(), body.as_deref()).await
+                    let role = match role {
+                        Some(role) => RoleEdit::Name(role),
+                        None if no_role => RoleEdit::Remove,
+                        None => RoleEdit::Keep,
+                    };
+                    let urgent = (urgent || no_urgent).then_some(urgent);
+                    app.issue_edit(Edit { title, body, role, urgent, ..Edit::of(&checkout, number) }).await
                 }
                 IssueCmd::Close { checkout, number, reason } => app.issue_close(&checkout, number, &reason).await,
                 IssueCmd::WaitForHuman { checkout, number, why } => {

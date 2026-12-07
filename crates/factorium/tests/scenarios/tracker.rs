@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use factorium_domain::issue::Edit;
 use serde_json::{Value, json};
 
 use crate::fixture::{CLAUDE, World, findings, refused};
@@ -164,13 +165,16 @@ async fn an_edit_shows_in_the_list_and_keeps_what_it_does_not_name() {
     let w = World::new();
     w.checkout("web").await;
     w.app.issue_add("web", "old", "the body", false, &[]).await.unwrap();
-    let e = w.app.issue_edit("web", 1, Some("new"), None).await.unwrap();
+    let e = w.app.issue_edit(Edit { title: Some("new".into()), ..Edit::of("web", 1) }).await.unwrap();
     assert_eq!((e["title"].clone(), e["body"].clone()), (json!("new"), json!("the body")));
-    let e = w.app.issue_edit("web", 1, None, Some("another")).await.unwrap();
+    let e = w.app.issue_edit(Edit { body: Some("another".into()), ..Edit::of("web", 1) }).await.unwrap();
     assert_eq!((e["title"].clone(), e["body"].clone()), (json!("new"), json!("another")));
-    refused(w.app.issue_edit("web", 1, Some(" "), None).await, "no_title");
-    refused(w.app.issue_edit("web", 1, None, Some("")).await, "no_body");
-    refused(w.app.issue_edit("web", 1, Some("newer"), Some("  \n")).await, "no_body");
+    refused(w.app.issue_edit(Edit { title: Some(" ".into()), ..Edit::of("web", 1) }).await, "no_title");
+    refused(w.app.issue_edit(Edit { body: Some("".into()), ..Edit::of("web", 1) }).await, "no_body");
+    refused(
+        w.app.issue_edit(Edit { title: Some("newer".into()), body: Some("  \n".into()), ..Edit::of("web", 1) }).await,
+        "no_body",
+    );
     assert_eq!(w.app.issue_show("web", 1).await.unwrap()["body"], "another", "a refused edit keeps the body");
     assert_eq!(w.app.issue_list(None, false).await.unwrap()[0]["title"], "new");
 }
@@ -466,9 +470,9 @@ async fn each_decided_record_has_a_host_wide_number_given_once() {
     );
     // The edit drops one record, keeps another (its Undo changed), and adds one.
     let edited = "Rename.\n\nDecided (session, for Felix): name it lore\n\nDecided (session, for Felix): call it guild\nUndo: y\n";
-    let shown = w.app.issue_edit("web", 1, None, Some(edited)).await.unwrap();
+    let shown = w.app.issue_edit(Edit { body: Some(edited.into()), ..Edit::of("web", 1) }).await.unwrap();
     assert_eq!(shown["decided"], json!(["D4", "D1"]), "kept as it was, the new one next: {shown}");
-    w.app.issue_edit("web", 1, Some("Renamed"), None).await.unwrap();
+    w.app.issue_edit(Edit { title: Some("Renamed".into()), ..Edit::of("web", 1) }).await.unwrap();
     assert_eq!(w.app.issue_show("web", 1).await.unwrap()["decided"], json!(["D4", "D1"]), "a title edit keeps them");
     let shown = w.app.issue_comment("api", 1, "Decided (watch, for Felix): next").await.unwrap();
     assert_eq!(shown["comments"][2]["decided"], "D5", "the title edit took no number: {shown}");

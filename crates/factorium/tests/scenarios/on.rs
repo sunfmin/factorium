@@ -4,7 +4,7 @@
 //! `issue show` answers what the issue took, its time and its tokens.
 
 use factorium::host::Host;
-use factorium_domain::issue::On;
+use factorium_domain::issue::{Edit, On, RoleEdit};
 use factorium_harness::{Harness, RULES, SKILLS};
 use serde_json::json;
 
@@ -163,7 +163,7 @@ async fn an_issue_filed_with_no_role_is_edited_to_name_one_and_its_next_worker_s
     w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
     let role = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
 
-    let shown = w.app.issue_name_role("web", 1, Some(&role)).await.unwrap();
+    let shown = w.app.issue_edit(Edit { role: RoleEdit::Name(role.clone()), ..Edit::of("web", 1) }).await.unwrap();
     assert_eq!(shown["role"], json!(role), "issue show answers the role as edited");
     let said = shown["comments"][0].clone();
     assert_eq!(said["by"], "factorium");
@@ -192,7 +192,7 @@ async fn a_live_worker_keeps_the_role_it_started_with_and_the_next_attempt_takes
     let rules_before = std::fs::read_to_string(start.join(RULES)).unwrap();
 
     let second = role_at(&w, "second", "You are the second.\n", "two");
-    w.app.issue_name_role("web", 1, Some(&second)).await.unwrap();
+    w.app.issue_edit(Edit { role: RoleEdit::Name(second.clone()), ..Edit::of("web", 1) }).await.unwrap();
     w.tick().await;
     assert_eq!(w.worker_on("web", 1).await["id"], wk["id"], "the edit restarts no one");
     assert_eq!(std::fs::read_to_string(start.join(RULES)).unwrap(), rules_before);
@@ -218,9 +218,9 @@ async fn no_role_takes_the_role_away_and_a_missing_or_relative_dir_is_refused_as
         .await
         .unwrap();
 
-    refused(w.app.issue_name_role("web", 1, Some("roles/r")).await, "no_role");
+    refused(w.app.issue_edit(Edit { role: RoleEdit::Name("roles/r".into()), ..Edit::of("web", 1) }).await, "no_role");
     let missing = w.host.home().join("roles/none").to_string_lossy().into_owned();
-    refused(w.app.issue_name_role("web", 1, Some(&missing)).await, "no_role");
+    refused(w.app.issue_edit(Edit { role: RoleEdit::Name(missing.clone()), ..Edit::of("web", 1) }).await, "no_role");
     let shown = w.app.issue_show("web", 1).await.unwrap();
     assert_eq!(
         (shown["role"].clone(), shown["comments"].clone()),
@@ -228,7 +228,7 @@ async fn no_role_takes_the_role_away_and_a_missing_or_relative_dir_is_refused_as
         "a refusal changes nothing"
     );
 
-    let shown = w.app.issue_name_role("web", 1, None).await.unwrap();
+    let shown = w.app.issue_edit(Edit { role: RoleEdit::Remove, ..Edit::of("web", 1) }).await.unwrap();
     assert_eq!(shown["role"], json!(null));
     assert!(shown["comments"][0]["text"].as_str().unwrap().contains(&format!("from `{role}` to no role")));
     w.tick().await;
