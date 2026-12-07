@@ -69,7 +69,7 @@ settings! {
     MemoryUsedMaxMib "memory_used_max_mib" 0 Mib "nor while more memory than this is used, measured as top's `PhysMem used` (all but the free pages): to keep under the bound of the host's memory guard, a job of the host's that kills the largest process past it; 0: off, until the owner gives the guard's own measure";
     DiskFloorGib "disk_floor_gib" 20 Gib "nor while less disk than this is free; worktrees' target/ are reclaimed";
     WorkersCpuShare "workers_cpu_share" 80 Percent "workers together may hold this much of the CPU";
-    WorkersPerCheckout "workers_per_checkout" 6 Count "a checkout with this many live workers, those in landing among them, starts no other but an urgent issue's or a promotion's mutants issue";
+    WorkersPerCheckout "workers_per_checkout" 6 Count "a checkout with this many live workers, those in landing and those parked among them, starts no other but an urgent issue's, a promotion's mutants issue or one a parked worker of its own waits for";
     WorkerCpuShare "worker_cpu_share" 50 Percent "one worker past this share of the CPU is hot";
     WorkerMemoryGib "worker_memory_gib" 16 Gib "one worker past this resident memory is hot";
     WorkerProcsMax "worker_procs_max" 400 Count "one worker past this many processes is hot";

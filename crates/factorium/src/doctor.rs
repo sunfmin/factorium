@@ -128,24 +128,24 @@ impl App {
     }
 
     /// Each checkout at its cap (`workers_per_checkout`) that holds ready
-    /// issues: its live workers, the cap, and those issues (none urgent or
-    /// starting ahead, none waiting for a blocker, its time or a claim), in
+    /// issues: its live workers (parked ones among them), the cap, and those
+    /// issues (none urgent, starting ahead or waited for by a live worker of
+    /// its checkout, none waiting for a blocker, its time or a claim), in
     /// the order they start.
     async fn capped(&self, ready: &[doctor::ReadySeen], cap: u64) -> Answer<Vec<Value>> {
         let workers = self.live_workers().await?;
-        let live = admission::live(workers.iter().map(|w| w.checkout.as_str()));
+        let live = self.live_on(&workers).await?;
         let mut held = std::collections::BTreeMap::<String, Vec<String>>::new();
-        for r in admission::order(self.rows(tracker::untaken()).await?, std::iter::empty()) {
+        for r in admission::order(self.rows(tracker::untaken()).await?, &live) {
             let issue = format!("{}#{}", r.checkout, r.number);
             let waits = ready.iter().find(|s| s.issue == issue).is_none_or(|s| s.waits);
             if !waits && admission::capped(&live, &r, cap) {
                 held.entry(r.checkout).or_default().push(issue);
             }
         }
-        let at = |c: &str| live.get(c).copied().unwrap_or(0);
         Ok(held
             .into_iter()
-            .map(|(c, waiting)| json!({ "checkout": c, "live": at(&c), "cap": cap, "waiting": waiting }))
+            .map(|(c, waiting)| json!({ "checkout": c, "live": live.on(&c), "cap": cap, "waiting": waiting }))
             .collect())
     }
 
@@ -315,8 +315,9 @@ impl App {
             "landing": landing,
             // Waiting workers the watch parked behind what their issues wait for, not yet met.
             "parked": parked,
-            // Each checkout at its cap of live workers (`workers_per_checkout`, those in landing among them),
-            // with the ready issues waiting for one of them to end; an urgent one is not held.
+            // Each checkout at its cap of live workers (`workers_per_checkout`, those in landing and those parked
+            // among them), with the ready issues waiting for one of them to end; an urgent one is not held, nor
+            // one a parked worker of its checkout waits for (it starts past the cap).
             "capped": self.capped(&seen.ready, settings.get(factorium_domain::settings::Setting::WorkersPerCheckout)).await?,
             // Ready issues parked until their time (ms, and in UTC): none starts before it.
             "not_before": timed,
