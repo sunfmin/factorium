@@ -124,10 +124,7 @@ impl App {
     async fn by_window(&self) -> Answer<std::collections::BTreeSet<(String, u64)>> {
         let mut open = Vec::new();
         for r in self.rows(tracker::issues(None, false)).await? {
-            let i = self.issue(&r.checkout, r.number).await?;
-            let task = start::may_wait(&i);
-            let waits = i.waits.iter().map(|a| (a.checkout.clone(), a.number)).collect();
-            open.push(start::Open { issue: (r.checkout, r.number), task, waits });
+            open.push(self.issue(&r.checkout, r.number).await?);
         }
         Ok(start::by_window(&open))
     }

@@ -127,11 +127,6 @@ impl Ready {
         format!("{}#{}", self.row.checkout, self.row.number)
     }
 
-    /// The tasks `window`, if it holds it at `now`: closed, and it is one it holds.
-    fn windowed(&self, now: i64, window: Option<Window>) -> Option<Window> {
-        window.filter(|w| self.by_window && w.open_for(now).is_none())
-    }
-
     /// Its own waits at `now` (a claim, its blockers, its time, the tasks
     /// `window` closed), each named.
     fn waits(&self, now: i64, window: Option<Window>) -> Vec<Reason> {
@@ -146,8 +141,10 @@ impl Ready {
         if let Some(at) = self.not_before.filter(|at| *at > now) {
             why.push(Reason::new(Kind::NotBefore, format!("{issue} waits until {}", crate::when::utc(at))));
         }
-        if let Some(w) = self.windowed(now, window) {
-            let opens = crate::when::local(w.opens_at(now), i64::from(w.offset) * 60);
+        if let Some(w) = window.filter(|_| self.by_window)
+            && let Some(at) = w.opens_at(now)
+        {
+            let opens = crate::when::local(at, i64::from(w.offset) * 60);
             let what = format!("{issue}, idle work's task, starts only within `tasks_window` {}", w.shown());
             why.push(Reason::new(Kind::Window, format!("{what}: it opens at {opens}")));
         }
@@ -356,25 +353,16 @@ pub fn may_wait(issue: &crate::issue::Issue) -> bool {
     task.is_some() && !crate::mutants::ahead(task) && !issue.urgent && issue.worker.is_none()
 }
 
-/// An open issue as the tasks window reads it: whether it may wait for the
-/// window ([`may_wait`]), and the issues it waits for.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Open {
-    pub issue: (String, u64),
-    pub task: bool,
-    pub waits: Vec<(String, u64)>,
-}
-
-/// The open issues the tasks window holds while it is closed: each that may
-/// wait for it ([`Open::task`]), unless an open issue the window does not
-/// hold waits for it.
-pub fn by_window(open: &[Open]) -> BTreeSet<(String, u64)> {
-    let mut held: BTreeSet<_> = open.iter().filter(|o| o.task).map(|o| o.issue.clone()).collect();
+/// The `open` issues the tasks window holds while it is closed: each that may
+/// wait for it ([`may_wait`]), unless an open issue the window does not hold
+/// waits for it.
+pub fn by_window(open: &[crate::issue::Issue]) -> BTreeSet<(String, u64)> {
+    let key = |i: &crate::issue::Issue| (i.checkout.clone(), i.number);
+    let mut held: BTreeSet<_> = open.iter().filter(|i| may_wait(i)).map(key).collect();
     loop {
-        let freed: Vec<_> = (open.iter().filter(|o| !held.contains(&o.issue)))
-            .flat_map(|o| &o.waits)
-            .filter(|w| held.contains(*w))
-            .cloned()
+        let freed: Vec<_> = (open.iter().filter(|i| !held.contains(&key(i))))
+            .flat_map(|i| i.waits.iter().map(|a| (a.checkout.clone(), a.number)))
+            .filter(|w| held.contains(w))
             .collect();
         if freed.is_empty() {
             return held;
