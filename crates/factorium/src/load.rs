@@ -99,6 +99,7 @@ impl Load {
 
 /// `r` as the rules see it.
 fn rules(r: &factorium_host::Reading) -> Reading {
-    let (memory_free, memory_used_mib) = (r.memory_free, r.memory_used_mib);
-    Reading { cpu_busy: r.cpu_busy, load: r.load, memory_free, memory_used_mib, disk_free: r.disk_free }
+    let factorium_host::Reading { cpu_busy, cpu_over_ms, cores, load, memory_free, memory_used_mib, disk_free, .. } =
+        *r;
+    Reading { cpu_busy, cpu_over_ms, cores, load, memory_free, memory_used_mib, disk_free }
 }

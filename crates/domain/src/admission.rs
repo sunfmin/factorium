@@ -2,7 +2,7 @@
 //! disk alone (no concurrency number: the reading says whether there is
 //! room). A start is not heavy: the CPU, the load and the heavy queue's wait
 //! hold none (ADR 0058). Whether the host has room for one more heavy
-//! command, which they do hold, is read here too ([`room`], [`calm`], [`idle`]).
+//! command, which the CPU does hold, is read here too ([`room`], [`calm`]).
 //!
 //! Which ready issue starts next (ADR 0020): the one whose checkout
 //! has the fewest live workers; among those, one a live worker of its
@@ -26,7 +26,11 @@ use crate::tracker::IssueRow;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     pub cpu_busy: u64,
-    /// The last minute's load average, in percent of the cores.
+    /// How long before it was read the window `cpu_busy` is over may have begun, ms.
+    pub cpu_over_ms: i64,
+    pub cores: u64,
+    /// The last minute's load average, in percent of the cores: kept with
+    /// each heavy run, bounding nothing.
     pub load: u64,
     pub memory_free: u64,
     /// Memory used, MiB, as `memory_used_max_mib` measures it.
@@ -66,45 +70,26 @@ fn busy(r: &Reading, s: &Settings) -> Option<String> {
     (r.cpu_busy > max).then(|| format!("cpu: {}% busy, over {max}%", r.cpu_busy))
 }
 
-/// Why the host is overloaded, if it is: its load past `load_max` of the
-/// cores, which the busy share, stopping at 100%, cannot show, while the
-/// CPU is busier than half of `cpu_busy_max`. A thread waiting for a core
-/// leaves no core idle; with half the CPU idle, a load past the cores is
-/// threads waiting on no core (on I/O, in a kernel wait), which crowd no gate.
-fn overloaded(r: &Reading, s: &Settings) -> Option<String> {
-    let max = s.get(Setting::LoadMax);
-    (r.load > max && !idle(r, s)).then(|| {
-        let (load, busy, cpu_max) = (r.load, r.cpu_busy, s.get(Setting::CpuBusyMax));
-        format!("load: {load}% of the cores, over {max}%, with the CPU {busy}% busy, over half of {cpu_max}%")
-    })
-}
-
 /// The first of `why`, if any: the start is held.
 fn first(why: impl IntoIterator<Item = String>) -> Result<(), String> {
     why.into_iter().next().map_or(Ok(()), Err)
 }
 
-/// Whether the host has room for one more heavy command beside what runs;
-/// else why not.
-pub fn room(r: &Reading, s: &Settings) -> Result<(), String> {
-    first([low_disk(r, s), busy(r, s), overloaded(r, s), low_memory(r, s), over_memory(r, s)].into_iter().flatten())
+/// The CPU free for heavy commands beside what runs, in hundredths of a
+/// core: what the reading leaves under `cpu_busy_max`; else why there is no
+/// room for any.
+pub fn room(r: &Reading, s: &Settings) -> Result<u64, String> {
+    first([low_disk(r, s), busy(r, s), low_memory(r, s), over_memory(r, s)].into_iter().flatten())?;
+    // A percent of the CPU is a hundredth of a core for each core.
+    Ok(s.get(Setting::CpuBusyMax).saturating_sub(r.cpu_busy).saturating_mul(r.cores))
 }
 
-/// Whether the host is under its load bound (no load past `load_max`
-/// with the CPU busier than half of `cpu_busy_max`) and its memory used
-/// under `memory_used_max_mib`, else why not: the heavy
-/// queue starts its oldest with nothing running only so (or once it has
-/// waited `queue_wait_bound`), as a gate started on an overloaded host times
-/// what else runs, not itself.
+/// Whether the host's memory used is under `memory_used_max_mib`, else why
+/// not: the heavy queue starts its oldest with nothing running only so (or
+/// once it has waited `queue_wait_bound`), as the host's memory guard would
+/// kill what it starts.
 pub fn calm(r: &Reading, s: &Settings) -> Result<(), String> {
-    first(overloaded(r, s).or_else(|| over_memory(r, s)))
-}
-
-/// Whether the reading is well under the busy limit, at most half of it:
-/// the heavy queue starts the next beside what runs on a shorter settle
-/// (`heavy_settle_idle`).
-pub fn idle(r: &Reading, s: &Settings) -> bool {
-    r.cpu_busy * 2 <= s.get(Setting::CpuBusyMax)
+    first(over_memory(r, s))
 }
 
 /// Whether one more worker may start, urgent or not: only memory and disk,

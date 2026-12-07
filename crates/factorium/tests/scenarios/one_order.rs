@@ -18,7 +18,7 @@ fn entry(n: u128, what: &str, queued_at: i64, resources: &[&str], f: impl FnOnce
 }
 
 fn starts(q: &Queue, id: Uuid, now: i64) -> Result<(), String> {
-    q.may_start(id, Ok(()), Ok(()), Reading { read_at: now, settle: 0, order: ORDER, ..Reading::default() }, now)
+    q.may_start(id, Ok(u64::MAX), Ok(()), Reading { since: now, order: ORDER, ..Reading::default() }, now)
 }
 
 #[test]

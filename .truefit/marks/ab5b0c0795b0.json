@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A run's CPU time is what the kernel counts for its shell and every process waited for under it.",
+  "source": "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:19",
+  "why": "a pointer, the reason or how the measure is taken; the rule itself is the promise accounted"
+}

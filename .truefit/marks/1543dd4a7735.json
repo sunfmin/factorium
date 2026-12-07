@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "What launchd starts for it (a simulator) is not in it, only in the reading.",
+  "source": "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:20",
+  "why": "a pointer, the reason or how the measure is taken; the rule itself is the promise accounted"
+}

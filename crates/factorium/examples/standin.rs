@@ -204,8 +204,7 @@ fn main() {
     let dir: PathBuf = std::env::current_dir().unwrap();
     let side = Side(
         fake.then(|| {
-            let reading =
-                Reading { cpu_busy: 0, load: 0, memory_free: 100, memory_used_mib: 0, disk_free: 1, disk_total: 1 };
+            let reading = Reading { cores: 1, memory_free: 100, disk_free: 1, disk_total: 1, ..Reading::default() };
             // Its clock reads the time a real program reads, so a time past for one is past for both.
             let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
             let host = FakeHost::at(&dir, Arc::new(ManualClock::new(now)), reading);

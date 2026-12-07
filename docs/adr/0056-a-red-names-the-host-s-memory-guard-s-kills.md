@@ -31,7 +31,7 @@ used while `kern.memorystatus_level` read 72% free, so admission's
 - `memory_used_max_mib` bounds the memory used, as the host reads it (all
   but the free pages, top's `PhysMem used`). Past it, admission starts no
   worker and the queue starts nothing, not even alone, until the oldest
-  has waited `queue_wait_bound`, as past `load_max`. It is 0, off, by
+  has waited `queue_wait_bound`. It is 0, off, by
   default: the guard's script is root's and unreadable here, so its
   measure and the margin under it are the owner's to give.
 

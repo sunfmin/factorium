@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Status: accepted; what holds admission is [ADR 0058](0058-admission-holds-a-start-only-on-what-it-takes.md)'s, and what starts beside what runs [ADR 0059](0059-the-heavy-queue-starts-by-learned-cost.md)'s",
+  "source": "docs/adr/0010-admission-and-the-heavy-queue.md:3",
+  "why": "a pointer, the reason or how the measure is taken; the rule itself is the promise accounted"
+}
