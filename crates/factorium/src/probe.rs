@@ -3,8 +3,10 @@
 //! sign). Each tick runs the probe of each resource that declares one, before the lines ask for
 //! their gates; one failing is down, and the heavy queue passes over what asks for it until a
 //! probe finds it up. Its repair runs beside the ticks, once in a down episode, once
-//! [`heavy::PROBES_BEFORE_REPAIR`] probes in a row have failed and while no entry holds it; held,
-//! or repaired and still down, it is left to the watch (doctor's finding).
+//! [`heavy::PROBES_BEFORE_REPAIR`] probes in a row have failed, while a waiting entry asks for
+//! it ([`heavy::Queue::asking`]) and none holds it; held, or repaired and still down, it is left
+//! to the watch (doctor's finding). With nobody asking it stays down, its probes still counted:
+//! the owner may have turned it off.
 
 use std::time::Duration;
 
@@ -46,7 +48,7 @@ impl App {
     /// The tick's probes: each declared resource with a probe is probed (but one whose repair
     /// runs), the resources down recorded on the heavy queue, a repair that ended collected, and
     /// one started for each down resource that has had none in this episode, enough failed probes
-    /// in a row and no holder.
+    /// in a row, an entry waiting for it and no holder.
     /// Answers what changed: down, up, repairing, repaired.
     pub(crate) async fn probe_resources(&self, settings: &Settings) -> Answer<Vec<Value>> {
         let q = self.state::<heavy::Heavy>(heavy::queue_id()).await?;
@@ -86,7 +88,8 @@ impl App {
                 }
             }
         }
-        let due = |name: &String, d: &Down| d.repair.is_none() && d.repair_due() && q.holders(name).next().is_none();
+        let needed = |name: &str| q.asking(name, now).next().is_some() && q.holders(name).next().is_none();
+        let due = |name: &str, d: &Down| d.repair.is_none() && d.repair_due() && needed(name);
         for (name, d) in down.iter_mut().filter(|(name, d)| due(name, d)) {
             let Some(repair) = settings.resources.get(name).and_then(|r| r.repair.clone()) else { continue };
             self.beside_add(Work::Repair(Repairing(name.clone(), Task::blocking(shell(&home, repair, REPAIR_LIMIT)))));
