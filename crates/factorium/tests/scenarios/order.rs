@@ -5,7 +5,7 @@
 
 use factorium_domain::admission;
 use factorium_domain::heavy::queue::{self, Held, Order};
-use factorium_domain::heavy::{Ask, Entry, HOST, Queue, Reading, Used, Window, cost};
+use factorium_domain::heavy::{Ask, Entry, HOST, Queue, Reading, Used, Window, cost, short};
 use factorium_domain::settings::Settings;
 use factum::Uuid;
 
@@ -209,6 +209,26 @@ fn a_cost_is_the_cpu_time_of_the_last_runs_over_their_time() {
     let run = |cpu_ms, took_ms| Used { cpu_ms, took_ms };
     assert_eq!(cost(&[run(80_000, 10_000), run(20, 100)]), Some(792));
     assert_eq!((cost(&[]), cost(&[run(0, 0)])), (None, None));
+}
+
+/// A command is short when its last 5 runs took under 30 s at their 90th
+/// percentile, of 5 the longest; with fewer, nothing says it is.
+#[test]
+fn a_command_is_short_by_the_90th_percentile_of_its_last_5_runs() {
+    let runs = |took: &[u64]| took.iter().map(|&took_ms| Used { cpu_ms: 0, took_ms }).collect::<Vec<_>>();
+    assert!(short(&runs(&[11_000, 5_000, 29_999, 2_000, 9_000])));
+    assert!(!short(&runs(&[11_000, 5_000, 30_000, 2_000, 9_000])), "one of 5 at 30 s is its 90th percentile");
+    assert!(!short(&runs(&[11_000, 5_000, 2_000, 9_000])), "4 runs say nothing");
+    assert!(!short(&[]));
+    // Waiting, it passes the line while memory and disk hold nothing, whatever runs.
+    let running = Entry { started_at: Some(0), ..entry(1, 0) };
+    let mine = with(entry(2, MIN), |a| a.short = true);
+    let q = Queue { entries: vec![running.clone(), entry(3, 0), mine.clone()], ..Queue::default() };
+    assert!(q.passes(mine.ask.id, true, 2 * MIN));
+    assert!(!q.passes(mine.ask.id, false, 2 * MIN), "memory or disk holds it");
+    let device = on(mine.clone(), &["FMGG"]);
+    let q = Queue { entries: vec![running, device.clone()], ..Queue::default() };
+    assert!(!q.passes(device.ask.id, true, 2 * MIN), "a named resource is waited for");
 }
 
 /// Seen 2026-12-04 20:31-20:32: with nothing running and the host past its
