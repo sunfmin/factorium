@@ -28,12 +28,12 @@ const SLOW_MS: i64 = 5_000;
 
 /// The sender beside the ticks ([`App::send_beside`]): what it did, and the keys it tried.
 pub(crate) struct Sending {
-    pub(crate) run: Task<Answer<Sent>>,
+    pub(crate) run: Task<Answer<Called>>,
 }
 
 /// What a sender did, for the tick's `notices`, and each key it called Feishu for.
 #[derive(Default)]
-pub(crate) struct Sent {
+pub(crate) struct Called {
     did: Vec<Value>,
     tried: BTreeSet<Key>,
 }
@@ -132,10 +132,7 @@ impl App {
 
     /// Card `key`'s replacement by one showing `shown`, queued for the sender beside the
     /// ticks; none if it shows it already, or is queued to.
-    async fn replace(&self, key: &Key, sent: &notice::Sent, shown: Shown) -> Answer<()> {
-        if sent.shown.as_ref() == Some(&shown) {
-            return Ok(());
-        }
+    async fn replace(&self, key: &Key, shown: Shown) -> Answer<()> {
         self.submit::<notice::QueueReplace>(notice::Show { key: key.clone(), shown }).await
     }
 
@@ -144,7 +141,7 @@ impl App {
     /// the one collected now tried is left to the next, so a call that fails is tried again
     /// once a tick, as before, and a scenario's ticks end.
     pub(crate) async fn send_beside(&self) -> Answer<Vec<Value>> {
-        let mut sent = Sent::default();
+        let mut sent = Called::default();
         for s in self.beside_collect::<Sending>(|_| true) {
             let ran = s.run.result().await.unwrap_or_else(|e| Err(Refusal::new("panicked", e.to_string())))?;
             sent.did.extend(ran.did);
@@ -163,7 +160,7 @@ impl App {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a tokio runtime");
             runtime.block_on(async {
                 let settings = app.settings().await?;
-                let Some(feishu) = app.feishu(&settings) else { return Ok(Sent::default()) };
+                let Some(feishu) = app.feishu(&settings) else { return Ok(Called::default()) };
                 app.send_due(&feishu).await
             })
         });
@@ -174,9 +171,9 @@ impl App {
     /// Each notice queued and not sent, in its key's order, sent and recorded; a follow's
     /// replies after one that failed wait for it. Then each card's replacement queued, made and
     /// recorded. What failed is recorded failing.
-    async fn send_due(&self, feishu: &Feishu<'_>) -> Answer<Sent> {
+    async fn send_due(&self, feishu: &Feishu<'_>) -> Answer<Called> {
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let mut sent = Sent::default();
+        let mut sent = Called::default();
         let mut halted = BTreeSet::new();
         for (key, n) in log.unsent() {
             if key.thread().is_some_and(|t| halted.contains(t)) {
@@ -243,7 +240,7 @@ impl App {
             let Some(outcome) = notice::outcome(self.issue_history(checkout, number).await?, ask.since) else {
                 continue;
             };
-            self.replace(key, sent, Shown::Outcome(outcome)).await?;
+            self.replace(key, Shown::Outcome(outcome)).await?;
         }
         Ok(())
     }
@@ -263,7 +260,7 @@ impl App {
             if sent.shown.is_none() && overruled.is_empty() {
                 continue;
             }
-            self.replace(key, sent, Shown::Overruled(overruled)).await?;
+            self.replace(key, Shown::Overruled(overruled)).await?;
         }
         Ok(())
     }
