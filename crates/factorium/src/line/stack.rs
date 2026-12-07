@@ -200,7 +200,7 @@ impl App {
         let dir = std::path::PathBuf::from(&layer.dir);
         self.work_dir_asked(&dir);
         let (checkout, rev, gating, then) = (c.name.clone(), layer.merged.clone(), Gating::Fast, Then::Land { layer });
-        self.gate_move(c, Moving { checkout, dir, rev, gating, then }, None, false).await.map(|_| ())
+        self.gate_move(c, Moving { checkout, dir, rev, gating, then }, (None, false), None).await.map(|_| ())
     }
 
     /// Records how the gate of `layer`, in the work dir `here`, ended: green, the layer is

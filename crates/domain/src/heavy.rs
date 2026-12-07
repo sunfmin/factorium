@@ -53,7 +53,7 @@ impl LineJob {
 }
 
 /// Who asked for an entry, one kind each: the queue's order, its halt,
-/// doctor's "a line move runs" and `spent`'s grouping match on it, and an
+/// doctor's "a landing's gate runs" and `spent`'s grouping match on it, and an
 /// entry's `what` is only its command's label.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "by", rename_all = "snake_case")]

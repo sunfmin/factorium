@@ -21,12 +21,15 @@
 //! (factorium#307).
 mod cut;
 mod fetch;
+mod moves;
 mod mutants;
 mod push;
 mod stack;
 
 pub(crate) use cut::Finishing as CutFinishing;
 pub(crate) use fetch::Fetched;
+use moves::{Doing, Phase, Ticket};
+pub(crate) use moves::{Flight, in_flight};
 pub(crate) use mutants::Listing;
 pub(crate) use push::{PromotionPush, StackPush};
 pub(crate) use stack::Merging;
@@ -49,7 +52,6 @@ use serde_json::{Value, json};
 
 use crate::gate::{At, Gated};
 use crate::heavy::{Done, OnEnded, Took};
-use crate::lock::{self, Taken};
 use crate::{Answer, App, LineDir, Want, fail};
 
 /// Fast-forwards the checkout's local base to `tip`, never further, where
@@ -78,22 +80,6 @@ const MOVE_KEPT_MS: i64 = 100;
 
 /// What one move did, or why it did not run now.
 pub(crate) type Did = Result<Value, String>;
-
-/// A lock across processes, as a move of a checkout that runs holds it ([`lock::take`]).
-type Held = std::sync::Arc<std::fs::File>;
-
-/// Takes the lock at `path` of a `what` of `checkout` ("promotion", "cut") that runs, naming
-/// `holder` and this process; or, held by another, why it does not run: who holds it.
-fn hold(path: &std::path::Path, what: &str, checkout: &str, holder: &str) -> Result<Held, String> {
-    let taken = lock::take(path, &format!("{holder}, pid {}", std::process::id()));
-    taken.map(std::sync::Arc::new).map_err(|taken| {
-        let held = match taken {
-            Taken::Held(held) if held.is_empty() => format!("another {what}"),
-            Taken::Held(e) | Taken::Fails(e) => e,
-        };
-        format!("a {what} of {checkout} runs: {held}")
-    })
-}
 
 /// What a move's heavy turn ran, or why the move does not finish this tick.
 fn ran<T>(took: Took<T>) -> Result<T, String> {
@@ -145,8 +131,8 @@ impl Moving {
 enum Then {
     /// The stacked landing of a worker's branch, merged in the work dir.
     Land { layer: factorium_domain::stack::Layer },
-    /// The promotion of the move's `rev`, holding the checkout's promotion lock.
-    Promote { of: Promoting, _lock: Held },
+    /// The promotion of the move's `rev`; its lock is its [`Ticket`].
+    Promote { of: Promoting },
 }
 
 /// A promotion of `rev`, the proving tip or the base moved outside factorium merged onto it
@@ -199,16 +185,19 @@ impl App {
     /// workers, read again here once the landings changed them.
     pub(crate) async fn lines(&self, checkouts: &[Checkout], live: &mut Vec<WorkerRow>) -> Answer<Pass> {
         let fetched = self.fetch_lines(checkouts, live).await?;
-        let listed = self.mutants_ended();
+        let listed = self.listings_ended();
         let (mut landed, mut lines, mut moves) = (Vec::new(), Vec::new(), Steps::at(self.now()));
         for (moving, ended) in self.beside::<Moving>(|_| true, false).await? {
             let what = format!("finishing the {} of {}", moving.kind().name(), moving.checkout);
-            lines.extend(self.gate_finish(moving, GateEnded::Beside(ended)).await?.ok());
+            let promotes = moving.kind() == LineDir::Promotion;
+            let ticket = promotes.then(|| self.move_gated(&moving.checkout, Move::Promote)).flatten();
+            lines.extend(self.gate_finish(moving, GateEnded::Beside(ended), ticket).await?.ok());
             moves.ended(&what, self.now());
         }
         for (cutting, ended) in self.beside::<cut::Cutting>(|_| true, false).await? {
             let what = format!("finishing the cut of {}", cutting.checkout);
-            lines.extend(self.cut_finish(cutting, ended.map(|d| d.rans)).await?.ok());
+            let ticket = self.move_gated(&cutting.checkout, Move::Cut);
+            lines.extend(self.cut_finish(cutting, ended.map(|d| d.rans), ticket).await?.ok());
             moves.ended(&what, self.now());
         }
         lines.extend(self.cuts_finished().await?);
@@ -227,7 +216,7 @@ impl App {
         moves.ended("the landings waiting their turn", self.now());
         for c in checkouts {
             for mv in [Move::Promote, Move::Cut] {
-                if !self.runs(c, mv) {
+                if !self.runs(&c.name, mv) {
                     lines.extend(self.carry(c, mv, false, live).await?.ok());
                 }
                 let what = if mv == Move::Cut { "cut" } else { "promotion" };
@@ -235,52 +224,57 @@ impl App {
             }
             lines.extend(follow_base(c, &self.host.git(&c.path), &c.fetched_base()));
         }
-        self.mutants_unread(&listed);
+        self.listings_unread(&listed);
         let moves = moves.all.into_iter().filter(|m| m.ms >= MOVE_KEPT_MS).collect();
         Ok(Pass { landed, lines, fetched, moves })
-    }
-
-    /// Whether a promotion or a cut of `c`, `mv`, runs on: its steps beside the ticks, or for a
-    /// cut, its finish (its tag, install and proof). Moves of other kinds go on beside it.
-    fn runs(&self, c: &Checkout, mv: Move) -> bool {
-        match mv {
-            Move::Promote => {
-                self.beside_runs::<Moving>(|m| m.checkout == c.name && m.kind() == LineDir::Promotion)
-                    || self.promotion_pushing(&c.name)
-            }
-            Move::Cut => self.beside_runs::<cut::Cutting>(|k| k.checkout == c.name) || self.cut_finishing(&c.name),
-        }
     }
 
     /// Gates `moving` of `c` and, once its gate answered, finishes it ([`App::gate_finish`]): now, when
     /// it is `waited` on or its tree is green already; else its gate runs beside the ticks, and the
     /// tick that finds it ended finishes it. `bound_at`: when the move falls due however busy.
-    async fn gate_move(&self, c: &Checkout, moving: Moving, bound_at: Option<i64>, waited: bool) -> Answer<Did> {
+    /// `ticket`: a promotion's, handed to the ticks while its gate runs beside them.
+    async fn gate_move(
+        &self,
+        c: &Checkout,
+        moving: Moving,
+        (bound_at, waited): (Option<i64>, bool),
+        mut ticket: Option<Ticket>,
+    ) -> Answer<Did> {
         let here = self.host.git(&c.path).at(&moving.dir);
         let rev = &moving.rev;
         let at = if waited {
+            if let Some(t) = &mut ticket {
+                t.at(Phase::Gating, self.now());
+            }
             At::Commit { rev, bound_at }
         } else {
             At::Beside { rev, bound_at, lands: moving.lands(), of: Box::new(moving.clone()) }
         };
         // Boxed, each: inline in a tick's pass, they would outgrow a thread's stack.
-        match ran(Box::pin(self.gate(&c.name, &here, at, moving.gating.clone())).await?) {
-            Ok(gated) => Box::pin(self.gate_finish(moving, GateEnded::Answered(gated))).await,
+        let took = Box::pin(self.gate(&c.name, &here, at, moving.gating.clone())).await?;
+        if let Took::Beside = took
+            && let Some(t) = ticket.take()
+        {
+            self.move_beside(t, Doing::gating());
+        }
+        match ran(took) {
+            Ok(gated) => Box::pin(self.gate_finish(moving, GateEnded::Answered(gated), ticket)).await,
             Err(why) => Ok(Err(why)),
         }
     }
 
     /// The one end of a landing or a promotion, its gate `ended` so: a landing's layer recorded
     /// green or red ([`App::layer_gated`]); a promotion recorded red, or the base fast-forwarded
-    /// ([`App::promote_gated`]). Its work dir goes either way.
-    async fn gate_finish(&self, moving: Moving, ended: GateEnded) -> Answer<Did> {
+    /// ([`App::promote_gated`]), its `ticket` held until it is recorded. Its work dir goes either
+    /// way.
+    async fn gate_finish(&self, moving: Moving, ended: GateEnded, ticket: Option<Ticket>) -> Answer<Did> {
         let (kind, dir, checkout) = (moving.kind(), moving.dir.clone(), moving.checkout.clone());
-        let did = self.gate_ended(moving, ended).await;
+        let did = self.gate_ended(moving, ended, ticket).await;
         let _ = self.work_dir_done(kind, &checkout, &dir);
         did
     }
 
-    async fn gate_ended(&self, moving: Moving, ended: GateEnded) -> Answer<Did> {
+    async fn gate_ended(&self, moving: Moving, ended: GateEnded, ticket: Option<Ticket>) -> Answer<Did> {
         let c = self.checkout(&moving.checkout).await?;
         let here = self.host.git(&c.path).at(&moving.dir);
         let gated = match ended {
@@ -297,9 +291,12 @@ impl App {
                 self.layer_gated(&c, &here, layer, gated).await?;
                 Ok(Err("a stacked landing's gate ended: it lands with the stack".to_string()))
             }
-            Then::Promote { of, _lock } => match gated {
-                Ok(gated) => self.promote_gated(&c, &here, moving.rev, (of, _lock), (moving.gating, gated)).await,
-                Err(why) => Ok(Err(format!("a move of {} ended while it ran: {why}", c.name))),
+            Then::Promote { of } => match (gated, ticket) {
+                (Ok(gated), Some(t)) => {
+                    self.promote_gated(&c, &here, moving.rev, (of, t), (moving.gating, gated)).await
+                }
+                (Ok(_), None) => Ok(Err(format!("a promotion of {} lost its lock as its gate ran", c.name))),
+                (Err(why), _) => Ok(Err(format!("a move of {} ended while it ran: {why}", c.name))),
             },
         }
     }
@@ -311,7 +308,7 @@ impl App {
         let cut_lock = match mv {
             Move::Cut => {
                 let who = if by_hand { "`factorium cut`" } else { "the daemon's cut" };
-                match hold(&self.data().cut_lock(&c.name), "cut", &c.name, who) {
+                match self.move_take(&c.name, Move::Cut, who) {
                     Ok(held) => Some(held),
                     Err(why) => return Ok(Err(why)),
                 }
@@ -435,18 +432,32 @@ impl App {
         bound_at: Option<i64>,
     ) -> Answer<Did> {
         // One promotion of a checkout at a time: a second would share the
-        // build cache with the running one's slow gate.
-        let who = if by_hand { "`factorium promote`" } else { "the daemon's promotion" };
-        let running = match hold(&self.data().promotion_lock(&c.name), "promotion", &c.name, &format!("{who} of {tip}"))
-        {
-            Ok(running) => running,
-            Err(why) => return Ok(Err(why)),
+        // build cache with the running one's slow gate. Its mutants' listing that ended goes on
+        // with its lock; one of another tip is let go.
+        let mut listed = if by_hand { None } else { self.move_listed(&c.name) };
+        if let Some((_, l)) = listed.take_if(|(_, l)| l.tip != tip) {
+            let _ = self.work_dir_done(LineDir::Promotion, &c.name, &l.dir);
+        }
+        let (ticket, listed) = match listed {
+            Some((ticket, l)) => (ticket, Some(l)),
+            None => {
+                let who = if by_hand { "`factorium promote`" } else { "the daemon's promotion" };
+                match self.move_take(&c.name, Move::Promote, &format!("{who} of {tip}")) {
+                    Ok(ticket) => (ticket, None),
+                    Err(why) => return Ok(Err(why)),
+                }
+            }
         };
         let base = self.fetched(c, git, &c.base)?;
         // Its mutants first, where slimfit holds them at the base; by hand, whatever they owe.
-        if !by_hand && let Some(did) = self.mutants_first(c, git, &tip).await? {
-            return Ok(did);
-        }
+        let ticket = if by_hand {
+            ticket
+        } else {
+            match self.mutants_first(c, git, &tip, ticket, listed).await? {
+                Ok(ticket) => ticket,
+                Err(did) => return Ok(did),
+            }
+        };
         let line = self.state::<Lines>(line_id(&c.name)).await?;
         let mut gating = match line.unpromoted.iter().find(|l| l.commit == tip) {
             Some(l) => Gating::SlowOnly { by: format!("{}#{}", c.name, l.number) },
@@ -479,9 +490,9 @@ impl App {
                 }
             }
         }
-        let then = Then::Promote { of: Promoting { base, by_hand, merged }, _lock: running };
+        let then = Then::Promote { of: Promoting { base, by_hand, merged } };
         let moving = Moving { checkout: c.name.clone(), dir: here.dir, rev, gating, then };
-        self.gate_move(c, moving, bound_at, by_hand).await
+        self.gate_move(c, moving, (bound_at, by_hand), Some(ticket)).await
     }
 
     /// The work dir of the promotion of `c`'s proving `tip`: its mutants' listing runs there, then
@@ -497,7 +508,7 @@ impl App {
 
     /// Promotes `tip` of `c`, `of` says how, as its gate, run as `gating`, says: red, it is
     /// recorded red; green, the base is fast-forwarded to it, pushed beside the daemon's ticks
-    /// holding the promotion's `lock` ([`push`]), by hand waited for. Both say which case ran.
+    /// holding the promotion's `ticket` ([`push`]), by hand waited for. Both say which case ran.
     /// `tip` a base merged onto the proving tip in the work dir `here`: proving is pushed to it
     /// first, requiring the tip it merged onto, its regenerated records amended into it.
     async fn promote_gated(
@@ -505,7 +516,7 @@ impl App {
         c: &Checkout,
         here: &Git,
         mut tip: String,
-        (Promoting { base, by_hand, merged }, lock): (Promoting, Held),
+        (Promoting { base, by_hand, merged }, mut ticket): (Promoting, Ticket),
         (gating, gated): (Gating, Gated),
     ) -> Answer<Did> {
         let said = gating.said();
@@ -532,11 +543,12 @@ impl App {
             each.push((tip.clone(), c.proving.clone(), m.merged.onto.clone()));
         }
         each.push((tip.clone(), c.base.clone(), base));
-        let pushing = self.push_promotion(c, (promotion, load), each, lock);
+        let pushing = self.push_promotion(c, (promotion, load), each);
         if by_hand {
+            ticket.at(Phase::Pushing, self.now());
             return self.promotion_pushed(pushing).await;
         }
-        self.beside_add(crate::beside::Work::PromotionPush(pushing));
+        self.move_beside(ticket, Doing::Pushing(pushing));
         Ok(Err("its pushes run beside the ticks: the tick that finds them ended records it".into()))
     }
 
