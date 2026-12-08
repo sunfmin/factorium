@@ -176,6 +176,28 @@ impl Line {
     }
 }
 
+/// Each landing of a line, oldest first, and when the cut that first held it was made (ms):
+/// none while none did, or where the cut was recorded before its time was kept.
+pub fn landings(history: impl IntoIterator<Item = LineEvent>) -> Vec<(Landing, Option<i64>)> {
+    let (mut line, mut all) = (Line::default(), Vec::new());
+    for event in history {
+        let mut cut = None;
+        match &event {
+            LineEvent::Landed { number, commit, at } => {
+                all.push((Landing { number: *number, commit: commit.clone(), at: *at }, None));
+            }
+            LineEvent::CutMade { at: Some(at), .. } => cut = Some((*at, line.uncut.clone())),
+            _ => {}
+        }
+        line.apply(event);
+        if let Some((at, owed)) = cut {
+            let held = |l: &Landing| owed.contains(l) && !line.uncut.contains(l);
+            all.iter_mut().filter(|(l, _)| held(l)).for_each(|(_, cut)| *cut = Some(at));
+        }
+    }
+    all
+}
+
 /// One of the line's moves that is owed, not asked for: a landing is asked
 /// for ([`Line::landings`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,6 +330,14 @@ impl Line {
     /// Whether the landing numbered `number` is in no cut yet.
     pub fn awaits_cut(&self, number: u64) -> bool {
         self.unpromoted.iter().chain(&self.uncut).any(|l| l.number == number)
+    }
+
+    /// Why what landed gets in no cut as things are, if so: its slow gate is red on the proving
+    /// tip, or its cut failed and is not tried again (`cut_retry`, ms, after a step failed).
+    pub fn no_cut(&self, cut_retry: i64) -> Option<String> {
+        let red = self.red.as_ref().map(|(tip, _)| format!("its slow gate is red on proving tip {tip}"));
+        let failed = self.cut_failed.as_ref().filter(|f| f.retry_at(cut_retry).is_none());
+        red.or_else(|| failed.map(|f| format!("cutting {} failed", f.version)))
     }
 
     /// What the line owes of `mv` at `now`: a promotion of its oldest

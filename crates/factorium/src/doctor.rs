@@ -120,6 +120,8 @@ impl App {
         if !dead.is_empty() {
             seen.dead_letters.push((factorium_domain::tracker::TRACKER.into(), dead.len()));
         }
+        // Boxed: its future, inline, would grow every tick's past a scenario thread's stack.
+        seen.goals = Box::pin(self.standings(false)).await?;
         Ok(seen)
     }
 
@@ -271,6 +273,8 @@ impl App {
             // its mutants, `pushing`, `finishing` a cut's tag, install and proof), since when (ms, UTC), and
             // who holds it. One waiting its turn in the heavy queue is not in flight.
             "moving": moving,
+            // Each open goal, a line each, as `goal list` answers it (docs/adr/0069).
+            "goals": App::goals_view(&seen.goals),
             "findings": findings,
             // Findings the watch's rounds did not end, each with its last report.
             "unresolved": unresolved,

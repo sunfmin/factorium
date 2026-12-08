@@ -46,6 +46,7 @@ mod feishu_follows;
 mod finish;
 mod fits;
 mod fixtures;
+mod goal;
 mod harnesses;
 mod heavy;
 mod idle;

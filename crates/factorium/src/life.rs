@@ -251,7 +251,7 @@ impl App {
         let mut finished = Vec::new();
         for row in self.rows(tracker::workers(Some(Status::Finishing), false)).await? {
             let evidence = row.state.why.unwrap_or_default();
-            let reason = format!("finished without a landing, its work changing no code: {evidence}");
+            let reason = factorium_domain::issue::finished_on(&evidence);
             self.close(&row.checkout, row.number, &reason, false).await?;
             finished.push(json!({ "finished": format!("{}#{}", row.checkout, row.number), "evidence": evidence }));
         }

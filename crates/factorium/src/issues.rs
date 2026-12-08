@@ -3,6 +3,7 @@
 
 use factorium_domain::checkout::Checkouts;
 use factorium_domain::decided;
+use factorium_domain::goal::Goals;
 use factorium_domain::issue::*;
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
@@ -101,17 +102,28 @@ impl App {
     /// holds open issues workers filed lately that `distinct` does not name
     /// ([`App::not_duplicate`]), and `not_apart` while it waits for one of
     /// its checkout not started and `apart` says no why
-    /// ([`App::one_change`]); filed, its body [`App::based`], the whys
+    /// ([`App::one_change`]), and `no_goal` or `dropped` for a `goal` that is
+    /// not there or was dropped; filed, its body [`App::based`], the whys
     /// `distinct` and `apart` give kept on it as the owner's comments, and
-    /// answered.
-    pub async fn issue_file(&self, mut open: Open, distinct: &[Distinct], apart: Option<&Apart>) -> Answer {
+    /// answered, put in `goal` with what the owner sees of it, if given.
+    pub async fn issue_file(
+        &self,
+        mut open: Open,
+        distinct: &[Distinct],
+        apart: Option<&Apart>,
+        goal: Option<(u64, Option<String>)>,
+    ) -> Answer {
         let checkout = open.checkout.clone();
         self.checkout(&checkout).await?;
+        if let Some((n, _)) = &goal {
+            self.goals().await?.kept(*n).map_err(factum::Error::Rejected)?;
+        }
         self.not_duplicate(&checkout, None, distinct).await?;
         let put = |n| format!("add this to its body (`issue edit {checkout} {n} --body-file <f>`)");
         self.one_change(&checkout, &open.blocked_by, apart, put).await?;
         open.body = self.based(&checkout, &open.body).await?;
         let number = self.checked_file(open).await?;
+        self.put_filed(IssueRef::new(&checkout, number), goal).await?;
         self.note_distinct(&checkout, number, Author::Owner, distinct).await?;
         self.note_apart(&checkout, number, Author::Owner, apart).await?;
         self.issue_show(&checkout, number).await
@@ -133,9 +145,16 @@ impl App {
     pub(crate) async fn file_from_tip(&self, filed: Filed, title: &str, body: &str) -> Answer<IssueRef> {
         let checkout = filed.from.checkout.clone();
         let body = self.on_tip(&checkout, body).await?;
-        let open =
-            Open { checkout: checkout.clone(), title: title.into(), body, filed: Some(filed), ..Open::default() };
-        Ok(IssueRef::new(&checkout, self.open_issue(open).await?))
+        let open = Open {
+            checkout: checkout.clone(),
+            title: title.into(),
+            body,
+            filed: Some(filed.clone()),
+            ..Open::default()
+        };
+        let again = IssueRef::new(&checkout, self.open_issue(open).await?);
+        self.put_refiled(&again, &filed).await?;
+        Ok(again)
     }
 
     /// `body` after the line that names `checkout`'s proving tip, fetched
@@ -198,8 +217,9 @@ impl App {
     pub async fn issue_list(&self, checkout: Option<&str>, closed: bool) -> Answer {
         let rows = self.rows(tracker::issues(checkout, closed)).await?;
         let mut list = shown(&rows);
+        let goals = self.goals().await?;
         for (row, r) in list.as_array_mut().into_iter().flatten().zip(&rows) {
-            let brief = self.brief(&self.issue(&r.checkout, r.number).await?).await?;
+            let brief = self.brief(&self.issue(&r.checkout, r.number).await?, &goals).await?;
             for (k, v) in brief.as_object().into_iter().flatten() {
                 row[k] = v.clone();
             }
@@ -233,14 +253,14 @@ impl App {
 
     /// `issue show --brief`.
     pub async fn issue_show_brief(&self, checkout: &str, number: u64) -> Answer {
-        self.brief(&self.issue(checkout, number).await?).await
+        self.brief(&self.issue(checkout, number).await?, &self.goals().await?).await
     }
 
     /// Where `i` stands, each field as the full answer has it but `waits`,
     /// only those not met, each `on` and `why`; `comments`, only the last, its text cut to its
     /// first [`BRIEF_TEXT`] characters (`cut`: true); and `spent`, its `ms`
     /// alone. `doing`: its live worker's status, why and since.
-    async fn brief(&self, i: &Issue) -> Answer<serde_json::Value> {
+    async fn brief(&self, i: &Issue, goals: &Goals) -> Answer<serde_json::Value> {
         let held = match i.worker {
             Some(w) => Some(self.state::<Workers>(w).await?),
             None => None,
@@ -262,6 +282,7 @@ impl App {
             "title": i.title,
             "status": Doing::of(i.status, held.as_ref()),
             "urgent": i.urgent,
+            "goal": App::goal_named(goals, &i.checkout, i.number),
             "reason": i.reason,
             "worker": i.worker,
             "doing": doing,
@@ -283,6 +304,7 @@ impl App {
             "body": i.body,
             "status": self.doing(i.status, i.worker).await?,
             "urgent": i.urgent,
+            "goal": App::goal_named(&self.goals().await?, checkout, number),
             "blocked_by": i.blocked_by(),
             "blocked_across": i.blocked_across(),
             "waits": self.blockers(&i).await?,

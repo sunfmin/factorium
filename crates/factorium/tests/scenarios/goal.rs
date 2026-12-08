@@ -1,0 +1,289 @@
+//! A goal (docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md):
+//! one thing the owner asked for and its issues, of any checkouts; how far it is
+//! worked out from them each time it is asked, done once the owner can use it.
+
+use factorium::{Filing, Part, Share};
+use factorium_domain::issue::{Blocker, Open, Wait};
+use serde_json::{Value, json};
+
+use crate::fixture::{OWNER, World, id, refused};
+
+const WORDS: &str = "把登录页改得一眼就懂";
+
+fn wait(s: &str) -> Wait {
+    Wait::new(s.parse::<Blocker>().unwrap(), "needs its change")
+}
+
+fn part(s: &str) -> Part {
+    s.parse().unwrap()
+}
+
+/// The issues `rows` names, in order.
+fn issues(rows: &Value) -> Vec<&str> {
+    rows.as_array().unwrap().iter().map(|r| r["issue"].as_str().unwrap()).collect()
+}
+
+/// The title and text of each card sent, oldest first, of those about a goal.
+fn cards(w: &World) -> Vec<String> {
+    let lark = w.host.lark.lock().unwrap();
+    lark.shown.iter().map(|(_, c)| c.to_string()).filter(|c| c.contains("目标")).collect()
+}
+
+async fn file(w: &World, checkout: &str, title: &str, waits: &[Wait]) {
+    w.app.issue_add(checkout, title, "body", false, waits).await.unwrap();
+}
+
+async fn show(w: &World) -> Value {
+    w.run().goal_show(1).await.unwrap()
+}
+
+/// `web` and `api`, a kit, the owner on Feishu.
+async fn two_checkouts(w: &World) {
+    w.checkout("web").await;
+    w.checkout("api").await;
+    w.kit().await;
+    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_once() {
+    let w = World::new();
+    two_checkouts(&w).await;
+    file(&w, "web", "the form", &[]).await;
+    file(&w, "web", "its errors", &[wait("1")]).await;
+    file(&w, "api", "its answers", &[wait("web#1@cut")]).await;
+    file(&w, "web", "busy", &[]).await;
+    let parts = [part("web#1: 登录页只剩一个输入框"), part("web#2"), part("api#1")];
+    let made = w.app.goal_add("登录页", WORDS, &parts).await.unwrap();
+    assert_eq!((&made["goal"], &made["name"], &made["words"]), (&json!(1), &json!("登录页"), &json!(WORDS)));
+    w.tick().await;
+    w.tick().await;
+
+    let g = show(&w).await;
+    assert_eq!((&g["state"], &g["of"]), (&json!("open"), &json!(3)), "{g}");
+    assert_eq!(issues(&g["under_way"]), ["web#1"]);
+    assert_eq!(g["under_way"][0]["at"], "working");
+    assert!(g["under_way"][0]["since"].is_i64(), "{g}");
+    assert_eq!(issues(&g["waiting"]), ["web#2", "api#1"]);
+    assert_eq!((&g["waiting"][0]["for"], &g["waiting"][0]["ahead"]), (&json!(["web#1"]), &json!(1)));
+    assert_eq!((&g["waiting"][1]["for"], &g["waiting"][1]["ahead"]), (&json!(["web#1@cut"]), &json!(1)));
+    assert_eq!((&g["asks"], &g["stuck"], &g["done"]), (&json!([]), &json!([]), &json!([])));
+    let why = g["when"]["why"].as_str().unwrap();
+    assert!(why.contains("too few landings") && g["when"]["from"].is_null(), "no time to go by: {g}");
+
+    // An issue names its goal; doctor has a line for it.
+    let goal = json!({ "goal": 1, "name": "登录页", "sees": "登录页只剩一个输入框" });
+    assert_eq!(w.app.issue_show("web", 1).await.unwrap()["goal"], goal);
+    let listed = w.app.issue_list(Some("web"), false).await.unwrap();
+    assert_eq!((&listed[0]["goal"], &listed[2]["goal"]), (&goal, &Value::Null));
+    let line = w.doctor().await["goals"][0].clone();
+    assert_eq!((&line["goal"], &line["done"], &line["of"]), (&json!(1), &json!(0), &json!(3)), "{line}");
+
+    // Landed, and its cut not made: not the owner's yet. `busy` keeps web from cutting.
+    w.lands("web", 1, "a").await;
+    let g = show(&w).await;
+    assert_eq!((&g["under_way"][0]["issue"], &g["under_way"][0]["at"]), (&json!("web#1"), &json!("cut")), "{g}");
+    w.lands("web", 2, "b").await;
+    w.run().promote("web").await.unwrap();
+    w.run().cut("web").await.unwrap();
+    assert_eq!(issues(&show(&w).await["done"]), ["web#1", "web#2"]);
+    w.tick().await;
+    file(&w, "api", "busy too", &[]).await;
+    w.tick().await;
+    w.lands("api", 1, "c").await;
+    w.tick().await;
+    assert_eq!(show(&w).await["state"], "open", "every issue landed, api's cut not made");
+    assert!(cards(&w).is_empty(), "{:?}", cards(&w));
+
+    w.advance(60);
+    w.run().promote("api").await.unwrap();
+    w.run().cut("api").await.unwrap();
+    for _ in 0..3 {
+        w.tick().await;
+    }
+    let g = show(&w).await;
+    assert_eq!((&g["state"], g["done"].as_array().unwrap().len()), (&json!("done"), 3), "{g}");
+    let told = cards(&w);
+    assert_eq!(told.len(), 1, "told once: {told:?}");
+    assert!(told[0].contains("登录页只剩一个输入框") && told[0].contains("1 小时"), "{told:?}");
+    assert!(!told[0].contains("its errors"), "a line for each issue that said what he sees: {told:?}");
+    assert_eq!(w.app.goal_list(false).await.unwrap(), json!([]), "done, no longer open");
+    assert_eq!(w.app.goal_list(true).await.unwrap()[0]["state"], "done");
+    assert_eq!(w.doctor().await["goals"], json!([]));
+}
+
+#[tokio::test]
+async fn an_issue_closed_without_landing_holds_no_goal_and_one_waiting_for_it_does_not_move() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    file(&w, "web", "the old form", &[]).await;
+    file(&w, "web", "its errors", &[wait("1")]).await;
+    file(&w, "web", "its help", &[wait("2")]).await;
+    let parts = [part("web#1"), part("web#2"), part("web#3")];
+    w.app.goal_add("登录页", WORDS, &parts).await.unwrap();
+    w.app.issue_close("web", 1, "not wanted").await.unwrap();
+
+    let g = show(&w).await;
+    assert_eq!((issues(&g["done"]), &g["done"][0]["reason"]), (vec!["web#1"], &json!("not wanted")), "{g}");
+    assert_eq!(issues(&g["stuck"]), ["web#2", "web#3"]);
+    for s in g["stuck"].as_array().unwrap() {
+        let why = s["why"].as_str().unwrap();
+        assert!(why.contains("web#1") && why.contains("not wanted"), "{why}");
+    }
+    assert!(g["when"]["why"].as_str().unwrap().contains("does not move"), "{g}");
+
+    // A finding for the watch; told the owner once, past the time the watch is given.
+    w.tick().await;
+    assert!(w.finding("goal:1").await.unwrap()["what"].as_str().unwrap().contains("web#2"));
+    w.advance(3 * 60);
+    w.tick().await;
+    assert!(cards(&w).is_empty(), "the watch has its time: {:?}", cards(&w));
+    for _ in 0..3 {
+        w.advance(61);
+        w.tick().await;
+    }
+    let told = cards(&w);
+    assert_eq!(told.len(), 1, "told once: {told:?}");
+    assert!(told[0].contains("没有进展") && told[0].contains("not wanted"), "{told:?}");
+
+    w.app.issue_close("web", 2, "nor this").await.unwrap();
+    w.app.issue_close("web", 3, "nor this").await.unwrap();
+    assert_eq!(show(&w).await["state"], "done", "closed without landing, none holds it");
+    w.advance(120);
+    w.tick().await;
+    let told = cards(&w);
+    assert!(told.len() == 2 && told[1].contains("not wanted"), "each named with its reason: {told:?}");
+    assert!(told[1].contains("6 小时"), "to its last close, not to when it is told: {told:?}");
+}
+
+#[tokio::test]
+async fn what_waits_for_the_owner_is_an_ask_of_the_goal_and_holds_what_waits_for_it() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.app.issue_add("web", "pay for the font", "body", true, &[]).await.unwrap();
+    file(&w, "web", "the title in it", &[wait("1")]).await;
+    w.app.goal_add("字体", "换个好看的字体", &[part("web#1"), part("web#2")]).await.unwrap();
+    let g = show(&w).await;
+    assert_eq!((issues(&g["asks"]), issues(&g["stuck"])), (vec!["web#1"], vec!["web#2"]), "{g}");
+    assert!(g["stuck"][0]["why"].as_str().unwrap().contains("waits for a person"), "{g}");
+    let found = w.finding("goal:1").await.unwrap();
+    assert_eq!(found["quiet"], true, "the owner's to answer, no round of the watch: {found}");
+}
+
+#[tokio::test]
+async fn a_worker_filing_from_a_goal_s_issue_says_whether_it_is_part_of_it() {
+    let w = World::new();
+    two_checkouts(&w).await;
+    file(&w, "web", "the form", &[]).await;
+    w.app.goal_add("登录页", WORDS, &[part("web#1")]).await.unwrap();
+    w.tick().await;
+    let worker = id(&w.worker_on("web", 1).await);
+    let filing = |goal| Filing { independent: true, goal, ..Default::default() };
+    let r = w.app.worker_file(worker, "api", "left over", "body", filing(None)).await.unwrap_err();
+    assert_eq!(r.code, "part_unsaid", "{r}");
+    for said in ["登录页", WORDS, "--goal part", "--goal beside"] {
+        assert!(r.message.contains(said), "{said} not in: {}", r.message);
+    }
+    refused(w.app.issue_show("api", 1).await, "no_issue");
+
+    let seen = Share::Part(Some("错误写在框下面".into()));
+    let filed = w.app.worker_file(worker, "api", "left over", "body", filing(Some(&seen))).await.unwrap();
+    assert_eq!(filed["goal"], json!({ "goal": 1, "name": "登录页", "sees": "错误写在框下面" }));
+    let filed = w.app.worker_file(worker, "api", "a defect", "body", filing(Some(&Share::Beside))).await.unwrap();
+    assert_eq!(filed["goal"], Value::Null);
+    assert_eq!(show(&w).await["of"], 2);
+
+    // Of no goal, nothing is asked, and there is none to be part of.
+    w.app.goal_drop(1, "another page").await.unwrap();
+    let r = w.app.worker_file(worker, "api", "more", "body", filing(Some(&Share::Part(None)))).await;
+    refused(r, "no_goal");
+    w.app.worker_file(worker, "api", "more", "body", filing(None)).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_issue_is_of_one_goal_or_none() {
+    let w = World::new();
+    w.checkout("web").await;
+    for t in ["one", "two", "three"] {
+        file(&w, "web", t, &[]).await;
+    }
+    refused(w.app.goal_add(" ", WORDS, &[]).await, "no_name");
+    refused(w.app.goal_add("登录页", "", &[]).await, "no_words");
+    refused(w.app.goal_add("登录页", WORDS, &[part("web#9")]).await, "no_issue");
+    w.app.goal_add("登录页", WORDS, &[part("web#1")]).await.unwrap();
+    let other = w.app.goal_add("首页", WORDS, &[]).await.unwrap();
+    assert_eq!((&other["goal"], &other["state"]), (&json!(2), &json!("open")), "no issue yet, not done: {other}");
+    refused(w.app.goal_put(2, &[part("web#2"), part("web#1")]).await, "other_goal");
+    assert_eq!(w.app.goal_show(2).await.unwrap()["of"], 0, "all or none");
+    w.app.goal_take(1, &["web#1".to_string().try_into().unwrap()]).await.unwrap();
+    refused(w.app.goal_take(1, &["web#1".to_string().try_into().unwrap()]).await, "not_in_goal");
+    w.app.goal_put(2, &[part("web#1: 首页更快")]).await.unwrap();
+    w.app.goal_put(2, &[part("web#1")]).await.unwrap();
+    assert_eq!(w.app.issue_show("web", 1).await.unwrap()["goal"]["sees"], "首页更快", "its line stays");
+
+    let open = || Open { checkout: "web".into(), title: "four".into(), body: "body".into(), ..Open::default() };
+    refused(w.app.issue_file(open(), &[], None, Some((7, None))).await, "no_goal");
+    refused(w.app.issue_show("web", 4).await, "no_issue");
+    let filed = w.app.issue_file(open(), &[], None, Some((2, Some("搜索框".into())))).await.unwrap();
+    assert_eq!(filed["goal"], json!({ "goal": 2, "name": "首页", "sees": "搜索框" }));
+
+    let edited = w.app.goal_edit(2, Some("新首页"), None).await.unwrap();
+    assert_eq!((&edited["name"], &edited["words"]), (&json!("新首页"), &json!(WORDS)));
+    refused(w.app.goal_drop(2, " ").await, "no_reason");
+    let dropped = w.app.goal_drop(2, "改主意了").await.unwrap();
+    assert_eq!((&dropped["state"], &dropped["dropped"]["why"]), (&json!("dropped"), &json!("改主意了")));
+    refused(w.app.goal_put(2, &[part("web#2")]).await, "dropped");
+    w.app.goal_put(1, &[part("web#1")]).await.unwrap();
+    assert_eq!(issues_of(&w.app.goal_list(false).await.unwrap()), [1]);
+    for bad in ["web", "web#0", "#1: x", "web#1x"] {
+        assert!(bad.parse::<Part>().is_err(), "{bad}");
+    }
+}
+
+fn issues_of(goals: &Value) -> Vec<u64> {
+    goals.as_array().unwrap().iter().map(|g| g["goal"].as_u64().unwrap()).collect()
+}
+
+/// Five landings of 15 min each and their cut 10 min after: the time a goal is given is the
+/// longest line of its waits, at that pace.
+#[tokio::test]
+async fn a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    for title in ["one", "two", "three", "four", "five", "busy"] {
+        file(&w, "web", title, &[]).await;
+        w.tick().await;
+    }
+    w.advance(15);
+    for n in 1..=5 {
+        w.lands("web", n, &format!("f{n}")).await;
+    }
+    // `busy` kept web from cutting until now.
+    w.advance(10);
+    w.run().promote("web").await.unwrap();
+    w.run().cut("web").await.unwrap();
+    w.app.issue_close("web", 6, "only kept it busy").await.unwrap();
+    file(&w, "web", "the form", &[]).await;
+    file(&w, "web", "its errors", &[wait("7")]).await;
+    file(&w, "web", "apart", &[]).await;
+    w.app.goal_add("登录页", WORDS, &[part("web#7"), part("web#8"), part("web#9")]).await.unwrap();
+    let minutes = |g: &Value, k: &str| (g["when"][k].as_f64().unwrap() / 60_000.0).round();
+    let g = show(&w).await;
+    assert_eq!((minutes(&g, "from_ms"), minutes(&g, "to_ms")), (40.0, 40.0), "two issues and a cut: {g}");
+    let when = &g["when"];
+    assert_eq!(when["line"], json!(["web#7", "web#8", "web's cut"]));
+    assert_eq!((&when["pace"][0]["checkout"], &when["pace"][0]["landings"]), (&json!("web"), &json!(5)), "{when}");
+
+    // Under way, the time it has taken is taken off; past all of them, it is named.
+    w.tick().await;
+    w.advance(5);
+    let g = show(&w).await;
+    assert_eq!(minutes(&g, "to_ms"), 35.0, "{g}");
+    w.advance(11);
+    let g = show(&w).await;
+    assert!(issues(&g["stuck"]).contains(&"web#7"), "{g}");
+    assert!(g["stuck"][0]["why"].as_str().unwrap().contains("longer than any"), "{g}");
+    assert!(g["when"]["from"].is_null(), "{g}");
+}

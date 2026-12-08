@@ -273,6 +273,14 @@ pub fn landed_as(commit: &str) -> String {
     format!("{LANDED_AS}{commit}")
 }
 
+/// What the reason of an issue closed by `worker done --no-landing` begins with.
+const FINISHED: &str = "finished without a landing, its work changing no code: ";
+
+/// The reason an issue closes with when its worker finished it with no landing, on `evidence`.
+pub fn finished_on(evidence: &str) -> String {
+    format!("{FINISHED}{evidence}")
+}
+
 /// What `issue wait` waits for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Until {
@@ -331,6 +339,12 @@ impl Issue {
     /// The commit it landed as, if it closed so.
     pub fn landed_as(&self) -> Option<&str> {
         self.reason.as_deref().filter(|_| self.status == Status::Closed)?.strip_prefix(LANDED_AS)
+    }
+
+    /// Whether it closed with its work done: landed, or finished with no landing needed.
+    pub fn finished(&self) -> bool {
+        let no_code = |r: &String| self.status == Status::Closed && r.starts_with(FINISHED);
+        self.landed_as().is_some() || self.reason.as_ref().is_some_and(no_code)
     }
 
     /// Where it leaves a waiter waiting `until` (`issue wait`): none while it waits on.

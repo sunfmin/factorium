@@ -1,7 +1,7 @@
 //! A notice: what factorium sends the owner, wherever he is — an issue that
 //! waits for him (an ask), the owner's part of a watch report (a human
 //! item), a part of the daily digest of Decided records, the pictures waiting for
-//! his eyes in lightbox (an inbox card, a look), or a part of what a session of his
+//! his eyes in lightbox (an inbox card, a look), a goal done or not moving, or a part of what a session of his
 //! control center said to him (a tell), a reply in a
 //! message's thread, a tap's answer — each named by its [`Key`], and the
 //! record of each one sent, or failing, so that none is sent twice (ADRs 0040,
@@ -127,11 +127,13 @@ pub enum Notice {
     Inbox(crate::inbox::Inbox),
     /// A review an agent waits on, sent at once (ADR 0055).
     Look(crate::inbox::Look),
+    /// A goal done, or not moving (ADR 0069).
+    Goal(crate::goal::Told),
 }
 
 impl Notice {
     /// Whether it is a card the owner may tap or quote: an ask, a human item, a digest's part, a
-    /// tell, an inbox card, a look.
+    /// tell, an inbox card, a look, a goal.
     pub fn card(&self) -> bool {
         !matches!(self, Notice::Reply(_) | Notice::Tap(_) | Notice::React(_))
     }
@@ -166,6 +168,10 @@ pub enum Key {
     Inbox(i64),
     /// The look at review `.0`, an agent waiting on it.
     Look(u64),
+    /// Goal `goal` done, with the issues put in it until then (`puts` of them).
+    GoalDone { goal: u64, puts: u64 },
+    /// Goal `goal` not moving since `since` (ms).
+    GoalStuck { goal: u64, since: i64 },
     /// A key of a kind this code does not know.
     Other(String),
 }
@@ -189,6 +195,12 @@ impl Key {
             "human" => Key::Human(rest.parse().ok()?),
             "inbox" => Key::Inbox(rest.parse().ok()?),
             "look" => Key::Look(rest.parse().ok()?),
+            "goal-done" => rest
+                .split_once('/')
+                .and_then(|(g, n)| Some(Key::GoalDone { goal: g.parse().ok()?, puts: n.parse().ok()? }))?,
+            "goal-stuck" => rest
+                .split_once('@')
+                .and_then(|(g, s)| Some(Key::GoalStuck { goal: g.parse().ok()?, since: s.parse().ok()? }))?,
             "digest" => parted().and_then(|(u, part)| Some(Key::Digest { until: u.parse().ok()?, part }))?,
             "tell" => parted().map(|(id, part)| Key::Tell { id, part })?,
             "chat" => parted().map(|(to, part)| Key::Chat { to, part })?,
@@ -232,6 +244,8 @@ impl std::fmt::Display for Key {
             Key::Listen(event) => write!(f, "listen:{event}"),
             Key::Inbox(slot) => write!(f, "inbox:{slot}"),
             Key::Look(review) => write!(f, "look:{review}"),
+            Key::GoalDone { goal, puts } => write!(f, "goal-done:{goal}/{puts}"),
+            Key::GoalStuck { goal, since } => write!(f, "goal-stuck:{goal}@{since}"),
             Key::Other(text) => f.write_str(text),
         }
     }
@@ -343,6 +357,11 @@ impl Notices {
     pub fn digest_unsent(&self) -> Vec<usize> {
         let Some(c) = self.digest else { return Vec::new() };
         (0..c.parts).filter(|&part| !self.sent.contains_key(&Key::Digest { until: c.until, part })).collect()
+    }
+
+    /// Whether the notice `key` names was queued or sent.
+    pub fn knows(&self, key: &Key) -> bool {
+        self.queued.contains_key(key) || self.sent.contains_key(key)
     }
 
     /// The notices queued and not sent yet, in their keys' order.

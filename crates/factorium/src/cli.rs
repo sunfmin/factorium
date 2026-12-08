@@ -7,10 +7,10 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use factorium::{Answer, Apart, App, Caller, Distinct, Filing, Refusal};
+use factorium::{Answer, Apart, App, Caller, Distinct, Filing, Part, Refusal, Share};
 use factorium_domain::declared::{self, Gate};
 use factorium_domain::fits::FITS;
-use factorium_domain::issue::{Blocker, Edit, RoleEdit, Until, Wait};
+use factorium_domain::issue::{Blocker, Edit, IssueRef, RoleEdit, Until, Wait};
 use factorium_domain::when::{self, Since};
 use factum::Uuid;
 
@@ -102,6 +102,13 @@ pub enum Top {
     /// A worker runs `issue show` and `issue list` too, the tracker's reads, so a gate run under a worker reads the tracker as the landing's gate does; every other `issue` command is refused to it (`guarded`).
     #[command(subcommand, next_help_heading = OWNER, verbatim_doc_comment)]
     Issue(IssueCmd),
+    /// The goals: each one thing the owner asked for, and the issues that make it, of any checkouts.
+    ///
+    /// Make one when what the owner asks for takes more than one issue, and file each for it (`issue add --goal N`); to answer how far it is, what it waits for and when it will be done, run `goal show`. An issue is of one goal or none (`issue show`'s and `issue list`'s `goal`). A goal has no priority and changes nothing of what starts when. An issue a worker files from one of its issues is part of it or beside it, as that worker says (`worker file --goal`); a closed one filed again is of the same goal.
+    ///
+    /// It is done when the owner can use it: every issue closed, and each that landed in a checkout with a `[cut]` in a cut installed here. One closed without landing does not hold it. With the setting `feishu_owner`, the owner is sent a card once it is done (what they can now see, each issue closed without its work done and why, and how long it took), again only if issues were put in it since; and one when it does not move (`goal show`'s `stuck`) and the watch has not cleared it by the end of its rounds, or of the time they take at most (`rounds_max`, `round_bound`, `round_again`).
+    #[command(subcommand, next_help_heading = OWNER, verbatim_doc_comment)]
+    Goal(GoalCmd),
     /// Answers `{"workers": [...]}`, always an object, whatever the number of workers: the live workers (`--all`: the ended ones too), each with its `worker` id, the `checkout` and issue `number` it works, its `status` (`working`, `landing`, `finishing`, `waiting`, `ended`), `urgent`, its issue's mark, and the resources it `holds` and `waits_for`: each one's rule, who holds it, since, until, and who waits in line, in the order they start, each with its declared hold, its window, `urgent` when its issue is, and why it is not next (`behind `hold of FMGG`, a 5 min hold`, `waits for its window from 22:00`, `behind `fast gate of web#2`, an urgent issue's`). doctor's `resources` shows the same of every resource. It answers `cursor` too, the log's position before it read: `changes --since` it misses no change after the read.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Workers {
@@ -114,10 +121,10 @@ pub enum Top {
         #[arg(long)]
         worker: Option<Uuid>,
     },
-    /// Answers the findings, each with its fix; the reading; what the watch's reports leave to the owner (`human`); and `asks`: every issue that waits for a person, oldest first, with its title, its question (its body's first line after any "Based on …" line), when it started waiting and who left it so (`watch`, `session`, or `added` `--waiting-for-human`). Answer one with `issue ready` (do it), `issue close` (don't), or `issue comment` then `issue ready`; `decided`: the Decided records made since `decided --read`; `notices`: to whom on Feishu each ask, human item and digest goes (the setting `feishu_owner`), or why none does, the cards sent (`sent`), the answers followed (`follows`: `open`, and the `replies` sent), what fails to send, the last digest and the next, and `inbox`, why no inbox card nor look is sent while `lightbox inbox` answers nothing factorium reads; `reviews`: what `lightbox inbox` answers now, each project with how much there is to look at (`to_look`: the cards lightbox's inbox page deals its pictures into, `cards`, or, from a lightbox that answers none, its pictures waiting, `pictures`, as the inbox card says it) and its text items (`texts`), since when, the reviews agents wait on (`awaited`) and whether it is quiet past `inbox_quiet`, or why it is unread (`why`), and when the next inbox card is due (`next`) and the next Monday's, which alone names a quiet project (`next_quiet`); `ready`: each ready issue no worker holds, in the order the tick starts them, with what holds it (`holds`, each its `kind` and `why`; none: it may start now), the same verdicts `unstarted`, `capped` and `not_before` are read from; and `mutants`: each promotion that waits for its mutants issue (where slimfit holds the record of mutants at the base), with the issue and when the wait ends (`until`, `utc`, `left_s`), `mutants_bound` after its filing; a promotion that went on past a listing of its mutants that failed (slimfit refused it, could not start, or answered no listing) is a finding, `listing:<checkout>`, naming the range promoted without them, slimfit's fault and its fix, kept across restarts until a later listing of that checkout succeeds or its slimfit.toml no longer sets `mutants_target`; `moving`: each checkout's promotion and cut in flight, whichever process runs it, as its lock says: its `phase` (`gating`, its heavy turn; `listing`, its mutants listed; `pushing`; `finishing`, a cut's tag, install and proof), `since` (ms, `utc`) and `holder` (one waiting its turn in the heavy queue is not in flight, and a promotion or cut in flight is no `unpromoted` or `uncut` finding); `landing`: each landing waiting, with its place in its checkout's line (the urgent first, then each as it asked) and `stack`: where it is in its checkout's stack (`depth`, 1 merged onto the proving tip; `on`, the commit it merged onto; `merge`; and its `gate`'s state, `its gate waits for <resource>` while a resource its `[gate] resources` names is held), none while it waits to be stacked; `heavy`: each entry of the heavy queue, with `waits_for`, the resource whose slots are all held that it waits for (null: none), and `cost`, the CPU its last runs took, in hundredths of a core (none: no run to learn from, read as 400); a running one with `start_load`, the host's reading as the queue read it (`load`, the load average in % of the cores; `cpu_busy`, %) at its start, and `waited_out`, true when it started past `memory_used_max_mib` once the oldest had waited out `queue_wait_bound`. A checkout's landings stack, each merged onto the one below and their fast gates run at once as the heavy queue has room, but for the resources its factorium.toml's `[gate] resources` names (a device one run may use at a time, declared with `settings --resource`), which they take in turn, each gate's limit starting once it holds them; proving moves to the deepest merge whose gate and every gate below it are green. Its promotion and cut run apart, each one at a time: its landings go on while its promotion's gate or its cut runs, as the three write different refs (proving, the base, a tag) from work dirs of their own, each push requiring the tip it read. It answers `cursor` too, the log's position before it read (null when the store is unreadable): `changes --since` it misses no change after the read.
+    /// Answers the findings, each with its fix; the reading; `goals`: each open goal, a line each as `goal list` answers it (one any of which does not move is a finding too, `goal:<n>`); what the watch's reports leave to the owner (`human`); and `asks`: every issue that waits for a person, oldest first, with its title, its question (its body's first line after any "Based on …" line), when it started waiting and who left it so (`watch`, `session`, or `added` `--waiting-for-human`). Answer one with `issue ready` (do it), `issue close` (don't), or `issue comment` then `issue ready`; `decided`: the Decided records made since `decided --read`; `notices`: to whom on Feishu each ask, human item and digest goes (the setting `feishu_owner`), or why none does, the cards sent (`sent`), the answers followed (`follows`: `open`, and the `replies` sent), what fails to send, the last digest and the next, and `inbox`, why no inbox card nor look is sent while `lightbox inbox` answers nothing factorium reads; `reviews`: what `lightbox inbox` answers now, each project with how much there is to look at (`to_look`: the cards lightbox's inbox page deals its pictures into, `cards`, or, from a lightbox that answers none, its pictures waiting, `pictures`, as the inbox card says it) and its text items (`texts`), since when, the reviews agents wait on (`awaited`) and whether it is quiet past `inbox_quiet`, or why it is unread (`why`), and when the next inbox card is due (`next`) and the next Monday's, which alone names a quiet project (`next_quiet`); `ready`: each ready issue no worker holds, in the order the tick starts them, with what holds it (`holds`, each its `kind` and `why`; none: it may start now), the same verdicts `unstarted`, `capped` and `not_before` are read from; and `mutants`: each promotion that waits for its mutants issue (where slimfit holds the record of mutants at the base), with the issue and when the wait ends (`until`, `utc`, `left_s`), `mutants_bound` after its filing; a promotion that went on past a listing of its mutants that failed (slimfit refused it, could not start, or answered no listing) is a finding, `listing:<checkout>`, naming the range promoted without them, slimfit's fault and its fix, kept across restarts until a later listing of that checkout succeeds or its slimfit.toml no longer sets `mutants_target`; `moving`: each checkout's promotion and cut in flight, whichever process runs it, as its lock says: its `phase` (`gating`, its heavy turn; `listing`, its mutants listed; `pushing`; `finishing`, a cut's tag, install and proof), `since` (ms, `utc`) and `holder` (one waiting its turn in the heavy queue is not in flight, and a promotion or cut in flight is no `unpromoted` or `uncut` finding); `landing`: each landing waiting, with its place in its checkout's line (the urgent first, then each as it asked) and `stack`: where it is in its checkout's stack (`depth`, 1 merged onto the proving tip; `on`, the commit it merged onto; `merge`; and its `gate`'s state, `its gate waits for <resource>` while a resource its `[gate] resources` names is held), none while it waits to be stacked; `heavy`: each entry of the heavy queue, with `waits_for`, the resource whose slots are all held that it waits for (null: none), and `cost`, the CPU its last runs took, in hundredths of a core (none: no run to learn from, read as 400); a running one with `start_load`, the host's reading as the queue read it (`load`, the load average in % of the cores; `cpu_busy`, %) at its start, and `waited_out`, true when it started past `memory_used_max_mib` once the oldest had waited out `queue_wait_bound`. A checkout's landings stack, each merged onto the one below and their fast gates run at once as the heavy queue has room, but for the resources its factorium.toml's `[gate] resources` names (a device one run may use at a time, declared with `settings --resource`), which they take in turn, each gate's limit starting once it holds them; proving moves to the deepest merge whose gate and every gate below it are green. Its promotion and cut run apart, each one at a time: its landings go on while its promotion's gate or its cut runs, as the three write different refs (proving, the base, a tag) from work dirs of their own, each push requiring the tip it read. It answers `cursor` too, the log's position before it read (null when the store is unreadable): `changes --since` it misses no change after the read.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Doctor,
-    /// Answers what changed in the store after a cursor, `{"changes": [...], "cursor"}`, as agent-cli's `help database` says of a store that is an append-only log: the store is factum's log, and each event committed to it, in commit order, is one change. Each answers `cursor` (where it sits in the log), `at` (ms) and `utc` (when it was decided), `kind` (what it is of: `issue`, `worker`, `checkout`, `line`, `stack`, `idle`, `heavy`, `settings`, `daemon`, `watch`, …), `id` (the uuid of that thing's stream), `event` (its type: `IssueOpened`, `IssueCommented`, …) and `data` (as recorded); and, beside them, what factorium's other answers name that thing by: an issue's `checkout` and `number`, a worker's `worker` (its id) with its `checkout` and `number`, a checkout's own streams' (`checkout`, `line`, `stack`, `idle`) `checkout`, so a caller maps no uuid. The answer's `cursor` is the last change's (or, with none, where the read ended): pass it to `--since` next. A cursor is opaque: pass back the one an answer gave, as it is, never made or compared; one factorium did not hand out is refused `bad_cursor`, its fix to take `changes --limit 0`'s. The log is never pruned, so no cursor expires: any cursor handed out reads on from where it stood.
+    /// Answers what changed in the store after a cursor, `{"changes": [...], "cursor"}`, as agent-cli's `help database` says of a store that is an append-only log: the store is factum's log, and each event committed to it, in commit order, is one change. Each answers `cursor` (where it sits in the log), `at` (ms) and `utc` (when it was decided), `kind` (what it is of: `issue`, `goal`, `worker`, `checkout`, `line`, `stack`, `idle`, `heavy`, `settings`, `daemon`, `watch`, …), `id` (the uuid of that thing's stream), `event` (its type: `IssueOpened`, `IssueCommented`, …) and `data` (as recorded); and, beside them, what factorium's other answers name that thing by: an issue's `checkout` and `number`, a worker's `worker` (its id) with its `checkout` and `number`, a checkout's own streams' (`checkout`, `line`, `stack`, `idle`) `checkout`, so a caller maps no uuid. The answer's `cursor` is the last change's (or, with none, where the read ended): pass it to `--since` next. A cursor is opaque: pass back the one an answer gave, as it is, never made or compared; one factorium did not hand out is refused `bad_cursor`, its fix to take `changes --limit 0`'s. The log is never pruned, so no cursor expires: any cursor handed out reads on from where it stood.
     ///
     /// A read that answers an object (`issue show`, `workers`, `doctor`) answers `cursor` too, the log's position before it read; one that answers an array (`issue list`, `checkout list`) does not: take `changes --limit 0`'s `cursor` first, then read, then follow `--since` that cursor. Either way a change may be seen twice, never missed.
     ///
@@ -308,6 +315,71 @@ pub enum CheckoutCmd {
 }
 
 #[derive(Subcommand)]
+pub enum GoalCmd {
+    /// Makes a goal. Answers it, as `show`, its number `goal`. Refused without a name or the owner's words (`no_name`, `no_words`), for an issue there is not (`no_issue`) or of another goal (`other_goal`).
+    #[command(verbatim_doc_comment)]
+    Add {
+        /// Its name, in the owner's language: the cards they are sent name it by this.
+        #[arg(verbatim_doc_comment)]
+        name: String,
+        /// The owner's words that asked for it, as they said them: a worker who files from one of its issues judges by them whether the new one is part of it.
+        #[arg(long, verbatim_doc_comment)]
+        words: String,
+        /// Its issues, as for `put`; more can be put in later.
+        #[arg(value_name = "CHECKOUT#N[: LINE]", verbatim_doc_comment)]
+        issues: Vec<Part>,
+    },
+    /// Changes a goal's name or the owner's words. Answers it, as `show`.
+    #[command(verbatim_doc_comment, group(clap::ArgGroup::new("edit").required(true).multiple(true).args(["name", "words"])))]
+    Edit {
+        goal: u64,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        words: Option<String>,
+    },
+    /// Puts issues in a goal, open or closed, of any checkouts: all of them or, refused, none. Answers it, as `show`. One of it already takes the line it is given. Refused `other_goal` for one of another goal: an issue is of one goal or none, so `take` it out there first.
+    #[command(verbatim_doc_comment)]
+    Put {
+        goal: u64,
+        /// An issue, and, where the owner will see something once it is done, what, in a line in their language: `"web#3: the login page has one field"`. The line is told them when the goal is done.
+        #[arg(required = true, value_name = "CHECKOUT#N[: LINE]", verbatim_doc_comment)]
+        issues: Vec<Part>,
+    },
+    /// Takes issues out of a goal: all of them or, refused (`not_in_goal`), none. They stay as they are. Answers the goal, as `show`.
+    #[command(verbatim_doc_comment)]
+    Take {
+        goal: u64,
+        #[arg(required = true, value_name = "CHECKOUT#N", value_parser = IssueRef::parse, verbatim_doc_comment)]
+        issues: Vec<IssueRef>,
+    },
+    /// Answers the open goals, an array, a line each: `goal` (its number), `name`, `state`, how many of its issues (`of`) are `done`, `under_way` and `waiting`, the issues that wait for the owner (`asks`) and those that do not move (`stuck`), and `when`: `from` and `to`, or `why` no time is given. With `--all`, the goals done and those dropped too.
+    #[command(verbatim_doc_comment)]
+    List {
+        #[command(flatten)]
+        all: agent_help::All,
+    },
+    /// Answers how a goal stands, worked out now from its issues and never kept: `goal`, `name`, `words`, `at` (ms, made), `state` (`open`, `done`, `dropped`), `dropped` (`why`, `at`) and `of`, how many issues it has; and each of them in one of:
+    /// - `asks`: it waits for the owner, and `why`. Answer it as doctor's `asks`.
+    /// - `done`: closed, and, landed in a checkout with a `[cut]`, in a cut installed here; what the owner `sees` of it, its `reason` (`landed as <commit>`, or why it closed without landing) and whether its work was `finished`.
+    /// - `under_way`: `at` what (`working`; `queued`: its heavy command waits in the queue; `watch`: its worker waits for the watch; `landing`; `cut`: landed, its checkout's cut not made yet) and `since` when (ms, `utc`): its worker's start, or its landing.
+    /// - `waiting`: what it waits `for` that is not met (none: only its start, see doctor's `ready`), and how many issues must land one after another before it starts (`ahead`).
+    ///
+    /// `stuck` names each of those that does not move as things are, its `cause` and, said, `why`: it waits, however far down the line, for an issue closed without its work done, or for one that waits for a person; it waits for a cut its checkout does not make; or it is under way longer than any of its checkout's last 40 landings took.
+    ///
+    /// `when` is when it will probably be done: `from` and `to` (UTC; `from_ms`, `to_ms` from now), and what that rests on: `line`, the longest line of waits left, its own and its issues' that are not the goal's, cuts among them; and `pace`, of each checkout in it: how many recent `landings` it is read from, and the range one takes from its worker's start (`landing_ms`) and from its landing to its cut (`cut_ms`). The range runs from the pace's lower quartile to its ninth tenth. It knows nothing of what each issue asks, nor of issues filed later: tried on lines of waits that had landed, about half ended within it and a third later. `why`, in place of a time: something is stuck or waits for a person, or a checkout has fewer than 5 landings (or cuts) to go by.
+    #[command(verbatim_doc_comment)]
+    Show { goal: u64 },
+    /// Drops a goal the owner wants no more, and why: kept, no longer open, nothing of it told. Its issues stay as they are, of no goal: close those not wanted either (`issue close`). Answers it, as `show`.
+    #[command(verbatim_doc_comment)]
+    Drop {
+        goal: u64,
+        #[arg(long)]
+        why: String,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum IssueCmd {
     /// Makes an issue, numbered one past the checkout's last. Answers it. Refused: a title or body empty or only whitespace (`no_title`, `no_body`): a worker takes a ready issue at once and acts on its body alone (The body, below). Refused `maybe_duplicate`, as `worker file` is, while the checkout holds open issues workers filed (`worker file`) in the last `duplicate_window` (a setting, 6 h), listing each: comment on the one you meant instead (`issue comment`), or add it with `--distinct-from "N: why"` for each listed, kept on the new issue as your comment.
     ///
@@ -381,15 +453,21 @@ pub enum IssueCmd {
         /// Why it is apart from an issue of its checkout it waits for that no worker has started: `parallel`, `sooner` or `must` (One change, one issue, above) and a sentence, kept on the issue as a comment. The answer to `not_apart`.
         #[arg(long, value_name = "REASON: WHY", requires = "blocked_by", verbatim_doc_comment)]
         apart: Option<Apart>,
+        /// The goal it is filed for, by its number (`goal list`): it is put in it.
+        #[arg(long, value_name = "N", verbatim_doc_comment)]
+        goal: Option<u64>,
+        /// What the owner will see once it is done, in a line in their language, as for `goal put`.
+        #[arg(long, value_name = "LINE", requires = "goal", verbatim_doc_comment)]
+        sees: Option<String>,
     },
-    /// Answers the open issues (with `--closed`, the closed too), of one checkout or, with none named, of every checkout, by checkout then number: what every checkout is doing and waiting on, in one call. Each row answers `issue show --brief`'s fields (among them `waits`, only those not met; `issue show` answers them all), and `ready_at` (ms: filed, or readied from waiting for a person) and `ahead` (a promotion's mutants issue, started before the ordinary ones). Its `status` (as `issue show`'s, with or without `--brief`) says what it is doing now: `ready` (no live worker holds it; it starts when what it waits for is met), `working` (a live worker is on it, waiting for the watch among it), `landing` (its worker ran `done`: its landing waits in line or its gate runs), `parked` (its worker is parked, behind what the issue waits for or until its engine's limit resets), `waiting_for_human` (it waits for the owner's answer: `issue ready` or `issue close`), `closed` (landed, or closed with its `reason`). An array, it answers no cursor: to follow on from it, take `changes --limit 0`'s `cursor` first, then list, then `changes --since` that cursor: a change may be seen twice, never missed.
+    /// Answers the open issues (with `--closed`, the closed too), of one checkout or, with none named, of every checkout, by checkout then number: what every checkout is doing and waiting on, in one call. Each row answers `issue show --brief`'s fields (among them `goal`, the goal it is of, and `waits`, only those not met; `issue show` answers them all), and `ready_at` (ms: filed, or readied from waiting for a person) and `ahead` (a promotion's mutants issue, started before the ordinary ones). Its `status` (as `issue show`'s, with or without `--brief`) says what it is doing now: `ready` (no live worker holds it; it starts when what it waits for is met), `working` (a live worker is on it, waiting for the watch among it), `landing` (its worker ran `done`: its landing waits in line or its gate runs), `parked` (its worker is parked, behind what the issue waits for or until its engine's limit resets), `waiting_for_human` (it waits for the owner's answer: `issue ready` or `issue close`), `closed` (landed, or closed with its `reason`). An array, it answers no cursor: to follow on from it, take `changes --limit 0`'s `cursor` first, then list, then `changes --since` that cursor: a change may be seen twice, never missed.
     #[command(verbatim_doc_comment)]
     List {
         checkout: Option<String>,
         #[arg(long)]
         closed: bool,
     },
-    /// Answers one issue, with `waits`, each thing it waits for (`on`), why (a block made before whys were asked for: "(no reason given)"; its time: null) and how it was met (`met`, null while it is not); with its comments: what the owner, its workers, the watch and factorium said about it, each with who and when (ms); the `role` its worker starts with and `role_from`, whose it is: `issue` (the issue names it) or `checkout` (its checkout's default), both null with no role; the `account` it names; and `spent`, what it took: each attempt's time from start to end (a live one's, to now) in ms, and the tokens its session spent (`null`: its harness's files do not say), with their sums. With `--steps`, each attempt answers too `steps`: where its time went, each step with its start and end in ms (null: still open). `heavy`: each heavy command it ran, `asked_at`, `started_at` (the queue granted it), `ended_at`, `queued_ms` and `ran_ms` apart, `held`: ms of its wait by the kind of reason the queue held it (`behind` another in its line, `resource` all held, `down`, `window`, `stale` rules, `room`: its cost and that of those started since the reading past what `cpu_busy_max` leaves free, `cpu` past `cpu_busy_max`, `memory`, `disk`; from the first reason kept; none for a run before reasons were kept), `outcome` (`green`, `red`, `timed_out`; null: a hold, or one that has not ended), and the host's reading as the queue read it (`load`, the load average in % of the cores; `cpu_busy`, %) at its start (`start_load`, with `waited_out` as doctor's `heavy` has it) and at its end (`end_load`). `landings`: each `done`, its `asked_at`, each check that its branch merges while it waited its turn (`checked`), each fast gate on its merge (`gates`, as `heavy`: asked at its turn in the line), `ended_at`, `outcome` (`landed`, `red`, or the status it left landing for), and on a red its `kind` (`no_merge`, `gate_red`, `past_limit`, `regenerated`: red on a merge that took proving's copy of regenerated records), the `files` it names (those that conflict, or the records taken) and `told`, the message that told it, with when it reached the session (`reached_at`). `waits`: each wait it declared (`worker waiting`); `parks`: each park, behind what its issue waits for or on its engine's limit, with why. `messages`: each message passed to its session, by its number in `outbox --worker <id>`, which holds its text. Every form answers `cursor` too, the log's position before it read: `changes --since` it misses no change after the read.
+    /// Answers one issue, with `waits`, each thing it waits for (`on`), why (a block made before whys were asked for: "(no reason given)"; its time: null) and how it was met (`met`, null while it is not); with its comments: what the owner, its workers, the watch and factorium said about it, each with who and when (ms); the `role` its worker starts with and `role_from`, whose it is: `issue` (the issue names it) or `checkout` (its checkout's default), both null with no role; the `account` it names; `goal`, the goal it is of (`goal`, its number; `name`; `sees`, what the owner will see once this issue is done), null: none; and `spent`, what it took: each attempt's time from start to end (a live one's, to now) in ms, and the tokens its session spent (`null`: its harness's files do not say), with their sums. With `--steps`, each attempt answers too `steps`: where its time went, each step with its start and end in ms (null: still open). `heavy`: each heavy command it ran, `asked_at`, `started_at` (the queue granted it), `ended_at`, `queued_ms` and `ran_ms` apart, `held`: ms of its wait by the kind of reason the queue held it (`behind` another in its line, `resource` all held, `down`, `window`, `stale` rules, `room`: its cost and that of those started since the reading past what `cpu_busy_max` leaves free, `cpu` past `cpu_busy_max`, `memory`, `disk`; from the first reason kept; none for a run before reasons were kept), `outcome` (`green`, `red`, `timed_out`; null: a hold, or one that has not ended), and the host's reading as the queue read it (`load`, the load average in % of the cores; `cpu_busy`, %) at its start (`start_load`, with `waited_out` as doctor's `heavy` has it) and at its end (`end_load`). `landings`: each `done`, its `asked_at`, each check that its branch merges while it waited its turn (`checked`), each fast gate on its merge (`gates`, as `heavy`: asked at its turn in the line), `ended_at`, `outcome` (`landed`, `red`, or the status it left landing for), and on a red its `kind` (`no_merge`, `gate_red`, `past_limit`, `regenerated`: red on a merge that took proving's copy of regenerated records), the `files` it names (those that conflict, or the records taken) and `told`, the message that told it, with when it reached the session (`reached_at`). `waits`: each wait it declared (`worker waiting`); `parks`: each park, behind what its issue waits for or on its engine's limit, with why. `messages`: each message passed to its session, by its number in `outbox --worker <id>`, which holds its text. Every form answers `cursor` too, the log's position before it read: `changes --since` it misses no change after the read.
     #[command(verbatim_doc_comment)]
     Show {
         checkout: String,
@@ -535,6 +613,23 @@ pub enum KitCmd {
     },
 }
 
+/// What `worker file` says of the goal its issue is of.
+#[derive(clap::Args)]
+pub struct ShareArgs {
+    /// What it is to the goal your issue is of, required while it is of one (`issue show`'s `goal`): `part`, work that goal needs before the owner has what they asked for, put in it; or `beside`, anything else, such as a defect met on the way. The answer to `part_unsaid`, which names the goal and the owner's words.
+    #[arg(long, help_heading = agent_help::FIELDS, value_name = "part|beside", value_parser = ["part", "beside"], verbatim_doc_comment)]
+    goal: Option<String>,
+    /// With `--goal part`: what the owner will see once it is done, in a line in their language.
+    #[arg(long, help_heading = agent_help::FIELDS, value_name = "LINE", requires = "goal", verbatim_doc_comment)]
+    sees: Option<String>,
+}
+
+impl ShareArgs {
+    fn share(self) -> Option<Share> {
+        self.goal.map(|g| if g == "part" { Share::Part(self.sees) } else { Share::Beside })
+    }
+}
+
 #[derive(Subcommand)]
 pub enum WorkerCmd {
     /// Runs the repo's fast gate on your worktree, through the queue. Answers how it ran, with `load`: the host's reading at its start and end (`start_load`, `end_load`; `waited_out`), as `issue show --steps` has them.
@@ -610,6 +705,8 @@ pub enum WorkerCmd {
         /// Why it is apart from an unstarted issue of its checkout it waits for, as for `issue add`. The other answer to `not_apart`.
         #[arg(long, value_name = "REASON: WHY", requires = "blocked_by", verbatim_doc_comment)]
         apart: Option<Apart>,
+        #[command(flatten)]
+        share: Box<ShareArgs>,
     },
     /// Has a second agent, a fresh session factorium starts, pick your change's mutants from slimfit's candidates, given slimfit's goal (`slimfit help picker`) and your diff (past 400000 bytes, its largest files are only named, those with candidates last). Answers the picks, or why none, by whom, and the commands that run and record them.
     #[command(verbatim_doc_comment)]
@@ -755,6 +852,8 @@ impl Top {
                     model,
                     distinct_from,
                     apart,
+                    goal,
+                    sees,
                 } => {
                     let body = body_text(None, body_file)?.unwrap_or_default();
                     let on = factorium_domain::issue::On { role, account, model };
@@ -770,7 +869,7 @@ impl Top {
                         on,
                         ..Default::default()
                     };
-                    app.issue_file(open, &distinct_from, apart.as_ref()).await
+                    app.issue_file(open, &distinct_from, apart.as_ref(), goal.map(|g| (g, sees))).await
                 }
                 IssueCmd::List { checkout, closed } => app.issue_list(checkout.as_deref(), closed).await,
                 IssueCmd::Show { checkout, number, brief: true, .. } => {
@@ -819,6 +918,15 @@ impl Top {
                     }
                     app.issue_block_apart(&checkout, number, by, why.as_deref(), apart.as_ref()).await
                 }
+            },
+            Top::Goal(g) => match g {
+                GoalCmd::Add { name, words, issues } => app.goal_add(&name, &words, &issues).await,
+                GoalCmd::Edit { goal, name, words } => app.goal_edit(goal, name.as_deref(), words.as_deref()).await,
+                GoalCmd::Put { goal, issues } => app.goal_put(goal, &issues).await,
+                GoalCmd::Take { goal, issues } => app.goal_take(goal, &issues).await,
+                GoalCmd::List { all } => app.goal_list(all.all).await,
+                GoalCmd::Show { goal } => app.read_whole(app.goal_show(goal)).await,
+                GoalCmd::Drop { goal, why } => app.goal_drop(goal, &why).await,
             },
             Top::Workers { all } => app.read_whole(app.workers(all.all)).await,
             Top::Outbox { worker } => app.outbox_of(worker).await,
@@ -884,6 +992,7 @@ impl Top {
                     distinct_from,
                     into,
                     apart,
+                    share,
                 } => {
                     let body = body_text(None, Some(body_file))?.unwrap_or_default();
                     if let Some(n) = same_as {
@@ -894,11 +1003,13 @@ impl Top {
                     }
                     let (mut blocked_by, _) = waits(blocked_by, why, &after, false)?;
                     blocked_by.extend(not_before.map(|at| Wait { by: Blocker::NotBefore(at), why: None }));
+                    let goal = share.share();
                     let how = Filing {
                         blocked_by: &blocked_by,
                         independent,
                         distinct: &distinct_from,
                         apart: apart.as_ref(),
+                        goal: goal.as_ref(),
                     };
                     app.worker_file(worker_id()?, &checkout, &title, &body, how).await
                 }

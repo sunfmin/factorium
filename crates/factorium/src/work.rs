@@ -13,6 +13,7 @@ use serde_json::json;
 use crate::apart::Apart;
 use crate::duplicates::Distinct;
 use crate::gate::At;
+use crate::goals::Share;
 use crate::heavy::Exclusive;
 use crate::session::Session;
 use crate::{Answer, App, Refusal, fail};
@@ -189,13 +190,15 @@ fn not_here(checkout: &str) -> Refusal {
 
 /// How `worker file` files, beside what: what it waits for from the start,
 /// whether it is independent of the worker's issue, each listed issue it
-/// is named distinct from, and why it is apart from those it waits for.
+/// is named distinct from, why it is apart from those it waits for, and
+/// what it is to the goal the worker's issue is of.
 #[derive(Default)]
 pub struct Filing<'a> {
     pub blocked_by: &'a [Wait],
     pub independent: bool,
     pub distinct: &'a [Distinct],
     pub apart: Option<&'a Apart>,
+    pub goal: Option<&'a Share>,
 }
 
 impl App {
@@ -211,11 +214,13 @@ impl App {
     /// why. Refused `maybe_duplicate` while the checkout holds open issues
     /// other workers filed lately that `distinct` does not name
     /// ([`App::not_duplicate`]), and `not_apart` as [`App::one_change`]
-    /// says; the whys given are kept on the filed issue. Answers the filed issue, its blocks among it.
+    /// says, and `part_unsaid` as [`App::shared`] says; the whys given are kept on the filed issue. Answers the filed issue, its blocks among it.
     pub async fn worker_file(&self, worker: Uuid, checkout: &str, title: &str, body: &str, how: Filing<'_>) -> Answer {
         let st = self.live(worker, Want::Any).await?.started;
         self.checkout(checkout).await.map_err(|r| if r.code == "no_checkout" { not_here(checkout) } else { r })?;
-        self.not_duplicate(checkout, Some(&IssueRef::new(&st.checkout, st.number)), how.distinct).await?;
+        let from = IssueRef::new(&st.checkout, st.number);
+        let goal = self.shared(&from, how.goal).await?;
+        self.not_duplicate(checkout, Some(&from), how.distinct).await?;
         let put = |n| format!("run the same command with `--into {n}`, in place of its waits");
         self.one_change(checkout, how.blocked_by, how.apart, put).await?;
         let mut blocked_by = how.blocked_by.to_vec();
@@ -233,6 +238,7 @@ impl App {
         let body = self.based(checkout, body).await?;
         let filed = self.issue_add(checkout, title, &body, false, &blocked_by).await?;
         let number = filed["number"].as_u64().expect("an issue shown has its number");
+        self.put_filed(IssueRef::new(checkout, number), goal).await?;
         let by = Author::Worker(worker);
         let from = format!("{FILED_BY}{worker}, working {}#{}", st.checkout, st.number);
         self.note(checkout, number, by.clone(), &from).await?;

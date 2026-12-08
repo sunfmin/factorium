@@ -16,6 +16,7 @@ pub mod doctor;
 pub mod fits;
 pub mod follow;
 pub mod gate;
+pub mod goal;
 pub mod health;
 pub mod heavy;
 pub mod idle;

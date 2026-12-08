@@ -15,6 +15,7 @@ mod duplicates;
 mod feishu;
 mod follows;
 mod gate;
+mod goals;
 mod heavy;
 mod idle;
 mod inbox;
@@ -63,7 +64,9 @@ pub use apart::Apart;
 pub use daemon::{Tick, handed_lock};
 pub use data::{Data, LineDir};
 pub use duplicates::Distinct;
+pub use factorium_domain::goal::Part;
 pub use factorium_host as host;
+pub use goals::Share;
 pub use heavy::Exclusive;
 pub use session::{Caller, DB_ENV};
 pub use work::Filing;
@@ -133,8 +136,8 @@ pub fn store(db: &agent_help::Db, var: impl Fn(&str) -> Option<std::ffi::OsStrin
 /// command is registered here, beside the engine (docs/adr/0001).
 fn model() -> Model {
     use factorium_domain::{
-        checkout, daemon, decided, gate, health, heavy, idle, issue, kit, line, notice, outbox, owner_chat, settings,
-        stack, tracker, watch, worker,
+        checkout, daemon, decided, gate, goal, health, heavy, idle, issue, kit, line, notice, outbox, owner_chat,
+        settings, stack, tracker, watch, worker,
     };
     Model::new()
         .aggregate::<checkout::Checkouts>()
@@ -178,6 +181,12 @@ fn model() -> Model {
         .command::<health::Observe>()
         .aggregate::<gate::Gates>()
         .command::<gate::RecordGate>()
+        .aggregate::<goal::GoalList>()
+        .command::<goal::AddGoal>()
+        .command::<goal::EditGoal>()
+        .command::<goal::PutIssues>()
+        .command::<goal::TakeIssues>()
+        .command::<goal::DropGoal>()
         .aggregate::<line::Lines>()
         .command::<line::RecordLanding>()
         .command::<line::Promote>()

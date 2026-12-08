@@ -65,6 +65,7 @@ async fn an_overrule_of_an_issue_waiting_for_a_person_readies_it() {
 #[tokio::test]
 async fn an_overrule_of_a_closed_issue_files_a_ready_follow_up_that_keeps_it() {
     let w = recorded().await;
+    w.app.goal_add("a page", "make it", &["web#1: the page".parse().unwrap()]).await.unwrap();
     w.app.issue_close("web", 1, "landed").await.unwrap();
     w.advance(1);
     let said = w.app.decided_overrule("D1", "use v2\nit shipped today").await.unwrap();
@@ -73,6 +74,7 @@ async fn an_overrule_of_a_closed_issue_files_a_ready_follow_up_that_keeps_it() {
     let filed = w.app.issue_show("web", 2).await.unwrap();
     assert_eq!(filed["title"], "Overrule D1: use v2");
     assert_eq!(filed["status"], "ready", "{filed}");
+    assert_eq!(filed["goal"], json!({ "goal": 1, "name": "a page", "sees": "the page" }), "the same part of its goal");
     let tip = w.remote_tip("web", "proving");
     assert_eq!(
         filed["body"],
