@@ -205,6 +205,75 @@ fn the_help_says_what_comes_before_done_and_whose_a_role_is() {
     assert!(show.contains("`role_from`"), "{show}");
 }
 
+/// `settings --help` lists every setting with its default, as the code has
+/// them, so a worker, which may not run `settings`, reads a bound by help.
+#[test]
+fn settings_help_lists_each_setting_with_its_default() {
+    use factorium_domain::settings::{Setting, Text};
+    let help = cli::manual().command_help(&["settings"]).unwrap();
+    for s in Setting::all() {
+        let line = format!("- `{}` ({} {}): {}", s.name(), s.default(), s.unit().name(), s.what());
+        assert!(help.contains(&line), "{line}:\n{help}");
+    }
+    for t in Text::all() {
+        let default = t.default().map_or("unset".into(), |d| format!("`{d}`"));
+        let line = format!("- `{}` (text, {default}): {}", t.name(), t.what());
+        assert!(help.contains(&line), "{line}:\n{help}");
+    }
+}
+
+/// The fields of `lightbox inbox` that `settings --help` names are those
+/// factorium reads: a row of them alone, each its own number, is read whole.
+#[test]
+fn settings_help_names_the_fields_read_of_lightbox_inbox() {
+    use factorium::host::{Host, Lightbox};
+    use serde_json::json;
+    let help = cli::manual().command_help(&["settings"]).unwrap();
+    let reads = help.split_once("## What is read of lightbox").expect("the section").1;
+    let reads = reads.split("\n## ").next().unwrap();
+    let mut row = json!({ "awaited": [{}] });
+    let named = reads.lines().filter_map(|l| l.strip_prefix("- `")?.split_once('`').map(|(f, _)| f));
+    for (n, field) in (1..).zip(named) {
+        let value = if field == "project" { json!("example.com/web") } else { json!(n) };
+        match field.split_once('.') {
+            Some(("awaited[]", key)) => row["awaited"][0][key] = value,
+            Some((table, key)) => row[table][key] = value,
+            None => row[field] = value,
+        }
+    }
+    let w = crate::fixture::World::new();
+    w.host.lightbox.lock().unwrap().inbox = vec![row.clone()];
+    let read = Lightbox(w.host.programs()).inbox().unwrap_or_default();
+    let whole = json!([{
+        "project": "example.com/web", "acted": 2, "changed": 3, "texts": 4,
+        "awaited": [{ "review": 5, "batch": 6, "since": 7000 }],
+    }]);
+    assert_eq!(json!(read), whole, "of {row}");
+}
+
+/// What agents read the source for: each in the help of the command or the
+/// topic where they looked.
+#[test]
+fn the_help_says_what_agents_read_the_source_for() {
+    let manual = cli::manual();
+    let command = |path: &[&str]| manual.command_help(path).unwrap();
+    let toml = manual.topic_help("factorium-toml").unwrap();
+    for (help, says) in [
+        (manual.index().unwrap(), r#"{"error": {"code": "…", "message": "…"}}"#),
+        (command(&["issue", "add"]), "Answers it as `issue show` does"),
+        (command(&["worker", "gate"]), "factorium help factorium-toml"),
+        (command(&["run"]), "`moves`"),
+        (command(&["doctor"]), "for 60 min at most"),
+        (command(&["watch", "next"]), "no command closes one"),
+        (toml.clone(), "never stretched"),
+        (toml.clone(), "`hold_bound`, 1800 s by default"),
+        (toml.clone(), "`FACTORIUM_WORKER`"),
+        (toml, "that one's latest cut"),
+    ] {
+        assert!(help.contains(says), "does not say {says:?}:\n{help}");
+    }
+}
+
 /// The binary answers every line of the index's topics, and a command's help
 /// by `help <command>` as by `--help`; a name that is neither is refused,
 /// naming the topics there are.
@@ -230,5 +299,6 @@ fn help_answers_topics_and_commands_from_the_binary() {
     let refused: serde_json::Value = serde_json::from_str(&refused).unwrap();
     let message = refused["error"]["message"].as_str().unwrap();
     assert!(code == Some(1) && refused["error"]["code"] == "no_help", "{refused}");
-    assert!(message.contains("nope") && message.contains("factorium-toml"), "{refused}");
+    assert!(message.starts_with("no topic `nope`; the topics are: `factorium-toml`"), "the few first: {refused}");
+    assert!(message.contains("`factorium help all`"), "{refused}");
 }

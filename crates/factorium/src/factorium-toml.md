@@ -28,7 +28,9 @@ limit = 7200
 
 Every table and key is optional, but `steps` in a `[cut]`; a repo without the file has every default. A key not listed here, or a value of another type, is an error naming it: `factorium checkout show <checkout>` reads the file at the base as last fetched, and answers that error.
 
-A command is one string, a shell line run by `sh -c` at the root of a tree checked out for it; to run several, join them with `&&` or call a script. A limit is a whole number of seconds, counted from the command's start, not while it waits in the heavy queue; past it the command is ended and is red.
+A command is one string, a shell line run by `sh -c` at the root of a tree checked out for it; to run several, join them with `&&` or call a script. A limit is a whole number of seconds, counted from the command's start, not while it waits in the heavy queue; past it the command is ended and is red. It is wall-clock time, never stretched for a loaded host: set it well over the slowest green run measured under load. A command is also ended, red, once it has run while another waited for the host longer than the setting `hold_bound`, {const:HOLD_BOUND} s by default, whatever its limit: keep a limit within that.
+
+A command inherits the environment of whoever runs it. The daemon runs the landings' gates, and its promotions, cuts and idle work, with the `PATH` `factorium service install` was run with, and without `FACTORIUM_WORKER`, which a worker's session has: so under `factorium worker gate` a step may run only the factorium commands a worker may (`factorium worker --help`), where the landing's gate is not held to them.
 
 Each is read from the commit it is about: the gate from the tree it gates (so a landing that changes `fast` is gated by its own), `regenerated` from what a branch is merged onto, `[cut]` and `[idle]` from the base's tip.
 
@@ -46,10 +48,12 @@ Each is read from the commit it is about: the gate from the tree it gates (so a 
 
 ## `[cut]`
 
-How a version is made from the base; without this table the repo is never cut. Versions are tags: the last one's patch number plus one, `v0.1.0` first. Once every step passes, factorium tags the commit the steps leave checked out and pushes the tag, so a step that writes the version into a file commits it, and no step needs to tag.
+How a version is made from the base; without this table the repo is never cut. Versions are origin's tags: the highest `v<major>.<minor>.<patch>` with its patch number plus one, `v0.1.0` first; for a new minor or major, push its tag by hand, and the next cut goes on from it. Once every step passes, factorium tags the commit the steps leave checked out and pushes the tag, so a step that writes the version into a file commits it, and no step needs to tag; a step that does push the version's tag must put it on that same commit, or the cut fails.
+
+A checkout whose root `Cargo.toml` pins another checkout by git `rev` is filed one issue to move the pin when it falls behind: to that one's latest cut where it declares `[cut]` (nothing before its first), else to its base's tip. So with a `[cut]`, a library's landings reach its dependents only once they are cut.
 
 - `steps` (a list of commands, required): run in order, the version (`v0.1.1`) in the environment as `FACTORIUM_VERSION`. The first red one fails the cut.
-- `formula` (a string, none by default): the Homebrew formula the steps publish, as `brew` names it (`me/tap/web`), installed or upgraded on this host to the version once it is tagged.
+- `formula` (a string, none by default): the Homebrew formula the steps publish, as `brew` names it (`me/tap/web`), installed or upgraded on this host to the version once it is tagged. Without it (an app, a library) the cut ends at the tag, and nothing is installed.
 - `limit` (seconds, {const:SLOW_LIMIT} by default): the limit of each step.
 
 ## `[idle]`
