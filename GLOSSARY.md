@@ -123,7 +123,7 @@ Each command's `--help` says how it works; the ADRs say why.
   the owner chat
   ([ADR 0045](docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md)).
 
-  An **inbox card** is what waits in lightbox for his verdict, a line a
+  An **inbox card** is what is new to him in lightbox, a line a
   project, sent daily with the digest. A **look** is a review an agent
   waits on, sent at once
   ([ADR 0055](docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md)).

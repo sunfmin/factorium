@@ -643,11 +643,12 @@ ready = ["lightbox", "--version"]
 version = ["lightbox", "--version"]
 # factorium reads `lightbox inbox` of the host's own store (docs/adr/0055;
 # fixture/lightbox.rs). A case runs it on a store of its own, `--db` in the
-# case's directory, never the host's: an empty one, and one under a file,
-# which it cannot make.
-# A project waiting, or a review awaited, needs pictures added from a repo
-# with an origin and an agent waiting in `lightbox review`: the scenarios
-# stand in for both (crates/factorium/tests/scenarios/inbox.rs).
+# case's directory, never the host's: an empty one, one under a file,
+# which it cannot make, and one with a project whose text item waits, of
+# which only the fields factorium reads are compared: lightbox may drop any
+# other. Comments acted on, pictures changed and a review awaited need the
+# owner's looks and an agent waiting in `lightbox review`: the scenarios
+# stand in for them (crates/factorium/tests/scenarios/inbox.rs).
 
 # What factorium handles after a step took effect (fixture/lightbox.rs):
 # an `inbox` refused once the day's digest was cut (the digest goes all the
@@ -659,6 +660,17 @@ name = "inbox"
 stdin = """
 {"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": "out"}
 {"run": ["lightbox", "inbox", "--db", "/dev/null/lightbox.db"], "read": ["/faults/*/code"]}
+"""
+
+[[standin.case]]
+name = "inbox-new"
+stdin = """
+{"run": ["git", "init", "-q", "{dir}/web"]}
+{"run": ["git", "-C", "{dir}/web", "remote", "add", "origin", "https://example.com/truefit/web.git"]}
+{"run": ["git", "-C", "{dir}/web", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"]}
+{"run": ["lightbox", "add-text", "--title", "One", "--dir", "{dir}/web", "--db", "{dir}/lightbox.db"], "only": "real"}
+{"world": {"inbox": [{"project": "example.com/truefit/web", "pending": {"text": 1}, "alignment": {"acted": 0, "changed": 0}, "awaited": []}]}}
+{"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": ["/inbox/*/project", "/inbox/*/pending/text", "/inbox/*/alignment/acted", "/inbox/*/alignment/changed", "/inbox/*/awaited"]}
 """
 
 # An inbox refused: the real one of a store that is no database, made in the
@@ -2172,22 +2184,28 @@ source = "docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md:38"
 check = ["test a_flux_pin_unlike_the_installed_toolchains_rev_gets_one_bump_retargeted_as_it_moves"]
 
 [[promise]]
-name = "inbox-texts-counted-apart"
-says = "No picture and no `127.0.0.1` link, which a phone cannot open: it says to go back to the computer and run `lightbox open`. Text items (lightbox's ADR 0013: expectations an agent wrote, to accept or ignore; `pending.text`, none from an older lightbox) are counted apart from the pictures, `N 张 · M 条文字`, each only when some wait."
-source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:27"
-check = ["test the_inbox_card_goes_with_the_digest_a_line_a_project_and_a_quiet_one_only_on_monday, text_items_waiting_are_counted_apart_from_the_pictures_and_an_older_lightbox_s_none_read_as_none"]
+name = "inbox-card-says-what-is-new-daily"
+says = "The **inbox card** goes once a day with the digest, at `digest_at`: from `lightbox inbox`, a line for each project with something new, each part only when there is some: `你提的意见改好了 3 处 · 已对齐的画面变了 2 处 · 1 条文字等你选` (`alignment.acted`, comments acted on, and `alignment.changed`, aligned pictures changed, neither looked at since; `pending.text`)."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:20"
+check = ["test the_inbox_card_goes_with_the_digest_a_line_for_each_project_with_something_new_each_part_only_when_there_is_some"]
 
 [[promise]]
-name = "awaited-review-within-a-tick-backlog-daily"
-says = "An agent blocked on the owner's verdict reaches him within a tick; the backlog, once a day."
-source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:50"
-check = ["test a_review_an_agent_waits_on_is_sent_at_once_and_once, the_inbox_card_goes_with_the_digest_a_line_a_project_and_a_quiet_one_only_on_monday"]
+name = "inbox-card-only-with-something-new"
+says = "With nothing new in any project, no inbox card is sent."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:26"
+check = ["test with_nothing_new_no_inbox_card_goes_however_many_pictures_were_never_looked_at"]
 
 [[promise]]
-name = "quiet-project-weekly-only"
-says = "A quiet project still counts in doctor; Feishu names it weekly only."
-source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:52"
-check = ["test the_inbox_card_goes_with_the_digest_a_line_a_project_and_a_quiet_one_only_on_monday"]
+name = "inbox-card-opens-nothing-on-a-phone"
+says = "No picture and no `127.0.0.1` link, which a phone cannot open: the card says to go back to the computer and run `lightbox open`."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:28"
+check = ["test the_inbox_card_goes_with_the_digest_a_line_for_each_project_with_something_new_each_part_only_when_there_is_some"]
+
+[[promise]]
+name = "awaited-review-within-a-tick-new-daily"
+says = "An agent blocked on the owner's verdict reaches him within a tick; what is new, once a day."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:44"
+check = ["test a_review_an_agent_waits_on_is_sent_at_once_and_once, the_inbox_card_goes_with_the_digest_a_line_for_each_project_with_something_new_each_part_only_when_there_is_some"]
 
 [[promise]]
 name = "red-names-the-guard-s-kills"

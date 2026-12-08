@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use factorium_domain::decided::{Labeled, chosen, labeled};
 use factorium_domain::goal::{Cause, News, Stuck, Told};
-use factorium_domain::inbox::{Inbox, Look, ToLook, Waiting};
+use factorium_domain::inbox::{Inbox, Look, New, Waiting};
 use factorium_domain::issue::Status;
 use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Sent, Shown, Tell};
 use factorium_domain::settings::{Settings, Text};
@@ -349,35 +349,26 @@ impl Feishu<'_> {
         card(header(&format!("✓ 已处理 · {i}：{done}"), &sub, "grey"), vec![panel])
     }
 
-    /// The daily inbox card (ADR 0055): a line for each project, how much there is to look at
-    /// (lightbox's cards, or an older one's pictures) and text items, and how long; the quiet ones apart; no picture and no link, which a phone cannot open.
+    /// The daily inbox card (ADR 0055): a line for each project, what is new in it; no picture and
+    /// no link, which a phone cannot open.
     fn inbox(&self, i: &Inbox) -> Value {
-        let line = |w: &Waiting| {
-            let waits = w.since.map(|s| format!(" · 等了 {}", waited(i.at - s))).unwrap_or_default();
-            let agent = if w.awaited.is_empty() { "" } else { " · <font color='orange'>有 agent 在等</font>" };
-            format!("**{}**　{}{waits}{agent}", esc(&w.project), pending(w.to_look(), w.texts))
-        };
+        let line = |w: &Waiting| format!("**{}**　{}", esc(&w.project), new(w.new));
         let mut lines: Vec<String> = i.lines.iter().map(line).collect();
-        if !i.quiet.is_empty() {
-            lines.push("<font color='grey'>很久没看的（每周一提一次）</font>".into());
-            lines.extend(
-                i.quiet.iter().map(|w| format!("{} 项目 {}未看", esc(&w.project), pending(w.to_look(), w.texts))),
-            );
-        }
         lines.push(OPEN.into());
-        let sub = format!("{} 个项目等你看", i.lines.len() + i.quiet.len());
-        card(header(&format!("待验收 · {}", &self.at(i.at)[..10]), &sub, "purple"), vec![md(&lines.join("\n"))])
+        let sub = format!("{} 个项目", i.lines.len());
+        let title = format!("lightbox 有新内容 · {}", &self.at(i.at)[..10]);
+        card(header(&title, &sub, "purple"), vec![md(&lines.join("\n"))])
     }
 
     /// The card of a review an agent waits on (ADR 0055), sent at once.
     fn look(&self, l: &Look) -> Value {
         let a = &l.awaited;
-        let text = [
+        let mut text = vec![
             format!("agent 在等你看 batch {}（review {}）", a.batch, a.review),
             format!("<font color='grey'>自</font>　{}（{}）", self.at(a.since), waited(self.now - a.since)),
-            format!("<font color='grey'>这个项目</font>　{}待验收", pending(l.to_look(), l.texts)),
-            OPEN.into(),
         ];
+        text.extend(l.new.any().then(|| format!("<font color='grey'>这个项目</font>　{}", new(l.new))));
+        text.push(OPEN.into());
         card(header("待验收 · agent 在等", &l.project, "orange"), vec![md(&text.join("\n"))])
     }
 
@@ -428,18 +419,12 @@ fn cause(c: &Cause) -> String {
 /// Where the owner looks at what waits: on his computer, as no phone opens lightbox's page.
 const OPEN: &str = "回到电脑上 `lightbox open`";
 
-/// How much waits, as a card says it: lightbox's cards (`N 组`), or an older lightbox's
-/// pictures (`N 张`), and text items; each that waits, the pictures alone when neither does.
-fn pending(look: ToLook, texts: u64) -> String {
-    let said = match look {
-        ToLook::Cards(n) => format!("{n} 组"),
-        ToLook::Pictures(n) => format!("{n} 张"),
-    };
-    match (look.count(), texts) {
-        (_, 0) => said,
-        (0, t) => format!("{t} 条文字"),
-        (_, t) => format!("{said} · {t} 条文字"),
-    }
+/// What is new in a project, as a card says it: each part only when there is some.
+fn new(n: New) -> String {
+    let acted = (n.acted > 0).then(|| format!("你提的意见改好了 {} 处", n.acted));
+    let changed = (n.changed > 0).then(|| format!("已对齐的画面变了 {} 处", n.changed));
+    let texts = (n.texts > 0).then(|| format!("{} 条文字等你选", n.texts));
+    [acted, changed, texts].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 /// How long `ms` is, as a card says it: in hours under two days, else in days.

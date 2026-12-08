@@ -18,7 +18,7 @@
 //! - `{"orca": method, "args": […]}`: calls factorium's own reader of Orca
 //!   (`factorium::host::Orca`) and prints what it made of the answers.
 //! - `{"world": {…}}`: sets what a scenario sets of the fake's world
-//!   (`slimfit`, `installed`, `tap`, `busy`, `unobserved`
+//!   (`slimfit`, `installed`, `tap`, `inbox`, `busy`, `unobserved`
 //!   and `background`); `real` skips it.
 //! - `"only": "fake" | "real"` on any step runs it on that side alone,
 //!   unprinted: how each side is brought to the same state.
@@ -87,6 +87,7 @@ fn set(fake: &FakeHost, to: &Value) {
     let mut brew = fake.brew.lock().unwrap();
     brew.installed.extend(strings(&to["installed"]));
     brew.tap.extend(strings(&to["tap"]));
+    fake.lightbox.lock().unwrap().inbox.extend(to["inbox"].as_array().into_iter().flatten().cloned());
     if let Some(handle) = to["busy"].as_str() {
         let mut terminals = fake.orca.terminals.lock().unwrap();
         let term = terminals.get_mut(handle).expect("a terminal to be busy");
