@@ -53,6 +53,9 @@ how to fix it. Then:
      `factorium settings <name> <value>`. A cut of factorium itself needs
      nothing more: the daemon swaps to the installed binary on its own.
      Never stop the daemon; you live under it.
+   - End a process only by its pid, once you see whose it is (`pgrep -fl
+     <pattern>`, then `kill <pid>`): `pkill` and `killall` by pattern are
+     refused, as they reach every session.
    - `factorium unqueue <entry>` — take an entry of the heavy queue
      (doctor's `heavy`) that does not move off it, so the rest can start;
      a running one is ended with every process it started
