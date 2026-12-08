@@ -1,0 +1,40 @@
+{
+  "tree": "7bd958ab0bf14b8adb7219884231242857702d89+ef1199d975656f51",
+  "picker": "codex:01a25796-4976-7b91-b8d5-7009906e33fb:default",
+  "author": "claude-code:d5d1e5fb-b975-54f9-b996-acf1e3b55d66:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/lib.rs:92:9: replace Refusal::of_store -> bool with false",
+        "why": "The whole-tick failure test breaks Git during worker start, so it can pass even if a store error encountered inside a checkout's move is incorrectly contained.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:247:75: replace == with != in App::failed_still",
+        "why": "The retry scenario checks that a single landing failure persists and clears, leaving room for an old failure to be wrongly dropped when a different checkout reports a fresh one.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:57:43: replace && with || in App::landings",
+        "why": "The queued-gate scenario checks that retries recur and the lower gate keeps its place, so it may miss a failed stacking being retried in the same tick.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:287:59: replace > with < in App::leftovers",
+        "why": "The leftover scenarios use one checkout, so they can miss a path belonging to web-2 being judged under web's ignore rules.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:305:36: replace || with && in App::leftovers",
+        "why": "The live-worktree example already has a .git marker, so it can pass even if the sweep examines a directory while a job is still making its worktree.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 302
+}
