@@ -657,25 +657,26 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     }
 }
 
+/// The guard hook's answer to the shell `line` of a Claude Code session of
+/// `role`, its variable (`None`: the owner's): its exit code and what it said.
+fn guard_shell(line: &str, role: Option<(&str, &str)>) -> (Option<i32>, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_factorium"));
+    cmd.args(["guard", "claude-code"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+    cmd.env_remove("FACTORIUM_WORKER").env_remove("FACTORIUM_WATCH").envs(role);
+    let mut child = cmd.spawn().unwrap();
+    let payload = json!({ "tool_name": "Bash", "tool_input": { "command": line } });
+    child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
 /// A worker's `brew install` can build a toolchain from source: it runs in
 /// the heavy queue, under `worker exclusive`, never beside it. On 2026-11-26 a
 /// worker's `brew install zig` compiled LLVM 22 outside the queue, which read
 /// the host as busy and started nothing for 13 min.
 #[test]
 fn the_guard_hook_sends_a_workers_brew_install_through_the_heavy_queue() {
-    let hook = |line: &str, worker: bool| -> (Option<i32>, String) {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_factorium"));
-        cmd.args(["guard", "claude-code"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
-        cmd.env_remove("FACTORIUM_WORKER").env_remove("FACTORIUM_WATCH");
-        if worker {
-            cmd.env("FACTORIUM_WORKER", WORKER);
-        }
-        let mut child = cmd.spawn().unwrap();
-        let payload = json!({ "tool_name": "Bash", "tool_input": { "command": line } });
-        child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
-        let out = child.wait_with_output().unwrap();
-        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
-    };
+    let hook = |line: &str, worker: bool| guard_shell(line, worker.then_some(("FACTORIUM_WORKER", WORKER)));
     for line in [
         "brew install zig",
         "brew upgrade",
@@ -692,6 +693,63 @@ fn the_guard_hook_sends_a_workers_brew_install_through_the_heavy_queue() {
         assert_eq!(hook(read_only, true).0, Some(0), "{read_only}");
     }
     assert_eq!(hook("brew install zig", false).0, Some(0), "the owner's own session");
+}
+
+/// Every session runs as one user, so a match by name or command line reaches
+/// the others: on 2026-12-08 a worker's `pkill`, meant for a server of its
+/// own, ended six workers' sessions and the watch's. A session ends processes
+/// by number.
+#[test]
+fn the_guard_hook_refuses_a_session_to_end_processes_by_pattern() {
+    let sessions = [("FACTORIUM_WORKER", WORKER), ("FACTORIUM_WATCH", "1")];
+    for line in [
+        // macOS's pkill reads what follows its first pattern as patterns too.
+        "pkill -f 'server.py' -u \"$(id -u)\" -n",
+        "pkill -f x",
+        "killall node",
+        "/usr/bin/pkill x",
+        "cd a && pkill x",
+        "nohup pkill -9 x",
+        "echo x | xargs -n1 pkill -f",
+        "if true; then pkill x; fi",
+        "pkill -u 502",
+        "pkill -P 123 x",
+        "pkill -STOP -u 502",
+        // All but the children of 123.
+        "pkill -v -P 123",
+        "kill $(pgrep -f x)",
+        "kill -9 \"$(pgrep -f x)\" 2>/dev/null",
+        "pgrep -f x | xargs kill",
+    ] {
+        for role in sessions {
+            let (code, said) = guard_shell(line, Some(role));
+            assert_eq!(code, Some(2), "{role:?}: {line}: {said}");
+            for way in ["echo $! > pidfile", "pgrep -fl <pattern>", "lsof -nP -iTCP:<port>", "`kill <pid>`"] {
+                assert!(said.contains(way), "{line}: {said}");
+            }
+        }
+        assert_eq!(guard_shell(line, None).0, Some(0), "the owner's own session: {line}");
+    }
+    for line in [
+        "pkill -P 123",
+        "pkill -TERM -P123 2>/dev/null",
+        "pkill -9 -g 123 > /dev/null 2>&1",
+        "pkill -P $(cat f.pid)",
+        "pkill -F f.pid",
+        "kill 123",
+        "pgrep -fl x",
+        "pgrep -fl x; kill 123",
+        "pgrep -fl x; kill $(cat f.pid)",
+        "pgrep -P 123 | xargs kill",
+        "command -v pkill",
+        "git commit -m 'x\npkill -f x'",
+        "cat > f <<'EOF'\nkillall node\nEOF",
+    ] {
+        for role in sessions {
+            let (code, said) = guard_shell(line, Some(role));
+            assert_eq!(code, Some(0), "{role:?}: {line}: {said}");
+        }
+    }
 }
 
 /// The guard lets a call through only when it has read it: a payload it
