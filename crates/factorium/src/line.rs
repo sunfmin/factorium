@@ -209,9 +209,9 @@ impl App {
             lines.extend(contained(&mut failed, LineDir::Cut, &checkout, did)?.and_then(Did::ok));
             moves.ended(&what, self.now());
         }
-        lines.extend(self.cuts_finished(&mut failed).await?);
+        self.cuts_finished(&mut lines, &mut failed).await?;
         moves.ended("the cuts finished", self.now());
-        lines.extend(self.promotions_pushed(&mut failed).await?);
+        self.promotions_pushed(&mut lines, &mut failed).await?;
         moves.ended("the promotions pushed", self.now());
         for c in checkouts {
             let did = self.landings(c, live, &mut landed).await;

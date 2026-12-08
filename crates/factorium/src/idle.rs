@@ -196,23 +196,22 @@ impl App {
             }
         }
         due.sort_by_key(|(at, ..)| *at);
-        let mut ready = None;
         for (_, c, overdue) in due {
-            if let Some(idle) = contained(failed, LineDir::Idle, &c.name, self.idle_ready(c, overdue).await)? {
-                ready = idle.map(|idle| (idle, overdue));
-                break;
+            let Some(idle) = contained(failed, LineDir::Idle, &c.name, self.idle_ready(c, overdue).await)? else {
+                continue;
+            };
+            let Some(idle) = idle else { return Ok(None) };
+            let (checkout, tip, dir, steps) =
+                (idle.checkout.clone(), idle.tip.clone(), idle.dir.clone(), idle.steps.clone());
+            let job = Job::idle(&checkout, &dir, &steps, idle.limit);
+            let turn = Turn::Beside { key: None, yields: !overdue, of: Box::new(idle) };
+            if let Took::Waits = self.heavy(job, turn).await? {
+                let _ = self.work_dir_done(LineDir::Idle, &checkout, &dir);
+                return Ok(None);
             }
+            return Ok(Some(json!({ "idle": checkout, "tip": tip, "started": true })));
         }
-        let Some((idle, overdue)) = ready else { return Ok(None) };
-        let (checkout, tip, dir, steps) =
-            (idle.checkout.clone(), idle.tip.clone(), idle.dir.clone(), idle.steps.clone());
-        let job = Job::idle(&checkout, &dir, &steps, idle.limit);
-        let turn = Turn::Beside { key: None, yields: !overdue, of: Box::new(idle) };
-        if let Took::Waits = self.heavy(job, turn).await? {
-            let _ = self.work_dir_done(LineDir::Idle, &checkout, &dir);
-            return Ok(None);
-        }
-        Ok(Some(json!({ "idle": checkout, "tip": tip, "started": true })))
+        Ok(None)
     }
 
     /// `c`'s idle work at its base's tip, fetched now, in a work dir of its

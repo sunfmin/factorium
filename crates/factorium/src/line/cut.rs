@@ -238,9 +238,8 @@ impl App {
     }
 
     /// Each cut whose finish ran beside the ticks and ended, recorded as it
-    /// ended: what each did. One whose record fails is kept for the next tick, and in `failed`.
-    pub(crate) async fn cuts_finished(&self, failed: &mut Vec<Failed>) -> Answer<Vec<Value>> {
-        let mut did = Vec::new();
+    /// ended: what each did, added to `did`. One whose record fails is kept for the next tick, and in `failed`.
+    pub(crate) async fn cuts_finished(&self, did: &mut Vec<Value>, failed: &mut Vec<Failed>) -> Answer<()> {
         let mut ended = self.finishes_ended().into_iter();
         while let Some((ticket, f)) = ended.next() {
             match self.cut_finished(f).await {
@@ -256,7 +255,7 @@ impl App {
                 }
             }
         }
-        Ok(did)
+        Ok(())
     }
 
     /// Its factorium runs in the daemon's place only once it opens this

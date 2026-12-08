@@ -173,7 +173,11 @@ fn answer(result: Value) -> Said {
 }
 
 fn error(code: &str) -> Said {
-    said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": code, "message": code } }))
+    error_saying(code, code)
+}
+
+fn error_saying(code: &str, message: &str) -> Said {
+    said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": code, "message": message } }))
 }
 
 /// How many paths Orca tries for a worktree's name, `<name>` then `<name>-2` up, before it refuses.
@@ -318,8 +322,7 @@ impl FakeOrca {
                     let message = format!(
                         "Could not find an available worktree path for \"{slug}\". Pick a different worktree name."
                     );
-                    let error = json!({ "code": "runtime_error", "message": message });
-                    return said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": error }));
+                    return error_saying("runtime_error", &message);
                 };
                 let path = root.join("worktrees").join(format!("{slug}{suffix}"));
                 let (branch, sha) = (format!("{}{suffix}", flag(args, "--branch")), flag(args, "--base-branch"));
@@ -384,8 +387,7 @@ impl FakeOrca {
                         "Refusing to delete worktree because it contains another registered worktree: {}",
                         inner.display()
                     );
-                    let error = json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": "refused", "message": message } });
-                    return said(false, error);
+                    return error_saying("refused", &message);
                 }
                 if path.exists()
                     && let Err(e) = git_of(root, &path, &["worktree", "remove", "--force", &path.to_string_lossy()])

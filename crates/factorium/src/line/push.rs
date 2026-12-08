@@ -126,16 +126,15 @@ impl App {
     }
 
     /// Each promotion whose pushes ended beside the ticks, recorded as they answered
-    /// ([`App::promotion_pushed`]); one whose record is refused is kept in `failed`.
-    pub(super) async fn promotions_pushed(&self, failed: &mut Vec<Failed>) -> Answer<Vec<Value>> {
-        let mut did = Vec::new();
+    /// ([`App::promotion_pushed`]); one whose record is refused is kept in `failed`. Adds what each did to `did`.
+    pub(super) async fn promotions_pushed(&self, did: &mut Vec<Value>, failed: &mut Vec<Failed>) -> Answer<()> {
         // Each holds its ticket until it is recorded.
         for (_ticket, p) in self.pushes_ended() {
             let checkout = p.promotion.checkout.clone();
             let pushed = self.promotion_pushed(p).await;
             did.extend(contained(failed, LineDir::Promotion, &checkout, pushed)?.and_then(Did::ok));
         }
-        Ok(did)
+        Ok(())
     }
 
     /// `p`, a promotion's pushes, recorded once they ended: promoted, its local base following;
