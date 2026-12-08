@@ -10,6 +10,7 @@ use factorium_domain::worker::{self as w, Started, Status, Workers};
 use factum::Uuid;
 use serde_json::json;
 
+use crate::apart::Apart;
 use crate::duplicates::Distinct;
 use crate::gate::At;
 use crate::heavy::Exclusive;
@@ -187,13 +188,14 @@ fn not_here(checkout: &str) -> Refusal {
 }
 
 /// How `worker file` files, beside what: what it waits for from the start,
-/// whether it is independent of the worker's issue, and each listed issue it
-/// is named distinct from.
+/// whether it is independent of the worker's issue, each listed issue it
+/// is named distinct from, and why it is apart from those it waits for.
 #[derive(Default)]
 pub struct Filing<'a> {
     pub blocked_by: &'a [Wait],
     pub independent: bool,
     pub distinct: &'a [Distinct],
+    pub apart: Option<&'a Apart>,
 }
 
 impl App {
@@ -208,12 +210,14 @@ impl App {
     /// already names the worker's issue (its cut, say), for that
     /// why. Refused `maybe_duplicate` while the checkout holds open issues
     /// other workers filed lately that `distinct` does not name
-    /// ([`App::not_duplicate`]); the whys it names are kept on the filed
-    /// issue. Answers the filed issue, its blocks among it.
+    /// ([`App::not_duplicate`]), and `not_apart` as [`App::one_change`]
+    /// says; the whys given are kept on the filed issue. Answers the filed issue, its blocks among it.
     pub async fn worker_file(&self, worker: Uuid, checkout: &str, title: &str, body: &str, how: Filing<'_>) -> Answer {
         let st = self.live(worker, Want::Any).await?.started;
         self.checkout(checkout).await.map_err(|r| if r.code == "no_checkout" { not_here(checkout) } else { r })?;
         self.not_duplicate(checkout, Some(&IssueRef::new(&st.checkout, st.number)), how.distinct).await?;
+        let put = |n| format!("run the same command with `--into {n}`, in place of its waits");
+        self.one_change(checkout, how.blocked_by, how.apart, put).await?;
         let mut blocked_by = how.blocked_by.to_vec();
         // A wait on the worker's issue it was given (its cut, say) is kept:
         // the one put after it would replace it.
@@ -226,12 +230,14 @@ impl App {
             let why = format!("a follow-up its worker filed: it builds on #{}'s change", st.number);
             blocked_by.push(Wait::new(st.number, &why));
         }
-        let filed = self.issue_add(checkout, title, body, false, &blocked_by).await?;
+        let body = self.based(checkout, body).await?;
+        let filed = self.issue_add(checkout, title, &body, false, &blocked_by).await?;
         let number = filed["number"].as_u64().expect("an issue shown has its number");
         let by = Author::Worker(worker);
         let from = format!("{FILED_BY}{worker}, working {}#{}", st.checkout, st.number);
         self.note(checkout, number, by.clone(), &from).await?;
         self.note_distinct(checkout, number, by.clone(), how.distinct).await?;
+        self.note_apart(checkout, number, by.clone(), how.apart).await?;
         self.note(&st.checkout, st.number, by, &format!("filed {checkout}#{number}")).await?;
         self.issue_show(checkout, number).await
     }

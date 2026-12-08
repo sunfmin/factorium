@@ -139,7 +139,7 @@ async fn a_worker_files_a_follow_up_on_another_checkout_that_waits_for_a_cut() {
             worker,
             "factorium",
             "follow-up",
-            "what web#1 left",
+            "Based on factorium 1a2b.\nwhat web#1 left",
             factorium::Filing { blocked_by: &[wait("web#1@cut")], ..Default::default() },
         )
         .await;
@@ -147,7 +147,7 @@ async fn a_worker_files_a_follow_up_on_another_checkout_that_waits_for_a_cut() {
     assert_eq!((filed["checkout"].clone(), filed["number"].clone()), (json!("factorium"), json!(1)));
     assert_eq!(
         (filed["body"].clone(), filed["blocked_across"].clone()),
-        (json!("what web#1 left"), json!(["web#1@cut"]))
+        (json!("Based on factorium 1a2b.\nwhat web#1 left"), json!(["web#1@cut"]))
     );
     let by_worker = json!(format!("worker {worker}"));
     let said = |c: &[serde_json::Value]| c.iter().map(|c| (c["text"].clone(), c["by"].clone())).collect::<Vec<_>>();
@@ -243,7 +243,8 @@ async fn a_follow_up_given_another_issue_of_its_checkout_still_waits_for_its_wor
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
     let worker = crate::fixture::id(&w.worker_on("web", 1).await);
     let other = wait("web#2");
-    let how = factorium::Filing { blocked_by: std::slice::from_ref(&other), ..Default::default() };
+    let apart = "parallel: the two it waits for change different code".parse().unwrap();
+    let how = factorium::Filing { blocked_by: std::slice::from_ref(&other), apart: Some(&apart), ..Default::default() };
     let filed = w.app.worker_file(worker, "web", "after both", "body", how).await.unwrap();
     assert_eq!((filed["number"].clone(), filed["blocked_by"].clone()), (json!(3), json!([2, 1])));
 
