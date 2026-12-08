@@ -19,7 +19,7 @@ async fn status(w: &World, number: u64) -> (Value, Value) {
 async fn workers(w: &World) -> Vec<(Value, Value)> {
     let answer = w.app.workers(false).await.unwrap();
     let keys: Vec<&String> = answer.as_object().expect("an object").keys().collect();
-    assert_eq!(keys, ["workers"], "{answer}");
+    assert_eq!(keys, ["watch", "workers"], "{answer}");
     let rows = answer["workers"].as_array().expect("an array of workers");
     rows.iter().map(|r| (r["checkout"].clone(), r["number"].clone())).collect()
 }

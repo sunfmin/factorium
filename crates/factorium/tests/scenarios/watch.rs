@@ -216,6 +216,21 @@ async fn the_worker_and_the_watch_start_alike_each_as_its_role() {
     assert!(rules.contains("You are a factorium worker"), "{rules}");
 }
 
+/// `workers` answers where the watch's sessions run, for a reader of session
+/// records to know them by: with no watch started, and the same once one is.
+#[tokio::test]
+async fn workers_answers_the_directory_the_watch_s_sessions_run_in() {
+    let w = World::new();
+    let before = w.app.workers(true).await.unwrap()["watch"].take();
+    assert!(w.host.orca.terminals.lock().unwrap().is_empty(), "no watch runs");
+    w.kit().await;
+    w.tick().await;
+    let started = w.terminal(&watch_terminal(&w));
+    assert!(started.worktree.is_absolute());
+    assert_eq!(before, json!({ "dir": started.worktree }));
+    assert_eq!(w.app.workers(false).await.unwrap()["watch"], before);
+}
+
 #[tokio::test]
 async fn the_watch_looks_once_every_look_every() {
     let w = World::new();
