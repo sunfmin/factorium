@@ -63,7 +63,8 @@ Each command's `--help` says how it works; the ADRs say why.
     finding goes
     ([ADR 0013](docs/adr/0013-the-watch-and-the-daemon-it-reads.md)).
 16. **Idle work**: what a checkout declares under `[idle]`: steps too slow
-    for any gate, run while the host is idle, then its tasks line
+    for any gate, run while the host is idle, then its tasks line,
+    whose **idle tasks** one issue of the checkout lists
     ([ADR 0014](docs/adr/0014-idle-work.md)).
 17. **Urgent**: the owner's mark on an issue, which puts its start, its
     worker's heavy commands and its landing ahead, and, while its worker

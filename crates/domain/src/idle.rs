@@ -1,13 +1,13 @@
 //! Idle work (docs/adr/0014-idle-work.md): a checkout's `[idle]` steps, run only while
 //! the host is idle, at most once per `every`, each run that ends recorded;
-//! and which of the tasks a run finds are filed as its checkout's issues.
+//! and the one issue of its checkout that lists the tasks a run finds.
 
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::heavy::{Asker, Queue};
-use crate::issue::{Issue, Status as IssueStatus};
+use crate::issue::{Author, Issue, Status as IssueStatus};
 use crate::{command, id};
 
 /// The id of the stream of `checkout`'s idle work.
@@ -90,75 +90,164 @@ command!(RecordIdle, "idle.ran", Idles, Ran, |p| idle_id(&p.checkout), |s, p, no
     Ok(vec![IdleEvent::IdleRan { run: p.run.clone() }])
 });
 
-/// A task as it is told apart: its kind and the files it works on.
+/// A task as it is told apart: its kind, the files it works on and what it
+/// is about.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Task {
     pub kind: String,
     pub files: Vec<String>,
+    /// Its summary without its numbers ([`about`]), which move from run to
+    /// run; empty for one kept before it was, and a promotion's mutants'.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
 }
 
-/// An issue to file for a task.
+impl Task {
+    /// Whether `other` is the same task: one kept without what it is about
+    /// is told by its kind and files alone.
+    fn same(&self, other: &Task) -> bool {
+        let about = self.about == other.about || self.about.is_empty() || other.about.is_empty();
+        self.kind == other.kind && self.files == other.files && about
+    }
+}
+
+/// `summary` without its digits and its commits' shas.
+fn about(summary: &str) -> String {
+    let sha = |w: &&str| {
+        let w = w.trim_matches(|c: char| c.is_ascii_punctuation());
+        w.len() >= 7 && w.chars().all(|c| c.is_ascii_hexdigit())
+    };
+    let words = summary.split_whitespace().filter(|w| !sha(w));
+    words.map(|w| w.replace(|c: char| c.is_ascii_digit(), "")).collect::<Vec<_>>().join(" ")
+}
+
+/// Whether `issue` is idle work's: it lists tasks, not a promotion's mutants.
+pub fn filed(issue: &Issue) -> bool {
+    !issue.tasks.is_empty() && !crate::mutants::ahead(&issue.tasks)
+}
+
+/// Whether `issue`'s list may still change: it is ready, and no worker has
+/// started it.
+pub fn unstarted(issue: &Issue) -> bool {
+    issue.status == IssueStatus::Ready && issue.attempts == 0
+}
+
+/// What a line of a worker's comment that leaves a task opens with, before
+/// its number in the list, `:` and why.
+const LEFT: &str = "Left task ";
+
+/// The tasks of `issue` its workers left, each with a why.
+fn left(issue: &Issue) -> impl Iterator<Item = &Task> {
+    let said = issue.comments.iter().filter(|c| matches!(c.by, Author::Worker(_))).flat_map(|c| c.text.lines());
+    said.filter_map(|line| {
+        let (n, why) = line.trim().strip_prefix(LEFT)?.split_once(':')?;
+        let at = n.trim().parse::<usize>().ok()?.checked_sub(1)?;
+        issue.tasks.get(at).filter(|_| !why.trim().is_empty())
+    })
+}
+
+/// The one issue of a checkout's idle tasks, as a run words it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ToFile {
+pub struct List {
     pub title: String,
     pub body: String,
-    pub task: Task,
+    pub tasks: Vec<Task>,
 }
 
-/// The issues to file from what the tasks line `said` at `tip`: the lines
+/// What a run does with the tasks it found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plan {
+    /// What the one issue holds now: none, nothing is filed or rewritten.
+    pub list: Option<List>,
+    /// The issue, waiting unstarted, whose list becomes it: none, it is filed.
+    pub into: Option<u64>,
+    /// The other issues of idle tasks waiting unstarted, to close: filed one
+    /// a task before the list, or the one whose tasks are all gone.
+    pub close: Vec<u64>,
+}
+
+/// What a run does whose tasks line `said` this at `tip`: the lines
 /// before its JSON name what read the tasks (`slimfit --version`), then come
 /// answers listing `tasks`: `slimfit next --all`'s, and any other's that
 /// names itself in `by` (`./lines.sh --tasks`, ADR 0031; `truefit next
 /// --all`), each maybe after lines of its own (`truefit --version`).
 /// `issues` are the checkout's, open and closed; `in_tip` tells whether a
 /// commit is an ancestor of `tip`.
-pub fn to_file(said: &str, tip: &str, issues: &[Issue], in_tip: impl Fn(&str) -> bool) -> Result<Vec<ToFile>, String> {
+pub fn plan(said: &str, tip: &str, issues: &[Issue], in_tip: impl Fn(&str) -> bool) -> Result<Plan, String> {
     let at = said.find("\n{").map_or(0, |i| i + 1);
     let (by, json) = said.split_at(at);
+    let by = by.trim().replace('\n', ", ");
     let answers = answers(json);
-    let mut tasks = Vec::new();
+    let mut printed = Vec::new();
     for a in &answers {
         let listed = a["tasks"].as_array().ok_or("the tasks line printed an answer listing no `tasks`")?;
-        tasks.extend(listed.iter().map(|t| (a["by"].as_str(), t)));
+        printed.extend(listed.iter().map(|t| (a["by"].as_str(), t)));
     }
     if answers.is_empty() {
         return Err("the tasks line printed no answer listing `tasks`".into());
     }
-    let by = by.trim();
-    let open = |kind: &str| {
-        issues.iter().any(|i| i.status != IssueStatus::Closed && i.task.as_ref().is_some_and(|t| t.kind == kind))
-    };
-    // Closed by a landing not yet in the tip read: its fix is on its way to
-    // the base. Closed without one, it holds nothing back (a tool's keep does).
-    let landing = |task: &Task| {
-        issues.iter().any(|i| i.task.as_ref() == Some(task) && i.landed_as().is_some_and(|sha| !in_tip(sha)))
-    };
-    let mut filed: Vec<ToFile> = Vec::new();
-    for (own, t) in tasks {
-        let kind = t["kind"].as_str().unwrap_or_default().to_string();
+    let open = issues.iter().filter(|i| filed(i) && i.status != IssueStatus::Closed);
+    let (mut waiting, under_way): (Vec<&Issue>, Vec<&Issue>) = open.partition(|i| unstarted(i));
+    if waiting.is_empty() && !under_way.is_empty() {
+        return Ok(Plan::default());
+    }
+    // Under way, or closed by a landing not yet in the tip read (its fix is
+    // on its way to the base): all its tasks. Any other: those left with a why.
+    let mut held: Vec<&Task> = issues.iter().flat_map(left).collect();
+    let landing = issues.iter().filter(|i| i.landed_as().is_some_and(|sha| !in_tip(sha)));
+    held.extend(landing.chain(under_way).flat_map(|i| &i.tasks));
+    let (mut tasks, mut sections) = (Vec::new(), String::new());
+    for (own, t) in printed {
+        let text = |key: &str| t[key].as_str().unwrap_or_default();
+        let (kind, summary) = (text("kind"), text("summary"));
         let files = t["files"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string);
-        let task = Task { kind, files: files.collect() };
-        if task.kind.is_empty() || open(&task.kind) || filed.iter().any(|f| f.task.kind == task.kind) || landing(&task)
-        {
+        let task = Task { kind: kind.into(), files: files.collect(), about: about(summary) };
+        if kind.is_empty() || held.iter().any(|h| h.same(&task)) {
             continue;
         }
-        let shown = serde_json::to_string_pretty(t).unwrap_or_default();
-        let summary = t["summary"].as_str().unwrap_or_default();
-        let (from, rules) = match own {
-            Some(own) => (own, ""),
-            None => ("slimfit", " slimfit's rules: `slimfit help`."),
+        tasks.push(task);
+        let (from, read, rules) = match own {
+            Some(own) => (own, own, ""),
+            None => ("slimfit", by.as_str(), " slimfit's rules: `slimfit help`."),
         };
-        let body = format!(
-            "The next `{kind}` task, as `{read}` read it at {tip}:\n\n```json\n{shown}\n```\n\n\
-             Do this one task, by its `steps`; accept it as its `accept` says, then land. \
-             Your judgment is accepted (slimfit#44): nothing is checked beyond the task's own accept.{rules}\n\n\
-             Filed by idle work (`factorium help idle`): one open issue per kind; once this closes, the next idle run files the next.",
-            kind = task.kind,
-            read = own.unwrap_or(by),
-        );
-        filed.push(ToFile { title: format!("{from} {}: {summary}", task.kind), body, task });
+        let shown = serde_json::to_string_pretty(t).unwrap_or_default();
+        let n = tasks.len();
+        sections.push_str(&format!(
+            "\n## Task {n}: {from} {kind}: {summary}\n\nAs `{read}` read it.{rules}\n\n```json\n{shown}\n```\n"
+        ));
     }
-    Ok(filed)
+    waiting.sort_by_key(|i| (!i.urgent, i.number));
+    let mut waiting = waiting.into_iter().map(|i| i.number);
+    let list = (!tasks.is_empty()).then(|| worded(tip, tasks, &sections));
+    let into = list.as_ref().and_then(|_| waiting.next());
+    Ok(Plan { list, into, close: waiting.collect() })
+}
+
+/// The issue of `tasks`, read at `tip`, each in its own of `sections`.
+fn worded(tip: &str, tasks: Vec<Task>, sections: &str) -> List {
+    let mut kinds: Vec<&str> = Vec::new();
+    for t in &tasks {
+        if !kinds.contains(&t.kind.as_str()) {
+            kinds.push(&t.kind);
+        }
+    }
+    let count = tasks.len();
+    let title = format!("{count} idle task{}: {}", if count == 1 { "" } else { "s" }, kinds.join(", "));
+    let body = format!(
+        "Idle work's tasks (`factorium help idle`), {count}, as read at {tip}, each a section `## Task <n>` below. \
+         The list may be long: read a task's section as you come to it.\n\n\
+         - Do them in order, each by its `steps`, accepted as its `accept` says, each in a commit of its own. Land \
+         them together, with one `factorium worker done` after the last. Your judgment is accepted: nothing is \
+         checked beyond each task's own accept.\n\
+         - A task that cannot be done, or should not be, or whose `steps` say to escalate it, holds back none of the \
+         others: take back what you changed \
+         for it and leave it, by a comment whose line is exactly of this form, `factorium worker comment --text \
+         \"{LEFT}<n>: <why>\"`. No later run lists it again.\n\
+         - Where your brief gives the tasks window's close, begin no task after it: hand in what is done. File \
+         nothing for a task you did not begin, nor leave it by a comment: the next idle run finds it again.\n\
+         - With no commit to land, `factorium worker done --no-landing \"<why>\"`.\n{sections}"
+    );
+    List { title, body, tasks }
 }
 
 /// The JSON answers in `json`, past any line between them that is no JSON:

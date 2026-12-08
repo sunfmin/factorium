@@ -144,6 +144,15 @@ impl World {
         );
     }
 
+    /// Each issue as idle work filed it while it filed one a task: its one
+    /// `task`, of `kind`, its file the issue's title.
+    pub fn single_tasks_as_code_before_the_list_filed_them(&self, kind: &str) {
+        self.migrate(&format!(
+            "UPDATE events SET data = json_set(data, '$.task', json_object('kind', '{kind}', 'files', \
+             json_array(json_extract(data, '$.title')))) WHERE kind = 'IssueOpened'; DELETE FROM snapshots;"
+        ));
+    }
+
     /// The kit as the code before factorium#291 set it, in place of its one
     /// event (a pin's): in order, with models, the same engine twice
     /// (`codex --first`, then `codex --second`).

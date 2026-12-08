@@ -1,5 +1,5 @@
 {
-  "code": "5",
+  "code": "6",
   "state": {
     "checkout": "web",
     "number": 3,
@@ -14,7 +14,7 @@
     "attempts": 2,
     "comments": [ { "text": "measured 4.1s", "by": { "worker": "01900000-0000-7000-8000-000000000001" }, "at": 1100, "decided": 4 } ],
     "decided": [ { "id": 4, "who": "worker", "what": "kept it" } ],
-    "task": { "kind": "crate-lines", "files": ["src/lib.rs"] },
+    "tasks": [ { "kind": "crate-lines", "files": ["src/lib.rs"], "about": "crates/web: rose" } ],
     "on": { "role": "rust-cli", "account": "a1", "model": "opus" },
     "urgent": true,
     "moved_from": "mini web#3"

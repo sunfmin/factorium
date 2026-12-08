@@ -287,36 +287,17 @@ async fn files(w: &World) -> Value {
 }
 
 #[tokio::test]
-async fn idle_work_files_each_kinds_next_task_once_none_of_its_kind_is_open() {
+async fn a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_red() {
     let w = World::new();
     let answer = finds_tasks(&w).await;
-    // slimfit's answer, then, after a line of its own (as `truefit --version`
-    // prints before `truefit next --all`), one that names what read it
-    // (`./lines.sh --tasks`, ADR 0031).
-    let lines = json!({ "by": "lines.sh", "tasks": [{ "kind": "crate-lines", "files": ["c/a.rs"], "summary": "crates/c: rose" }] });
-    let said = next(&[("deepen", "a.rs"), ("deepen", "b.rs"), ("redundant-test", "t.rs")]);
-    std::fs::write(&answer, format!("{said}\ntruefit 0.1.5\n{lines}\n")).unwrap();
-    assert_eq!(files(&w).await, json!([1, 2, 3]), "one of each kind, of each answer");
-    let crate_lines = w.app.issue_show("web", 3).await.unwrap();
-    assert_eq!(crate_lines["title"], "lines.sh crate-lines: crates/c: rose");
-    let body = crate_lines["body"].as_str().unwrap();
-    assert!(body.contains("as `lines.sh` read it") && !body.contains("slimfit's rules"), "{body}");
-    let one = w.app.issue_show("web", 1).await.unwrap();
-    assert_eq!(one["title"], "slimfit deepen: a.rs: 316 lines, changed in 28 commits in 90 days");
-    assert_eq!(one["task"], json!({ "kind": "deepen", "files": ["a.rs"] }));
-    let body = one["body"].as_str().unwrap();
-    let tip = w.remote_tip("web", "main");
-    for carried in ["slimfit 0.1.16", tip.as_str(), "\"steps\": \"Deepen it.\"", "\"accept\": \"slimfit check\""] {
-        assert!(body.contains(carried), "{carried} in {body}");
-    }
-    assert_eq!(w.app.issue_show("web", 2).await.unwrap()["task"]["kind"], "redundant-test");
-    assert_eq!(files(&w).await, json!([]), "none while one of its kind is open");
+    std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
+    assert_eq!(files(&w).await, json!([1]));
+    assert_eq!(files(&w).await, json!([]), "none while it is open");
 
     // Closed by hand, without a landing, it holds nothing back: a verdict
-    // to leave it is the tool's keep in the repo.
+    // to leave a task is its worker's why, or the tool's keep in the repo.
     w.app.issue_close("web", 1, "left as it is").await.unwrap();
-    assert_eq!(files(&w).await, json!([4]), "listed still, it is filed again");
-    assert_eq!(w.app.issue_show("web", 4).await.unwrap()["task"]["files"], json!(["a.rs"]));
+    assert_eq!(files(&w).await, json!([2]), "listed still, it is filed again");
 
     std::fs::write(&answer, "no tasks").unwrap();
     w.advance(2);
@@ -489,8 +470,8 @@ async fn idle_by_hand_runs_now_on_a_busy_host_and_a_busy_tick_leaves_it_be() {
     }
 }
 
-/// A run by hand files its tasks by the one rule: a kind with an open issue
-/// gets none. Its start begins `every` again for the daemon's runs.
+/// A run by hand files its tasks by the one rule: a checkout whose issue of
+/// them is open gets no other. Its start begins `every` again for the daemon's runs.
 #[tokio::test]
 async fn idle_by_hand_files_tasks_by_the_one_rule_and_starts_every_again() {
     let w = World::new();
@@ -498,9 +479,8 @@ async fn idle_by_hand_files_tasks_by_the_one_rule_and_starts_every_again() {
     std::fs::write(&answer, next(&[("deepen", "a.rs"), ("deepen", "b.rs")])).unwrap();
     let run = w.run().idle_now("web").await.unwrap();
     assert_eq!((run["green"].clone(), run["filed"].clone()), (json!(true), json!([1])), "{run}");
-    assert_eq!(w.app.issue_show("web", 1).await.unwrap()["task"], json!({ "kind": "deepen", "files": ["a.rs"] }));
     let again = w.run().idle_now("web").await.unwrap();
-    assert_eq!(again["filed"], json!([]), "deepen has an open issue: {again}");
+    assert_eq!(again["filed"], json!([]), "its issue is open: {again}");
     assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "`every` counts from the run by hand");
     w.advance(2);
     assert!(started(&w.tick().await.idle), "once `every` has passed");

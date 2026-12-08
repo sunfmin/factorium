@@ -312,9 +312,9 @@ impl Projection for Tracker {
                 let event: IssueEvent = decode(e)?;
                 let mut standing = event.standing();
                 let mut ops = match event {
-                    IssueEvent::IssueOpened { checkout, number, title, body, urgent, task, filed, .. } => {
+                    IssueEvent::IssueOpened { checkout, number, title, body, urgent, tasks, filed, .. } => {
                         let (standing, holder) = (standing.take().unwrap_or_default(), Holder::of(None));
-                        let (ahead, ready_at) = (crate::mutants::ahead(task.as_ref()), e.meta.now.0);
+                        let (ahead, ready_at) = (crate::mutants::ahead(&tasks), e.meta.now.0);
                         let (from, overrules) = match filed {
                             Some(f) => (Some(f.from), f.overrules),
                             None => Filed::read(&title, &body),
