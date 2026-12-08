@@ -1,10 +1,11 @@
 #!/bin/sh
 # Checks `release.sh cut` without building or publishing (gate.sh runs it):
-# cargo, lipo, rustup, sleep and gh are faked, origin is a bare repo here. The
-# cut commits the version, dispatches the tap's workflow, waits for that run
-# through failing `gh` calls and fails with its log when it fails; a tag it
-# pushed is gone from origin when it ends, after the run it left unfinished
-# is cancelled, and a tag origin already had on HEAD stays.
+# cargo, lipo, rustup, sleep, date and gh are faked, origin is a bare repo here.
+# The cut commits the version, dispatches the tap's workflow, waits for that
+# run through failing `gh` calls, dispatches it again when GitHub never gave it
+# a runner, and fails with its annotations and log when it fails otherwise; a
+# tag it pushed is gone from origin when it ends, after the run it left
+# unfinished is cancelled, and a tag origin already had on HEAD stays.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
@@ -19,6 +20,7 @@ v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
 case "$1" in
 pkgid) echo "path+file:///x#factorium@$v" ;;
 build)
+    echo build >>"$FAKE_GH.calls"
     for a; do case "$prev" in --target) target=$a ;; esac; prev=$a; done
     mkdir -p "target/$target/release"
     printf '#!/bin/sh\necho "factorium %s"\n' "$v" >"target/$target/release/factorium"
@@ -31,48 +33,120 @@ cat >"$t/bin/lipo" <<'EOF'
 case "$1" in -archs) echo "x86_64 arm64" ;; -create) cp "$4" "$3" ;; esac
 EOF
 printf '#!/bin/sh\n' >"$t/bin/rustup"
-printf '#!/bin/sh\nexec /bin/sleep 0.1\n' >"$t/bin/sleep"
-# gh: `workflow run` makes run <n+1>, which `run view` reports as $RUN_ENDS
-# after failing its first $VIEW_FAILS times with HTTP 500. `run cancel` is
-# recorded with what origin's tag is on then.
+# Time is $FAKE_GH.clock: `date +%s` reads it and `sleep` moves it, four times as
+# far as asked, so a cut waits its real limit in few polls and no time.
+printf '#!/bin/sh\necho $(($(cat "$FAKE_GH.clock") + 4 * $1)) >"$FAKE_GH.clock"\n' >"$t/bin/sleep"
+printf '#!/bin/sh\ncat "$FAKE_GH.clock"\n' >"$t/bin/date"
+# gh: answers as GitHub does, --jq applied by jq. `workflow run` makes run
+# <n+1>, which goes as the next word of $RUNS says, the last one again for
+# every run after it:
+#   ok       its step runs, and it ends green 413s after its dispatch
+#   red      its step fails, 60s after
+#   lost     GitHub gives it no runner, and fails it 1024s after
+#   stopped  someone cancels it in the queue, 60s after
+#   nojobs   it fails at once, with no job
+#   queued   it never ends
+# The first $VIEW_FAILS reads of a run's state, and the first $JOBS_FAILS of
+# its jobs, fail with the error's body on stdout, as `gh api` does. `run cancel`
+# is recorded with what origin's tag is on then.
 cat >"$t/bin/gh" <<'EOF'
 #!/bin/sh
 s=$FAKE_GH
+jq=. prev=
+for a; do case "$prev" in --jq) jq=$a ;; esac; prev=$a; done
+# of <run>: its kind, and its status and conclusion now.
+of() {
+    read -r kind at <"$s.run$1"
+    case $kind in
+    ok) takes=413 conclusion=success ;;
+    red) takes=60 conclusion=failure ;;
+    lost) takes=1024 conclusion=failure ;;
+    stopped) takes=60 conclusion=cancelled ;;
+    nojobs) takes=0 conclusion=failure ;;
+    queued) takes=999999 ;;
+    esac
+    status=completed
+    [ $(($(cat "$s.clock") - at)) -ge "$takes" ] || status=queued conclusion=
+}
+# fails <what> <times>: this read of <what> is one of its first <times>.
+fails() {
+    echo x >>"$s.$1"
+    [ "$(wc -l <"$s.$1")" -le "$2" ] || return 1
+    echo "gh: Server Error (HTTP 500)" >&2
+}
 case "$1 $2" in
-"workflow run") echo "$*" >>"$s.calls"; echo $(( $(cat "$s.n") + 1 )) >"$s.n" ;;
+"workflow run")
+    echo "$*" >>"$s.calls"
+    n=$(( $(cat "$s.n") + 1 ))
+    echo "$n" >"$s.n"
+    read -r kind rest <"$s.plan"
+    [ -z "$rest" ] || echo "$rest" >"$s.plan"
+    echo "$kind $(cat "$s.clock")" >"$s.run$n"
+    ;;
 "run list") n=$(cat "$s.n"); [ "$n" = 0 ] || echo "$n" ;;
 "run view")
     case "$*" in *--log-failed*) echo "the run's failed log"; exit ;; esac
-    echo x >>"$s.views"
-    if [ "$(wc -l <"$s.views")" -le "${VIEW_FAILS:-0}" ]; then
-        echo "HTTP 500: Internal Server Error (https://api.github.com/)" >&2
-        exit 1
-    fi
-    echo "$RUN_ENDS"
+    ! fails views "$VIEW_FAILS" || exit 1
+    of "$3"
+    echo "{\"status\": \"$status\", \"conclusion\": \"$conclusion\"}" | jq -r "$jq"
     ;;
 "run cancel") echo "cancel $3 tag=$(git ls-remote "$FAKE_ORIGIN" refs/tags/v1.2.3 | cut -f1)" >>"$s.calls" ;;
+"api repos/sunfmin/homebrew-tap/actions/runs/"*/jobs)
+    if fails jobs "$JOBS_FAILS"; then
+        echo '{"message": "Server Error", "status": "500"}'
+        exit 1
+    fi
+    r=${2%/jobs} r=${r##*/}
+    of "$r"
+    case $kind in
+    nojobs) echo '{"jobs": []}' ;;
+    lost | stopped) echo "{\"jobs\": [{\"id\": 90$r, \"runner_id\": 0, \"steps\": []}]}" ;;
+    *) echo "{\"jobs\": [{\"id\": 90$r, \"runner_id\": 7, \"steps\": [{\"name\": \"Build\"}]}]}" ;;
+    esac | jq -r "$jq"
+    ;;
+"api repos/sunfmin/homebrew-tap/check-runs/90"*/annotations)
+    r=${2%/annotations}
+    of "${r##*/90}"
+    echo "[{\"annotation_level\": \"failure\", \"message\": \"why it was $kind\"}]" | jq -r "$jq"
+    ;;
+*) echo "the fake gh has no: $*" >&2; exit 1 ;;
 esac
 EOF
 chmod +x "$t/bin/"*
 git init -q --bare "$t/origin.git"
+cat >"$t/origin.git/hooks/post-receive" <<'EOF'
+#!/bin/sh
+while read -r _ new _; do
+    case "$new" in *[!0]*) echo "tag pushed" ;; *) echo "tag gone" ;; esac >>"$FAKE_GH.calls"
+done
+EOF
+chmod +x "$t/origin.git/hooks/post-receive"
 cd "$t/repo"
 git init -q && git config user.email t@t && git config user.name t
 printf 'dist/\ntarget/\n' >.gitignore
 git add . && git commit -q -m one
 git remote add origin "$t/origin.git"
 
-# run_cut <what run view ends with> [<its HTTP 500s first>] [<wait limit>]
+# run_cut <how its runs go> [<HTTP 500s on their state>] [<on their jobs>]: the
+# cut, at release.sh's own limit.
 run_cut() {
-    rm -f "$t/gh.views" "$t/gh.calls"
-    PATH="$t/bin:$PATH" FAKE_GH="$t/gh" FAKE_ORIGIN="$t/origin.git" \
-        RELEASE_WAIT_LIMIT="${3:-20}" RUN_ENDS="$1" VIEW_FAILS="${2:-0}" \
+    rm -f "$t/gh.views" "$t/gh.jobs" "$t/gh.calls"
+    echo "$1" >"$t/gh.plan"
+    echo 1000 >"$t/gh.clock"
+    PATH="$t/bin:$PATH" VIEW_FAILS="${2:-0}" JOBS_FAILS="${3:-0}" \
         packaging/release.sh cut v1.2.3 >"$t/out" 2>&1
+}
+# called <n> <pattern> <what>: the cut made <n> calls that match.
+called() {
+    found=$(grep -Ec "$2" "$t/gh.calls") || true
+    [ "$found" -eq "$1" ] || fail "$3: $found, not $1"
 }
 fail() { echo "release-test: $*" >&2; cat "$t/out" >&2; exit 1; }
 tagged() { git ls-remote "$t/origin.git" refs/tags/v1.2.3 | cut -f1; }
 
+export FAKE_GH="$t/gh" FAKE_ORIGIN="$t/origin.git"
 echo 0 >"$t/gh.n"
-run_cut "completed success" || fail "a run that succeeds fails the cut"
+run_cut ok || fail "a run that succeeds fails the cut"
 grep -qx "workflow run release.yml -R sunfmin/homebrew-tap -f repo=factorium -f tag=v1.2.3" "$t/gh.calls" \
     || fail "the cut ran '$(cat "$t/gh.calls")'"
 [ "$(git log -1 --format=%s)" = "factorium 1.2.3" ] || fail "the cut did not commit the version"
@@ -83,19 +157,48 @@ grep -q 'url "@URL@"' dist/factorium.rb && grep -q 'sha256 "@SHA256@"' dist/fact
 [ -z "$(tagged)" ] || fail "the tag the cut pushed is still on origin"
 [ -z "$(git tag)" ] || fail "the cut left a tag here: factorium's own tag step would fail"
 
-if run_cut "completed failure"; then fail "a run that fails passes the cut"; fi
-grep -q "the run's failed log" "$t/out" || fail "a failed run's log is not printed"
-[ -z "$(tagged)" ] || fail "the tag of a failed cut is still on origin"
-! grep -q '^cancel' "$t/gh.calls" || fail "the cut cancelled a run that had ended"
+# A run whose step failed, one someone cancelled in the queue, and one with no
+# job fail the cut at once.
+for kind in red stopped nojobs; do
+    if run_cut "$kind ok"; then fail "a run that is $kind passes the cut"; fi
+    called 1 '^workflow run' "dispatches after a run that is $kind"
+    called 0 '^cancel' "cancels of a run that had ended"
+    [ "$kind" = nojobs ] || grep -q "why it was $kind" "$t/out" || fail "the annotations of a run that is $kind are not printed"
+    grep -q "the run's failed log" "$t/out" || fail "a failed run's log is not printed"
+    [ -z "$(tagged)" ] || fail "the tag of a failed cut is still on origin"
+done
+
+# A run GitHub never gave a runner is dispatched again on the same tag and
+# build, though the first reads of its jobs answer an error's body.
+for jobs_fail in 0 2; do
+    run_cut "lost ok" 0 "$jobs_fail" || fail "a lost run, then a green one, fail the cut ($jobs_fail failed reads of the jobs)"
+    called 2 '^workflow run .* -f tag=v1.2.3$' "dispatches after a lost run"
+    called 2 '^build$' "slices built"
+    called 1 '^tag pushed$' "pushes of the tag"
+    called 0 '^cancel' "cancels of runs that had ended"
+    grep -q "why it was lost" "$t/out" || fail "the cut does not say why it dispatched again"
+    [ -z "$(tagged)" ] || fail "the tag of a cut that dispatched again is still on origin"
+done
+
+# Runs never given a runner: the cut gives up inside [cut]'s limit, names the
+# lost one, and cancels the one still queued before the tag goes.
+if run_cut lost; then fail "a cut whose every run is lost passes"; fi
+limit=$(sed -n '/^\[cut\]/,/^\[idle\]/s/^limit = //p' "$here/../factorium.toml")
+[ $(($(cat "$t/gh.clock") - 1000)) -lt "$limit" ] || fail "the cut gave up after [cut]'s limit, ${limit}s"
+n=$(cat "$t/gh.n")
+called 2 '^workflow run' "dispatches inside the limit"
+grep -q "run $n of .* still 'queued '.*; GitHub gave no runner to run $((n - 1))\$" "$t/out" \
+    || fail "the cut does not name the run that got no runner"
+[ "$(tail -n2 "$t/gh.calls" | sed 's/tag=[0-9a-f]\{40\}$/tagged/')" = "cancel $n tagged
+tag gone" ] || fail "the queued run was not cancelled before the tag went: '$(cat "$t/gh.calls")'"
 
 # GitHub answering HTTP 500 while the run goes on ends nothing.
-run_cut "completed success" 2 || fail "two HTTP 500s from gh run view fail the cut"
-[ "$(wc -l <"$t/gh.views")" -eq 3 ] || fail "gh run view was asked $(wc -l <"$t/gh.views") times, not 3"
+run_cut ok 2 || fail "two HTTP 500s from gh run view fail the cut"
 ! grep -q '^cancel' "$t/gh.calls" || fail "the cut cancelled a run that succeeded"
 
 # A run still queued at the limit is cancelled while its tag is there, then
 # the tag goes.
-if run_cut "queued " 0 1; then fail "a run queued past the limit passes the cut"; fi
+if run_cut queued; then fail "a run queued past the limit passes the cut"; fi
 grep -q "still 'queued '" "$t/out" || fail "the cut does not say the run is still queued"
 grep -Eq "^cancel [0-9]+ tag=[0-9a-f]{40}$" "$t/gh.calls" \
     || fail "the run was not cancelled before the tag went: '$(cat "$t/gh.calls")'"
@@ -106,11 +209,11 @@ grep -Eq "^cancel [0-9]+ tag=[0-9a-f]{40}$" "$t/gh.calls" \
 git tag -a v1.2.3 -m v1.2.3
 git push -q origin refs/tags/v1.2.3
 git tag -d v1.2.3 >/dev/null
-run_cut "completed success" || fail "a tag origin has on HEAD fails the cut"
+run_cut ok || fail "a tag origin has on HEAD fails the cut"
 [ -n "$(tagged)" ] || fail "the cut took away a tag it did not push"
 
 git commit -q --allow-empty -m two
-if run_cut "completed success"; then fail "a tag origin has on another commit passes the cut"; fi
+if run_cut ok; then fail "a tag origin has on another commit passes the cut"; fi
 grep -q "not HEAD" "$t/out" || fail "the cut does not say the tag is on another commit"
 
 # The tap's build at a tag Cargo.toml does not say fails.
