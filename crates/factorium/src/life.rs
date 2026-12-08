@@ -273,10 +273,13 @@ impl App {
         let (path, branch, resumed) = (next.path, next.branch, next.resumed);
         let title = format!("{}#{}", c.name, issue.number);
         let held = self.host.git(&c.path).shown(&tip, "slimfit.toml").and_then(|t| mutants::held_at(&t));
-        let closes = match idle::filed(issue) && !issue.urgent {
-            true => self.tasks_close().await?,
-            false => None,
-        };
+        // The tasks window's close, where it is open: one started outside it is given none.
+        let mut closes = None;
+        if idle::filed(issue) && !issue.urgent {
+            let (now, offset) = (self.now(), self.clock.offset_min(self.now()));
+            let at = self.settings().await?.tasks_window(offset).and_then(|w| w.closes_at(now));
+            closes = at.map(|at| when::local(at, i64::from(offset) * 60));
+        }
         let brief = worker_brief(c, issue, &branch, resumed.as_ref(), held.as_deref(), closes.as_deref());
         let role_for = c.role_for(issue.on.role.as_deref());
         let role = Role::Worker {
@@ -310,16 +313,6 @@ impl App {
             role,
         };
         Ok((started, opened.typed))
-    }
-}
-
-impl App {
-    /// When the tasks window, open now, closes, in the host's local time:
-    /// none while it is closed, or off.
-    async fn tasks_close(&self) -> Answer<Option<String>> {
-        let offset = self.clock.offset_min(self.now());
-        let at = self.settings().await?.tasks_window(offset).and_then(|w| w.closes_at(self.now()));
-        Ok(at.map(|at| when::local(at, i64::from(offset) * 60)))
     }
 }
 

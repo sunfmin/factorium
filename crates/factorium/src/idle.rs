@@ -120,22 +120,21 @@ impl App {
             Err(why) => return Ok(Err(why)),
         };
         let mut did = Filed::default();
-        let why = match (list, into) {
-            (None, _) => format!("idle work's run at {tip} found none of its tasks"),
-            (Some(List { title, body, tasks }), None) => {
+        let why = if let Some(List { title, body, tasks }) = list {
+            let Some(n) = into else {
                 let open = Open { checkout: checkout.into(), title, body, tasks, ..Open::default() };
                 did.filed = Some(self.open_issue(open).await?);
                 return Ok(Ok(did));
+            };
+            let (title, body, tasks) = (Some(title), Some(body), Some(tasks));
+            match self.issue_edit(Edit { title, body, tasks, ..Edit::of(checkout, n) }).await {
+                Err(r) if r.code == "started" || r.code == "ended" => return Ok(Ok(did)),
+                edited => drop(edited?),
             }
-            (Some(List { title, body, tasks }), Some(n)) => {
-                let (title, body, tasks) = (Some(title), Some(body), Some(tasks));
-                match self.issue_edit(Edit { title, body, tasks, ..Edit::of(checkout, n) }).await {
-                    Err(r) if r.code == "started" || r.code == "ended" => return Ok(Ok(did)),
-                    edited => drop(edited?),
-                }
-                did.relisted = Some(n);
-                format!("folded into {checkout}#{n}, the one issue of {checkout}'s idle tasks, by the run at {tip}")
-            }
+            did.relisted = Some(n);
+            format!("folded into {checkout}#{n}, the one issue of {checkout}'s idle tasks, by the run at {tip}")
+        } else {
+            format!("idle work's run at {tip} found none of its tasks")
         };
         for n in close {
             let closed = self.claimed(checkout, n, Claimant::Close, async {

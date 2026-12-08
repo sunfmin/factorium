@@ -218,11 +218,9 @@ pub fn plan(said: &str, tip: &str, issues: &[Issue], in_tip: impl Fn(&str) -> bo
     }
     waiting.sort_by_key(|i| (!i.urgent, i.number));
     let mut waiting = waiting.into_iter().map(|i| i.number);
-    if tasks.is_empty() {
-        return Ok(Plan { close: waiting.collect(), ..Plan::default() });
-    }
-    let into = waiting.next();
-    Ok(Plan { list: Some(worded(tip, tasks, &sections)), into, close: waiting.collect() })
+    let list = (!tasks.is_empty()).then(|| worded(tip, tasks, &sections));
+    let into = list.as_ref().and_then(|_| waiting.next());
+    Ok(Plan { list, into, close: waiting.collect() })
 }
 
 /// The issue of `tasks`, read at `tip`, each in its own of `sections`.

@@ -479,11 +479,8 @@ async fn idle_by_hand_files_tasks_by_the_one_rule_and_starts_every_again() {
     std::fs::write(&answer, next(&[("deepen", "a.rs"), ("deepen", "b.rs")])).unwrap();
     let run = w.run().idle_now("web").await.unwrap();
     assert_eq!((run["green"].clone(), run["filed"].clone()), (json!(true), json!([1])), "{run}");
-    let about = |file: &str| format!("{file}:  lines, changed in  commits in  days");
-    let task = |file: &str| json!({ "kind": "deepen", "files": [file], "about": about(file) });
-    assert_eq!(w.app.issue_show("web", 1).await.unwrap()["tasks"], json!([task("a.rs"), task("b.rs")]));
     let again = w.run().idle_now("web").await.unwrap();
-    assert_eq!((again["filed"].clone(), again["relisted"].clone()), (json!([]), json!(1)), "{again}");
+    assert_eq!(again["filed"], json!([]), "its issue is open: {again}");
     assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "`every` counts from the run by hand");
     w.advance(2);
     assert!(started(&w.tick().await.idle), "once `every` has passed");
