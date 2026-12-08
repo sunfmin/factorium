@@ -55,16 +55,16 @@ factorium spent --since 24h   # how fast each checkout's issues landed, a row ea
 factorium changes --follow   # each change as it commits, in place of polling
 ```
 
-A repo says how it is gated and cut in `factorium.toml`:
+A repo declares its gate and cut (`factorium help factorium-toml`):
 
 ```toml
+# factorium.toml
 [gate]
 fast = "cargo test"
 slow = "./slow.sh"
 
 [cut]
 steps = ["./bump.sh $FACTORIUM_VERSION"]
-formula = "web"
 ```
 
 How many workers one checkout runs at once is the host's, not `factorium.toml`'s:
