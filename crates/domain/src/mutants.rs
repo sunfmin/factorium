@@ -17,10 +17,10 @@ use crate::watch::Found;
 /// ordinary ones ([`ahead`]), and one is open per checkout at a time.
 pub const KIND: &str = "promotion-mutants";
 
-/// Whether an issue filed for `task` starts ahead of the ordinary ones,
+/// Whether an issue filed for `tasks` starts ahead of the ordinary ones,
 /// behind the urgent: a promotion's mutants issue, which the base waits for.
-pub fn ahead(task: Option<&Task>) -> bool {
-    task.is_some_and(|t| t.kind == KIND)
+pub fn ahead(tasks: &[Task]) -> bool {
+    tasks.iter().any(|t| t.kind == KIND)
 }
 
 /// The branch `slimfit.toml` holds the record of mutants at
@@ -129,5 +129,5 @@ pub fn issue(proving: &str, target: &str, from: &str, tip: &str) -> (String, Str
          4. Commit the tests and `.slimfit/` (its `samples/` too), and land them with `factorium worker done`, \
          as any change (its fast gate).\n"
     );
-    (title, body, Task { kind: KIND.into(), files: Vec::new() })
+    (title, body, Task { kind: KIND.into(), ..Task::default() })
 }

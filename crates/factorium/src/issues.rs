@@ -13,6 +13,7 @@ use factorium_domain::{checkout_id, issue_id};
 use factum::{Aggregate, Command};
 use serde_json::json;
 
+use crate::apart::Apart;
 use crate::duplicates::Distinct;
 use crate::kept::Why;
 use crate::life::End;
@@ -98,14 +99,21 @@ impl App {
     /// `issue add` as `open` says it, its urgent mark among it: checked as
     /// [`App::issue_add_on`], refused `maybe_duplicate` while its checkout
     /// holds open issues workers filed lately that `distinct` does not name
-    /// ([`App::not_duplicate`]), filed, the whys `distinct` gives kept on it
-    /// as the owner's comment, and answered.
-    pub async fn issue_file(&self, open: Open, distinct: &[Distinct]) -> Answer {
+    /// ([`App::not_duplicate`]), and `not_apart` while it waits for one of
+    /// its checkout not started and `apart` says no why
+    /// ([`App::one_change`]); filed, its body [`App::based`], the whys
+    /// `distinct` and `apart` give kept on it as the owner's comments, and
+    /// answered.
+    pub async fn issue_file(&self, mut open: Open, distinct: &[Distinct], apart: Option<&Apart>) -> Answer {
         let checkout = open.checkout.clone();
         self.checkout(&checkout).await?;
         self.not_duplicate(&checkout, None, distinct).await?;
+        let put = |n| format!("add this to its body (`issue edit {checkout} {n} --body-file <f>`)");
+        self.one_change(&checkout, &open.blocked_by, apart, put).await?;
+        open.body = self.based(&checkout, &open.body).await?;
         let number = self.checked_file(open).await?;
         self.note_distinct(&checkout, number, Author::Owner, distinct).await?;
+        self.note_apart(&checkout, number, Author::Owner, apart).await?;
         self.issue_show(&checkout, number).await
     }
 
@@ -124,12 +132,29 @@ impl App {
     /// filed again or for an overrule.
     pub(crate) async fn file_from_tip(&self, filed: Filed, title: &str, body: &str) -> Answer<IssueRef> {
         let checkout = filed.from.checkout.clone();
-        let c = self.checkout(&checkout).await?;
-        let tip = self.host.git(&c.path).fetch(&c.proving).map_err(crate::fail("git"))?;
-        let body = format!("Based on {checkout} origin/{} {tip}.\n\n{body}", c.proving);
+        let body = self.on_tip(&checkout, body).await?;
         let open =
             Open { checkout: checkout.clone(), title: title.into(), body, filed: Some(filed), ..Open::default() };
         Ok(IssueRef::new(&checkout, self.open_issue(open).await?))
+    }
+
+    /// `body` after the line that names `checkout`'s proving tip, fetched
+    /// now; where origin does not answer, as last fetched.
+    async fn on_tip(&self, checkout: &str, body: &str) -> Answer<String> {
+        let c = self.checkout(checkout).await?;
+        let git = self.host.git(&c.path);
+        let tip = git.fetch(&c.proving).or_else(|_| git.sha(&c.fetched_proving())).map_err(crate::fail("git"))?;
+        Ok(format!("Based on {checkout} origin/{} {tip}.\n\n{body}", c.proving))
+    }
+
+    /// `body` as a filed issue of `checkout` holds it: [`App::on_tip`],
+    /// unless a line of it names what it is based on, or it is empty, which
+    /// is refused as it is.
+    pub(crate) async fn based(&self, checkout: &str, body: &str) -> Answer<String> {
+        if body.trim().is_empty() || body.lines().any(names_base) {
+            return Ok(body.into());
+        }
+        self.on_tip(checkout, body).await
     }
 
     /// Whether `worker`'s issue is marked urgent now: none started, no.
@@ -265,7 +290,7 @@ impl App {
             "reason": i.reason,
             "worker": i.worker,
             "claim": i.claim,
-            "task": i.task,
+            "tasks": i.tasks,
             "role": role.map(|(r, _)| r),
             "role_from": role.map(|(_, from)| from),
             "account": i.on.account,

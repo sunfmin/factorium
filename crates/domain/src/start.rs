@@ -135,7 +135,7 @@ impl Ready {
             && let Some(at) = w.opens_at(now)
         {
             let opens = crate::when::local(at, i64::from(w.offset) * 60);
-            let what = format!("{issue}, idle work's task, starts only within `tasks_window` {}", w.shown());
+            let what = format!("{issue}, idle work's tasks, starts only within `tasks_window` {}", w.shown());
             why.push(Reason::new(Kind::Window, format!("{what}: it opens at {opens}")));
         }
         why
@@ -335,12 +335,10 @@ fn capped(live: &Live, issue: &IssueRow, cap: u64) -> bool {
     !issue.urgent && !issue.ahead && !live.awaits(issue) && live.on(&issue.checkout) as u64 >= cap
 }
 
-/// Whether `issue` may wait for the tasks window: idle work filed it (it
-/// carries its task, not a promotion's mutants issue's), it is not urgent,
-/// and no worker holds it.
+/// Whether `issue` may wait for the tasks window: idle work filed it
+/// ([`crate::idle::filed`]), it is not urgent, and no worker holds it.
 pub fn may_wait(issue: &crate::issue::Issue) -> bool {
-    let task = issue.task.as_ref();
-    task.is_some() && !crate::mutants::ahead(task) && !issue.urgent && issue.worker.is_none()
+    crate::idle::filed(issue) && !issue.urgent && issue.worker.is_none()
 }
 
 /// The `open` issues the tasks window holds while it is closed: each that may

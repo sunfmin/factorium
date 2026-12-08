@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use factorium::{Answer, App, Caller, Distinct, Filing, Refusal};
+use factorium::{Answer, Apart, App, Caller, Distinct, Filing, Refusal};
 use factorium_domain::declared::{self, Gate};
 use factorium_domain::fits::FITS;
 use factorium_domain::issue::{Blocker, Edit, RoleEdit, Until, Wait};
@@ -172,13 +172,15 @@ pub enum Top {
     /// Cuts a version of a checkout now, as its factorium.toml declares in `[cut]` ([`factorium help factorium-toml`](help:factorium-toml)). A checkout has one cut at a time: while one of it, the daemon's or another by hand, waits in the heavy queue or runs, it cuts nothing and answers `cut` null and `why` naming who holds it and its pid; doctor's heavy shows it as `cut of <checkout>`. Once that cut is recorded, run it again if a cut is still owed. A cut (this, or the daemon's) that failed in a step answers `failed` and `retries_at`: the daemon tries it once more `cut_retry` later (a setting), and it is a finding only if that fails too; the cut that retried one answers `retried`, the first try's why.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Cut { checkout: String },
-    /// Runs a checkout's idle work now, as `promote` and `cut` move the line now: its steps, then its tasks line, in its own clone at the base's tip, without waiting for an idle host or `every`. Through the heavy queue at background priority, it yields to nothing but the hold bound; `unqueue` ends it whole. Recorded as any run is (its start begins `every` again), its tasks filed by the same rule as the daemon's runs. Waits for it and answers its record: tip, at, green, took_ms, tail (the last lines of the last step it ran, the tasks line among them; on red, it starts with the step that failed, the limit passed, or why what the tasks line printed is no tasks), filed (the numbers of the issues it filed). Refused when the base declares no `[idle]`, or while idle work of any checkout runs or waits on the host (one at a time), naming it and its `unqueue`.
+    /// Runs a checkout's idle work now, as `promote` and `cut` move the line now: its steps, then its tasks line, in its own clone at the base's tip, without waiting for an idle host or `every`. Through the heavy queue at background priority, it yields to nothing but the hold bound; `unqueue` ends it whole. Recorded as any run is (its start begins `every` again), its tasks filed by the same rule as the daemon's runs. Waits for it and answers its record: tip, at, green, took_ms, tail (the last lines of the last step it ran, the tasks line among them; on red, it starts with the step that failed, the limit passed, or why what the tasks line printed is no tasks), filed (the number of the issue of tasks it filed, in a list, empty when none), relisted (the issue whose list it rewrote, or null), closed (the issues of tasks it closed: folded into that one, or their tasks all gone). Refused when the base declares no `[idle]`, or while idle work of any checkout runs or waits on the host (one at a time), naming it and its `unqueue`.
     ///
     /// Idle work is what the base's factorium.toml declares in `[idle]`: its keys, with an example, are in [`factorium help factorium-toml`](help:factorium-toml). The steps run in order at the root of the clone, the tasks line after them, its stdout read for tasks and its non-zero exit red too; the first red step ends the run, so its tasks line does not run. To run something before the tasks line (a tool's own scan whose result the tasks read), make it a step.
     ///
     /// The daemon runs it only while the host is idle, behind every other heavy command (a promotion, a cut, a worker's start, any other waiting); the first tick that finds the host busy ends it, unrecorded, so a worker that wants room waits at most a tick for it. Once a checkout's last run started more than `every` plus `tasks_bound` (a setting) ago, a busy host runs its tasks line alone, without its steps, at background priority, and a busy tick does not end it; an idle one runs it whole. So the steps may wait as long as the host stays busy, the tasks line never past `every` plus `tasks_bound`: what must run that often (a tool that files its own issues, answering `"tasks": []`) belongs in the tasks line, not a step. `checkout edit --no-idle` turns the daemon's runs off on this host alone (every host with a checkout of the repo would file the same tasks).
     ///
-    /// The tasks line prints, after any lines naming what read the tasks (`slimfit --version`), one or more JSON answers each listing `tasks` (`slimfit next --all`'s; any other names itself in `by`, as `truefit next --all`); each task has a `kind`, its `files`, a `summary`, and the `steps` and `accept` its worker follows. From them the first task of each kind is filed as an issue, unless an issue of that kind is open, or one for the same task (kind and files) was closed by a landing the tip read does not hold yet: each kind has at most one open issue, and once it closes the next run files the next. A tool's keep in the repo is how a task is left undone. A filed issue is titled `<by or slimfit> <kind>: <summary>`, its body the task's JSON; a task without a `kind` is skipped. Answers are read past any line that is no JSON between them; each starts a line with `{`. Every JSON answer must hold a `tasks` array, an empty one (`"tasks": []`) when its tool has nothing to do, which files nothing and is green: a run is red when a step is red, the tasks line prints no JSON answer, or any answer lacks `tasks` (one tool's missing it reddens the whole run, whatever the others list); a red run files nothing, and is a doctor finding until a later one is green, retried on the next idle host once the base moves past its tip.
+    /// The tasks line prints, after any lines naming what read the tasks (`slimfit --version`), one or more JSON answers each listing `tasks` (`slimfit next --all`'s; any other names itself in `by`, as `truefit next --all`); each task has a `kind`, its `files`, a `summary`, and the `steps` and `accept` its worker follows. Every task printed goes, in the order printed and with its whole JSON, into the checkout's one issue of idle tasks, titled `<n> idle tasks: <kinds>`, its `tasks` in `issue show` the list. None open: the run files it. One open that no worker has started: its list becomes what this run found, and it closes when the run found none. One a worker has started, or left to a person: the run files nothing. Its worker does the tasks in order, a commit each, lands them together, and begins no other once the tasks window (`tasks_window`, a setting) it started in has closed; the next run finds what it did not begin.
+    ///
+    /// Not listed: a task without a `kind`; one listed by an issue closed by a landing the tip read does not hold yet; and one a worker left with a why, by a line of a comment on its issue, `Left task <n>: <why>`. A task is told by its kind, its files and its summary without its numbers. A tool's keep in the repo is the other way a task is left undone. Issues of one task each, filed by older versions, are folded: of those no worker has started one takes the list, and the others close, the reason naming it. Answers are read past any line that is no JSON between them; each starts a line with `{`. Every JSON answer must hold a `tasks` array, an empty one (`"tasks": []`) when its tool has nothing to do, which files nothing and is green: a run is red when a step is red, the tasks line prints no JSON answer, or any answer lacks `tasks` (one tool's missing it reddens the whole run, whatever the others list); a red run files nothing, and is a doctor finding until a later one is green, retried on the next idle host once the base moves past its tip.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Idle { checkout: String },
     /// Takes an entry (its id, as doctor's `heavy` lists it) off the heavy queue, waiting or running: one that does not move and holds the rest up. A running one is ended with every process it started. Its owner, if it still asks, queues again behind the rest.
@@ -307,7 +309,41 @@ pub enum CheckoutCmd {
 
 #[derive(Subcommand)]
 pub enum IssueCmd {
-    /// Makes an issue, numbered one past the checkout's last. Answers it. Refused: a title or body empty or only whitespace (`no_title`, `no_body`): a worker takes a ready issue at once and acts on its body alone, so it says what was seen, what to do and its acceptance. Refused `maybe_duplicate`, as `worker file` is, while the checkout holds open issues workers filed (`worker file`) in the last `duplicate_window` (a setting, 6 h), listing each: comment on the one you meant instead (`issue comment`), or add it with `--distinct-from "N: why"` for each listed, kept on the new issue as your comment.
+    /// Makes an issue, numbered one past the checkout's last. Answers it. Refused: a title or body empty or only whitespace (`no_title`, `no_body`): a worker takes a ready issue at once and acts on its body alone (The body, below). Refused `maybe_duplicate`, as `worker file` is, while the checkout holds open issues workers filed (`worker file`) in the last `duplicate_window` (a setting, 6 h), listing each: comment on the one you meant instead (`issue comment`), or add it with `--distinct-from "N: why"` for each listed, kept on the new issue as your comment.
+    ///
+    /// ## One change, one issue
+    ///
+    /// An issue holds everything that changes the same code for one purpose, its parts in order, a commit or more each. There is no limit of size, and that a part could be accepted alone is no reason to split: a worker who cannot finish a part hands in those before it and files the rest. Split only when:
+    ///
+    /// - `parallel`: the parts can run at the same time, changing different code;
+    /// - `sooner`: the owner can use the first part by itself sooner, and it is worth it; or
+    /// - `must`: they must be apart: another checkout, or a wait for a release.
+    ///
+    /// So an issue that waits for one of its own checkout no worker has started is refused `not_apart`, naming that one: put this in it (`issue edit`), or give the reason that holds, `--apart "sooner: <a sentence>"`. Not refused: a wait for an issue under way, for one of another checkout, or for a cut.
+    ///
+    /// ## What it waits for
+    ///
+    /// Read the checkout's open issues first (`issue list <checkout>`), and give every block here: added later, it may come after a worker's start.
+    ///
+    /// - Block on an issue only when this one needs its result in the code, or one under way changes the same code: the same command, output or module, whether or not a body names the file.
+    /// - Better with it but fine without: no block; the body says "use it if it has landed, do not wait for it".
+    /// - An issue that only measures (a soak, a bench, a run on a device) blocks none that changes code.
+    /// - A migration that deletes the old waits for every part of its replacement.
+    ///
+    /// ## The body
+    ///
+    /// Read the code at origin's proving branch, fetched, and use the words of the repo's `GLOSSARY.md` and keep to its `docs/adr/`. The body holds:
+    ///
+    /// - `Based on <checkout> origin/<proving> <commit>.`: written for you as its first line, with the tip now, when no line begins `Based on `. Write it yourself only for another commit.
+    /// - What was seen, with its evidence: a command and what it printed, a file and line, another issue.
+    /// - What to do, and its acceptance as checkable lines.
+    /// - Where its numbers go: one a decision rests on, in that decision's ADR with the command that measures it; one that only proves acceptance, in a comment on the issue. Neither in a README, an agent doc or a skill.
+    /// - Each decision you made while filing, as a Decided record (`decided` lists them):
+    ///
+    ///       Decided (<who>, for <owner>): <what, one line>
+    ///       Options: <the real ones>
+    ///       Chose: <which>, because <why>
+    ///       Undo: <how to take it back>
     #[command(group = clap::ArgGroup::new("waits").multiple(true).args(["waiting_for_human", "blocked_by"]), verbatim_doc_comment)]
     Add {
         checkout: String,
@@ -315,7 +351,7 @@ pub enum IssueCmd {
         /// Reads the body from this file; `-` reads stdin.
         #[arg(long, verbatim_doc_comment)]
         body_file: Option<PathBuf>,
-        /// Waits for a person from the start: no worker takes it until a person readies it.
+        /// Waits for a person from the start: no worker takes it until a person readies it. Only for spending money or a step only the owner's own hand can do; to keep a worker off it for anything else, block it.
         #[arg(long, verbatim_doc_comment)]
         waiting_for_human: bool,
         /// Why it waits, repeat for each wait. After a `--blocked-by`, that block's why, required with each: kept with it and shown in `issue show`'s `waits` and doctor's `parked` (`--blocked-by 3 --why "its schema" --blocked-by 5 --why "its API"`). Before any `--blocked-by`, the person's, as `wait-for-human --why` gives one, shown in doctor's `asks`. One `--why` with one `--blocked-by`, before or after it, is the block's, and the person's too with `--waiting-for-human`. Refused: a second `--why` for the same wait (`why_twice`), one before any `--blocked-by` without `--waiting-for-human` (`why_unbound`).
@@ -331,17 +367,20 @@ pub enum IssueCmd {
         #[arg(long, value_name = "TIME", value_parser = when::parse, verbatim_doc_comment)]
         not_before: Option<i64>,
         /// The role its worker plays: a directory, by its absolute path, whose rules (CLAUDE.md) and skills (.claude/skills) its worker starts with beside factorium's worker rules. Read, never written. One holding a rolesmith.toml is checked beside the daemon's ticks (`rolesmith doctor --project DIR`), a program it lacks installed, again once its record or the programs on PATH change, and on a period; until its first check, and while it lacks anything, its issues wait, and doctor names what.
-        #[arg(long, value_name = "DIR", verbatim_doc_comment)]
+        #[arg(long, value_name = "DIR", help_heading = agent_help::FIELDS, verbatim_doc_comment)]
         role: Option<String>,
         /// The engine account its worker starts on, by its name in stablehand, by the command stablehand keeps for its engine. Refused unless `stablehand account show NAME` knows it and a session may start on it here. While stablehand's pick passes it over (at its limit, or full) its issue waits.
-        #[arg(long, value_name = "NAME", verbatim_doc_comment)]
+        #[arg(long, value_name = "NAME", help_heading = agent_help::FIELDS, verbatim_doc_comment)]
         account: Option<String>,
         /// The model its worker starts on, by the id its engine starts it with (`agy models`: `claude-opus-5-5-high`): stablehand's pick is asked for it (`stablehand pick --model`), tried after the order's own where the order does not list it.
-        #[arg(long, value_name = "MODEL", verbatim_doc_comment)]
+        #[arg(long, value_name = "MODEL", help_heading = agent_help::FIELDS, verbatim_doc_comment)]
         model: Option<String>,
         /// A listed issue this one is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed.
         #[arg(long, value_name = "N: WHY", verbatim_doc_comment)]
         distinct_from: Vec<Distinct>,
+        /// Why it is apart from an issue of its checkout it waits for that no worker has started: `parallel`, `sooner` or `must` (One change, one issue, above) and a sentence, kept on the issue as a comment. The answer to `not_apart`.
+        #[arg(long, value_name = "REASON: WHY", requires = "blocked_by", verbatim_doc_comment)]
+        apart: Option<Apart>,
     },
     /// Answers the open issues (with `--closed`, the closed too), of one checkout or, with none named, of every checkout, by checkout then number: what every checkout is doing and waiting on, in one call. Each row answers `issue show --brief`'s fields (among them `waits`, only those not met; `issue show` answers them all), and `ready_at` (ms: filed, or readied from waiting for a person) and `ahead` (a promotion's mutants issue, started before the ordinary ones). Its `status` (as `issue show`'s, with or without `--brief`) says what it is doing now: `ready` (no live worker holds it; it starts when what it waits for is met), `working` (a live worker is on it, waiting for the watch among it), `landing` (its worker ran `done`: its landing waits in line or its gate runs), `parked` (its worker is parked, behind what the issue waits for or until its engine's limit resets), `waiting_for_human` (it waits for the owner's answer: `issue ready` or `issue close`), `closed` (landed, or closed with its `reason`). An array, it answers no cursor: to follow on from it, take `changes --limit 0`'s `cursor` first, then list, then `changes --since` that cursor: a change may be seen twice, never missed.
     #[command(verbatim_doc_comment)]
@@ -460,7 +499,7 @@ pub enum IssueCmd {
     /// Adds a comment: it reaches the live worker on the issue at once (typed at its session, or in its brief not yet handed; a waiting worker's through its watch episode, and typed with the line that sends it back to work), never stopping its running turn, and the next worker's brief carries it. Answers `delivery`: `submitted`, `queued` or `missed` (typed at its session), `brief`, `watch`, or `none` (no worker, or delivery failed: `undelivered` says why).
     #[command(verbatim_doc_comment)]
     Comment { checkout: String, number: u64, text: String },
-    /// Makes an issue wait for another, of its checkout or of another, for `--why`, or until a time (`--undo`: stop). Its worker is parked: once idle (waiting, in a wait it declared, or at its prompt with its turn ended), back to work as soon as all it waits for is met, or once its last block is undone (it waits for nothing then).
+    /// Makes an issue wait for another, of its checkout or of another, for `--why`, or until a time (`--undo`: stop). Its worker is parked: once idle (waiting, in a wait it declared, or at its prompt with its turn ended), back to work as soon as all it waits for is met, or once its last block is undone (it waits for nothing then). Refused `not_apart`, as `issue add` is, for an issue of its own checkout no worker has started that it does not wait for yet: put the two in one, or give `--apart`.
     #[command(group = clap::ArgGroup::new("what").required(true).args(["by", "until"]), verbatim_doc_comment)]
     Block {
         checkout: String,
@@ -474,6 +513,9 @@ pub enum IssueCmd {
         /// No worker takes it before this time, as for `issue add --not-before`; it replaces the time it waited for. With `--undo`, give no time: it waits for none.
         #[arg(long, value_name = "TIME", num_args = 0..=1, value_parser = when::parse, verbatim_doc_comment)]
         until: Option<Option<i64>>,
+        /// Why it is apart from an unstarted `--by` of its checkout, as for `issue add`.
+        #[arg(long, value_name = "REASON: WHY", requires = "by", conflicts_with = "undo", verbatim_doc_comment)]
+        apart: Option<Apart>,
         #[arg(long)]
         undo: bool,
     },
@@ -531,7 +573,7 @@ pub enum WorkerCmd {
         #[arg(long, value_parser = when::duration_ms, verbatim_doc_comment)]
         until: i64,
     },
-    /// Files an issue your issue asks for (a follow-up), as `issue add` does, on any checkout on the list; your issue keeps the record ("filed <checkout>#<n>") and the filed one names you. Answers it, with the blocks it got. On your own checkout it also waits for your issue to land, unless `--independent`, or a `--blocked-by` names your issue: that wait is kept as given (`<checkout>#N@cut` waits for its cut, for its `--why`). An issue that needs the owner's decision is escalated instead. Refused, as at `issue add`: a title or body empty or only whitespace (`no_title`, `no_body`). Refused `no_checkout` for a checkout not on this host's list, filing nothing: factorium carries no issue to another host, so its message says to `worker escalate` it instead, naming the checkout, the issue's title and what was seen and what to do (for a gap in a tool's help: what you needed, the help you read and where in its source you found it), and the watch carries it on.
+    /// Files an issue your issue asks for (a follow-up), as `issue add` does and by the rules its `--help` gives (read them first: `factorium issue add --help`), on any checkout on the list; your issue keeps the record ("filed <checkout>#<n>") and the filed one names you. Answers it, with the blocks it got. On your own checkout it also waits for your issue to land, unless `--independent`, or a `--blocked-by` names your issue: that wait is kept as given (`<checkout>#N@cut` waits for its cut, for its `--why`). An issue that needs the owner's decision is escalated instead. Refused, as at `issue add`: a title or body empty or only whitespace (`no_title`, `no_body`). Refused `no_checkout` for a checkout not on this host's list, filing nothing: factorium carries no issue to another host, so its message says to `worker escalate` it instead, naming the checkout, the issue's title and what was seen and what to do (for a gap in a tool's help: what you needed, the help you read and where in its source you found it), and the watch carries it on.
     ///
     /// Before it files, it looks for the defect filed already: while the checkout holds open issues other workers filed in the last `duplicate_window` (a setting, 6 h; not those filed from your own issue), it is refused `maybe_duplicate`, listing each (number, title, when and from which issue, its first lines). Answer it one of two ways. The same defect: run the same command with `--same-as N`; nothing is filed, your issue waits for that one to land (you are parked once idle), and your title and body are added to it as a comment, "also seen at <your issue>: …". A different one: run it again with `--distinct-from "N: why"` for each listed issue; it files as before, and the whys are kept on the new issue.
     #[command(verbatim_doc_comment)]
@@ -562,6 +604,12 @@ pub enum WorkerCmd {
         /// A listed issue yours is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed. Kept on the new issue.
         #[arg(long, value_name = "N: WHY", verbatim_doc_comment)]
         distinct_from: Vec<Distinct>,
+        /// Files nothing: your title and body are put in issue N of the checkout, which no worker has started, as a comment its worker's brief carries. Refused `started` once one has. The answer to `not_apart` when it is one change with that issue.
+        #[arg(long, value_name = "N", conflicts_with_all = ["blocked_by", "independent", "distinct_from", "not_before", "same_as", "apart"], verbatim_doc_comment)]
+        into: Option<u64>,
+        /// Why it is apart from an unstarted issue of its checkout it waits for, as for `issue add`. The other answer to `not_apart`.
+        #[arg(long, value_name = "REASON: WHY", requires = "blocked_by", verbatim_doc_comment)]
+        apart: Option<Apart>,
     },
     /// Has a second agent, a fresh session factorium starts, pick your change's mutants from slimfit's candidates, given slimfit's goal (`slimfit help picker`) and your diff (past 400000 bytes, its largest files are only named, those with candidates last). Answers the picks, or why none, by whom, and the commands that run and record them.
     #[command(verbatim_doc_comment)]
@@ -706,6 +754,7 @@ impl Top {
                     account,
                     model,
                     distinct_from,
+                    apart,
                 } => {
                     let body = body_text(None, body_file)?.unwrap_or_default();
                     let on = factorium_domain::issue::On { role, account, model };
@@ -721,7 +770,7 @@ impl Top {
                         on,
                         ..Default::default()
                     };
-                    app.issue_file(open, &distinct_from).await
+                    app.issue_file(open, &distinct_from, apart.as_ref()).await
                 }
                 IssueCmd::List { checkout, closed } => app.issue_list(checkout.as_deref(), closed).await,
                 IssueCmd::Show { checkout, number, brief: true, .. } => {
@@ -758,14 +807,17 @@ impl Top {
                 }
                 IssueCmd::StartOver { checkout, number, why } => app.issue_start_over(&checkout, number, &why).await,
                 IssueCmd::Comment { checkout, number, text } => app.issue_comment(&checkout, number, &text).await,
-                IssueCmd::Block { checkout, number, by, why, until, undo } => {
+                IssueCmd::Block { checkout, number, by, why, until, apart, undo } => {
                     let by = match (by, until) {
                         (Some(by), _) => by,
                         (None, Some(Some(at))) => Blocker::NotBefore(at),
                         (None, _) if undo => Blocker::NotBefore(0),
                         (None, _) => return Err(Refusal::new("no_time", "name the time it waits until")),
                     };
-                    app.issue_block(&checkout, number, by, why.as_deref(), undo).await
+                    if undo {
+                        return app.issue_block(&checkout, number, by, None, true).await;
+                    }
+                    app.issue_block_apart(&checkout, number, by, why.as_deref(), apart.as_ref()).await
                 }
             },
             Top::Workers { all } => app.read_whole(app.workers(all.all)).await,
@@ -830,14 +882,24 @@ impl Top {
                     independent,
                     same_as,
                     distinct_from,
+                    into,
+                    apart,
                 } => {
                     let body = body_text(None, Some(body_file))?.unwrap_or_default();
                     if let Some(n) = same_as {
                         return app.worker_same_as(worker_id()?, &checkout, n, &title, &body).await;
                     }
+                    if let Some(n) = into {
+                        return app.worker_into(worker_id()?, &checkout, n, &title, &body).await;
+                    }
                     let (mut blocked_by, _) = waits(blocked_by, why, &after, false)?;
                     blocked_by.extend(not_before.map(|at| Wait { by: Blocker::NotBefore(at), why: None }));
-                    let how = Filing { blocked_by: &blocked_by, independent, distinct: &distinct_from };
+                    let how = Filing {
+                        blocked_by: &blocked_by,
+                        independent,
+                        distinct: &distinct_from,
+                        apart: apart.as_ref(),
+                    };
                     app.worker_file(worker_id()?, &checkout, &title, &body, how).await
                 }
                 WorkerCmd::Exclusive { background, resources, command } => {

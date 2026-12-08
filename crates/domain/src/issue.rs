@@ -78,8 +78,9 @@ pub struct Issue {
     pub comments: Vec<Note>,
     /// The numbers of the Decided records its body holds (ADR 0024).
     pub decided: Vec<Mark>,
-    /// The task it was filed for, by idle work (§1.16).
-    pub task: Option<Task>,
+    /// The tasks it lists, in order: idle work's (§1.16), or a promotion's
+    /// mutants' one.
+    pub tasks: Vec<Task>,
     /// What its worker plays and where it runs, as the one who filed it
     /// decided: none, the kit's and the host's choice.
     pub on: On,
@@ -322,6 +323,11 @@ impl Issue {
         }
     }
 
+    /// Whether it is open and no worker has taken it yet.
+    pub fn unstarted(&self) -> bool {
+        self.attempts == 0 && self.status != Status::Closed
+    }
+
     /// The commit it landed as, if it closed so.
     pub fn landed_as(&self) -> Option<&str> {
         self.reason.as_deref().filter(|_| self.status == Status::Closed)?.strip_prefix(LANDED_AS)
@@ -430,8 +436,9 @@ pub enum IssueEvent {
         /// given one (factorium#276).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        task: Option<Task>,
+        /// `task`, the one it was filed for, before one issue listed them all.
+        #[serde(default, alias = "task", deserialize_with = "one_or_all", skip_serializing_if = "Vec::is_empty")]
+        tasks: Vec<Task>,
         #[serde(default, skip_serializing_if = "On::is_none")]
         on: On,
         /// The numbers of the Decided records its body holds.
@@ -458,6 +465,9 @@ pub enum IssueEvent {
         body: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         decided: Vec<Mark>,
+        /// The tasks its body lists now, if an idle run rewrote them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tasks: Option<Vec<Task>>,
     },
     /// The role its worker starts with from now: a directory, or, `None`, none.
     RoleNamed {
@@ -517,6 +527,20 @@ pub enum IssueEvent {
     },
 }
 
+/// The tasks of an issue opened: all it lists, or the one kept as `task`.
+fn one_or_all<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Task>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Kept {
+        All(Vec<Task>),
+        One(Task),
+    }
+    Ok(match Kept::deserialize(d)? {
+        Kept::All(tasks) => tasks,
+        Kept::One(task) => vec![task],
+    })
+}
+
 /// Where an issue stands, and why it waits for a person or is closed.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Standing {
@@ -559,13 +583,16 @@ impl Aggregate for Issues {
         let standing = event.standing();
         match event {
             IssueEvent::IssueOpened {
-                checkout, number, title, body, task, on, decided, urgent, moved_from, ..
+                checkout, number, title, body, tasks, on, decided, urgent, moved_from, ..
             } => {
-                *s = Issue { checkout, number, title, body, task, on, decided, urgent, ..Issue::default() };
+                *s = Issue { checkout, number, title, body, tasks, on, decided, urgent, ..Issue::default() };
                 s.moved_from = moved_from.map(|m| *m);
             }
             IssueEvent::UrgentMarked { urgent } => s.urgent = urgent,
-            IssueEvent::IssueEdited { title, body, decided } => (s.title, s.body, s.decided) = (title, body, decided),
+            IssueEvent::IssueEdited { title, body, decided, tasks } => {
+                (s.title, s.body, s.decided) = (title, body, decided);
+                s.tasks = tasks.unwrap_or(std::mem::take(&mut s.tasks));
+            }
             IssueEvent::RoleNamed { role } => s.on.role = role,
             // An own-checkout issue waited for until it closes is written as
             // `BlockedBy` and `Unblocked`; any other as `…Across`.
@@ -604,9 +631,9 @@ impl Aggregate for Issues {
         vec![("IssueCommented", authored)]
     }
 
-    /// "5": it keeps what it waits for, of its checkout or another, in one list.
+    /// "6": it keeps the tasks it lists, not one.
     fn code() -> &'static str {
-        "5"
+        "6"
     }
 }
 
@@ -623,8 +650,8 @@ pub struct Open {
     /// What it waits for from the start, each with why: issues, of its
     /// checkout or others, and a time.
     pub blocked_by: Vec<Wait>,
-    /// The task it is filed for, by idle work.
-    pub task: Option<Task>,
+    /// The tasks it lists: idle work's, or a promotion's mutants' one.
+    pub tasks: Vec<Task>,
     /// The role and account its worker is to start with.
     pub on: On,
     /// The numbers for the Decided records its body holds, in order.
@@ -662,7 +689,7 @@ command!(OpenIssue, "issue.open", Issues, Open, |p| issue_id(&p.checkout, p.numb
         body: p.body.clone(),
         waiting_for_human: p.waiting_for_human,
         why: p.why.clone(),
-        task: p.task.clone(),
+        tasks: p.tasks.clone(),
         on: p.on.clone(),
         decided,
         // The owner marks it urgent once it is filed (`issue edit --urgent`).
@@ -707,6 +734,10 @@ pub struct Edit {
     /// The owner's mark, put on or taken away.
     #[serde(default)]
     pub urgent: Option<bool>,
+    /// The tasks its new body lists, an idle run's: refused once a worker
+    /// has started it.
+    #[serde(default)]
+    pub tasks: Option<Vec<Task>>,
     /// Numbers for the body's Decided records that have none yet, in order.
     #[serde(default)]
     pub fresh: Vec<u64>,
@@ -743,6 +774,9 @@ on_issue!(EditIssue, "issue.edit", Edit, |s, p, now| {
     if body.trim().is_empty() {
         return no("no_body", NO_BODY);
     }
+    if p.tasks.is_some() && !crate::idle::unstarted(s) {
+        return no("started", format!("{}#{} is under way: its list of tasks stays", p.checkout, p.number));
+    }
     let role = match &p.role {
         RoleEdit::Keep => s.on.role.clone(),
         RoleEdit::Name(role) => Some(role.clone()),
@@ -761,7 +795,7 @@ on_issue!(EditIssue, "issue.edit", Edit, |s, p, now| {
         let Some(decided) = decided::remarked(&decided::in_body(&body), &s.decided, &p.fresh) else {
             return no("no_numbers", "the body changed since its numbers were given: number it again");
         };
-        events.push(IssueEvent::IssueEdited { title, body, decided });
+        events.push(IssueEvent::IssueEdited { title, body, decided, tasks: p.tasks.clone() });
     }
     Ok(events)
 });
@@ -987,7 +1021,12 @@ pub fn asked(history: impl IntoIterator<Item = (IssueEvent, i64, bool)>) -> Opti
 /// after any "Based on …" line.
 pub fn question(body: &str) -> &str {
     let mut lines = body.lines().map(str::trim).filter(|l| !l.is_empty());
-    lines.find(|l| !l.starts_with("Based on ")).unwrap_or("")
+    lines.find(|l| !names_base(l)).unwrap_or("")
+}
+
+/// Whether `line` of a body says which commit the body is based on.
+pub fn names_base(line: &str) -> bool {
+    line.trim_start().starts_with("Based on ")
 }
 
 /// What `issue move` says when it stops part way (`issue move --help`), so

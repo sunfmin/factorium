@@ -57,6 +57,6 @@ How a version is made from the base; without this table the repo is never cut. V
 Work run on the base's tip only while the host is idle; without this table there is none. When it runs, and what its tasks line prints, is `factorium idle --help`.
 
 - `steps` (a list of commands, none by default): commands too slow for any gate (a soak), run in order; the first red one ends the run, red.
-- `tasks` (a command, none by default): the tasks line, run after the steps, whose printed tasks are filed as issues. Tasks of several tools are one line joined with `&&`.
+- `tasks` (a command, none by default): the tasks line, run after the steps, whose printed tasks are filed as one issue, a list. Tasks of several tools are one line joined with `&&`.
 - `every` (seconds, {const:EVERY} by default): at most one run per this, from the last run's start.
 - `limit` (seconds, {const:SLOW_LIMIT} by default): the limit of the steps and the tasks line together.

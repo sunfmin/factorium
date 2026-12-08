@@ -5,6 +5,7 @@
 
 mod accounts;
 mod answers;
+mod apart;
 mod beside;
 mod changes;
 mod daemon;
@@ -58,6 +59,7 @@ use factum_sqlite::SqliteStore;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+pub use apart::Apart;
 pub use daemon::{Tick, handed_lock};
 pub use data::{Data, LineDir};
 pub use duplicates::Distinct;

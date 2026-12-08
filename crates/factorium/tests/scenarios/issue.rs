@@ -21,7 +21,7 @@ fn the_last_wait_for_a_person_names_when_and_who() {
         body: String::new(),
         waiting_for_human,
         why: None,
-        task: None,
+        tasks: Vec::new(),
         on: On::default(),
         decided: Vec::new(),
         urgent: false,

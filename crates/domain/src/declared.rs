@@ -62,7 +62,7 @@ pub struct Cut {
 pub struct Idle {
     #[serde(default)]
     pub steps: Vec<String>,
-    /// What it prints is filed by `idle::to_file`.
+    /// What is filed of what it prints: `idle::plan`.
     pub tasks: Option<String>,
     #[serde(default = "every")]
     pub every: u64,

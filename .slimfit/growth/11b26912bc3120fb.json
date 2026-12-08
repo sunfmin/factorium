@@ -1,0 +1,10 @@
+{
+  "tree": "cb0f9544ca83e5bd623af44de9964b82796c7c5a+d1fba762150c532c",
+  "lines": 137,
+  "serves": "factorium#773",
+  "considered": "a task per issue kept beside the list (instead one shape, an old issue being a list of one, so folding needs no code of its own); a new command to leave a task (instead a line of worker comment); issue_edit, claimed, close and Window reused",
+  "reviewer": "codex:01a25376-89aa-7360-9892-11e6b17e4eac:default",
+  "author": "claude-code:0a8b7e43-b135-5b7c-b8ba-afacccd9d415:opus",
+  "cut": "In crates/domain/src/idle.rs, consume the first waiting issue only when there is a list and collect the remaining closures in one Plan construction. In crates/factorium/src/idle.rs, unpack List once and branch on whether to open or edit it, preserving the refusal handling. In crates/factorium/src/life.rs, calculate the close in the guarded branch at its sole call site and delete tasks_close. In crates/factorium/tests/scenarios/idle.rs, reuse the ordered-list and relisting assertions in one_list.rs and keep the manual-run assertion that it resets every.",
+  "answer": "made all four cuts"
+}

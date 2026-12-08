@@ -1,9 +1,9 @@
 //! Idle work's issues start only at night (ADR 0014): one
-//! that carries its task starts only within `tasks_window`, 00:00-08:00 in
+//! that lists its tasks starts only within `tasks_window`, 00:00-08:00 in
 //! the host's local time by default, after the other ready ones. Outside it
 //! the issue stays ready, held by the window, which doctor names with when
 //! it opens and which is no finding. Not held: an urgent one, one an open
-//! issue the window does not hold waits for, and any issue without a task.
+//! issue the window does not hold waits for, and any issue without tasks.
 //! The overdue tasks line waits for the window too.
 
 use factorium_domain::issue::Blocker;
@@ -16,14 +16,26 @@ use crate::idle::{ended, finds_tasks, next};
 /// minutes on is noon.
 const TO_NOON: i64 = 4 * 60;
 
-/// A checkout `web` with a kit, whose idle work by hand files one issue per
-/// `(kind, file)`, numbered from 1 in that order.
-async fn tasks_filed(w: &World, tasks: &[(&str, &str)]) {
+/// A checkout `web` with a kit, whose idle work by hand files its one issue
+/// of tasks, web#1.
+async fn tasks_filed(w: &World) {
     let answer = finds_tasks(w).await;
     w.kit().await;
-    std::fs::write(&answer, next(tasks)).unwrap();
+    std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
     let run = w.run().idle_now("web").await.unwrap();
-    assert_eq!(run["filed"].as_array().map(Vec::len), Some(tasks.len()), "{run}");
+    assert_eq!(run["filed"], json!([1]), "{run}");
+}
+
+/// A checkout `web` with a kit and an issue of one task for each of `files`,
+/// numbered from 1, as the version before the list filed them: the only
+/// issues of idle work's a checkout holds several of.
+async fn singles_filed(w: &World, files: &[&str]) {
+    w.checkout("web").await;
+    w.kit().await;
+    for file in files {
+        w.app.issue_add("web", file, "body", false, &[]).await.unwrap();
+    }
+    w.single_tasks_as_code_before_the_list_filed_them("deepen");
 }
 
 /// The issue the tick starts, if one.
@@ -41,7 +53,7 @@ fn held_by(d: &Value) -> Vec<(String, Vec<String>)> {
 async fn a_tasks_issue_is_held_at_noon_and_starts_at_midnight_after_the_others() {
     let w = World::new();
     w.advance(TO_NOON);
-    tasks_filed(&w, &[("deepen", "a.rs")]).await;
+    tasks_filed(&w).await;
     let d = w.run().doctor().await.unwrap();
     assert_eq!(held_by(&d), [("web#1".to_string(), vec!["window".to_string()])], "{d}");
     let why = d["ready"][0]["holds"][0]["why"].as_str().unwrap();
@@ -76,7 +88,7 @@ async fn a_window_may_cross_midnight_and_off_holds_nothing() {
     let set = w.app.settings_set_given(Some("tasks_window"), Some("22:00-02:00")).await.unwrap();
     assert_eq!(set["value"], "22:00-02:00", "{set}");
     assert!(set["what"].as_str().unwrap().contains("`off`"), "{set}");
-    tasks_filed(&w, &[("deepen", "a.rs"), ("redundant-test", "b.rs")]).await;
+    singles_filed(&w, &["a.rs", "b.rs"]).await;
     assert_eq!(starts(&w).await, None, "held at noon");
     w.advance(10 * 60 - 1);
     assert_eq!(starts(&w).await, None, "21:59");
@@ -92,7 +104,7 @@ async fn a_window_may_cross_midnight_and_off_holds_nothing() {
 async fn an_urgent_tasks_issue_and_one_another_waits_for_start_at_noon() {
     let w = World::new();
     w.advance(TO_NOON);
-    tasks_filed(&w, &[("deepen", "a.rs"), ("redundant-test", "b.rs"), ("crate-lines", "c.rs")]).await;
+    singles_filed(&w, &["a.rs", "b.rs", "c.rs"]).await;
     // web#4 waits for web#2, and web#3 for web#1: only web#4 is not held by the window.
     w.app.issue_add("web", "needs b", "body", false, &[]).await.unwrap();
     w.app.issue_block("web", 4, Blocker::Here(2), Some("needs it"), false).await.unwrap();
@@ -107,7 +119,7 @@ async fn an_urgent_tasks_issue_and_one_another_waits_for_start_at_noon() {
 async fn a_worker_live_when_the_window_closes_goes_on() {
     let w = World::new();
     w.advance(24 * 60 - 1);
-    tasks_filed(&w, &[("deepen", "a.rs")]).await;
+    tasks_filed(&w).await;
     assert_eq!(starts(&w).await, Some(json!("web#1")), "07:59");
     w.advance(1);
     w.tick().await;
