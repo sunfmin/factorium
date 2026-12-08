@@ -6,11 +6,14 @@
 //! issue the window does not hold waits for, and any issue without tasks.
 //! The overdue tasks line waits for the window too.
 
+use factorium_domain::heavy::Window;
 use factorium_domain::issue::Blocker;
+use factorium_domain::start::{self, Live, Ready, Until};
 use serde_json::{Value, json};
 
 use crate::fixture::{World, worker};
 use crate::idle::{ended, finds_tasks, next};
+use crate::next::{ready, unheld};
 
 /// The world's clock opens at 08:00 UTC, the host's local time: this many
 /// minutes on is noon.
@@ -75,6 +78,18 @@ async fn a_tasks_issue_is_held_at_noon_and_starts_at_midnight_after_the_others()
     assert_eq!(order, ["web#3", "web#1"], "inside the window the task's issue starts after the others: {d}");
     assert_eq!(starts(&w).await, Some(json!("web#3")));
     assert_eq!(starts(&w).await, Some(json!("web#1")), "at midnight it starts");
+}
+
+#[tokio::test]
+async fn a_host_ahead_of_utc_is_told_when_the_window_opens_in_its_own_time() {
+    // 2027-01-15 08:00 UTC, 17:00 in Tokyo.
+    let at = (1_800_000_000_000, Some(Window { from: 0, to: 8 * 60, offset: 9 * 60 }));
+    let held = vec![Ready { by_window: true, ..unheld(ready("web", 1, 0)) }];
+    let (live, reading, settings) = (Live::of([]), Default::default(), Default::default());
+    let asked = async |_: &Ready| Ok::<_, ()>(Vec::new());
+    let decided = start::decide(held, live, u64::MAX, &reading, &settings, at, Until::All, asked).await.unwrap();
+    let why = &decided.all[0].holds[0].why;
+    assert!(why.ends_with("it opens at 2027-01-16 00:00 +09:00"), "{why}");
 }
 
 #[tokio::test]

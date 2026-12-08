@@ -128,7 +128,7 @@ impl App {
             };
             let (title, body, tasks) = (Some(title), Some(body), Some(tasks));
             match self.issue_edit(Edit { title, body, tasks, ..Edit::of(checkout, n) }).await {
-                Err(r) if r.code == "started" || r.code == "ended" => return Ok(Ok(did)),
+                Err(r) if r.code == "started" => return Ok(Ok(did)),
                 edited => drop(edited?),
             }
             did.relisted = Some(n);

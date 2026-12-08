@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::fixture::World;
 
-fn ready(checkout: &str, number: u64, ready_at: i64) -> IssueRow {
+pub(crate) fn ready(checkout: &str, number: u64, ready_at: i64) -> IssueRow {
     IssueRow {
         checkout: checkout.into(),
         number,
@@ -26,17 +26,15 @@ fn ready(checkout: &str, number: u64, ready_at: i64) -> IssueRow {
     }
 }
 
+/// `row` as the start reads it, nothing of its own holding it.
+pub(crate) fn unheld(row: IssueRow) -> Ready {
+    Ready { row, on: On::default(), claim: None, blockers: Vec::new(), not_before: None, by_window: false }
+}
+
 /// The issues of `rows` in the order the start reads them, `live` holding a worker of each checkout named.
 async fn order(rows: Vec<IssueRow>, live: &[&str]) -> Vec<String> {
     let live = Live::of(live.iter().map(|c| (*c, &[][..])));
-    let ready = rows.into_iter().map(|row| Ready {
-        row,
-        on: On::default(),
-        claim: None,
-        blockers: Vec::new(),
-        not_before: None,
-        by_window: false,
-    });
+    let ready = rows.into_iter().map(unheld);
     let asked = async |_: &Ready| Ok::<_, ()>(Vec::new());
     let (reading, settings) = (Default::default(), Default::default());
     let decided = start::decide(ready.collect(), live, u64::MAX, &reading, &settings, (0, None), Until::All, asked);
