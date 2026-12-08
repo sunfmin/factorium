@@ -93,8 +93,14 @@ async fn a_promotion_runs_in_a_work_dir_named_for_its_tip_removed_once_it_promot
     let landed = t.landed[0]["commit"].as_str().expect("#1 lands").to_string();
     let name = format!("promotion web {}", &landed[..7]);
     runs_in_one(&w, &dir, &name, &format!("promotion of web: its gate run on the proving tip {}", &landed[..7])).await;
+    // A directory named as its work dir, no worktree yet: the promotion may be making it.
+    let making = w.dir.join("worktrees/promotion-web-17");
+    std::fs::create_dir(&making).unwrap();
+    w.tick_alone().await;
+    assert!(making.exists(), "left while the promotion runs");
     let did = ends_with_none(&w, &dir).await;
     assert!(did.iter().any(|d| d["promoted"] == "web"), "{did:?}");
+    assert!(!making.exists(), "swept once no promotion runs");
 }
 
 #[tokio::test]
@@ -265,9 +271,21 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     let t = w.until_landed().await;
     assert_eq!(t.landed[0]["landed"], "api#1", "{:?}", t.landed);
 
+    // It stands too beside a failure of api's own, each tick's: one of two ticks tries web again.
+    w.done(&w.worker_on("api", 2).await, "b", "x").await;
+    let (remote, away) = (w.dir.join("remotes/api.git"), w.dir.join("remotes/away.git"));
+    std::fs::rename(&remote, &away).unwrap();
+    for _ in 0..2 {
+        w.app.stackings_ended().await;
+        w.tick_alone().await;
+        let keys = w.finding_keys().await;
+        assert!(["failing:api", "failing:web"].iter().all(|k| keys.iter().any(|f| f == k)), "{keys:?}");
+    }
+    std::fs::rename(&away, &remote).unwrap();
+
     taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
-    let t = w.until_landed().await;
-    assert_eq!(t.landed[0]["landed"], "web#1", "{:?}", t.landed);
+    // api#2 may land before it.
+    while !w.until_landed().await.landed.iter().any(|l| l["landed"] == "web#1") {}
     assert_eq!(w.finding("failing:web").await, None, "gone once its landing is stacked");
 }
 
@@ -333,8 +351,10 @@ async fn a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_o
     // A worktree of the repo Orca does not list, all its own files ignored or tracked.
     let live = at.with_file_name("landing-web-2");
     w.git(&w.dir.join("repos/web"), &["worktree", "add", "-q", "--detach", &live.to_string_lossy()]).unwrap();
-    // Not named as a work dir is.
-    let others = ["landing-web-old", "landing-webby", "landing-web-2-3-4"].map(|n| at.with_file_name(n));
+    // Not named as a work dir is, or named as one of `web-3`, whose ignore rules are its own.
+    w.checkout("web-3").await;
+    let others =
+        ["landing-web-old", "landing-webby", "landing-web-2-3-4", "landing-web-3"].map(|n| at.with_file_name(n));
     others.iter().for_each(|d| comes_back(d, ".slimfit/out/a.profraw"));
     let t = w.tick_alone().await;
     assert_eq!(t.work_dirs, Vec::<Value>::new());
