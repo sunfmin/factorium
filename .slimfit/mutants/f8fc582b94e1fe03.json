@@ -1,0 +1,22 @@
+{
+  "tree": "8989e551eb0a00df145711cca40e5ee2b3bc62b0+5ed86b953b489a97",
+  "picker": "codex:01a254da-c684-75c3-9f5c-dfb1937ef12c:default",
+  "author": "claude-code:7bc6574f-88da-56f5-821d-430e62227710:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/launch.rs:248:26: replace > with < in by_pattern",
+        "why": "This lets the P in an uppercase signal name count as a parent selector, and the existing STOP case can still be refused because its separate user ID is read as a pattern.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:157:84: replace && with || in Caller::may_run_line",
+        "why": "This skips words with an empty or dash-prefixed name before the equals sign, and the added guard scenarios cover neither boundary.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 49
+}

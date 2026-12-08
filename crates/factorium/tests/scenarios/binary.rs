@@ -714,7 +714,8 @@ fn the_guard_hook_refuses_a_session_to_end_processes_by_pattern() {
         "if true; then pkill x; fi",
         "pkill -u 502",
         "pkill -P 123 x",
-        "pkill -STOP -u 502",
+        // The P of a signal's name binds to no parent, `-u502` its value.
+        "pkill -STOP -u502",
         // All but the children of 123.
         "pkill -v -P 123",
         "kill $(pgrep -f x)",
