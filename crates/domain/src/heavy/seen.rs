@@ -9,7 +9,7 @@ use crate::settings::Settings;
 use crate::watch::Found;
 
 /// How long a resource given back because its holder died stays a finding, ms.
-const GIVEN_BACK_SHOWN: i64 = 3_600_000;
+pub const GIVEN_BACK_SHOWN: i64 = 3_600_000;
 
 /// The queue, and what the host and the workers say of its holders.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

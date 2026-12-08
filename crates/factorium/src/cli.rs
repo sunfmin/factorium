@@ -10,7 +10,10 @@ use clap::{CommandFactory, Parser, Subcommand};
 use factorium::{Answer, Apart, App, Caller, Distinct, Filing, Part, Refusal, Share};
 use factorium_domain::declared::{self, Gate};
 use factorium_domain::fits::FITS;
+use factorium_domain::heavy::GIVEN_BACK_SHOWN;
 use factorium_domain::issue::{Blocker, Edit, IssueRef, RoleEdit, Until, Wait};
+use factorium_domain::memguard::KILL_SHOWN;
+use factorium_domain::settings::{Setting, Text, Time};
 use factorium_domain::when::{self, Since};
 use factum::Uuid;
 
@@ -36,14 +39,31 @@ pub fn manual() -> agent_help::Help {
         .constant("SLOW_LIMIT", gate.slow_limit)
         .constant("EVERY", declared::every())
         .constant("FITS", FITS.map(|f| format!("`{}`", f.name)).join(", "))
+        .constant("HOLD_BOUND", Setting::Time(Time::HoldBound).default())
+        .constant("GIVEN_BACK_MIN", GIVEN_BACK_SHOWN / 60_000)
+        .constant("KILL_MIN", KILL_SHOWN / 60_000)
+        .constant("SETTINGS", settings())
+}
+
+/// Every setting, a line each: its name, default and unit, and what it does.
+fn settings() -> String {
+    let numbers = Setting::all().map(|s| (s.name(), format!("{} {}", s.default(), s.unit().name()), s.what()));
+    let texts = Text::all().map(|t| {
+        let default = t.default().map_or("unset".into(), |d| format!("`{d}`"));
+        (t.name(), format!("text, {default}"), t.what())
+    });
+    let lines = numbers.chain(texts).map(|(name, default, what)| format!("- `{name}` ({default}): {what}"));
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// What `factorium help <of>` answers: a command's help, a topic, or, none named, the index.
+/// A name that is neither is told the topics first: they are few, the commands many.
 pub fn help(of: &[String]) -> Result<String, Refusal> {
     let (manual, of) = (manual(), of.iter().map(String::as_str).collect::<Vec<_>>());
+    let no_help = |why: String| Refusal::new("no_help", format!("{why}; to search it all: `factorium help all`"));
     manual.command_help(&of).or_else(|no_command| match of[..] {
-        [topic] => manual.topic_help(topic).map_err(|e| Refusal::new("no_help", format!("{no_command}; {e}"))),
-        _ => Err(Refusal::new("no_help", no_command.to_string())),
+        [topic] => manual.topic_help(topic).map_err(|e| no_help(format!("{e}; {no_command}"))),
+        _ => Err(no_help(no_command.to_string())),
     })
 }
 
@@ -73,7 +93,9 @@ fn commands(command: clap::Command, parent: &str) -> clap::Command {
     command
 }
 
-/// Runs AI coding agents on one machine while nobody watches: issues from a local tracker go to workers in their own worktrees, green work lands on a proving branch, the proving branch is promoted to the base, versions are cut, and a resident watch deals with what goes wrong. Every answer is JSON.
+/// Runs AI coding agents on one machine while nobody watches: issues from a local tracker go to workers in their own worktrees, green work lands on a proving branch, the proving branch is promoted to the base, versions are cut, and a resident watch deals with what goes wrong.
+///
+/// Read a command's `--help` before its first run; to search the whole manual, `factorium help all`. An answer is one JSON value on stdout, exit 0. A refusal is `{"error": {"code": "…", "message": "…"}}`, also on stdout, exit 1: `code` is the word the help names (`no_issue`), and `message` says in words what to do, with whatever it lists (the issues of a `maybe_duplicate`) in that text, in no field of its own. A command line that does not parse is told on stderr, exit 2. stderr may also hold a line of warning (no daemon runs) beside a good answer, so parse stdout alone. Otherwise: `worker exclusive`, `heavy run` and `issue wait` exit with the `code` they answer, `changes --follow` prints an object a line, and help is Markdown.
 #[derive(Parser)]
 #[command(name = "factorium", version, verbatim_doc_comment, disable_help_subcommand = true)]
 pub struct Cli {
@@ -86,6 +108,8 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Top {
     /// Runs the daemon in the foreground until `factorium stop`; refused while another runs. At start it moves the kit's commands to stablehand, once, and looks for git, orca and the programs of the commands stablehand keeps on its PATH; what is missing is a finding. A failing tick is recorded, and `tick_failures_max` of them in a row is a finding; the watch still looks when a tick fails. When a cut installs the formula it runs from, it runs the new binary in its place between ticks, as the same pid. When its database file is deleted (its data directory removed), it ends by itself between ticks, exit 0, answering `stopped` true and `why`. As a service, launchd runs it.
+    ///
+    /// The service's log is `daemon.log`, beside the store. A tick that did something, was slow or was its process's first is one JSON line there: what it did (`landed`, `lines`, `started`, `bumped`, …), `at` and `took_ms`, `slow`, its `steps`, each `{"step", "ms"}`, and the `longest` of them; of the step `the lines' moves`, `fetched`, each checkout's fetch, and `moves`, each part that took 100 ms or more. Gates and a cut's steps run beside the ticks: a move `finishing the cut of web` is the tick taking in how steps that had ended went, not their run.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Run,
     /// Stops the daemon; run as the service, unloads the service, and no command loads it back until `service install`.
@@ -122,6 +146,10 @@ pub enum Top {
         worker: Option<Uuid>,
     },
     /// Answers the findings, each with its fix; the reading; `goals`: each open goal, a line each as `goal list` answers it (one any of which does not move is a finding too, `goal:<n>`); what the watch's reports leave to the owner (`human`); and `asks`: every issue that waits for a person, oldest first, with its title, its question (its body's first line after any "Based on …" line), when it started waiting and who left it so (`watch`, `session`, or `added` `--waiting-for-human`). Answer one with `issue ready` (do it), `issue close` (don't), or `issue comment` then `issue ready`; `decided`: the Decided records made since `decided --read`; `notices`: to whom on Feishu each ask, human item and digest goes (the setting `feishu_owner`), or why none does, the cards sent (`sent`), the answers followed (`follows`: `open`, and the `replies` sent), what fails to send, the last digest and the next, and `inbox`, why no inbox card nor look is sent while `lightbox inbox` answers nothing factorium reads; `reviews`: what `lightbox inbox` answers now, each project with something new to the owner, as the inbox card says it (the pictures whose comments of his were `acted` on, and those aligned with him that `changed`, not looked at since, and the text items waiting, `texts`), or with a review an agent waits on (`awaited`), or why it is unread (`why`), and when the next inbox card is due (`next`), sent only with something new; `ready`: each ready issue no worker holds, in the order the tick starts them, with what holds it (`holds`, each its `kind` and `why`; none: it may start now), the same verdicts `unstarted`, `capped` and `not_before` are read from; and `mutants`: each promotion that waits for its mutants issue (where slimfit holds the record of mutants at the base), with the issue and when the wait ends (`until`, `utc`, `left_s`), `mutants_bound` after its filing; a promotion that went on past a listing of its mutants that failed (slimfit refused it, could not start, or answered no listing) is a finding, `listing:<checkout>`, naming the range promoted without them, slimfit's fault and its fix, kept across restarts until a later listing of that checkout succeeds or its slimfit.toml no longer sets `mutants_target`; `moving`: each checkout's promotion and cut in flight, whichever process runs it, as its lock says: its `phase` (`gating`, its heavy turn; `listing`, its mutants listed; `pushing`; `finishing`, a cut's tag, install and proof), `since` (ms, `utc`) and `holder` (one waiting its turn in the heavy queue is not in flight, and a promotion or cut in flight is no `unpromoted` or `uncut` finding); `landing`: each landing waiting, with its place in its checkout's line (the urgent first, then each as it asked) and `stack`: where it is in its checkout's stack (`depth`, 1 merged onto the proving tip; `on`, the commit it merged onto; `merge`; and its `gate`'s state, `its gate waits for <resource>` while a resource its `[gate] resources` names is held), none while it waits to be stacked; `heavy`: each entry of the heavy queue, with `waits_for`, the resource whose slots are all held that it waits for (null: none), and `cost`, the CPU its last runs took, in hundredths of a core (none: no run to learn from, read as 400); a running one with `start_load`, the host's reading as the queue read it (`load`, the load average in % of the cores; `cpu_busy`, %) at its start, and `waited_out`, true when it started past `memory_used_max_mib` once the oldest had waited out `queue_wait_bound`. A checkout's landings stack, each merged onto the one below and their fast gates run at once as the heavy queue has room, but for the resources its factorium.toml's `[gate] resources` names (a device one run may use at a time, declared with `settings --resource`), which they take in turn, each gate's limit starting once it holds them; proving moves to the deepest merge whose gate and every gate below it are green. Its promotion and cut run apart, each one at a time: its landings go on while its promotion's gate or its cut runs, as the three write different refs (proving, the base, a tag) from work dirs of their own, each push requiring the tip it read. It answers `cursor` too, the log's position before it read (null when the store is unreadable): `changes --since` it misses no change after the read.
+    ///
+    /// ## How long a finding stands
+    ///
+    /// Findings are worked out anew at each read, so one is gone once what it names is; none is dismissed. Two tell of something past, and stand for a while after it: a resource given back because its holder died (`resource:<entry>:<resource>`), until its worker ends or runs on that resource again, for {const:GIVEN_BACK_MIN} min at most; and a process the host's memory guard killed (`memguard:<pid>:<program>`), for {const:KILL_MIN} min.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Doctor,
     /// Answers what changed in the store after a cursor, `{"changes": [...], "cursor"}`, as agent-cli's `help database` says of a store that is an append-only log: the store is factum's log, and each event committed to it, in commit order, is one change. Each answers `cursor` (where it sits in the log), `at` (ms) and `utc` (when it was decided), `kind` (what it is of: `issue`, `goal`, `worker`, `checkout`, `line`, `stack`, `idle`, `heavy`, `settings`, `daemon`, `watch`, …), `id` (the uuid of that thing's stream), `event` (its type: `IssueOpened`, `IssueCommented`, …) and `data` (as recorded); and, beside them, what factorium's other answers name that thing by: an issue's `checkout` and `number`, a worker's `worker` (its id) with its `checkout` and `number`, a checkout's own streams' (`checkout`, `line`, `stack`, `idle`) `checkout`, so a caller maps no uuid. The answer's `cursor` is the last change's (or, with none, where the read ended): pass it to `--since` next. A cursor is opaque: pass back the one an answer gave, as it is, never made or compared; one factorium did not hand out is refused `bad_cursor`, its fix to take `changes --limit 0`'s. The log is never pruned, so no cursor expires: any cursor handed out reads on from where it stood.
@@ -214,6 +242,26 @@ pub enum Top {
     /// Answers the settings: a list of every one; with a name, that one alone, an object; with a value too, sets it, then answers it. Each is `{"name", "value", "unit", "default", "what"}`: `value` a whole number in `unit`, but a text setting's (`unit` `text`: `feishu_owner`, `tasks_window`, `digest_at` and `owner_chat_dir`) text, set as it is given (`""` unsets it, back to its `default`), and `null` while it is unset with no default; `default` `null` where there is none; `what`, what it does. With `feishu_owner` set, each issue that starts waiting for a person and the owner's part of each watch report are sent to him on Feishu as a card, at once, through `lark-cli` as its bot, and the Decided records made since the last digest once a day at `digest_at`, with an inbox card of what is new to him in lightbox (`lightbox inbox`), a line for each project with something new, and each review an agent waits on (`lightbox review`) sent at once; with `owner_chat_dir` set too, what each Claude Code session run in that directory says to him, read from its session files at each tick: a turn's final message once it ended, and each question it asks (AskUserQuestion) at once, marked a question, but nothing of a turn the owner chat typed itself (its answer is replied) or one interrupted, and nothing written before the daemon first read the files; each sent once, and an ask's card replaced once it stops waiting. The owner answers on Feishu: each tap of a card's button or form, and each reply quoting a card, is heard by a `lark-cli event consume` listener the daemon keeps running and applied once, as his command (`issue ready`, `issue close`, `issue comment`, `decided --overrule`, or a closed issue filed again), against the issue's or record's standing now; a tap is answered on its card at once, a message by the bot. Each answer that acted on an issue (all but a close) is then followed on it, and replied to in Feishu, once each: the worker that took it (its engine and account), its first comment after the answer, and how it ended (landed, closed, or waiting for him again), or, `follow_bound` after the answer, that no worker took it, with its status and waits. doctor's `notices` says to whom, or why nothing is sent, the cards sent, the follows open and their replies, and what fails to; one failing past `notice_bound`, or a listener not ready for `listen_bound`, is a finding. `tasks_window` (`00:00-08:00` by default, in the host's local time; it may pass midnight; `off` turns it off) is when the issues idle work files start: outside it each stays ready, held by the window (doctor's `ready` names it and when it opens; no finding), and inside it they start after the other ready ones; an urgent one, one an open issue the window does not hold waits for, and one already started are not held, and the tasks line overdue past `every` and `tasks_bound` waits for it too.
     ///
     /// With `--resource <name>`, the host's named resources instead (a device every checkout's workers share): with `--slots`, declares it (how many hold it at once; 1 is a mutex) and `--note` (what it is); with `--remove`, takes it away. A resource that can die under its holders (Docker in a VM) declares `--probe`, a shell line run each tick before the lines ask for their gates, exit 0 when it is up (`docker info`), and `--repair`, a shell line that brings it back (`colima stop --force; colima start`): a probe failing (or past 10 s) makes it down, and every heavy command and gate asking for it waits (`waits for docker, which is down: …`) instead of starting, until a tick's probe finds it up; its repair runs beside the ticks (at most 600 s), once in a down episode, once 3 probes in a row have failed (one a tick; a probe that passes in between makes it up and starts the count again), while an entry waiting in the heavy queue asks for it (a gate, a worker's command or hold, `heavy run`; one waiting for its daily window does not count until it opens) and no running entry holds it. With nobody asking it stays down quietly, its probes still run and counted, so one turned off by hand (`colima stop`) stays off until an entry asks, and the next tick then repairs it if 3 have failed; factorium never stops one that is up. A command that uses such a resource must ask for it (`worker exclusive --resource <name>`, a gate's `resources`): nothing else starts it. While an entry so asks for it or holds it, doctor names it (`resource:<name>:down`): since when, what the probe said, its repair's state (waiting for failed probes, with how many so far, on the next tick or on a holder, running, or ran and still down) and how many wait; daemon.log's tick lines carry `probed`: down, up, repairing, repaired. Answers every resource declared. A change of slots applies from the next ask for it. `host`, the machine's load by the room rule, is never declared.
+    ///
+    /// ## The settings
+    ///
+    /// Each with its default, which the host's owner may have changed:
+    ///
+    /// {const:SETTINGS}
+    ///
+    /// ## What is read of lightbox
+    ///
+    /// The inbox card, each review's card and doctor's `reviews` are made from `lightbox inbox`, the one lightbox command factorium runs. Of each row of its `inbox` list these fields are read, and no other, so lightbox may change or drop the rest:
+    ///
+    /// - `project`: its name; a row without it makes the whole answer unread.
+    /// - `alignment.acted`: how many pictures had the owner's comments acted on, not looked at since.
+    /// - `alignment.changed`: how many pictures aligned with the owner changed, not looked at since.
+    /// - `pending.text`: how many text items wait.
+    /// - `awaited[].review`: the id of a review an agent waits on; its card is sent once for each id.
+    /// - `awaited[].batch`: that review's batch.
+    /// - `awaited[].since`: when its batch was added, in seconds since the epoch.
+    ///
+    /// A number that is missing is read as 0, a missing `awaited` as none.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Settings {
         name: Option<String>,
@@ -381,7 +429,7 @@ pub enum GoalCmd {
 
 #[derive(Subcommand)]
 pub enum IssueCmd {
-    /// Makes an issue, numbered one past the checkout's last. Answers it. Refused: a title or body empty or only whitespace (`no_title`, `no_body`): a worker takes a ready issue at once and acts on its body alone (The body, below). Refused `maybe_duplicate`, as `worker file` is, while the checkout holds open issues workers filed (`worker file`) in the last `duplicate_window` (a setting, 6 h), listing each: comment on the one you meant instead (`issue comment`), or add it with `--distinct-from "N: why"` for each listed, kept on the new issue as your comment.
+    /// Makes an issue, numbered one past the checkout's last. Answers it as `issue show` does, its `number` the new one's. Refused: a title or body empty or only whitespace (`no_title`, `no_body`): a worker takes a ready issue at once and acts on its body alone (The body, below). Refused `maybe_duplicate`, as `worker file` is, while the checkout holds open issues workers filed (`worker file`) in the last `duplicate_window` (a setting, 6 h), listing each: comment on the one you meant instead (`issue comment`), or add it with `--distinct-from "N: why"` for each listed, kept on the new issue as your comment.
     ///
     /// ## One change, one issue
     ///
@@ -633,6 +681,8 @@ impl ShareArgs {
 #[derive(Subcommand)]
 pub enum WorkerCmd {
     /// Runs the repo's fast gate on your worktree, through the queue. Answers how it ran, with `load`: the host's reading at its start and end (`start_load`, `end_load`; `waited_out`), as `issue show --steps` has them.
+    ///
+    /// The gate is `fast` of the `[gate]` in your worktree's factorium.toml, ended and red past its `fast_limit`: each key, and how its environment differs from the landing's, is in [`factorium help factorium-toml`](help:factorium-toml).
     #[command(verbatim_doc_comment)]
     Gate,
     /// Asks to land your branch. Then stop: you are told if it is red.
@@ -781,6 +831,8 @@ pub enum HeavyCmd {
 #[derive(Subcommand)]
 pub enum WatchCmd {
     /// Answers the round running now and every open episode.
+    ///
+    /// An episode is one finding of doctor's, by its key, while it stands: a look (every `look_every`) opens it, and the first look that no longer finds it closes it. A report ends the round, not the episode, and no command closes one: see to what the finding names. How long a finding stands is in `factorium doctor --help`.
     #[command(verbatim_doc_comment)]
     Next,
     /// Ends the round with what you found and did.

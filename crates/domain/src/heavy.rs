@@ -20,7 +20,7 @@ use crate::{command, id, no};
 pub mod queue;
 mod seen;
 use queue::{Held, Holds, Room};
-pub use seen::Seen;
+pub use seen::{GIVEN_BACK_SHOWN, Seen};
 
 pub fn queue_id() -> Uuid {
     id("heavy")
