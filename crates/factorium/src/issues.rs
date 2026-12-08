@@ -265,7 +265,7 @@ impl App {
             "reason": i.reason,
             "worker": i.worker,
             "claim": i.claim,
-            "task": i.task,
+            "tasks": i.tasks,
             "role": role.map(|(r, _)| r),
             "role_from": role.map(|(_, from)| from),
             "account": i.on.account,

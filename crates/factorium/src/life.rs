@@ -7,12 +7,14 @@
 //! whatever its cause, runs in one order ([`App::finish`]).
 
 use factorium_domain::checkout::Checkout;
+use factorium_domain::idle;
 use factorium_domain::issue::{
     Because, Claim, Claimant, Claiming, CloseIssue, Issue, ReleaseIssue, Take, TakeIssue, Taking,
 };
 use factorium_domain::mutants;
 use factorium_domain::outbox::Outcome;
 use factorium_domain::tracker;
+use factorium_domain::when;
 use factorium_domain::worker::{self as w, Started, StartedRole, Status, Workers};
 use factorium_domain::worker_id;
 use factum::Uuid;
@@ -271,7 +273,11 @@ impl App {
         let (path, branch, resumed) = (next.path, next.branch, next.resumed);
         let title = format!("{}#{}", c.name, issue.number);
         let held = self.host.git(&c.path).shown(&tip, "slimfit.toml").and_then(|t| mutants::held_at(&t));
-        let brief = worker_brief(c, issue, &branch, resumed.as_ref(), held.as_deref());
+        let closes = match idle::filed(issue) && !issue.urgent {
+            true => self.tasks_close().await?,
+            false => None,
+        };
+        let brief = worker_brief(c, issue, &branch, resumed.as_ref(), held.as_deref(), closes.as_deref());
         let role_for = c.role_for(issue.on.role.as_deref());
         let role = Role::Worker {
             id: worker,
@@ -307,6 +313,16 @@ impl App {
     }
 }
 
+impl App {
+    /// When the tasks window, open now, closes, in the host's local time:
+    /// none while it is closed, or off.
+    async fn tasks_close(&self) -> Answer<Option<String>> {
+        let offset = self.clock.offset_min(self.now());
+        let at = self.settings().await?.tasks_window(offset).and_then(|w| w.closes_at(self.now()));
+        Ok(at.map(|at| when::local(at, i64::from(offset) * 60)))
+    }
+}
+
 /// The head of a worker's brief: its issue's title and body, as an edit
 /// rewrites it ([`App::pass_edit`]).
 pub(crate) fn brief_head(i: &factorium_domain::issue::Issue) -> String {
@@ -316,13 +332,15 @@ pub(crate) fn brief_head(i: &factorium_domain::issue::Issue) -> String {
 /// The brief a worker is handed: its issue, what an earlier attempt left in
 /// its worktree, and how it finishes; where its checkout's slimfit holds the
 /// record of mutants at `held_at`, that it runs none before `done`, unless
-/// its issue is the promotion's that runs them.
+/// its issue is the promotion's that runs them; where it lists idle work's
+/// tasks, when their window `closes`.
 fn worker_brief(
     c: &factorium_domain::checkout::Checkout,
     i: &factorium_domain::issue::Issue,
     branch: &str,
     resumed: Option<&Resumed>,
     held_at: Option<&str>,
+    closes: Option<&str>,
 ) -> String {
     let mut b = brief_head(i);
     if !i.comments.is_empty() {
@@ -370,12 +388,18 @@ fn worker_brief(
          you are reported silent 30 min after your turn ends. If you cannot go on without a \
          decision or something you lack, run `factorium worker escalate \"what you need\"` and stop.\n"
     ));
-    if let Some(at) = held_at.filter(|_| !mutants::ahead(i.task.as_ref())) {
+    if let Some(at) = held_at.filter(|_| !mutants::ahead(&i.tasks)) {
         b.push_str(&format!(
             "\nThis checkout's slimfit holds the record of mutants at `{at}` (`slimfit.toml`, `[check] \
              mutants_target`): pick and run no mutants before `done`; the promotion's mutants issue picks and runs \
              them for everything landed since the base. The growth review (`factorium worker review-growth`), when \
              slimfit asks for one, stays before `done`.\n"
+        ));
+    }
+    if let Some(at) = closes {
+        b.push_str(&format!(
+            "\n## The tasks window\n\nIt closes at {at}. Read the clock (`date`) before you begin each task: from \
+             then on begin no other. Finish the one you are on, then hand in what is done.\n"
         ));
     }
     b

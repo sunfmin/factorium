@@ -5,8 +5,8 @@
 //! ends it when it is unqueued, and gives way for it when the host is no
 //! longer idle — a worker at work, anything else queued — unrecorded, so the
 //! next idle window runs it again. What is idle work's own is here: what is
-//! due, its clone, the tasks a run's `tasks` line prints, filed as issues
-//! before it is recorded, and the record. Tasks overdue by `tasks_bound` run
+//! due, its clone, the tasks a run's `tasks` line prints, listed in the
+//! checkout's one issue of them before it is recorded, and the record. Tasks overdue by `tasks_bound` run
 //! without an idle host, and only them, within the tasks window (ADR 0014):
 //! such a run yields to nothing.
 //! `factorium idle` runs it all now, in its own process, waiting its turn:
@@ -14,8 +14,8 @@
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::heavy::{self, Heavy, queue_id};
-use factorium_domain::idle::{self, Idles, RecordIdle, Run, ToFile, idle_id};
-use factorium_domain::issue::Open;
+use factorium_domain::idle::{self, Idles, List, Plan, RecordIdle, Run, idle_id};
+use factorium_domain::issue::{Claimant, Edit, Open};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::tracker::{self, WorkerRow};
 use factorium_host::Ran;
@@ -25,6 +25,15 @@ use serde_json::json;
 use crate::heavy::{Job, OnEnded, Took, Turn};
 use crate::load::Load;
 use crate::{Answer, App, LineDir, Refusal, fail};
+
+/// What became of the tasks a run found: the issue it filed, or the one
+/// whose list it rewrote, and those it closed.
+#[derive(Default)]
+struct Filed {
+    filed: Option<u64>,
+    relisted: Option<u64>,
+    closed: Vec<u64>,
+}
 
 /// The idle work running now, of one checkout: the host runs one at a time.
 pub(crate) struct Running {
@@ -69,7 +78,7 @@ impl App {
     }
 
     /// Records `idle`'s run, whose steps ran so: the tasks it printed filed
-    /// first, if it was green. Answers the record, with the issues filed.
+    /// first, if it was green. Answers the record, with what became of them.
     async fn idle_ran(&self, idle: Running, rans: Vec<Ran>) -> Answer<Value> {
         let Running { checkout, tip, at, steps, limit, tasks, dir } = idle;
         let removed = self.work_dir_done(LineDir::Idle, &checkout, &dir);
@@ -79,41 +88,69 @@ impl App {
             Some(r) if r.timed_out => (false, format!("past its limit of {limit}s:\n{}", r.tail)),
             Some(r) => (false, format!("step `{}` failed:\n{}", steps[rans.len() - 1], r.tail)),
         };
-        let mut filed = Vec::new();
+        let mut filed = Filed::default();
         if let (true, Some(out)) = (green, tasks) {
             match self.file_tasks(&checkout, &tip, &out).await? {
-                Ok(numbers) => filed = numbers,
+                Ok(did) => filed = did,
                 Err(why) => (green, tail) = (false, why),
             }
         }
         let run = Run { tip: tip.clone(), at, green, took_ms, tail: tail.clone() };
         self.submit::<RecordIdle>(idle::Ran { checkout: checkout.clone(), run }).await?;
-        let mut did = json!({ "idle": checkout, "tip": tip, "at": at, "green": green, "took_ms": took_ms, "tail": tail, "filed": filed });
+        let mut did = json!({ "idle": checkout, "tip": tip, "at": at, "green": green, "took_ms": took_ms, "tail": tail,
+            "filed": Vec::from_iter(filed.filed), "relisted": filed.relisted, "closed": filed.closed });
         if let Err(e) = removed {
             did["work_dir"] = json!(e);
         }
         Ok(did)
     }
 
-    /// Files as issues of `checkout` the tasks its run printed to `out` at
-    /// `tip`; answers their numbers, or why what it printed is no tasks.
-    async fn file_tasks(&self, checkout: &str, tip: &str, out: &std::path::Path) -> Answer<Result<Vec<u64>, String>> {
+    /// Lists the tasks `checkout`'s run printed to `out` at `tip` in its one
+    /// issue of them, as [`idle::plan`] says; or why what it printed is no
+    /// tasks. An issue a worker starts meanwhile is left as it is.
+    async fn file_tasks(&self, checkout: &str, tip: &str, out: &std::path::Path) -> Answer<Result<Filed, String>> {
         let said = std::fs::read_to_string(out).unwrap_or_default();
         let mut issues = Vec::new();
         for row in self.rows(tracker::issues(Some(checkout), true)).await? {
             issues.push(self.issue(checkout, row.number).await?);
         }
         let git = self.host.git(&self.checkout(checkout).await?.path);
-        let found = match idle::to_file(&said, tip, &issues, |sha| git.is_ancestor(sha, tip)) {
-            Ok(found) => found,
+        let Plan { list, into, close } = match idle::plan(&said, tip, &issues, |sha| git.is_ancestor(sha, tip)) {
+            Ok(plan) => plan,
             Err(why) => return Ok(Err(why)),
         };
-        let mut numbers = Vec::new();
-        for ToFile { title, body, task } in found {
-            let open = Open { checkout: checkout.into(), title, body, task: Some(task), ..Open::default() };
-            numbers.push(self.open_issue(open).await?);
+        let mut did = Filed::default();
+        let why = match (list, into) {
+            (None, _) => format!("idle work's run at {tip} found none of its tasks"),
+            (Some(List { title, body, tasks }), None) => {
+                let open = Open { checkout: checkout.into(), title, body, tasks, ..Open::default() };
+                did.filed = Some(self.open_issue(open).await?);
+                return Ok(Ok(did));
+            }
+            (Some(List { title, body, tasks }), Some(n)) => {
+                let (title, body, tasks) = (Some(title), Some(body), Some(tasks));
+                match self.issue_edit(Edit { title, body, tasks, ..Edit::of(checkout, n) }).await {
+                    Err(r) if r.code == "started" || r.code == "ended" => return Ok(Ok(did)),
+                    edited => drop(edited?),
+                }
+                did.relisted = Some(n);
+                format!("folded into {checkout}#{n}, the one issue of {checkout}'s idle tasks, by the run at {tip}")
+            }
+        };
+        for n in close {
+            let closed = self.claimed(checkout, n, Claimant::Close, async {
+                let waits = idle::unstarted(&self.issue(checkout, n).await?);
+                if waits {
+                    self.close(checkout, n, &why, false).await?;
+                }
+                Ok(waits)
+            });
+            match closed.await {
+                Err(r) if r.code == "claimed" => {}
+                closed => did.closed.extend(closed?.then_some(n)),
+            }
         }
-        Ok(Ok(numbers))
+        Ok(Ok(did))
     }
 
     /// Starts the idle work due longest of `checkouts` whose idle work is

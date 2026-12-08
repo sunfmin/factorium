@@ -75,7 +75,7 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
     assert!(!body.contains("--target origin/main"), "{body}");
     // Picks and sample are slimfit runs of one tree: the sample after the picks, never beside them.
     assert!(body.contains("once the picks have ended") && !body.contains("; beside them"), "{body}");
-    assert_eq!(issue["task"]["kind"], "promotion-mutants");
+    assert_eq!(issue["tasks"][0]["kind"], "promotion-mutants");
     // Its worker took it at once; its brief does not tell it to skip them, nor did #1's, before the setting.
     let wk = w.worker_on("web", 2).await;
     assert!(!brief(&w, "web-2-1").contains(NO_MUTANTS) && !brief(&w, "web-1-1").contains(NO_MUTANTS));

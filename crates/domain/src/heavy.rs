@@ -285,8 +285,18 @@ impl Window {
 
     /// When it next opens after `now`, ms; none while it is open.
     pub fn opens_at(&self, now: i64) -> Option<i64> {
-        let (since, len) = (self.since_opening(now), (i64::from(self.to) - i64::from(self.from)).rem_euclid(DAY_MIN));
-        (since >= len * 60_000).then(|| now + DAY_MIN * 60_000 - since)
+        let since = self.since_opening(now);
+        (since >= self.len()).then(|| now + DAY_MIN * 60_000 - since)
+    }
+
+    /// When it closes after `now`, ms; none while it is closed.
+    pub fn closes_at(&self, now: i64) -> Option<i64> {
+        self.open_for(now).map(|since| now - since + self.len())
+    }
+
+    /// How long it stays open, ms.
+    fn len(&self) -> i64 {
+        (i64::from(self.to) - i64::from(self.from)).rem_euclid(DAY_MIN) * 60_000
     }
 
     /// How long since it last opened at `now`, ms.
