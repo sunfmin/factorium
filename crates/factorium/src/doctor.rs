@@ -121,7 +121,7 @@ impl App {
             seen.dead_letters.push((factorium_domain::tracker::TRACKER.into(), dead.len()));
         }
         // Boxed: its future, inline, would grow every tick's past a scenario thread's stack.
-        seen.goals = Box::pin(self.open_goals()).await?;
+        seen.goals = Box::pin(self.standings(false)).await?;
         Ok(seen)
     }
 

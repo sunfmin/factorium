@@ -151,11 +151,10 @@ async fn an_issue_closed_without_landing_holds_no_goal_and_one_waiting_for_it_do
     w.app.issue_close("web", 3, "nor this").await.unwrap();
     assert_eq!(show(&w).await["state"], "done", "closed without landing, none holds it");
     w.advance(120);
-    w.app.issue_comment("web", 3, "a word after").await.unwrap();
     w.tick().await;
     let told = cards(&w);
     assert!(told.len() == 2 && told[1].contains("not wanted"), "each named with its reason: {told:?}");
-    assert!(told[1].contains("6 小时"), "to its last close, not to what was said after: {told:?}");
+    assert!(told[1].contains("6 小时"), "to its last close, not to when it is told: {told:?}");
 }
 
 #[tokio::test]

@@ -45,16 +45,23 @@ impl std::str::FromStr for Part {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Goal {
+    #[serde(flatten)]
+    pub kept: Kept,
+    pub parts: Vec<Part>,
+    /// How many issues were ever put in it: one put in after it was done
+    /// makes it another goal to be done, told again.
+    pub puts: u64,
+}
+
+/// What its answer shows as it is kept.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Kept {
     /// Its name, in the owner's language.
     pub name: String,
     /// The owner's words that asked for it.
     pub words: String,
     /// When it was made (ms).
     pub at: i64,
-    pub parts: Vec<Part>,
-    /// How many issues were ever put in it: one put in after it was done
-    /// makes it another goal to be done, told again.
-    pub puts: u64,
     pub dropped: Option<Dropped>,
 }
 
@@ -73,7 +80,7 @@ pub struct Goals {
 impl Goals {
     /// The goal `issue` is of, its number, and its part there: a dropped one holds none.
     pub fn of(&self, issue: &IssueRef) -> Option<(u64, &Goal, &Part)> {
-        let kept = self.all.iter().filter(|(_, g)| g.dropped.is_none());
+        let kept = self.all.iter().filter(|(_, g)| g.kept.dropped.is_none());
         kept.flat_map(|(n, g)| g.parts.iter().map(move |p| (*n, g, p))).find(|(_, _, p)| p.issue == *issue)
     }
 
@@ -85,9 +92,10 @@ impl Goals {
 
     /// Goal `n` to change: refused, too, when it was dropped (`dropped`).
     pub fn kept(&self, n: u64) -> Result<&Goal, Rejection> {
-        match self.get(n)? {
-            Goal { dropped: Some(d), .. } => no("dropped", format!("goal {n} was dropped: {}", d.why)),
-            g => Ok(g),
+        let g = self.get(n)?;
+        match &g.kept.dropped {
+            Some(d) => no("dropped", format!("goal {n} was dropped: {}", d.why)),
+            None => Ok(g),
         }
     }
 
@@ -99,7 +107,7 @@ impl Goals {
                 let why = format!(
                     "{i} is of goal {m}, {}: an issue is of one goal or none. Take it out first: \
                      `factorium goal take {m} {i}`",
-                    g.name
+                    g.kept.name
                 );
                 return no("other_goal", why);
             }
@@ -128,10 +136,11 @@ impl Aggregate for GoalList {
     fn evolve(s: &mut Goals, event: GoalEvent) {
         match event {
             GoalEvent::GoalAdded { goal, name, words, at } => {
-                s.all.insert(goal, Goal { name, words, at, ..Goal::default() });
+                let kept = Kept { name, words, at, dropped: None };
+                s.all.insert(goal, Goal { kept, ..Goal::default() });
             }
             GoalEvent::GoalEdited { goal, name, words } => {
-                s.all.entry(goal).and_modify(|g| (g.name, g.words) = (name, words));
+                s.all.entry(goal).and_modify(|g| (g.kept.name, g.kept.words) = (name, words));
             }
             GoalEvent::IssuesPut { goal, parts } => {
                 let g = s.all.entry(goal).or_default();
@@ -149,7 +158,7 @@ impl Aggregate for GoalList {
                 s.all.entry(goal).and_modify(|g| g.parts.retain(|p| !issues.contains(&p.issue)));
             }
             GoalEvent::GoalDropped { goal, why, at } => {
-                s.all.entry(goal).and_modify(|g| g.dropped = Some(Dropped { why, at }));
+                s.all.entry(goal).and_modify(|g| g.kept.dropped = Some(Dropped { why, at }));
             }
         }
     }
@@ -194,8 +203,8 @@ pub struct Reword {
 
 command!(EditGoal, "goal.edit", GoalList, Reword, |_p| goals_id(), |s, p, now| {
     let g = s.kept(p.goal)?;
-    let name = said(p.name.as_ref().unwrap_or(&g.name), "no_name", NO_NAME)?;
-    let words = said(p.words.as_ref().unwrap_or(&g.words), "no_words", NO_WORDS)?;
+    let name = said(p.name.as_ref().unwrap_or(&g.kept.name), "no_name", NO_NAME)?;
+    let words = said(p.words.as_ref().unwrap_or(&g.kept.words), "no_words", NO_WORDS)?;
     Ok(vec![GoalEvent::GoalEdited { goal: p.goal, name, words }])
 });
 
@@ -265,11 +274,9 @@ pub enum Stand {
     UnderWay { since: i64, at: At },
     /// Landed, and its checkout cuts: in no installed cut yet, since it landed.
     Uncut { since: i64, never: Option<String> },
-    /// Landed and installed, where its checkout cuts; or its work, changing
-    /// no code, finished: the reason it closed with.
-    Finished { reason: String },
-    /// Closed, its work not done, and why.
-    Unlanded { reason: String },
+    /// Closed, with its reason. `finished`: its work done, landed (and
+    /// installed, where its checkout cuts) or changing no code.
+    Closed { finished: bool, reason: String },
 }
 
 /// What an issue under way is at.
@@ -331,15 +338,6 @@ pub struct Standing {
     pub under_way: Vec<UnderWay>,
     pub waiting: Vec<Waiting>,
     pub when: When,
-}
-
-/// What of a goal is kept, as its answer shows it.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Kept {
-    pub name: String,
-    pub words: String,
-    pub at: i64,
-    pub dropped: Option<Dropped>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -527,7 +525,7 @@ impl Facts {
             let on = IssueRef::new(&a.checkout, a.number);
             let seen = self.seen(&on)?;
             let met = match seen.stand {
-                Stand::Finished { .. } | Stand::Unlanded { .. } => true,
+                Stand::Closed { .. } => true,
                 Stand::Uncut { .. } => !a.cut,
                 _ => false,
             };
@@ -540,10 +538,13 @@ impl Facts {
     fn ahead(&self, issue: &IssueRef, path: &mut Vec<IssueRef>) -> usize {
         let Some(s) = self.seen(issue).filter(|s| matches!(s.stand, Stand::Waits)) else { return 0 };
         path.push(issue.clone());
-        let open =
-            self.unmet(s).filter(|(_, on, seen)| !matches!(seen.stand, Stand::Uncut { .. }) && !path.contains(on));
-        let open: Vec<IssueRef> = open.map(|(_, on, _)| on).collect();
-        let ahead = open.iter().map(|on| 1 + self.ahead(on, path)).max().unwrap_or(0);
+        let open = self.unmet(s).filter(|(_, _, seen)| !matches!(seen.stand, Stand::Uncut { .. }));
+        let mut ahead = 0;
+        for (_, on, _) in open {
+            if !path.contains(&on) {
+                ahead = ahead.max(1 + self.ahead(&on, path));
+            }
+        }
         path.pop();
         ahead
     }
@@ -559,7 +560,7 @@ impl Facts {
                 return Some(Cause::Circle { on });
             }
             match &self.seen(&on)?.stand {
-                Stand::Unlanded { reason } => Some(Cause::Unlanded { on, reason: reason.clone() }),
+                Stand::Closed { finished: false, reason } => Some(Cause::Unlanded { on, reason: reason.clone() }),
                 Stand::Asks(why) => Some(Cause::Person { on, why: why.clone() }),
                 Stand::Uncut { never: Some(why), .. } if a.cut => {
                     Some(Cause::Uncut { checkout: a.checkout.clone(), why: why.clone() })
@@ -616,7 +617,7 @@ impl Facts {
     fn left(&self, issue: &IssueRef, cut: bool, known: &mut BTreeMap<IssueRef, Left>) -> Result<Left, String> {
         let Some(s) = self.seen(issue) else { return Ok(Left::default()) };
         let landed = match &s.stand {
-            Stand::Finished { .. } | Stand::Unlanded { .. } => return Ok(Left::default()),
+            Stand::Closed { .. } => return Ok(Left::default()),
             Stand::Uncut { .. } if !cut => return Ok(Left::default()),
             Stand::Uncut { since, .. } => return self.cut(Left::default(), &issue.checkout, self.now - since),
             Stand::Asks(_) => return Err(format!("{issue} waits for a person")),
@@ -668,9 +669,7 @@ impl Goal {
     /// use it: every issue closed, and each that landed where its checkout
     /// cuts, installed. One with no issue yet is open.
     pub fn read(&self, n: u64, facts: &Facts) -> Standing {
-        let Goal { name, words, at, dropped, .. } = self.clone();
-        let kept = Kept { name, words, at, dropped };
-        let mut g = Standing { goal: n, kept, of: self.parts.len(), ..Standing::default() };
+        let mut g = Standing { goal: n, kept: self.kept.clone(), of: self.parts.len(), ..Standing::default() };
         for Part { issue, sees } in &self.parts {
             let Some(s) = facts.seen(issue) else { continue };
             let (issue, title, sees) = (issue.clone(), s.title.clone(), sees.clone());
@@ -686,9 +685,8 @@ impl Goal {
                 Stand::Asks(why) => g.asks.push(Asked { issue, title, why: why.clone() }),
                 Stand::UnderWay { since, at } => g.under_way.push(under_way(issue, title, sees, *at, *since)),
                 Stand::Uncut { since, .. } => g.under_way.push(under_way(issue, title, sees, At::Cut, *since)),
-                Stand::Finished { reason } | Stand::Unlanded { reason } => {
-                    let finished = !matches!(s.stand, Stand::Unlanded { .. });
-                    g.done.push(DonePart { issue, title, sees, finished, reason: reason.clone() })
+                Stand::Closed { finished, reason } => {
+                    g.done.push(DonePart { issue, title, sees, finished: *finished, reason: reason.clone() })
                 }
                 Stand::Waits => {
                     let mut on: Vec<String> = facts.unmet(s).map(|(a, ..)| a.to_string()).collect();
@@ -702,7 +700,7 @@ impl Goal {
                 }
             }
         }
-        g.state = match &self.dropped {
+        g.state = match &self.kept.dropped {
             Some(_) => State::Dropped,
             None if g.of > 0 && g.done.len() == g.of => State::Done,
             None => State::Open,

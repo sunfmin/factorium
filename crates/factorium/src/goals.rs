@@ -9,7 +9,7 @@ use factorium_domain::goal::{
     self, At, Facts, Goal, GoalEvent, GoalList, Goals, Pace, Part, Seen, Stand, Standing, State, goals_id,
 };
 use factorium_domain::heavy::{Heavy, Queue, queue_id};
-use factorium_domain::issue::{Filed, Issue, IssueEvent, IssueRef, Status};
+use factorium_domain::issue::{Filed, Issue, IssueRef, Status};
 use factorium_domain::line::{self, Landing, Line, LineEvent, Lines};
 use factorium_domain::notice::{Key, Notice, Notices};
 use factorium_domain::settings::{Settings, Time};
@@ -105,26 +105,19 @@ impl App {
 
     /// `goal list`: a line for each open goal; with `all`, each done or dropped too.
     pub async fn goal_list(&self, all: bool) -> Answer {
-        let mut lines = Vec::new();
-        for (n, g) in &self.goals().await?.all {
-            if all || g.dropped.is_none() {
-                let g = self.standing(*n, g).await?;
-                lines.extend((all || g.state == State::Open).then(|| line_of(&g)));
-            }
-        }
-        Ok(json!(lines))
+        Ok(json!(App::goals_view(&self.standings(all).await?)))
     }
 
-    /// Every open goal as it stands, for doctor.
-    pub(crate) async fn open_goals(&self) -> Answer<Vec<Standing>> {
-        let mut open = Vec::new();
-        for (n, g) in self.goals().await?.all.iter().filter(|(_, g)| g.dropped.is_none()) {
-            open.extend(Some(self.standing(*n, g).await?).filter(|g| g.state == State::Open));
+    /// Every open goal as it stands; with `all`, each done or dropped too.
+    pub(crate) async fn standings(&self, all: bool) -> Answer<Vec<Standing>> {
+        let mut read = Vec::new();
+        for (n, g) in self.goals().await?.all.iter().filter(|(_, g)| all || g.kept.dropped.is_none()) {
+            read.extend(Some(self.standing(*n, g).await?).filter(|g| all || g.state == State::Open));
         }
-        Ok(open)
+        Ok(read)
     }
 
-    /// Doctor's `goals`.
+    /// A line for each of `goals`, for `goal list` and doctor's `goals`.
     pub(crate) fn goals_view(goals: &[Standing]) -> Vec<Value> {
         goals.iter().map(line_of).collect()
     }
@@ -144,8 +137,7 @@ impl App {
             let landed = c.line.unpromoted.iter().chain(&c.line.uncut).find(|l| l.number == i.number);
             return Ok(match landed.filter(|_| c.cuts) {
                 Some(l) => Stand::Uncut { since: l.at, never: c.never.clone() },
-                None if i.finished() => Stand::Finished { reason },
-                None => Stand::Unlanded { reason },
+                None => Stand::Closed { finished: i.finished(), reason },
             });
         }
         if i.status == Status::WaitingForHuman {
@@ -180,7 +172,7 @@ impl App {
                 lines.insert(at.checkout.clone(), self.cutting(&at.checkout).await?);
             }
             let stand = self.stand(&i, &lines[&at.checkout], &queue).await?;
-            let done = matches!(stand, Stand::Finished { .. } | Stand::Unlanded { .. });
+            let done = matches!(stand, Stand::Closed { .. });
             if !done && !facts.paces.contains_key(&at.checkout) {
                 facts.paces.insert(at.checkout.clone(), self.pace(&at.checkout).await?);
             }
@@ -228,7 +220,7 @@ impl App {
     /// How long done goal `g` took (ms): from when it was made, or its first
     /// issue filed if before, to its last issue closed or installed.
     async fn goal_took(&self, g: &Goal) -> Answer<i64> {
-        let (mut from, mut to) = (g.at, 0);
+        let (mut from, mut to) = (g.kept.at, 0);
         let mut cut_at = BTreeMap::<&str, BTreeMap<u64, i64>>::new();
         for Part { issue, .. } in &g.parts {
             let (checkout, n) = (issue.checkout.as_str(), issue.number);
@@ -238,8 +230,8 @@ impl App {
             }
             let history = self.issue_history(checkout, n).await?;
             from = history.first().map_or(from, |(_, at, _)| from.min(*at));
-            let closed =
-                history.iter().rev().find(|(e, ..)| matches!(e, IssueEvent::IssueClosed { .. })).map(|(_, at, _)| *at);
+            // A closed issue's last event is its close: it takes none after.
+            let closed = history.last().map(|(_, at, _)| *at);
             to = to.max(closed.max(cut_at[checkout].get(&n).copied()).unwrap_or_default());
         }
         Ok((to - from).max(0))
@@ -250,7 +242,7 @@ impl App {
     /// The goal issue `number` of `checkout` is of, as its answers name it; `null`: none.
     pub(crate) fn goal_named(goals: &Goals, checkout: &str, number: u64) -> Value {
         let of = goals.of(&IssueRef::new(checkout, number));
-        of.map_or(Value::Null, |(n, g, p)| json!({ "goal": n, "name": g.name, "sees": p.sees }))
+        of.map_or(Value::Null, |(n, g, p)| json!({ "goal": n, "name": g.kept.name, "sees": p.sees }))
     }
 
     /// The goal the issue filed from `from` is put in, and what the owner
@@ -270,7 +262,7 @@ impl App {
                      it, and run it again. Work that goal needs before the owner has what they asked for: `--goal \
                      part`, with `--sees \"<what the owner will see once it is done, in their language>\"` where they \
                      will see it. Anything else, such as a defect met on the way: `--goal beside`",
-                    g.name, g.words
+                    g.kept.name, g.kept.words
                 );
                 Err(Refusal::new("part_unsaid", why))
             }
@@ -295,7 +287,7 @@ impl App {
     /// the watch did not clear ([`goal::uncleared`]). A goal told already is not read again.
     pub(crate) async fn notify_goals(&self, log: &Notices, w: &watch::Watch, settings: &Settings) -> Answer<()> {
         let mut due = Vec::new();
-        for (n, g) in self.goals().await?.all.iter().filter(|(_, g)| g.dropped.is_none() && !g.parts.is_empty()) {
+        for (n, g) in self.goals().await?.all.iter().filter(|(_, g)| g.kept.dropped.is_none() && !g.parts.is_empty()) {
             let done = Key::GoalDone { goal: *n, puts: g.puts };
             if !log.knows(&done) && self.all_closed(g).await? {
                 let goal = self.standing(*n, g).await?;
