@@ -1,4 +1,4 @@
-# How factorium gates and cuts itself (the fields: crates/domain/src/declared.rs).
+# How factorium gates and cuts itself (every key: `factorium help factorium-toml`).
 
 [gate]
 fast = "./gate.sh"

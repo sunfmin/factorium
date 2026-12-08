@@ -17,6 +17,9 @@ macro_rules! at_once {
     };
 }
 
+// The command line's topics, compiled in `manual`, name it.
+agent_help::binary!("factorium");
+
 mod fixture;
 
 mod accounts;
