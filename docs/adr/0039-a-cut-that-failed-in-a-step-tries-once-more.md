@@ -25,9 +25,10 @@ of these became a watch round and a cut by hand.
   already reads it back (ADR 0012).
 - A retry is the next cut from the same base commit, whatever its version,
   so a step that pushed its own tag earns no second retry.
-- The retry is factorium's, not a loop in `packaging/release.sh`: that script is
-  copied across many repos, and a loop there would hold the heavy queue
-  while it waits.
+- The retry is factorium's, whatever the step and why it failed. Inside its
+  one turn in the heavy queue, `packaging/release.sh` also dispatches again a
+  run that got no runner (ADR 0004), which saves the build and the wait for
+  `cut_retry`; its bound keeps it from holding the queue longer than a cut may.
 
 ## Consequences
 
