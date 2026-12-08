@@ -1,0 +1,16 @@
+{
+  "tree": "9bee7b7fe59b87a7e6ffda12745a7ccea3606072+b74febd84814b7e9",
+  "picker": "codex:01a255bb-eea4-7922-93ac-aba0c47188ab:default",
+  "author": "claude-code:83b35712-c042-55d8-b4f1-0f13c9f0faf5:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/cli.rs:44:42: replace / with % in manual",
+        "why": "The doctor help test checks the lifetime of the returned-resource finding, leaving the memory-guard finding’s lifetime unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 22
+}
