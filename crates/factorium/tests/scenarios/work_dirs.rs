@@ -222,3 +222,126 @@ async fn a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_
     w.lands("web", 2, "b").await;
     assert!(kept.is_file());
 }
+
+/// What Orca says once every path of the name `slug` is taken.
+fn no_path(slug: &str) -> String {
+    format!("Could not find an available worktree path for \"{slug}\"")
+}
+
+#[tokio::test]
+async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_names_it() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.checkout("api").await;
+    w.kit().await;
+    for c in ["web", "api"] {
+        w.app.issue_add(c, "a", "body", false, &[]).await.unwrap();
+        w.tick().await;
+    }
+    for c in ["web", "api"] {
+        w.done(&w.worker_on(c, 1).await, "a", "x").await;
+    }
+    let taken = w.names_taken("landing-web");
+    // Both are merged beside the ticks; the next tick finds web's had no work dir.
+    w.tick_alone().await;
+    assert!(w.app.stackings_ended().await);
+    w.app.issue_add("api", "b", "body", false, &[]).await.unwrap();
+    let t = w.tick_alone().await;
+    let line = t.line().expect("logged");
+    assert!(line.contains("Could not find an available worktree path"), "in the tick's record: {line}");
+    assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some("api#2".into()), "{t:?}");
+    let doctor = w.doctor().await;
+    let landing = doctor["landing"].as_array().unwrap();
+    let api = landing.iter().find(|l| l["issue"] == "api#1").expect("api#1 is landing");
+    assert_eq!(api["stack"]["depth"], 1, "its gate is asked for in the same tick: {api}");
+    let found = w.finding("failing:web").await.expect("doctor names web");
+    let what = found["what"].as_str().unwrap();
+    assert!(what.contains("web") && what.contains("landing") && what.contains(&no_path("landing-web")), "{what}");
+    assert_eq!(w.finding("failing:api").await, None);
+
+    // While it is tried again beside the ticks, it stands.
+    w.tick_alone().await;
+    assert!(w.finding("failing:web").await.is_some(), "it stands while the next try runs");
+    let t = w.until_landed().await;
+    assert_eq!(t.landed[0]["landed"], "api#1", "{:?}", t.landed);
+
+    taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    let t = w.until_landed().await;
+    assert_eq!(t.landed[0]["landed"], "web#1", "{:?}", t.landed);
+    assert_eq!(w.finding("failing:web").await, None, "gone once its landing is stacked");
+}
+
+#[tokio::test]
+async fn idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start() {
+    let w = World::new();
+    w.kit().await;
+    for c in ["api", "web"] {
+        let path = w.checkout(c).await;
+        let _ = std::fs::remove_dir_all(w.dir.join("by-hand"));
+        w.push_by_hand(c, "main", "factorium.toml", "[idle]\nsteps = [\"true\"]\nevery = 3600\nlimit = 60\n");
+        w.git(&path, &["fetch", "-q", "origin"]).unwrap();
+    }
+    w.names_taken("idle-api");
+    let t = w.tick_alone().await;
+    assert!(t.idle.iter().any(|v| v["idle"] == "web" && v["started"] == true), "{t:?}");
+    let found = w.finding("failing:api").await.expect("doctor names api");
+    assert!(found["what"].as_str().unwrap().contains(&no_path("idle-api")), "{found}");
+}
+
+/// `web`, whose base ignores `.slimfit/out/`, one landing landed: where its work dir was.
+async fn landed_once(w: &World) -> PathBuf {
+    let web = w.checkout("web").await;
+    w.kit().await;
+    let by_hand = w.push_by_hand("web", "main", ".gitignore", ".slimfit/out/\n");
+    w.git(&by_hand, &["push", "-q", "origin", "main:proving"]).unwrap();
+    w.git(&web, &["fetch", "-q", "origin"]).unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    w.lands("web", 1, "a").await;
+    let at = w.dir.join("worktrees/landing-web");
+    assert!(w.host.orca.removed.lock().unwrap().contains(&at) && !at.exists(), "removed once it landed");
+    at
+}
+
+/// A process its gate left running writes `file` at the path of a work dir removed, `at`.
+fn comes_back(at: &Path, file: &str) {
+    let file = at.join(file);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "x").unwrap();
+}
+
+#[tokio::test]
+async fn a_removed_work_dir_whose_path_comes_back_with_only_ignored_files_is_swept() {
+    let w = World::new();
+    let at = landed_once(&w).await;
+    let numbered = at.with_file_name("landing-web-2-17");
+    for d in [&at, &numbered] {
+        comes_back(d, ".slimfit/out/a.profraw");
+    }
+    let t = w.tick_alone().await;
+    assert!(!at.exists() && !numbered.exists(), "{:?}", t.work_dirs);
+    let removed: Vec<_> = t.work_dirs.iter().filter(|d| d["removed"] == true).map(|d| d["path"].clone()).collect();
+    assert_eq!(removed, [at.display().to_string(), numbered.display().to_string()], "{:?}", t.work_dirs);
+}
+
+#[tokio::test]
+async fn a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_or_another_name_is_left() {
+    let w = World::new();
+    let at = landed_once(&w).await;
+    comes_back(&at, ".slimfit/out/a.profraw");
+    comes_back(&at, ".slimfit/notes.txt");
+    // A worktree of the repo Orca does not list, all its own files ignored or tracked.
+    let live = at.with_file_name("landing-web-2");
+    w.git(&w.dir.join("repos/web"), &["worktree", "add", "-q", "--detach", &live.to_string_lossy()]).unwrap();
+    // Not named as a work dir is.
+    let others = ["landing-web-old", "landing-webby", "landing-web-2-3-4"].map(|n| at.with_file_name(n));
+    others.iter().for_each(|d| comes_back(d, ".slimfit/out/a.profraw"));
+    let t = w.tick_alone().await;
+    assert_eq!(t.work_dirs, Vec::<Value>::new());
+    assert!(at.join(".slimfit/out/a.profraw").exists(), "left whole");
+    assert!(live.join("README").exists() && others.iter().all(|d| d.exists()));
+    let keys: Vec<String> = w.finding_keys().await.into_iter().filter(|k| k.starts_with("work_dir:")).collect();
+    assert_eq!(keys, [format!("work_dir:{}", at.display())]);
+    let found = w.finding(&keys[0]).await.unwrap();
+    assert!(found["what"].as_str().unwrap().contains(".slimfit/notes.txt"), "{found}");
+}

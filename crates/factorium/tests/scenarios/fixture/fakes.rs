@@ -173,8 +173,15 @@ fn answer(result: Value) -> Said {
 }
 
 fn error(code: &str) -> Said {
-    said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": code, "message": code } }))
+    error_saying(code, code)
 }
+
+fn error_saying(code: &str, message: &str) -> Said {
+    said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": code, "message": message } }))
+}
+
+/// How many paths Orca tries for a worktree's name, `<name>` then `<name>-2` up, before it refuses.
+pub const ORCA_NAMES: u32 = 100;
 
 /// The value after `--name` in `args`.
 fn flag<'a>(args: &[&'a str], name: &str) -> &'a str {
@@ -311,7 +318,12 @@ impl FakeOrca {
                     .is_ok();
                     (!root.join("worktrees").join(format!("{slug}{s}")).exists() && !taken).then_some(s)
                 };
-                let suffix = (1..).find_map(free).unwrap();
+                let Some(suffix) = (1..=ORCA_NAMES).find_map(free) else {
+                    let message = format!(
+                        "Could not find an available worktree path for \"{slug}\". Pick a different worktree name."
+                    );
+                    return error_saying("runtime_error", &message);
+                };
                 let path = root.join("worktrees").join(format!("{slug}{suffix}"));
                 let (branch, sha) = (format!("{}{suffix}", flag(args, "--branch")), flag(args, "--base-branch"));
                 let branch = branch.as_str();
@@ -375,8 +387,7 @@ impl FakeOrca {
                         "Refusing to delete worktree because it contains another registered worktree: {}",
                         inner.display()
                     );
-                    let error = json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": "refused", "message": message } });
-                    return said(false, error);
+                    return error_saying("refused", &message);
                 }
                 if path.exists()
                     && let Err(e) = git_of(root, &path, &["worktree", "remove", "--force", &path.to_string_lossy()])

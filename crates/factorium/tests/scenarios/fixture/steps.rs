@@ -55,6 +55,18 @@ impl World {
         clone
     }
 
+    /// Directories that are no worktree at every path Orca tries for the name `slug`, each
+    /// holding a file git does not ignore: no work dir of that name can be made.
+    pub fn names_taken(&self, slug: &str) -> Vec<PathBuf> {
+        let at = |n| self.dir.join("worktrees").join(if n == 1 { slug.to_string() } else { format!("{slug}-{n}") });
+        let taken: Vec<PathBuf> = (1..=super::ORCA_NAMES).map(at).filter(|d| !d.exists()).collect();
+        for d in &taken {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("notes.txt"), "x").unwrap();
+        }
+        taken
+    }
+
     /// The next push to repo `name`'s remote takes effect and its answer is
     /// lost: the remote ends its side once the refs are updated, before it
     /// reports them, as a dropped connection does.

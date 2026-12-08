@@ -374,6 +374,39 @@ impl Git {
         Ok(!self.run(&["status", "--porcelain", "--untracked-files=normal"])?.is_empty())
     }
 
+    /// What `dir` holds that this repo's ignore rules do not cover, as its work tree has them: the
+    /// first such path, relative to `dir`, read as if `dir` were the work tree; `None`: every file
+    /// there is ignored. Tracked or not here makes no difference.
+    pub fn unignored(&self, dir: &Path) -> Result<Option<String>, String> {
+        // Each path opens with `./`: git reads none as a pathspec's magic.
+        let mut within = vec!["./".to_string()];
+        while let Some(at) = within.pop() {
+            let mut paths = Vec::new();
+            for e in std::fs::read_dir(dir.join(&at)).map_err(|e| format!("{}: {e}", dir.join(&at).display()))? {
+                let e = e.map_err(|e| e.to_string())?;
+                // A dir is told by its slash, as the path need not be here: an ignored one is not read.
+                let slash = if e.file_type().map_err(|e| e.to_string())?.is_dir() { "/" } else { "" };
+                paths.push(format!("{at}{}{slash}", e.file_name().to_string_lossy()));
+            }
+            if paths.is_empty() {
+                continue;
+            }
+            paths.sort();
+            let mut args = vec!["-c", "core.quotePath=false", "check-ignore", "--no-index", "--"];
+            args.extend(paths.iter().map(String::as_str));
+            // 1: none of them is ignored.
+            let (_, said) = self.run_coded(&args, &[], Some(1))?;
+            let ignored: std::collections::BTreeSet<&str> = said.lines().collect();
+            for p in paths.iter().filter(|p| !ignored.contains(p.as_str())) {
+                if !p.ends_with('/') {
+                    return Ok(Some(p["./".len()..].to_string()));
+                }
+                within.push(p.clone());
+            }
+        }
+        Ok(None)
+    }
+
     /// The commits of `head` not in `base`, newest first, one line each.
     pub fn commits(&self, base: &str, head: &str) -> Result<Vec<String>, String> {
         let log = self.run(&["log", "--oneline", "--no-decorate", &format!("{base}..{head}")])?;

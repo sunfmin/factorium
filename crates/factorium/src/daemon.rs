@@ -14,9 +14,9 @@ mod start;
 use factorium_domain::admission;
 use factorium_domain::bump;
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::{self, NoteTick, Step, Steps, Ticked};
+use factorium_domain::daemon::{self, Daemons, Failed, NoteTick, Step, Steps, Ticked};
 use factorium_domain::issue::{Author, Edit};
-use factorium_domain::line::Lines;
+use factorium_domain::line::{Lines, Move};
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use factorium_domain::tracker::{self, WorkerRow};
@@ -104,6 +104,8 @@ tick! {
     /// --no-landing`), with its evidence.
     finished: Vec<Value> => merged quiet,
     lines: Vec<Value> => merged logged,
+    /// Each checkout's landings, promotion, cut or idle work it could not carry on, and why.
+    failed: Vec<Failed> => merged logged,
     /// Idle work that ended, yielded or started.
     idle: Vec<Value> => merged logged,
     started: Option<Value> => merged logged,
@@ -161,6 +163,27 @@ impl Tick {
     }
 }
 
+/// `did`, of `checkout`'s job of `kind`: its error is kept in `failed` as that checkout's outcome,
+/// and the pass goes on. An error of the store fails the pass.
+pub(crate) fn contained<T>(
+    failed: &mut Vec<Failed>,
+    kind: LineDir,
+    checkout: &str,
+    did: Answer<T>,
+) -> Answer<Option<T>> {
+    match did {
+        Ok(did) => Ok(Some(did)),
+        Err(e) if e.of_store() => Err(e),
+        Err(e) => {
+            let one = Failed { checkout: checkout.into(), kind: kind.name().into(), error: e.to_string() };
+            if !failed.contains(&one) {
+                failed.push(one);
+            }
+            Ok(None)
+        }
+    }
+}
+
 /// A tick's last step: whether to swap to the linked binary, and its proof.
 const PROVING: &str = "proving the binary";
 
@@ -196,7 +219,11 @@ impl App {
             (t.at, t.first, t.took_ms, t.slow) = (start, first, took_ms, slow.is_some());
             (t.steps, t.longest) = (steps.all, longest);
         }
-        let noted = self.submit::<NoteTick>(Ticked { error, slow }).await;
+        let failed = match &done {
+            Ok(t) => Some(self.failed_still(&t.failed).await),
+            Err(_) => None,
+        };
+        let noted = self.submit::<NoteTick>(Ticked { error, slow, failed }).await;
         if done.is_err() || noted.is_err() {
             let settings = self.settings().await.unwrap_or_default();
             if let Err(e) = self.look_if_due(&settings).await {
@@ -205,6 +232,20 @@ impl App {
             }
         }
         noted.and(done)
+    }
+
+    /// What a tick that could not carry on `now` leaves standing: that, and what the one before it
+    /// could not whose next try runs beside the ticks, its outcome not known yet.
+    async fn failed_still(&self, now: &[Failed]) -> Vec<Failed> {
+        let before = self.state::<Daemons>(daemon::daemon_id()).await.unwrap_or_default().failed;
+        let tried = |f: &Failed| match LineDir::ALL.into_iter().find(|k| k.name() == f.kind) {
+            Some(LineDir::Landing) => self.stacking(&f.checkout),
+            Some(LineDir::Promotion) => self.runs(&f.checkout, Move::Promote),
+            Some(LineDir::Cut) => self.runs(&f.checkout, Move::Cut),
+            Some(LineDir::Idle) | None => false,
+        };
+        let same = |f: &Failed| now.iter().any(|n| (&n.checkout, &n.kind) == (&f.checkout, &f.kind));
+        before.into_iter().filter(|f| !same(f) && tried(f)).chain(now.iter().cloned()).collect()
     }
 
     async fn pass(&self, steps: &mut Steps) -> Answer<Tick> {
@@ -232,6 +273,7 @@ impl App {
         let checkouts = self.listed().await?;
         let lines = self.asking_once(self.lines(&checkouts, &mut live)).await?;
         (t.landed, t.lines, t.fetched, t.moves) = (lines.landed, lines.lines, lines.fetched, lines.moves);
+        t.failed = lines.failed;
         steps.begin("bumps", self.now());
         t.bumped = self.bumps(&checkouts).await?;
         steps.begin("reading the host", self.now());
@@ -264,13 +306,13 @@ impl App {
         }
         steps.begin("idle work's start", self.now());
         // Idle work, once the lines and the workers have what they need.
-        t.idle.extend(self.idle_start(&checkouts, &load, &settings, &live).await?);
+        t.idle.extend(self.idle_start(&checkouts, &load, &settings, &live, &mut t.failed).await?);
         if admission::disk_short(&load.reading(), &settings) {
             self.reclaim();
         }
         steps.begin("sweeping work dirs", self.now());
         // After every job this tick asked for asked: what none asked for is left over.
-        t.work_dirs = self.sweep_work_dirs();
+        t.work_dirs = self.sweep_work_dirs(&checkouts);
         steps.begin("resuming parked workers", self.now());
         t.resumed = self.resume_parked(&live).await?;
         steps.begin("the watch's look", self.now());

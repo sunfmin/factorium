@@ -29,13 +29,13 @@ mod stack;
 pub(crate) use cut::Finishing as CutFinishing;
 pub(crate) use fetch::Fetched;
 use moves::{Doing, Phase, Ticket};
-pub(crate) use moves::{Flight, in_flight};
+pub(crate) use moves::{Flight, held, in_flight};
 pub(crate) use mutants::Listing;
 pub(crate) use push::{PromotionPush, StackPush};
 pub(crate) use stack::Merging;
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::{Step, Steps};
+use factorium_domain::daemon::{Failed, Step, Steps};
 use factorium_domain::declared::Gating;
 use factorium_domain::doctor::Stuck;
 use factorium_domain::heavy::Ends;
@@ -50,6 +50,7 @@ use factorium_host::{Git, Lag, NoMerge};
 use factum::Uuid;
 use serde_json::{Value, json};
 
+use crate::daemon::contained;
 use crate::gate::{At, Gated};
 use crate::heavy::{Done, OnEnded, Took};
 use crate::{Answer, App, LineDir, Want, fail};
@@ -161,6 +162,8 @@ pub(crate) struct Pass {
     pub landed: Vec<Value>,
     /// Every other move that finished, was carried or failed, and each base that followed.
     pub lines: Vec<Value>,
+    /// Each checkout's move that failed, and why: the pass went on without it.
+    pub failed: Vec<Failed>,
     /// Each checkout's fetch, with its ms.
     pub fetched: Vec<Fetched>,
     /// Each move that took [`MOVE_KEPT_MS`] or more, with its ms, in order.
@@ -182,51 +185,61 @@ impl App {
     /// whose move of that checkout runs on ([`App::runs`]); then its local base following origin's
     /// as last fetched, whatever left it behind. Answers what landed, what else moved, each
     /// fetch, and each move that took [`MOVE_KEPT_MS`] or more. `live`: the pass's live
-    /// workers, read again here once the landings changed them.
+    /// workers, read again here once the landings changed them. A move that fails is its checkout's
+    /// outcome alone ([`contained`]): every other goes on.
     pub(crate) async fn lines(&self, checkouts: &[Checkout], live: &mut Vec<WorkerRow>) -> Answer<Pass> {
         let fetched = self.fetch_lines(checkouts, live).await?;
         let listed = self.listings_ended();
         let (mut landed, mut lines, mut moves) = (Vec::new(), Vec::new(), Steps::at(self.now()));
+        let mut failed = Vec::new();
         for (moving, ended) in self.beside::<Moving>(|_| true, false).await? {
-            let what = format!("finishing the {} of {}", moving.kind().name(), moving.checkout);
-            let promotes = moving.kind() == LineDir::Promotion;
-            let ticket = promotes.then(|| self.move_gated(&moving.checkout, Move::Promote)).flatten();
-            lines.extend(self.gate_finish(moving, GateEnded::Beside(ended), ticket).await?.ok());
+            let (kind, checkout) = (moving.kind(), moving.checkout.clone());
+            let what = format!("finishing the {} of {checkout}", kind.name());
+            let promotes = kind == LineDir::Promotion;
+            let ticket = promotes.then(|| self.move_gated(&checkout, Move::Promote)).flatten();
+            let did = self.gate_finish(moving, GateEnded::Beside(ended), ticket).await;
+            lines.extend(contained(&mut failed, kind, &checkout, did)?.and_then(Did::ok));
             moves.ended(&what, self.now());
         }
         for (cutting, ended) in self.beside::<cut::Cutting>(|_| true, false).await? {
-            let what = format!("finishing the cut of {}", cutting.checkout);
-            let ticket = self.move_gated(&cutting.checkout, Move::Cut);
-            lines.extend(self.cut_finish(cutting, ended.map(|d| d.rans), ticket).await?.ok());
+            let checkout = cutting.checkout.clone();
+            let what = format!("finishing the cut of {checkout}");
+            let ticket = self.move_gated(&checkout, Move::Cut);
+            let did = self.cut_finish(cutting, ended.map(|d| d.rans), ticket).await;
+            lines.extend(contained(&mut failed, LineDir::Cut, &checkout, did)?.and_then(Did::ok));
             moves.ended(&what, self.now());
         }
-        lines.extend(self.cuts_finished().await?);
+        self.cuts_finished(&mut lines, &mut failed).await?;
         moves.ended("the cuts finished", self.now());
-        lines.extend(self.promotions_pushed().await?);
+        self.promotions_pushed(&mut lines, &mut failed).await?;
         moves.ended("the promotions pushed", self.now());
         for c in checkouts {
-            landed.extend(self.landings(c, live).await?);
+            let did = self.landings(c, live, &mut landed).await;
+            contained(&mut failed, LineDir::Landing, &c.name, did)?;
             moves.ended(&format!("the landings of {}", c.name), self.now());
         }
         // Read again: the landings ended the workers that landed and sent back to work those
         // red; the landings waiting their turn and a checkout's idleness are judged by what is left.
         *live = self.live_workers().await?;
         // Once proving moved: a landing not stacked that no longer merges onto the tip leaves the line.
-        landed.extend(self.check_waiting(checkouts, live).await?);
+        for c in checkouts {
+            let did = self.check_waiting(c, live, &mut landed).await;
+            contained(&mut failed, LineDir::Landing, &c.name, did)?;
+        }
         moves.ended("the landings waiting their turn", self.now());
         for c in checkouts {
-            for mv in [Move::Promote, Move::Cut] {
+            for (mv, kind) in [(Move::Promote, LineDir::Promotion), (Move::Cut, LineDir::Cut)] {
                 if !self.runs(&c.name, mv) {
-                    lines.extend(self.carry(c, mv, false, live).await?.ok());
+                    let did = self.carry(c, mv, false, live).await;
+                    lines.extend(contained(&mut failed, kind, &c.name, did)?.and_then(Did::ok));
                 }
-                let what = if mv == Move::Cut { "cut" } else { "promotion" };
-                moves.ended(&format!("the {what} of {}", c.name), self.now());
+                moves.ended(&format!("the {} of {}", kind.name(), c.name), self.now());
             }
             lines.extend(follow_base(c, &self.host.git(&c.path), &c.fetched_base()));
         }
         self.listings_unread(&listed);
         let moves = moves.all.into_iter().filter(|m| m.ms >= MOVE_KEPT_MS).collect();
-        Ok(Pass { landed, lines, fetched, moves })
+        Ok(Pass { landed, lines, failed, fetched, moves })
     }
 
     /// Gates `moving` of `c` and, once its gate answered, finishes it ([`App::gate_finish`]): now, when
@@ -336,46 +349,42 @@ impl App {
         }
     }
 
-    /// Checks each landing that waits its turn (asked, not in its checkout's stack)
-    /// for its merge onto its checkout's proving tip, unless its branch and the tip are as when
-    /// it last merged: red now, each that does not merge (factorium#307). Those asking among `live`.
-    async fn check_waiting(&self, checkouts: &[Checkout], live: &[WorkerRow]) -> Answer<Vec<Value>> {
-        let asks: Vec<_> = live.iter().filter(|w| w.state.status == w::Status::Landing).collect();
-        let mut reds = Vec::new();
-        for c in checkouts {
-            let stack = self.state::<Stacks>(stack_id(&c.name)).await?;
-            // One being stacked beside the ticks is checked by its merge there.
-            let waits =
-                |a: &&&WorkerRow| a.checkout == c.name && stack.of(a.worker).is_none() && !self.merging(a.worker);
-            let mut waiting = asks.iter().filter(waits).peekable();
-            if waiting.peek().is_none() {
+    /// Checks each landing of `c` that waits its turn (asked, not in its stack)
+    /// for its merge onto its proving tip, unless its branch and the tip are as when
+    /// it last merged: red now, each that does not merge (factorium#307), added to `reds`. Those
+    /// asking among `live`.
+    async fn check_waiting(&self, c: &Checkout, live: &[WorkerRow], reds: &mut Vec<Value>) -> Answer<()> {
+        let asks = live.iter().filter(|w| w.checkout == c.name && w.state.status == w::Status::Landing);
+        let stack = self.state::<Stacks>(stack_id(&c.name)).await?;
+        // One being stacked beside the ticks is checked by its merge there.
+        let mut waiting = asks.filter(|a| stack.of(a.worker).is_none() && !self.merging(a.worker)).peekable();
+        if waiting.peek().is_none() {
+            return Ok(());
+        }
+        let git = self.host.git(&c.path);
+        // While a push of its stack runs beside the ticks, the tip it requires: the fetch, or
+        // the push itself, may show the tip it moved before a tick recorded what it landed,
+        // and a red against that would be told ahead of that landing.
+        let fetched = self.fetched(c, &git, &c.proving)?;
+        let tip = self.stack_pushing_from(&c.name).unwrap_or(fetched);
+        let records = crate::declared_at(&git, &tip)?.gate.regenerated;
+        for worker in waiting.map(|a| a.worker) {
+            let wk = self.state::<Workers>(worker).await?;
+            let Some(st) = wk.started.as_ref() else { continue };
+            let head = git.sha(&st.branch).map_err(fail("git"))?;
+            let at = (tip.clone(), head);
+            if self.memory.lock().unwrap().merges.get(&worker) == Some(&at) {
                 continue;
             }
-            let git = self.host.git(&c.path);
-            // While a push of its stack runs beside the ticks, the tip it requires: the fetch, or
-            // the push itself, may show the tip it moved before a tick recorded what it landed,
-            // and a red against that would be told ahead of that landing.
-            let fetched = self.fetched(c, &git, &c.proving)?;
-            let tip = self.stack_pushing_from(&c.name).unwrap_or(fetched);
-            let records = crate::declared_at(&git, &tip)?.gate.regenerated;
-            for worker in waiting.map(|a| a.worker) {
-                let wk = self.state::<Workers>(worker).await?;
-                let Some(st) = wk.started.as_ref() else { continue };
-                let head = git.sha(&st.branch).map_err(fail("git"))?;
-                let at = (tip.clone(), head);
-                if self.memory.lock().unwrap().merges.get(&worker) == Some(&at) {
-                    continue;
+            match git.merges(&tip, &st.branch, &records) {
+                Ok(()) => {
+                    self.submit::<w::NoteMergeChecked>(w::Checked { worker, tip: tip.clone() }).await?;
+                    self.memory.lock().unwrap().merges.insert(worker, at);
                 }
-                match git.merges(&tip, &st.branch, &records) {
-                    Ok(()) => {
-                        self.submit::<w::NoteMergeChecked>(w::Checked { worker, tip: tip.clone() }).await?;
-                        self.memory.lock().unwrap().merges.insert(worker, at);
-                    }
-                    Err(e) => reds.push(self.not_merging(&git, worker, &wk, &tip, e).await?),
-                }
+                Err(e) => reds.push(self.not_merging(&git, worker, &wk, &tip, e).await?),
             }
         }
-        Ok(reds)
+        Ok(())
     }
 
     /// The red of `worker`, `wk`, whose branch does not merge onto the proving `tip` of the

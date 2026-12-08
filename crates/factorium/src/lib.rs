@@ -86,6 +86,13 @@ impl Refusal {
     }
 }
 
+impl Refusal {
+    /// Whether the store itself failed, or what it holds does not read: no one checkout's error.
+    fn of_store(&self) -> bool {
+        matches!(self.code.as_str(), "store" | "bad_state" | "bad_row")
+    }
+}
+
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.code, self.message)

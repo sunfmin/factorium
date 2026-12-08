@@ -5,6 +5,7 @@
 //! kind starts there: its stack is not looked at, no promotion is carried ([`App::runs`]).
 
 use factorium_domain::checkout::Checkout;
+use factorium_domain::daemon::Failed;
 use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, RecordLanding};
 use factorium_domain::stack::{LandStack, OfLayer, Push};
@@ -14,8 +15,9 @@ use serde_json::{Value, json};
 
 use super::{Did, follow_base};
 use crate::beside::{Task, Work};
+use crate::daemon::contained;
 use crate::life::End;
-use crate::{Answer, App};
+use crate::{Answer, App, LineDir};
 
 /// The push of `checkout`'s stack running beside the ticks, of what lands.
 pub(crate) struct StackPush {
@@ -124,14 +126,15 @@ impl App {
     }
 
     /// Each promotion whose pushes ended beside the ticks, recorded as they answered
-    /// ([`App::promotion_pushed`]).
-    pub(super) async fn promotions_pushed(&self) -> Answer<Vec<Value>> {
-        let mut did = Vec::new();
+    /// ([`App::promotion_pushed`]); one whose record is refused is kept in `failed`. Adds what each did to `did`.
+    pub(super) async fn promotions_pushed(&self, did: &mut Vec<Value>, failed: &mut Vec<Failed>) -> Answer<()> {
         // Each holds its ticket until it is recorded.
         for (_ticket, p) in self.pushes_ended() {
-            did.extend(self.promotion_pushed(p).await?.ok());
+            let checkout = p.promotion.checkout.clone();
+            let pushed = self.promotion_pushed(p).await;
+            did.extend(contained(failed, LineDir::Promotion, &checkout, pushed)?.and_then(Did::ok));
         }
-        Ok(did)
+        Ok(())
     }
 
     /// `p`, a promotion's pushes, recorded once they ended: promoted, its local base following;

@@ -47,6 +47,8 @@ pub struct Seen {
     /// The line's work dirs whose job is gone, kept as they hold commits
     /// found nowhere else.
     pub kept_dirs: Vec<KeptDir>,
+    /// Directories left at the paths of the line's work dirs that the sweep does not remove.
+    pub left_dirs: Vec<LeftDir>,
     /// Why stablehand, the accounts' one home, cannot be asked which account
     /// a session starts on, if it cannot: no worker starts then.
     pub stablehand: Option<StablehandSeen>,
@@ -81,6 +83,15 @@ pub struct KeptDir {
     pub name: String,
     pub path: String,
     pub commits: Vec<String>,
+}
+
+/// A directory at a path of `checkout`'s work dirs that is no worktree, and why the sweep leaves
+/// it: each takes one of the names Orca tries for the next work dir.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LeftDir {
+    pub checkout: String,
+    pub path: String,
+    pub why: String,
 }
 
 /// A worker's worktree that no open issue's attempt owns, and why.
@@ -379,6 +390,17 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
                 "keep what you need of it on a branch (`git -C {path} branch <name> HEAD`), then remove it: \
                  `orca worktree rm --worktree path:{path} --force`"
             ),
+        ));
+    }
+    for LeftDir { checkout, path, why } in &seen.left_dirs {
+        f.push(Found::new(
+            format!("work_dir:{path}"),
+            format!(
+                "{path} is named as a work dir of {checkout} and is no worktree: something wrote there after its job \
+                 ended. The sweep leaves it, as {why}"
+            ),
+            "keep what you need of it and remove it; find what writes there once the job is over (a process its gate \
+             left running). Orca makes no work dir once every path it tries is taken",
         ));
     }
     for Unrecorded { worker, issue, harness, home, worktree } in &seen.unrecorded {

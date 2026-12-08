@@ -13,6 +13,7 @@
 //! it too yields to nothing, and is recorded and files its tasks the same way.
 
 use factorium_domain::checkout::Checkout;
+use factorium_domain::daemon::Failed;
 use factorium_domain::heavy::{self, Heavy, queue_id};
 use factorium_domain::idle::{self, Idles, List, Plan, RecordIdle, Run, idle_id};
 use factorium_domain::issue::{Claimant, Edit, Open};
@@ -22,6 +23,7 @@ use factorium_host::Ran;
 use factum::Value;
 use serde_json::json;
 
+use crate::daemon::contained;
 use crate::heavy::{Job, OnEnded, Took, Turn};
 use crate::load::Load;
 use crate::{Answer, App, LineDir, Refusal, fail};
@@ -156,13 +158,15 @@ impl App {
     /// on here (`checkout edit --no-idle` turns it off), if none runs: due
     /// `every` after the last run while the host is idle, or sooner once the
     /// base moved past a red last run's tip, or its tasks alone
-    /// once overdue by `tasks_bound`, idle or not, while the tasks window is open.
+    /// once overdue by `tasks_bound`, idle or not, while the tasks window is open. One whose base or
+    /// work dir fails is kept in `failed`, and the next due is started.
     pub(crate) async fn idle_start(
         &self,
         checkouts: &[Checkout],
         load: &Load,
         settings: &Settings,
         live: &[WorkerRow],
+        failed: &mut Vec<Failed>,
     ) -> Answer<Option<Value>> {
         // One at a time: `factorium idle`'s too, run in a process of its own.
         if self.beside_runs::<Running>(|_| true) || idle::queued(&load.queue).is_some() {
@@ -191,17 +195,23 @@ impl App {
                 due.push((state.last.map_or(i64::MIN, |r| r.at), c, overdue && !idle));
             }
         }
-        let Some((_, c, overdue)) = due.into_iter().min_by_key(|(at, ..)| *at) else { return Ok(None) };
-        let Some(idle) = self.idle_ready(c, overdue).await? else { return Ok(None) };
-        let (checkout, tip, dir, steps) =
-            (idle.checkout.clone(), idle.tip.clone(), idle.dir.clone(), idle.steps.clone());
-        let job = Job::idle(&checkout, &dir, &steps, idle.limit);
-        let turn = Turn::Beside { key: None, yields: !overdue, of: Box::new(idle) };
-        if let Took::Waits = self.heavy(job, turn).await? {
-            let _ = self.work_dir_done(LineDir::Idle, &checkout, &dir);
-            return Ok(None);
+        due.sort_by_key(|(at, ..)| *at);
+        for (_, c, overdue) in due {
+            let Some(idle) = contained(failed, LineDir::Idle, &c.name, self.idle_ready(c, overdue).await)? else {
+                continue;
+            };
+            let Some(idle) = idle else { return Ok(None) };
+            let (checkout, tip, dir, steps) =
+                (idle.checkout.clone(), idle.tip.clone(), idle.dir.clone(), idle.steps.clone());
+            let job = Job::idle(&checkout, &dir, &steps, idle.limit);
+            let turn = Turn::Beside { key: None, yields: !overdue, of: Box::new(idle) };
+            if let Took::Waits = self.heavy(job, turn).await? {
+                let _ = self.work_dir_done(LineDir::Idle, &checkout, &dir);
+                return Ok(None);
+            }
+            return Ok(Some(json!({ "idle": checkout, "tip": tip, "started": true })));
         }
-        Ok(Some(json!({ "idle": checkout, "tip": tip, "started": true })))
+        Ok(None)
     }
 
     /// `c`'s idle work at its base's tip, fetched now, in a work dir of its
