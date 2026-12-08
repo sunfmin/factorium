@@ -264,6 +264,7 @@ fn the_help_says_what_agents_read_the_source_for() {
         (command(&["worker", "gate"]), "factorium help factorium-toml"),
         (command(&["run"]), "`moves`"),
         (command(&["doctor"]), "for 60 min at most"),
+        (command(&["doctor"]), "(`memguard:<pid>:<program>`), for 60 min."),
         (command(&["watch", "next"]), "no command closes one"),
         (toml.clone(), "never stretched"),
         (toml.clone(), "`hold_bound`, 1800 s by default"),
