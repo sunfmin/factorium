@@ -1,30 +1,8 @@
 //! What a repo declares about itself, in `factorium.toml` at its root: its
-//! gate, its cut and its heavy commands.
-//!
-//! ```toml
-//! cache = ["node_modules"]  # build caches kept across work dirs, as `target` always is
-//!
-//! [gate]
-//! fast = "cargo test"     # run on every landing and by `factorium worker gate`
-//! fast_limit = 600        # seconds
-//! slow = "./slow.sh"      # what the fast gate lacks, on the proving tip before a promotion
-//! slow_limit = 3600
-//! regenerated = [".truefit/models/*.json"]  # records the gate rewrites (git globs)
-//! resources = ["web-mac"]  # host resources each gate holds besides `host` (`settings --resource`)
-//!
-//! [gate.left_out]         # a fit configured at the root that the gate leaves out, and why
-//! truefit = "no real system to tie to yet"
-//!
-//! [cut]                   # how a version is made from the base branch
-//! steps = ["./release.sh $FACTORIUM_VERSION"]
-//! formula = "factorium"   # the Homebrew formula to upgrade once cut
-//!
-//! [idle]                  # run on the base tip only while the host is idle
-//! steps = ["./soak.sh"]
-//! tasks = "slimfit --version && slimfit next --all"  # filed as issues
-//! every = 86400           # at most once per this many seconds
-//! limit = 14400           # seconds, for all the steps together
-//! ```
+//! gate, its cut and its heavy commands. Each key's type, default
+//! and meaning is in `factorium help factorium-toml`, their one home
+//! (crates/factorium/src/factorium-toml.md), which a scenario holds to the
+//! keys here.
 
 use std::collections::BTreeMap;
 
@@ -35,9 +13,6 @@ pub const FILE: &str = "factorium.toml";
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Declared {
-    /// The dirs of the tree, relative to its root, besides `target` that
-    /// hold a build cache: kept across the line's jobs, each of which runs
-    /// in a work dir of its own.
     #[serde(default)]
     pub cache: Vec<String>,
     #[serde(default)]
@@ -53,20 +28,11 @@ pub struct Gate {
     pub fast_limit: u64,
     pub slow: Option<String>,
     pub slow_limit: u64,
-    /// The records the gate regenerates, as git glob pathspecs: a landing
-    /// whose only conflicts are among them takes proving's copy of each, with
-    /// the branch's `kept` verdicts in it ([`with_kept`]), and commits them as
-    /// its fast gate rewrote them on the merge.
+    /// Git glob pathspecs; what a landing keeps of the branch's is [`with_kept`].
     pub regenerated: Vec<String>,
-    /// Each fit (`crate::fits::FITS`) whose config is at the repo root and
-    /// that the gate leaves out on purpose, by name, with why: doctor finds
-    /// no fault in its absence, and `checkout show` shows why.
+    /// By the fit's name (`crate::fits::FITS`), why.
     pub left_out: BTreeMap<String, String>,
-    /// The named resources of the host's settings (`settings --resource`)
-    /// each of its gates holds besides `host`, all at once: a device one run
-    /// may use at a time. A gate waits for them in the heavy queue, and its
-    /// limit starts only once it holds them, so gates of one checkout that
-    /// run at once (stacked landings) take the device in turn.
+    /// Held besides `host`, all at once ([`Gate::holds`]).
     pub resources: Vec<String>,
 }
 
@@ -85,10 +51,7 @@ fn slow_limit() -> u64 {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cut {
-    /// Shell lines run in order on the base tip, with `FACTORIUM_VERSION`
-    /// set. Any red one fails the cut.
     pub steps: Vec<String>,
-    /// The Homebrew formula upgraded once the cut is tagged.
     pub formula: Option<String>,
     #[serde(default = "slow_limit")]
     pub limit: u64,
@@ -97,23 +60,18 @@ pub struct Cut {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Idle {
-    /// Shell lines run in order on the base tip while the host is idle.
-    /// Any red one makes the run red.
     #[serde(default)]
     pub steps: Vec<String>,
-    /// A shell line run after them that prints tasks: what read them, then
-    /// slimfit's `next --all` answer. Each kind's first is filed as an issue
-    /// (`idle::to_file`).
+    /// What is filed of what it prints: `idle::plan`.
     pub tasks: Option<String>,
-    /// At most one run per this many seconds, from the last one's start.
     #[serde(default = "every")]
     pub every: u64,
-    /// Seconds all the steps may take together; past it the run is red.
     #[serde(default = "slow_limit")]
     pub limit: u64,
 }
 
-fn every() -> u64 {
+/// `[idle] every`'s default.
+pub fn every() -> u64 {
     86400
 }
 

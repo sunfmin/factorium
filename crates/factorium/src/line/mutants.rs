@@ -101,7 +101,7 @@ impl App {
         let _ = self.work_dir_done(LineDir::Promotion, &c.name, &dir);
         let from = listing["landing"]["from"].as_str().unwrap_or(&target).to_string();
         let (title, body, task) = mutants::issue(&c.proving, &target, &from, tip);
-        let open = Open { checkout: c.name.clone(), title, body, task: Some(task), ..Open::default() };
+        let open = Open { checkout: c.name.clone(), title, body, tasks: vec![task], ..Open::default() };
         let number = self.open_issue(open).await?;
         self.submit::<line::AwaitMutants>(line::Await { checkout: c.name.clone(), number }).await?;
         let filed = format!("{}#{number}", c.name);

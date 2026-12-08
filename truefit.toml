@@ -1341,27 +1341,39 @@ check = ["test a_watch_briefed_with_older_rules_gets_the_running_binary_s_before
 [[promise]]
 name = "idle-only-when-idle"
 says = "at most once per `every` (from the last run's start) and within `limit` for all the steps"
-source = "docs/adr/0014-idle-work.md:14"
+source = "docs/adr/0014-idle-work.md:15"
 check = ["test idle_work_runs_when_the_host_is_idle_and_not_again_within_every, idle_work_past_its_limit_ends_red_with_its_tail, idle_work_waits_while_a_worker_works_or_a_heavy_command_runs"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); its scenarios drive each order the system can be in; idle.rs runs it against a worker, a heavy command and its limit"
 
 [[promise]]
 name = "idle-gives-way"
 says = "so it never goes ahead of a promotion, a cut, a worker's start or a waiting heavy command"
-source = "docs/adr/0014-idle-work.md:15"
+source = "docs/adr/0014-idle-work.md:16"
 check = ["test idle_work_waits_while_a_worker_works_or_a_heavy_command_runs, idle_work_yields_to_a_heavy_command_queued_beside_it_and_runs_next_idle_window"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); its scenarios drive each order the system can be in; idle.rs queues a command beside running idle work"
 
 [[promise]]
-name = "one-open-per-kind"
-says = "So each kind has at most one open issue"
-source = "docs/adr/0014-idle-work.md:18"
-check = ["test idle_work_files_each_kinds_next_task_once_none_of_its_kind_is_open"]
+name = "one-open-list-of-idle-tasks"
+says = "A checkout has at most one open issue of idle tasks"
+source = "docs/adr/0014-idle-work.md:17"
+check = ["test a_run_with_five_tasks_files_one_issue_holding_each_ones_whole_text_in_order, a_run_before_it_starts_rewrites_its_list_and_one_that_finds_none_closes_it, a_run_while_it_is_worked_on_files_nothing_nor_once_its_worker_ended, single_tasks_issues_waiting_are_folded_into_the_one_and_closed_and_one_under_way_is_left"]
+
+[[promise]]
+name = "window-close-hands-in"
+says = "From the tasks window's close, which its brief gives, it begins no other task and hands in what is done; the next run finds the rest."
+source = "docs/adr/0014-idle-work.md:19"
+check = ["test the_window_closing_mid_list_lands_what_is_done_and_the_next_run_lists_the_rest_but_one_left, one_started_outside_the_window_is_given_no_close"]
+
+[[promise]]
+name = "left-task-stays-left"
+says = "A task a worker left with a why is not listed again, told by its kind, files and summary without its numbers"
+source = "docs/adr/0014-idle-work.md:20"
+check = ["test the_window_closing_mid_list_lands_what_is_done_and_the_next_run_lists_the_rest_but_one_left"]
 
 [[promise]]
 name = "tasks-within-bound"
 says = "its tasks line runs without an idle host"
-source = "docs/adr/0014-idle-work.md:19"
+source = "docs/adr/0014-idle-work.md:21"
 check = ["test tasks_overdue_by_tasks_bound_are_filed_on_a_host_never_idle"]
 
 [[promise]]
@@ -1535,14 +1547,14 @@ check = ["test a_landing_with_a_conflict_outside_the_regenerated_records_is_red_
 [[promise]]
 name = "idle-by-hand-outlasts-busy-tick"
 says = "a tick that finds the host busy does not end it, and `unqueue` ends it whole"
-source = "docs/adr/0014-idle-work.md:20"
+source = "docs/adr/0014-idle-work.md:25"
 check = ["test idle_by_hand_runs_now_on_a_busy_host_and_a_busy_tick_leaves_it_be, unqueue_ends_running_idle_work_and_its_whole_process_tree"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); idle.rs runs `idle` by hand on a busy host, a tick beside it, and `unqueue` of it"
 
 [[promise]]
 name = "idle-by-hand-one-open-task"
-says = "so it never files a second open issue of a kind"
-source = "docs/adr/0014-idle-work.md:21"
+says = "so it never files a second open issue of idle tasks"
+source = "docs/adr/0014-idle-work.md:26"
 check = ["test idle_by_hand_files_tasks_by_the_one_rule_and_starts_every_again"]
 
 [[promise]]
@@ -1684,7 +1696,7 @@ why = "`watch tell` to a waiting worker is one command that ends the wait and ty
 [[promise]]
 name = "idle-by-hand-refused"
 says = "It is refused when the base declares no `[idle]`, and while idle work of any checkout runs or waits on the host, naming that entry and `factorium unqueue <id>`."
-source = "docs/adr/0014-idle-work.md:22"
+source = "docs/adr/0014-idle-work.md:27"
 check = ["test idle_by_hand_is_refused_without_idle_work_and_while_idle_work_runs"]
 
 [[promise]]
@@ -2012,7 +2024,7 @@ check = ["test a_turn_ending_in_a_thinking_line_then_a_text_line_sends_that_text
 [[promise]]
 name = "red-idle-run-retried-once-the-base-moves"
 says = "A red run is retried on the next idle host once the base moves past its tip, without waiting for `every`."
-source = "docs/adr/0014-idle-work.md:31"
+source = "docs/adr/0014-idle-work.md:33"
 check = ["test a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_the_base, a_red_run_is_due_again_once_the_base_moves_past_its_tip_a_green_one_after_every"]
 
 [[promise]]
@@ -2042,7 +2054,7 @@ check = ["test a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once, a_
 [[promise]]
 name = "tasks-issues-start-only-in-the-window"
 says = "Its issues start only at night: within `tasks_window` (`00:00-08:00`, host time), after the other ready ones, and so does the tasks line run past `every` plus `tasks_bound`. Outside it they stay ready, held, no finding; one urgent, one an issue not held waits for, or one started is not held."
-source = "docs/adr/0014-idle-work.md:20"
+source = "docs/adr/0014-idle-work.md:22"
 check = ["test a_tasks_issue_is_held_at_noon_and_starts_at_midnight_after_the_others, a_window_may_cross_midnight_and_off_holds_nothing, an_urgent_tasks_issue_and_one_another_waits_for_start_at_noon, a_worker_live_when_the_window_closes_goes_on, the_overdue_tasks_line_waits_for_the_window"]
 
 [[promise]]

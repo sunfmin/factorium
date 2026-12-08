@@ -8,6 +8,8 @@ use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use factorium::{Answer, Apart, App, Caller, Distinct, Filing, Part, Refusal, Share};
+use factorium_domain::declared::{self, Gate};
+use factorium_domain::fits::FITS;
 use factorium_domain::issue::{Blocker, Edit, IssueRef, RoleEdit, Until, Wait};
 use factorium_domain::when::{self, Since};
 use factum::Uuid;
@@ -19,14 +21,36 @@ use factum::Uuid;
 const OWNER: &str = "Run by the owner";
 
 /// The manual: clap's command tree, each command's text read from its doc
-/// comment as written, a group's (`issue`) ended by its [`commands`].
+/// comment as written, a group's (`issue`) ended by its [`commands`]; and
+/// [`FactoriumToml`], its defaults the declaration's own.
 pub fn manual() -> agent_help::Help {
     let cli = Cli::command();
     let name = cli.get_name().to_owned();
     let groups = cli.get_subcommands().map(|c| c.get_name().to_owned()).collect::<Vec<_>>();
     let cli = groups.iter().fold(cli, |cli, group| cli.mut_subcommand(group, |c| commands(c, &name)));
+    let gate = Gate::default();
     agent_help::Help::new(cli)
+        .topic::<FactoriumToml>()
+        .constant("FAST", &gate.fast)
+        .constant("FAST_LIMIT", gate.fast_limit)
+        .constant("SLOW_LIMIT", gate.slow_limit)
+        .constant("EVERY", declared::every())
+        .constant("FITS", FITS.map(|f| format!("`{}`", f.name)).join(", "))
 }
+
+/// What `factorium help <of>` answers: a command's help, a topic, or, none named, the index.
+pub fn help(of: &[String]) -> Result<String, Refusal> {
+    let (manual, of) = (manual(), of.iter().map(String::as_str).collect::<Vec<_>>());
+    manual.command_help(&of).or_else(|no_command| match of[..] {
+        [topic] => manual.topic_help(topic).map_err(|e| Refusal::new("no_help", format!("{no_command}; {e}"))),
+        _ => Err(Refusal::new("no_help", no_command.to_string())),
+    })
+}
+
+#[doc = include_str!("factorium-toml.md")]
+#[derive(agent_help::Topic)]
+#[topic(name = "factorium-toml")]
+struct FactoriumToml;
 
 /// `command`, under `parent`, with each group in it, itself among them,
 /// its text ended by a `## Commands` list of its visible subcommands, each
@@ -51,7 +75,7 @@ fn commands(command: clap::Command, parent: &str) -> clap::Command {
 
 /// Runs AI coding agents on one machine while nobody watches: issues from a local tracker go to workers in their own worktrees, green work lands on a proving branch, the proving branch is promoted to the base, versions are cut, and a resident watch deals with what goes wrong. Every answer is JSON.
 #[derive(Parser)]
-#[command(name = "factorium", version, verbatim_doc_comment)]
+#[command(name = "factorium", version, verbatim_doc_comment, disable_help_subcommand = true)]
 pub struct Cli {
     #[command(flatten)]
     pub db: agent_help::Db,
@@ -152,21 +176,18 @@ pub enum Top {
     /// Promotes a checkout's proving branch to its base now: its gate, then a fast-forward. A tip a green landing pushed runs the slow steps alone (none when `slow` is absent or is `fast`); any other, the fast gate then the slow steps. Answers which ran in `gated`. A base that moved outside factorium (a commit pushed onto it by hand, a pull request merged into it) is merged into proving first: one merge commit onto the proving tip, never a rebase or a force, conflicts only in `[gate] regenerated` taking proving's copy; the fast gate then the slow steps run on the merge, proving is pushed to it and the base fast-forwarded to it, and the answer's `merged` holds the base commit, the proving tip it merged onto (`onto`) and the `commits` it brought in. A merge that conflicts, or whose gate is red, is red on the proving tip, nothing pushed, the conflicting files named. Whatever the bound or a red tip says; but while a promotion of that checkout runs, the daemon's or another `promote`, it is refused, its answer naming the running one, which is left be.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Promote { checkout: String },
-    /// Cuts a version of a checkout now, as its factorium.toml declares. A checkout has one cut at a time: while one of it, the daemon's or another by hand, waits in the heavy queue or runs, it cuts nothing and answers `cut` null and `why` naming who holds it and its pid; doctor's heavy shows it as `cut of <checkout>`. Once that cut is recorded, run it again if a cut is still owed. A cut (this, or the daemon's) that failed in a step answers `failed` and `retries_at`: the daemon tries it once more `cut_retry` later (a setting), and it is a finding only if that fails too; the cut that retried one answers `retried`, the first try's why.
+    /// Cuts a version of a checkout now, as its factorium.toml declares in `[cut]` ([`factorium help factorium-toml`](help:factorium-toml)). A checkout has one cut at a time: while one of it, the daemon's or another by hand, waits in the heavy queue or runs, it cuts nothing and answers `cut` null and `why` naming who holds it and its pid; doctor's heavy shows it as `cut of <checkout>`. Once that cut is recorded, run it again if a cut is still owed. A cut (this, or the daemon's) that failed in a step answers `failed` and `retries_at`: the daemon tries it once more `cut_retry` later (a setting), and it is a finding only if that fails too; the cut that retried one answers `retried`, the first try's why.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Cut { checkout: String },
-    /// Runs a checkout's idle work now, as `promote` and `cut` move the line now: its steps, then its tasks line, in its own clone at the base's tip, without waiting for an idle host or `every`. Through the heavy queue at background priority, it yields to nothing but the hold bound; `unqueue` ends it whole. Recorded as any run is (its start begins `every` again), its tasks filed by the same rule as the daemon's runs. Waits for it and answers its record: tip, at, green, took_ms, tail (the last lines of the last step it ran, the tasks line among them; on red, it starts with the step that failed, the limit passed, or why what the tasks line printed is no tasks), filed (the numbers of the issues it filed). Refused when the base declares no `[idle]`, or while idle work of any checkout runs or waits on the host (one at a time), naming it and its `unqueue`.
+    /// Runs a checkout's idle work now, as `promote` and `cut` move the line now: its steps, then its tasks line, in its own clone at the base's tip, without waiting for an idle host or `every`. Through the heavy queue at background priority, it yields to nothing but the hold bound; `unqueue` ends it whole. Recorded as any run is (its start begins `every` again), its tasks filed by the same rule as the daemon's runs. Waits for it and answers its record: tip, at, green, took_ms, tail (the last lines of the last step it ran, the tasks line among them; on red, it starts with the step that failed, the limit passed, or why what the tasks line printed is no tasks), filed (the number of the issue of tasks it filed, in a list, empty when none), relisted (the issue whose list it rewrote, or null), closed (the issues of tasks it closed: folded into that one, or their tasks all gone). Refused when the base declares no `[idle]`, or while idle work of any checkout runs or waits on the host (one at a time), naming it and its `unqueue`.
     ///
-    /// Idle work is what the base's factorium.toml declares in `[idle]`, each key optional: `steps` (a list of shell lines, none by default: commands too slow for any gate, a soak), `tasks` (one shell line, its tasks line, e.g. `slimfit --version && slimfit next --all`; tasks of several tools are one line joined with `&&`), `every` (s, 86400 by default: at most one run per this, from the last run's start) and `limit` (s, 3600 by default, for the steps and the tasks line together; past it the run is red). The steps run in order at the root of the clone, the tasks line after them, its stdout read for tasks and its non-zero exit red too; the first red step ends the run, so its tasks line does not run. To run something before the tasks line (a tool's own scan whose result the tasks read), make it a step:
-    ///
-    ///     [idle]
-    ///     steps = ["./soak.sh"]
-    ///     tasks = "slimfit --version && slimfit next --all"
-    ///     every = 86400
+    /// Idle work is what the base's factorium.toml declares in `[idle]`: its keys, with an example, are in [`factorium help factorium-toml`](help:factorium-toml). The steps run in order at the root of the clone, the tasks line after them, its stdout read for tasks and its non-zero exit red too; the first red step ends the run, so its tasks line does not run. To run something before the tasks line (a tool's own scan whose result the tasks read), make it a step.
     ///
     /// The daemon runs it only while the host is idle, behind every other heavy command (a promotion, a cut, a worker's start, any other waiting); the first tick that finds the host busy ends it, unrecorded, so a worker that wants room waits at most a tick for it. Once a checkout's last run started more than `every` plus `tasks_bound` (a setting) ago, a busy host runs its tasks line alone, without its steps, at background priority, and a busy tick does not end it; an idle one runs it whole. So the steps may wait as long as the host stays busy, the tasks line never past `every` plus `tasks_bound`: what must run that often (a tool that files its own issues, answering `"tasks": []`) belongs in the tasks line, not a step. `checkout edit --no-idle` turns the daemon's runs off on this host alone (every host with a checkout of the repo would file the same tasks).
     ///
-    /// The tasks line prints, after any lines naming what read the tasks (`slimfit --version`), one or more JSON answers each listing `tasks` (`slimfit next --all`'s; any other names itself in `by`, as `truefit next --all`); each task has a `kind`, its `files`, a `summary`, and the `steps` and `accept` its worker follows. From them the first task of each kind is filed as an issue, unless an issue of that kind is open, or one for the same task (kind and files) was closed by a landing the tip read does not hold yet: each kind has at most one open issue, and once it closes the next run files the next. A tool's keep in the repo is how a task is left undone. A filed issue is titled `<by or slimfit> <kind>: <summary>`, its body the task's JSON; a task without a `kind` is skipped. Answers are read past any line that is no JSON between them; each starts a line with `{`. Every JSON answer must hold a `tasks` array, an empty one (`"tasks": []`) when its tool has nothing to do, which files nothing and is green: a run is red when a step is red, the tasks line prints no JSON answer, or any answer lacks `tasks` (one tool's missing it reddens the whole run, whatever the others list); a red run files nothing, and is a doctor finding until a later one is green, retried on the next idle host once the base moves past its tip.
+    /// The tasks line prints, after any lines naming what read the tasks (`slimfit --version`), one or more JSON answers each listing `tasks` (`slimfit next --all`'s; any other names itself in `by`, as `truefit next --all`); each task has a `kind`, its `files`, a `summary`, and the `steps` and `accept` its worker follows. Every task printed goes, in the order printed and with its whole JSON, into the checkout's one issue of idle tasks, titled `<n> idle tasks: <kinds>`, its `tasks` in `issue show` the list. None open: the run files it. One open that no worker has started: its list becomes what this run found, and it closes when the run found none. One a worker has started, or left to a person: the run files nothing. Its worker does the tasks in order, a commit each, lands them together, and begins no other once the tasks window (`tasks_window`, a setting) it started in has closed; the next run finds what it did not begin.
+    ///
+    /// Not listed: a task without a `kind`; one listed by an issue closed by a landing the tip read does not hold yet; and one a worker left with a why, by a line of a comment on its issue, `Left task <n>: <why>`. A task is told by its kind, its files and its summary without its numbers. A tool's keep in the repo is the other way a task is left undone. Issues of one task each, filed by older versions, are folded: of those no worker has started one takes the list, and the others close, the reason naming it. Answers are read past any line that is no JSON between them; each starts a line with `{`. Every JSON answer must hold a `tasks` array, an empty one (`"tasks": []`) when its tool has nothing to do, which files nothing and is green: a run is red when a step is red, the tasks line prints no JSON answer, or any answer lacks `tasks` (one tool's missing it reddens the whole run, whatever the others list); a red run files nothing, and is a doctor finding until a later one is green, retried on the next idle host once the base moves past its tip.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Idle { checkout: String },
     /// Takes an entry (its id, as doctor's `heavy` lists it) off the heavy queue, waiting or running: one that does not move and holds the rest up. A running one is ended with every process it started. Its owner, if it still asks, queues again behind the rest.
@@ -210,6 +231,13 @@ pub enum Top {
         #[arg(long, requires = "resource")]
         remove: bool,
     },
+    /// Shows one topic of this manual (`factorium help factorium-toml`), all of it (`factorium help all`), or one command's help, as its `--help` does (`factorium help issue show`). Any session runs it. Markdown, not JSON; a name that is no command and no topic is refused (`no_help`), naming those there are.
+    #[command(next_help_heading = OWNER, verbatim_doc_comment)]
+    Help {
+        /// The topic, or the command's words; none: what `factorium --help` answers.
+        #[arg(value_name = "TOPIC|COMMAND", verbatim_doc_comment)]
+        of: Vec<String>,
+    },
     /// A worker's commands.
     ///
     /// A worker runs these and, of the owner's, only the reads that change nothing: the tracker's, `issue show` and `issue list`, and the host's, `spent`, `doctor`, `workers` and `changes`; and any command's help (`help <command>`, `<command> --help`). Every other command is refused to it (`guarded`): a worker writes only its own issue, through these (`worker comment`, `worker file`), never another's.
@@ -238,7 +266,7 @@ pub enum ServiceCmd {
 
 #[derive(Subcommand)]
 pub enum CheckoutCmd {
-    /// Puts a repo on the list. It needs an `origin` holding the base; a proving branch origin lacks is made at the base. Answers it, with `warnings`: each fit configured at the base's root that its gate never runs, as doctor finds it (`checkout show`).
+    /// Puts a repo on the list. It needs an `origin` holding the base; a proving branch origin lacks is made at the base. Answers it, with `warnings`: each fit configured at the base's root that its gate never runs, as doctor finds it (`checkout show`). How the repo says what gates and cuts it: [`factorium help factorium-toml`](help:factorium-toml).
     #[command(verbatim_doc_comment)]
     Add {
         name: String,
@@ -439,7 +467,7 @@ pub enum IssueCmd {
         #[arg(long)]
         closed: bool,
     },
-    /// Answers one issue, with `waits`, each thing it waits for (`on`), why (a block made before whys were asked for: "(no reason given)"; its time: null) and how it was met (`met`, null while it is not); with its comments: what the owner, its workers, the watch and factorium said about it, each with who and when (ms); the role and account it names; `goal`, the goal it is of (`goal`, its number; `name`; `sees`, what the owner will see once this issue is done), null: none; and `spent`, what it took: each attempt's time from start to end (a live one's, to now) in ms, and the tokens its session spent (`null`: its harness's files do not say), with their sums. With `--steps`, each attempt answers too `steps`: where its time went, each step with its start and end in ms (null: still open). `heavy`: each heavy command it ran, `asked_at`, `started_at` (the queue granted it), `ended_at`, `queued_ms` and `ran_ms` apart, `held`: ms of its wait by the kind of reason the queue held it (`behind` another in its line, `resource` all held, `down`, `window`, `stale` rules, `room`: its cost and that of those started since the reading past what `cpu_busy_max` leaves free, `cpu` past `cpu_busy_max`, `memory`, `disk`; from the first reason kept; none for a run before reasons were kept), `outcome` (`green`, `red`, `timed_out`; null: a hold, or one that has not ended), and the host's reading as the queue read it (`load`, the load average in % of the cores; `cpu_busy`, %) at its start (`start_load`, with `waited_out` as doctor's `heavy` has it) and at its end (`end_load`). `landings`: each `done`, its `asked_at`, each check that its branch merges while it waited its turn (`checked`), each fast gate on its merge (`gates`, as `heavy`: asked at its turn in the line), `ended_at`, `outcome` (`landed`, `red`, or the status it left landing for), and on a red its `kind` (`no_merge`, `gate_red`, `past_limit`, `regenerated`: red on a merge that took proving's copy of regenerated records), the `files` it names (those that conflict, or the records taken) and `told`, the message that told it, with when it reached the session (`reached_at`). `waits`: each wait it declared (`worker waiting`); `parks`: each park, behind what its issue waits for or on its engine's limit, with why. `messages`: each message passed to its session, by its number in `outbox --worker <id>`, which holds its text. Every form answers `cursor` too, the log's position before it read: `changes --since` it misses no change after the read.
+    /// Answers one issue, with `waits`, each thing it waits for (`on`), why (a block made before whys were asked for: "(no reason given)"; its time: null) and how it was met (`met`, null while it is not); with its comments: what the owner, its workers, the watch and factorium said about it, each with who and when (ms); the `role` its worker starts with and `role_from`, whose it is: `issue` (the issue names it) or `checkout` (its checkout's default), both null with no role; the `account` it names; `goal`, the goal it is of (`goal`, its number; `name`; `sees`, what the owner will see once this issue is done), null: none; and `spent`, what it took: each attempt's time from start to end (a live one's, to now) in ms, and the tokens its session spent (`null`: its harness's files do not say), with their sums. With `--steps`, each attempt answers too `steps`: where its time went, each step with its start and end in ms (null: still open). `heavy`: each heavy command it ran, `asked_at`, `started_at` (the queue granted it), `ended_at`, `queued_ms` and `ran_ms` apart, `held`: ms of its wait by the kind of reason the queue held it (`behind` another in its line, `resource` all held, `down`, `window`, `stale` rules, `room`: its cost and that of those started since the reading past what `cpu_busy_max` leaves free, `cpu` past `cpu_busy_max`, `memory`, `disk`; from the first reason kept; none for a run before reasons were kept), `outcome` (`green`, `red`, `timed_out`; null: a hold, or one that has not ended), and the host's reading as the queue read it (`load`, the load average in % of the cores; `cpu_busy`, %) at its start (`start_load`, with `waited_out` as doctor's `heavy` has it) and at its end (`end_load`). `landings`: each `done`, its `asked_at`, each check that its branch merges while it waited its turn (`checked`), each fast gate on its merge (`gates`, as `heavy`: asked at its turn in the line), `ended_at`, `outcome` (`landed`, `red`, or the status it left landing for), and on a red its `kind` (`no_merge`, `gate_red`, `past_limit`, `regenerated`: red on a merge that took proving's copy of regenerated records), the `files` it names (those that conflict, or the records taken) and `told`, the message that told it, with when it reached the session (`reached_at`). `waits`: each wait it declared (`worker waiting`); `parks`: each park, behind what its issue waits for or on its engine's limit, with why. `messages`: each message passed to its session, by its number in `outbox --worker <id>`, which holds its text. Every form answers `cursor` too, the log's position before it read: `changes --since` it misses no change after the read.
     #[command(verbatim_doc_comment)]
     Show {
         checkout: String,
@@ -608,6 +636,11 @@ pub enum WorkerCmd {
     #[command(verbatim_doc_comment)]
     Gate,
     /// Asks to land your branch. Then stop: you are told if it is red.
+    ///
+    /// Before it, commit your work, with the records the gate asks of the change (a baseline, a ratchet), and run the checks of what you touched: the gate's steps that are cheap and cover the whole repo (format, lint), and the tests of the packages you changed, heavy ones through `factorium worker exclusive -- <command>`. Leave the rest, builds and anything slow, to the landing.
+    ///
+    /// The landing merges your branch onto the proving branch and runs the repo's fast gate (`[gate] fast`, [`factorium help factorium-toml`](help:factorium-toml)) on the merge: the one full gate of your change. A whole run of your own is on a base proving has usually moved past by then, so it proves nothing the landing does not prove again: `factorium worker gate` is allowed, never required. On a red, fix your branch and run done again.
+    ///
     /// Refused (`waiting`) while you wait for the watch (you escalated, or factorium sent you to it): the watch is told at once, as a round of its own. Stop then; the watch answers in this terminal and sets you working, and you run done again. To tell it more, `worker escalate`.
     #[command(verbatim_doc_comment)]
     Done {
@@ -996,7 +1029,7 @@ impl Top {
                 WatchCmd::Restart { worker, text, now } => app.watch_restart(worker, &text, now).await,
                 WatchCmd::Tell { worker, text, now } => app.watch_tell(worker, &text, now).await,
             },
-            Top::Run | Top::Guard { .. } => unreachable!("main.rs answers it"),
+            Top::Run | Top::Guard { .. } | Top::Help { .. } => unreachable!("main.rs answers it"),
         }
     }
 }

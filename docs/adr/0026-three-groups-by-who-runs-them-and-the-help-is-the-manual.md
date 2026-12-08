@@ -38,7 +38,8 @@ the code drifts from it.
 - It is written with agent-help, as stablehand's and slimfit's is: each
   command's and argument's doc comment in `crates/factorium/src/cli.rs`, Markdown with each
   paragraph on one line, kept as written (`verbatim_doc_comment`), each
-  top-level command in the group of who runs it.
+  top-level command in the group of who runs it. What belongs to no command
+  is a topic: the keys of `factorium.toml` are `crates/factorium/src/factorium-toml.md`.
 
 ## Consequences
 

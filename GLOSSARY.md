@@ -63,7 +63,8 @@ Each command's `--help` says how it works; the ADRs say why.
     finding goes
     ([ADR 0013](docs/adr/0013-the-watch-and-the-daemon-it-reads.md)).
 16. **Idle work**: what a checkout declares under `[idle]`: steps too slow
-    for any gate, run while the host is idle, then its tasks line
+    for any gate, run while the host is idle, then its tasks line,
+    whose **idle tasks** one issue of the checkout lists
     ([ADR 0014](docs/adr/0014-idle-work.md)).
 17. **Urgent**: the owner's mark on an issue, which puts its start, its
     worker's heavy commands and its landing ahead, and, while its worker
@@ -93,7 +94,7 @@ Each command's `--help` says how it works; the ADRs say why.
 - **Verdict**: whether a ready issue starts now, or what holds it, each
   reason of a kind (claim, blocker, not before, cap, kit, role, memory,
   disk): decided once, by the start, which the tick starts by and doctor
-  shows (`ready`, `unstarted`, `capped`, `not_before`).
+  shows.
 - **Look**: the watch's reading of doctor's findings, with no model.
 - **Episode**: one condition doctor finds, while it stands.
 - **Round**: a brief, an hour (`round_bound`), and the watch's report on
@@ -101,7 +102,8 @@ Each command's `--help` says how it works; the ADRs say why.
 - **Notice**: what factorium sends the owner on Feishu: an ask (an issue
   waiting for him), a human item (his part of a watch report), a part
   of the daily digest of Decided records, an inbox card or a look, a goal
-  done or not moving, a tell, a reply, or a tap's answer; each sent once by its key
+  done or not moving, a tell, a reply, or a tap's answer; each sent once
+  by its key
   ([ADR 0046](docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md)).
   The owner answers it there, by its buttons or a reply quoting it, each
   answer applied once as his command

@@ -1,0 +1,62 @@
+How a repo says what gates it, cuts it and runs while the host is idle: every key of `factorium.toml`, the file at its root.
+
+```toml
+cache = ["node_modules"]
+
+[gate]
+fast = "./gate.sh"
+fast_limit = 900
+slow = "./slow.sh"
+slow_limit = 1800
+regenerated = [".slimfit/baseline.json", ".truefit/models/*.json"]
+resources = ["web-mac"]
+
+[gate.left_out]
+truefit = "no real system to tie to yet"
+
+[cut]
+steps = ["./release.sh $FACTORIUM_VERSION"]
+formula = "me/tap/web"
+limit = 1800
+
+[idle]
+steps = ["./soak.sh"]
+tasks = "slimfit --version && slimfit next --all"
+every = 86400
+limit = 7200
+```
+
+Every table and key is optional, but `steps` in a `[cut]`; a repo without the file has every default. A key not listed here, or a value of another type, is an error naming it: `factorium checkout show <checkout>` reads the file at the base as last fetched, and answers that error.
+
+A command is one string, a shell line run by `sh -c` at the root of a tree checked out for it; to run several, join them with `&&` or call a script. A limit is a whole number of seconds, counted from the command's start, not while it waits in the heavy queue; past it the command is ended and is red.
+
+Each is read from the commit it is about: the gate from the tree it gates (so a landing that changes `fast` is gated by its own), `regenerated` from what a branch is merged onto, `[cut]` and `[idle]` from the base's tip.
+
+- `cache` (a list of directories, none by default): build caches kept from one landing, promotion, cut or idle run to the next, each of which runs in a tree of its own; `target` is always kept. Each is relative to the root; an absolute one, or one holding `..`, is ignored. It belongs to no table: write it above the first `[table]`.
+
+## `[gate]`
+
+- `fast` (a command, `{const:FAST}` by default, which checks nothing): the fast gate. It runs on every landing, on the branch merged with proving, and by `factorium worker gate`.
+- `fast_limit` (seconds, {const:FAST_LIMIT} by default): the limit of `fast`.
+- `slow` (a command, none by default): only what `fast` lacks (a release build, a long suite), run before a promotion moves the base. Never call the fast gate in it: a promotion runs `fast` first by itself when no green landing gated the tip. With nothing slow, leave it out.
+- `slow_limit` (seconds, {const:SLOW_LIMIT} by default): the limit of a promotion's gate when there is a `slow`, for `fast` and `slow` together when it runs both.
+- `regenerated` (a list of paths, none by default): the records the gate itself rewrites (a baseline, a generated file), each a git glob from the root: `*` stays within a directory, `**/` crosses them. It may match nothing yet. A landing whose only conflicts are in them is not red: it takes proving's copy of each, with the branch's entries in any top-level JSON array whose key starts with `kept` added, and lands them as its gate left them. Name no file written by hand: the branch's side of it would be lost.
+- `resources` (a list of names, none by default): the host's named resources each gate holds besides the host itself, such as a device one run uses at a time. Each is declared on the host first (`factorium settings --resource <name> --slots <n>`); a gate naming one the host lacks is red.
+- `left_out` (a table, `[gate.left_out]`, empty by default): each fit whose config is at the root and that the gate leaves out on purpose, `<fit> = "<why>"`, the fit one of {const:FITS}. A fit configured, not called by the gate and not here is a finding of `factorium doctor`.
+
+## `[cut]`
+
+How a version is made from the base; without this table the repo is never cut. Versions are tags: the last one's patch number plus one, `v0.1.0` first. Once every step passes, factorium tags the commit the steps leave checked out and pushes the tag, so a step that writes the version into a file commits it, and no step needs to tag.
+
+- `steps` (a list of commands, required): run in order, the version (`v0.1.1`) in the environment as `FACTORIUM_VERSION`. The first red one fails the cut.
+- `formula` (a string, none by default): the Homebrew formula the steps publish, as `brew` names it (`me/tap/web`), installed or upgraded on this host to the version once it is tagged.
+- `limit` (seconds, {const:SLOW_LIMIT} by default): the limit of each step.
+
+## `[idle]`
+
+Work run on the base's tip only while the host is idle; without this table there is none. When it runs, and what its tasks line prints, is `factorium idle --help`.
+
+- `steps` (a list of commands, none by default): commands too slow for any gate (a soak), run in order; the first red one ends the run, red.
+- `tasks` (a command, none by default): the tasks line, run after the steps, whose printed tasks are filed as one issue, a list. Tasks of several tools are one line joined with `&&`.
+- `every` (seconds, {const:EVERY} by default): at most one run per this, from the last run's start.
+- `limit` (seconds, {const:SLOW_LIMIT} by default): the limit of the steps and the tasks line together.
