@@ -83,6 +83,11 @@ fn take(data: &Data, checkout: &str, mv: Move, holder: &str) -> Result<Ticket, S
     }
 }
 
+/// Whether a move `mv` of `checkout` holds its lock, in any process: it may be making its work dir.
+pub(crate) fn held(data: &Data, checkout: &str, mv: Move) -> bool {
+    lock::held(&lock_of(data, checkout, mv))
+}
+
 /// Each move of `checkout` in flight, as its lock says, from any process: held, and under way.
 pub(crate) fn in_flight(data: &Data, checkout: &str) -> Vec<InFlight> {
     let mut moving = Vec::new();

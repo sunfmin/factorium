@@ -109,6 +109,7 @@ impl App {
         seen.unrecorded = self.unrecorded().await?;
         seen.orphaned = self.orphaned().await?;
         seen.kept_dirs = self.work_dirs_kept();
+        seen.left_dirs = self.work_dirs_left(&self.listed().await?);
         seen.notices_failing = self.notices_failing(&self.settings().await?).await?;
         seen.owner_chat_failed = self.chat_failed(&self.settings().await?).await?;
         let now = self.now();

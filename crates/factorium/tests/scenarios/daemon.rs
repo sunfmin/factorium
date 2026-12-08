@@ -15,16 +15,17 @@ use crate::fixture::{CLAUDE, LOOK, NEEDS_NEWER, OPENS, OPENS_ONCE, World, bounde
 #[tokio::test]
 async fn ticks_failing_in_a_row_past_the_bound_are_a_finding_and_a_round() {
     let w = World::new();
-    let wk = w.working(CLAUDE, "t").await;
-    w.done(&wk, "a.txt", "a\n").await;
-    // Its remote is gone: every landing's fetch fails.
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    // Its remote is gone: every start's fetch fails.
     let remote = w.dir.join("remotes/web.git");
     let away = w.dir.join("remotes/away.git");
     std::fs::rename(&remote, &away).unwrap();
 
     for n in 1..=3 {
         w.advance(5);
-        let failed = w.app.tick().await.expect_err("the landing cannot fetch");
+        let failed = w.app.tick().await.expect_err("the start cannot fetch");
         assert_eq!(failed.code, "git");
         let found = w.finding("daemon:ticks").await;
         assert_eq!(found.is_some(), n == 3, "tick {n}: {found:?}");
@@ -40,6 +41,30 @@ async fn ticks_failing_in_a_row_past_the_bound_are_a_finding_and_a_round() {
     w.advance(5);
     w.tick().await;
     assert_eq!(w.finding("daemon:ticks").await, None, "a tick that works ends the run");
+}
+
+/// A checkout whose origin cannot be read fails its own landing, not the tick: doctor names it,
+/// and git's error, from that tick until one that lands it.
+#[tokio::test]
+async fn a_landing_that_cannot_fetch_is_its_checkouts_finding_and_the_tick_does_its_work() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.done(&wk, "a.txt", "a\n").await;
+    let (remote, away) = (w.dir.join("remotes/web.git"), w.dir.join("remotes/away.git"));
+    std::fs::rename(&remote, &away).unwrap();
+    for _ in 1..=4 {
+        w.advance(5);
+        w.tick_alone().await;
+        let found = w.finding("failing:web").await.expect("doctor names web");
+        let what = found["what"].as_str().unwrap();
+        assert!(what.contains("landing: git: git fetch") && what.contains("web.git"), "{what}");
+        assert_eq!(what.matches("landing: ").count(), 1, "its error once: {what}");
+    }
+    assert_eq!(w.finding("daemon:ticks").await, None, "no tick failed");
+    std::fs::rename(&away, &remote).unwrap();
+    w.advance(5);
+    assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
+    assert_eq!(w.finding("failing:web").await, None);
 }
 
 #[tokio::test]

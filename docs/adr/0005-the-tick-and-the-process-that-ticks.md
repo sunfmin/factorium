@@ -34,6 +34,7 @@ Each tick:
 - No tick waits for a heavy run: every gate and step a tick starts runs beside the ticks.
 - No tick calls Feishu to send: it queues what is due, and one sender beside the ticks makes the calls ([ADR 0064](0064-the-calls-to-feishu-run-beside-the-ticks.md)).
 - No tick waits on origin or Homebrew either: a move's finish (a cut's tag, install and proof; a landing's or promotion's pushes) runs beside the ticks, and the tick that finds it ended records it. Until then no other move of that kind of that checkout starts.
+- An error in one checkout's landings, promotion, cut or idle work's start is that checkout's outcome in the tick's record (`failed`), and the pass goes on: a work dir that could not be made once stopped every checkout. Doctor names the checkout and the error until a try goes well. An error of the store fails the pass.
 - Each tick is timed by its steps; daemon.log has each one that did something, was slow or was its process's first,
   with when it started, how long it took, every step's ms in order, its longest step, and how many live workers it watched.
   A daemon silent five `tick_every` (never under two minutes) is taken to

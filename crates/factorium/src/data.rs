@@ -95,6 +95,11 @@ impl Data {
         self.0.join(kind.name())
     }
 
+    /// Says which directory `checkout`'s work dirs of `kind` are made in, as Orca last placed one.
+    pub fn made_in(&self, kind: LineDir, checkout: &str) -> PathBuf {
+        self.line(kind).join(format!("{checkout}.made-in"))
+    }
+
     /// The build caches the line's jobs keep across their work dirs.
     pub fn caches(&self) -> PathBuf {
         self.0.join("cache")

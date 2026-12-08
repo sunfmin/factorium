@@ -112,6 +112,15 @@ impl Steps {
     }
 }
 
+/// A checkout's jobs of one kind (`landing`, `promotion`, `cut`, `idle`) that a tick could not
+/// carry on, and why: the tick went on with every other.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Failed {
+    pub checkout: String,
+    pub kind: String,
+    pub error: String,
+}
+
 /// How many quick ticks in a row after a slow one resolve it: ticks are
 /// slow no longer.
 pub const QUICK_TICKS_RESOLVE: u32 = 5;
@@ -158,6 +167,9 @@ pub struct Daemon {
     /// what its workers need, by its path: its issues wait.
     #[serde(default)]
     pub roles: BTreeMap<String, Lacking>,
+    /// What its last tick that did its work could not carry on, each checkout's own.
+    #[serde(default)]
+    pub failed: Vec<Failed>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -185,6 +197,8 @@ pub enum DaemonEvent {
     UpgradeTried(Upgrade),
     /// A role directory was checked.
     RoleChecked(RoleChecked),
+    /// What a tick could not carry on is no longer what the one before it could not.
+    CheckoutsFailed(Vec<Failed>),
 }
 
 pub struct Daemons;
@@ -213,6 +227,7 @@ impl Aggregate for Daemons {
             DaemonEvent::UpgradeTried(u) => s.upgrade = Some(u),
             DaemonEvent::RoleChecked(RoleChecked { dir, lacking: Some(l) }) => _ = s.roles.insert(dir, l),
             DaemonEvent::RoleChecked(RoleChecked { dir, lacking: None }) => _ = s.roles.remove(&dir),
+            DaemonEvent::CheckoutsFailed(failed) => s.failed = failed,
         }
     }
 }
@@ -233,10 +248,14 @@ pub struct Ticked {
     pub error: Option<String>,
     /// How long it took, ms, and its longest step, when that was past half the hang bound.
     pub slow: Option<(i64, Step)>,
+    /// What it could not carry on of one checkout or another; `None`: not known, as it failed itself.
+    #[serde(default)]
+    pub failed: Option<Vec<Failed>>,
 }
 
 // A tick's outcome: a failure adds to the run; a success ends it. A slow one is kept;
-// a quick one counts toward resolving the last slow one, until it does.
+// a quick one counts toward resolving the last slow one, until it does. What it could not carry on
+// is kept when it changed.
 command!(NoteTick, "daemon.tick", Daemons, Ticked, |_p| daemon_id(), |s, p, now| {
     let mut events = match (&p.error, &s.failing) {
         (Some(e), _) => vec![DaemonEvent::TickFailed { at: now.0, error: e.clone() }],
@@ -253,6 +272,9 @@ command!(NoteTick, "daemon.tick", Daemons, Ticked, |_p| daemon_id(), |s, p, now|
         })),
         None if s.slow.as_ref().is_some_and(SlowTick::stands) => events.push(DaemonEvent::TickQuick),
         None => {}
+    }
+    if let Some(failed) = p.failed.as_ref().filter(|f| **f != s.failed) {
+        events.push(DaemonEvent::CheckoutsFailed(failed.clone()));
     }
     Ok(events)
 });
@@ -363,8 +385,8 @@ pub struct Seen {
 
 impl Seen {
     /// Doctor's findings of the daemon: what it could not find at start, a role
-    /// it lacks, its failing or slow ticks, a rollback, a swap refused, its
-    /// zombies, an upgrade failed.
+    /// it lacks, its failing or slow ticks, each checkout it cannot carry on, a
+    /// rollback, a swap refused, its zombies, an upgrade failed.
     pub fn findings(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
         let d = &self.kept;
         for program in &d.missing {
@@ -398,6 +420,18 @@ impl Seen {
                 "daemon:ticks".into(),
                 format!("the daemon's last {} ticks failed: {}", failing.ticks, failing.error),
                 "find what the error names (a program, a repo, the database) and fix it; daemon.log has every tick",
+            ));
+        }
+        let mut checkouts: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for Failed { checkout, kind, error } in &d.failed {
+            checkouts.entry(checkout).or_default().push(format!("{kind}: {error}"));
+        }
+        for (checkout, errors) in checkouts {
+            f.push(Found::new(
+                format!("failing:{checkout}"),
+                format!("{checkout}: the daemon cannot carry on its {}", errors.join("; its ")),
+                "fix what the error names (a path, the repo, its origin, Orca); each tick tries again, and every other \
+                 checkout goes on meanwhile",
             ));
         }
         if let Some(slow) = d.slow.as_ref().filter(|s| s.stands()) {

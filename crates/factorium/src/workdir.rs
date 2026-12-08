@@ -20,6 +20,10 @@
 //! A work dir whose job no longer runs (its process gone, or the daemon's
 //! own that no tick asks for) is removed by the daemon's next tick; one that
 //! holds commits found nowhere else is kept, and doctor names it.
+//!
+//! A path of a work dir removed may come back, no worktree: a process its job
+//! left running wrote there. Each takes one of the names Orca tries, so the
+//! sweep removes it too, when git ignores all it holds; doctor names any other.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -27,6 +31,8 @@ use std::sync::Mutex;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared;
+use factorium_domain::doctor::LeftDir;
+use factorium_domain::line::Move;
 use factorium_host::{Git, Listed};
 use serde_json::{Value, json};
 
@@ -91,6 +97,27 @@ fn named(kind: LineDir, label: &str, about: &str) -> (String, String) {
     (format!("{} {label}", kind.name()), format!("{about} {MARK}{}).", std::process::id()))
 }
 
+/// Whether the directory `file` is named as Orca places a work dir of `checkout`'s jobs of `kind`:
+/// Orca's slug of `<kind> <checkout>`, then its slot's number and Orca's own, each if it has one.
+fn placed_as(file: &str, kind: LineDir, checkout: &str) -> bool {
+    let slug = |s: &str| -> String {
+        s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect()
+    };
+    let name = slug(file);
+    let Some(numbers) = name.strip_prefix(&slug(&format!("{} {checkout}", kind.name()))) else { return false };
+    let mut parts = numbers.split('-');
+    let numbered = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    parts.next() == Some("") && parts.clone().count() <= 2 && parts.all(numbered)
+}
+
+/// A directory left at a path of `checkout`'s work dirs of `kind`, no worktree; and what it holds
+/// that git does not ignore, if anything, or why that is not known.
+struct Leftover {
+    checkout: String,
+    path: PathBuf,
+    holds: Result<Option<String>, String>,
+}
+
 /// What makes and ends the work dirs, apart from the app: a job that makes its own beside the
 /// ticks (a landing's stacking) takes it to its thread. The app's own record of the work dirs a
 /// tick asks for is [`App::work_dir_used`]'s.
@@ -132,6 +159,10 @@ impl Dirs {
                     format!("factorium-line/{}-{}{}", kind.name(), c.name, nth("-")),
                 );
                 let path = orca.worktree(Path::new(&c.path), &made_as, &branch, rev, &comment).map_err(fail("orca"))?;
+                // Where the sweep looks for what is left at such a path ([`App::leftovers`]).
+                let (made_in, at) = (self.data.made_in(kind, &c.name), path.parent().unwrap_or(&path));
+                let _ = std::fs::create_dir_all(self.data.line(kind))
+                    .and_then(|()| std::fs::write(made_in, at.as_os_str().as_encoded_bytes()));
                 if let Err(e) = orca.show_as(&path, &name) {
                     let _ = orca.remove(&path);
                     return Err(Refusal::new("orca", e));
@@ -244,13 +275,73 @@ impl App {
         own.into_iter().filter(|c| !c.split_once(' ').is_some_and(|(_, s)| s.starts_with(LANDING))).collect()
     }
 
+    /// Each directory left at a path of `checkouts`' work dirs: named as one, beside where Orca last
+    /// placed one, with no `.git`, neither Orca's nor a worktree of the repo, and of no job that may
+    /// be making its work dir now (a stacking; a promotion or a cut, by its lock).
+    fn leftovers(&self, checkouts: &[Checkout]) -> Vec<Leftover> {
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let mut left = Vec::new();
+        for c in checkouts {
+            for kind in LineDir::ALL {
+                // Of two checkouts it may be named for (`web`, `web-2`), the longer's.
+                let longer = |o: &&Checkout| o.name.len() > c.name.len();
+                let named = |file: &str| {
+                    placed_as(file, kind, &c.name)
+                        && !checkouts.iter().filter(longer).any(|o| placed_as(file, kind, &o.name))
+                };
+                let Ok(beside) = std::fs::read_to_string(self.data().made_in(kind, &c.name)) else { continue };
+                let Ok(entries) = std::fs::read_dir(beside) else { continue };
+                let mut dirs: Vec<PathBuf> = (entries.flatten())
+                    .filter(|e| named(&e.file_name().to_string_lossy()) && e.file_type().is_ok_and(|t| t.is_dir()))
+                    .map(|e| e.path())
+                    .filter(|p| p.join(".git").symlink_metadata().is_err())
+                    .collect();
+                let making = || match kind {
+                    LineDir::Landing => self.stacking(&c.name),
+                    LineDir::Promotion => crate::line::held(&self.data(), &c.name, Move::Promote),
+                    LineDir::Cut => crate::line::held(&self.data(), &c.name, Move::Cut),
+                    LineDir::Idle => false,
+                };
+                if dirs.is_empty() || making() {
+                    continue;
+                }
+                // Read after the directories: one made since is listed.
+                let git = self.host.git(&c.path);
+                let (Ok(orcas), Ok(gits)) = (self.host.orca().worktrees(), git.worktrees()) else { continue };
+                let held: BTreeSet<PathBuf> =
+                    orcas.iter().map(|l| real(&l.path)).chain(gits.iter().map(|(p, _)| real(p))).collect();
+                dirs.retain(|p| !held.contains(&real(p)));
+                dirs.sort();
+                left.extend(dirs.into_iter().map(|path| Leftover {
+                    checkout: c.name.clone(),
+                    holds: git.unignored(&path),
+                    path,
+                }));
+            }
+        }
+        left
+    }
+
+    /// The leftovers the sweep does not remove, as doctor names them, each with why.
+    pub(crate) fn work_dirs_left(&self, checkouts: &[Checkout]) -> Vec<LeftDir> {
+        let named = |l: Leftover| {
+            let why = match l.holds {
+                Ok(holds) => format!("git does not ignore {}, which it holds", holds?),
+                Err(e) => format!("what it holds cannot be judged: {e}"),
+            };
+            Some(LeftDir { checkout: l.checkout, path: l.path.display().to_string(), why })
+        };
+        self.leftovers(checkouts).into_iter().filter_map(named).collect()
+    }
+
     /// The daemon's sweep, once a tick: each work dir factorium made whose
     /// job no longer runs is removed; one that holds commits found nowhere
     /// else is kept, its comment saying so, for doctor to name. A job runs
     /// while the process that made it does; the daemon's own, while it runs
-    /// beside the ticks or this tick asked for its dir. Answers what it
+    /// beside the ticks or this tick asked for its dir. Each leftover of
+    /// `checkouts` that holds only what git ignores is removed too. Answers what it
     /// removed or kept, and why it failed to.
-    pub(crate) fn sweep_work_dirs(&self) -> Vec<Value> {
+    pub(crate) fn sweep_work_dirs(&self, checkouts: &[Checkout]) -> Vec<Value> {
         let used: BTreeSet<PathBuf> = {
             let mut m = self.memory.lock().unwrap();
             let mut used = std::mem::take(&mut m.work_dirs);
@@ -291,6 +382,13 @@ impl App {
             did.push(match self.work_dir_done(m.kind, &m.checkout, &m.path) {
                 Ok(()) => json!({ "work_dir": m.name, "path": path, "removed": true }),
                 Err(e) => json!({ "work_dir": m.name, "path": path, "error": e }),
+            });
+        }
+        for l in self.leftovers(checkouts).into_iter().filter(|l| l.holds == Ok(None)) {
+            let path = l.path.display().to_string();
+            did.push(match std::fs::remove_dir_all(&l.path) {
+                Ok(()) => json!({ "leftover": l.checkout, "path": path, "removed": true }),
+                Err(e) => json!({ "leftover": l.checkout, "path": path, "error": e.to_string() }),
             });
         }
         did

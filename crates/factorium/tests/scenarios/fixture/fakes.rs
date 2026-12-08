@@ -176,6 +176,9 @@ fn error(code: &str) -> Said {
     said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": code, "message": code } }))
 }
 
+/// How many paths Orca tries for a worktree's name, `<name>` then `<name>-2` up, before it refuses.
+pub const ORCA_NAMES: u32 = 100;
+
 /// The value after `--name` in `args`.
 fn flag<'a>(args: &[&'a str], name: &str) -> &'a str {
     args.iter().position(|a| *a == name).and_then(|i| args.get(i + 1)).copied().unwrap_or_default()
@@ -311,7 +314,13 @@ impl FakeOrca {
                     .is_ok();
                     (!root.join("worktrees").join(format!("{slug}{s}")).exists() && !taken).then_some(s)
                 };
-                let suffix = (1..).find_map(free).unwrap();
+                let Some(suffix) = (1..=ORCA_NAMES).find_map(free) else {
+                    let message = format!(
+                        "Could not find an available worktree path for \"{slug}\". Pick a different worktree name."
+                    );
+                    let error = json!({ "code": "runtime_error", "message": message });
+                    return said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": error }));
+                };
                 let path = root.join("worktrees").join(format!("{slug}{suffix}"));
                 let (branch, sha) = (format!("{}{suffix}", flag(args, "--branch")), flag(args, "--base-branch"));
                 let branch = branch.as_str();

@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::checkout::Checkout;
+use factorium_domain::daemon::Failed;
 use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Lines, next_version};
 use factorium_domain::line_id;
@@ -15,6 +16,7 @@ use factorium_host::{Git, Host, Ran};
 
 use super::{Did, Doing, Phase, Ticket, ran};
 use crate::beside::Task;
+use crate::daemon::contained;
 use crate::heavy::{Job, OnEnded, Took, Turn};
 use crate::{Answer, App, LineDir, fail};
 
@@ -236,18 +238,21 @@ impl App {
     }
 
     /// Each cut whose finish ran beside the ticks and ended, recorded as it
-    /// ended: what each did. One whose record fails is kept for the next tick.
-    pub(crate) async fn cuts_finished(&self) -> Answer<Vec<Value>> {
+    /// ended: what each did. One whose record fails is kept for the next tick, and in `failed`.
+    pub(crate) async fn cuts_finished(&self, failed: &mut Vec<Failed>) -> Answer<Vec<Value>> {
         let mut did = Vec::new();
         let mut ended = self.finishes_ended().into_iter();
         while let Some((ticket, f)) = ended.next() {
             match self.cut_finished(f).await {
                 Ok(d) => did.extend(d.ok()),
                 Err((e, f)) => {
-                    // Kept for the next tick, with how it ended, and those not yet recorded.
+                    // Kept for the next tick, with how it ended; and, the store failing, those not yet recorded.
+                    let checkout = f.cut.checkout.clone();
                     self.move_beside(ticket, Doing::Finishing(*f));
-                    ended.for_each(|(t, f)| self.move_beside(t, Doing::Finishing(f)));
-                    return Err(e);
+                    if let Err(e) = contained::<()>(failed, LineDir::Cut, &checkout, Err(e)) {
+                        ended.for_each(|(t, f)| self.move_beside(t, Doing::Finishing(f)));
+                        return Err(e);
+                    }
                 }
             }
         }
