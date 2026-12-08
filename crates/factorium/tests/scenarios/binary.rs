@@ -169,7 +169,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
 
     let (ok, issue) = run(&dir, &["issue", "add", "web", "Fix it", "--body-file", "body"]);
     assert!(ok);
-    assert_eq!((issue["number"].clone(), issue["body"].clone()), (json!(1), json!("body")));
+    assert_eq!(issue["number"], json!(1));
+    assert!(issue["body"].as_str().unwrap().ends_with(".\n\nbody"), "{issue}");
     let (ok, brief) = run(&dir, &["issue", "show", "web", "1", "--brief"]);
     assert_eq!((ok, brief.get("body"), brief["title"].clone()), (true, None, json!("Fix it")), "{brief}");
     let (ok, list) = run(&dir, &["issue", "list", "web"]);
@@ -208,10 +209,19 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         answer
     };
     issue(&["add", "web", "Then this", "--body-file", "body", "--waiting-for-human"]);
+    // One change is one issue: a wait for web#1, not started, says why they are apart.
+    const APART: [&str; 2] = ["--apart", "sooner: the owner uses the first by itself"];
+    for same in [
+        &["issue", "block", "web", "2", "--by", "1", "--why", "its schema"][..],
+        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1", "--why", "its schema"],
+    ] {
+        let (ok, answer) = run(&dir, same);
+        assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("not_apart")), "{same:?}: {answer}");
+    }
     // Every block says why (factorium#285): without one it is refused, at block and at add.
     for bare in [
-        &["issue", "block", "web", "2", "--by", "1"][..],
-        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1"],
+        &["issue", "block", "web", "2", "--by", "1", APART[0], APART[1]][..],
+        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1", APART[0], APART[1]],
     ] {
         let (ok, answer) = run(&dir, bare);
         assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_why")), "{bare:?}: {answer}");
@@ -223,6 +233,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "x",
         "--body-file",
         "body",
+        APART[0],
+        APART[1],
         "--blocked-by",
         "1",
         "--why",
@@ -237,13 +249,43 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     assert_eq!(whys, [json!("its schema"), json!("its API")], "{both}");
     let (ok, answer) = run(
         &dir,
-        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1", "--why", "a", "--blocked-by", "2"],
+        &[
+            "issue",
+            "add",
+            "web",
+            "x",
+            "--body-file",
+            "body",
+            APART[0],
+            APART[1],
+            "--blocked-by",
+            "1",
+            "--why",
+            "a",
+            "--blocked-by",
+            "2",
+        ],
     );
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_why")), "{answer}");
     assert!(answer["error"]["message"].as_str().unwrap().contains("#2"), "{answer}");
     let (ok, answer) = run(
         &dir,
-        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1", "--why", "a", "--why", "b"],
+        &[
+            "issue",
+            "add",
+            "web",
+            "x",
+            "--body-file",
+            "body",
+            APART[0],
+            APART[1],
+            "--blocked-by",
+            "1",
+            "--why",
+            "a",
+            "--why",
+            "b",
+        ],
     );
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("why_twice")), "{answer}");
     // A `--why` before every `--blocked-by` is the person's: refused without `--waiting-for-human`.
@@ -254,6 +296,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "x",
         "--body-file",
         "body",
+        APART[0],
+        APART[1],
         "--why",
         "a",
         "--blocked-by",
@@ -272,6 +316,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "x",
         "--body-file",
         "body",
+        APART[0],
+        APART[1],
         "--why",
         "its schema",
         "--blocked-by",
@@ -289,6 +335,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "x",
         "--body-file",
         "body",
+        APART[0],
+        APART[1],
         "--waiting-for-human",
         "--why",
         "ask",
@@ -304,7 +352,7 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         .output()
         .unwrap();
     assert!(!alone.status.success(), "a why names a wait");
-    let blocked = issue(&["block", "web", "2", "--by", "1", "--why", "needs its schema"]);
+    let blocked = issue(&["block", "web", "2", "--by", "1", "--why", "needs its schema", APART[0], APART[1]]);
     assert_eq!(blocked["blocked_by"], json!([1]));
     assert_eq!(blocked["waits"][0]["why"], "needs its schema", "{blocked}");
     // A time it waits for: set with its offset, shown in UTC, undone with no time named.
@@ -458,6 +506,9 @@ fn a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands() {
     let twice = [&file[..], &["--blocked-by", "2", "--why", "b", "--why", "c"]].concat();
     let (ok, answer) = run_with(&dir, &worker, &twice);
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("why_twice")), "{answer}");
+    let into = [&file[..6], &["--into", "2"]].concat();
+    let (ok, answer) = run_with(&dir, &worker, &into);
+    assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_worker")), "{answer}");
     let done_unlanded: &[&str] = &["worker", "done", "--no-landing", "published"];
     for command in [&["worker", "done"][..], done_unlanded, &["worker", "pick-mutants"], &["worker", "review-growth"]] {
         let (ok, answer) = run_with(&dir, &worker, command);
@@ -703,7 +754,7 @@ fn a_body_from_a_file_or_stdin_comes_back_byte_for_byte() {
     );
     let repo = dir.0.join("web");
     assert!(run(&dir, &["checkout", "add", "web", repo.to_str().unwrap()]).0);
-    let body = "Say \"hi\" and 'bye'.\n\n`code` and $(cat <<'EOF'\nx\nEOF\n) and $HOME\\n\n";
+    let body = "Based on web 1a2b.\n\nSay \"hi\" and 'bye'.\n\n`code` and $(cat <<'EOF'\nx\nEOF\n) and $HOME\\n\n";
     let file = dir.0.join("body.md");
     std::fs::write(&file, body).unwrap();
 

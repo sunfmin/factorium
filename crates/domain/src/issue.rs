@@ -322,6 +322,11 @@ impl Issue {
         }
     }
 
+    /// Whether it is open and no worker has taken it yet.
+    pub fn unstarted(&self) -> bool {
+        self.attempts == 0 && self.status != Status::Closed
+    }
+
     /// The commit it landed as, if it closed so.
     pub fn landed_as(&self) -> Option<&str> {
         self.reason.as_deref().filter(|_| self.status == Status::Closed)?.strip_prefix(LANDED_AS)
@@ -987,7 +992,12 @@ pub fn asked(history: impl IntoIterator<Item = (IssueEvent, i64, bool)>) -> Opti
 /// after any "Based on …" line.
 pub fn question(body: &str) -> &str {
     let mut lines = body.lines().map(str::trim).filter(|l| !l.is_empty());
-    lines.find(|l| !l.starts_with("Based on ")).unwrap_or("")
+    lines.find(|l| !names_base(l)).unwrap_or("")
+}
+
+/// Whether `line` of a body says which commit the body is based on.
+pub fn names_base(line: &str) -> bool {
+    line.trim_start().starts_with("Based on ")
 }
 
 /// What `issue move` says when it stops part way (`issue move --help`), so

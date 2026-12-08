@@ -71,7 +71,10 @@ Your brief (the file you were handed) says what the issue is.
   Otherwise a turn ended 30 min without `factorium worker done` is reported
   silent to the watch. It is held to 2h; past it you are reported, with
   what you said.
-- When your issue asks you to file follow-up issues, run
+- An issue may hold several parts, in order: commit each by itself. One
+  you cannot finish: hand in those before it and file the rest.
+- When your issue asks you to file follow-up issues, read the rules of
+  filing, `factorium issue add --help`, then run
   `factorium worker file <checkout> <title> --body-file <f>
   [--blocked-by <[checkout#]N[@cut]>… --why "<the code it needs>"]` for
   each: it files the issue (on

@@ -23,6 +23,7 @@ mod accounts;
 mod across;
 mod admission;
 mod answers;
+mod apart;
 mod base;
 mod beside;
 mod binary;
