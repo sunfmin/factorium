@@ -140,7 +140,10 @@ impl App {
     }
 
     /// The events of `stream`, each as its aggregate's own type, with the time the log took it.
-    async fn timed<E: serde::de::DeserializeOwned>(&self, stream: factum::StreamId) -> Answer<Vec<(i64, E)>> {
+    pub(crate) async fn timed<E: serde::de::DeserializeOwned>(
+        &self,
+        stream: factum::StreamId,
+    ) -> Answer<Vec<(i64, E)>> {
         let history = self.engine.history(&stream).await?;
         let decoded = history.iter().map(|e| tracker::decode(e).map(|d| (e.meta.now.0, d)));
         decoded.collect::<Result<_, _>>().map_err(|m| Refusal::new("bad_event", m))

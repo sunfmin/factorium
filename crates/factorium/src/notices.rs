@@ -109,6 +109,7 @@ impl App {
             }
         }
         self.queue(due).await?;
+        Box::pin(self.notify_goals(&log, &w, settings)).await?;
         self.notify_inbox(feishu, settings, cut).await?;
         self.settle_asks(&log).await?;
         self.mark_digests(&log).await?;

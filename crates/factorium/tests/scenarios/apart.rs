@@ -46,14 +46,14 @@ async fn an_issue_waiting_for_an_unstarted_one_of_its_checkout_is_filed_only_wit
     let w = World::new();
     let (worker, _) = under_way(&w).await;
     for on in ["2", "web#2"] {
-        let r = w.app.issue_file(open("its filter", &[wait("1"), wait(on)]), &[], None).await.unwrap_err();
+        let r = w.app.issue_file(open("its filter", &[wait("1"), wait(on)]), &[], None, None).await.unwrap_err();
         assert_eq!(r.code, "not_apart", "{r}");
         for said in ["web#2 \"the list\"", "issue edit web 2", "--apart", "parallel|sooner|must"] {
             assert!(r.message.contains(said), "{said} not in: {}", r.message);
         }
         assert!(!r.message.contains("web#1"), "one under way is not named: {}", r.message);
     }
-    let filed = w.app.issue_file(open("its filter", &[wait("2")]), &[], Some(&sooner())).await.unwrap();
+    let filed = w.app.issue_file(open("its filter", &[wait("2")]), &[], Some(&sooner()), None).await.unwrap();
     assert_eq!((filed["number"].clone(), filed["blocked_by"].clone()), (json!(3), json!([2])));
     assert_eq!(last(&filed), KEPT);
 
@@ -72,9 +72,9 @@ async fn a_wait_for_one_under_way_elsewhere_closed_or_for_a_cut_needs_no_reason(
     let w = World::new();
     let (worker, _) = under_way(&w).await;
     for on in ["1", "api#1", "web#2@cut"] {
-        w.app.issue_file(open(on, &[wait(on)]), &[], None).await.unwrap();
+        w.app.issue_file(open(on, &[wait(on)]), &[], None, None).await.unwrap();
         let on = [wait(on)];
-        let how = Filing { blocked_by: &on, distinct: &[], independent: true, apart: None };
+        let how = Filing { blocked_by: &on, distinct: &[], independent: true, apart: None, goal: None };
         w.app.worker_file(worker, "web", "follow-up", "body", how).await.unwrap_or_else(|r| panic!("{on:?}: {r}"));
         w.advance(6 * 60);
     }
@@ -83,9 +83,9 @@ async fn a_wait_for_one_under_way_elsewhere_closed_or_for_a_cut_needs_no_reason(
     assert_eq!(own["blocked_by"], json!([1]));
     w.advance(6 * 60);
     let at = Wait { by: Blocker::NotBefore(w.app_now() + 60_000), why: None };
-    w.app.issue_file(open("later", &[at]), &[], None).await.unwrap();
+    w.app.issue_file(open("later", &[at]), &[], None, None).await.unwrap();
     w.app.issue_close("web", 2, "not wanted").await.unwrap();
-    w.app.issue_file(open("after a closed one", &[wait("2")]), &[], None).await.unwrap();
+    w.app.issue_file(open("after a closed one", &[wait("2")]), &[], None, None).await.unwrap();
 }
 
 #[tokio::test]
@@ -144,12 +144,12 @@ async fn a_filed_body_names_the_proving_tip_it_is_based_on() {
     let (worker, repo) = under_way(&w).await;
     let tip = w.remote_tip("web", "proving");
     let based = format!("Based on web origin/proving {tip}.\n\nbody");
-    assert_eq!(w.app.issue_file(open("a", &[]), &[], None).await.unwrap()["body"], json!(based));
+    assert_eq!(w.app.issue_file(open("a", &[]), &[], None, None).await.unwrap()["body"], json!(based));
     w.git(&repo, &["remote", "set-url", "origin", "/nowhere"]).unwrap();
     let filed = w.app.worker_file(worker, "web", "b", "body", Default::default()).await.unwrap();
     assert_eq!(filed["body"], json!(based));
     w.advance(6 * 60);
     let own = Open { body: "Seen.\nBased on web 1a2b.".into(), ..open("c", &[]) };
-    assert_eq!(w.app.issue_file(own.clone(), &[], None).await.unwrap()["body"], json!(own.body));
-    refused(w.app.issue_file(Open { body: " ".into(), ..own }, &[], None).await, "no_body");
+    assert_eq!(w.app.issue_file(own.clone(), &[], None, None).await.unwrap()["body"], json!(own.body));
+    refused(w.app.issue_file(Open { body: " ".into(), ..own }, &[], None, None).await, "no_body");
 }

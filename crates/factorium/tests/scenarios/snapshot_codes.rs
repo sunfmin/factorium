@@ -8,8 +8,8 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::{
-    checkout, daemon, decided, gate, heavy, idle, issue, kit, line, notice, outbox, owner_chat, settings, stack, watch,
-    worker,
+    checkout, daemon, decided, gate, goal, heavy, idle, issue, kit, line, notice, outbox, owner_chat, settings, stack,
+    watch, worker,
 };
 use factum::Aggregate;
 use serde_json::{Value, json};
@@ -104,6 +104,7 @@ fn each_aggregate_s_snapshot_code_changes_with_its_state_s_shape() {
         decided::Numbers,
         worker::Workers,
         gate::Gates,
+        goal::GoalList,
         line::Lines,
         stack::Stacks,
         kit::Kits,

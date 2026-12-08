@@ -10,6 +10,7 @@
 use std::time::Duration;
 
 use factorium_domain::decided::{Labeled, chosen, labeled};
+use factorium_domain::goal::{Cause, News, Stuck, Told};
 use factorium_domain::inbox::{Inbox, Look, ToLook, Waiting};
 use factorium_domain::issue::Status;
 use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Sent, Shown, Tell};
@@ -266,6 +267,7 @@ impl Feishu<'_> {
             Notice::Tell(t) => tell(t),
             Notice::Inbox(i) => self.inbox(i),
             Notice::Look(l) => self.look(l),
+            Notice::Goal(t) => self.goal(t),
             Notice::Reply(_) | Notice::Tap(_) | Notice::React(_) => Value::Null,
         }
     }
@@ -379,8 +381,47 @@ impl Feishu<'_> {
         card(header("待验收 · agent 在等", &l.project, "orange"), vec![md(&text.join("\n"))])
     }
 
+    /// The card of a goal (ADR 0069): done, what the owner sees now and how long it took; or not
+    /// moving, each issue that does not and why.
+    fn goal(&self, t: &Told) -> Value {
+        let (title, color, lines) = match &t.news {
+            News::Done { sees, unlanded, took } => {
+                let mut lines: Vec<String> = sees.iter().map(|(_, s)| format!("- {}", esc(s))).collect();
+                lines.extend((!unlanded.is_empty()).then(|| "<font color='grey'>没做就关了的</font>".to_string()));
+                lines.extend(unlanded.iter().map(|(i, why)| format!("- {i}：{}", esc(&cut(why, 200)))));
+                lines.push(format!("<font color='grey'>用时</font>　{}", waited(*took)));
+                ("目标完成，可以用了", "green", lines)
+            }
+            News::Stuck { stuck, done, of, since } => {
+                let line = |s: &Stuck| format!("- **{}** {}：{}", s.issue, esc(&s.title), esc(&cause(&s.cause)));
+                let mut lines: Vec<String> = stuck.iter().map(line).collect();
+                let stood = waited(self.now - since);
+                lines.push(format!("<font color='grey'>自</font>　{}（{stood}）· 已完成 {done}/{of}", self.at(*since)));
+                ("目标没有进展", "orange", lines)
+            }
+        };
+        card(header(title, &t.name, color), vec![md(&lines.join("\n"))])
+    }
+
     fn at(&self, ms: i64) -> String {
         when::local(ms, self.offset)
+    }
+}
+
+/// Why an issue of a goal does not move, as a card says it.
+fn cause(c: &Cause) -> String {
+    match c {
+        Cause::Unlanded { on, reason } => format!("在等 {on}，它没做就关了（{}）", cut(reason, 200)),
+        Cause::Person { on, why } => {
+            let why = why.as_ref().map(|w| format!("（{}）", cut(w, 200))).unwrap_or_default();
+            format!("在等 {on}，它在等你决定{why}")
+        }
+        Cause::Circle { on } => format!("和 {on} 互相等"),
+        Cause::Uncut { checkout, why } => format!("{checkout} 发不出新版本（{why}）"),
+        Cause::Long { ms, longest, landings } => {
+            let min = |ms: &i64| ms / 60_000;
+            format!("已经做了 {} 分钟，最近 {landings} 次最长的也只用了 {} 分钟", min(ms), min(longest))
+        }
     }
 }
 

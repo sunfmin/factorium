@@ -1,0 +1,15 @@
+{
+  "code": "1",
+  "state": {
+    "all": {
+      "1": {
+        "name": "a goal",
+        "words": "what the owner said",
+        "at": 1000,
+        "parts": [{ "issue": "web#1", "sees": "a line" }],
+        "puts": 1,
+        "dropped": { "why": "not wanted", "at": 2000 }
+      }
+    }
+  }
+}

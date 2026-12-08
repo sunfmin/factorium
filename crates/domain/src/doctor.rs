@@ -61,6 +61,8 @@ pub struct Seen {
     pub kills: Vec<memguard::Kill>,
     /// Why the host's log could not be read for those kills; none, read.
     pub kills_unread: Option<String>,
+    /// Each open goal, as it stands.
+    pub goals: Vec<crate::goal::Standing>,
 }
 
 /// stablehand, as a start asks it, failing.
@@ -297,6 +299,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
         f.extend(fits::unrun(&l.checkout, &l.fits));
         l.findings(s, &mut f);
     }
+    f.extend(seen.goals.iter().filter_map(crate::goal::Standing::finding));
     seen.heavy.halt(&mut f);
     notice::findings(&seen.notices_failing, s, now, &mut f);
     f.extend(seen.owner_chat_failed.as_ref().map(|failed| owner_chat::finding(failed, now)));

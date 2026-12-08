@@ -81,7 +81,8 @@ Your brief (the file you were handed) says what the issue is.
   any checkout on the list, waiting for its blockers from the start),
   answers its number and blocks, and keeps "filed <checkout>#<n>" on your
   issue. On your own checkout it also waits for your issue to land; give
-  `--independent` for one that does not need your change. You
+  `--independent` for one that does not need your change. Where your issue
+  is of a goal, say whether the new one is part of it, `--goal part|beside`. You
   do not close, ready or block other issues; one that needs the owner's
   decision is escalated, not filed.
 - What an agent needs to use a tool belongs in that tool's help. Learn a

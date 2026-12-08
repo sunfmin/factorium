@@ -1,0 +1,329 @@
+//! Goals (docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md):
+//! every `goal` command, the goal an issue is of, what a worker says of the
+//! issue it files from one, and the two cards the owner is sent. How a goal
+//! stands is the domain's reading ([`Goal::read`]) of what is gathered here.
+
+use std::collections::BTreeMap;
+
+use factorium_domain::goal::{
+    self, At, Facts, Goal, GoalEvent, GoalList, Goals, Pace, Part, Seen, Stand, Standing, State, goals_id,
+};
+use factorium_domain::heavy::{Heavy, Queue, queue_id};
+use factorium_domain::issue::{Filed, Issue, IssueEvent, IssueRef, Status};
+use factorium_domain::line::{self, Landing, Line, LineEvent, Lines};
+use factorium_domain::notice::{Key, Notice, Notices};
+use factorium_domain::settings::{Settings, Time};
+use factorium_domain::worker::{self, Workers};
+use factorium_domain::{line_id, tracker, watch};
+use factum::{Aggregate, StreamId};
+use serde_json::{Value, json};
+
+use crate::{Answer, App, Refusal};
+
+/// What an issue a worker files from a goal's is to that goal (`worker file --goal`).
+#[derive(Clone, Debug)]
+pub enum Share {
+    /// A part of it, and what the owner will see once it is done, if said.
+    Part(Option<String>),
+    /// Beside it, such as a defect met on the way.
+    Beside,
+}
+
+/// A line of `goal list` and of doctor's `goals`.
+fn line_of(g: &Standing) -> Value {
+    json!({
+        "goal": g.goal,
+        "name": g.kept.name,
+        "state": g.state,
+        "done": g.done.len(),
+        "of": g.of,
+        "under_way": g.under_way.len(),
+        "waiting": g.waiting.len(),
+        "asks": g.asks.iter().map(|a| &a.issue).collect::<Vec<_>>(),
+        "stuck": g.stuck.iter().map(|s| &s.issue).collect::<Vec<_>>(),
+        "when": { "from": g.when.from, "to": g.when.to, "why": g.when.why },
+    })
+}
+
+/// What a goal's reading asks of a checkout: its line, whether it cuts, and why it makes
+/// none as things are, if so.
+struct Cutting {
+    line: Line,
+    cuts: bool,
+    never: Option<String>,
+}
+
+impl App {
+    pub(crate) async fn goals(&self) -> Answer<Goals> {
+        self.state::<GoalList>(goals_id()).await
+    }
+
+    /// `goal add`: a goal of `name` and the owner's `words`, with `parts`.
+    pub async fn goal_add(&self, name: &str, words: &str, parts: &[Part]) -> Answer {
+        self.there(parts).await?;
+        let new = goal::New { name: name.into(), words: words.into(), parts: parts.to_vec() };
+        let events = self.decide::<goal::AddGoal>(new).await?;
+        let added = events.iter().find_map(|e| match tracker::decode(e) {
+            Ok(GoalEvent::GoalAdded { goal, .. }) => Some(goal),
+            _ => None,
+        });
+        self.goal_show(added.expect("a goal just added")).await
+    }
+
+    /// `goal edit`: its name, its words, each if given.
+    pub async fn goal_edit(&self, goal: u64, name: Option<&str>, words: Option<&str>) -> Answer {
+        let (name, words) = (name.map(String::from), words.map(String::from));
+        self.submit::<goal::EditGoal>(goal::Reword { goal, name, words }).await?;
+        self.goal_show(goal).await
+    }
+
+    /// `goal put`: puts `parts` in, all or none; one of it already takes the line it is given.
+    pub async fn goal_put(&self, goal: u64, parts: &[Part]) -> Answer {
+        self.there(parts).await?;
+        self.submit::<goal::PutIssues>(goal::Put { goal, parts: parts.to_vec() }).await?;
+        self.goal_show(goal).await
+    }
+
+    /// `goal take`: takes `issues` out, all or none.
+    pub async fn goal_take(&self, goal: u64, issues: &[IssueRef]) -> Answer {
+        self.submit::<goal::TakeIssues>(goal::Take { goal, issues: issues.to_vec() }).await?;
+        self.goal_show(goal).await
+    }
+
+    /// `goal drop`: the owner wants it no more, and why. Its issues stay as they are.
+    pub async fn goal_drop(&self, goal: u64, why: &str) -> Answer {
+        self.submit::<goal::DropGoal>(goal::Drop { goal, why: why.into() }).await?;
+        self.goal_show(goal).await
+    }
+
+    /// `goal show`: how it stands now.
+    pub async fn goal_show(&self, goal: u64) -> Answer {
+        let goals = self.goals().await?;
+        let g = goals.get(goal).map_err(factum::Error::Rejected)?;
+        Ok(json!(self.standing(goal, g).await?))
+    }
+
+    /// `goal list`: a line for each open goal; with `all`, each done or dropped too.
+    pub async fn goal_list(&self, all: bool) -> Answer {
+        let mut lines = Vec::new();
+        for (n, g) in &self.goals().await?.all {
+            if all || g.dropped.is_none() {
+                let g = self.standing(*n, g).await?;
+                lines.extend((all || g.state == State::Open).then(|| line_of(&g)));
+            }
+        }
+        Ok(json!(lines))
+    }
+
+    /// Every open goal as it stands, for doctor.
+    pub(crate) async fn open_goals(&self) -> Answer<Vec<Standing>> {
+        let mut open = Vec::new();
+        for (n, g) in self.goals().await?.all.iter().filter(|(_, g)| g.dropped.is_none()) {
+            open.extend(Some(self.standing(*n, g).await?).filter(|g| g.state == State::Open));
+        }
+        Ok(open)
+    }
+
+    /// Doctor's `goals`.
+    pub(crate) fn goals_view(goals: &[Standing]) -> Vec<Value> {
+        goals.iter().map(line_of).collect()
+    }
+
+    /// Refuses `parts` unless each is an issue there is.
+    async fn there(&self, parts: &[Part]) -> Answer<()> {
+        for p in parts {
+            self.issue(&p.issue.checkout, p.issue.number).await?;
+        }
+        Ok(())
+    }
+
+    /// Where `i` stands, `c` its checkout's line.
+    async fn stand(&self, i: &Issue, c: &Cutting, queue: &Queue) -> Answer<Stand> {
+        let reason = i.reason.clone().unwrap_or_else(|| "closed".into());
+        if i.status == Status::Closed {
+            let landed = c.line.unpromoted.iter().chain(&c.line.uncut).find(|l| l.number == i.number);
+            return Ok(match landed.filter(|_| c.cuts) {
+                Some(l) => Stand::Uncut { since: l.at, never: c.never.clone() },
+                None if i.finished() => Stand::Finished { reason },
+                None => Stand::Unlanded { reason },
+            });
+        }
+        if i.status == Status::WaitingForHuman {
+            return Ok(Stand::Asks(i.reason.clone()));
+        }
+        let Some(w) = i.worker else { return Ok(Stand::Waits) };
+        let wk = self.state::<Workers>(w).await?;
+        let queued = |q: &Queue| q.entries.iter().any(|e| e.ask.asker.of() == Some(w) && e.started_at.is_none());
+        let at = match wk.status {
+            worker::Status::Ended => return Ok(Stand::Waits),
+            _ if wk.parked => return Ok(Stand::Waits),
+            worker::Status::Landing | worker::Status::Finishing => At::Landing,
+            worker::Status::Waiting => At::Watch,
+            worker::Status::Working if queued(queue) => At::Queued,
+            worker::Status::Working => At::Working,
+        };
+        Ok(Stand::UnderWay { since: wk.started.map_or(wk.since, |s| s.at), at })
+    }
+
+    /// Goal `n` as it stands now, read from its issues and every one they wait for.
+    async fn standing(&self, n: u64, g: &Goal) -> Answer<Standing> {
+        let queue = self.state::<Heavy>(queue_id()).await?;
+        let mut facts = Facts { now: self.now(), ..Facts::default() };
+        let mut lines = BTreeMap::<String, Cutting>::new();
+        let mut unread: Vec<IssueRef> = g.parts.iter().map(|p| p.issue.clone()).collect();
+        while let Some(at) = unread.pop() {
+            if facts.issues.contains_key(&at) {
+                continue;
+            }
+            let Ok(i) = self.issue(&at.checkout, at.number).await else { continue };
+            if !lines.contains_key(&at.checkout) {
+                lines.insert(at.checkout.clone(), self.cutting(&at.checkout).await?);
+            }
+            let stand = self.stand(&i, &lines[&at.checkout], &queue).await?;
+            let done = matches!(stand, Stand::Finished { .. } | Stand::Unlanded { .. });
+            if !done && !facts.paces.contains_key(&at.checkout) {
+                facts.paces.insert(at.checkout.clone(), self.pace(&at.checkout).await?);
+            }
+            if matches!(stand, Stand::Waits) {
+                unread.extend(i.waits.iter().map(|a| IssueRef::new(&a.checkout, a.number)));
+            }
+            facts.issues.insert(at, Seen { title: i.title, stand, waits: i.waits, not_before: i.not_before });
+        }
+        facts.cuts = lines.into_iter().filter(|(_, c)| c.cuts).map(|(name, _)| name).collect();
+        Ok(g.read(n, &facts))
+    }
+
+    /// `checkout`'s line, and whether its base, as last fetched, declares a
+    /// cut: one off the list, or whose declaration does not read, makes none.
+    async fn cutting(&self, checkout: &str) -> Answer<Cutting> {
+        let line = self.state::<Lines>(line_id(checkout)).await?;
+        let cuts = match self.checkout(checkout).await {
+            Ok(c) => crate::declared_at(&self.host.git(&c.path), &c.fetched_base()).is_ok_and(|d| d.cut.is_some()),
+            Err(_) => false,
+        };
+        let never = line.no_cut(self.settings().await?.ms(Time::CutRetry));
+        Ok(Cutting { line, cuts, never })
+    }
+
+    /// `checkout`'s landings, oldest first, each with when its cut was made.
+    async fn landings_cut(&self, checkout: &str) -> Answer<Vec<(Landing, Option<i64>)>> {
+        let events: Vec<(i64, LineEvent)> = self.timed(StreamId::new(Lines::NAME, line_id(checkout))).await?;
+        Ok(line::landings(events.into_iter().map(|(_, e)| e)))
+    }
+
+    /// `checkout`'s pace, from its last landings.
+    async fn pace(&self, checkout: &str) -> Answer<Pace> {
+        let all = self.landings_cut(checkout).await?;
+        let cut_after = all.iter().filter_map(|(l, cut)| Some((*cut)? - l.at));
+        let cut_after: Vec<i64> = cut_after.rev().take(goal::RECENT).collect();
+        let mut took = Vec::new();
+        for (l, _) in all.iter().rev().take(goal::RECENT) {
+            let attempt = self.issue(checkout, l.number).await?.attempts;
+            let wk = self.state::<Workers>(factorium_domain::worker_id(checkout, l.number, attempt)).await?;
+            took.extend(wk.started.map(|s| (l.at - s.at).max(0)));
+        }
+        Ok(Pace { took, cut_after })
+    }
+
+    /// How long done goal `g` took (ms): from when it was made, or its first
+    /// issue filed if before, to its last issue closed or installed.
+    async fn goal_took(&self, g: &Goal) -> Answer<i64> {
+        let (mut from, mut to) = (g.at, 0);
+        let mut cut_at = BTreeMap::<&str, BTreeMap<u64, i64>>::new();
+        for Part { issue, .. } in &g.parts {
+            let (checkout, n) = (issue.checkout.as_str(), issue.number);
+            if !cut_at.contains_key(checkout) {
+                let cut = self.landings_cut(checkout).await?.into_iter();
+                cut_at.insert(checkout, cut.filter_map(|(l, cut)| Some((l.number, cut?))).collect());
+            }
+            let history = self.issue_history(checkout, n).await?;
+            from = history.first().map_or(from, |(_, at, _)| from.min(*at));
+            let closed =
+                history.iter().rev().find(|(e, ..)| matches!(e, IssueEvent::IssueClosed { .. })).map(|(_, at, _)| *at);
+            to = to.max(closed.max(cut_at[checkout].get(&n).copied()).unwrap_or_default());
+        }
+        Ok((to - from).max(0))
+    }
+}
+
+impl App {
+    /// The goal issue `number` of `checkout` is of, as its answers name it; `null`: none.
+    pub(crate) fn goal_named(goals: &Goals, checkout: &str, number: u64) -> Value {
+        let of = goals.of(&IssueRef::new(checkout, number));
+        of.map_or(Value::Null, |(n, g, p)| json!({ "goal": n, "name": g.name, "sees": p.sees }))
+    }
+
+    /// The goal the issue filed from `from` is put in, and what the owner
+    /// sees of it: refused `part_unsaid` while `from` is of a goal and
+    /// `share` does not say, and `no_goal` for a part while it is of none.
+    pub(crate) async fn shared(&self, from: &IssueRef, share: Option<&Share>) -> Answer<Option<(u64, Option<String>)>> {
+        let goals = self.goals().await?;
+        match (goals.of(from), share) {
+            (_, Some(Share::Beside)) | (None, None) => Ok(None),
+            (Some((n, ..)), Some(Share::Part(sees))) => Ok(Some((n, sees.clone()))),
+            (None, Some(Share::Part(_))) => {
+                Err(Refusal::new("no_goal", format!("{from} is of no goal: run it again without `--goal`")))
+            }
+            (Some((n, g, _)), None) => {
+                let why = format!(
+                    "{from} is of goal {n}, {}, which the owner asked for so: \"{}\". Say what the issue you file is to \
+                     it, and run it again. Work that goal needs before the owner has what they asked for: `--goal \
+                     part`, with `--sees \"<what the owner will see once it is done, in their language>\"` where they \
+                     will see it. Anything else, such as a defect met on the way: `--goal beside`",
+                    g.name, g.words
+                );
+                Err(Refusal::new("part_unsaid", why))
+            }
+        }
+    }
+
+    /// Puts an issue just filed in the goal it was filed for, if one.
+    pub(crate) async fn put_filed(&self, filed: IssueRef, to: Option<(u64, Option<String>)>) -> Answer<()> {
+        let Some((goal, sees)) = to else { return Ok(()) };
+        self.submit::<goal::PutIssues>(goal::Put { goal, parts: vec![Part::new(filed, sees)] }).await
+    }
+
+    /// Puts `filed`, filed again or to carry out an overrule, in the goal of the issue it is
+    /// filed from, if that is of one: it is the same part of what the owner asked for.
+    pub(crate) async fn put_refiled(&self, filed: &IssueRef, from: &Filed) -> Answer<()> {
+        let goals = self.goals().await?;
+        let to = goals.of(&from.from).map(|(n, _, p)| (n, p.sees.clone()));
+        self.put_filed(filed.clone(), to).await
+    }
+
+    /// The goals' cards this tick, queued, each once: one done, and one that does not move and
+    /// the watch did not clear ([`goal::uncleared`]). A goal told already is not read again.
+    pub(crate) async fn notify_goals(&self, log: &Notices, w: &watch::Watch, settings: &Settings) -> Answer<()> {
+        let mut due = Vec::new();
+        for (n, g) in self.goals().await?.all.iter().filter(|(_, g)| g.dropped.is_none() && !g.parts.is_empty()) {
+            let done = Key::GoalDone { goal: *n, puts: g.puts };
+            if !log.knows(&done) && self.all_closed(g).await? {
+                let goal = self.standing(*n, g).await?;
+                if goal.state == State::Done {
+                    let took = self.goal_took(g).await?;
+                    due.push((done, Notice::Goal(goal.told_done(took))));
+                    continue;
+                }
+            }
+            let Some(since) = goal::uncleared(w, *n, settings, self.now()) else { continue };
+            let stuck = Key::GoalStuck { goal: *n, since };
+            if !log.knows(&stuck) {
+                // Its episode stands until the next look: one that moves again by now is not told.
+                let goal = self.standing(*n, g).await?;
+                if !goal.stuck.is_empty() {
+                    due.push((stuck, Notice::Goal(goal.told_stuck(since))));
+                }
+            }
+        }
+        self.queue(due).await
+    }
+
+    async fn all_closed(&self, g: &Goal) -> Answer<bool> {
+        for Part { issue, .. } in &g.parts {
+            if self.issue(&issue.checkout, issue.number).await?.status != Status::Closed {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}

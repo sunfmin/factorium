@@ -70,6 +70,9 @@ Each command's `--help` says how it works; the ADRs say why.
     lives, cuts short another worker's or program's heavy command, never a
     start or a line move, when its own waits with no room (the halt)
     ([ADR 0015](docs/adr/0015-an-urgent-issue-halts-the-host.md)).
+18. **Goal**: one thing the owner asked for and the issues that make it, of
+    any checkouts; done once they can use it
+    ([ADR 0069](docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md)).
 
 ## Words within them
 
@@ -97,8 +100,8 @@ Each command's `--help` says how it works; the ADRs say why.
   one episode.
 - **Notice**: what factorium sends the owner on Feishu: an ask (an issue
   waiting for him), a human item (his part of a watch report), a part
-  of the daily digest of Decided records, an inbox card or a look, a
-  tell, a reply, or a tap's answer; each sent once by its key
+  of the daily digest of Decided records, an inbox card or a look, a goal
+  done or not moving, a tell, a reply, or a tap's answer; each sent once by its key
   ([ADR 0046](docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md)).
   The owner answers it there, by its buttons or a reply quoting it, each
   answer applied once as his command
@@ -109,8 +112,7 @@ Each command's `--help` says how it works; the ADRs say why.
   ([ADR 0064](docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md)).
 
   An answer that acted on an issue is then followed on it, and replied to
-  once each with who took it, its worker's first comment, and how it
-  ended, or that none took it in `follow_bound`
+  as its work goes
   ([ADR 0043](docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md)).
 
   A **tell** is what a session run in `owner_chat_dir` said to him, read
@@ -120,9 +122,8 @@ Each command's `--help` says how it works; the ADRs say why.
   ([ADR 0045](docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md)).
 
   An **inbox card** is what waits in lightbox for his verdict, a line a
-  project, sent daily with the digest; a project quiet past `inbox_quiet`
-  gets a line on Monday's alone. A **look** is a review an agent waits on,
-  sent at once
+  project, sent daily with the digest. A **look** is a review an agent
+  waits on, sent at once
   ([ADR 0055](docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md)).
 - **Owner chat**: the owner's Feishu messages that quote no card, each
   chat's typed, one turn at a time, into one interactive Claude Code
