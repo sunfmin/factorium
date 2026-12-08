@@ -123,7 +123,7 @@ pub enum Notice {
     Tap(Tap),
     /// A reaction on one of the owner's messages.
     React(React),
-    /// The daily card of what waits in lightbox (ADR 0055).
+    /// The daily card of what is new to the owner in lightbox (ADR 0055).
     Inbox(crate::inbox::Inbox),
     /// A review an agent waits on, sent at once (ADR 0055).
     Look(crate::inbox::Look),

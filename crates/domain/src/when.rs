@@ -52,11 +52,6 @@ pub fn last_at(now: i64, offset: i64, minute: u32) -> i64 {
     (if at > local { at - DAY } else { at }) - offset * 1000
 }
 
-/// The day of the week `ms` is on a clock `offset` seconds ahead of UTC: 0 Sunday, 1 Monday, … 6 Saturday.
-pub fn weekday(ms: i64, offset: i64) -> i64 {
-    ((ms + offset * 1000).div_euclid(DAY) + 4).rem_euclid(7)
-}
-
 /// The first time (ms), from a day before `now` on, that a clock `offset`
 /// seconds ahead of UTC reads `minute` of the day: on `date` (month, day)
 /// of this year or the next, where given, else on any day; `None` for a

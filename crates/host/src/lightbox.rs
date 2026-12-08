@@ -1,4 +1,4 @@
-//! lightbox: the owner's inbox of pictures and text items waiting for his verdict
+//! lightbox: what is new to the owner in his inbox, and the reviews agents wait on
 //! (sunfmin/lightbox, ADR 0055). Every call is `lightbox …`, run through
 //! [`Programs`]; its command lines and what its answers mean are read here
 //! and nowhere else. The scenarios' stand-in is `fixture/lightbox.rs`, held
@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use factorium_domain::inbox::{Awaited, Waiting};
+use factorium_domain::inbox::{Awaited, New, Waiting};
 use serde_json::Value;
 
 use crate::shell::Programs;
@@ -29,7 +29,7 @@ pub enum Unread {
 }
 
 impl Lightbox<'_> {
-    /// The projects with pictures waiting (`lightbox inbox`), or why it gave no answer.
+    /// The projects in the owner's inbox (`lightbox inbox`), or why it gave no answer.
     pub fn inbox(&self) -> Result<Vec<Waiting>, Unread> {
         if !self.0.found(LIGHTBOX) {
             return Err(Unread::Missing);
@@ -54,23 +54,19 @@ impl Lightbox<'_> {
 fn read(out: &str) -> Result<Vec<Waiting>, String> {
     let v: Value = serde_json::from_str(out).map_err(|e| format!("lightbox inbox answered no JSON ({e}): {out}"))?;
     let rows = v["inbox"].as_array().ok_or_else(|| format!("lightbox inbox answered no `inbox` list: {out}"))?;
-    let ms = |v: &Value| v.as_i64().map(|s| s * 1000);
-    let count = |p: &Value| ["new", "changed", "unjudged"].iter().filter_map(|k| p[k].as_u64()).sum();
+    let count = |v: &Value| v.as_u64().unwrap_or_default();
     rows.iter()
         .map(|r| {
             let project = r["project"].as_str().ok_or_else(|| format!("a project without its name: {r}"))?;
             let awaited = r["awaited"].as_array().into_iter().flatten();
             let awaited = awaited.map(|a| Awaited {
-                review: a["review"].as_u64().unwrap_or_default(),
-                batch: a["batch"].as_u64().unwrap_or_default(),
-                since: ms(&a["since"]).unwrap_or_default(),
+                review: count(&a["review"]),
+                batch: count(&a["batch"]),
+                since: a["since"].as_i64().unwrap_or_default() * 1000,
             });
-            let (pictures, since) = (count(&r["pending"]), ms(&r["since"]));
-            // Text items (lightbox ADR 0013); an older lightbox answers none.
-            let texts = r["pending"]["text"].as_u64().unwrap_or_default();
-            // The cards its inbox page deals the pictures into (lightbox 0.1.47); an older lightbox answers none.
-            let cards = r["cards"].as_u64();
-            Ok(Waiting { project: project.into(), pictures, cards, texts, since, awaited: awaited.collect() })
+            let (alignment, texts) = (&r["alignment"], count(&r["pending"]["text"]));
+            let new = New { acted: count(&alignment["acted"]), changed: count(&alignment["changed"]), texts };
+            Ok(Waiting { project: project.into(), new, awaited: awaited.collect() })
         })
         .collect()
 }

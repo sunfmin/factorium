@@ -5,16 +5,12 @@
 
 use factorium_domain::inbox::{self, Waiting};
 use factorium_domain::notice::{Key, Notice};
-use factorium_domain::settings::{Settings, Time};
 use factorium_domain::when;
 use factorium_host::lightbox::{Lightbox, Unread};
 use serde_json::{Value, json};
 
 use crate::feishu::Feishu;
 use crate::{Answer, App};
-
-/// The day of the week a quiet project gets its line: Monday.
-const WEEKLY: i64 = 1;
 
 impl App {
     /// What `lightbox inbox` answers now, or why factorium reads nothing of it.
@@ -27,51 +23,35 @@ impl App {
 
     /// The inbox's notices this tick, queued: a look at each review an agent waits on, once
     /// each; and, `due` the digest's slot when it was cut this tick, the daily inbox card.
-    pub(crate) async fn notify_inbox(&self, feishu: &Feishu<'_>, settings: &Settings, due: Option<i64>) -> Answer<()> {
+    pub(crate) async fn notify_inbox(&self, feishu: &Feishu<'_>, due: Option<i64>) -> Answer<()> {
         let Ok(waiting) = self.inbox() else { return Ok(()) };
         let looks = inbox::looks(&waiting).map(|l| (Key::Look(l.awaited.review), Notice::Look(l)));
         self.queue(looks.collect()).await?;
         let Some(slot) = due else { return Ok(()) };
-        let weekly = when::weekday(slot, feishu.offset) == WEEKLY;
-        if let Some(card) = inbox::daily(waiting, feishu.now, settings.ms(Time::InboxQuiet), weekly) {
+        if let Some(card) = inbox::daily(waiting, feishu.now) {
             self.queue(vec![(Key::Inbox(slot), Notice::Inbox(card))]).await?;
         }
         Ok(())
     }
 
-    /// Doctor's `reviews`: what `lightbox inbox` answers now, each project with how much there
-    /// is to look at (`to_look`: its `cards`, or its `pictures` from a lightbox that deals none) and text items, since when, the reviews agents wait on and whether it is quiet; or why
-    /// it is unread. And when the next inbox card is due: with the next digest, and the next
-    /// Monday's for a quiet project.
-    pub(crate) fn reviews_view(&self, settings: &Settings, next: i64, read: &Result<Vec<Waiting>, String>) -> Value {
-        let now = self.now();
-        let offset = self.host.utc_offset(now);
-        let mut weekly = next;
-        while when::weekday(weekly, offset) != WEEKLY {
-            weekly += 24 * 60 * 60 * 1000;
-        }
-        let (next, weekly) = (when::utc(next), when::utc(weekly));
-        let quiet = settings.ms(Time::InboxQuiet);
-        match read {
-            Err(why) => json!({ "why": why, "next": next, "next_quiet": weekly }),
-            Ok(waiting) => {
-                let projects: Vec<Value> = waiting
-                    .iter()
-                    .map(|w| {
-                        json!({
-                            "project": w.project,
-                            "to_look": w.to_look().count(),
-                            "cards": w.cards,
-                            "pictures": w.pictures,
-                            "texts": w.texts,
-                            "since": w.since.map(when::utc),
-                            "awaited": w.awaited.iter().map(|a| a.review).collect::<Vec<_>>(),
-                            "quiet": w.quiet(now, quiet),
-                        })
-                    })
-                    .collect();
-                json!({ "read": when::utc(now), "projects": projects, "next": next, "next_quiet": weekly })
-            }
-        }
+    /// Doctor's `reviews`: each project `lightbox inbox` answers now with something new to the
+    /// owner, or a review an agent waits on; or why it is unread. And when the next inbox card is
+    /// due: with the next digest.
+    pub(crate) fn reviews_view(&self, next: i64, read: &Result<Vec<Waiting>, String>) -> Value {
+        let next = when::utc(next);
+        let waiting = match read {
+            Err(why) => return json!({ "why": why, "next": next }),
+            Ok(waiting) => waiting.iter().filter(|w| w.new.any() || !w.awaited.is_empty()),
+        };
+        let projects = waiting.map(|w| {
+            json!({
+                "project": w.project,
+                "acted": w.new.acted,
+                "changed": w.new.changed,
+                "texts": w.new.texts,
+                "awaited": w.awaited.iter().map(|a| a.review).collect::<Vec<_>>(),
+            })
+        });
+        json!({ "read": when::utc(self.now()), "projects": projects.collect::<Vec<_>>(), "next": next })
     }
 }

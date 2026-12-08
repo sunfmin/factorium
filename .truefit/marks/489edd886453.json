@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The **inbox card** goes once a day with the digest, at `digest_at`: from `lightbox inbox`, a line for each project with something new, each part only when there is some: `你提的意见改好了 3 处 · 已对齐的画面变了 2 处 · 1 条文字等你选` (`alignment.acted`, comments acted on, and `alignment.changed`, aligned pictures changed, neither looked at since; `pending.text`).",
+  "source": "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:20"
+}

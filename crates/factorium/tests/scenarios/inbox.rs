@@ -1,5 +1,5 @@
-//! The owner's inbox on lightbox (docs/adr/0055): a daily card with the digest, a line a
-//! project, no picture and no link; a project quiet past `inbox_quiet` only on Monday's; a
+//! The owner's inbox on lightbox (docs/adr/0055): a daily card with the digest, a line for each
+//! project with something new to him, no picture and no link, and none with nothing new; a
 //! look at each review an agent waits on, at once and once; and a lightbox missing or
 //! refusing, no card and doctor saying why. lightbox is the stand-in's (`fixture/lightbox.rs`).
 
@@ -9,17 +9,18 @@ use serde_json::{Value, json};
 use crate::fixture::{OWNER, World};
 
 const HOUR: i64 = 3_600_000;
-const DAY: i64 = 24 * HOUR;
 
-/// A project of lightbox's inbox: `new` pictures waiting since `ago` (ms), and the reviews awaited.
-fn project(name: &str, new: u64, since: i64, awaited: Value) -> Value {
+/// A project of lightbox's inbox, as lightbox answers it but for the fields factorium does not
+/// read: `acted` comments acted on and `changed` aligned pictures changed, not looked at since;
+/// 293 pictures never looked at; `text` items waiting; and the reviews awaited.
+fn project(name: &str, [acted, changed, text]: [u64; 3], awaited: Value) -> Value {
     json!({
         "id": 1,
         "project": name,
-        "pending": { "new": new, "changed": 0, "unjudged": 1 },
-        "since": since / 1000,
+        "pending": { "text": text },
         "awaited": awaited,
-        "page": "/projects/1/inbox",
+        "alignment": { "acted": acted, "changed": changed, "never": 293 },
+        "page": "/?project=1",
     })
 }
 
@@ -41,39 +42,89 @@ async fn owner_set(w: &World) {
 }
 
 #[tokio::test]
-async fn the_inbox_card_goes_with_the_digest_a_line_a_project_and_a_quiet_one_only_on_monday() {
+async fn the_inbox_card_goes_with_the_digest_a_line_for_each_project_with_something_new_each_part_only_when_there_is_some()
+ {
     let w = World::new();
     owner_set(&w).await;
-    let now = w.clock.now();
+    let rows = [
+        ("example.com/all", [3, 2, 1], "你提的意见改好了 3 处 · 已对齐的画面变了 2 处 · 1 条文字等你选"),
+        ("example.com/acted", [4, 0, 0], "你提的意见改好了 4 处"),
+        ("example.com/changed", [0, 5, 0], "已对齐的画面变了 5 处"),
+        ("example.com/text", [0, 0, 6], "6 条文字等你选"),
+    ];
+    let mut answered: Vec<_> = rows.iter().map(|(name, new, _)| project(name, *new, json!([]))).collect();
+    answered.push(project("example.com/never", [0, 0, 0], json!([])));
+    inbox(&w, answered);
     // Friday 17:00 at +09:00: today's digest is due.
-    let fresh = project("github.com/sunfmin/rollmind", 4, now - 3 * HOUR, json!([]));
-    let quiet = project("github.com/sunfmin/imealagent", 2, now - 20 * DAY, json!([]));
-    inbox(&w, vec![fresh, quiet]);
     w.tick().await;
     let sent = cards(&w);
     assert_eq!(sent.len(), 1, "one inbox card: {sent:?}");
     let (title, card) = &sent[0];
-    assert!(title.starts_with("待验收 · "), "{title}");
-    assert!(card.contains("github.com/sunfmin/rollmind") && card.contains("5 张") && card.contains("3 小时"), "{card}");
-    assert!(card.contains("回到电脑上 `lightbox open`"), "where he looks: {card}");
-    assert!(!card.contains("127.0.0.1") && !card.contains("img_key") && !card.contains("/projects/"), "{card}");
-    assert!(!card.contains("imealagent"), "a quiet project waits for Monday: {card}");
+    assert!(title.starts_with("lightbox 有新内容 · "), "{title}");
+    let lines: Vec<_> = rows.iter().map(|(name, _, said)| format!("**{name}**　{said}")).collect();
+    let text = format!("{}\n回到电脑上 `lightbox open`", lines.join("\n"));
+    assert!(card.contains(&json!(text).to_string()), "these lines, and where he looks: {card}");
+    assert!(card.contains("4 个项目"), "{card}");
+    assert!(!card.contains("127.0.0.1") && !card.contains("img_key") && !card.contains("/?project"), "{card}");
+
+    let reviews = w.doctor().await["reviews"].clone();
+    let shown = |(name, [acted, changed, texts], _): &(&str, [u64; 3], &str)| json!({ "project": name, "acted": acted, "changed": changed, "texts": texts, "awaited": [] });
+    assert_eq!(reviews["projects"], json!(rows.iter().map(shown).collect::<Vec<_>>()), "{reviews}");
+    assert!(reviews["next"].is_string(), "{reviews}");
 
     w.advance(60);
     w.tick().await;
     assert_eq!(cards(&w).len(), 1, "once a day");
+}
 
-    // Monday 08:30 local: 2 days 15.5 hours on, a card each day before it.
-    w.advance(2 * 24 * 60 + 14 * 60 + 30);
+#[tokio::test]
+async fn with_nothing_new_no_inbox_card_goes_however_many_pictures_were_never_looked_at() {
+    let w = World::new();
+    owner_set(&w).await;
+    inbox(&w, vec![project("github.com/sunfmin/chessmirror", [0, 0, 0], json!([]))]);
     w.tick().await;
-    let sent = cards(&w);
-    let monday = &sent.last().unwrap().1;
-    assert!(monday.contains("github.com/sunfmin/imealagent 项目 3 张未看"), "the quiet one's line: {monday}");
-    assert!(monday.contains("github.com/sunfmin/rollmind"), "{monday}");
-    let doctor = w.doctor().await["reviews"].clone();
-    let quiet: Vec<_> = doctor["projects"].as_array().unwrap().iter().map(|p| p["quiet"].clone()).collect();
-    assert_eq!(quiet, [json!(false), json!(true)], "{doctor}");
-    assert!(doctor["next"].is_string() && doctor["next_quiet"].is_string(), "{doctor}");
+    assert!(cards(&w).is_empty(), "{:?}", cards(&w));
+    assert_eq!(w.doctor().await["reviews"]["projects"], json!([]));
+    // The next day's digest, with no project in the inbox at all.
+    inbox(&w, vec![]);
+    w.advance(24 * 60);
+    w.tick().await;
+    assert!(cards(&w).is_empty(), "{:?}", cards(&w));
+}
+
+#[tokio::test]
+async fn a_look_says_what_is_new_in_its_project_and_nothing_of_it_when_nothing_is() {
+    let w = World::new();
+    owner_set(&w).await;
+    let awaited = |review: u64| json!([{ "review": review, "batch": 4, "since": (w.clock.now() - 48 * HOUR) / 1000 }]);
+    let some = project("github.com/sunfmin/lightbox", [1, 0, 2], awaited(3));
+    inbox(&w, vec![some, project("github.com/sunfmin/rollmind", [0, 0, 0], awaited(5))]);
+    w.tick().await;
+    let (looks, daily): (Vec<_>, Vec<_>) = cards(&w).into_iter().partition(|(t, _)| t.contains("agent 在等"));
+    assert_eq!(looks.len(), 2, "{looks:?}");
+    assert!(looks[0].1.contains("这个项目</font>　你提的意见改好了 1 处 · 2 条文字等你选"), "{}", looks[0].1);
+    assert!(!looks[1].1.contains("这个项目"), "{}", looks[1].1);
+    assert!(looks[1].1.contains("（2 天）"), "two days read in days: {}", looks[1].1);
+    // The daily card: a review awaited alone is nothing new, and was sent already.
+    assert!(daily.len() == 1 && !daily[0].1.contains("rollmind"), "{daily:?}");
+}
+
+#[test]
+fn an_inbox_card_and_a_look_kept_before_their_counts_changed_still_read() {
+    use factorium_domain::notice::Notice;
+    let counts = json!({ "project": "example.com/web", "pictures": 5, "cards": 2, "texts": 1 });
+    let mut waiting = counts.clone();
+    (waiting["since"], waiting["awaited"]) = (json!(1), json!([]));
+    let mut look = counts;
+    look["awaited"] = json!({ "review": 7, "batch": 9, "since": 1 });
+    let Notice::Inbox(i) =
+        serde_json::from_value(json!({ "Inbox": { "at": 1, "lines": [waiting], "quiet": [] } })).unwrap()
+    else {
+        panic!("an inbox card")
+    };
+    assert_eq!((i.lines[0].new.acted, i.lines[0].new.changed, i.lines[0].new.texts), (0, 0, 1));
+    let Notice::Look(l) = serde_json::from_value(json!({ "Look": look })).unwrap() else { panic!("a look") };
+    assert_eq!((l.awaited.review, l.new.texts), (7, 1));
 }
 
 #[tokio::test]
@@ -84,7 +135,7 @@ async fn a_review_an_agent_waits_on_is_sent_at_once_and_once() {
     assert!(cards(&w).is_empty(), "nothing waits, nothing sent");
     let now = w.clock.now();
     let awaited = json!([{ "review": 7, "batch": 9, "since": (now - HOUR) / 1000 }]);
-    inbox(&w, vec![project("github.com/sunfmin/lightbox", 3, now - HOUR, awaited)]);
+    inbox(&w, vec![project("github.com/sunfmin/lightbox", [0, 0, 0], awaited)]);
     w.advance(1);
     w.tick().await;
     let sent = cards(&w);
@@ -104,7 +155,7 @@ async fn with_lightbox_missing_no_inbox_card_goes_and_doctor_says_why() {
     owner_set(&w).await;
     let now = w.clock.now();
     let awaited = json!([{ "review": 1, "batch": 1, "since": now / 1000 }]);
-    inbox(&w, vec![project("github.com/sunfmin/rollmind", 4, now - HOUR, awaited)]);
+    inbox(&w, vec![project("github.com/sunfmin/rollmind", [4, 0, 0], awaited)]);
     w.host.missing.lock().unwrap().push("lightbox".into());
     let t = w.tick().await;
     assert!(cards(&w).is_empty(), "{:?}", t.notices);
@@ -116,29 +167,6 @@ async fn with_lightbox_missing_no_inbox_card_goes_and_doctor_says_why() {
 }
 
 #[tokio::test]
-async fn a_wait_of_inbox_quiet_exactly_is_not_quiet_two_days_read_in_days_and_the_quiet_card_falls_on_monday() {
-    let w = World::new();
-    owner_set(&w).await;
-    let now = w.clock.now();
-    // inbox_quiet is 14 days: a project waiting exactly so long is not past it.
-    let even = project("github.com/sunfmin/rollmind", 1, now - 14 * DAY, json!([]));
-    let two = project("github.com/sunfmin/imealagent", 1, now - 48 * HOUR, json!([]));
-    inbox(&w, vec![even, two]);
-    // Friday 17:00 at +09:00, today's digest due: the next card is now, the next Monday's three days on.
-    let reviews = w.doctor().await["reviews"].clone();
-    assert_eq!(reviews["next"], json!(factorium_domain::when::utc(now)), "{reviews}");
-    assert_eq!(reviews["next_quiet"], json!(factorium_domain::when::utc(now + 3 * DAY)), "{reviews}");
-    let quiet: Vec<_> = reviews["projects"].as_array().unwrap().iter().map(|p| p["quiet"].clone()).collect();
-    assert_eq!(quiet, [json!(false), json!(false)], "{reviews}");
-    w.tick().await;
-    let sent = cards(&w);
-    assert_eq!(sent.len(), 1, "{sent:?}");
-    let card = &sent[0].1;
-    assert!(card.contains("github.com/sunfmin/rollmind"), "not quiet, on a Friday's card: {card}");
-    assert!(card.contains("等了 2 天") && !card.contains("48 小时"), "two days read in days: {card}");
-}
-
-#[tokio::test]
 async fn an_inbox_refused_once_the_digest_is_cut_loses_that_day_s_card_alone_and_doctor_says_why() {
     let w = World::new();
     w.checkout("web").await;
@@ -146,7 +174,7 @@ async fn an_inbox_refused_once_the_digest_is_cut_loses_that_day_s_card_alone_and
     owner_set(&w).await;
     let now = w.clock.now();
     let awaited = json!([{ "review": 7, "batch": 9, "since": now / 1000 }]);
-    inbox(&w, vec![project("github.com/sunfmin/rollmind", 4, now - HOUR, awaited)]);
+    inbox(&w, vec![project("github.com/sunfmin/rollmind", [4, 0, 0], awaited)]);
     w.host.lightbox.lock().unwrap().fault("inbox-refused", true);
     let t = w.tick().await;
     assert!(t.notices.iter().any(|n| n["parts"] == 1), "the digest is cut: {:?}", t.notices);
@@ -169,7 +197,7 @@ async fn an_inbox_refused_once_the_digest_is_cut_loses_that_day_s_card_alone_and
     w.advance(15 * 60 + 30);
     w.tick().await;
     let sent = cards(&w);
-    assert!(sent.len() == 3 && sent[2].0 == "待验收 · 2027-01-16", "the next day's card: {sent:?}");
+    assert!(sent.len() == 3 && sent[2].0 == "lightbox 有新内容 · 2027-01-16", "the next day's card: {sent:?}");
 }
 
 #[test]
@@ -177,85 +205,4 @@ fn an_inbox_card_s_key_and_a_look_s_read_back_as_kept() {
     use factorium_domain::notice::Key;
     assert_eq!(Key::from(Key::Inbox(1_700_000_000_000).to_string()), Key::Inbox(1_700_000_000_000));
     assert_eq!(Key::from(Key::Look(7).to_string()), Key::Look(7));
-}
-
-#[tokio::test]
-async fn text_items_waiting_are_counted_apart_from_the_pictures_and_an_older_lightbox_s_none_read_as_none() {
-    let w = World::new();
-    owner_set(&w).await;
-    let now = w.clock.now();
-    let mut texts = project("github.com/sunfmin/trot-cli", 0, now - HOUR, json!([]));
-    texts["pending"] = json!({ "new": 0, "changed": 0, "unjudged": 0, "text": 2 });
-    // An older lightbox's `pending`, without `text`.
-    let older = project("github.com/sunfmin/rollmind", 4, now - HOUR, json!([]));
-    let mut both = project("github.com/sunfmin/lightbox", 2, now - HOUR, json!([]));
-    both["pending"]["text"] = json!(7);
-    inbox(&w, vec![texts, older, both]);
-    w.tick().await;
-    let sent = cards(&w);
-    assert_eq!(sent.len(), 1, "{sent:?}");
-    let card = &sent[0].1;
-    assert!(card.contains("**github.com/sunfmin/trot-cli**　2 条文字"), "text items, not 0 pictures: {card}");
-    assert!(!card.contains("0 张"), "{card}");
-    assert!(card.contains("**github.com/sunfmin/rollmind**　5 张 · "), "pictures alone: {card}");
-    assert!(!card.contains("0 条文字"), "{card}");
-    assert!(card.contains("**github.com/sunfmin/lightbox**　3 张 · 7 条文字"), "both, each counted: {card}");
-    let projects = w.doctor().await["reviews"]["projects"].clone();
-    let counts: Vec<_> =
-        projects.as_array().unwrap().iter().map(|p| (p["pictures"].clone(), p["texts"].clone())).collect();
-    assert_eq!(counts, [(json!(0), json!(2)), (json!(5), json!(0)), (json!(3), json!(7))], "{projects}");
-}
-
-#[tokio::test]
-async fn an_inbox_with_cards_is_told_by_them_one_without_by_its_pictures_and_none_to_look_at_is_left_out() {
-    let w = World::new();
-    owner_set(&w).await;
-    let now = w.clock.now();
-    // lightbox 0.1.47: 565 pictures dealt into 17 cards, a flow or a screen each.
-    let mut dealt = project("github.com/sunfmin/rollmind", 564, now - 3 * HOUR, json!([]));
-    dealt["cards"] = json!(17);
-    // An older lightbox, without `cards`.
-    let older = project("github.com/sunfmin/imealagent", 4, now - HOUR, json!([]));
-    // No card to look at and no review awaited.
-    let mut none = project("github.com/sunfmin/chessmirror", 0, now - HOUR, json!([]));
-    none["cards"] = json!(0);
-    inbox(&w, vec![dealt, older, none]);
-    w.tick().await;
-    let sent = cards(&w);
-    assert_eq!(sent.len(), 1, "{sent:?}");
-    let card = &sent[0].1;
-    assert!(card.contains("**github.com/sunfmin/rollmind**　17 组 · "), "its cards: {card}");
-    assert!(!card.contains("565"), "not its pictures: {card}");
-    assert!(card.contains("**github.com/sunfmin/imealagent**　5 张 · "), "an older lightbox's pictures: {card}");
-    assert!(!card.contains("chessmirror"), "nothing to look at: {card}");
-    assert!(card.contains("2 个项目等你看"), "{card}");
-    let projects = w.doctor().await["reviews"]["projects"].clone();
-    let told: Vec<_> =
-        projects.as_array().unwrap().iter().map(|p| (p["to_look"].clone(), p["cards"].clone())).collect();
-    assert_eq!(told, [(json!(17), json!(17)), (json!(5), json!(null)), (json!(0), json!(0))], "{projects}");
-}
-
-#[tokio::test]
-async fn a_look_says_its_project_s_cards() {
-    let w = World::new();
-    owner_set(&w).await;
-    let now = w.clock.now();
-    let awaited = json!([{ "review": 3, "batch": 4, "since": (now - HOUR) / 1000 }]);
-    let mut p = project("github.com/sunfmin/lightbox", 0, now - HOUR, awaited);
-    p["cards"] = json!(0);
-    p["pending"]["text"] = json!(2);
-    let mut q = project(
-        "github.com/sunfmin/rollmind",
-        40,
-        now - HOUR,
-        json!([{ "review": 5, "batch": 6, "since": (now - HOUR) / 1000 }]),
-    );
-    q["cards"] = json!(6);
-    inbox(&w, vec![p, q]);
-    w.advance(1);
-    w.tick().await;
-    let looks: Vec<_> = cards(&w).into_iter().filter(|(t, _)| t.contains("agent 在等")).map(|(_, c)| c).collect();
-    assert_eq!(looks.len(), 2, "{looks:?}");
-    assert!(looks[0].contains("2 条文字待验收") && !looks[0].contains("0 组"), "{}", looks[0]);
-    assert!(looks[1].contains("6 组待验收"), "{}", looks[1]);
 }
