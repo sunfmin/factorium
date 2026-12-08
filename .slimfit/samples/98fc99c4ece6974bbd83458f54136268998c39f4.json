@@ -1,0 +1,42 @@
+{
+  "tip": "98fc99c4ece6974bbd83458f54136268998c39f4",
+  "from": "11a61fb6212b3d4fc30a32d257164366a75dcb5f",
+  "pool": 181,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:289:16: replace >= with < in Window::opens_at",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/apart.rs:74:9: replace App::note_apart -> Answer<()> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:131:47: replace || with && in App::file_tasks",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:154:9: replace App::based -> Answer<String> with Answer::from_iter([String::new()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/start.rs:137:68: replace * with / in Ready::waits",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/mutants.rs:107:5: replace issue -> (String, String, Task) with (\"xyzzy\".into(), String::new(), Default::default())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:288:9: replace Window::opens_at -> Option<i64> with Some(-1)",
+        "outcome": "killed"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
