@@ -103,6 +103,7 @@ mod terminals;
 mod told;
 mod tracker;
 mod unqueue;
+mod unseen;
 mod upgrade;
 mod urgent;
 mod wait;

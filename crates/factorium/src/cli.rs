@@ -622,9 +622,18 @@ pub enum IssueCmd {
         #[arg(long)]
         why: String,
     },
-    /// Adds a comment: it reaches the live worker on the issue at once (typed at its session, or in its brief not yet handed; a waiting worker's through its watch episode, and typed with the line that sends it back to work), never stopping its running turn, and the next worker's brief carries it. Answers `delivery`: `submitted`, `queued` or `missed` (typed at its session), `brief`, `watch`, or `none` (no worker, or delivery failed: `undelivered` says why).
+    /// Adds a comment: it reaches the live worker on the issue at once (typed at its session, or in its brief not yet handed; a waiting worker's through its watch episode, and typed with the line that sends it back to work), never stopping its running turn, and the next worker's brief carries it. Answers `delivery`: `submitted`, `queued` or `missed` (typed at its session), `brief`, `watch`, `starting` (its worker is starting: in its brief, or typed once it is up), `shown` (by its `worker done`, refused), or `none` (no worker, or delivery failed: `undelivered` says why).
+    ///
+    /// A worker cannot hand in past it: `worker done` is refused, showing it, while the worker has not seen it.
     #[command(verbatim_doc_comment)]
-    Comment { checkout: String, number: u64, text: String },
+    Comment {
+        checkout: String,
+        number: u64,
+        text: String,
+        /// Only where work can still take it, for a caller that files a new issue otherwise: refused, recording no comment, when the issue is landing or finishing (`landing`), closed (`closed`) or waiting for a person (`waiting_for_human`). Taken when it is ready (the next brief carries it), working or parked, and again once a red landing gave it back to its worker. A comment taken and a `worker done` at the same moment never pass each other: one of the two is refused.
+        #[arg(long, verbatim_doc_comment)]
+        unless_landing: bool,
+    },
     /// Makes an issue wait for another, of its checkout or of another, for `--why`, or until a time (`--undo`: stop). Its worker is parked: once idle (waiting, in a wait it declared, or at its prompt with its turn ended), back to work as soon as all it waits for is met, or once its last block is undone (it waits for nothing then). Refused `not_apart`, as `issue add` is, for an issue of its own checkout no worker has started that it does not wait for yet: put the two in one, or give `--apart`.
     #[command(group = clap::ArgGroup::new("what").required(true).args(["by", "until"]), verbatim_doc_comment)]
     Block {
@@ -692,6 +701,8 @@ pub enum WorkerCmd {
     /// The landing merges your branch onto the proving branch and runs the repo's fast gate (`[gate] fast`, [`factorium help factorium-toml`](help:factorium-toml)) on the merge: the one full gate of your change. A whole run of your own is on a base proving has usually moved past by then, so it proves nothing the landing does not prove again: `factorium worker gate` is allowed, never required. On a red, fix your branch and run done again.
     ///
     /// Refused (`waiting`) while you wait for the watch (you escalated, or factorium sent you to it): the watch is told at once, as a round of its own. Stop then; the watch answers in this terminal and sets you working, and you run done again. To tell it more, `worker escalate`.
+    ///
+    /// Refused (`unseen_comments`), with `--no-landing` too, while your issue has a comment for you that you have not seen (the owner's, the watch's; never your own): the refusal holds their texts. Act on them, then run done again: what it showed counts as seen.
     #[command(verbatim_doc_comment)]
     Done {
         /// Finishes without a landing, for an issue whose work changes no code (a publish, an upload, a measurement): your issue closes with this evidence (what you did, how you verified it) as its reason, no gate runs, and your session ends. Refused while your branch has commits of its own: those land.
@@ -957,7 +968,10 @@ impl Top {
                     app.issue_moved(&checkout, number, &given(answer)?).await
                 }
                 IssueCmd::StartOver { checkout, number, why } => app.issue_start_over(&checkout, number, &why).await,
-                IssueCmd::Comment { checkout, number, text } => app.issue_comment(&checkout, number, &text).await,
+                IssueCmd::Comment { checkout, number, text, unless_landing: true } => {
+                    app.issue_comment_unless_landing(&checkout, number, &text).await
+                }
+                IssueCmd::Comment { checkout, number, text, .. } => app.issue_comment(&checkout, number, &text).await,
                 IssueCmd::Block { checkout, number, by, why, until, apart, undo } => {
                     let by = match (by, until) {
                         (Some(by), _) => by,

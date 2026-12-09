@@ -368,6 +368,17 @@ impl Issue {
         }
     }
 
+    /// Refused, saying which, when it can take no more work: it is closed,
+    /// or waits for a person. That its worker handed in is the worker's to
+    /// say ([`crate::worker::OweComment`]).
+    pub fn takes_work(&self) -> Result<(), Rejection> {
+        match self.status {
+            Status::Ready => Ok(()),
+            Status::Closed => no("closed", "it is closed and takes no more work: file a new issue"),
+            Status::WaitingForHuman => no("waiting_for_human", "it waits for a person: file a new issue"),
+        }
+    }
+
     /// The numbers of the issues of its own checkout it waits for.
     pub fn blocked_by(&self) -> Vec<u64> {
         self.waits.iter().filter(|a| a.here(&self.checkout)).map(|a| a.number).collect()
@@ -940,11 +951,32 @@ pub struct Comment {
     pub by: Author,
     /// Its number, if it is a Decided record.
     pub decided: Option<u64>,
+    /// For the worker on the issue; `None`: recorded only.
+    #[serde(default)]
+    pub to: Option<To>,
+}
+
+/// Whom a comment is for.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct To {
+    /// The worker it is owed to; `None`: the next one's brief carries it.
+    /// Refused (`moved`) once the issue is held otherwise.
+    pub worker: Option<Uuid>,
+    /// Refused unless the issue [takes work](Issue::takes_work).
+    pub unless_landing: bool,
 }
 
 on_issue!(CommentIssue, "issue.comment", Comment, |s, p, now| {
     if p.text.trim().is_empty() {
         return no("no_text", "a comment needs text");
+    }
+    if let Some(to) = p.to {
+        if to.unless_landing {
+            s.takes_work()?;
+        }
+        if s.worker != to.worker {
+            return no("moved", "another worker holds it now, or none does");
+        }
     }
     let record = decided::in_comment(&p.text).is_some();
     if record && p.decided.is_none() {

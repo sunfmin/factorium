@@ -22,6 +22,11 @@ happened only from what reaches its session's prompt.
   --no-landing "<evidence>"`, and no gate runs.
 - What it wants kept it records with `worker comment`, a comment on its issue that changes nothing else and goes to no one; decisions go to the watch (`worker escalate`).
   A follow-up it files with `worker file`; it changes no other issue.
+- `worker done`, with or without `--no-landing`, is refused (`unseen_comments`) while a comment for the worker is one it has not seen; the refusal holds their texts, and what it showed counts as seen, so `done` again is taken.
+  Before this a comment queued behind the turn that ran `done` was lost on
+  a green landing. The worker's own comments and those factorium only
+  records never count. How a comment and a `done` at the same moment are
+  ordered is [ADR 0028](0028-an-issue-s-comments-are-its-one-record.md)'s.
 - Red: the worker is told why and goes on; red twice in a row goes to the
   watch, never to a second worker in a new worktree. A red that does not reach the session's prompt goes to the watch
   at once.

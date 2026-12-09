@@ -499,14 +499,39 @@ impl App {
         self.issue_show(checkout, number).await
     }
 
-    /// `issue comment`: records the comment, then passes it to the worker
-    /// on the issue, if one is ([`App::pass_comment`]). The answer's
+    /// `issue comment`: owes the comment to the worker on the issue, if one
+    /// is, records it, then passes it on ([`App::pass_comment`]). The answer's
     /// `delivery` says how; `undelivered`, why it did not reach the worker.
     /// Comments factorium writes itself are recorded only.
     pub async fn issue_comment(&self, checkout: &str, number: u64, text: &str) -> Answer {
-        self.note(checkout, number, Author::Owner, text).await?;
-        let (delivery, why) = match self.issue(checkout, number).await?.worker {
-            Some(worker) => self.pass_comment(worker, text).await?,
+        self.comment(checkout, number, text, false).await
+    }
+
+    /// `issue comment --unless-landing`: [`App::issue_comment`], refused,
+    /// recording no comment, when the issue can take no more work.
+    pub async fn issue_comment_unless_landing(&self, checkout: &str, number: u64, text: &str) -> Answer {
+        self.comment(checkout, number, text, true).await
+    }
+
+    async fn comment(&self, checkout: &str, number: u64, text: &str, unless_landing: bool) -> Answer {
+        let owed = loop {
+            let issue = self.issue(checkout, number).await?;
+            if unless_landing {
+                issue.takes_work().map_err(factum::Error::Rejected)?;
+            }
+            let owed = match issue.worker {
+                Some(worker) => self.owe(worker, text, unless_landing).await?.map(|id| (worker, id)),
+                None => None,
+            };
+            let to = To { worker: issue.worker, unless_landing };
+            match self.note_to(checkout, number, Author::Owner, text, Some(to)).await {
+                // A worker took it or left it since it was read, or it closed: read again.
+                Err(r) if r.code == "moved" || (unless_landing && r.code == "ended") => {}
+                recorded => break recorded.map(|()| owed)?,
+            }
+        };
+        let (delivery, why) = match owed {
+            Some((worker, id)) => self.pass_comment(worker, id, text).await?,
             None => ("none", None),
         };
         let mut shown = self.issue_show(checkout, number).await?;
@@ -522,11 +547,15 @@ impl App {
     /// passes it to no one.
     pub(crate) async fn note(&self, checkout: &str, number: u64, by: Author, text: &str) -> Answer<()> {
         self.issue(checkout, number).await?;
+        self.note_to(checkout, number, by, text, None).await
+    }
+
+    /// Records a comment on an issue that is, `to` its worker or no one.
+    async fn note_to(&self, checkout: &str, number: u64, by: Author, text: &str, to: Option<To>) -> Answer<()> {
         let record = decided::in_comment(text).is_some();
         let decided = self.give_numbers(usize::from(record)).await?.first().copied();
-        let comment = Comment { checkout: checkout.into(), number, text: text.into(), by, decided };
-        self.submit::<CommentIssue>(comment).await?;
-        Ok(())
+        let comment = Comment { checkout: checkout.into(), number, text: text.into(), by, decided, to };
+        self.submit::<CommentIssue>(comment).await
     }
 
     /// The next `count` numbers of the host's Decided records, once the

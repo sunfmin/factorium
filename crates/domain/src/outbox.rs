@@ -107,12 +107,20 @@ pub enum Outcome {
     /// Not typed: its engine is at its limit until then (ms). Kept, and
     /// tried again once the limit resets.
     Held { until: i64, why: String },
+    /// `worker done`'s refusal showed the worker what it carries: it is
+    /// not typed again, whatever a try under way then finds.
+    Shown,
 }
 
 impl Outcome {
     /// It reached the session, or its brief.
     pub fn arrived(&self) -> bool {
-        matches!(self, Outcome::Typed | Outcome::Submitted | Outcome::Queued | Outcome::Brief)
+        self.read() || *self == Outcome::Queued
+    }
+
+    /// Its session has read it, or reads it before it acts.
+    pub fn read(&self) -> bool {
+        matches!(self, Outcome::Typed | Outcome::Submitted | Outcome::Brief | Outcome::Shown)
     }
 
     /// The word an answer gives for it.
@@ -125,6 +133,7 @@ impl Outcome {
             Outcome::NotTyped { .. } => "none",
             Outcome::Missed { .. } => "missed",
             Outcome::Held { .. } => "held",
+            Outcome::Shown => "shown",
         }
     }
 
@@ -153,6 +162,9 @@ pub struct Message {
     pub at: i64,
     /// How its last try went; `None`: not tried yet.
     pub outcome: Option<Outcome>,
+    /// The comments owed to its worker that it carries ([`crate::worker::Owed`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<Uuid>,
 }
 
 impl Message {
@@ -205,8 +217,18 @@ impl Outbox {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum OutboxEvent {
-    Given { n: u64, from: Sender, text: String, at: i64 },
-    Tried { n: u64, outcome: Outcome },
+    Given {
+        n: u64,
+        from: Sender,
+        text: String,
+        at: i64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        comments: Vec<Uuid>,
+    },
+    Tried {
+        n: u64,
+        outcome: Outcome,
+    },
 }
 
 pub struct Outboxes;
@@ -218,7 +240,9 @@ impl Aggregate for Outboxes {
 
     fn evolve(s: &mut Outbox, event: OutboxEvent) {
         match event {
-            OutboxEvent::Given { n, from, text, at } => s.messages.push(Message { n, from, text, at, outcome: None }),
+            OutboxEvent::Given { n, from, text, at, comments } => {
+                s.messages.push(Message { n, from, text, at, outcome: None, comments })
+            }
             OutboxEvent::Tried { n, outcome } => {
                 if let Some(m) = s.messages.iter_mut().find(|m| m.n == n) {
                     m.outcome = Some(outcome);
@@ -233,11 +257,20 @@ pub struct Give {
     pub terminal: String,
     pub from: Sender,
     pub text: String,
+    /// The comments owed to its worker that it carries.
+    #[serde(default)]
+    pub comments: Vec<Uuid>,
 }
 
 // A message for the session in `terminal`, numbered one past its last.
 command!(GiveMessage, "outbox.give", Outboxes, Give, |p| outbox_id(&p.terminal), |s, p, now| Ok(vec![
-    OutboxEvent::Given { n: s.messages.len() as u64 + 1, from: p.from.clone(), text: p.text.clone(), at: now.0 }
+    OutboxEvent::Given {
+        n: s.messages.len() as u64 + 1,
+        from: p.from.clone(),
+        text: p.text.clone(),
+        at: now.0,
+        comments: p.comments.clone(),
+    }
 ]));
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -253,7 +286,21 @@ command!(TryMessage, "outbox.tried", Outboxes, Try, |p| outbox_id(&p.terminal), 
     let Some(m) = s.messages.iter().find(|m| m.n == p.n) else {
         return crate::no("no_message", format!("no message {}", p.n));
     };
-    crate::only(m.outcome.as_ref() != Some(&p.outcome), OutboxEvent::Tried { n: p.n, outcome: p.outcome.clone() })
+    let told = m.outcome == Some(Outcome::Shown) || m.outcome.as_ref() == Some(&p.outcome);
+    crate::only(!told, OutboxEvent::Tried { n: p.n, outcome: p.outcome.clone() })
+});
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Show {
+    pub terminal: String,
+    pub comments: Vec<Uuid>,
+}
+
+// `worker done`'s refusal showed these comments: each message that says
+// nothing else is told. factorium's own word that carries some says more.
+command!(ShowMessages, "outbox.shown", Outboxes, Show, |p| outbox_id(&p.terminal), |s, p, _now| {
+    let shown = |m: &&Message| m.from != Sender::Factorium && m.comments.iter().any(|c| p.comments.contains(c));
+    Ok(s.messages.iter().filter(shown).map(|m| OutboxEvent::Tried { n: m.n, outcome: Outcome::Shown }).collect())
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
