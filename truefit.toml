@@ -1502,7 +1502,7 @@ kept_until_issue = "factorium#808"
 name = "lines-never-fail"
 says = "and never fails"
 source = "docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md:15"
-kept = "`./lines.sh` runs in every gate (checks.sh): one that failed would turn every gate red"
+check = ["test a_crate_over_its_target_leaves_the_gate_green_and_shows_by_how_much"]
 
 [[promise]]
 name = "pick-within-bound"
