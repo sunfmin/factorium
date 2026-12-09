@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "A run GitHub never gave a runner says nothing of the commit: it is dispatched again on the same tag and build while the bound leaves time.",
+  "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:27",
+  "why": "a behaviour factorium's own runs could break"
+}

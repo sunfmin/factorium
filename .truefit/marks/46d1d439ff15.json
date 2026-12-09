@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`crates/factorium` holds `App`, the one entry every command goes through ([ADR 0032](0032-tests-only-at-the-outermost-layer.md)), and the binary, whose `crates/factorium/src/main.rs` is the process edge ([ADR 0002](0002-binary-is-the-process-edge.md)).",
+  "source": "docs/adr/0066-effects-are-three-crates-not-one.md:18",
+  "why": "a description, a measurement, another tool's behaviour or a rejected option, not a promise of factorium's runs"
+}

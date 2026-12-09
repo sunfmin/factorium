@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "It is done when the owner can use it: every issue closed, every landing of a checkout with a `[cut]` in an installed cut.",
+  "source": "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:24",
+  "why": "a behaviour factorium's own runs could break"
+}

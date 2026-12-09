@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**The bound holds one lost run and a green one, not two lost** (`packaging/release.sh` has the numbers). To hold two, the heavy queue's hold bound would have to rise with it, for every command on the host.",
+  "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:31",
+  "why": "the sizing of the cut's bound, release.sh's numbers; what it does with a lost run is b7607cb25e69's promise"
+}
