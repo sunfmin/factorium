@@ -1074,13 +1074,13 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
-  { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::promote_tip, App::merge_base" },
+  { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::promote_tip (Git::merge of the base)" },
   { action = "PromMerge", file = "crates/host/src/git.rs", function = "Git::merge" },
   { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::promote_tip (Gating::Full on the merge)" },
-  { action = "PromProving", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring proving)" },
+  { action = "PromProving", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring proving), App::push_promotion" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote, Line::apply (Promoted, merged)" },
   { action = "OutsideKept", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring base)" },
 ]
