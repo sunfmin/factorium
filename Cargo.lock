@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "agent-cli-runtime"
 version = "0.1.0"
-source = "git+https://github.com/sunfmin/agent-cli?rev=434fb085d43383bd4c8f418c27041ba4360e48be#434fb085d43383bd4c8f418c27041ba4360e48be"
+source = "git+https://github.com/sunfmin/agent-cli?rev=4d70633962059a02c886c95796b5aee94c32331c#4d70633962059a02c886c95796b5aee94c32331c"
 dependencies = [
  "agent-cli-runtime-pure",
  "schemars",
@@ -16,28 +16,30 @@ dependencies = [
 [[package]]
 name = "agent-cli-runtime-pure"
 version = "0.1.0"
-source = "git+https://github.com/sunfmin/agent-cli?rev=434fb085d43383bd4c8f418c27041ba4360e48be#434fb085d43383bd4c8f418c27041ba4360e48be"
+source = "git+https://github.com/sunfmin/agent-cli?rev=4d70633962059a02c886c95796b5aee94c32331c#4d70633962059a02c886c95796b5aee94c32331c"
 dependencies = [
  "agent-help",
  "flux-alloc",
  "flux-core",
+ "flux-rs",
 ]
 
 [[package]]
 name = "agent-help"
 version = "0.1.0"
-source = "git+https://github.com/sunfmin/agent-cli?rev=434fb085d43383bd4c8f418c27041ba4360e48be#434fb085d43383bd4c8f418c27041ba4360e48be"
+source = "git+https://github.com/sunfmin/agent-cli?rev=4d70633962059a02c886c95796b5aee94c32331c#4d70633962059a02c886c95796b5aee94c32331c"
 dependencies = [
  "agent-help-derive",
  "clap",
  "flux-alloc",
  "flux-core",
+ "flux-rs",
 ]
 
 [[package]]
 name = "agent-help-derive"
 version = "0.1.0"
-source = "git+https://github.com/sunfmin/agent-cli?rev=434fb085d43383bd4c8f418c27041ba4360e48be#434fb085d43383bd4c8f418c27041ba4360e48be"
+source = "git+https://github.com/sunfmin/agent-cli?rev=4d70633962059a02c886c95796b5aee94c32331c#4d70633962059a02c886c95796b5aee94c32331c"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -341,6 +343,14 @@ dependencies = [
 
 [[package]]
 name = "flux-core"
+version = "0.1.0"
+source = "git+https://github.com/flux-rs/flux.git?rev=6f28665babc3ee1b37868e40e410e635985060ba#6f28665babc3ee1b37868e40e410e635985060ba"
+dependencies = [
+ "flux-attrs",
+]
+
+[[package]]
+name = "flux-rs"
 version = "0.1.0"
 source = "git+https://github.com/flux-rs/flux.git?rev=6f28665babc3ee1b37868e40e410e635985060ba#6f28665babc3ee1b37868e40e410e635985060ba"
 dependencies = [
