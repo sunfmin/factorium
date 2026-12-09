@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Source: the owner, Felix, 2026-12-09, asked 「如果当前有 work 正在工作的话，我们是不是应该只是当做当前 work 的一个评论评论上去，而不是每次都新建一个 issue？」",
+  "source": "docs/adr/0028-an-issue-s-comments-are-its-one-record.md:32",
+  "why": "a rejected option, and the owner's words that are its source: no promise of factorium's runs"
+}

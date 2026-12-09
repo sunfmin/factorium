@@ -1,11 +1,11 @@
 //! The manual: every `--help` is agent-help's, assembled from the command
 //! line's doc comments, and nothing in it names what is not there.
 
-// The command line itself, as the binary compiles it: its `answer`s are
-// the binary's to run, not this test's.
+// The command line itself, as the binary compiles it; scenarios that read
+// what a command's own arguments decide run its `answer` here.
 #[allow(dead_code)]
 #[path = "../../src/cli.rs"]
-mod cli;
+pub(crate) mod cli;
 
 use clap::CommandFactory;
 
@@ -48,6 +48,41 @@ fn every_group_s_help_lists_its_subcommands() {
             assert!(help.contains(&entry), "`{group} --help` lacks {entry:?}:\n{help}");
         }
     }
+}
+
+/// Every visible leaf command's `--help` has a summary and says what the
+/// command answers on success (docs/adr/0026): a help that names no
+/// answer, nothing it prints or returns, fails here.
+#[test]
+fn every_command_s_help_says_what_it_answers() {
+    fn leaves(command: &clap::Command, path: &mut Vec<String>, found: &mut Vec<Vec<String>>) {
+        let subs: Vec<_> = command.get_subcommands().filter(|c| !c.is_hide_set()).collect();
+        if subs.is_empty() && !path.is_empty() {
+            found.push(path.clone());
+        }
+        for sub in subs {
+            path.push(sub.get_name().to_owned());
+            leaves(sub, path, found);
+            path.pop();
+        }
+    }
+    let mut found = Vec::new();
+    leaves(&cli::Cli::command(), &mut Vec::new(), &mut found);
+    assert!(found.iter().any(|p| p == &["issue", "close"]), "{found:?}");
+    let manual = cli::manual();
+    let mut silent = Vec::new();
+    for path in found {
+        let path: Vec<&str> = path.iter().map(String::as_str).collect();
+        let help = manual.command_help(&path).unwrap();
+        let command = format!("factorium {}", path.join(" "));
+        let summary = help.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#'));
+        assert!(summary.is_some_and(|s| !s.starts_with("Usage")), "`{command} --help` has no summary:\n{help}");
+        let lower = help.to_lowercase();
+        if !["answer", "prints", "returns"].iter().any(|w| lower.contains(w)) {
+            silent.push(command);
+        }
+    }
+    assert!(silent.is_empty(), "these helps say nothing of what the command answers: {silent:#?}");
 }
 
 /// `checkout list --help` names each field of a checkout it answers, one
@@ -302,4 +337,14 @@ fn help_answers_topics_and_commands_from_the_binary() {
     assert!(code == Some(1) && refused["error"]["code"] == "no_help", "{refused}");
     assert!(message.starts_with("no topic `nope`; the topics are: `factorium-toml`"), "the few first: {refused}");
     assert!(message.contains("`factorium help all`"), "{refused}");
+}
+
+/// Two words that name no command are no topic either: `help` says no
+/// command is so named, not the topics, and where to search it all.
+#[test]
+fn help_of_words_naming_no_command_is_refused_without_the_topics() {
+    let refused = cli::help(&["issue".into(), "nope".into()]).unwrap_err();
+    assert_eq!(refused.code, "no_help", "{refused}");
+    assert!(!refused.message.contains("the topics are"), "{refused}");
+    assert!(refused.message.contains("nope") && refused.message.ends_with("`factorium help all`"), "{refused}");
 }

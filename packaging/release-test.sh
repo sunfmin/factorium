@@ -6,7 +6,10 @@
 # a runner, and fails with its annotations and log when it fails otherwise; a
 # tag it pushed is gone from origin when it ends, after the run it left
 # unfinished is cancelled, and a tag origin already had on HEAD stays.
+# `release-test.sh lost` checks only the lost run's dispatch again (cargo's
+# test `a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag`).
 set -eu
+case "${1-}" in "" | lost) ;; *) echo "release-test: no case '$1'" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
@@ -143,9 +146,27 @@ called() {
 }
 fail() { echo "release-test: $*" >&2; cat "$t/out" >&2; exit 1; }
 tagged() { git ls-remote "$t/origin.git" refs/tags/v1.2.3 | cut -f1; }
+# A run GitHub never gave a runner is dispatched again on the same tag and
+# build, though the first reads of its jobs answer an error's body.
+lost() {
+    for jobs_fail in 0 2; do
+        run_cut "lost ok" 0 "$jobs_fail" || fail "a lost run, then a green one, fail the cut ($jobs_fail failed reads of the jobs)"
+        called 2 '^workflow run .* -f tag=v1.2.3$' "dispatches after a lost run"
+        called 2 '^build$' "slices built"
+        called 1 '^tag pushed$' "pushes of the tag"
+        called 0 '^cancel' "cancels of runs that had ended"
+        grep -q "why it was lost" "$t/out" || fail "the cut does not say why it dispatched again"
+        [ -z "$(tagged)" ] || fail "the tag of a cut that dispatched again is still on origin"
+    done
+}
 
 export FAKE_GH="$t/gh" FAKE_ORIGIN="$t/origin.git"
 echo 0 >"$t/gh.n"
+if [ "${1-}" = lost ]; then
+    lost
+    echo "release-test lost: ok"
+    exit
+fi
 run_cut ok || fail "a run that succeeds fails the cut"
 grep -qx "workflow run release.yml -R sunfmin/homebrew-tap -f repo=factorium -f tag=v1.2.3" "$t/gh.calls" \
     || fail "the cut ran '$(cat "$t/gh.calls")'"
@@ -168,17 +189,7 @@ for kind in red stopped nojobs; do
     [ -z "$(tagged)" ] || fail "the tag of a failed cut is still on origin"
 done
 
-# A run GitHub never gave a runner is dispatched again on the same tag and
-# build, though the first reads of its jobs answer an error's body.
-for jobs_fail in 0 2; do
-    run_cut "lost ok" 0 "$jobs_fail" || fail "a lost run, then a green one, fail the cut ($jobs_fail failed reads of the jobs)"
-    called 2 '^workflow run .* -f tag=v1.2.3$' "dispatches after a lost run"
-    called 2 '^build$' "slices built"
-    called 1 '^tag pushed$' "pushes of the tag"
-    called 0 '^cancel' "cancels of runs that had ended"
-    grep -q "why it was lost" "$t/out" || fail "the cut does not say why it dispatched again"
-    [ -z "$(tagged)" ] || fail "the tag of a cut that dispatched again is still on origin"
-done
+lost
 
 # Runs never given a runner: the cut gives up inside [cut]'s limit, names the
 # lost one, and cancels the one still queued before the tag goes.

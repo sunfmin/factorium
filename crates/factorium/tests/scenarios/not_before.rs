@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use factorium_domain::issue::{Blocker, Wait};
 use factorium_domain::when;
 
-use crate::fixture::{CLAUDE, World, id};
+use crate::fixture::{CLAUDE, World, id, refused};
 
 /// The world's clock, `minutes` from now, in ms.
 fn after(w: &World, minutes: i64) -> i64 {
@@ -88,19 +88,30 @@ async fn an_issue_not_before_a_time_starts_on_the_first_tick_at_it() {
     assert_eq!(timed(&w).await, json!([]));
 }
 
+/// `issue block --until`, as the command line reads it: a time sets or
+/// replaces it, `--undo` with no time clears it, and no time without
+/// `--undo` is refused.
 #[tokio::test]
 async fn a_time_is_set_changed_and_undone_on_an_existing_issue() {
+    use crate::manual::cli::Cli;
+    use clap::Parser;
     let w = World::new();
     w.checkout("web").await;
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
-    let block = |at: i64, undo: bool| w.app.issue_block("web", 1, Blocker::NotBefore(at), None, undo);
+    let block = |args: &[&str]| {
+        let line = ["factorium", "issue", "block", "web", "1", "--until"].iter().chain(args);
+        Cli::try_parse_from(line).unwrap().command.answer(&w.app, &factorium::Caller::Owner)
+    };
     let (first, second) = (after(&w, 30), after(&w, 90));
-    assert_eq!(block(first, false).await.unwrap()["not_before"]["ms"], first);
-    assert_eq!(block(second, false).await.unwrap()["not_before"]["ms"], second, "it replaces the one before");
+    assert_eq!(block(&[&when::utc(first)]).await.unwrap()["not_before"]["ms"], first);
+    let replaced = block(&[&when::utc(second)]).await.unwrap();
+    assert_eq!(replaced["not_before"]["ms"], second, "it replaces the one before");
     assert_eq!(timed(&w).await[0]["until"], second);
-    assert_eq!(block(0, true).await.unwrap()["not_before"], json!(null), "undone, whatever time is named");
+    refused(block(&[]).await, "no_time");
+    assert_eq!(timed(&w).await[0]["until"], second, "a refused block keeps its time");
+    assert_eq!(block(&["--undo"]).await.unwrap()["not_before"], json!(null), "undone, with no time named");
     assert_eq!(timed(&w).await, json!([]));
-    assert_eq!(block(0, true).await.unwrap()["not_before"], json!(null), "undone again, nothing changes");
+    assert_eq!(block(&["--undo"]).await.unwrap()["not_before"], json!(null), "undone again, nothing changes");
 }
 
 #[tokio::test]

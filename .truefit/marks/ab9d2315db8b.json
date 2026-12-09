@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "What only a person can clear starts no round.",
+  "source": "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:31",
+  "why": "a behaviour factorium's own runs could break"
+}
