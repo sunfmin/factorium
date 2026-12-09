@@ -678,14 +678,6 @@
   "kept_files": [
     {
       "suite": "rust",
-      "file": "crates/factorium/src/line.rs",
-      "prod_lines": 207,
-      "commits_90d": 34,
-      "commits_total": 34,
-      "reason": "deepened by factorium#93 (docs/adr/0003): one pass for the tick, two moves for the owner, the cut in line/cut.rs; no commit has touched it since, its churn predates that change"
-    },
-    {
-      "suite": "rust",
       "file": "crates/domain/src/doctor.rs",
       "prod_lines": 494,
       "commits_90d": 39,
@@ -747,6 +739,14 @@
       "commits_90d": 127,
       "commits_total": 127,
       "reason": "Kept again (230 prod lines at factorium#518, 352 now). Still the composition root: pass() orders the tick's steps, each step's rules behind its own module (line.rs, load.rs, swap.rs, daemon/start.rs, daemon/process.rs, notices, upgrade.rs, domain Steps). The growth: the Tick record is now one declaration, the tick! macro naming each field once with how it joins a later tick and whether it puts the tick in daemon.log, in place of three lists kept by hand; failed_still, what a tick could not carry on that a move beside the ticks still retries; and one call each for new steps (probing resources, collecting role checks, idle work's start, notices sent beside the ticks, the owner's sessions, the upgrade from the tap). Its interface stays tick, after and Tick::line, with listed/live_workers the shared reads; scenarios test through tick() alone. bumps and resume_parked are one call each: moving them out would relocate private helpers, not deepen."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line.rs",
+      "prod_lines": 437,
+      "commits_90d": 92,
+      "commits_total": 92,
+      "reason": "Kept (207 prod lines when deepened by factorium#93, 437 now). line.rs is the line's pass and its two owner moves; each move's parts live in line/ (cut, fetch, moves, mutants, push, stack) since #540 and #668. What stays is what the moves share: lines(), the pass over the checkouts; carry, one move's start; gate_move/gate_finish/gate_ended, a gate's run and end for landings and promotions alike; check_waiting/not_merging/red, a landing's merge check and its red; promote_tip/promote_gated, a promotion: a base moved outside merged into proving, its gate, the regenerated records amended, its push. The growth is features of those moves, each landing its rules in a submodule with only its call here. Callers use lines(), promote(), cut() and the beside hooks; no test reaches past promote() and tick(). A line/promote.rs would move the promotion's two private steps out of the module whose gate run they share, not deepen it."
     }
   ],
   "kept_spans": [
