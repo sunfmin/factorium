@@ -710,14 +710,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/daemon.rs",
-      "prod_lines": 230,
-      "commits_90d": 106,
-      "commits_total": 106,
-      "reason": "Kept again (factorium#518), smaller than at its last keep (230 prod lines, was 255). The tick is the composition root: pass() orders every step that moves without a command, and each step's rules live behind deeper modules (line.rs lines(), load.rs, swap.rs, daemon/start.rs start_one since #402, daemon/process.rs, notices/feishu hear/notify, upgrade.rs, domain admission/bump/worker/daemon Steps). Of the 106 commits in 90 days, nearly all touch 1-6 lines: one Tick field, its logged() line and its call in pass() for a new step (Feishu notices and answers, fetch timings, parked resume, urgent halt), which is exactly the order this file exists to hold; the big moves out already happened (#402 -128, process.rs -173). Interface stays small (tick, after, Tick::line; listed/live_workers are the shared reads 10+ modules use) and scenarios test through tick() only. Tick::logged() lists the fields that make a tick worth logging on purpose (closed, bumped, held, watch, restart are not), so it cannot be derived. bumps (one call) and resume_parked (one call) moving out would relocate private helpers, not add depth."
-    },
-    {
-      "suite": "rust",
       "file": "crates/domain/src/issue.rs",
       "prod_lines": 714,
       "commits_90d": 48,
@@ -747,6 +739,14 @@
       "commits_90d": 74,
       "commits_total": 74,
       "reason": "Kept again (566 prod lines at factorium#475, 890 now). Still one concept: the heavy queue aggregate (its events, evolve and commands heavy.queue/start/end/runs/halt/rules/downs) and Queue's queries; the start order lives in heavy/queue.rs and doctor's view in heavy/seen.rs. The growth is rules of the queue, each landed here with only its use in the binary: Asker (factorium#710), one typed enum in place of five loose Ask fields, whose methods the order, the urgent halt, doctor and spent ask; Reading's room, calm and unheld moved in from admission (ADR 0058) so the queue works out its own room; learned cost and the short pass (#701, #702); Down's probe count and repair (#621, #739, #740); Window's opens/closes (#738). #753 already removed the one-implementor trait and the test-only next. Moving Asker, Reading or Window into files would split one aggregate's types, not hide more behind a smaller interface; no test reaches past the commands and Queue's queries."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/daemon.rs",
+      "prod_lines": 352,
+      "commits_90d": 127,
+      "commits_total": 127,
+      "reason": "Kept again (230 prod lines at factorium#518, 352 now). Still the composition root: pass() orders the tick's steps, each step's rules behind its own module (line.rs, load.rs, swap.rs, daemon/start.rs, daemon/process.rs, notices, upgrade.rs, domain Steps). The growth: the Tick record is now one declaration, the tick! macro naming each field once with how it joins a later tick and whether it puts the tick in daemon.log, in place of three lists kept by hand; failed_still, what a tick could not carry on that a move beside the ticks still retries; and one call each for new steps (probing resources, collecting role checks, idle work's start, notices sent beside the ticks, the owner's sessions, the upgrade from the tap). Its interface stays tick, after and Tick::line, with listed/live_workers the shared reads; scenarios test through tick() alone. bumps and resume_parked are one call each: moving them out would relocate private helpers, not deepen."
     }
   ],
   "kept_spans": [
