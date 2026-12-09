@@ -1223,8 +1223,9 @@ why = "admission is a function of one tick's readings and nothing else; admissio
 name = "unstarted-never-names-the-load"
 says = "doctor's `unstarted` names memory, disk or the kit, never the queue, the CPU or the load"
 source = "docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md:38"
-check = ["test every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_start, a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host"]
+check = ["test doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers, a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host"]
 why = "a function of one reading, with no order of events to break it"
+why_forever = true
 
 [[promise]]
 name = "at-once"
