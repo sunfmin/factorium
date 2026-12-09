@@ -2242,3 +2242,9 @@ name = "notice-at-most-a-tick-later"
 says = "A notice reaches the owner a tick later at most than it would have."
 source = "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md:44"
 check = ["test an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time, a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_once_it_answers"]
+
+[[promise]]
+name = "tap-run-without-runner-dispatched-again"
+says = "it is dispatched again on the same tag and build while the bound leaves time"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:27"
+check = ["test a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag"]
