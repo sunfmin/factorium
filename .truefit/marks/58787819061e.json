@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "An error in one checkout's landings, promotion, cut or idle work's start is that checkout's outcome in the tick's record (`failed`), and the pass goes on: a work dir that could not be made once stopped every checkout.",
+  "source": "docs/adr/0005-the-tick-and-the-process-that-ticks.md:37",
+  "why": "a behaviour factorium's own runs could break"
+}

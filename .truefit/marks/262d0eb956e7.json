@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "One exception: a comment still queued when `worker done` is refused is shown in that refusal, and factorium never types it again; its harness, which holds it already, may still give it to the session once the turn ends.",
+  "source": "docs/adr/0028-an-issue-s-comments-are-its-one-record.md:20"
+}

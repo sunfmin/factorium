@@ -65,3 +65,27 @@ fn a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag() {
     assert!(out.status.success(), "{said}");
     assert!(String::from_utf8_lossy(&out.stdout).contains("release-test lost: ok"), "{said}");
 }
+
+/// factorium holds no signing secret and no release workflow, and signs
+/// nothing: the tap's `release` workflow signs and notarizes (docs/adr/0004).
+/// No packaging script nor workflow of this repo calls a signing or
+/// notarizing tool or reads a signing secret, and no workflow releases.
+#[test]
+fn no_script_or_workflow_of_the_repo_signs_or_holds_a_signing_secret() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut read = 0;
+    for dir in ["packaging", ".github/workflows"] {
+        for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_lowercase();
+            assert!(!(dir == ".github/workflows" && name.contains("release")), "a release workflow: {path:?}");
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            read += 1;
+            let lower = text.to_lowercase();
+            for word in ["codesign", "notarytool", "altool", "security import", ".p12", "secrets."] {
+                assert!(!lower.contains(word), "{path:?} names {word:?}");
+            }
+        }
+    }
+    assert!(read >= 3, "release.sh, release-test.sh and the gate's workflow are read: {read}");
+}

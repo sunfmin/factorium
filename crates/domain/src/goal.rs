@@ -565,7 +565,11 @@ impl Facts {
                 Stand::Uncut { never: Some(why), .. } if a.cut => {
                     Some(Cause::Uncut { checkout: a.checkout.clone(), why: why.clone() })
                 }
-                Stand::Waits => self.held(&on, path),
+                // A circle that closes back at `issue` is named by the wait of it that leads round.
+                Stand::Waits => match self.held(&on, path)? {
+                    Cause::Circle { on: back } if back == *issue => Some(Cause::Circle { on }),
+                    cause => Some(cause),
+                },
                 _ => None,
             }
         });

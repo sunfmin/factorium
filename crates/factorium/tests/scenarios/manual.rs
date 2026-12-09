@@ -1,11 +1,11 @@
 //! The manual: every `--help` is agent-help's, assembled from the command
 //! line's doc comments, and nothing in it names what is not there.
 
-// The command line itself, as the binary compiles it: its `answer`s are
-// the binary's to run, not this test's.
+// The command line itself, as the binary compiles it; scenarios that read
+// what a command's own arguments decide run its `answer` here.
 #[allow(dead_code)]
 #[path = "../../src/cli.rs"]
-mod cli;
+pub(crate) mod cli;
 
 use clap::CommandFactory;
 
@@ -302,4 +302,14 @@ fn help_answers_topics_and_commands_from_the_binary() {
     assert!(code == Some(1) && refused["error"]["code"] == "no_help", "{refused}");
     assert!(message.starts_with("no topic `nope`; the topics are: `factorium-toml`"), "the few first: {refused}");
     assert!(message.contains("`factorium help all`"), "{refused}");
+}
+
+/// Two words that name no command are no topic either: `help` says no
+/// command is so named, not the topics, and where to search it all.
+#[test]
+fn help_of_words_naming_no_command_is_refused_without_the_topics() {
+    let refused = cli::help(&["issue".into(), "nope".into()]).unwrap_err();
+    assert_eq!(refused.code, "no_help", "{refused}");
+    assert!(!refused.message.contains("the topics are"), "{refused}");
+    assert!(refused.message.contains("nope") && refused.message.ends_with("`factorium help all`"), "{refused}");
 }

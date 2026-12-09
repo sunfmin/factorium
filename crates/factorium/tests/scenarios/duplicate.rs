@@ -68,7 +68,8 @@ async fn a_second_worker_meeting_the_same_defect_waits_on_the_first_issue() {
 }
 
 /// Filing with each listed issue named distinct, each with its why, files
-/// as before and keeps the whys on the new issue; one left unnamed, or
+/// as before and keeps the whys on the new issue (`--distinct-from "N: why"`,
+/// its `#` and spaces read past); one left unnamed, or
 /// named without a why, is refused; issues filed from the filer's own
 /// issue, and those older than `duplicate_window`, are not listed.
 #[tokio::test]
@@ -78,7 +79,8 @@ async fn naming_each_listed_issue_distinct_files_and_keeps_the_whys() {
     w.app.worker_file(web, "api", "first", "body", Default::default()).await.unwrap();
     w.app.worker_file(web, "api", "second", "its own filings are not listed", Default::default()).await.unwrap();
 
-    let one = [Distinct { number: 1, why: "another crate".into() }];
+    let distinct = |s: &str| s.parse::<Distinct>();
+    let one = [distinct("1: another crate").unwrap()];
     let r = w.app.worker_file(docs, "api", "mine", "body", Filing { distinct: &one, ..Default::default() }).await;
     let r = r.unwrap_err();
     assert_eq!(r.code, "maybe_duplicate", "{r}");
@@ -89,7 +91,10 @@ async fn naming_each_listed_issue_distinct_files_and_keeps_the_whys() {
         "maybe_duplicate",
     );
 
-    let both = [one[0].clone(), Distinct { number: 2, why: "not a cargo error".into() }];
+    for bad in ["2 not a cargo error", "two: not a cargo error"] {
+        assert!(distinct(bad).unwrap_err().contains("name it as N: why"), "{bad} is refused");
+    }
+    let both = [one[0].clone(), distinct(" #2 :  not a cargo error ").unwrap()];
     let filed =
         w.app.worker_file(docs, "api", "mine", "body", Filing { distinct: &both, ..Default::default() }).await.unwrap();
     assert_eq!(filed["number"], json!(3));

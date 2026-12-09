@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`agent-cli doctor` knows a pure crate only by `[package.metadata.flux]`, which no crate here has ([ADR 0035](0035-no-flux-scenarios-and-mutation-hold-the-rules.md)), so it counts the domain as an effect crate.",
+  "source": "docs/adr/0066-effects-are-three-crates-not-one.md:12",
+  "why": "a description, a measurement, another tool's behaviour or a rejected option, not a promise of factorium's runs"
+}

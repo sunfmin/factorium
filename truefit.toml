@@ -725,12 +725,12 @@ name = "heavy-short"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyShort.cfg"
 limit = 120
-commit = "03e8a50d1512bbce063b72d389e5af0514e0fca1"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "short, EnqueueHeavy" },
-  { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy, admission::admit)" },
-  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, Queue::passes, Queue::may_start" },
+  { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy)" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, Queue::passes, Queue::may_start, Queue::held_back, Reading::unheld" },
   { action = "ShortAtOnce", file = "crates/domain/src/heavy.rs", function = "Queue::passes, StartHeavy" },
 ]
 
@@ -752,12 +752,13 @@ name = "heavy-calm"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyCalm.cfg"
 limit = 120
-commit = "b2e15fae7c17dc9ed0858dd1b9ba9d996642f678"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (admission::calm, QueueWaitBound)" },
+  { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy)" },
   { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
   { action = "Calm", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
-  { action = "Calm", file = "crates/domain/src/admission.rs", function = "calm, over_memory" },
+  { action = "Calm", file = "crates/domain/src/admission.rs", function = "over_memory" },
+  { action = "Calm", file = "crates/domain/src/heavy.rs", function = "Reading::calm, StartHeavy" },
   { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
   { action = "OutWaited", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
 ]
@@ -780,7 +781,7 @@ name = "heavy-urgent"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyUrgent.cfg"
 limit = 180
-commit = "399af0c80978f23f3c607d5e4ebfd9c7b15a09d2"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy urgent)" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -817,7 +818,7 @@ name = "heavy-resources"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyResources.cfg"
 limit = 120
-commit = "9df2ceae4868ca5cae68ee8acaa9ea8f7f3cbea7"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
@@ -839,7 +840,7 @@ name = "heavy-release"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRelease.cfg"
 limit = 120
-commit = "3acf96e5711a9bb29e90181a0cc641a0ac83398e"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
   { action = "Release", file = "crates/domain/src/heavy.rs", function = "EndHeavy, Queue::inside, Heavy::evolve (HeavyReleasing)" },
@@ -852,7 +853,7 @@ name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyEnds.cfg"
 limit = 120
-commit = "2c6a502c02ed998e2fc6f615e275eb64a1a03cf2"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
   { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::look_at (NoteRun)" },
@@ -885,12 +886,12 @@ name = "heavy-rules"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRules.cfg"
 limit = 60
-commit = "2c6a502c02ed998e2fc6f615e275eb64a1a03cf2"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "NoteRules", file = "crates/domain/src/heavy.rs", function = "NoteRules" },
   { action = "NoteRules", file = "crates/factorium/src/heavy.rs", function = "App::note_rules" },
   { action = "NoteRules", file = "crates/factorium/src/daemon/process.rs", function = "App::daemon_start" },
-  { action = "StaleHoldsNone", file = "crates/domain/src/heavy.rs", function = "Queue::stale, Queue::live, Queue::may_start" },
+  { action = "StaleHoldsNone", file = "crates/domain/src/heavy.rs", function = "Queue::stale, Queue::may_start" },
   { action = "StaleRefused", file = "crates/factorium/src/heavy.rs", function = "App::heavy (stale), App::as_installed" },
   { action = "StaleRefused", file = "crates/domain/src/heavy.rs", function = "StartHeavy" },
   { action = "GivesUp", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (End keeps)" },
@@ -918,7 +919,7 @@ name = "heavy-run"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRun.cfg"
 limit = 60
-commit = "2c6a502c02ed998e2fc6f615e275eb64a1a03cf2"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Next", file = "crates/domain/src/heavy.rs", function = "Heavy::evolve" },
 ]
@@ -941,10 +942,10 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
-  { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::landings, App::due_landings, App::stack_on" },
+  { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::landings, App::stack_start, App::stack_merged, merge_each, merge_onto" },
   { action = "StackOn", file = "crates/domain/src/line.rs", function = "Line::landings" },
   { action = "StackOn", file = "crates/domain/src/line.rs", function = "look" },
   { action = "StackOn", file = "crates/domain/src/stack.rs", function = "StackLanding, Stack::top" },
@@ -952,33 +953,37 @@ covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::ask_gate, App::layer_gated" },
   { action = "StackGate", file = "crates/factorium/src/line.rs", function = "App::gate_move, App::gate_finish" },
   { action = "StackGate", file = "crates/domain/src/stack.rs", function = "GreenLayer, RedLayer" },
-  { action = "StackPush", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (push_requiring, unstack)" },
+  { action = "StackPush", file = "crates/factorium/src/line/push.rs", function = "App::push_stack, App::stack_pushed (push_requiring, unstack)" },
   { action = "StackPush", file = "crates/domain/src/stack.rs", function = "Stack::landable, Unstack" },
   { action = "StackPush", file = "crates/host/src/git.rs", function = "Git::push_requiring" },
   { action = "LandRecord", file = "crates/domain/src/line.rs", function = "RecordLanding" },
   { action = "LandEnd", file = "crates/factorium/src/life.rs", function = "App::end_worker, App::finish (GreenLanding)" },
+  { action = "LandEnd", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (a worker ended already)" },
   { action = "LandClose", file = "crates/factorium/src/life.rs", function = "App::finish (CloseIssue)" },
-  { action = "StackLanded", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (LandStack)" },
+  { action = "StackLanded", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (LandStack)" },
   { action = "StackLanded", file = "crates/domain/src/stack.rs", function = "LandStack" },
-  { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (rest not on the pushed commit), App::unstack" },
-  { action = "StackRed", file = "crates/factorium/src/line/stack.rs", function = "App::land_stack, App::unstack" },
+  { action = "StackStale", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (rest not on the pushed commit)" },
+  { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::unstack" },
+  { action = "StackRed", file = "crates/factorium/src/line/stack.rs", function = "App::stack_pass, App::unstack" },
   { action = "StackRed", file = "crates/domain/src/stack.rs", function = "Stack::red, Unstack" },
   { action = "TellRed", file = "crates/factorium/src/line.rs", function = "App::red" },
   { action = "PromRead", file = "crates/factorium/src/line.rs", function = "App::carry, App::promote_tip (Running::take, fetch base), App::promote" },
-  { action = "PromRead", file = "crates/domain/src/neutral/landing.rs", function = "Line::promotable, Line::on_tip" },
+  { action = "PromRead", file = "crates/domain/src/line.rs", function = "Line::promotable, Line::on_tip" },
   { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::promote_tip, App::gate_move, App::gate_finish (slow gate, red)" },
-  { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated (behind, push_requiring)" },
+  { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated" },
+  { action = "PromPush", file = "crates/factorium/src/line/push.rs", function = "App::push_promotion, App::promotion_pushed (push_requiring)" },
   { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote" },
-  { action = "PromRecord", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (Promoted)" },
+  { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Line::apply (Promoted)" },
   { action = "CutRead", file = "crates/factorium/src/line.rs", function = "App::lines, App::runs" },
   { action = "CutRead", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base (fetch base)" },
-  { action = "CutRead", file = "crates/domain/src/neutral/landing.rs", function = "Line::cut" },
+  { action = "CutRead", file = "crates/domain/src/line.rs", function = "Line::cut" },
   { action = "CutMake", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base, App::cut_finish" },
   { action = "CutMake", file = "crates/domain/src/line.rs", function = "RecordCut" },
   { action = "Die", file = "crates/factorium/src/daemon/process.rs", function = "App::run, App::daemon_start (clear_stacks)" },
   { action = "Die", file = "crates/factorium/src/line/stack.rs", function = "App::clear_stacks" },
   { action = "Fail", file = "crates/factorium/src/daemon.rs", function = "App::tick" },
+  { action = "Fail", file = "crates/factorium/src/line/push.rs", function = "App::stack_pushed (a push whose record fails is kept)" },
   { action = "OneAtATime", file = "crates/factorium/src/daemon/process.rs", function = "App::run (pid file)" },
 ]
 
@@ -1002,10 +1007,10 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "LandingMoves", file = "crates/domain/src/doctor.rs", function = "stalls (landing)" },
-  { action = "PromotionMoves", file = "crates/domain/src/doctor.rs", function = "stalls (unpromoted)" },
+  { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "stalls (landing)" },
+  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "stalls (unpromoted)" },
 ]
 
 # line's mapping: a scenario's run (.truefit/traces/line-live/) under
@@ -1028,9 +1033,9 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "PromotedCut", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (CutMade)" },
+  { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
 
 # The code's two steps for a worker's end, between which a daemon may die:
@@ -1041,7 +1046,7 @@ name = "line-end"
 spec = "models/Line.tla"
 config = "models/LineEnd.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "LandSweep", file = "crates/factorium/src/life.rs", function = "App::close_landed" },
   { action = "LandedCloses", file = "crates/domain/src/line.rs", function = "RecordLanding" },
@@ -1054,10 +1059,10 @@ name = "line-amend"
 spec = "models/Line.tla"
 config = "models/LineAmend.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::stack_on (regenerated), App::layer_gated (amend)" },
-  { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (rest not on the pushed commit)" },
+  { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "merge_onto (regenerated), App::layer_gated (amend)" },
+  { action = "StackStale", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (rest not on the pushed commit)" },
 ]
 
 # A base moved outside factorium, merged into proving by the promotion that
@@ -1069,13 +1074,13 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
-  { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::promote_tip, App::merge_base" },
+  { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::promote_tip (Git::merge of the base)" },
   { action = "PromMerge", file = "crates/host/src/git.rs", function = "Git::merge" },
   { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::promote_tip (Gating::Full on the merge)" },
-  { action = "PromProving", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring proving)" },
+  { action = "PromProving", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring proving), App::push_promotion" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote, Line::apply (Promoted, merged)" },
   { action = "OutsideKept", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring base)" },
 ]
@@ -1101,9 +1106,11 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "Next", file = "crates/factorium/src/line.rs", function = "App::landings, App::promote_tip, App::cut_base" },
+  { action = "Next", file = "crates/factorium/src/line.rs", function = "App::lines, App::promote_tip" },
+  { action = "Next", file = "crates/factorium/src/line/stack.rs", function = "App::landings" },
+  { action = "Next", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base" },
 ]
 
 [model.trace]
@@ -1172,7 +1179,7 @@ spec = "models/Worktrees.tla"
 config = "models/WorktreesRun.cfg"
 limit = 60
 next = "TraceNext"
-commit = "5ebf183a106a25a3b19d064b4944082d30d46acd"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "TraceNext", file = "crates/factorium/tests/scenarios/fixture/kept_trace.rs", function = "KeptTrace::state" },
 ]
@@ -1216,8 +1223,9 @@ why = "admission is a function of one tick's readings and nothing else; admissio
 name = "unstarted-never-names-the-load"
 says = "doctor's `unstarted` names memory, disk or the kit, never the queue, the CPU or the load"
 source = "docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md:38"
-check = ["test every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_start, a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host"]
+check = ["test doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers, a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host"]
 why = "a function of one reading, with no order of events to break it"
+why_forever = true
 
 [[promise]]
 name = "at-once"
@@ -1487,13 +1495,14 @@ check = ["test a_binary_proven_failing_on_the_host_leaves_the_next_version_to_be
 name = "help-is-the-manual"
 says = "every command's `--help` says what it does and what it answers"
 source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:24"
-kept = "no test reads every command's --help; the help is kept the manual by review of each command's change"
+kept = "no test reads every command's --help, and 20 of 75 helps say nothing of what they answer; factorium#808 says it in each and adds the test"
+kept_until_issue = "factorium#808"
 
 [[promise]]
 name = "lines-never-fail"
 says = "and never fails"
 source = "docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md:15"
-kept = "`./lines.sh` runs in every gate (checks.sh): one that failed would turn every gate red"
+check = ["test a_crate_over_its_target_leaves_the_gate_green_and_shows_by_how_much"]
 
 [[promise]]
 name = "pick-within-bound"
@@ -1621,7 +1630,7 @@ check = ["test a_daemon_whose_ticks_fail_on_an_event_a_newer_binary_wrote_still_
 name = "no-tick-waits-for-heavy"
 says = "No tick waits for a heavy run: every gate and step a tick starts runs beside the ticks."
 source = "docs/adr/0005-the-tick-and-the-process-that-ticks.md:34"
-check = ["test a_worker_starts_while_a_promotions_slow_gate_runs_beside_the_ticks_and_it_then_promotes, a_worker_starts_while_a_cut_runs_beside_the_ticks_and_the_cut_is_then_made"]
+check = ["test while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read, while_a_cut_runs_a_worker_starts_two_land_and_their_promotion_is_made_and_is_cut_next"]
 
 [[promise]]
 name = "slow-step-a-finding"
@@ -1639,7 +1648,7 @@ check = ["test a_tick_is_logged_once_it_did_something_or_was_slow, a_tick_line_h
 name = "only-tap-signs"
 says = "the Developer ID identity and the notary key live in sunfmin/homebrew-tap only, and only its `release` workflow signs."
 source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:19"
-kept = "where the secrets live is sunfmin/homebrew-tap's settings, which no run of this repo reads or changes; release.sh holds no signing step, kept so by review of its change"
+check = ["test no_script_or_workflow_of_the_repo_signs_or_holds_a_signing_secret"]
 
 [[promise]]
 name = "build-checks-cargo-version"
@@ -1857,7 +1866,7 @@ check = ["test a_landing_runs_in_a_work_dir_named_for_its_issue_removed_once_it_
 name = "promotion-moves-base-to-the-tip-it-read"
 says = "A promotion's gate is on the tip it read, and the base fast-forwards only to that tip, however far proving moved meanwhile."
 source = "docs/adr/0018-a-checkout-s-moves-run-apart.md:33"
-check = ["test a_worker_lands_while_a_promotions_slow_gate_runs_and_the_base_moves_to_the_tip_it_read"]
+check = ["test while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read"]
 
 [[promise]]
 name = "restart-only-once-no-move-runs"
@@ -2248,3 +2257,39 @@ name = "tap-run-without-runner-dispatched-again"
 says = "it is dispatched again on the same tag and build while the bound leaves time"
 source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:27"
 check = ["test a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag"]
+
+[[promise]]
+name = "a-checkouts-error-is-its-own"
+says = "An error in one checkout's landings, promotion, cut or idle work's start is that checkout's outcome in the tick's record (`failed`), and the pass goes on"
+source = "docs/adr/0005-the-tick-and-the-process-that-ticks.md:37"
+check = ["test a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_names_it, a_landing_that_cannot_fetch_is_its_checkouts_finding_and_the_tick_does_its_work, idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start"]
+
+[[promise]]
+name = "no-idle-turns-it-off-here"
+says = "`checkout edit --no-idle` turns it off on one host"
+source = "docs/adr/0014-idle-work.md:28"
+check = ["test idle_work_turned_off_on_a_host_runs_only_by_hand_there"]
+
+[[promise]]
+name = "own-comments-never-hold-done"
+says = "The worker's own comments and those factorium only records never count."
+source = "docs/adr/0022-a-worker-hands-in-through-done.md:27"
+check = ["test done_is_taken_past_comments_the_worker_read_or_wrote"]
+
+[[promise]]
+name = "shown-comment-never-typed-again"
+says = "a comment still queued when `worker done` is refused is shown in that refusal, and factorium never types it again"
+source = "docs/adr/0028-an-issue-s-comments-are-its-one-record.md:20"
+check = ["test a_comment_done_showed_is_not_typed_again_nor_found_missed"]
+
+[[promise]]
+name = "goal-done-when-installed"
+says = "It is done when the owner can use it: every issue closed, every landing of a checkout with a `[cut]` in an installed cut."
+source = "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:24"
+check = ["test a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_once"]
+
+[[promise]]
+name = "person-only-starts-no-round"
+says = "What only a person can clear starts no round."
+source = "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:31"
+check = ["test what_waits_for_the_owner_is_an_ask_of_the_goal_and_holds_what_waits_for_it"]
