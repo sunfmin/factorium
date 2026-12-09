@@ -3,7 +3,7 @@
 //! keeps growing is a task its idle work files. Run on a copy of the repo's
 //! `gate.sh`, `checks.sh` and `lines.sh`, in a repo of one crate, with
 //! `cargo`, `slimfit`, `truefit`, `docfit`, the release scripts and
-//! `models/margin.sh` stubbed green so only the lines are measured.
+//! `models/margin.sh` and its test stubbed green so only the lines are measured.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -31,6 +31,7 @@ fn repo() -> (PathBuf, PathBuf) {
         "packaging/release.sh",
         "packaging/release-test.sh",
         "models/margin.sh",
+        "models/margin-test.sh",
     ] {
         std::fs::write(dir.join(stub), "#!/bin/sh\nexit 0\n").unwrap();
     }

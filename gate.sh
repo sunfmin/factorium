@@ -1,6 +1,6 @@
 #!/bin/sh
 # The fast gate (factorium.toml's `[gate] fast`): what every landing needs, run on its merge
-# with proving. The release build and the models are the slow gate's
+# with proving. The release build and the models whole are the slow gate's
 # (./slow.sh), before a promotion moves the base.
 set -eu
 cd "$(dirname "$0")"
@@ -22,8 +22,13 @@ slimfit check
 truefit contract
 
 # Each model truefit.toml declares has its states recorded (models/margin.sh
-# --names): names only, no model run; the models themselves are ./slow.sh's.
+# --names), and each model whose spec or config the landing changes stays
+# within half again its record (--landing; checked against a fake truefit by
+# models/margin-test.sh): a landing that changes no model runs none, the
+# models whole are ./slow.sh's.
 models/margin.sh --names
+sh models/margin-test.sh
+models/margin.sh --landing
 
 # Each document in its one home, within its budget, and no tracked file
 # citing this host's tracker anew (docfit.toml; `docfit check --help`).
