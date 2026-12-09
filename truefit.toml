@@ -725,12 +725,12 @@ name = "heavy-short"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyShort.cfg"
 limit = 120
-commit = "03e8a50d1512bbce063b72d389e5af0514e0fca1"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "short, EnqueueHeavy" },
-  { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy, admission::admit)" },
-  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, Queue::passes, Queue::may_start" },
+  { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy)" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, Queue::passes, Queue::may_start, Queue::held_back, Reading::unheld" },
   { action = "ShortAtOnce", file = "crates/domain/src/heavy.rs", function = "Queue::passes, StartHeavy" },
 ]
 
