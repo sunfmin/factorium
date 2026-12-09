@@ -511,6 +511,66 @@
       "test": "factorium::scenarios::beside::a_gate_red_on_a_test_failing_for_another_reason_as_a_cut_installs_is_red",
       "hash": "d201f7fd60aa5537",
       "reason": "Same assertions, different input: a red whose log mentions the program only inside a failing test's output must stay red. Folding it into the other's first phase would replace that test's own red input; a table would run both setups anyway, saving nothing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_names_it",
+      "hash": "23ec5a7de7847d87",
+      "reason": "No assertion maps: beside's test asserts the base moves to the tip a slow gate read; this asserts a checkout whose work dir names are all taken fails alone, another checkout still lands, and doctor names it."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir",
+      "hash": "e99f3ffbc1a79b0a",
+      "reason": "No assertion maps: path's regenerated-records test asserts conflict handling; this runs a real cargo build in the work dir and asserts target/ is kept in the cache and given back to the next landing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_ones_work_dir_a_changed_one_is_new",
+      "hash": "9c6a52d7cce5f17e",
+      "reason": "No assertion maps: the cargo test asserts the build cache is kept; this asserts an unchanged file keeps its mtime across landings' work dirs and a changed one is new, at one path. Folding the mtime gate into the cargo gate would make each red ambiguous."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_or_another_name_is_left",
+      "hash": "64e4edcd2d521c13",
+      "reason": "No assertion maps: terminals' test asserts a landed worker's terminal closes; this asserts the sweep names a leftover holding a file not ignored and leaves a live worktree and other names alone."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_removed_work_dir_whose_path_comes_back_with_only_ignored_files_is_swept",
+      "hash": "cde7b47da2654352",
+      "reason": "No assertion maps: daemon's fetch test asserts a tick's fetch timings; this asserts a work dir path that comes back holding only ignored files is swept."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_cut_runs_in_a_work_dir_named_for_its_version_removed_once_it_is_made",
+      "hash": "dbdd9c8e3faf782a",
+      "reason": "No assertion maps: line's lock-holder cut test asserts the cut is made when the lock holder installs it; this asserts the cut's work dir name and comment for its version, and its removal."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_promotion_runs_in_a_work_dir_named_for_its_tip_removed_once_it_promotes",
+      "hash": "07ea0da81c8b5bf0",
+      "reason": "No assertion maps: queue's promote-by-hand test asserts a refusal while the daemon's runs; this asserts the promotion's work dir name and comment for its tip, and its removal."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landing_runs_in_a_work_dir_named_for_its_issue_removed_once_it_lands",
+      "hash": "f519c717f3fa0049",
+      "reason": "No assertion maps: the cut test asserts a cut's work dir; this asserts a landing's, named and commented for its issue. Each job kind names its dir by its own rule."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::idle_work_runs_in_a_work_dir_named_for_its_checkout_removed_once_it_ends",
+      "hash": "7002b5004aaa0af1",
+      "reason": "No assertion maps: idle's red-again test asserts a red run runs again after a promotion; this asserts idle work's dir is named for its checkout and removed when it ends."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_workers_worktree_is_commented_with_its_issue",
+      "hash": "11fe8066ede8c66a",
+      "reason": "No assertion maps: on.rs's test asserts a checkout's default role; this asserts the Orca comment on a worker's worktree names its issue."
     }
   ],
   "kept_files": [
