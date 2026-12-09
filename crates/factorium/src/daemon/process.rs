@@ -25,7 +25,8 @@ impl App {
     /// programs it needs (git, orca, and those of the commands stablehand
     /// keeps, else the fallback's) are looked for on its PATH once, and
     /// what is missing is recorded for doctor, not met tick by tick; a
-    /// start it died in the middle of is undone; the tracker's dead letters
+    /// start it died in the middle of is undone, and a worker a person's stop
+    /// left is ended ([`App::stop_left`]); the tracker's dead letters
     /// are retried by this binary's code.
     pub async fn daemon_start(&self) -> Answer {
         let moved = self.move_commands().await?;
@@ -49,9 +50,12 @@ impl App {
         // The landing gates its stacks waited for ran in the process this one replaces.
         self.clear_stacks().await?;
         let freed = self.free_unstarted().await?;
+        let stopped = self.stop_left().await?;
         self.retire_clones()?;
         let retried = self.retry_dead_letters().await?;
-        Ok(json!({ "path": path, "missing": missing, "freed": freed, "moved": moved, "retried": retried }))
+        Ok(
+            json!({ "path": path, "missing": missing, "freed": freed, "stopped": stopped, "moved": moved, "retried": retried }),
+        )
     }
 
     /// Each of the tracker's dead letters projected again by this binary's

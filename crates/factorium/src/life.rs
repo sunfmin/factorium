@@ -130,10 +130,35 @@ impl App {
         worker: Uuid,
         mut shown: serde_json::Value,
     ) -> Answer {
-        let Some(why) = self.issue(checkout, number).await?.left_why() else { return Ok(shown) };
-        self.end_worker(worker, End::because(why.clone(), true)).await?;
-        shown["ended"] = json!(why);
+        if let Some(why) = self.end_left(checkout, number, worker).await? {
+            shown["ended"] = json!(why);
+        }
         Ok(shown)
+    }
+
+    /// Ends `worker` if its issue left it (closed, or left to a person), as
+    /// the stop would have, its worktree kept. Answers why, if it ended.
+    async fn end_left(&self, checkout: &str, number: u64, worker: Uuid) -> Answer<Option<String>> {
+        let Some(why) = self.issue(checkout, number).await?.left_why() else { return Ok(None) };
+        self.end_worker(worker, End::because(why.clone(), true)).await?;
+        Ok(Some(why))
+    }
+
+    /// Ends each started worker, not ended, whose issue a person's stop
+    /// moved with none to end it: the daemon died between a start's record
+    /// and its last look ([`App::stopped_meanwhile`]), or a stop's process
+    /// between its move and the end. As that look would have, its worktree
+    /// kept: until then it is no doctor finding ([`App::worked_in`]). Runs
+    /// as the daemon starts, with no start under way. Answers what it ended.
+    pub(crate) async fn stop_left(&self) -> Answer<Vec<serde_json::Value>> {
+        let mut ended = Vec::new();
+        for row in self.live_workers().await? {
+            if let Some(why) = self.end_left(&row.checkout, row.number, row.worker).await? {
+                let issue = format!("{}#{}", row.checkout, row.number);
+                ended.push(json!({ "issue": issue, "worker": row.worker, "ended": why }));
+            }
+        }
+        Ok(ended)
     }
 
     /// Records a worker whose session opened as started, and hands it its

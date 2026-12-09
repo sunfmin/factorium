@@ -573,6 +573,98 @@ async fn a_wait_for_human_during_a_start_wins_and_the_start_ends_its_worker() {
     assert!(w.tick().await.started.is_some(), "readied, it starts again");
 }
 
+/// `issue close` while a start opens its worker's session,
+/// then `discard` of its worktree, as another process, once the worker is
+/// recorded started and before the start's last look ends it. A started
+/// worker not ended works in it: no finding, so the discard is refused
+/// and the worktree stays, until the start ends its worker.
+#[tokio::test]
+async fn a_discard_between_a_closed_start_s_record_and_its_last_look_leaves_the_worktree() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    let (db, host) = (w.db.clone(), w.host.clone());
+    // Once: its worker's terminal, the first the start opens.
+    let mut once = true;
+    *w.host.orca.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+        if std::mem::take(&mut once) {
+            // A comment after the start read the issue is owed to its worker, typed once it is
+            // recorded started (pass_early): the discard runs as it is typed.
+            let closed = crate::fixture::another(&db, &host, |app| async move {
+                app.issue_comment("web", 1, "mind the edge").await?;
+                app.issue_close("web", 1, "no").await
+            });
+            closed.unwrap().expect("never refused for a start");
+        }
+    }));
+    let discards = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (db, host, into) = (w.db.clone(), w.host.clone(), discards.clone());
+    let at = w.dir.join("worktrees").join("web-1-1");
+    *w.host.orca.while_sending.lock().unwrap() = Some(Box::new(move |text: &str| {
+        if !text.contains("mind the edge") || !into.lock().unwrap().is_empty() {
+            return;
+        }
+        let tree = at.clone();
+        let discarded =
+            crate::fixture::another(&db, &host, move |app| async move { app.discard_orphaned(&tree).await }).unwrap();
+        into.lock().unwrap().push(discarded.map_err(|r| r.code));
+    }));
+    let started = w.tick().await.started.expect("the start goes on");
+    *w.host.orca.while_opening.lock().unwrap() = None;
+    *w.host.orca.while_sending.lock().unwrap() = None;
+    let discards = discards.lock().unwrap().clone();
+    assert_eq!(discards.len(), 1, "a discard ran between the record and the last look");
+    assert_eq!(discards[0], Err("not_orphaned".to_string()), "a started worker works in it: {discards:?}");
+    assert_eq!(started["ended"], json!("its issue closed: no"), "the start ends its worker: {started}");
+    let tree = PathBuf::from(started["worktree"].as_str().unwrap());
+    assert!(tree.exists(), "its worktree stays");
+    let d = w.app.doctor().await.unwrap();
+    assert!(findings(&d).iter().any(|f| f["key"].as_str().unwrap().ends_with("web-1-1")), "ended, doctor finds it");
+}
+
+/// `issue close` while a start opens its worker's session,
+/// then the daemon dies once the worker is recorded started, before the
+/// start's last look ends it. The worker is left at work on a closed
+/// issue: no finding while it is; the daemon, starting again, ends it,
+/// its worktree kept, and doctor then finds that.
+#[tokio::test]
+async fn a_daemon_that_died_before_a_closed_start_s_last_look_ends_its_worker_when_it_starts_again() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    let (db, host) = (w.db.clone(), w.host.clone());
+    let mut once = true;
+    *w.host.orca.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+        if std::mem::take(&mut once) {
+            let closed = crate::fixture::another(&db, &host, |app| async move {
+                app.issue_comment("web", 1, "mind the edge").await?;
+                app.issue_close("web", 1, "no").await
+            });
+            closed.unwrap().expect("never refused for a start");
+        }
+    }));
+    *w.host.orca.while_sending.lock().unwrap() = Some(Box::new(move |text: &str| {
+        assert!(!text.contains("mind the edge"), "the daemon dies");
+    }));
+    let (db, host) = (w.db.clone(), w.host.clone());
+    let died = crate::fixture::another(&db, &host, |app| async move { app.tick().await });
+    assert!(died.is_err(), "it died");
+    *w.host.orca.while_opening.lock().unwrap() = None;
+    *w.host.orca.while_sending.lock().unwrap() = None;
+    let tree = w.dir.join("worktrees").join("web-1-1");
+    assert_eq!(w.app.workers(false).await.unwrap()["workers"].as_array().unwrap().len(), 1, "left at work");
+    let named = |d: &serde_json::Value| findings(d).iter().any(|f| f["key"].as_str().unwrap().ends_with("web-1-1"));
+    assert!(!named(&w.app.doctor().await.unwrap()), "a worker works in it: no finding");
+
+    let started = w.run().daemon_start().await.unwrap();
+    assert_eq!(started["stopped"][0]["ended"], json!("its issue closed: no"), "{started}");
+    assert!(w.app.workers(false).await.unwrap()["workers"].as_array().unwrap().is_empty(), "it ended");
+    assert!(tree.exists(), "its worktree is kept");
+    assert!(named(&w.app.doctor().await.unwrap()), "ended, doctor finds it");
+}
+
 /// A start-over that dies between its read and its act leaves its claim:
 /// while its process is alive (as far as the tick can tell) the issue
 /// starts no worker; once it is gone, the next tick clears the claim and
