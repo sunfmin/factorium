@@ -303,3 +303,13 @@ fn help_answers_topics_and_commands_from_the_binary() {
     assert!(message.starts_with("no topic `nope`; the topics are: `factorium-toml`"), "the few first: {refused}");
     assert!(message.contains("`factorium help all`"), "{refused}");
 }
+
+/// Two words that name no command are no topic either: `help` says no
+/// command is so named, not the topics, and where to search it all.
+#[test]
+fn help_of_words_naming_no_command_is_refused_without_the_topics() {
+    let refused = cli::help(&["issue".into(), "nope".into()]).unwrap_err();
+    assert_eq!(refused.code, "no_help", "{refused}");
+    assert!(!refused.message.contains("the topics are"), "{refused}");
+    assert!(refused.message.contains("nope") && refused.message.ends_with("`factorium help all`"), "{refused}");
+}
