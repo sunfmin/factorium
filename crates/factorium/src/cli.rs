@@ -968,10 +968,9 @@ impl Top {
                     app.issue_moved(&checkout, number, &given(answer)?).await
                 }
                 IssueCmd::StartOver { checkout, number, why } => app.issue_start_over(&checkout, number, &why).await,
-                IssueCmd::Comment { checkout, number, text, unless_landing: true } => {
-                    app.issue_comment_unless_landing(&checkout, number, &text).await
+                IssueCmd::Comment { checkout, number, text, unless_landing } => {
+                    app.comment(&checkout, number, &text, unless_landing).await
                 }
-                IssueCmd::Comment { checkout, number, text, .. } => app.issue_comment(&checkout, number, &text).await,
                 IssueCmd::Block { checkout, number, by, why, until, apart, undo } => {
                     let by = match (by, until) {
                         (Some(by), _) => by,

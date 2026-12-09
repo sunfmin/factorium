@@ -246,23 +246,19 @@ impl App {
     /// turn. Answers how (`submitted`, `queued`, `brief`, `held`, `missed`, `watch`,
     /// or `none`), and why it did not reach the worker; the issue
     /// keeps the comment for the next brief either way.
-    pub(crate) async fn pass_comment(
-        &self,
-        worker: Uuid,
-        id: Uuid,
-        text: &str,
-    ) -> Answer<(&'static str, Option<String>)> {
-        match self.state::<w::Workers>(worker).await?.owed.iter().find(|o| o.id == id) {
+    pub(crate) async fn pass_comment(&self, worker: Uuid, id: Uuid) -> Answer<(&'static str, Option<String>)> {
+        let owed = self.state::<w::Workers>(worker).await?.owed.into_iter().find(|o| o.id == id);
+        let text = match owed {
             None => return Ok(("shown", None)),
             Some(o) if o.early => return Ok(("starting", None)),
-            Some(_) => {}
-        }
+            Some(o) => o.text,
+        };
         let Some(live) = self.live_or_none(worker, Want::Any).await? else { return Ok(("none", None)) };
         // Parked on its engine's limit, it is held and typed at the reset.
         if live.hears_through_watch() {
             return Ok(("watch", None));
         }
-        let d = self.tell_owed(&live.session, Sender::Comment, text, vec![id], false).await?;
+        let d = self.tell_owed(&live.session, Sender::Comment, &text, vec![id], false).await?;
         Ok((d.word(), d.why().map(str::to_string)))
     }
 

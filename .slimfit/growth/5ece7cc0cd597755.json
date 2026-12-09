@@ -1,0 +1,10 @@
+{
+  "tree": "67b7b8b061839a209da10b0b5272fad4dd554006+a6e4ad61d1803207",
+  "lines": 224,
+  "serves": "factorium#800",
+  "considered": "Issue::heard_since and the outbox's record of deliveries (neither is decided with done, so a comment could pass between); a landing mark on the issue, which a red would have to clear across two streams; the outbox's queue, Sender and Outcome, reused for delivery",
+  "reviewer": "codex:01a2585f-036b-7092-9a1e-cfe76b1fe48d:default",
+  "author": "claude-code:b0d27737-b706-5d3f-9742-4e4bfe2f55f2:opus",
+  "cut": "In crates/domain/src/outbox.rs, reuse Message as the Given event payload with outcome initialized to None so older events still replay, and push it directly in evolve. In crates/factorium/src/cli.rs and crates/factorium/src/issues.rs, dispatch Comment once to the existing flag-taking helper, keep issue_comment as the default entry point, and migrate the new scenario calls in crates/factorium/tests/scenarios/unseen.rs so the separate guarded wrapper can go. In crates/factorium/src/watch.rs, have pass_comment use the text from the Owed entry it already looks up by ID, and drop the redundant text argument at its call site in crates/factorium/src/issues.rs.",
+  "answer": "Made all three cuts: Given carries a Message, one App::comment takes the flag and the wrapper is gone, and pass_comment reads the text it looks up"
+}

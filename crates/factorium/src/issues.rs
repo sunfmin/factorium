@@ -507,13 +507,9 @@ impl App {
         self.comment(checkout, number, text, false).await
     }
 
-    /// `issue comment --unless-landing`: [`App::issue_comment`], refused,
-    /// recording no comment, when the issue can take no more work.
-    pub async fn issue_comment_unless_landing(&self, checkout: &str, number: u64, text: &str) -> Answer {
-        self.comment(checkout, number, text, true).await
-    }
-
-    async fn comment(&self, checkout: &str, number: u64, text: &str, unless_landing: bool) -> Answer {
+    /// [`App::issue_comment`]; with `unless_landing`, refused, recording no
+    /// comment, when the issue can take no more work.
+    pub async fn comment(&self, checkout: &str, number: u64, text: &str, unless_landing: bool) -> Answer {
         let owed = loop {
             let issue = self.issue(checkout, number).await?;
             if unless_landing {
@@ -531,7 +527,7 @@ impl App {
             }
         };
         let (delivery, why) = match owed {
-            Some((worker, id)) => self.pass_comment(worker, id, text).await?,
+            Some((worker, id)) => self.pass_comment(worker, id).await?,
             None => ("none", None),
         };
         let mut shown = self.issue_show(checkout, number).await?;

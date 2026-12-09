@@ -217,14 +217,8 @@ impl Outbox {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum OutboxEvent {
-    Given {
-        n: u64,
-        from: Sender,
-        text: String,
-        at: i64,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        comments: Vec<Uuid>,
-    },
+    /// A message given, not tried yet.
+    Given(Message),
     Tried {
         n: u64,
         outcome: Outcome,
@@ -240,9 +234,7 @@ impl Aggregate for Outboxes {
 
     fn evolve(s: &mut Outbox, event: OutboxEvent) {
         match event {
-            OutboxEvent::Given { n, from, text, at, comments } => {
-                s.messages.push(Message { n, from, text, at, outcome: None, comments })
-            }
+            OutboxEvent::Given(m) => s.messages.push(m),
             OutboxEvent::Tried { n, outcome } => {
                 if let Some(m) = s.messages.iter_mut().find(|m| m.n == n) {
                     m.outcome = Some(outcome);
@@ -264,13 +256,14 @@ pub struct Give {
 
 // A message for the session in `terminal`, numbered one past its last.
 command!(GiveMessage, "outbox.give", Outboxes, Give, |p| outbox_id(&p.terminal), |s, p, now| Ok(vec![
-    OutboxEvent::Given {
+    OutboxEvent::Given(Message {
         n: s.messages.len() as u64 + 1,
         from: p.from.clone(),
         text: p.text.clone(),
         at: now.0,
+        outcome: None,
         comments: p.comments.clone(),
-    }
+    })
 ]));
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
