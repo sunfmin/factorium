@@ -367,6 +367,8 @@ pub enum Cause {
     Person { on: IssueRef, why: Option<String> },
     /// What it waits for waits for it.
     Circle { on: IssueRef },
+    /// It waits, outside it, for an issue in a circle of waits: `on`, which waits for `through`.
+    Circled { on: IssueRef, through: IssueRef },
     /// It waits for a cut of the checkout, or is in none, and none is made as things are.
     Uncut { checkout: String, why: String },
     /// It is under way longer than any of its checkout's recent landings took.
@@ -382,6 +384,9 @@ impl std::fmt::Display for Cause {
                 write!(f, "it waits for {on}, which waits for a person{why}")
             }
             Cause::Circle { on } => write!(f, "it waits for {on}, which waits for it"),
+            Cause::Circled { on, through } => {
+                write!(f, "it waits for {on}, which is in a circle of waits through {through}")
+            }
             Cause::Uncut { checkout, why } => write!(f, "{checkout} makes no cut as things are: {why}"),
             Cause::Long { ms, longest, landings } => write!(
                 f,
@@ -565,9 +570,11 @@ impl Facts {
                 Stand::Uncut { never: Some(why), .. } if a.cut => {
                     Some(Cause::Uncut { checkout: a.checkout.clone(), why: why.clone() })
                 }
-                // A circle that closes back at `issue` is named by the wait of it that leads round.
+                // A circle that closes back at `issue` is named by the wait of it that leads round;
+                // one closed below `issue`, by the wait `issue` has into it.
                 Stand::Waits => match self.held(&on, path)? {
                     Cause::Circle { on: back } if back == *issue => Some(Cause::Circle { on }),
+                    Cause::Circle { on: back } if !path.contains(&back) => Some(Cause::Circled { on, through: back }),
                     cause => Some(cause),
                 },
                 _ => None,

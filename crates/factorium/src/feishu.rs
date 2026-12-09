@@ -408,6 +408,7 @@ fn cause(c: &Cause) -> String {
             format!("在等 {on}，它在等你决定{why}")
         }
         Cause::Circle { on } => format!("和 {on} 互相等"),
+        Cause::Circled { on, through } => format!("在等 {on}，{on} 和 {through} 互相等"),
         Cause::Uncut { checkout, why } => format!("{checkout} 发不出新版本（{why}）"),
         Cause::Long { ms, longest, landings } => {
             let min = |ms: &i64| ms / 60_000;

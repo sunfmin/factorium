@@ -199,6 +199,45 @@ async fn a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_
     }
 }
 
+/// An issue that waits for a circle of waits, outside it, is named by the
+/// wait it has; only the circle's members are told they wait for each other.
+#[tokio::test]
+async fn a_goal_s_card_names_an_issue_waiting_for_a_circle_by_the_wait_it_has() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    file(&w, "web", "its size", &[]).await;
+    file(&w, "web", "its weight", &[wait("1")]).await;
+    w.app.issue_block("web", 1, "2".parse::<Blocker>().unwrap(), Some("needs its weight"), false).await.unwrap();
+    file(&w, "web", "the title in it", &[wait("1")]).await;
+    // A circle of three: web#4 waits for web#5, web#5 for web#6, web#6 for web#4.
+    file(&w, "web", "its colour", &[]).await;
+    file(&w, "web", "its shade", &[wait("4")]).await;
+    file(&w, "web", "its hue", &[wait("5")]).await;
+    w.app.issue_block("web", 4, "6".parse::<Blocker>().unwrap(), Some("needs its hue"), false).await.unwrap();
+    let parts = ["web#1", "web#2", "web#3", "web#4", "web#5", "web#6"].map(part);
+    w.app.goal_add("字体", "换个好看的字体", &parts).await.unwrap();
+    w.tick().await;
+    for _ in 0..4 {
+        w.advance(61);
+        w.tick().await;
+    }
+    let told = cards(&w);
+    assert_eq!(told.len(), 1, "told once: {told:?}");
+    assert!(told[0].contains("**web#3** the title in it：在等 web#1，web#1 和 web#2 互相等"), "{told:?}");
+    assert!(!told[0].contains("**web#3** the title in it：和"), "web#3 is not in the circle: {told:?}");
+    let members = [
+        ("web#1", "its size", "web#2"),
+        ("web#2", "its weight", "web#1"),
+        ("web#4", "its colour", "web#6"),
+        ("web#5", "its shade", "web#4"),
+        ("web#6", "its hue", "web#5"),
+    ];
+    for (it, title, on) in members {
+        assert!(told[0].contains(&format!("**{it}** {title}：和 {on} 互相等")), "{it} is in a circle: {told:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_worker_filing_from_a_goal_s_issue_says_whether_it_is_part_of_it() {
     let w = World::new();
