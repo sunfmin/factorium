@@ -439,6 +439,42 @@
       "test": "factorium::scenarios::mutants::a_tick_awaits_the_mutants_listing_beside_it_and_ticks_none_while_it_runs",
       "hash": "980552556bf9331c",
       "reason": "No assertion maps: this asserts the world's tick waits for the listing and no tick runs while it is held (counted over 500 ms); the other never holds the listing. Folding the held listing into it would change what each of its cases checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_gate_waiting_its_turn_keeps_its_place_while_the_landing_above_it_has_no_work_dir",
+      "hash": "a4d2e30ffaa87f93",
+      "reason": "No assertion maps: three_landings asserts gates running at once and one push; this asserts that while #3's work dir cannot be made and fails each try, #2's queued gate keeps the same heavy entry and merge, under a one-slot resource. Setups conflict (resource, taken names)."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::three_landings_gate_at_once_the_upper_green_first_wait_and_proving_moves_once_to_the_third_merge",
+      "hash": "586dd5a6b1148265",
+      "reason": "No assertion maps: the held-merge test asserts a tick is not held by a merge beside it; this asserts three gates run at once, each merged onto the one below, doctor's depth and gate states, and one push of all three."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::stacked_gates_holding_a_one_slot_resource_run_in_turn_and_the_wait_is_not_their_limit",
+      "hash": "00a813e30a2e2111",
+      "reason": "No assertion maps: the other asserts a queued gate keeps its place while a landing above has no work dir; this asserts the wait for MAC is not counted against fast_limit and the gates run one after the other, with doctor naming the resource waited for."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::two_stacked_the_upper_green_first_land_in_one_push",
+      "hash": "72f387dede56d051",
+      "reason": "Kept: its run is the line model's kept trace (models/line.sh trace), so it is checked by truefit beside its assertions; three_landings asserts more but is not the trace, and work_dirs' test asserts work dir naming, not stacking."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_it",
+      "hash": "b11500f60424b5d4",
+      "reason": "No assertion maps: queue's long-gate test asserts no stall finding; this asserts a merge held by a git hook leaves the landings' pass under a second, stacks nothing while it runs, and stacks it on the next tick."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order",
+      "hash": "243a166a3e1877ea",
+      "reason": "No assertion maps: this interleaves a sweep between Orca naming a stacking's work dir and its being shown as the landing's, and asserts the sweep leaves it and the asks' order holds; three_landings never sweeps mid-stacking."
     }
   ],
   "kept_files": [
