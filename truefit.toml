@@ -2249,3 +2249,46 @@ name = "notice-at-most-a-tick-later"
 says = "A notice reaches the owner a tick later at most than it would have."
 source = "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md:44"
 check = ["test an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time, a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_once_it_answers"]
+
+[[promise]]
+name = "tap-run-without-runner-dispatched-again"
+says = "it is dispatched again on the same tag and build while the bound leaves time"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:27"
+kept = "packaging/release-test.sh checks it (its lost-run case), which gate.sh runs; truefit's test listing is cargo's, which holds no shell case"
+kept_until_issue = "factorium#807"
+
+[[promise]]
+name = "a-checkouts-error-is-its-own"
+says = "An error in one checkout's landings, promotion, cut or idle work's start is that checkout's outcome in the tick's record (`failed`), and the pass goes on"
+source = "docs/adr/0005-the-tick-and-the-process-that-ticks.md:37"
+check = ["test a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_names_it, a_landing_that_cannot_fetch_is_its_checkouts_finding_and_the_tick_does_its_work, idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start"]
+
+[[promise]]
+name = "no-idle-turns-it-off-here"
+says = "`checkout edit --no-idle` turns it off on one host"
+source = "docs/adr/0014-idle-work.md:28"
+check = ["test idle_work_turned_off_on_a_host_runs_only_by_hand_there"]
+
+[[promise]]
+name = "own-comments-never-hold-done"
+says = "The worker's own comments and those factorium only records never count."
+source = "docs/adr/0022-a-worker-hands-in-through-done.md:27"
+check = ["test done_is_taken_past_comments_the_worker_read_or_wrote"]
+
+[[promise]]
+name = "shown-comment-never-typed-again"
+says = "a comment still queued when `worker done` is refused is shown in that refusal, and factorium never types it again"
+source = "docs/adr/0028-an-issue-s-comments-are-its-one-record.md:20"
+check = ["test a_comment_done_showed_is_not_typed_again_nor_found_missed"]
+
+[[promise]]
+name = "goal-done-when-installed"
+says = "It is done when the owner can use it: every issue closed, every landing of a checkout with a `[cut]` in an installed cut."
+source = "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:24"
+check = ["test a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_once"]
+
+[[promise]]
+name = "person-only-starts-no-round"
+says = "What only a person can clear starts no round."
+source = "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:31"
+check = ["test what_waits_for_the_owner_is_an_ask_of_the_goal_and_holds_what_waits_for_it"]
