@@ -571,6 +571,108 @@
       "test": "factorium::scenarios::work_dirs::a_workers_worktree_is_commented_with_its_issue",
       "hash": "11fe8066ede8c66a",
       "reason": "No assertion maps: on.rs's test asserts a checkout's default role; this asserts the Orca comment on a worker's worktree names its issue."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_landed_task_is_held_back_until_its_landing_is_in_the_tip_read",
+      "hash": "4ca3bbd6faa54c89",
+      "reason": "No assertion maps: line's promotion test asserts which gates run; this asserts a task whose issue landed on proving is held back until a run reads a tip holding it, then filed again if still listed."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_the_base",
+      "hash": "f44dd735d0b5e1d0",
+      "reason": "No assertion maps: path's regenerated-records test asserts conflict handling; this is the regression for a red idle run staying a finding after its fix was promoted: it runs again once the base moves."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_red",
+      "hash": "abeac0246719914f",
+      "reason": "No assertion maps: idle by hand asserts the one-issue rule for a run by hand; this asserts a tasks issue closed by hand holds nothing back and a tool answering no tasks is red."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_waits_while_a_worker_works_or_a_heavy_command_runs",
+      "hash": "025f044ee1a4b794",
+      "reason": "No assertion maps: the green-before-queued test asserts a finished run is recorded green; this asserts idle work does not start while a worker works or a heavy command runs."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_turned_off_on_a_host_runs_only_by_hand_there",
+      "hash": "6b7cacc66e3f41ee",
+      "reason": "No assertion maps: tasks_window's test asserts a tasks issue waits for the window; this asserts idle work off on a host starts no run there (idle or overdue), its red is no finding, by hand still runs, and turning it on starts it."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::unqueue_ends_running_idle_work_and_its_whole_process_tree",
+      "hash": "c068d18ddab675f8",
+      "reason": "No assertion maps: the every test asserts runs spaced by every; this asserts unqueue kills idle work's whole process tree, a later step's too, and the run is left unrecorded and due."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_yields_to_a_heavy_command_queued_beside_it_and_runs_next_idle_window",
+      "hash": "33c50f1995d01a29",
+      "reason": "No assertion maps: the limit test asserts a run past its limit is red with its tail; this asserts idle work yields to a queued worker command, a yielded run is no run, and the next idle window runs it."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_by_hand_files_tasks_by_the_one_rule_and_starts_every_again",
+      "hash": "6a81a2a06a55ead1",
+      "reason": "No assertion maps: tasks_window's overdue test asserts the window; this asserts a run by hand files by the one-issue rule and restarts every for the daemon's runs."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_runs_when_the_host_is_idle_and_not_again_within_every",
+      "hash": "ae37ffffe7ba7f1e",
+      "reason": "No assertion maps: the red test asserts a finding and episode; this asserts a run starts on an idle host and not again within every."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::tasks_overdue_by_tasks_bound_are_filed_on_a_host_never_idle",
+      "hash": "097f70b1e338cb51",
+      "reason": "No assertion maps: the overdue-run test asserts a tick leaves running idle work be; this asserts tasks overdue by tasks_bound are filed on a host never idle."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_by_hand_is_refused_without_idle_work_and_while_idle_work_runs",
+      "hash": "061df3ef878bf2c3",
+      "reason": "No assertion maps: the red test asserts a finding; this asserts idle by hand's two refusals, with no [idle] and while a run holds the queue."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_past_its_limit_ends_red_with_its_tail",
+      "hash": "e6c89608e12dd459",
+      "reason": "No assertion maps: the red test's step exits 3; this asserts a run past its limit by the world's clock is red with its tail and the limit named."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_that_ended_green_before_a_command_queued_beside_it_is_recorded_green",
+      "hash": "598f132aa3522a5e",
+      "reason": "Setups conflict: the yield test holds its step running so it must yield; this needs a step that ended before the command queued, recorded green. One run cannot be both still running and ended when the command queues."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_tick_while_overdue_idle_work_runs_leaves_it_and_its_work_dir_be",
+      "hash": "9dd0cd453f0c1b56",
+      "reason": "No assertion maps: tasks_window's overdue test asserts the window; this asserts a tick while overdue idle work runs starts none beside it and leaves its work dir."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_runs_below_factoriums_priority",
+      "hash": "ad5bbe3024dc3619",
+      "reason": "No assertion maps: the refusals test asserts two refusals; this asserts idle steps run at a nice value above factorium's own."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_red_run_is_due_again_once_the_base_moves_past_its_tip_a_green_one_after_every",
+      "hash": "98bd3203182b5166",
+      "reason": "A pure test of the due rule (share 0.01): the priority scenario asserts nothing of when a run is due again; it runs in milliseconds."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_left_without_every_or_limit_runs_once_a_day_within_an_hour",
+      "hash": "dadd0590d1322b63",
+      "reason": "A pure test of [idle]'s defaults (share 0.04): the manual test asserts the help names every key, not the default values; it runs in milliseconds."
     }
   ],
   "kept_files": [
