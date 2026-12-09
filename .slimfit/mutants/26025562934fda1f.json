@@ -1,0 +1,40 @@
+{
+  "tree": "a0001d46fcad52ff0b4c85f4b7280b0261cb2d2c+2e8942f41a3a84fc",
+  "picker": "codex:01a25864-5e8c-7250-987d-210beb5002b9:default",
+  "author": "claude-code:c65f6930-5087-532a-aed5-c708b9e92f4f:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/issues.rs:525:27: replace match guard r.code == \"moved\" || (unless_landing && r.code == \"ended\") with false in App::comment",
+        "why": "The comment-versus-done race keeps the same worker on the issue, so it may miss whether a comment retries when the issue changes hands between reading and recording.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/life.rs:161:107: replace == with != in App::pass_early",
+        "why": "The startup scenario has no earlier comment in the brief, so it may miss an unrelated comment causing an owed comment to be marked seen without delivery.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:81:41: replace / with % in App::took",
+        "why": "The recorded-prompt scenario supplies a fresh match, so it may miss an older prompt with identical text being mistaken for delivery of a new comment.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:165:35: replace && with || in App::owe",
+        "why": "The scenarios cover active landing and an already-closed issue, so they may miss a guarded comment on an issue whose worker ended without landing.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:142:23: replace match guard r.code == \"unseen_comments\" with true in App::hand_in",
+        "why": "The scenarios may miss a worker ending after the initial live check, which would give its hand-in refusal misleading reread-and-retry instructions.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 262
+}

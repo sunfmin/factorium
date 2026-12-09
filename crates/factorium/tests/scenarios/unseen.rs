@@ -55,6 +55,16 @@ async fn a_comment_done_showed_is_not_typed_again_nor_found_missed() {
     assert_eq!(last["outcome"]["outcome"], "shown", "{outbox}");
 }
 
+/// Refused for another reason, `done` says that reason alone.
+#[tokio::test]
+async fn done_refused_for_another_reason_speaks_of_no_comments() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.app.worker_done(id(&wk), Some("published")).await.unwrap();
+    let r = w.app.worker_done(id(&wk), Some("published")).await.unwrap_err();
+    assert_eq!((r.code.as_str(), r.message.as_str()), ("not_working", "only a working worker finishes"));
+}
+
 /// What the worker has seen, or said itself, holds back no `done`.
 #[tokio::test]
 async fn done_is_taken_past_comments_the_worker_read_or_wrote() {
@@ -214,6 +224,22 @@ fn a_comment_and_a_done_at_once_never_both_pass() {
     }
 }
 
+/// Its worker leaves the issue after the comment read who holds it: the
+/// comment is recorded all the same, for the next worker's brief.
+#[tokio::test]
+async fn a_comment_made_as_its_worker_leaves_is_recorded_for_the_next() {
+    let w = World::new();
+    w.working(CLAUDE, "t").await;
+    let (db, host) = (w.db.clone(), w.host.clone());
+    *w.host.while_submitting.lock().unwrap() = Some(Box::new(move || {
+        let left = another(&db, &host, async |app: App| app.issue_wait_for_human("web", 1, "a decision").await);
+        left.unwrap().unwrap();
+    }));
+    let said = w.app.issue_comment("web", 1, "use v2").await.unwrap();
+    assert_eq!((&said["status"], &said["delivery"]), (&"waiting_for_human".into(), &"none".into()));
+    assert_eq!(w.comments("web", 1).await.len(), 1);
+}
+
 /// A comment made once a worker took the issue and before it is recorded
 /// started, its brief written without it, reaches it as it starts, once.
 #[tokio::test]
@@ -222,6 +248,8 @@ async fn a_comment_made_while_its_worker_starts_is_never_lost() {
     w.checkout("web").await;
     w.kit_of(&[CLAUDE]).await;
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    // In its brief, it stands for no other.
+    w.app.issue_comment("web", 1, "an earlier one").await.unwrap();
     let (db, host) = (w.db.clone(), w.host.clone());
     // The worker's terminal alone: the watch's opens after it.
     let mut made = false;
