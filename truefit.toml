@@ -942,10 +942,10 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
-  { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::landings, App::due_landings, App::stack_on" },
+  { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::landings, App::stack_start, App::stack_merged, merge_each, merge_onto" },
   { action = "StackOn", file = "crates/domain/src/line.rs", function = "Line::landings" },
   { action = "StackOn", file = "crates/domain/src/line.rs", function = "look" },
   { action = "StackOn", file = "crates/domain/src/stack.rs", function = "StackLanding, Stack::top" },
@@ -953,33 +953,37 @@ covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::ask_gate, App::layer_gated" },
   { action = "StackGate", file = "crates/factorium/src/line.rs", function = "App::gate_move, App::gate_finish" },
   { action = "StackGate", file = "crates/domain/src/stack.rs", function = "GreenLayer, RedLayer" },
-  { action = "StackPush", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (push_requiring, unstack)" },
+  { action = "StackPush", file = "crates/factorium/src/line/push.rs", function = "App::push_stack, App::stack_pushed (push_requiring, unstack)" },
   { action = "StackPush", file = "crates/domain/src/stack.rs", function = "Stack::landable, Unstack" },
   { action = "StackPush", file = "crates/host/src/git.rs", function = "Git::push_requiring" },
   { action = "LandRecord", file = "crates/domain/src/line.rs", function = "RecordLanding" },
   { action = "LandEnd", file = "crates/factorium/src/life.rs", function = "App::end_worker, App::finish (GreenLanding)" },
+  { action = "LandEnd", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (a worker ended already)" },
   { action = "LandClose", file = "crates/factorium/src/life.rs", function = "App::finish (CloseIssue)" },
-  { action = "StackLanded", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (LandStack)" },
+  { action = "StackLanded", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (LandStack)" },
   { action = "StackLanded", file = "crates/domain/src/stack.rs", function = "LandStack" },
-  { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (rest not on the pushed commit), App::unstack" },
-  { action = "StackRed", file = "crates/factorium/src/line/stack.rs", function = "App::land_stack, App::unstack" },
+  { action = "StackStale", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (rest not on the pushed commit)" },
+  { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::unstack" },
+  { action = "StackRed", file = "crates/factorium/src/line/stack.rs", function = "App::stack_pass, App::unstack" },
   { action = "StackRed", file = "crates/domain/src/stack.rs", function = "Stack::red, Unstack" },
   { action = "TellRed", file = "crates/factorium/src/line.rs", function = "App::red" },
   { action = "PromRead", file = "crates/factorium/src/line.rs", function = "App::carry, App::promote_tip (Running::take, fetch base), App::promote" },
-  { action = "PromRead", file = "crates/domain/src/neutral/landing.rs", function = "Line::promotable, Line::on_tip" },
+  { action = "PromRead", file = "crates/domain/src/line.rs", function = "Line::promotable, Line::on_tip" },
   { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::promote_tip, App::gate_move, App::gate_finish (slow gate, red)" },
-  { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated (behind, push_requiring)" },
+  { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated" },
+  { action = "PromPush", file = "crates/factorium/src/line/push.rs", function = "App::push_promotion, App::promotion_pushed (push_requiring)" },
   { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote" },
-  { action = "PromRecord", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (Promoted)" },
+  { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Line::apply (Promoted)" },
   { action = "CutRead", file = "crates/factorium/src/line.rs", function = "App::lines, App::runs" },
   { action = "CutRead", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base (fetch base)" },
-  { action = "CutRead", file = "crates/domain/src/neutral/landing.rs", function = "Line::cut" },
+  { action = "CutRead", file = "crates/domain/src/line.rs", function = "Line::cut" },
   { action = "CutMake", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base, App::cut_finish" },
   { action = "CutMake", file = "crates/domain/src/line.rs", function = "RecordCut" },
   { action = "Die", file = "crates/factorium/src/daemon/process.rs", function = "App::run, App::daemon_start (clear_stacks)" },
   { action = "Die", file = "crates/factorium/src/line/stack.rs", function = "App::clear_stacks" },
   { action = "Fail", file = "crates/factorium/src/daemon.rs", function = "App::tick" },
+  { action = "Fail", file = "crates/factorium/src/line/push.rs", function = "App::stack_pushed (a push whose record fails is kept)" },
   { action = "OneAtATime", file = "crates/factorium/src/daemon/process.rs", function = "App::run (pid file)" },
 ]
 
@@ -1029,9 +1033,9 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "PromotedCut", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (CutMade)" },
+  { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
 
 # The code's two steps for a worker's end, between which a daemon may die:
@@ -1042,7 +1046,7 @@ name = "line-end"
 spec = "models/Line.tla"
 config = "models/LineEnd.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "LandSweep", file = "crates/factorium/src/life.rs", function = "App::close_landed" },
   { action = "LandedCloses", file = "crates/domain/src/line.rs", function = "RecordLanding" },

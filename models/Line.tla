@@ -34,16 +34,20 @@
 (* refused, however close in time it starts; two (LineTwo.cfg) is what     *)
 (* the lock rules out. A daemon's landings, promotion and cut run apart,   *)
 (* each kind one at a time (ADR 0018; its tick's pass over the line:       *)
-(* crates/factorium/src/line.rs, App::lines and App::carry). A gate and a  *)
-(* cut's steps run beside the ticks, so any step of another move or        *)
-(* process goes between; what a tick does once a gate ended (the push, the *)
-(* records) it does whole before another of its moves (InTick). A daemon   *)
+(* crates/factorium/src/line.rs, App::lines and App::carry). A gate, a     *)
+(* cut's steps, a stacking's merge and a push run beside the ticks, so any *)
+(* step of another move or process goes between; a stacking or a push is  *)
+(* one step here, taken as it reads the tip or takes effect, as what       *)
+(* decides it changes nothing. What a tick records of a push that ended,   *)
+(* or of a red, it does whole before another of its moves (InTick); while  *)
+(* a push of the stack runs or is recorded, the stack is let be. A daemon  *)
 (* may die between any two steps (`Die`), and is started again with       *)
 (* nothing in flight and its stacks let go; its tick may fail on a store   *)
-(* write the disk refuses (`Fail`), what it had in flight dropped, the     *)
-(* stack kept. Each push to the remote answers ok, refused (the tip it     *)
-(* requires moved), or is lost: it took effect, and the daemon reads an    *)
-(* error, as for a refusal.                                                *)
+(* write the disk refuses (`Fail`): a push's records are taken again from  *)
+(* the first by the next tick (a worker that ended landed already is let   *)
+(* be), a red is dropped, the stack kept. Each push to the remote answers  *)
+(* ok, refused (the tip it requires moved), or is lost: it took effect,    *)
+(* and the daemon reads an error, as for a refusal.                        *)
 (*                                                                         *)
 (* What the store records (crates/domain/src/line.rs, stack.rs, worker.rs, *)
 (* issue.rs, gate.rs) is one step each. A command the store refuses fails  *)
@@ -169,11 +173,16 @@ Red(w) == /\ status' = [status EXCEPT ![w] = "working"]
 -----------------------------------------------------------------------------
 (* The landing stack (App::landings), daemon d's tick over it.             *)
 
-\* Daemon d's tick is finishing a move whose gate ended: the push and the
-\* records, or the red told, taken whole before any other move of the tick.
-\* The gates and the other moves' steps run beside the ticks, so any of
-\* them goes on meanwhile.
-InTick(d) == push[d].pc # "idle" \/ promotion[d].pc \in {"gated", "proving", "pushed"}
+\* Daemon d's tick is recording a push of its stack that ended, or telling
+\* its red, taken whole before any other move of the tick. A push that took
+\* effect waits for a tick to record it (pc "pushed", none recorded yet:
+\* App::stack_pushed), and the gates, the pushes and the other moves' steps
+\* run beside the ticks, so any of them goes on meanwhile; a promotion's
+\* record is one step.
+Unrecorded(d) == push[d].pc = "pushed" /\ push[d].k = 1
+InTick(d) == push[d].pc # "idle" /\ ~Unrecorded(d)
+\* While a push of the stack runs or is recorded, the stack is let be.
+StackFree(d) == ~InTick(d) /\ push[d].pc = "idle"
 Settle(d) == push' = [push EXCEPT ![d] = IdleD]
 
 Stacked(w) == \E i \in DOMAIN stack : stack[i].w = w
@@ -192,7 +201,7 @@ From(w) == IF Stacked(w) THEN Below(stack, CHOOSE i \in DOMAIN stack : stack[i].
 \* the gate regenerates from the copy below is the merge's: a layer above
 \* one that took them takes them too.
 StackOn(d) ==
-    /\ ~InTick(d)
+    /\ StackFree(d)
     /\ \E i \in DOMAIN asks : ~Stacked(asks[i])
     /\ LET w == asks[CHOOSE i \in DOMAIN asks : ~Stacked(asks[i]) /\ \A j \in 1..(i - 1) : Stacked(asks[j])]
            on == IF stack = <<>> \/ Bug = "same_tip" THEN proving ELSE stack[Len(stack)].merged
@@ -234,7 +243,7 @@ StackGate(d) ==
 \* (every layer lands again on the new tip).
 StackPush(d) ==
     LET L == Landable IN
-    /\ ~InTick(d) /\ L # <<>>
+    /\ StackFree(d) /\ L # <<>>
     /\ IF Bug # "unchecked" /\ \E i \in DOMAIN L : status[L[i].w] # "landing"
        THEN /\ stack' = From(L[CHOOSE i \in DOMAIN L : status[L[i].w] # "landing"].w)
             /\ UNCHANGED <<proving, push, lost>>
@@ -276,11 +285,12 @@ LandRecord(d) ==
 LandEnd(d) ==
     LET w == At(d).w IN
     /\ push[d].pc = "recorded"
-    /\ ends' = [ends EXCEPT ![w] = @ + 1]
-    /\ IF status[w] = "landed"
-       \* GreenLanding refuses a worker that ended: the tick fails.
-       THEN failing' = TRUE /\ Settle(d) /\ UNCHANGED <<status, asks, closed>>
-       ELSE /\ status' = [status EXCEPT ![w] = "landed"]
+    /\ IF status[w] = "landed" /\ Bug # "unchecked"
+       \* App::stack_landed lets be a worker that ended landed already (a try
+       \* whose record failed after): the tick's sweep closes its issue.
+       THEN NextLayer(d) /\ UNCHANGED <<status, asks, closed, failing, ends>>
+       ELSE /\ ends' = [ends EXCEPT ![w] = @ + 1]
+            /\ status' = [status EXCEPT ![w] = "landed"]
             /\ asks' = Drop(asks, w)
             /\ IF EndSplit THEN push' = [push EXCEPT ![d].pc = "ended"] /\ UNCHANGED closed
                ELSE closed' = closed \cup {w} /\ NextLayer(d)
@@ -327,7 +337,7 @@ StackStale(d) ==
 \* red, leaves with every layer above it (Unstacked); then its worker is
 \* told (TellRed).
 StackRed(d) ==
-    /\ ~InTick(d)
+    /\ StackFree(d)
     /\ \E i \in DOMAIN stack :
         /\ stack[i].gate = "red"
         /\ Bug = "red_early" \/ i = Len(Landable) + 1
@@ -532,11 +542,15 @@ Die(p) ==
                    uncut, promoted, red, cuts, lost, failing, told, ends>>
 
 \* Daemon d's tick stops on a store write the disk refuses, in the middle of
-\* its push's records or its red: the next tick goes on from the stack.
+\* its push's records or its red: a push is kept, for the next tick to
+\* record again from its first layer (App::stack_pushed); a red is
+\* dropped, and the next tick goes on from the stack.
 Fail(d) ==
     /\ deaths < MaxDeaths /\ deaths' = deaths + 1
-    /\ push[d].pc # "idle"
-    /\ Settle(d)
+    /\ InTick(d)
+    /\ push' = [push EXCEPT ![d] = IF push[d].pc \in {"pushed", "recorded", "ended", "landed"}
+                                    THEN [push[d] EXCEPT !.pc = "pushed", !.k = 1]
+                                    ELSE IdleD]
     /\ UNCHANGED <<outside, proving, base, fast, slow, status, asks, dones, closed, unpromoted,
                    uncut, promoted, red, cuts, stack, promotion, cutting, lock, lost,
                    failing, told, ends>>
@@ -635,7 +649,7 @@ BrokenVariants == [
     push_red       |-> "ProvingOnlyGated",   \* a red fast gate is recorded green
     same_tip       |-> "ClosedOnProving",    \* each landing merged onto the proving tip, not the stack's top
     red_early      |-> "RedAfterGreenBelow", \* a red is told while a gate below it runs
-    unchecked      |-> "LandsOnce",          \* a landable layer whose worker landed already is pushed again
+    unchecked      |-> "LandsOnce",          \* a landable layer whose worker landed already is pushed again, and its end recorded again
     no_lease       |-> "ClosedOnProving",    \* a push requires no tip (two daemons)
     promote_red    |-> "BaseBehindProving",  \* a red slow gate still promotes
     no_lock        |-> "OneAtATime",         \* a second promotion beside the running one
