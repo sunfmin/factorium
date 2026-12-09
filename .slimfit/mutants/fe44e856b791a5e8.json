@@ -1,0 +1,7 @@
+{
+  "tree": "82ca46696abde9fb8a042ed47887a6449145f259+d1fba762150c532c",
+  "picker": "codex:01a25ac2-a721-7b81-91c3-8ceca38a2c64:default",
+  "author": "claude-code:8027db3a-e16e-5ecc-accd-52dd7c32c3df:opus",
+  "none": "The diff only changes help text, and slimfit lists no candidates or removed tests.",
+  "added_lines": 1
+}
