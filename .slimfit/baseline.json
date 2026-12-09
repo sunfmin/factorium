@@ -379,6 +379,66 @@
       "test": "factorium::scenarios::beside::while_a_landing_runs_beside_the_ticks_the_next_of_its_checkout_stacks_on_it_and_another_checkouts_lands",
       "hash": "0e633077d06e2c85",
       "reason": "Asserts that while web's fast gate holds, web's next landing stacks on it with its own gate asked and api's lands, then web's two land in order; queue's long-gate test asserts only a lone landing's missing stall finding, with one checkout and no second landing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_and_the_issue_stays_open",
+      "hash": "197a5be93570d6de",
+      "reason": "No assertion maps: daemon's fetch test asserts a tick's fetch and slow-move timings; this asserts mutants_bound (29 then 30 min), a promotion going on with no worker to start the mutants issue, the issue left open, and no second mutants issue for the next range. The overlap is the tick and landing machinery both run."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_listing_succeeds",
+      "hash": "745dedecbc8deb8f",
+      "reason": "Setups conflict: the other clears its listing finding by a slimfit.toml without the base record; this keeps the finding over a second missed promotion (one finding, range from the first base), after a restart, and clears it only by a listing that succeeds. Folding both clears into one run would leave the second clear nothing to clear."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_failed_listing_is_no_finding_once_slimfit_holds_no_record_at_the_base",
+      "hash": "e31eafd182c5a91e",
+      "reason": "No assertion maps: base.rs's test asserts a local base with its own commits is left and named; this asserts a refused listing's finding is cleared by a promotion once slimfit.toml no longer holds the record at the base. The overlap is landing and promotion machinery."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes_a_tip_that_holds_the_record",
+      "hash": "717f537e09e1abd0",
+      "reason": "No assertion maps: path.rs's test asserts a branch merging a red tip is told again; this asserts the mutants issue filed once per range with its body, brief and doctor wait, the promotion held until the issue lands, and the base then holding the record. Shared lines are the landing path."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_waits_its_turn",
+      "hash": "ce5958dc85fa8c5e",
+      "reason": "No assertion maps: queue's busy-checkout test asserts a slow gate queued within its hold bound; this asserts a failing mutants listing is run once, not once per tick, while that slow gate waits, and one finding after the promotion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_checkout_whose_slimfit_holds_no_record_at_the_base_promotes_as_before_and_asks_slimfit_nothing",
+      "hash": "edd7687a6cf9b1b9",
+      "reason": "No assertion maps: the other starts from a record held at the base and a refused listing; this asserts a checkout that never held one runs no --mutants listing at all and its workers' briefs still ask for mutants before done. Its setup (no record ever) is what the assertions are about."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits",
+      "hash": "ed2dc5a0249d254a",
+      "reason": "No assertion maps: finish.rs's test asserts a listing past its bound is in flight for doctor; this asserts the mutants issue is exempt from workers_per_checkout but not from memory admission, and counts as live after. Different setups (cap of 2, memory short)."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::the_mutants_issue_starts_ahead_of_an_ordinary_one_filed_before_it",
+      "hash": "9b76b4b1d20cff5e",
+      "reason": "No assertion maps: the other asserts no tick runs while the listing runs beside it; this asserts start order, the mutants issue ahead of an ordinary one filed earlier, under memory admission."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_tick_goes_on_while_the_mutants_listing_runs",
+      "hash": "4baf85de090f66b3",
+      "reason": "No assertion maps: this asserts a tick (tick_alone) returns within 20s while the listing is held, and files only after it ends; the other test's ticks never overlap a held listing. Its concurrency setup is what it checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_tick_awaits_the_mutants_listing_beside_it_and_ticks_none_while_it_runs",
+      "hash": "980552556bf9331c",
+      "reason": "No assertion maps: this asserts the world's tick waits for the listing and no tick runs while it is held (counted over 500 ms); the other never holds the listing. Folding the held listing into it would change what each of its cases checks."
     }
   ],
   "kept_files": [
