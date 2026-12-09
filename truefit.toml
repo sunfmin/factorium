@@ -1007,10 +1007,10 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "LandingMoves", file = "crates/domain/src/doctor.rs", function = "stalls (landing)" },
-  { action = "PromotionMoves", file = "crates/domain/src/doctor.rs", function = "stalls (unpromoted)" },
+  { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "stalls (landing)" },
+  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "stalls (unpromoted)" },
 ]
 
 # line's mapping: a scenario's run (.truefit/traces/line-live/) under
