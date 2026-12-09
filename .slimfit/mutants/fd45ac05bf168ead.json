@@ -1,0 +1,16 @@
+{
+  "tree": "7136b1aea4282c42325101643f073cdda98269c3+d1fba762150c532c",
+  "picker": "codex:01a25b9b-2ea8-7c02-88c9-84c0350781db:default",
+  "author": "claude-code:cb8a2e87-f787-5e7a-9dac-d5130a178789:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/goal.rs:570:51: replace match guard back == *issue with true in Facts::held",
+        "why": "The new test covers two issues waiting on each other, so it may miss a chain leading into a cycle where the unconditional guard would mislabel an upstream dependency as part of the cycle.",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 4
+}
