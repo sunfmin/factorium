@@ -53,6 +53,19 @@ fn build_at_a_tag_only_checks_cargo_toml_says_its_version() {
     assert!(log.contains("build --release"), "{log}");
 }
 
+/// ADR 0004: a run GitHub never gave a runner is dispatched again on the same
+/// tag and build. `packaging/release-test.sh lost` holds the fakes (gh, cargo,
+/// origin) and asserts it: a lost run, then a green one, dispatch twice on the
+/// tag, build once and leave no tag on origin.
+#[test]
+fn a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let out = Command::new("sh").args(["packaging/release-test.sh", "lost"]).current_dir(&root).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("release-test lost: ok"), "{said}");
+}
+
 /// factorium holds no signing secret and no release workflow, and signs
 /// nothing: the tap's `release` workflow signs and notarizes (docs/adr/0004).
 /// No packaging script nor workflow of this repo calls a signing or
