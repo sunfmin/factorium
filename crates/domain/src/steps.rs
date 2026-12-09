@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::heavy::queue::Held;
 
-use crate::outbox::{OutboxEvent, Sender};
+use crate::outbox::{Message, OutboxEvent, Sender};
 use crate::tracker::RunRow;
 use crate::worker::{RedKind, Status, WorkerEvent};
 
@@ -209,7 +209,7 @@ fn told(outbox: &[(i64, OutboxEvent)]) -> Vec<Told> {
     let mut all: Vec<Told> = Vec::new();
     for (at, e) in outbox {
         match e {
-            OutboxEvent::Given { n, from, at: given, .. } => {
+            OutboxEvent::Given(Message { n, from, at: given, .. }) => {
                 all.push(Told { n: *n, from: from.clone(), at: *given, delivery: None, reached_at: None })
             }
             OutboxEvent::Tried { n, outcome } => {

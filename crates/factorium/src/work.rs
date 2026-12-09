@@ -7,7 +7,7 @@ use std::path::Path;
 use factorium_domain::declared::Gating;
 use factorium_domain::issue::{Author, Blocker, FILED_BY, IssueRef, Wait};
 use factorium_domain::worker::{self as w, Started, Status, Workers};
-use factum::Uuid;
+use factum::{Command, Uuid};
 use serde_json::json;
 
 use crate::apart::Apart;
@@ -95,6 +95,7 @@ impl App {
     /// With `no_landing`, the evidence of an issue whose work changes no code,
     /// asks to finish without a landing instead, refused when it has commits:
     /// the daemon closes the issue with that evidence, running no gate.
+    /// Either is refused while it has a comment unseen ([`App::hand_in`]).
     pub async fn worker_done(&self, worker: Uuid, no_landing: Option<&str>) -> Answer {
         let live = self.live(worker, Want::Any).await?;
         // Waiting, it is refused, and the watch hears of it at its next look.
@@ -102,7 +103,7 @@ impl App {
             self.submit::<w::NoteDoneRefused>(w::Of { worker }).await?;
             return Err(Refusal::new("waiting", w::DONE_WHILE_WAITING));
         }
-        let st = live.started;
+        let (st, session) = (live.started, live.session);
         let git = self.host.git(&st.worktree);
         if git.dirty().map_err(fail("git"))? {
             return Err(Refusal::new("dirty", "commit or remove your changes first: landing takes only commits"));
@@ -113,7 +114,8 @@ impl App {
                 let why = "your branch has commits of its own: they land with `factorium worker done`, never dropped";
                 return Err(Refusal::new("has_commits", why));
             }
-            self.submit::<w::AskFinish>(w::Because { worker, why: evidence.into() }).await?;
+            let ask = w::Because { worker, why: evidence.into() };
+            self.hand_in::<w::AskFinish>(worker, &session, ask).await?;
             let said = "Finishing is queued: your issue closes with your evidence, and your session ends. Stop here.";
             return Ok(json!({ "finishing": true, "evidence": evidence, "said": said }));
         }
@@ -127,9 +129,46 @@ impl App {
             let why = format!("check out your branch {} again: landing takes it", st.branch);
             return Err(Refusal::new("off_branch", why));
         }
-        self.submit::<w::AskLanding>(w::Of { worker }).await?;
+        self.hand_in::<w::AskLanding>(worker, &session, w::Of { worker }).await?;
         let said = "Landing is queued. Stop here: if it is red you will be told why in this terminal; if it is green your session ends.";
         Ok(json!({ "landing": true, "said": said }))
+    }
+
+    /// Submits `C`, by which the worker hands in: refused while a comment
+    /// for it is one it has not seen, the refusal showing each.
+    async fn hand_in<C: Command>(&self, worker: Uuid, session: &Session, ask: C::Params) -> Answer<()> {
+        self.see_read(worker, session).await?;
+        match self.submit::<C>(ask).await {
+            Err(r) if r.code == "unseen_comments" => {
+                let texts = self.show_owed(worker, session).await?;
+                let why = format!(
+                    "{}. Act on each, then run done again; one may still be typed in this terminal, do not act on it \
+                     twice:\n\n{}",
+                    r.message,
+                    texts.join("\n\n")
+                );
+                Err(Refusal::new(&r.code, why))
+            }
+            asked => asked,
+        }
+    }
+
+    /// Owes `worker` a comment that says `text`, before its issue records
+    /// it; with `unless_landing`, refused (`landing`) once it handed in.
+    /// Answers its id; `None`: the worker ended, and the next one's brief
+    /// carries it.
+    pub(crate) async fn owe(&self, worker: Uuid, text: &str, unless_landing: bool) -> Answer<Option<Uuid>> {
+        let id = Uuid::now_v7();
+        match self.submit::<w::OweComment>(w::Owe { worker, id, text: text.into(), unless_landing }).await {
+            Err(r) if r.code == "ended" => {
+                // Landed, its issue is about to close.
+                if unless_landing && self.state::<Workers>(worker).await?.landed.is_some() {
+                    return Err(Refusal::new("landing", w::LANDING));
+                }
+                Ok(None)
+            }
+            owed => owed.map(|()| Some(id)),
+        }
     }
 
     /// Hands the worker to the watch.

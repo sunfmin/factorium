@@ -23,6 +23,7 @@
     "declared": { "why": "a download", "at": 1000, "until": 2000 },
     "limit": { "said": "usage limit", "until": 3000, "at": 1000 },
     "role_told": { "hash": "r2", "files": { "CLAUDE.md": "f2" } },
-    "done_refused": 4000
+    "done_refused": 4000,
+    "owed": [ { "id": "00000000-0000-0000-0000-000000000001", "text": "use v2", "early": true } ]
   }
 }

@@ -1,6 +1,7 @@
 {
   "code": "1",
   "state": {
-    "messages": [ { "n": 1, "from": { "kind": "round", "n": 7 }, "text": "said", "at": 1000, "outcome": { "outcome": "submitted" } } ]
+    "messages": [ { "n": 1, "from": { "kind": "round", "n": 7 }, "text": "said", "at": 1000, "outcome": { "outcome": "submitted" },
+      "comments": [ "00000000-0000-0000-0000-000000000001" ] } ]
   }
 }

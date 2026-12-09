@@ -12,7 +12,7 @@ use factorium_domain::issue::{
     Because, Claim, Claimant, Claiming, CloseIssue, Issue, ReleaseIssue, Take, TakeIssue, Taking,
 };
 use factorium_domain::mutants;
-use factorium_domain::outbox::Outcome;
+use factorium_domain::outbox::{Outcome, Sender};
 use factorium_domain::tracker;
 use factorium_domain::when;
 use factorium_domain::worker::{self as w, Started, StartedRole, Status, Workers};
@@ -46,7 +46,7 @@ impl App {
     /// a person's stop meanwhile ends its worker at its end ([`App::stopped_meanwhile`]).
     pub(crate) async fn start_worker(&self, checkout: &str, number: u64) -> Answer {
         let c = self.checkout(checkout).await?;
-        let issue = self.issue(checkout, number).await?;
+        let mut issue = self.issue(checkout, number).await?;
         let pick = self.pick(checkout, &issue.on).await?;
         let attempt = issue.attempts + 1;
         let worker = worker_id(checkout, number, attempt);
@@ -55,7 +55,12 @@ impl App {
         let pid = std::process::id();
         self.submit::<TakeIssue>(Taking { checkout: checkout.into(), number, worker, pid }).await?;
         let started = async {
-            let (st, typed) = match self.open_worker(&c, &issue, attempt, worker, &pick, tip).await {
+            let opened = async {
+                // Read once taken: a comment made before is in its brief, one made after is owed to it.
+                issue.comments = self.issue(checkout, number).await?.comments;
+                self.open_worker(&c, &issue, attempt, worker, &pick, tip).await
+            };
+            let (st, typed) = match opened.await {
                 Ok(opened) => opened,
                 Err(r) => {
                     self.submit::<ReleaseIssue>(Take { checkout: checkout.into(), number, worker }).await?;
@@ -64,7 +69,10 @@ impl App {
             };
             let shown = json!({ "worker": worker, "issue": format!("{checkout}#{number}"), "harness": st.harness, "account": st.account, "worktree": st.worktree });
             match self.begin(worker, &st, typed).await {
-                Ok(()) => self.stopped_meanwhile(checkout, number, worker, shown).await,
+                Ok(()) => {
+                    self.pass_early(worker, &issue).await?;
+                    self.stopped_meanwhile(checkout, number, worker, shown).await
+                }
                 Err((why, r)) => Err(self.undo_start(worker, &st, why, r).await),
             }
         }
@@ -144,6 +152,25 @@ impl App {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Passes a worker just started the comments owed to it since it took
+    /// its issue, but those `briefed`, the issue as its brief holds it, has.
+    async fn pass_early(&self, worker: Uuid, briefed: &Issue) -> Answer<()> {
+        let early = self.state::<Workers>(worker).await?.owed.into_iter().filter(|o| o.early);
+        let (read, unread): (Vec<_>, Vec<_>) = early.partition(|o| briefed.comments.iter().any(|n| n.text == o.text));
+        let ids = read.into_iter().map(|o| o.id).collect();
+        self.submit::<w::SeeComments>(w::Saw { worker, ids }).await?;
+        if unread.is_empty() {
+            return Ok(());
+        }
+        let Some(live) = self.live_or_none(worker, Want::Any).await? else { return Ok(()) };
+        let _ = self.host.orca().ready(live.session.terminal());
+        for o in unread {
+            // Not typed, it stays owed: `worker done` shows it.
+            self.tell_owed(&live.session, Sender::Comment, &o.text, vec![o.id], false).await?;
+        }
+        Ok(())
     }
 
     /// Undoes a start that failed after its session opened, for `why`: what
