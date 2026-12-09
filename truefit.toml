@@ -1630,7 +1630,7 @@ check = ["test a_daemon_whose_ticks_fail_on_an_event_a_newer_binary_wrote_still_
 name = "no-tick-waits-for-heavy"
 says = "No tick waits for a heavy run: every gate and step a tick starts runs beside the ticks."
 source = "docs/adr/0005-the-tick-and-the-process-that-ticks.md:34"
-check = ["test a_worker_starts_while_a_promotions_slow_gate_runs_beside_the_ticks_and_it_then_promotes, a_worker_starts_while_a_cut_runs_beside_the_ticks_and_the_cut_is_then_made"]
+check = ["test while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read, while_a_cut_runs_a_worker_starts_two_land_and_their_promotion_is_made_and_is_cut_next"]
 
 [[promise]]
 name = "slow-step-a-finding"
