@@ -171,6 +171,34 @@ async fn what_waits_for_the_owner_is_an_ask_of_the_goal_and_holds_what_waits_for
     assert_eq!(found["quiet"], true, "the owner's to answer, no round of the watch: {found}");
 }
 
+/// The card of a goal that does not move names each issue's cause: one
+/// waiting for what waits for the owner, and two waiting for each other.
+#[tokio::test]
+async fn a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_each_other() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    file(&w, "web", "pay for the font", &[]).await;
+    w.app.issue_wait_for_human("web", 1, "which font").await.unwrap();
+    file(&w, "web", "the title in it", &[wait("1")]).await;
+    file(&w, "web", "its size", &[]).await;
+    file(&w, "web", "its weight", &[wait("3")]).await;
+    w.app.issue_block("web", 3, "4".parse::<Blocker>().unwrap(), Some("needs its weight"), false).await.unwrap();
+    let parts = [part("web#1"), part("web#2"), part("web#3"), part("web#4")];
+    w.app.goal_add("字体", "换个好看的字体", &parts).await.unwrap();
+    w.tick().await;
+    for _ in 0..4 {
+        w.advance(61);
+        w.tick().await;
+    }
+    let told = cards(&w);
+    assert_eq!(told.len(), 1, "told once: {told:?}");
+    assert!(told[0].contains("**web#2** the title in it：在等 web#1，它在等你决定（which font）"), "{told:?}");
+    for (it, title, on) in [("web#3", "its size", "web#4"), ("web#4", "its weight", "web#3")] {
+        assert!(told[0].contains(&format!("**{it}** {title}：和 {on} 互相等")), "each names the other: {told:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_worker_filing_from_a_goal_s_issue_says_whether_it_is_part_of_it() {
     let w = World::new();
@@ -286,4 +314,15 @@ async fn a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace() {
     assert!(issues(&g["stuck"]).contains(&"web#7"), "{g}");
     assert!(g["stuck"][0]["why"].as_str().unwrap().contains("longer than any"), "{g}");
     assert!(g["when"]["from"].is_null(), "{g}");
+
+    // Past the watch's time, the owner's card says how long, against the longest landing.
+    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.tick().await;
+    for _ in 0..4 {
+        w.advance(61);
+        w.tick().await;
+    }
+    let told = cards(&w);
+    assert!(told.iter().any(|c| c.contains("**web#7** the form：已经做了 ")), "{told:?}");
+    assert!(told.iter().any(|c| c.contains("最近 5 次最长的也只用了 ")), "{told:?}");
 }

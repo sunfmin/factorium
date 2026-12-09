@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`handle` in place of `App`'s methods: every scenario is rewritten to build a `Request`, and tests nothing it does not test now.",
+  "source": "docs/adr/0067-a-command-is-an-app-method-not-a-request.md:33",
+  "why": "a description, a measurement, another tool's behaviour or a rejected option, not a promise of factorium's runs"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The rule only as text, or a warning: text is what was followed too far.",
+  "source": "docs/adr/0068-one-change-is-one-issue.md:52",
+  "why": "a description, a measurement, another tool's behaviour or a rejected option, not a promise of factorium's runs"
+}

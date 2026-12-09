@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Refusing every comment on a landing issue would take away the records people add there; a caller reading the status first leaves a gap between the read and the write.",
+  "source": "docs/adr/0028-an-issue-s-comments-are-its-one-record.md:23",
+  "why": "a rejected option, and the owner's words that are its source: no promise of factorium's runs"
+}

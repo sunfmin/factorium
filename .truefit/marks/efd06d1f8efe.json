@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "One wish of 2026-12-08, lightbox's desk redesigned, was 13 issues over four checkouts; each question on its progress was answered by reading every issue and its waits by hand, out of date at the next landing.",
+  "source": "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:7",
+  "why": "a description, a measurement, another tool's behaviour or a rejected option, not a promise of factorium's runs"
+}
