@@ -1495,8 +1495,7 @@ check = ["test a_binary_proven_failing_on_the_host_leaves_the_next_version_to_be
 name = "help-is-the-manual"
 says = "every command's `--help` says what it does and what it answers"
 source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:24"
-kept = "no test reads every command's --help, and 20 of 75 helps say nothing of what they answer; factorium#808 says it in each and adds the test"
-kept_until_issue = "factorium#808"
+check = ["test every_command_s_help_says_what_it_answers"]
 
 [[promise]]
 name = "lines-never-fail"
