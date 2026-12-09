@@ -781,7 +781,7 @@ name = "heavy-urgent"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyUrgent.cfg"
 limit = 180
-commit = "399af0c80978f23f3c607d5e4ebfd9c7b15a09d2"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy urgent)" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
