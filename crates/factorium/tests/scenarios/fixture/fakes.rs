@@ -1446,6 +1446,9 @@ pub struct FakeHost {
     pub ran: Mutex<Vec<String>>,
     /// Runs, once, on the next `sleep`: what happens while the app waits.
     pub while_sleeping: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Runs, once, as the next command is submitted, before it is decided:
+    /// what another process records between an app's read and its write.
+    pub while_submitting: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// While set, `sleep` takes the seconds it is given; otherwise none.
     pub sleeps_take: Mutex<bool>,
     /// While set, this process reads as gone too: what a later process sees
@@ -1472,7 +1475,7 @@ impl FakeHost {
         make_home(root);
         let (orca, brew, procs, reading_procs) = Default::default();
         let (stablehand, slimfit, missing, service, ran, while_sleeping, gone) = Default::default();
-        let (sleeps_take, while_listing) = Default::default();
+        let (sleeps_take, while_listing, while_submitting) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
         let (bootstrap_refused, lark, while_upgrading, while_rolesmith) = Default::default();
         let (lightbox, log, log_refused, while_lark, while_picking) = Default::default();
@@ -1500,6 +1503,7 @@ impl FakeHost {
             bootstrap_refused,
             ran,
             while_sleeping,
+            while_submitting,
             sleeps_take,
             gone,
             lark,
@@ -1716,7 +1720,11 @@ impl Host for FakeHost {
     fn home(&self) -> PathBuf {
         home(&self.root)
     }
+    /// Each command submitted asks for it first.
     fn clock(&self) -> Arc<dyn Clock> {
+        // Taken first: what it runs submits commands of its own.
+        let during = self.while_submitting.lock().unwrap().take();
+        during.into_iter().for_each(|d| d());
         self.clock.clone()
     }
     fn utc_offset(&self, _at: i64) -> i64 {

@@ -1,0 +1,49 @@
+{
+  "tip": "a0001d46fcad52ff0b4c85f4b7280b0261cb2d2c",
+  "from": "1d0ffbc11e7227372f37cb8299517e8d50e42842",
+  "pool": 125,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/watch.rs:224:9: replace App::watch_tell -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:551:9: replace App::note_to -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:250:9: replace App::pass_comment -> Answer<(&'static str, Option<String>)> with Answer::from((\"xyzzy\", Some(String::new())))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:72:9: replace App::show_owed -> Answer<Vec<String>> with Answer::from_iter([vec![String::new()]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:63:80: replace || with && in App::see_read",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:48:9: replace App::give -> Answer<u64> with Answer::from_iter([0])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:161:9: replace App::owe -> Answer<Option<Uuid>> with Answer::from_iter([None])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/steps.rs:209:5: replace told -> Vec<Told> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:250:9: replace App::pass_comment -> Answer<(&'static str, Option<String>)> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/outbox.rs:118:9: replace Outcome::arrived -> bool with true",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
