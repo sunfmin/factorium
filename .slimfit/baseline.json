@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 26176,
-      "test_lines": 27157,
-      "tests": 883,
+      "prod_lines": 26179,
+      "test_lines": 27250,
+      "tests": 887,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16075,
+      "covered_lines": 16098,
       "uncovered_lines": 107
     }
   },
@@ -59,6 +59,13 @@
       "from": 0.0,
       "to": 1.0,
       "reason": "any_heard's '> 0' made '>= 0' only lets a quiet poll between ticks read the store and run the owner-side steps (hear, chat_turns, send_queued), which act on pending work alone and are idempotent, work the next tick does anyway: it changes cost and timing, not any outcome; the crate is tested only from its scenarios (ADR 0032), where no stand-in leaves work pending across a daemon's wait"
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 1.0,
+      "reason": "The surviving pick (goal.rs:570 guard back == *issue -> true in Facts::held) differs from the original only for an issue upstream of a circle of waits, where both arms tell a false cause; a test killing it would pin a false message. factorium#811 gives that case a true cause and its test kills this mutant."
     }
   ],
   "kept": [
@@ -771,8 +778,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 365,
-      "test_seconds": 533.123
+      "uncovered_lines": 344,
+      "test_seconds": 539.993
     }
   }
 }

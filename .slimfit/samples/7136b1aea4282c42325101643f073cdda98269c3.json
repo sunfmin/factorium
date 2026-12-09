@@ -1,0 +1,29 @@
+{
+  "tip": "7136b1aea4282c42325101643f073cdda98269c3",
+  "from": "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224",
+  "pool": 5,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/goal.rs:555:9: replace Facts::held -> Option<Cause> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:569:17: delete match arm Stand::Waits in Facts::held",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:570:51: replace match guard back == *issue with false in Facts::held",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:570:56: replace == with != in Facts::held",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:555:9: replace Facts::held -> Option<Cause> with Some(Default::default())",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
