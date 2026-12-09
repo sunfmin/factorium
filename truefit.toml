@@ -1648,7 +1648,7 @@ check = ["test a_tick_is_logged_once_it_did_something_or_was_slow, a_tick_line_h
 name = "only-tap-signs"
 says = "the Developer ID identity and the notary key live in sunfmin/homebrew-tap only, and only its `release` workflow signs."
 source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:19"
-kept = "where the secrets live is sunfmin/homebrew-tap's settings, which no run of this repo reads or changes; release.sh holds no signing step, kept so by review of its change"
+check = ["test no_script_or_workflow_of_the_repo_signs_or_holds_a_signing_secret"]
 
 [[promise]]
 name = "build-checks-cargo-version"
