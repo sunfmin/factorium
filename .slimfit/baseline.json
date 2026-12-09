@@ -455,6 +455,17 @@
       "reason": "Already deep: it is the clap command tree (the manual, docs/adr/0026, as agent-help reads it) and the one App call each command makes; docs/adr/0002 settles that the manual and its dispatch are one concept with one home. Its churn is commands and flags being added, which land here by design; each arm is a one-line reading of arguments into an App call whose behaviour lives in the library. Splitting it per command group would spread one concept over many files and leave each piece a pass-through."
     }
   ],
+  "kept_spans": [
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/cut.rs",
+      "start": 249,
+      "end": 254,
+      "function": "App::cuts_finished (closure)",
+      "hash": "b6128c25c02d0b85",
+      "reason": "Runs only when the SQLite store refuses to record a cut's finish that ended beside the ticks: it puts the finish back beside the ticks for the next tick and, the store failing, every other ended finish not yet recorded. No fixture makes the store refuse a write, and none can without a fault seam in App's submit used by nothing else; a fast test could reach these lines only through such a seam built for them."
+    }
+  ],
   "kept_levels": [
     {
       "suite": "rust",
