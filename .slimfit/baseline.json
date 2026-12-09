@@ -475,6 +475,42 @@
       "test": "factorium::scenarios::stacked::a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order",
       "hash": "243a166a3e1877ea",
       "reason": "No assertion maps: this interleaves a sweep between Orca naming a stacking's work dir and its being shown as the landing's, and asserts the sweep leaves it and the asks' order holds; three_landings never sweeps mid-stacking."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_worker_is_not_told_red",
+      "hash": "3604899b85e3e7b1",
+      "reason": "Setups conflict: the other is a promotion's slow gate (asserts the base moves to #2's tip, never recorded red); this is a landing's fast gate and asserts its worker is not told red and the gate runs again. Folding them would make one gate both a landing's and a promotion's."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::while_a_cut_runs_a_worker_starts_two_land_and_their_promotion_is_made_and_is_cut_next",
+      "hash": "86d19d211c8f9423",
+      "reason": "No assertion maps: line's failed-cut test asserts a finding and a wait for a new promotion; this asserts work goes on beside a running cut: a start, two landings, their promotion, and the next cut of them."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes",
+      "hash": "ad9e6205448ce3c7",
+      "reason": "No assertion maps: line's idle-cut test asserts a cut waits until all landed is promoted; this asserts a promotion's slow gate red on a program a cut installed as it ran is not recorded red and runs again."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_gate_red_on_a_program_no_cut_installed_as_it_ran_is_red_though_one_installed_another_or_before",
+      "hash": "d5016001bc7a170c",
+      "reason": "No assertion maps: path's red-then-fix test asserts an ordinary red and a fix; this asserts the install-race exemption does not apply to another program, nor to an install that ended before the gate ran."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read",
+      "hash": "9107e219cb27f777",
+      "reason": "No assertion maps: queue's long-gate test asserts no stall; this asserts a worker starts and lands beside a running slow gate and the base moves to the tip the gate read, not the newer proving tip. It is promotion-moves-base-to-the-tip-it-read's check."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_gate_red_on_a_test_failing_for_another_reason_as_a_cut_installs_is_red",
+      "hash": "d201f7fd60aa5537",
+      "reason": "Same assertions, different input: a red whose log mentions the program only inside a failing test's output must stay red. Folding it into the other's first phase would replace that test's own red input; a table would run both setups anyway, saving nothing."
     }
   ],
   "kept_files": [
