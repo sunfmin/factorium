@@ -50,6 +50,41 @@ fn every_group_s_help_lists_its_subcommands() {
     }
 }
 
+/// Every visible leaf command's `--help` has a summary and says what the
+/// command answers on success (docs/adr/0026): a help that names no
+/// answer, nothing it prints or returns, fails here.
+#[test]
+fn every_command_s_help_says_what_it_answers() {
+    fn leaves(command: &clap::Command, path: &mut Vec<String>, found: &mut Vec<Vec<String>>) {
+        let subs: Vec<_> = command.get_subcommands().filter(|c| !c.is_hide_set()).collect();
+        if subs.is_empty() && !path.is_empty() {
+            found.push(path.clone());
+        }
+        for sub in subs {
+            path.push(sub.get_name().to_owned());
+            leaves(sub, path, found);
+            path.pop();
+        }
+    }
+    let mut found = Vec::new();
+    leaves(&cli::Cli::command(), &mut Vec::new(), &mut found);
+    assert!(found.iter().any(|p| p == &["issue", "close"]), "{found:?}");
+    let manual = cli::manual();
+    let mut silent = Vec::new();
+    for path in found {
+        let path: Vec<&str> = path.iter().map(String::as_str).collect();
+        let help = manual.command_help(&path).unwrap();
+        let command = format!("factorium {}", path.join(" "));
+        let summary = help.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#'));
+        assert!(summary.is_some_and(|s| !s.starts_with("Usage")), "`{command} --help` has no summary:\n{help}");
+        let lower = help.to_lowercase();
+        if !["answer", "prints", "returns"].iter().any(|w| lower.contains(w)) {
+            silent.push(command);
+        }
+    }
+    assert!(silent.is_empty(), "these helps say nothing of what the command answers: {silent:#?}");
+}
+
 /// `checkout list --help` names each field of a checkout it answers, one
 /// `` - `field` (type): … `` line each, and only those: a field added to the
 /// checkout without its line in the help fails here.

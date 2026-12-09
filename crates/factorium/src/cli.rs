@@ -112,7 +112,7 @@ pub enum Top {
     /// The service's log is `daemon.log`, beside the store. A tick that did something, was slow or was its process's first is one JSON line there: what it did (`landed`, `lines`, `started`, `bumped`, …), `at` and `took_ms`, `slow`, its `steps`, each `{"step", "ms"}`, and the `longest` of them; of the step `the lines' moves`, `fetched`, each checkout's fetch, and `moves`, each part that took 100 ms or more. Gates and a cut's steps run beside the ticks: a move `finishing the cut of web` is the tick taking in how steps that had ended went, not their run.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Run,
-    /// Stops the daemon; run as the service, unloads the service, and no command loads it back until `service install`.
+    /// Stops the daemon; run as the service, unloads the service, and no command loads it back until `service install`. Answers `stopped` (false, with `why`, when no daemon runs), the daemon's `pid` or, as the service, `service` and `again`, the command that loads it back; and `watch_closed`, the watch session's terminal it closed, or null.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Stop,
     /// The daemon as a launchd agent, kept running and restarted when it exits.
@@ -198,7 +198,7 @@ pub enum Top {
         #[arg(long, value_name = "TIME|SPAN", value_parser = Since::parse, verbatim_doc_comment)]
         since: Option<Since>,
     },
-    /// Removes a worker's worktree that no open issue's attempt owns, as doctor names it, with its terminals: what it holds that is nowhere else (commits, and changes, committed first) is kept on `<branch>-abandoned`, named in a comment on its issue. Refused for any other path.
+    /// Removes a worker's worktree that no open issue's attempt owns, as doctor names it, with its terminals: what it holds that is nowhere else (commits, and changes, committed first) is kept on `<branch>-abandoned`, named in a comment on its issue. Refused for any other path. Answers `why` doctor found it orphaned, `discarded`, the worktree, and `abandoned`, the branch its work is kept on.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Discard { worktree: PathBuf },
     /// Promotes a checkout's proving branch to its base now: its gate, then a fast-forward. A tip a green landing pushed runs the slow steps alone (none when `slow` is absent or is `fast`); any other, the fast gate then the slow steps. Answers which ran in `gated`. A base that moved outside factorium (a commit pushed onto it by hand, a pull request merged into it) is merged into proving first: one merge commit onto the proving tip, never a rebase or a force, conflicts only in `[gate] regenerated` taking proving's copy; the fast gate then the slow steps run on the merge, proving is pushed to it and the base fast-forwarded to it, and the answer's `merged` holds the base commit, the proving tip it merged onto (`onto`) and the `commits` it brought in. A merge that conflicts, or whose gate is red, is red on the proving tip, nothing pushed, the conflicting files named. Whatever the bound or a red tip says; but while a promotion of that checkout runs, the daemon's or another `promote`, it is refused, its answer naming the running one, which is left be.
@@ -218,13 +218,13 @@ pub enum Top {
     /// Not listed: a task without a `kind`; one listed by an issue closed by a landing the tip read does not hold yet; and one a worker left with a why, by a line of a comment on its issue, `Left task <n>: <why>`. A task is told by its kind, its files and its summary without its numbers. A tool's keep in the repo is the other way a task is left undone. Issues of one task each, filed by older versions, are folded: of those no worker has started one takes the list, and the others close, the reason naming it. Answers are read past any line that is no JSON between them; each starts a line with `{`. Every JSON answer must hold a `tasks` array, an empty one (`"tasks": []`) when its tool has nothing to do, which files nothing and is green: a run is red when a step is red, the tasks line prints no JSON answer, or any answer lacks `tasks` (one tool's missing it reddens the whole run, whatever the others list); a red run files nothing, and is a doctor finding until a later one is green, retried on the next idle host once the base moves past its tip.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Idle { checkout: String },
-    /// Takes an entry (its id, as doctor's `heavy` lists it) off the heavy queue, waiting or running: one that does not move and holds the rest up. A running one is ended with every process it started. Its owner, if it still asks, queues again behind the rest.
+    /// Takes an entry (its id, as doctor's `heavy` lists it) off the heavy queue, waiting or running: one that does not move and holds the rest up. A running one is ended with every process it started. Its owner, if it still asks, queues again behind the rest. Answers `unqueued`, the entry as doctor's `heavy` lists it, and `ended`, whether a running one's processes were ended.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Unqueue { entry: Uuid },
     /// The host's heavy queue, for a program of yours that is not a worker.
     #[command(subcommand, next_help_heading = OWNER, verbatim_doc_comment)]
     Heavy(HeavyCmd),
-    /// Holds a checkout's landings (`--why`), or releases them (`--release`).
+    /// Holds a checkout's landings (`--why`), or releases them (`--release`). Answers `checkout` and `held`, the why it is held for, or null once released.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Hold {
         checkout: String,
@@ -301,10 +301,10 @@ pub enum Top {
 
 #[derive(Subcommand)]
 pub enum ServiceCmd {
-    /// Writes the agent to ~/Library/LaunchAgents, with this shell's PATH and this database, and loads it (in place of one loaded before). Run it from a shell that finds git, orca, stablehand and the engines' programs. A boot loads no Background agent, so after one the first other command (doctor among them) loads it again, unless `stop` stopped it.
+    /// Writes the agent to ~/Library/LaunchAgents, with this shell's PATH and this database, and loads it (in place of one loaded before). Run it from a shell that finds git, orca, stablehand and the engines' programs. A boot loads no Background agent, so after one the first other command (doctor among them) loads it again, unless `stop` stopped it. Answers `installed`, the agent's file, and `service`, its label.
     #[command(verbatim_doc_comment)]
     Install,
-    /// Unloads the agent and deletes its file.
+    /// Unloads the agent and deletes its file. Answers `removed`, whether there was a file to delete, and `file`, its path.
     #[command(verbatim_doc_comment)]
     Remove,
     /// Answers the agent's definition as `install` would write it.
@@ -327,7 +327,7 @@ pub enum CheckoutCmd {
         #[arg(long, value_name = "DIR", verbatim_doc_comment)]
         role: Option<String>,
     },
-    /// Names a checkout's default role (`--role`), or takes it away (`--no-role`), for the workers that start from now; turns its idle work off on this host (`--no-idle`), or back on (`--idle`).
+    /// Names a checkout's default role (`--role`), or takes it away (`--no-role`), for the workers that start from now; turns its idle work off on this host (`--no-idle`), or back on (`--idle`). Answers the checkout as `checkout show` does.
     #[command(verbatim_doc_comment, group(clap::ArgGroup::new("edit").required(true).multiple(true)
         .args(["role", "no_role", "idle", "no_idle"])))]
     Edit {
@@ -343,7 +343,7 @@ pub enum CheckoutCmd {
         #[arg(long, verbatim_doc_comment)]
         no_idle: bool,
     },
-    /// Takes a repo off the list.
+    /// Takes a repo off the list. Answers `{"name", "removed": true}`.
     #[command(verbatim_doc_comment)]
     Remove { name: String },
     /// Answers the checkouts on the list: a JSON array, by name, each an object of these fields (a removed checkout is not answered):
@@ -564,7 +564,7 @@ pub enum IssueCmd {
         #[arg(long, verbatim_doc_comment)]
         no_urgent: bool,
     },
-    /// Closes an issue; a worker on it ends.
+    /// Closes an issue; a worker on it ends. Answers the issue as `issue show` does; where its attempt's worktree was removed, with `discarded`, that worktree, and `abandoned`, the branch its work is kept on.
     #[command(verbatim_doc_comment)]
     Close {
         checkout: String,
@@ -572,7 +572,7 @@ pub enum IssueCmd {
         #[arg(long, default_value = "closed by hand")]
         reason: String,
     },
-    /// Leaves an issue to a person, for a decision only a person can make: only `issue ready` moves it again. A worker on it ends, keeping its worktree.
+    /// Leaves an issue to a person, for a decision only a person can make: only `issue ready` moves it again. A worker on it ends, keeping its worktree. Answers the issue as `issue show` does.
     #[command(verbatim_doc_comment)]
     WaitForHuman {
         checkout: String,
@@ -580,7 +580,7 @@ pub enum IssueCmd {
         #[arg(long)]
         why: String,
     },
-    /// Readies an issue that waits for a person.
+    /// Readies an issue that waits for a person. Answers the issue as `issue show` does.
     #[command(verbatim_doc_comment)]
     Ready { checkout: String, number: u64 },
     /// Moves an issue to another host's factorium, the first of three commands joined by a pipe of your choosing; factorium carries no transport:
@@ -614,7 +614,7 @@ pub enum IssueCmd {
         #[arg(default_value = "-")]
         answer: PathBuf,
     },
-    /// Starts an issue over: removes the worktree its last attempt kept, so the next start begins from proving; the old branch is kept as `<branch>-abandoned` and named in a comment with the why. Refused while a worker is on it (leave it to a person first); ready or waiting for a person stays as it is.
+    /// Starts an issue over: removes the worktree its last attempt kept, so the next start begins from proving; the old branch is kept as `<branch>-abandoned` and named in a comment with the why. Refused while a worker is on it (leave it to a person first); ready or waiting for a person stays as it is. Answers the issue as `issue show` does, with `discarded`, the worktree removed, and `abandoned`, the branch kept; with nothing kept, `discarded` false and `said` saying so.
     #[command(verbatim_doc_comment)]
     StartOver {
         checkout: String,
@@ -634,7 +634,7 @@ pub enum IssueCmd {
         #[arg(long, verbatim_doc_comment)]
         unless_landing: bool,
     },
-    /// Makes an issue wait for another, of its checkout or of another, for `--why`, or until a time (`--undo`: stop). Its worker is parked: once idle (waiting, in a wait it declared, or at its prompt with its turn ended), back to work as soon as all it waits for is met, or once its last block is undone (it waits for nothing then). Refused `not_apart`, as `issue add` is, for an issue of its own checkout no worker has started that it does not wait for yet: put the two in one, or give `--apart`.
+    /// Makes an issue wait for another, of its checkout or of another, for `--why`, or until a time (`--undo`: stop). Its worker is parked: once idle (waiting, in a wait it declared, or at its prompt with its turn ended), back to work as soon as all it waits for is met, or once its last block is undone (it waits for nothing then). Refused `not_apart`, as `issue add` is, for an issue of its own checkout no worker has started that it does not wait for yet: put the two in one, or give `--apart`. Answers the issue as `issue show` does.
     #[command(group = clap::ArgGroup::new("what").required(true).args(["by", "until"]), verbatim_doc_comment)]
     Block {
         checkout: String,
@@ -661,7 +661,7 @@ pub enum KitCmd {
     /// Answers the kit: `{"pins": {"<checkout>": "<engine>"}}`. Each engine's command is stablehand's (`stablehand command show`).
     #[command(verbatim_doc_comment)]
     Show,
-    /// Pins a checkout to one engine (`--harness`), or unpins it: its starts ask stablehand's pick of that engine alone (`--engine`).
+    /// Pins a checkout to one engine (`--harness`), or unpins it: its starts ask stablehand's pick of that engine alone (`--engine`). Answers the kit as `kit show` does.
     #[command(verbatim_doc_comment)]
     Pin {
         checkout: String,
@@ -709,17 +709,17 @@ pub enum WorkerCmd {
         #[arg(long, value_name = "EVIDENCE", verbatim_doc_comment)]
         no_landing: Option<String>,
     },
-    /// Hands you to the watch with what you need, kept as a comment on your issue. Then stop.
+    /// Hands you to the watch with what you need, kept as a comment on your issue. Then stop. Answers `escalated` true and `said`, what to do now.
     #[command(verbatim_doc_comment)]
     Escalate { why: String },
-    /// Adds a comment to your issue, as yours: for records (measurements, what you found). It changes nothing else and calls no one; to ask for a decision, escalate.
+    /// Adds a comment to your issue, as yours: for records (measurements, what you found). It changes nothing else and calls no one; to ask for a decision, escalate. Answers `commented` true, with the `checkout` and `number` of your issue.
     #[command(verbatim_doc_comment)]
     Comment {
         /// The comment; without it, it is read from stdin.
         #[arg(long, verbatim_doc_comment)]
         text: Option<String>,
     },
-    /// Says you wait on a long command of your own (a background download), kept as a comment on your issue: you are not found silent until `--until` from now (held to 2h). Past it you are, with what you said.
+    /// Says you wait on a long command of your own (a background download), kept as a comment on your issue: you are not found silent until `--until` from now (held to 2h). Past it you are, with what you said. Answers `waiting`, what you wait for, `until` (ms since the epoch), `minutes` and `said`.
     #[command(verbatim_doc_comment)]
     Waiting {
         /// What you wait for.
@@ -820,7 +820,7 @@ pub enum WorkerCmd {
 
 #[derive(Subcommand)]
 pub enum HeavyCmd {
-    /// Runs a heavy command once the machine has room, by the queue's rule, beside workers' and gates' (a line move past its bound, and a landing's fast gate, go ahead of it, as of a worker's), at a gate's priority. Exits with its exit code. With `--resource`, it holds those resources instead, all at once, as `worker exclusive --resource` does. Its limit is four hold bounds (`hold_bound`), a minute at least.
+    /// Runs a heavy command once the machine has room, by the queue's rule, beside workers' and gates' (a line move past its bound, and a landing's fast gate, go ahead of it, as of a worker's), at a gate's priority. Answers `ok`, `code`, `took_ms`, `tail` and `load`, as `worker exclusive` does, and exits with its exit code. With `--resource`, it holds those resources instead, all at once, as `worker exclusive --resource` does. Its limit is four hold bounds (`hold_bound`), a minute at least.
     ///
     /// From inside a `[cut]` step (or any other line move's step), name the resource alone, never `host` (named, or by naming none): `factorium heavy run --resource ios-simulator -- <command>`. The move already holds `host` and runs on, and a `--resource` run waits only for a free slot of what it names. Asking for `host`, the step would wait for host room beside its own move's cost, and a move holding `host` while anything waits in host's queue past the hold bound is ended, so the step waits on its own cut. Its limit stays four hold bounds, not the cut's `limit`.
     #[command(verbatim_doc_comment)]
@@ -846,7 +846,7 @@ pub enum WatchCmd {
     /// An episode is one finding of doctor's, by its key, while it stands: a look (every `look_every`) opens it, and the first look that no longer finds it closes it. A report ends the round, not the episode, and no command closes one: see to what the finding names. How long a finding stands is in `factorium doctor --help`.
     #[command(verbatim_doc_comment)]
     Next,
-    /// Ends the round with what you found and did.
+    /// Ends the round with what you found and did. Answers `reported`: the report kept, its `round`, `episode`, `text`, `human` and `at`.
     #[command(verbatim_doc_comment)]
     Report {
         #[arg(long)]
@@ -855,7 +855,7 @@ pub enum WatchCmd {
         #[arg(long, verbatim_doc_comment)]
         human: Option<String>,
     },
-    /// Sends a waiting worker back to work, told `--text`, kept as a comment on its issue. The owner's comments made while it waited go with it.
+    /// Sends a waiting worker back to work, told `--text`, kept as a comment on its issue. The owner's comments made while it waited go with it. Answers `worker`, `resumed` and `delivery`, how the line reached it (`missed` saying why it did not; `until`, when its engine's limit resets); a worker whose session is gone answers `ended` true and its `issue`, started again.
     #[command(verbatim_doc_comment)]
     Restart {
         worker: Uuid,
