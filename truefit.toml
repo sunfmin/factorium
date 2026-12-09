@@ -1106,9 +1106,11 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "Next", file = "crates/factorium/src/line.rs", function = "App::landings, App::promote_tip, App::cut_base" },
+  { action = "Next", file = "crates/factorium/src/line.rs", function = "App::lines, App::promote_tip" },
+  { action = "Next", file = "crates/factorium/src/line/stack.rs", function = "App::landings" },
+  { action = "Next", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base" },
 ]
 
 [model.trace]
