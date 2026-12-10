@@ -181,7 +181,7 @@ impl Work {
         match self {
             Work::Heavy(b) => Some(b.1.dir()),
             Work::Move(f) => f.dir(),
-            Work::Removing(r) => r.dir(),
+            Work::Removing(r) => r.dir.as_deref(),
             _ => None,
         }
     }

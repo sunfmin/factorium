@@ -56,16 +56,9 @@ const KEPT: &str = "Its job is gone; factorium kept it, as it holds commits foun
 /// one left in the trash: the path it was at, which the sweep leaves while Orca lists it there;
 /// where its files are; and its task, which answers why it failed, if it did.
 pub(crate) struct Removing {
-    dir: Option<PathBuf>,
+    pub(crate) dir: Option<PathBuf>,
     trash: PathBuf,
     pub(crate) run: Task<Result<(), String>>,
-}
-
-impl Removing {
-    /// The path the work dir was at.
-    pub(crate) fn dir(&self) -> Option<&Path> {
-        self.dir.as_deref()
-    }
 }
 
 /// The work dirs this process made for jobs of an app that does not tick
@@ -269,13 +262,10 @@ impl Dirs {
     }
 }
 
-/// A unique name in the trash for the work dir `dir`: its own, then the time and this process.
+/// A unique name in the trash for the tree `dir`: its own, then the time, ns, and this process.
 fn trash_name(dir: &Path) -> String {
-    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let file = dir.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-    format!("{file}.{at}.{}.{n}", std::process::id())
+    format!("{}.{at}.{}", dir.file_name().unwrap_or_default().to_string_lossy(), std::process::id())
 }
 
 /// What is left of a work dir's end once it is set aside ([`Dirs::set_aside`]).
@@ -300,14 +290,6 @@ impl Ending {
                 let deleted = std::fs::remove_dir_all(&trash).map_err(|e| format!("{}: {e}", trash.display()));
                 removed.and(deleted)
             }
-        }
-    }
-
-    /// Where its files wait to be deleted, if they do.
-    pub(crate) fn trash(&self) -> Option<&Path> {
-        match self {
-            Ending::Aside { trash, .. } => Some(trash),
-            Ending::Ended(_) => None,
         }
     }
 }
@@ -382,9 +364,8 @@ impl App {
         ending: Ending,
         after: impl FnOnce() + Send + 'static,
     ) -> Result<(), String> {
-        let Some(trash) = ending.trash().map(Path::to_path_buf) else {
-            return ending.finish(&self.host).map(|()| after());
-        };
+        let Ending::Aside { trash, .. } = &ending else { return ending.finish(&self.host).map(|()| after()) };
+        let trash = trash.clone();
         let host = self.host.clone();
         let run = Task::blocking(move || ending.finish(&host).map(|()| after()));
         self.beside_add(Work::Removing(Removing { dir: Some(dir.to_path_buf()), trash, run }));
@@ -485,16 +466,10 @@ impl App {
     pub(crate) async fn sweep_work_dirs(&self, checkouts: &[Checkout]) -> Vec<Value> {
         let mut did = Vec::new();
         for r in self.beside_collect::<Removing>(|_| true) {
-            let (dir, trash) = (r.dir.clone(), r.trash.display().to_string());
-            let failed = match r.run.result().await {
-                Ok(Ok(())) => continue,
-                Ok(Err(e)) => e,
-                Err(e) => e.to_string(),
-            };
-            did.push(match dir {
-                Some(dir) => json!({ "work_dir": dir.display().to_string(), "trash": trash, "error": failed }),
-                None => json!({ "trash": trash, "error": failed }),
-            });
+            let (dir, trash) = (r.dir.clone(), r.trash.clone());
+            if let Err(e) = r.run.result().await.map_err(|e| e.to_string()).and_then(|r| r) {
+                did.push(json!({ "work_dir": dir, "trash": trash, "error": e }));
+            }
         }
         let deleting: BTreeSet<PathBuf> =
             self.beside_find::<Removing, _>(|r| Some(r.trash.clone())).into_iter().collect();
