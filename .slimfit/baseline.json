@@ -1032,6 +1032,14 @@
       "commits_90d": 89,
       "commits_total": 89,
       "reason": "already deep: one pure entry, findings(seen, settings, now), behind which every finding is computed from one read of state; its churn is new findings, each a few lines in the one place a finding belongs"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/doctor.rs",
+      "prod_lines": 320,
+      "commits_90d": 78,
+      "commits_total": 78,
+      "reason": "the effect side of doctor: one read of the store and host (seen) feeding the pure findings, and the owner's view of them; its churn follows each new finding's input, which belongs beside the read that gathers it"
     }
   ],
   "kept_spans": [
