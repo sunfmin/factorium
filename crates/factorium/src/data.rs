@@ -100,6 +100,12 @@ impl Data {
         self.line(kind).join(format!("{checkout}.made-in"))
     }
 
+    /// Where an ended work dir is renamed to, on the same volume, its files deleted from there
+    /// beside the ticks: its path is free at once.
+    pub fn trash(&self) -> PathBuf {
+        self.0.join("trash")
+    }
+
     /// The build caches the line's jobs keep across their work dirs.
     pub fn caches(&self) -> PathBuf {
         self.0.join("cache")

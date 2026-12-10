@@ -129,6 +129,7 @@ kinds! {
     RoleCheck(crate::needs::RoleCheck) => |c| &c.task.ended,
     Sending(crate::notices::Sending) => |s| &s.run.ended,
     Missed(crate::answers::Missing) => |m| &m.run.ended,
+    Removing(crate::workdir::Removing) => |r| &r.run.ended,
 }
 
 impl Work {
@@ -151,6 +152,7 @@ impl Work {
             // A move of a line ([`Work::moves_line`]): what it did moves the line once a tick reads it.
             _ if self.moves_line() => Restart::Collected,
             // Idle work and a role's check give way to anything: the next daemon runs it again once due.
+            // A work dir's removal too: the next daemon's sweep removes what it left.
             _ => Restart::Ends,
         }
     }
@@ -165,7 +167,8 @@ impl Work {
             | Work::Repair(_)
             | Work::RoleCheck(_)
             | Work::Sending(_)
-            | Work::Missed(_) => false,
+            | Work::Missed(_)
+            | Work::Removing(_) => false,
         }
     }
 
@@ -178,6 +181,7 @@ impl Work {
         match self {
             Work::Heavy(b) => Some(b.1.dir()),
             Work::Move(f) => f.dir(),
+            Work::Removing(r) => r.dir.as_deref(),
             _ => None,
         }
     }

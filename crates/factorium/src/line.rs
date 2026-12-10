@@ -197,17 +197,17 @@ impl App {
             let what = format!("finishing the {} of {checkout}", kind.name());
             let promotes = kind == LineDir::Promotion;
             let ticket = promotes.then(|| self.move_gated(&checkout, Move::Promote)).flatten();
-            let did = self.gate_finish(moving, GateEnded::Beside(ended), ticket).await;
+            let mut part = |part: &str| moves.ended(&format!("{what}: {part}"), self.now());
+            let did = self.gate_finish(moving, GateEnded::Beside(ended), ticket, &mut part).await;
             lines.extend(contained(&mut failed, kind, &checkout, did)?.and_then(Did::ok));
-            moves.ended(&what, self.now());
         }
         for (cutting, ended) in self.beside::<cut::Cutting>(|_| true, false).await? {
             let checkout = cutting.checkout.clone();
             let what = format!("finishing the cut of {checkout}");
             let ticket = self.move_gated(&checkout, Move::Cut);
-            let did = self.cut_finish(cutting, ended.map(|d| d.rans), ticket).await;
+            let mut part = |part: &str| moves.ended(&format!("{what}: {part}"), self.now());
+            let did = self.cut_finish(cutting, ended.map(|d| d.rans), ticket, &mut part).await;
             lines.extend(contained(&mut failed, LineDir::Cut, &checkout, did)?.and_then(Did::ok));
-            moves.ended(&what, self.now());
         }
         self.cuts_finished(&mut lines, &mut failed).await?;
         moves.ended("the cuts finished", self.now());
@@ -271,7 +271,7 @@ impl App {
             self.move_beside(t, Doing::gating());
         }
         match ran(took) {
-            Ok(gated) => Box::pin(self.gate_finish(moving, GateEnded::Answered(gated), ticket)).await,
+            Ok(gated) => Box::pin(self.gate_finish(moving, GateEnded::Answered(gated), ticket, &mut |_| ())).await,
             Err(why) => Ok(Err(why)),
         }
     }
@@ -279,11 +279,18 @@ impl App {
     /// The one end of a landing or a promotion, its gate `ended` so: a landing's layer recorded
     /// green or red ([`App::layer_gated`]); a promotion recorded red, or the base fast-forwarded
     /// ([`App::promote_gated`]), its `ticket` held until it is recorded. Its work dir goes either
-    /// way.
-    async fn gate_finish(&self, moving: Moving, ended: GateEnded, ticket: Option<Ticket>) -> Answer<Did> {
+    /// way ([`App::work_dir_ending`]). Each part, as it ends, is told to `parts`.
+    async fn gate_finish(
+        &self,
+        moving: Moving,
+        ended: GateEnded,
+        ticket: Option<Ticket>,
+        parts: &mut (dyn FnMut(&str) + Send),
+    ) -> Answer<Did> {
         let (kind, dir, checkout) = (moving.kind(), moving.dir.clone(), moving.checkout.clone());
         let did = self.gate_ended(moving, ended, ticket).await;
-        let _ = self.work_dir_done(kind, &checkout, &dir);
+        parts("its gate's record");
+        let _ = self.work_dir_ending(kind, &checkout, &dir, parts);
         did
     }
 

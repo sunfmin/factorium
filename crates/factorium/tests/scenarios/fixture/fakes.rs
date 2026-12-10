@@ -108,6 +108,9 @@ pub struct FakeOrca {
     pub removed: Mutex<Vec<PathBuf>>,
     /// The worktrees it made and holds, by path: the name it shows and the comment it keeps.
     pub made: Mutex<BTreeMap<PathBuf, (String, String)>>,
+    /// Each worktree it made, by its identity: its path and its repo. A worktree moved away
+    /// keeps it, as real Orca's does, and is removed by it.
+    identities: Mutex<BTreeMap<String, (PathBuf, PathBuf)>>,
     /// Orca refuses to open terminals while set.
     pub refuse_open: Mutex<bool>,
     /// Terminals open at their shell's prompt while set, their harness not
@@ -334,6 +337,11 @@ impl FakeOrca {
                 }
                 let shown = (flag(args, "--name").to_string(), flag(args, "--comment").to_string());
                 self.made.lock().unwrap().insert(path.clone(), shown);
+                let mut identities = self.identities.lock().unwrap();
+                // Real Orca's is opaque; the dir's name in it lets a scenario hold one removal.
+                let identity = format!("wt2:local:{}-{slug}{suffix}", identities.len() + 1);
+                identities.insert(identity, (path.clone(), repo.clone()));
+                drop(identities);
                 let id = format!("wt-{}", held.len() + 1);
                 held.insert(id, path.clone());
                 // Orca opens a shell in a new workspace.
@@ -360,14 +368,35 @@ impl FakeOrca {
             ("worktree", "list") => {
                 let mut made = self.made.lock().unwrap();
                 made.retain(|p, _| p.exists());
+                let identities = self.identities.lock().unwrap();
+                let identity = |p: &Path| identities.iter().rev().find(|(_, (at, _))| at == p).map(|(i, _)| i.clone());
                 let rows: Vec<Value> = made
                     .iter()
-                    .map(|(p, (name, comment))| json!({ "path": p, "displayName": name, "comment": comment }))
+                    .map(|(p, (name, comment))| {
+                        let identity = json!({ "key": identity(p) });
+                        json!({ "path": p, "displayName": name, "comment": comment, "identity": identity })
+                    })
                     .collect();
                 answer(json!({ "worktrees": rows, "totalCount": rows.len(), "truncated": false }))
             }
             ("worktree", "rm") => {
-                let path = path_of(flag(args, "--worktree")).unwrap();
+                let sel = flag(args, "--worktree");
+                let path = match sel.strip_prefix("identity:") {
+                    // As real Orca: one moved away is forgotten, and git deregisters it.
+                    Some(identity) => match self.identities.lock().unwrap().remove(identity) {
+                        Some((path, repo)) if !path.exists() => {
+                            self.removed.lock().unwrap().push(path.clone());
+                            if let Err(e) = git_of(root, &repo, &["worktree", "prune"]) {
+                                return Said { ok: false, out: String::new(), err: e };
+                            }
+                            self.made.lock().unwrap().remove(&path);
+                            return answer(json!({ "removed": true }));
+                        }
+                        Some((path, _)) => path,
+                        None => return error("selector_not_found"),
+                    },
+                    None => path_of(sel).unwrap(),
+                };
                 self.removed.lock().unwrap().push(path.clone());
                 // A worktree gone from disk is gone from Orca too.
                 if !path.exists() {

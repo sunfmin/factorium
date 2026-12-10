@@ -319,7 +319,7 @@ impl App {
         }
         steps.begin("sweeping work dirs", self.now());
         // After every job this tick asked for asked: what none asked for is left over.
-        t.work_dirs = self.sweep_work_dirs(&checkouts);
+        t.work_dirs = self.sweep_work_dirs(&checkouts).await;
         steps.begin("resuming parked workers", self.now());
         t.resumed = self.resume_parked(&live).await?;
         steps.begin("the watch's look", self.now());

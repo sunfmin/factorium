@@ -1,0 +1,10 @@
+{
+  "tree": "de8e8fea05c0fa126a109685d7405e5ea87d7814+4c1cb9cddb3a8507",
+  "lines": 121,
+  "serves": "factorium#818",
+  "considered": "Dirs::end's own Orca remove (kept as the fallback when no identity or no rename), beside::Task and the beside registry (reused for the removal, no new thread type), the sweep's leftover removal (reused for the trash retry), Orca::remove by path (unsafe once a new worktree may take the path, so a remove_listed by identity was added)",
+  "reviewer": "codex:01a260cd-62ac-7e81-b0dc-397a7b120b24:default",
+  "author": "claude-code:ad988f1a-2552-5951-b4ab-8ff3297bcc14:opus",
+  "cut": "In crates/factorium/src/workdir.rs, let Ending::Aside carry an optional Orca identity and route trash-only sweep retries through the existing tree_ending task path, deleting the duplicate removal task and error formatting while keeping the sweep logs. In crates/factorium/tests/scenarios/work_dirs.rs, share the bounded landing loop and removal latch between the two slow-removal scenarios, keeping their distinct assertions.",
+  "answer": "Made both: Ending::Aside's identity is optional and the sweep's trash retry goes through tree_ending; the two scenarios share removal_held and the fixture's until_landed."
+}
