@@ -81,7 +81,7 @@ async fn notices_and_follows_kept_before_each_notice_was_are_read_as_they_were()
     assert_eq!(replied_to(&w, "om_m1").len(), 2, "the receipt and who took it");
 
     // As a binary before this one kept them (docs/adr/0025): an ask's card by its ask alone, a
-    // follow's reply by its key alone, a follow by `follow:<answer>`; no snapshot to read.
+    // follow's reply by its key alone and never queued, a follow by `follow:<answer>`; no snapshot to read.
     let db = rusqlite::Connection::open(&w.db).unwrap();
     let mut changed = 0;
     for old in [
@@ -90,6 +90,7 @@ async fn notices_and_follows_kept_before_each_notice_was_are_read_as_they_were()
          '$.sent.notice.Ask') IS NOT NULL",
         "UPDATE events SET data = json_remove(data, '$.sent.notice') WHERE kind = 'NoticeSent' AND \
          json_extract(data, '$.key') LIKE 'follow:%'",
+        "DELETE FROM events WHERE kind = 'Queued' AND json_extract(data, '$.key') LIKE 'follow:%'",
         "UPDATE events SET data = json_set(data, '$.key', 'follow:' || json_extract(data, '$.key')) WHERE kind = \
          'Followed'",
     ] {
@@ -98,7 +99,7 @@ async fn notices_and_follows_kept_before_each_notice_was_are_read_as_they_were()
         changed += n;
     }
     db.execute("DELETE FROM snapshots", []).unwrap();
-    assert_eq!(changed, 3, "the card, the reply, the follow");
+    assert_eq!(changed, 4, "the card, the reply and its queueing, the follow");
 
     let again = w.run();
     again.tick().await.unwrap();
