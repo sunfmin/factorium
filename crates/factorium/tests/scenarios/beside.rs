@@ -372,3 +372,44 @@ async fn a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again
     assert!(lines.iter().all(|l| l["red"].is_null()), "never recorded red: {lines:?}");
     assert_eq!(runs(&g), 2, "its gate ran again");
 }
+
+/// A move of `web`, `kind`, whose work dir cannot be made fails each try: doctor names it. Once
+/// it can be made, its next try runs `{long}` beside the ticks, its outcome not known yet, and
+/// doctor names the failure on until it ends, recorded as `recorded`.
+async fn named_until_its_next_try_ends(toml: &str, kind: &str, recorded: &str) {
+    let w = World::new();
+    let dir = w.dir.join("long");
+    declares(&w, &dir, toml).await;
+    let taken = w.names_taken(&format!("{kind}-web"));
+    lands_alone(&w).await;
+    let what = async || w.finding("failing:web").await.map(|f| f["what"].as_str().unwrap().to_string());
+    let named = |what: &Option<String>| what.as_deref().is_some_and(|s| s.contains(&format!("{kind}: orca")));
+    for _ in 0..5 {
+        if named(&what().await) {
+            break;
+        }
+        w.advance(1);
+        w.tick_alone().await;
+    }
+    assert!(named(&what().await), "its work dir cannot be made: {:?}", what().await);
+    taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    w.ticks_to(&dir.join("started")).await;
+    for _ in 0..2 {
+        w.advance(1);
+        w.tick_alone().await;
+        assert!(named(&what().await), "its next try runs on: {:?}", what().await);
+    }
+    ends(&w, &dir, recorded).await;
+    assert_eq!(what().await, None, "it ended");
+}
+
+#[tokio::test]
+async fn a_promotion_that_failed_is_named_until_its_next_try_running_beside_the_ticks_ends() {
+    named_until_its_next_try_ends("[gate]\nfast = \"true\"\nslow = \"{long}\"\n", "promotion", "Promoted").await;
+}
+
+#[tokio::test]
+async fn a_cut_that_failed_is_named_until_its_next_try_running_beside_the_ticks_ends() {
+    let toml = "[gate]\nfast = \"true\"\nslow = \"true\"\n\n[cut]\nsteps = [\"{long}\"]\n";
+    named_until_its_next_try_ends(toml, "cut", "CutMade").await;
+}

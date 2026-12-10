@@ -578,3 +578,18 @@ async fn a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_
     };
     assert_eq!((run["tip"].clone(), run["green"].clone()), (json!(moved), json!(true)), "{run}");
 }
+
+/// Idle work whose work dir cannot be made fails its start: doctor names it. The tick that
+/// starts it once it can names it no more: unlike a move's, an idle run's outcome is not its start's.
+#[tokio::test]
+async fn idle_work_that_could_not_start_is_named_until_a_tick_starts_it() {
+    let w = World::new();
+    declares(&w, &["echo ok".into()], 3600, 60).await;
+    let taken = w.names_taken("idle-web");
+    let what = async || w.finding("failing:web").await.map(|f| f["what"].as_str().unwrap().to_string());
+    assert!(!started(&w.tick().await.idle));
+    assert!(what().await.is_some_and(|s| s.contains("idle: orca")), "{:?}", what().await);
+    taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    assert!(started(&w.tick().await.idle));
+    assert_eq!(what().await, None, "its start went well");
+}
