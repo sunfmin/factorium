@@ -29,10 +29,14 @@ use crate::{Answer, App, LineDir, Refusal};
 
 pub use process::handed_lock;
 
-/// How one outcome of a tick's step joins a later tick's, and whether it is something done.
+/// Whether one outcome of a tick's step is something done.
 pub trait Outcome {
     /// It did something: a tick with it is logged, if its field is.
     fn did(&self) -> bool;
+}
+
+/// How one outcome of a tick's step joins a later tick's.
+pub trait Joins {
     /// Joined by what a later tick's step answered.
     fn then(&mut self, later: Self);
 }
@@ -41,16 +45,22 @@ impl<T> Outcome for Vec<T> {
     fn did(&self) -> bool {
         !self.is_empty()
     }
+}
+
+impl<T> Joins for Vec<T> {
     fn then(&mut self, later: Self) {
         self.extend(later);
     }
 }
 
-/// The latest there is.
 impl<T> Outcome for Option<T> {
     fn did(&self) -> bool {
         self.is_some()
     }
+}
+
+/// The latest there is.
+impl<T> Joins for Option<T> {
     fn then(&mut self, later: Self) {
         if later.is_some() {
             *self = later;
@@ -61,9 +71,6 @@ impl<T> Outcome for Option<T> {
 impl Outcome for bool {
     fn did(&self) -> bool {
         *self
-    }
-    fn then(&mut self, later: Self) {
-        *self |= later;
     }
 }
 
@@ -91,7 +98,7 @@ macro_rules! tick {
     };
     (@logged $e:expr) => { Outcome::did(&$e) };
     (@quiet $e:expr) => { false };
-    (@merged $into:expr, $later:expr) => { Outcome::then(&mut $into, $later) };
+    (@merged $into:expr, $later:expr) => { Joins::then(&mut $into, $later) };
     (@kept $into:expr, $later:expr) => { let _ = $later; };
 }
 
