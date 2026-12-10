@@ -836,6 +836,48 @@
       "test": "factorium::scenarios::stall::a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not",
       "hash": "dacb5ec48704761a",
       "reason": "holds a line job started within the bound counting as the line moving and one started before not; the other checks which waiting gates excuse a landing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends",
+      "hash": "6d1ef4594f8e486b",
+      "reason": "holds a queued message not retyped while the turn runs and typed once when it ends, on Claude Code and Codex; the other stops at queued and checks --now"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::before_its_harness_is_up_the_brief_is_held_and_what_comes_after_waits_on_it",
+      "hash": "bf1c20d01a69dd7a",
+      "reason": "holds nothing typed at the shell before the harness is up, a comment going into the brief, a tell refused not_up, later messages after the brief"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_known_dialog_is_dismissed_first_and_every_message_then_starts_a_turn_typed_once_as_its_sender_s",
+      "hash": "25e5cfeab7123fdf",
+      "reason": "holds a known dialog dismissed with Escape, then each kind of message typed once on one line and submitted with no finding"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red_sends_its_worker_to_the_watch",
+      "hash": "73173e030adadba6",
+      "reason": "holds a message Orca refuses recorded not_typed, refused to its sender per kind, never retried, a comment to a gone terminal saying gone; the other is an unknown dialog"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_message_an_unknown_dialog_takes_is_missed_and_its_worker_goes_to_the_watch_at_once",
+      "hash": "6bb78528ec6bbb5b",
+      "reason": "holds a message an unknown dialog takes marked missed with no key guessed and its worker waiting at once, the why naming sender and dialog"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_queued_message_the_session_took_since_is_submitted_and_one_taken_before_it_is_typed_again",
+      "hash": "feb42546fef3074b",
+      "reason": "holds a queued message taken since submitted without retyping and one matching words taken before typed again; the other lets one pass its bound"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_round_the_watch_s_session_missed_is_passed_again_on_the_next_look",
+      "hash": "f366bdd1b0c5cbae",
+      "reason": "holds a watch round missed behind a dialog passed again on the next look and then not again; the orca-no-answer test checks none"
     }
   ],
   "kept_files": [
