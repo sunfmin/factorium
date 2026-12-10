@@ -955,14 +955,6 @@
   "kept_files": [
     {
       "suite": "rust",
-      "file": "crates/domain/src/doctor.rs",
-      "prod_lines": 494,
-      "commits_90d": 39,
-      "commits_total": 39,
-      "reason": "Deep already: one input record (Seen) and three pure functions (findings, unstarted, no_daemon) hide every finding's rule, key, wording and fix; callers in the effect crate and tests (scenarios/stall.rs, admission.rs) only cross that interface. Its churn is each new finding added in its one home, which is the locality the module exists for; splitting it by finding would spread one concept over many shallow modules with the same interface."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/heavy.rs",
       "prod_lines": 489,
       "commits_90d": 58,
@@ -1032,6 +1024,14 @@
       "commits_90d": 57,
       "commits_total": 57,
       "reason": "the effect side of the issue noun: each issue command one App method over the domain's issue commands (issue.rs holds the rules); its churn is new issue features, each a method here, and a split by command would spread one concept over many shallow files"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/doctor.rs",
+      "prod_lines": 335,
+      "commits_90d": 89,
+      "commits_total": 89,
+      "reason": "already deep: one pure entry, findings(seen, settings, now), behind which every finding is computed from one read of state; its churn is new findings, each a few lines in the one place a finding belongs"
     }
   ],
   "kept_spans": [
