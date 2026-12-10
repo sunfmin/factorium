@@ -734,6 +734,66 @@
       "test": "factorium::scenarios::line::a_promoted_merge_of_the_base_promotes_up_to_what_it_merged_onto_or_itself",
       "hash": "7a88af28fd14aa63",
       "reason": "holds a promoted merge of a moved base promoting landings up to what it merged onto or itself, leaving later ones unpromoted; a different sequence from the failed-cut test"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_change_slimfit_lists_no_candidates_of_starts_no_picker_and_records_none_with_why",
+      "hash": "acee68497eb768ee",
+      "reason": "holds a change with no candidates starting no picker, answering none with a null picker and a ratchet without --picker, landing green; the no-record test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_reviewer_on_another_harness_that_fails_hands_the_review_to_claude_code_and_the_record_says_so",
+      "hash": "261aedc1e5944aa0",
+      "reason": "holds a failing codex reviewer falling back to Claude Code, fell_back naming codex and the comment saying so; the other's reviewer succeeds"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_picker_say_why_none",
+      "hash": "2ad8b3a84c763ab4",
+      "reason": "holds a picker still asked on an empty or refused listing with added source lines, its none recorded as --no-mutants naming picker and author"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_second_agent_that_answers_prose_twice_hands_the_question_to_the_next_harness",
+      "hash": "b275ff4ab43ba707",
+      "reason": "holds prose answered twice, or a failure on the second ask, handing the question to Claude Code with fell_back recorded; the other's agent answers JSON the second time"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::on_a_grouped_listing_a_pick_slimfit_lists_only_under_its_function_is_taken",
+      "hash": "77f53fe35296ca48",
+      "reason": "holds a pick listed only under its function taken through a --function listing, asked only when needed, an unlisted pick refused"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::an_opus_worker_s_mutants_are_picked_on_codex_grok_or_agy_and_the_record_names_it_and_its_model",
+      "hash": "83d8be8468aeccff",
+      "reason": "holds the picker on codex, grok or agy succeeding, the answer naming harness, model and tokens, its user dir holding only its login; the other's picker fails"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_diff_past_what_a_question_holds_leaves_out_its_largest_files_those_with_candidates_last",
+      "hash": "069f7491745341d4",
+      "reason": "holds a diff too large for one question leaving out its largest files by name, those with candidates last, for picker and reviewer"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_picker_on_another_harness_that_fails_hands_the_pick_to_claude_code_and_the_record_says_so",
+      "hash": "1c426542decec18f",
+      "reason": "holds a codex picker failing or at its limit falling back to Claude Code, the record and comment saying so; in the other stablehand picks no codex at all"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::picked_against_a_target_the_diff_listing_and_commands_are_of_the_range_since_it",
+      "hash": "0228faee20f0e2e8",
+      "reason": "holds picking against a target: the diff, the listing and the check, record and ratchet commands of the range since it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_picker_that_says_none_is_worth_one_answers_the_record_of_that",
+      "hash": "d5a9163a08008fdb",
+      "reason": "holds a picker's none given in a fenced json block on the normal listing taken as --no-mutants; the large-diff test asserts only what the question held"
     }
   ],
   "kept_files": [
