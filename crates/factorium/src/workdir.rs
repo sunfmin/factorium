@@ -253,7 +253,7 @@ impl Dirs {
             Some(identity) => {
                 let trash = self.data.trash().join(trash_name(dir));
                 match std::fs::create_dir_all(self.data.trash()).and_then(|()| std::fs::rename(dir, &trash)) {
-                    Ok(()) => Ending::Aside { identity, trash },
+                    Ok(()) => Ending::Aside { identity: Some(identity), trash },
                     Err(_) => Ending::Ended(self.host.orca().remove(dir)),
                 }
             }
@@ -273,8 +273,8 @@ pub(crate) enum Ending {
     /// Nothing: it ended so, removed or not.
     Ended(Result<(), String>),
     /// Renamed to `trash`, its files there; Orca lists it at its path, as `identity`, until it
-    /// is removed.
-    Aside { identity: String, trash: PathBuf },
+    /// is removed. No identity: only its files are left, a failed delete's.
+    Aside { identity: Option<String>, trash: PathBuf },
 }
 
 impl Ending {
@@ -286,7 +286,7 @@ impl Ending {
         match self {
             Ending::Ended(ended) => ended,
             Ending::Aside { identity, trash } => {
-                let removed = host.orca().remove_listed(&identity);
+                let removed = identity.map_or(Ok(()), |i| host.orca().remove_listed(&i));
                 let deleted = std::fs::remove_dir_all(&trash).map_err(|e| format!("{}: {e}", trash.display()));
                 removed.and(deleted)
             }
@@ -352,7 +352,7 @@ impl App {
     ) -> Result<(), String> {
         self.memory.lock().unwrap().work_dirs.remove(dir);
         let ending = self.dirs().set_aside(kind, checkout, dir, parts);
-        self.tree_ending(dir, ending, || ())
+        self.tree_ending(Some(dir), ending, || ())
     }
 
     /// Ends the tree that was at `dir`, set aside as `ending`, beside the ticks ([`Removing`]):
@@ -360,7 +360,7 @@ impl App {
     /// already, or not, is answered now, `after` run if it is.
     pub(crate) fn tree_ending(
         &self,
-        dir: &Path,
+        dir: Option<&Path>,
         ending: Ending,
         after: impl FnOnce() + Send + 'static,
     ) -> Result<(), String> {
@@ -368,7 +368,7 @@ impl App {
         let trash = trash.clone();
         let host = self.host.clone();
         let run = Task::blocking(move || ending.finish(&host).map(|()| after()));
-        self.beside_add(Work::Removing(Removing { dir: Some(dir.to_path_buf()), trash, run }));
+        self.beside_add(Work::Removing(Removing { dir: dir.map(Path::to_path_buf), trash, run }));
         Ok(())
     }
 
@@ -475,11 +475,8 @@ impl App {
             self.beside_find::<Removing, _>(|r| Some(r.trash.clone())).into_iter().collect();
         let left = std::fs::read_dir(self.data().trash()).into_iter().flatten().flatten().map(|e| e.path());
         for trash in left.filter(|t| !deleting.contains(t)) {
-            let at = trash.clone();
-            let run =
-                Task::blocking(move || std::fs::remove_dir_all(&at).map_err(|e| format!("{}: {e}", at.display())));
-            did.push(json!({ "trash": trash.display().to_string(), "deleting": true }));
-            self.beside_add(Work::Removing(Removing { dir: None, trash, run }));
+            did.push(json!({ "trash": trash, "deleting": true }));
+            let _ = self.tree_ending(None, Ending::Aside { identity: None, trash }, || ());
         }
         let used: BTreeSet<PathBuf> = {
             let mut m = self.memory.lock().unwrap();

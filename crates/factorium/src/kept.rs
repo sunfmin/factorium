@@ -172,7 +172,7 @@ impl App {
         // Beside the ticks: a landed worker's `target` may hold 100k files.
         let ending = self.dirs().aside(path);
         let (at, branch) = (path.to_path_buf(), st.branch.clone());
-        self.tree_ending(path, ending, move || git.forget(&at, &branch)).map_err(fail("orca"))
+        self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("orca"))
     }
 
     /// The worktree `issue`'s last attempt kept, holding work that is

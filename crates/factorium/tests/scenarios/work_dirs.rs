@@ -372,6 +372,21 @@ fn trash(w: &World) -> Vec<PathBuf> {
     entries.map(|e| e.path()).collect()
 }
 
+/// Orca's removal by identity of a tree whose dir is `named` holds until the scenario sends on
+/// what this answers; the other, its selector once it starts.
+fn removal_held(w: &World, named: &'static str) -> (std::sync::mpsc::Receiver<String>, std::sync::mpsc::Sender<()>) {
+    let (started, starts) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = std::sync::Mutex::new(released);
+    *w.host.orca.while_removing.lock().unwrap() = Some(Box::new(move |sel: &str| {
+        if sel.starts_with("identity:") && sel.contains(named) {
+            let _ = started.send(sel.to_string());
+            let _ = released.lock().unwrap().recv();
+        }
+    }));
+    (starts, release)
+}
+
 /// Seen 2026-12-11: deleting a Swift gate's `.build` (25k files) as a landing's work dir ended
 /// held a tick 58 s. Its end in the tick only sets it aside; its removal through Orca and its
 /// delete run beside the ticks, and the ticks go on while they take.
@@ -380,30 +395,12 @@ async fn a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_g
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    // Orca's removal of a work dir set aside holds until the scenario lets it end.
-    let (started, starts) = std::sync::mpsc::channel();
-    let (release, released) = std::sync::mpsc::channel::<()>();
-    let released = std::sync::Mutex::new(released);
-    *w.host.orca.while_removing.lock().unwrap() = Some(Box::new(move |sel: &str| {
-        if sel.starts_with("identity:") && sel.contains("landing-web") {
-            let _ = started.send(sel.to_string());
-            let _ = released.lock().unwrap().recv();
-        }
-    }));
+    let (starts, release) = removal_held(&w, "landing-web");
     one_done(&w).await;
     w.gated().await;
     let at = line_dirs(&w).into_iter().map(|(p, ..)| p).next().expect("its work dir");
     // Each tick ends however long the removal takes: the finish, then the push, then it lands.
-    let landed = bounded("a landing", async {
-        loop {
-            let t = w.tick_alone().await;
-            if !t.landed.is_empty() {
-                return t;
-            }
-            tokio::time::sleep(crate::fixture::LOOK).await;
-        }
-    })
-    .await;
+    let landed = w.until_landed().await;
     assert!(landed.landed.iter().any(|l| l["landed"] == "web#1"), "{:?}", landed.landed);
     let removing = starts.try_recv().expect("its removal through Orca runs");
     assert!(removing.starts_with("identity:"), "by its identity, never its path: {removing}");
@@ -472,28 +469,11 @@ async fn a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_w
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    let (started, starts) = std::sync::mpsc::channel();
-    let (release, released) = std::sync::mpsc::channel::<()>();
-    let released = std::sync::Mutex::new(released);
-    *w.host.orca.while_removing.lock().unwrap() = Some(Box::new(move |sel: &str| {
-        if sel.starts_with("identity:") && sel.contains("web-1-1") {
-            let _ = started.send(sel.to_string());
-            let _ = released.lock().unwrap().recv();
-        }
-    }));
+    let (starts, release) = removal_held(&w, "web-1-1");
     one_done(&w).await;
     let tree = crate::fixture::worktree(&worker(&w.app).await);
     w.gated().await;
-    let landed = bounded("a landing", async {
-        loop {
-            let t = w.tick_alone().await;
-            if !t.landed.is_empty() {
-                return t;
-            }
-            tokio::time::sleep(crate::fixture::LOOK).await;
-        }
-    })
-    .await;
+    let landed = w.until_landed().await;
     assert!(landed.landed.iter().any(|l| l["landed"] == "web#1"), "{:?}", landed.landed);
     // The tick that landed it ended while its worktree's removal runs.
     starts.recv_timeout(STUCK).expect("its worktree's removal through Orca runs");
