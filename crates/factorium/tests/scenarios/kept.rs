@@ -725,18 +725,6 @@ async fn left_holding_a_comparison(w: &World) -> (PathBuf, PathBuf) {
 }
 
 #[tokio::test]
-async fn discard_removes_a_clean_detached_nested_worktree_at_a_proving_commit_in_one_call() {
-    let w = World::new();
-    let (old, inner) = left_holding_a_comparison(&w).await;
-    let discarded = w.app.discard_orphaned(&old).await.unwrap();
-    assert_eq!(discarded["abandoned"], "factorium/web-1-1-abandoned", "{discarded}");
-    assert!(!old.exists() && !inner.exists(), "both go");
-    let repo = w.dir.join("repos").join("web");
-    let listed = w.git(&repo, &["worktree", "list", "--porcelain"]).unwrap();
-    assert!(!listed.contains(".slimfit"), "git forgets the nested one: {listed}");
-}
-
-#[tokio::test]
 async fn a_nested_worktree_with_changes_not_committed_is_kept_and_doctor_names_it() {
     let w = World::new();
     let (old, inner) = left_holding_a_comparison(&w).await;
@@ -765,10 +753,13 @@ async fn a_nested_worktree_with_changes_not_committed_is_kept_and_doctor_names_i
     let refused = w.app.discard_orphaned(&old).await.unwrap_err();
     assert!(refused.message.contains("before: it is on branch `mine`, not detached"), "{refused:?}");
 
-    // Back at the landed commit, detached and clean, discard goes through.
+    // Back at the landed commit, detached and clean, discard goes through in one call.
     w.git(&inner, &["switch", "--quiet", "--detach", "origin/proving"]).unwrap();
-    w.app.discard_orphaned(&old).await.unwrap();
-    assert!(!old.exists());
+    let discarded = w.app.discard_orphaned(&old).await.unwrap();
+    assert_eq!(discarded["abandoned"], "factorium/web-1-1-abandoned", "{discarded}");
+    assert!(!old.exists() && !inner.exists(), "both go");
+    let listed = w.git(&repo, &["worktree", "list", "--porcelain"]).unwrap();
+    assert!(!listed.contains(".slimfit"), "git forgets the nested one: {listed}");
 }
 
 #[tokio::test]

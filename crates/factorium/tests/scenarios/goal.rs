@@ -268,25 +268,32 @@ async fn a_worker_filing_from_a_goal_s_issue_says_whether_it_is_part_of_it() {
     w.app.worker_file(worker, "api", "more", "body", filing(None)).await.unwrap();
 }
 
+/// `goal` as the command line reads it: each subcommand and its arguments.
 #[tokio::test]
 async fn an_issue_is_of_one_goal_or_none() {
+    use crate::manual::cli::Cli;
+    use clap::Parser;
     let w = World::new();
     w.checkout("web").await;
     for t in ["one", "two", "three"] {
         file(&w, "web", t, &[]).await;
     }
-    refused(w.app.goal_add(" ", WORDS, &[]).await, "no_name");
-    refused(w.app.goal_add("登录页", "", &[]).await, "no_words");
-    refused(w.app.goal_add("登录页", WORDS, &[part("web#9")]).await, "no_issue");
-    w.app.goal_add("登录页", WORDS, &[part("web#1")]).await.unwrap();
-    let other = w.app.goal_add("首页", WORDS, &[]).await.unwrap();
+    let goal = |args: &[&str]| {
+        let line = ["factorium", "goal"].iter().chain(args);
+        Cli::try_parse_from(line).unwrap().command.answer(&w.app, &factorium::Caller::Owner)
+    };
+    refused(goal(&["add", " ", "--words", WORDS]).await, "no_name");
+    refused(goal(&["add", "登录页", "--words", ""]).await, "no_words");
+    refused(goal(&["add", "登录页", "--words", WORDS, "web#9"]).await, "no_issue");
+    goal(&["add", "登录页", "--words", WORDS, "web#1"]).await.unwrap();
+    let other = goal(&["add", "首页", "--words", WORDS]).await.unwrap();
     assert_eq!((&other["goal"], &other["state"]), (&json!(2), &json!("open")), "no issue yet, not done: {other}");
-    refused(w.app.goal_put(2, &[part("web#2"), part("web#1")]).await, "other_goal");
-    assert_eq!(w.app.goal_show(2).await.unwrap()["of"], 0, "all or none");
-    w.app.goal_take(1, &["web#1".to_string().try_into().unwrap()]).await.unwrap();
-    refused(w.app.goal_take(1, &["web#1".to_string().try_into().unwrap()]).await, "not_in_goal");
-    w.app.goal_put(2, &[part("web#1: 首页更快")]).await.unwrap();
-    w.app.goal_put(2, &[part("web#1")]).await.unwrap();
+    refused(goal(&["put", "2", "web#2", "web#1"]).await, "other_goal");
+    assert_eq!(goal(&["show", "2"]).await.unwrap()["of"], 0, "all or none");
+    assert_eq!(goal(&["take", "1", "web#1"]).await.unwrap()["of"], 0, "taken out");
+    refused(goal(&["take", "1", "web#1"]).await, "not_in_goal");
+    goal(&["put", "2", "web#1: 首页更快"]).await.unwrap();
+    goal(&["put", "2", "web#1"]).await.unwrap();
     assert_eq!(w.app.issue_show("web", 1).await.unwrap()["goal"]["sees"], "首页更快", "its line stays");
 
     let open = || Open { checkout: "web".into(), title: "four".into(), body: "body".into(), ..Open::default() };
@@ -295,14 +302,17 @@ async fn an_issue_is_of_one_goal_or_none() {
     let filed = w.app.issue_file(open(), &[], None, Some((2, Some("搜索框".into())))).await.unwrap();
     assert_eq!(filed["goal"], json!({ "goal": 2, "name": "首页", "sees": "搜索框" }));
 
-    let edited = w.app.goal_edit(2, Some("新首页"), None).await.unwrap();
+    let edited = goal(&["edit", "2", "--name", "新首页"]).await.unwrap();
     assert_eq!((&edited["name"], &edited["words"]), (&json!("新首页"), &json!(WORDS)));
-    refused(w.app.goal_drop(2, " ").await, "no_reason");
-    let dropped = w.app.goal_drop(2, "改主意了").await.unwrap();
+    let edited = goal(&["edit", "2", "--words", "首页要快"]).await.unwrap();
+    assert_eq!((&edited["name"], &edited["words"]), (&json!("新首页"), &json!("首页要快")));
+    refused(goal(&["drop", "2", "--why", " "]).await, "no_reason");
+    let dropped = goal(&["drop", "2", "--why", "改主意了"]).await.unwrap();
     assert_eq!((&dropped["state"], &dropped["dropped"]["why"]), (&json!("dropped"), &json!("改主意了")));
-    refused(w.app.goal_put(2, &[part("web#2")]).await, "dropped");
-    w.app.goal_put(1, &[part("web#1")]).await.unwrap();
-    assert_eq!(issues_of(&w.app.goal_list(false).await.unwrap()), [1]);
+    refused(goal(&["put", "2", "web#2"]).await, "dropped");
+    goal(&["put", "1", "web#1"]).await.unwrap();
+    assert_eq!(issues_of(&goal(&["list"]).await.unwrap()), [1]);
+    assert_eq!(issues_of(&goal(&["list", "--all"]).await.unwrap()), [1, 2], "the dropped one too");
     for bad in ["web", "web#0", "#1: x", "web#1x"] {
         assert!(bad.parse::<Part>().is_err(), "{bad}");
     }

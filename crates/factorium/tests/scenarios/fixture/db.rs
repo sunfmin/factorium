@@ -86,6 +86,24 @@ impl World {
         );
     }
 
+    /// Each human item's notice sent as a binary before each notice was kept it (ADR 0025):
+    /// its send by its key alone, never queued; no snapshot to read.
+    pub fn human_notices_kept_before_each_notice_was(&self) {
+        let db = self.sql();
+        let stripped = db
+            .execute(
+                "UPDATE events SET data = json_remove(data, '$.sent.notice') WHERE kind = 'NoticeSent' \
+                 AND json_extract(data, '$.key') LIKE 'human:%'",
+                [],
+            )
+            .unwrap();
+        let unqueued = db
+            .execute("DELETE FROM events WHERE kind = 'Queued' AND json_extract(data, '$.key') LIKE 'human:%'", [])
+            .unwrap();
+        assert!(stripped > 0 && unqueued > 0, "{stripped} sent, {unqueued} queued");
+        db.execute("DELETE FROM snapshots", []).unwrap();
+    }
+
     /// Each line has a snapshot kept by code `code` that says it last moved
     /// at `moved`, ms, and holds nothing.
     pub fn line_snapshots_kept_by(&self, code: &str, moved: i64) {

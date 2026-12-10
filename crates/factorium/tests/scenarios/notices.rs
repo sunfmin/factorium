@@ -341,6 +341,13 @@ async fn a_human_item_of_a_report_is_sent_once() {
     assert!(acts(&human[0].1).is_empty(), "it names no issue: no act");
     w.tick().await;
     assert_eq!(cards(&w).iter().filter(|(_, c)| text(c).contains("buy more Codex credit")).count(), 1);
+
+    // As a binary before each notice was kept (docs/adr/0025): its send by its key alone, never
+    // queued. It is read as a human item's card still, and not sent again.
+    w.human_notices_kept_before_each_notice_was();
+    w.tick().await;
+    assert_eq!(cards(&w).iter().filter(|(_, c)| text(c).contains("buy more Codex credit")).count(), 1);
+    assert_eq!(w.doctor().await["notices"]["sent"], json!(1), "a card, as it was");
 }
 
 /// How many times the failing notice whose key opens with `key` was tried, if one fails.

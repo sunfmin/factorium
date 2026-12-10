@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 26179,
-      "test_lines": 27250,
-      "tests": 887,
+      "prod_lines": 26233,
+      "test_lines": 27482,
+      "tests": 894,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16098,
+      "covered_lines": 16158,
       "uncovered_lines": 107
     }
   },
@@ -680,17 +680,279 @@
       "test": "factorium::scenarios::idle::idle_work_left_without_every_or_limit_runs_once_a_day_within_an_hour",
       "hash": "dadd0590d1322b63",
       "reason": "A pure test of [idle]'s defaults (share 0.04): the manual test asserts the help names every key, not the default values; it runs in milliseconds."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_failed_cut_is_a_finding_and_waits_for_a_new_promotion",
+      "hash": "edcd0ae7b4b90bb9",
+      "reason": "holds a cut failing its retry too: a finding naming both tries, no third try, no tag, cut again once a fixed tip is promoted; the other's retry passes"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_conflicting_only_in_a_regenerated_record_is_promoted_with_the_gates_record",
+      "hash": "93e5f7308ff09544",
+      "reason": "holds a moved base conflicting only in a regenerated record taking proving's copy, amended with the gate's record; the other checks a merge red at its fast gate"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted",
+      "hash": "b8f9f69dc8e45da4",
+      "reason": "holds a moved base merged (both parents, the merge subject), gated by both gates and recorded with base, onto and commits; the push-past-bound test checks none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red",
+      "hash": "0f7b94c0550e735d",
+      "reason": "holds a moved base's merge red at its fast gate turning promotion red, pushing nothing, not retried; the promote-by-hand test never stages it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_that_does_not_merge_into_proving_turns_promotion_red_and_stays",
+      "hash": "3fa619f9f0fdf55b",
+      "reason": "holds a conflicting moved base: promotion red naming the file, nothing pushed, a doctor finding, not retried on the same tip; the held-merge test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_gate_step_reading_the_tracker_answers_the_same_under_worker_gate_as_in_the_landing",
+      "hash": "160abf038e94a291",
+      "reason": "holds a gate step reading the tracker answering the same under worker gate as in the landing; the promote-by-hand refusal test never touches it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0",
+      "hash": "3c084e891c35eb41",
+      "reason": "holds the retry boundary (not due at 14, due at 15) and that cut_retry 0 never makes a failed cut due; the scenario uses its default retry"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_failed_cut_waits_for_a_newer_promotion",
+      "hash": "1c5c110e9e4d84c6",
+      "reason": "holds that the same commit promoted again keeps the failed cut and only a newer one clears it; the scenario never promotes the same commit twice"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_promoted_merge_of_the_base_promotes_up_to_what_it_merged_onto_or_itself",
+      "hash": "7a88af28fd14aa63",
+      "reason": "holds a promoted merge of a moved base promoting landings up to what it merged onto or itself, leaving later ones unpromoted; a different sequence from the failed-cut test"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_change_slimfit_lists_no_candidates_of_starts_no_picker_and_records_none_with_why",
+      "hash": "acee68497eb768ee",
+      "reason": "holds a change with no candidates starting no picker, answering none with a null picker and a ratchet without --picker, landing green; the no-record test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_reviewer_on_another_harness_that_fails_hands_the_review_to_claude_code_and_the_record_says_so",
+      "hash": "261aedc1e5944aa0",
+      "reason": "holds a failing codex reviewer falling back to Claude Code, fell_back naming codex and the comment saying so; the other's reviewer succeeds"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_picker_say_why_none",
+      "hash": "2ad8b3a84c763ab4",
+      "reason": "holds a picker still asked on an empty or refused listing with added source lines, its none recorded as --no-mutants naming picker and author"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_second_agent_that_answers_prose_twice_hands_the_question_to_the_next_harness",
+      "hash": "b275ff4ab43ba707",
+      "reason": "holds prose answered twice, or a failure on the second ask, handing the question to Claude Code with fell_back recorded; the other's agent answers JSON the second time"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::on_a_grouped_listing_a_pick_slimfit_lists_only_under_its_function_is_taken",
+      "hash": "77f53fe35296ca48",
+      "reason": "holds a pick listed only under its function taken through a --function listing, asked only when needed, an unlisted pick refused"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::an_opus_worker_s_mutants_are_picked_on_codex_grok_or_agy_and_the_record_names_it_and_its_model",
+      "hash": "83d8be8468aeccff",
+      "reason": "holds the picker on codex, grok or agy succeeding, the answer naming harness, model and tokens, its user dir holding only its login; the other's picker fails"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_diff_past_what_a_question_holds_leaves_out_its_largest_files_those_with_candidates_last",
+      "hash": "069f7491745341d4",
+      "reason": "holds a diff too large for one question leaving out its largest files by name, those with candidates last, for picker and reviewer"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_picker_on_another_harness_that_fails_hands_the_pick_to_claude_code_and_the_record_says_so",
+      "hash": "1c426542decec18f",
+      "reason": "holds a codex picker failing or at its limit falling back to Claude Code, the record and comment saying so; in the other stablehand picks no codex at all"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::picked_against_a_target_the_diff_listing_and_commands_are_of_the_range_since_it",
+      "hash": "0228faee20f0e2e8",
+      "reason": "holds picking against a target: the diff, the listing and the check, record and ratchet commands of the range since it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_picker_that_says_none_is_worth_one_answers_the_record_of_that",
+      "hash": "d5a9163a08008fdb",
+      "reason": "holds a picker's none given in a fenced json block on the normal listing taken as --no-mutants; the large-diff test asserts only what the question held"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_line_unmoved_past_the_stall_bound_goes_to_the_watch_for_each_landing_and_doctor_shows_each_place",
+      "hash": "f1a4ac67a524c6a0",
+      "reason": "holds doctor showing three waiting landings in their places, each its own stall past the bound, stacked gates in a busy queue no stall, all three landing in one push"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_landing_whose_gate_waited_past_the_stall_bound_and_just_ended_green_is_no_stall",
+      "hash": "7b6d4704c91404f1",
+      "reason": "holds a gate that waited past the bound and just ended green being no stall, and one only if no tick lands it within the bound after"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_landing_whose_gate_waits_in_a_queue_that_starts_nothing_is_the_queues_finding_alone",
+      "hash": "150a718e257dd88c",
+      "reason": "holds a landing behind a forgotten queue entry raising only the queue's finding; in the other no gate is asked for and the landing is its own finding"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_line_snapshot_this_code_kept_is_read_and_one_older_code_kept_is_folded_again",
+      "hash": "db5d2d8ce2a69aca",
+      "reason": "holds a line snapshot older code kept folded again from events and one this code kept read as kept; the gate-priority test never touches it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_worker_hung_in_an_open_turn_past_the_silent_bound_goes_to_the_watch_and_lands_once_restarted",
+      "hash": "8fa668eeb83adadf",
+      "reason": "holds a worker working while CPU or screen moves, hung only past 30 idle minutes with a finding, landing after the watch restarts it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_a_tick_gates_it",
+      "hash": "101d11b6c5abe748",
+      "reason": "holds a landing with no gate asked a finding only past the bound, none while its checkout is held, cleared once landed; the terminal test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not",
+      "hash": "dacb5ec48704761a",
+      "reason": "holds a line job started within the bound counting as the line moving and one started before not; the other checks which waiting gates excuse a landing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends",
+      "hash": "6d1ef4594f8e486b",
+      "reason": "holds a queued message not retyped while the turn runs and typed once when it ends, on Claude Code and Codex; the other stops at queued and checks --now"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::before_its_harness_is_up_the_brief_is_held_and_what_comes_after_waits_on_it",
+      "hash": "bf1c20d01a69dd7a",
+      "reason": "holds nothing typed at the shell before the harness is up, a comment going into the brief, a tell refused not_up, later messages after the brief"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_known_dialog_is_dismissed_first_and_every_message_then_starts_a_turn_typed_once_as_its_sender_s",
+      "hash": "25e5cfeab7123fdf",
+      "reason": "holds a known dialog dismissed with Escape, then each kind of message typed once on one line and submitted with no finding"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red_sends_its_worker_to_the_watch",
+      "hash": "73173e030adadba6",
+      "reason": "holds a message Orca refuses recorded not_typed, refused to its sender per kind, never retried, a comment to a gone terminal saying gone; the other is an unknown dialog"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_message_an_unknown_dialog_takes_is_missed_and_its_worker_goes_to_the_watch_at_once",
+      "hash": "6bb78528ec6bbb5b",
+      "reason": "holds a message an unknown dialog takes marked missed with no key guessed and its worker waiting at once, the why naming sender and dialog"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_queued_message_the_session_took_since_is_submitted_and_one_taken_before_it_is_typed_again",
+      "hash": "feb42546fef3074b",
+      "reason": "holds a queued message taken since submitted without retyping and one matching words taken before typed again; the other lets one pass its bound"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_round_the_watch_s_session_missed_is_passed_again_on_the_next_look",
+      "hash": "f366bdd1b0c5cbae",
+      "reason": "holds a watch round missed behind a dialog passed again on the next look and then not again; the orca-no-answer test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_worktree_s_life_from_start_to_close_is_a_behaviour_of_its_model",
+      "hash": "562aeadeaf0a5dbd",
+      "reason": "holds each step of a worktree's life recorded as a model-state trace and the landed worktree going; the no-slimfit-record test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_landed_worktree_holding_a_nested_one_with_work_stays_and_doctor_names_it",
+      "hash": "40023b9d01d24a62",
+      "reason": "holds a landed worktree holding a nested one with uncommitted work kept and named by doctor; the terminal-closing test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::doctor_finds_a_worktree_no_open_issue_owns_and_discard_fixes_it",
+      "hash": "7ba8d679666868d8",
+      "reason": "holds a closed issue's worktree Orca would not remove found by doctor and discarded, its work on the abandoned branch, the finding cleared"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_tick_during_a_start_over_starts_no_worker_in_the_worktree_it_removes",
+      "hash": "7fdd3d05b78058e5",
+      "reason": "holds a tick run during a start-over starting no worker in the worktree it removes, the next starting afresh, the work on the abandoned branch"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::discarding_an_older_attempt_s_worktree_names_that_attempt_and_its_kept_branch",
+      "hash": "1425eef7824c8708",
+      "reason": "holds discarding an earlier attempt's worktree while a later runs commenting on that attempt and its kept branch; the other's comment is a start-over's"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::starting_over_with_the_proving_tip_unread_discards_the_worktree_and_keeps_its_branch",
+      "hash": "bf57c2d82ee58ca5",
+      "reason": "holds start-over with the tip unread discarding the worktree, keeping an abandoned branch named in its comment, the next start making a new one"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_start_that_failed_after_taking_the_issue_still_resumes_the_kept_worktree",
+      "hash": "3a443059d73b2a48",
+      "reason": "holds a start failing after taking the issue (Orca refuses the session) still resuming the kept worktree; the other refuses before taking anything"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::closing_an_issue_removes_its_kept_worktree_and_keeps_its_branch",
+      "hash": "984563a7a5f1f63d",
+      "reason": "holds closing with the tip readable: the worktree removed, committed and uncommitted work on the abandoned branch, the original deleted, a comment naming it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::closing_an_issue_waiting_for_a_human_removes_the_worktree_it_kept",
+      "hash": "64b53ff1b7d058a0",
+      "reason": "holds a worktree kept while its issue waits for a human removed on close with exactly one comment; the other closes a working issue"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::closing_with_the_proving_tip_unread_removes_the_worktree_and_keeps_its_branch",
+      "hash": "37aab1bd644defca",
+      "reason": "holds closing with the tip unread still removing the worktree and keeping an abandoned branch; the refused-close test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_start_under_way_is_no_doctor_finding",
+      "hash": "053d259da4d4f15f",
+      "reason": "holds doctor in another process naming no orphan while a start opens its session, its worktree made but no worker recorded"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_discard_between_a_closed_start_s_record_and_its_last_look_leaves_the_worktree",
+      "hash": "2b830b013e1db27e",
+      "reason": "holds a discard between a closed start's record and its last look refused not_orphaned, the start then ending its worker; the other has the daemon die there"
     }
   ],
   "kept_files": [
-    {
-      "suite": "rust",
-      "file": "crates/domain/src/doctor.rs",
-      "prod_lines": 494,
-      "commits_90d": 39,
-      "commits_total": 39,
-      "reason": "Deep already: one input record (Seen) and three pure functions (findings, unstarted, no_daemon) hide every finding's rule, key, wording and fix; callers in the effect crate and tests (scenarios/stall.rs, admission.rs) only cross that interface. Its churn is each new finding added in its one home, which is the locality the module exists for; splitting it by finding would spread one concept over many shallow modules with the same interface."
-    },
     {
       "suite": "rust",
       "file": "crates/factorium/src/heavy.rs",
@@ -754,6 +1016,30 @@
       "commits_90d": 92,
       "commits_total": 92,
       "reason": "Kept (207 prod lines when deepened by factorium#93, 437 now). line.rs is the line's pass and its two owner moves; each move's parts live in line/ (cut, fetch, moves, mutants, push, stack) since #540 and #668. What stays is what the moves share: lines(), the pass over the checkouts; carry, one move's start; gate_move/gate_finish/gate_ended, a gate's run and end for landings and promotions alike; check_waiting/not_merging/red, a landing's merge check and its red; promote_tip/promote_gated, a promotion: a base moved outside merged into proving, its gate, the regenerated records amended, its push. The growth is features of those moves, each landing its rules in a submodule with only its call here. Callers use lines(), promote(), cut() and the beside hooks; no test reaches past promote() and tick(). A line/promote.rs would move the promotion's two private steps out of the module whose gate run they share, not deepen it."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/issues.rs",
+      "prod_lines": 578,
+      "commits_90d": 57,
+      "commits_total": 57,
+      "reason": "the effect side of the issue noun: each issue command one App method over the domain's issue commands (issue.rs holds the rules); its churn is new issue features, each a method here, and a split by command would spread one concept over many shallow files"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/doctor.rs",
+      "prod_lines": 335,
+      "commits_90d": 89,
+      "commits_total": 89,
+      "reason": "already deep: one pure entry, findings(seen, settings, now), behind which every finding is computed from one read of state; its churn is new findings, each a few lines in the one place a finding belongs"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/doctor.rs",
+      "prod_lines": 320,
+      "commits_90d": 78,
+      "commits_total": 78,
+      "reason": "the effect side of doctor: one read of the store and host (seen) feeding the pure findings, and the owner's view of them; its churn follows each new finding's input, which belongs beside the read that gathers it"
     }
   ],
   "kept_spans": [
@@ -778,8 +1064,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 344,
-      "test_seconds": 539.993
+      "uncovered_lines": 328,
+      "test_seconds": 538.925
     }
   }
 }
