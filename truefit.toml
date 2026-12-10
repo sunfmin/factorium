@@ -942,7 +942,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "dd6a7bb81b2aa63d65f50234e3dbde914bd866dc"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::landings, App::stack_start, App::stack_merged, merge_each, merge_onto" },
