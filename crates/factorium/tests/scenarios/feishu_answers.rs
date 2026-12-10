@@ -168,6 +168,21 @@ async fn another_operator_a_repeated_event_an_unknown_act_and_a_stale_button_cha
     let t = w.tick().await;
     assert!(t.heard.iter().any(|h| h["ignored"] == "handled already"), "{:?}", t.heard);
     assert_eq!(w.host.lark.lock().unwrap().answered.len(), answers, "not answered again");
+
+    // A step that fails after another ran: what ran is said before why the rest did not.
+    w.disk_refuses("IssueReadied", true);
+    w.feed(TAPS, &tap("e4", &msgs[1], json!({"act": "comment_ready", "issue": "web#2"}), Some("go on")));
+    let t = w.tick().await;
+    w.disk_refuses("IssueReadied", false);
+    let refused: Vec<_> = t.heard.iter().filter_map(|h| h["refused"].as_str()).collect();
+    assert!(
+        refused.len() == 1 && refused[0].starts_with("没有做：已转给 web#2；") && refused[0].contains("disk"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        (issue(&w, 2).await["status"].clone(), comments(&w, 2).await),
+        (json!("waiting_for_human"), vec!["go on".into()])
+    );
 }
 
 #[tokio::test]
