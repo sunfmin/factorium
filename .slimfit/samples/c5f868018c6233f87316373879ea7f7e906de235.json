@@ -1,0 +1,46 @@
+{
+  "tip": "c5f868018c6233f87316373879ea7f7e906de235",
+  "from": "128efc397219357cac3f3a19a752800ca44503e3",
+  "pool": 58,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/cut.rs:108:9: replace App::cut_base -> Answer<Did> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/data.rs:106:9: replace Data::trash -> PathBuf with Default::default()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:163:9: replace App::release_worker -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:252:24: replace match guard !dir.exists() with false in Dirs::aside",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:248:9: replace Dirs::aside -> Ending with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/orca.rs:188:9: replace Orca<'_>::remove_listed -> Result<(), String> with Ok(())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:248:89: replace == with != in Dirs::aside",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:340:9: replace App::work_dir_done -> Result<(), String> with Ok(())",
+        "outcome": "killed"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

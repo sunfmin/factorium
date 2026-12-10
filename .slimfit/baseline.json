@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 26233,
-      "test_lines": 27482,
-      "tests": 894,
+      "prod_lines": 26354,
+      "test_lines": 27623,
+      "tests": 897,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16158,
+      "covered_lines": 16247,
       "uncovered_lines": 107
     }
   },
@@ -1042,15 +1042,12 @@
       "reason": "the effect side of doctor: one read of the store and host (seen) feeding the pure findings, and the owner's view of them; its churn follows each new finding's input, which belongs beside the read that gathers it"
     }
   ],
-  "kept_spans": [
+  "kept_mutants": [
     {
       "suite": "rust",
-      "file": "crates/factorium/src/line/cut.rs",
-      "start": 249,
-      "end": 254,
-      "function": "App::cuts_finished (closure)",
-      "hash": "b6128c25c02d0b85",
-      "reason": "Runs only when the SQLite store refuses to record a cut's finish that ended beside the ticks: it puts the finish back beside the ticks for the next tick and, the store failing, every other ended finish not yet recorded. No fixture makes the store refuse a write, and none can without a fault seam in App's submit used by nothing else; a fast test could reach these lines only through such a seam built for them."
+      "mutant": "crates/factorium/src/workdir.rs: replace match guard !dir.exists() with false in Dirs::aside",
+      "hash": "be7a360d9efe588a",
+      "reason": "Equivalent for every answer Orca gives: a worktree Orca lists whose dir is gone, sent to the other arm, fails its rename and is removed by path, and Orca 'worktree rm --worktree path:<gone> --force' forgets it and git deregisters it just as removal by identity does (measured 2026-12-11 on a probe worktree moved away). The scenarios' Orca lists no gone dir. The arm stays: it removes by identity, which reports an Orca failure that Orca::remove hides for a gone dir."
     }
   ],
   "kept_levels": [
@@ -1064,8 +1061,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 328,
-      "test_seconds": 538.925
+      "uncovered_lines": 332,
+      "test_seconds": 616.165
     }
   }
 }
