@@ -794,6 +794,48 @@
       "test": "factorium::scenarios::pick::a_picker_that_says_none_is_worth_one_answers_the_record_of_that",
       "hash": "d5a9163a08008fdb",
       "reason": "holds a picker's none given in a fenced json block on the normal listing taken as --no-mutants; the large-diff test asserts only what the question held"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_line_unmoved_past_the_stall_bound_goes_to_the_watch_for_each_landing_and_doctor_shows_each_place",
+      "hash": "f1a4ac67a524c6a0",
+      "reason": "holds doctor showing three waiting landings in their places, each its own stall past the bound, stacked gates in a busy queue no stall, all three landing in one push"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_landing_whose_gate_waited_past_the_stall_bound_and_just_ended_green_is_no_stall",
+      "hash": "7b6d4704c91404f1",
+      "reason": "holds a gate that waited past the bound and just ended green being no stall, and one only if no tick lands it within the bound after"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_landing_whose_gate_waits_in_a_queue_that_starts_nothing_is_the_queues_finding_alone",
+      "hash": "150a718e257dd88c",
+      "reason": "holds a landing behind a forgotten queue entry raising only the queue's finding; in the other no gate is asked for and the landing is its own finding"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_line_snapshot_this_code_kept_is_read_and_one_older_code_kept_is_folded_again",
+      "hash": "db5d2d8ce2a69aca",
+      "reason": "holds a line snapshot older code kept folded again from events and one this code kept read as kept; the gate-priority test never touches it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_worker_hung_in_an_open_turn_past_the_silent_bound_goes_to_the_watch_and_lands_once_restarted",
+      "hash": "8fa668eeb83adadf",
+      "reason": "holds a worker working while CPU or screen moves, hung only past 30 idle minutes with a finding, landing after the watch restarts it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_a_tick_gates_it",
+      "hash": "101d11b6c5abe748",
+      "reason": "holds a landing with no gate asked a finding only past the bound, none while its checkout is held, cleared once landed; the terminal test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not",
+      "hash": "dacb5ec48704761a",
+      "reason": "holds a line job started within the bound counting as the line moving and one started before not; the other checks which waiting gates excuse a landing"
     }
   ],
   "kept_files": [
