@@ -878,6 +878,78 @@
       "test": "factorium::scenarios::outbox::a_round_the_watch_s_session_missed_is_passed_again_on_the_next_look",
       "hash": "f366bdd1b0c5cbae",
       "reason": "holds a watch round missed behind a dialog passed again on the next look and then not again; the orca-no-answer test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_worktree_s_life_from_start_to_close_is_a_behaviour_of_its_model",
+      "hash": "562aeadeaf0a5dbd",
+      "reason": "holds each step of a worktree's life recorded as a model-state trace and the landed worktree going; the no-slimfit-record test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_landed_worktree_holding_a_nested_one_with_work_stays_and_doctor_names_it",
+      "hash": "40023b9d01d24a62",
+      "reason": "holds a landed worktree holding a nested one with uncommitted work kept and named by doctor; the terminal-closing test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::doctor_finds_a_worktree_no_open_issue_owns_and_discard_fixes_it",
+      "hash": "7ba8d679666868d8",
+      "reason": "holds a closed issue's worktree Orca would not remove found by doctor and discarded, its work on the abandoned branch, the finding cleared"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_tick_during_a_start_over_starts_no_worker_in_the_worktree_it_removes",
+      "hash": "7fdd3d05b78058e5",
+      "reason": "holds a tick run during a start-over starting no worker in the worktree it removes, the next starting afresh, the work on the abandoned branch"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::discarding_an_older_attempt_s_worktree_names_that_attempt_and_its_kept_branch",
+      "hash": "1425eef7824c8708",
+      "reason": "holds discarding an earlier attempt's worktree while a later runs commenting on that attempt and its kept branch; the other's comment is a start-over's"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::starting_over_with_the_proving_tip_unread_discards_the_worktree_and_keeps_its_branch",
+      "hash": "bf57c2d82ee58ca5",
+      "reason": "holds start-over with the tip unread discarding the worktree, keeping an abandoned branch named in its comment, the next start making a new one"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_start_that_failed_after_taking_the_issue_still_resumes_the_kept_worktree",
+      "hash": "3a443059d73b2a48",
+      "reason": "holds a start failing after taking the issue (Orca refuses the session) still resuming the kept worktree; the other refuses before taking anything"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::closing_an_issue_removes_its_kept_worktree_and_keeps_its_branch",
+      "hash": "984563a7a5f1f63d",
+      "reason": "holds closing with the tip readable: the worktree removed, committed and uncommitted work on the abandoned branch, the original deleted, a comment naming it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::closing_an_issue_waiting_for_a_human_removes_the_worktree_it_kept",
+      "hash": "64b53ff1b7d058a0",
+      "reason": "holds a worktree kept while its issue waits for a human removed on close with exactly one comment; the other closes a working issue"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::closing_with_the_proving_tip_unread_removes_the_worktree_and_keeps_its_branch",
+      "hash": "37aab1bd644defca",
+      "reason": "holds closing with the tip unread still removing the worktree and keeping an abandoned branch; the refused-close test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_start_under_way_is_no_doctor_finding",
+      "hash": "053d259da4d4f15f",
+      "reason": "holds doctor in another process naming no orphan while a start opens its session, its worktree made but no worker recorded"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_discard_between_a_closed_start_s_record_and_its_last_look_leaves_the_worktree",
+      "hash": "2b830b013e1db27e",
+      "reason": "holds a discard between a closed start's record and its last look refused not_orphaned, the start then ending its worker; the other has the daemon die there"
     }
   ],
   "kept_files": [
