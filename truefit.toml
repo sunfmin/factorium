@@ -886,7 +886,7 @@ name = "heavy-rules"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRules.cfg"
 limit = 60
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "dd6a7bb81b2aa63d65f50234e3dbde914bd866dc"
 covers = [
   { action = "NoteRules", file = "crates/domain/src/heavy.rs", function = "NoteRules" },
   { action = "NoteRules", file = "crates/factorium/src/heavy.rs", function = "App::note_rules" },
