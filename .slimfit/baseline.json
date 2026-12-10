@@ -1024,6 +1024,14 @@
       "commits_90d": 92,
       "commits_total": 92,
       "reason": "Kept (207 prod lines when deepened by factorium#93, 437 now). line.rs is the line's pass and its two owner moves; each move's parts live in line/ (cut, fetch, moves, mutants, push, stack) since #540 and #668. What stays is what the moves share: lines(), the pass over the checkouts; carry, one move's start; gate_move/gate_finish/gate_ended, a gate's run and end for landings and promotions alike; check_waiting/not_merging/red, a landing's merge check and its red; promote_tip/promote_gated, a promotion: a base moved outside merged into proving, its gate, the regenerated records amended, its push. The growth is features of those moves, each landing its rules in a submodule with only its call here. Callers use lines(), promote(), cut() and the beside hooks; no test reaches past promote() and tick(). A line/promote.rs would move the promotion's two private steps out of the module whose gate run they share, not deepen it."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/issues.rs",
+      "prod_lines": 578,
+      "commits_90d": 57,
+      "commits_total": 57,
+      "reason": "the effect side of the issue noun: each issue command one App method over the domain's issue commands (issue.rs holds the rules); its churn is new issue features, each a method here, and a split by command would spread one concept over many shallow files"
     }
   ],
   "kept_spans": [
