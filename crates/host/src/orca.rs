@@ -30,13 +30,15 @@ pub enum Delivery {
     Queued,
 }
 
-/// A worktree as Orca lists it: where it is, the name it shows, and the
-/// comment it keeps.
+/// A worktree as Orca lists it: where it is, the name it shows, the
+/// comment it keeps, and the identity of this one of the worktrees ever at
+/// its path (empty, if Orca gave none).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
     pub path: PathBuf,
     pub name: String,
     pub comment: String,
+    pub identity: String,
 }
 
 /// How long, in seconds, a delivery watches for its line to start a turn.
@@ -153,6 +155,7 @@ impl Orca<'_> {
             path: PathBuf::from(text(&w["path"])),
             name: text(&w["displayName"]),
             comment: text(&w["comment"]),
+            identity: text(&w["identity"]["key"]),
         };
         Ok(rows.iter().map(row).collect())
     }
@@ -174,6 +177,17 @@ impl Orca<'_> {
         let sel = format!("path:{}", worktree.display());
         match self.call(&["worktree", "rm", "--worktree", &sel, "--force"]) {
             Err(_) if !worktree.exists() => Ok(()),
+            other => other.map(|_| ()).map_err(String::from),
+        }
+    }
+
+    /// Removes the worktree Orca listed as `identity`, wherever its directory is now (moved
+    /// away, or gone): Orca forgets it and git deregisters it. Never one made since at its path,
+    /// which has an identity of its own. One already gone is removed.
+    pub fn remove_listed(&self, identity: &str) -> Result<(), String> {
+        let sel = format!("identity:{identity}");
+        match self.call(&["worktree", "rm", "--worktree", &sel, "--force"]) {
+            Err(f) if f.code.as_deref() == Some("selector_not_found") => Ok(()),
             other => other.map(|_| ()).map_err(String::from),
         }
     }

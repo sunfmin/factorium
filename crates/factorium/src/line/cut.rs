@@ -133,18 +133,20 @@ impl App {
             return Ok(ran(took).map(|_| Value::Null));
         }
         match ran(took) {
-            Ok(done) => self.cut_finish(cutting, Ok(done.rans), Some(ticket)).await,
+            Ok(done) => self.cut_finish(cutting, Ok(done.rans), Some(ticket), &mut |_| ()).await,
             Err(why) => Ok(Err(why)),
         }
     }
 
     /// The one end of `cutting`, whose steps ran so or were ended before ([`App::cut_ran`]), its
-    /// `ticket` held until it is recorded. Its work dir goes either way.
+    /// `ticket` held until it is recorded. Its work dir goes either way ([`App::work_dir_ending`]),
+    /// each part told to `parts` as it ends.
     pub(super) async fn cut_finish(
         &self,
         cutting: Cutting,
         ended: Result<Vec<Ran>, Ends>,
         ticket: Option<Ticket>,
+        parts: &mut (dyn FnMut(&str) + Send),
     ) -> Answer<Did> {
         let dir = cutting.dir.clone();
         let checkout = cutting.checkout.clone();
@@ -159,7 +161,8 @@ impl App {
             self.cut_ran(&c, cutting, rans, ticket).await
         }
         .await;
-        let _ = self.work_dir_done(LineDir::Cut, &checkout, &dir);
+        parts("its cut's record");
+        let _ = self.work_dir_ending(LineDir::Cut, &checkout, &dir, parts);
         did
     }
 

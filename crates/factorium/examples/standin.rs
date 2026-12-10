@@ -169,6 +169,18 @@ fn orca(orca: &Orca, method: &str, a: &[String]) -> Value {
             let row = rows.into_iter().find(|w| w.path == std::path::Path::new(arg(0)));
             row.map_or(Value::Null, |w| json!({ "name": w.name, "comment": w.comment }))
         })),
+        // A work dir set aside: the worktree at a path moved to `arg(1)`, then removed by the
+        // identity Orca listed it with, and once more, gone; its files deleted after.
+        "remove_moved" => {
+            let listed = orca.worktrees().map(|rows| rows.into_iter().find(|w| w.path == std::path::Path::new(arg(0))));
+            let identity = listed.ok().flatten().map(|w| w.identity).unwrap_or_default();
+            if let Err(e) = std::fs::rename(arg(0), arg(1)) {
+                return json!({ "err": e.to_string() });
+            }
+            let (removed, again) = (unit(orca.remove_listed(&identity)), unit(orca.remove_listed(&identity)));
+            let _ = std::fs::remove_dir_all(arg(1));
+            json!({ "identity": !identity.is_empty(), "removed": removed, "again": again })
+        }
         _ => panic!("no Orca reader {method}"),
     }
 }

@@ -157,7 +157,8 @@ impl App {
     }
 
     /// Frees an ended worker's worktree: it goes if `remove` and it holds
-    /// nothing that is nowhere else.
+    /// nothing that is nowhere else, set aside now and removed beside the
+    /// ticks ([`App::tree_ending`]), its branch forgotten once it is.
     pub(crate) async fn release_worker(&self, st: &Started, remove: bool) -> Answer<()> {
         let c = self.checkout(&st.checkout).await?;
         let git = self.host.git(&c.path);
@@ -168,7 +169,10 @@ impl App {
         // A nested worktree holding work holds this one, as its own work does: doctor names it.
         let Ok(free) = free_nested(&git, &c, path) else { return Ok(()) };
         drop_nested(&git, free)?;
-        self.remove_worktree(&git, path, &st.branch)
+        // Beside the ticks: a landed worker's `target` may hold 100k files.
+        let ending = self.dirs().aside(path);
+        let (at, branch) = (path.to_path_buf(), st.branch.clone());
+        self.tree_ending(path, ending, move || git.forget(&at, &branch)).map_err(fail("orca"))
     }
 
     /// The worktree `issue`'s last attempt kept, holding work that is
@@ -330,7 +334,8 @@ impl App {
     }
 
     /// Removes a worker's worktree through Orca, with its terminals, then
-    /// whatever git keeps of it and its branch. Orca refuses one that holds
+    /// whatever git keeps of it and its branch, now: an abandon's refusal is
+    /// its command's answer. Orca refuses one that holds
     /// another git worktree: [`drop_nested`] comes first.
     fn remove_worktree(&self, git: &Git, path: &Path, branch: &str) -> Answer<()> {
         self.host.orca().remove(path).map_err(fail("orca"))?;
