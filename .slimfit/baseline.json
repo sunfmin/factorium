@@ -680,6 +680,60 @@
       "test": "factorium::scenarios::idle::idle_work_left_without_every_or_limit_runs_once_a_day_within_an_hour",
       "hash": "dadd0590d1322b63",
       "reason": "A pure test of [idle]'s defaults (share 0.04): the manual test asserts the help names every key, not the default values; it runs in milliseconds."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_failed_cut_is_a_finding_and_waits_for_a_new_promotion",
+      "hash": "edcd0ae7b4b90bb9",
+      "reason": "holds a cut failing its retry too: a finding naming both tries, no third try, no tag, cut again once a fixed tip is promoted; the other's retry passes"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_conflicting_only_in_a_regenerated_record_is_promoted_with_the_gates_record",
+      "hash": "93e5f7308ff09544",
+      "reason": "holds a moved base conflicting only in a regenerated record taking proving's copy, amended with the gate's record; the other checks a merge red at its fast gate"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted",
+      "hash": "b8f9f69dc8e45da4",
+      "reason": "holds a moved base merged (both parents, the merge subject), gated by both gates and recorded with base, onto and commits; the push-past-bound test checks none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red",
+      "hash": "0f7b94c0550e735d",
+      "reason": "holds a moved base's merge red at its fast gate turning promotion red, pushing nothing, not retried; the promote-by-hand test never stages it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_that_does_not_merge_into_proving_turns_promotion_red_and_stays",
+      "hash": "3fa619f9f0fdf55b",
+      "reason": "holds a conflicting moved base: promotion red naming the file, nothing pushed, a doctor finding, not retried on the same tip; the held-merge test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_gate_step_reading_the_tracker_answers_the_same_under_worker_gate_as_in_the_landing",
+      "hash": "160abf038e94a291",
+      "reason": "holds a gate step reading the tracker answering the same under worker gate as in the landing; the promote-by-hand refusal test never touches it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0",
+      "hash": "3c084e891c35eb41",
+      "reason": "holds the retry boundary (not due at 14, due at 15) and that cut_retry 0 never makes a failed cut due; the scenario uses its default retry"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_failed_cut_waits_for_a_newer_promotion",
+      "hash": "1c5c110e9e4d84c6",
+      "reason": "holds that the same commit promoted again keeps the failed cut and only a newer one clears it; the scenario never promotes the same commit twice"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_promoted_merge_of_the_base_promotes_up_to_what_it_merged_onto_or_itself",
+      "hash": "7a88af28fd14aa63",
+      "reason": "holds a promoted merge of a moved base promoting landings up to what it merged onto or itself, leaving later ones unpromoted; a different sequence from the failed-cut test"
     }
   ],
   "kept_files": [
