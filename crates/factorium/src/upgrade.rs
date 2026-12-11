@@ -31,16 +31,24 @@ impl App {
         if self.beside_any::<Upgrading>(|_| true) {
             return Ok(None);
         }
-        let Some((formula, link)) = self.own_formula() else { return Ok(None) };
+        let last = self.state::<daemon::Daemons>(daemon::daemon_id()).await?.upgrade;
+        let stale = last.as_ref().is_some_and(|u| u.failed.is_some());
+        let Some((formula, link)) = self.own_formula() else {
+            return self.clear_upgrade_failure(stale).await;
+        };
         // What PATH finds, the workers' and the hooks' alike, is this link: gone, it is due now.
         let gone = !link.exists();
-        let last = self.state::<daemon::Daemons>(daemon::daemon_id()).await?.upgrade;
-        if !gone
-            && (self.moves_run()
-                || last.is_some_and(|u| self.now() - u.at < settings.ms(Time::UpgradeEvery))
-                || self.cuts(checkouts, &formula))
-        {
-            return Ok(None);
+        if !gone {
+            let waiting = self.moves_run() || last.is_some_and(|u| self.now() - u.at < settings.ms(Time::UpgradeEvery));
+            if waiting && !stale {
+                return Ok(None);
+            }
+            if self.cuts(checkouts, &formula) {
+                return self.clear_upgrade_failure(stale).await;
+            }
+            if waiting {
+                return Ok(None);
+            }
         }
         let host = self.host.clone();
         let (f, missing) = (formula.clone(), link.to_string_lossy().into_owned());
@@ -54,6 +62,14 @@ impl App {
             true => json!({ "upgrading": formula, "missing": missing }),
             false => json!({ "upgrading": formula }),
         }))
+    }
+
+    /// Clears a recorded upgrade failure when upgrading from the tap no longer applies.
+    async fn clear_upgrade_failure(&self, stale: bool) -> Answer<Option<Value>> {
+        if stale {
+            self.submit::<NoteUpgrade>(Upgraded { failed: None }).await?;
+        }
+        Ok(None)
     }
 
     /// The formula Homebrew installed this daemon's binary from, and the
