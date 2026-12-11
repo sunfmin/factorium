@@ -431,13 +431,11 @@ async fn line_and_idle_jobs_run_through_backend_terminal_run_while_worker_and_pr
     assert!(has("factorium-rex", "slow gate of web", ""), "promotion slow gate");
     assert!(has("factorium-rex", "cut of web", "FACTORIUM_VERSION="), "cut preserves env");
     assert!(has("factorium-rex", "cut of web", "nice -n 10"), "cut preserves background priority");
+    assert!(
+        has("factorium-rex", "idle work of web", "--timeout 60 --command"),
+        "idle work passes remaining deadline timeout"
+    );
     assert!(has("factorium-rex", "idle work of web", "nice -n 10"), "idle work preserves background priority");
-    // Idle work's limit is the whole run's (60s here): its `--timeout` is what is left of it, never more.
-    let idle_timeout = w.host.ran.lock().unwrap().iter().find(|l| l.contains("--title idle work of web")).map(|l| {
-        let rest = &l[l.find("--timeout ").unwrap() + "--timeout ".len()..];
-        rest.split_whitespace().next().unwrap().parse::<u64>().unwrap()
-    });
-    assert!(idle_timeout.is_some_and(|t| t <= 60), "idle work's --timeout is its remaining limit: {idle_timeout:?}");
 
     // Switching `backend` routes subsequent idle work to the newly configured backend.
     w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();

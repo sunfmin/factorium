@@ -1,0 +1,40 @@
+{
+  "tree": "b89f948fb28da8326695c85e1707ee9d1a5657c7+e0e229115cdae892",
+  "picker": "codex:01a26556-0e91-7440-8667-64618268205a:default",
+  "author": "agy:2768573c-1782-56c5-bc05-d627d9f302bd:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:690:44: replace - with + in App::run_steps",
+        "why": "The routing scenario checks that --timeout is present, so it may miss a value computed by adding the current time to the deadline.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:337:45: replace && with || in Backend<'a>::parse_terminal_run",
+        "why": "A silent backend exit with a nonzero status would pass as cancellation, and the shown tests give that failure a stderr message.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/backend.rs:338:27: delete ! in Backend<'a>::parse_terminal_run",
+        "why": "The cancellation tests use empty output, so they may miss losing partial stdout when a session is stopped.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/shell.rs:121:36: delete ! in run",
+        "why": "This drops CPU time for ordinary local completions, while the shown local-run assertions check success and output.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:347:27: delete ! in <impl Programs for System>::run_session",
+        "why": "This flips Said.ok for a successful backend process, but the terminal parser derives success from the JSON and never reads that flag.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 218
+}

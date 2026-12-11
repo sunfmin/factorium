@@ -87,3 +87,14 @@ fn a_program_run_within_a_limit_answers_in_time_or_is_ended_at_it() {
     let missing = System.run_within("no-such-program-363", &[], Duration::from_secs(1)).unwrap();
     assert!(!missing.ok && missing.err.contains("no-such-program-363"), "{missing:?}");
 }
+
+#[test]
+fn a_program_run_in_a_session_reports_success_and_output() {
+    use std::time::Duration;
+    let ran = System.run_session("sh", &["-c", "echo out; echo err >&2"], Duration::from_secs(5), &|_| {}, &|| false);
+    assert!(ran.said.ok && ran.code == Some(0) && !ran.ended && !ran.timed_out, "{ran:?}");
+    assert_eq!((ran.said.out.as_str(), ran.said.err.as_str()), ("out\n", "err\n"));
+
+    let failed = System.run_session("sh", &["-c", "echo out; exit 3"], Duration::from_secs(5), &|_| {}, &|| false);
+    assert!(!failed.said.ok && failed.code == Some(3) && !failed.ended, "a nonzero exit is not ok: {failed:?}");
+}
