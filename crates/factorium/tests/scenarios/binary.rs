@@ -804,7 +804,7 @@ fn the_guard_hook_refuses_a_session_a_cpu_hog_started_on_purpose() {
         "yes > /dev/null &",
         "yes >/dev/null &",
         "nohup yes 1>/dev/null 2>&1 &",
-        "for i in $(seq 18); do yes > /dev/null & done",
+        "for i in $(seq 18)\ndo yes > /dev/null &\ndone",
         "stress-ng --cpu 8",
         "/usr/local/bin/stress --cpu 4 --timeout 60",
         "sh ./x.sh",
