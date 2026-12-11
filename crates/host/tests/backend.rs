@@ -161,6 +161,13 @@ fn terminal_run_handles_timeout_cancel_backend_error_and_unreadable_output() {
     });
     assert!(!bad.ok && bad.tail == "factorium-rex terminal run: unknown subcommand: run", "{bad:?}");
 
+    // Silent nonzero exit is a backend failure, not a cancellation.
+    let silent = run_with(SessionRan { code: Some(1), ..SessionRan::default() });
+    assert!(
+        !silent.ok && silent.code == Some(1) && silent.tail == "factorium-rex terminal run: unreadable answer",
+        "{silent:?}"
+    );
+
     // Unexpected JSON missing required fields falls through to unreadable error.
     let odd = run_with(ok_json(r#"{"unexpected":true}"#));
     assert!(!odd.ok && odd.tail == r#"factorium-rex terminal run: {"unexpected":true}"#, "{odd:?}");
@@ -169,9 +176,15 @@ fn terminal_run_handles_timeout_cancel_backend_error_and_unreadable_output() {
     let spawn = run_with(SessionRan { spawn_err: Some("factorium-rex: not found".into()), ..SessionRan::default() });
     assert!(!spawn.ok && spawn.tail == "factorium-rex terminal run: factorium-rex: not found", "{spawn:?}");
 
-    // Ended early by factorium (`stop()`) before backend could print JSON.
+    // Ended early by factorium (`stop()`) before backend could print JSON: keeps partial stdout.
     let stopped = run_with(SessionRan { ended: true, ..SessionRan::default() });
     assert!(!stopped.ok && !stopped.timed_out && stopped.tail.is_empty(), "{stopped:?}");
+    let partial = run_with(SessionRan {
+        ended: true,
+        said: Said { ok: false, out: "partial stdout\n".into(), err: String::new() },
+        ..SessionRan::default()
+    });
+    assert!(!partial.ok && !partial.timed_out && partial.tail == "partial stdout", "{partial:?}");
 }
 
 #[test]
