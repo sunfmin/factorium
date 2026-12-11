@@ -29,22 +29,6 @@ pub enum Share {
     Beside,
 }
 
-/// A line of `goal list` and of doctor's `goals`.
-fn line_of(g: &Standing) -> Value {
-    json!({
-        "goal": g.goal,
-        "name": g.kept.name,
-        "state": g.state,
-        "done": g.done.len(),
-        "of": g.of,
-        "under_way": g.under_way.len(),
-        "waiting": g.waiting.len(),
-        "asks": g.asks.iter().map(|a| &a.issue).collect::<Vec<_>>(),
-        "stuck": g.stuck.iter().map(|s| &s.issue).collect::<Vec<_>>(),
-        "when": { "from": g.when.from, "to": g.when.to, "why": g.when.why },
-    })
-}
-
 /// What a goal's reading asks of a checkout: its line, whether it cuts, and why it makes
 /// none as things are, if so.
 struct Cutting {
@@ -119,7 +103,23 @@ impl App {
 
     /// A line for each of `goals`, for `goal list` and doctor's `goals`.
     pub(crate) fn goals_view(goals: &[Standing]) -> Vec<Value> {
-        goals.iter().map(line_of).collect()
+        goals
+            .iter()
+            .map(|g| {
+                json!({
+                    "goal": g.goal,
+                    "name": g.kept.name,
+                    "state": g.state,
+                    "done": g.done.len(),
+                    "of": g.of,
+                    "under_way": g.under_way.len(),
+                    "waiting": g.waiting.len(),
+                    "asks": g.asks.iter().map(|a| &a.issue).collect::<Vec<_>>(),
+                    "stuck": g.stuck.iter().map(|s| &s.issue).collect::<Vec<_>>(),
+                    "when": { "from": g.when.from, "to": g.when.to, "why": g.when.why },
+                })
+            })
+            .collect()
     }
 
     /// Refuses `parts` unless each is an issue there is.
@@ -236,9 +236,7 @@ impl App {
         }
         Ok((to - from).max(0))
     }
-}
 
-impl App {
     /// The goal issue `number` of `checkout` is of, as its answers name it; `null`: none.
     pub(crate) fn goal_named(goals: &Goals, checkout: &str, number: u64) -> Value {
         let of = goals.of(&IssueRef::new(checkout, number));

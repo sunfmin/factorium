@@ -39,10 +39,26 @@ async fn an_issue_blocked_by_another_checkouts_starts_once_that_one_lands() {
     assert_eq!((added["blocked_by"].clone(), added["blocked_across"].clone()), (json!([]), json!(["web#1"])));
 
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
-    assert_eq!(started(&w.tick().await), None, "factorium#2 waits while web#1 is open");
+    assert_eq!(started(&w.tick().await), None, "factorium#1 waits while web#1 is open");
+
+    // A follow-up filed on its own checkout waits for the worker's issue; `independent` starts at once.
+    let worker = crate::fixture::id(&w.worker_on("web", 1).await);
+    let filed = w.app.worker_file(worker, "web", "tests", "for web#1", Default::default()).await.unwrap();
+    assert_eq!((filed["number"].clone(), filed["blocked_by"].clone()), (json!(2), json!([1])));
+    assert_eq!(started(&w.tick().await), None, "web#2 waits while web#1 is open");
+
+    let alone = w
+        .app
+        .worker_file(worker, "web", "aside", "body", factorium::Filing { independent: true, ..Default::default() })
+        .await
+        .unwrap();
+    assert_eq!((alone["number"].clone(), alone["blocked_by"].clone()), (json!(3), json!([])));
+    assert_eq!(started(&w.tick().await).as_deref(), Some("web#3"), "independent is ready at once");
 
     let t = w.lands("web", 1, "a").await.tick;
-    assert_eq!(started(&t).as_deref(), Some("factorium#1"), "web#1 landed: no one readies it");
+    let first = started(&t);
+    let second = started(&w.tick().await);
+    assert_eq!((first.as_deref(), second.as_deref()), (Some("factorium#1"), Some("web#2")), "web#1 landed: both start");
 }
 
 #[tokio::test]
@@ -56,6 +72,50 @@ async fn an_issue_blocked_by_a_cut_starts_only_once_a_cut_holds_the_landing() {
     assert_eq!(shown["blocked_across"], json!(["web#1@cut"]));
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
     assert_eq!(started(&w.tick().await).as_deref(), Some("web#2"));
+
+    // Worker #1 files follow-ups waiting on web#1@cut: on another checkout (factorium#2) and its own (web#3).
+    let worker = crate::fixture::id(&w.worker_on("web", 1).await);
+    let filed = w
+        .app
+        .worker_file(
+            worker,
+            "factorium",
+            "follow-up",
+            "Based on factorium 1a2b.\nwhat web#1 left",
+            factorium::Filing { blocked_by: &[wait("web#1@cut")], ..Default::default() },
+        )
+        .await
+        .unwrap();
+    assert_eq!((filed["checkout"].clone(), filed["number"].clone()), (json!("factorium"), json!(2)));
+    assert_eq!(
+        (filed["body"].clone(), filed["blocked_across"].clone()),
+        (json!("Based on factorium 1a2b.\nwhat web#1 left"), json!(["web#1@cut"]))
+    );
+    let by_worker = json!(format!("worker {worker}"));
+    let said = |c: &[serde_json::Value]| c.iter().map(|c| (c["text"].clone(), c["by"].clone())).collect::<Vec<_>>();
+    let from = json!(format!("filed by worker {worker}, working web#1"));
+    assert_eq!(said(&w.comments("factorium", 2).await), [(from, by_worker.clone())]);
+    assert_eq!(said(&w.comments("web", 1).await), [(json!("filed factorium#2"), by_worker)]);
+    refused(w.app.worker_file(worker, "factorium", " ", "body", Default::default()).await, "no_title");
+    refused(w.app.worker_file(worker, "factorium", "x", "", Default::default()).await, "no_body");
+    refused(w.app.worker_file(worker, "factorium", "x", " \n\t", Default::default()).await, "no_body");
+    // A checkout not here (another host's, perhaps): nothing is filed, and the refusal says to escalate it.
+    let elsewhere = w.app.worker_file(worker, "slimfit", "x", "body", Default::default()).await.unwrap_err();
+    assert_eq!(elsewhere.code, "no_checkout", "{elsewhere}");
+    for expect in
+        ["nothing is filed", "`factorium worker escalate \"for slimfit: <the issue's title>", "`slimfit --help`"]
+    {
+        assert!(elsewhere.message.contains(expect), "{expect}: {}", elsewhere.message);
+    }
+
+    let cut_wait = Wait::new(by("web#1@cut"), "measures the runs of the cut");
+    let how = factorium::Filing { blocked_by: std::slice::from_ref(&cut_wait), ..Default::default() };
+    let own = w.app.worker_file(worker, "web", "measure", "after web#1's cut", how).await.unwrap();
+    assert_eq!((own["blocked_by"].clone(), own["blocked_across"].clone()), (json!([]), json!(["web#1@cut"])));
+    let waits = own["waits"].as_array().unwrap();
+    assert_eq!((waits.len(), waits[0]["on"].clone()), (1, json!("web#1@cut")), "{waits:?}");
+    assert_eq!(waits[0]["why"], "measures the runs of the cut");
+    assert_eq!(started(&w.tick().await), None, "all three wait for web#1's cut");
 
     // web#1 lands; web#2 keeps web busy, so nothing is promoted or cut.
     let t = w.lands("web", 1, "a").await.tick;
@@ -71,7 +131,12 @@ async fn an_issue_blocked_by_a_cut_starts_only_once_a_cut_holds_the_landing() {
 
     let cut = w.run().cut("web").await.unwrap();
     assert_eq!(cut["installed"], "web", "{cut}");
-    assert_eq!(started(&w.tick().await).as_deref(), Some("factorium#1"));
+    let mut woke = Vec::new();
+    for _ in 0..3 {
+        woke.push(started(&w.tick().await).expect("cut unblocked all three"));
+    }
+    woke.sort();
+    assert_eq!(woke, ["factorium#1", "factorium#2", "web#3"]);
 }
 
 #[tokio::test]
@@ -119,116 +184,6 @@ async fn a_block_across_names_an_issue_that_is_there_and_a_cut_its_repo_declares
     // The same block given twice is kept once.
     let twice = w.app.issue_add("factorium", "twice", "body", false, &[wait("web#1"), wait("web#1")]).await.unwrap();
     assert_eq!(twice["blocked_across"], json!(["web#1"]));
-}
-
-/// A worker files the follow-up its issue asks for (factorium#169): on
-/// another checkout, waiting from the start for its own issue's cut. Its
-/// issue keeps "filed …", the filed one names the issue and worker.
-#[tokio::test]
-async fn a_worker_files_a_follow_up_on_another_checkout_that_waits_for_a_cut() {
-    let w = World::new();
-    two_checkouts(&w).await;
-    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
-    w.app.issue_add("web", "busy", "body", false, &[]).await.unwrap();
-    assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
-    assert_eq!(started(&w.tick().await).as_deref(), Some("web#2"));
-    let worker = crate::fixture::id(&w.worker_on("web", 1).await);
-    let filed = w
-        .app
-        .worker_file(
-            worker,
-            "factorium",
-            "follow-up",
-            "Based on factorium 1a2b.\nwhat web#1 left",
-            factorium::Filing { blocked_by: &[wait("web#1@cut")], ..Default::default() },
-        )
-        .await;
-    let filed = filed.unwrap();
-    assert_eq!((filed["checkout"].clone(), filed["number"].clone()), (json!("factorium"), json!(1)));
-    assert_eq!(
-        (filed["body"].clone(), filed["blocked_across"].clone()),
-        (json!("Based on factorium 1a2b.\nwhat web#1 left"), json!(["web#1@cut"]))
-    );
-    let by_worker = json!(format!("worker {worker}"));
-    let said = |c: &[serde_json::Value]| c.iter().map(|c| (c["text"].clone(), c["by"].clone())).collect::<Vec<_>>();
-    let from = json!(format!("filed by worker {worker}, working web#1"));
-    assert_eq!(said(&w.comments("factorium", 1).await), [(from, by_worker.clone())]);
-    assert_eq!(said(&w.comments("web", 1).await), [(json!("filed factorium#1"), by_worker)]);
-    refused(w.app.worker_file(worker, "factorium", " ", "body", Default::default()).await, "no_title");
-    refused(w.app.worker_file(worker, "factorium", "x", "", Default::default()).await, "no_body");
-    refused(w.app.worker_file(worker, "factorium", "x", " \n\t", Default::default()).await, "no_body");
-    // A checkout not here (another host's, perhaps): nothing is filed, and
-    // the refusal says to escalate it, naming it and the gap.
-    let elsewhere = w.app.worker_file(worker, "slimfit", "x", "body", Default::default()).await.unwrap_err();
-    assert_eq!(elsewhere.code, "no_checkout", "{elsewhere}");
-    for said in
-        ["nothing is filed", "`factorium worker escalate \"for slimfit: <the issue's title>", "`slimfit --help`"]
-    {
-        assert!(elsewhere.message.contains(said), "{said}: {}", elsewhere.message);
-    }
-
-    assert_eq!(started(&w.tick().await), None, "it waits for web#1's cut");
-    let t = w.lands("web", 1, "a").await.tick;
-    assert_eq!(started(&t), None, "landed is not cut");
-    w.run().promote("web").await.unwrap();
-    assert_eq!(started(&w.tick().await), None, "promoted is not cut");
-    assert_eq!(w.run().cut("web").await.unwrap()["installed"], "web");
-    assert_eq!(started(&w.tick().await).as_deref(), Some("factorium#1"));
-}
-
-/// A follow-up a worker files on its own checkout waits for the worker's
-/// issue to land, whose change it usually builds on (factorium#184);
-/// `independent` is ready at once.
-#[tokio::test]
-async fn a_worker_files_a_follow_up_on_its_own_checkout_that_waits_for_its_issue() {
-    let w = World::new();
-    two_checkouts(&w).await;
-    w.app.issue_add("web", "change", "body", false, &[]).await.unwrap();
-    assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
-    let worker = crate::fixture::id(&w.worker_on("web", 1).await);
-    let filed = w.app.worker_file(worker, "web", "tests", "for web#1", Default::default()).await.unwrap();
-    assert_eq!((filed["number"].clone(), filed["blocked_by"].clone()), (json!(2), json!([1])));
-    assert_eq!(started(&w.tick().await), None, "web#2 waits while web#1 is open");
-
-    let alone = w
-        .app
-        .worker_file(worker, "web", "aside", "body", factorium::Filing { independent: true, ..Default::default() })
-        .await
-        .unwrap();
-    assert_eq!((alone["number"].clone(), alone["blocked_by"].clone()), (json!(3), json!([])));
-    assert_eq!(started(&w.tick().await).as_deref(), Some("web#3"), "independent is ready at once");
-
-    let t = w.lands("web", 1, "a").await.tick;
-    assert_eq!(started(&t).as_deref(), Some("web#2"));
-}
-
-/// A follow-up a worker files on its own checkout, given its own issue's
-/// cut to wait for, waits for that cut, for the why given, not only for
-/// the landing.
-#[tokio::test]
-async fn a_worker_files_a_follow_up_on_its_own_checkout_that_waits_for_its_issues_cut() {
-    let w = World::new();
-    two_checkouts(&w).await;
-    w.app.issue_add("web", "change", "body", false, &[]).await.unwrap();
-    w.app.issue_add("web", "busy", "body", false, &[]).await.unwrap();
-    assert_eq!(started(&w.tick().await).as_deref(), Some("web#1"));
-    assert_eq!(started(&w.tick().await).as_deref(), Some("web#2"));
-    let worker = crate::fixture::id(&w.worker_on("web", 1).await);
-    let cut = Wait::new(by("web#1@cut"), "measures the runs of the cut");
-    let how = factorium::Filing { blocked_by: std::slice::from_ref(&cut), ..Default::default() };
-    let filed = w.app.worker_file(worker, "web", "measure", "after web#1's cut", how).await.unwrap();
-    assert_eq!((filed["blocked_by"].clone(), filed["blocked_across"].clone()), (json!([]), json!(["web#1@cut"])));
-    let waits = filed["waits"].as_array().unwrap();
-    assert_eq!((waits.len(), waits[0]["on"].clone()), (1, json!("web#1@cut")), "{waits:?}");
-    assert_eq!(waits[0]["why"], "measures the runs of the cut");
-
-    // web#1 lands; web#2 keeps web busy, so nothing is promoted or cut.
-    let t = w.lands("web", 1, "a").await.tick;
-    assert_eq!(started(&t), None, "landed is not cut");
-    w.run().promote("web").await.unwrap();
-    assert_eq!(started(&w.tick().await), None, "promoted is not cut");
-    assert_eq!(w.run().cut("web").await.unwrap()["installed"], "web");
-    assert_eq!(started(&w.tick().await).as_deref(), Some("web#3"));
 }
 
 /// A follow-up a worker files on its own checkout, given another issue of

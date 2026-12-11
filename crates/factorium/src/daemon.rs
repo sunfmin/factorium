@@ -11,7 +11,6 @@
 mod process;
 mod start;
 
-use factorium_domain::admission;
 use factorium_domain::bump;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{self, Daemons, Failed, NoteTick, Step, Steps, Ticked};
@@ -314,7 +313,7 @@ impl App {
         steps.begin("idle work's start", self.now());
         // Idle work, once the lines and the workers have what they need.
         t.idle.extend(self.idle_start(&checkouts, &load, &settings, &live, &mut t.failed).await?);
-        if admission::disk_short(&load.reading(), &settings) {
+        if load.reading().disk_short(&settings) {
             self.reclaim();
         }
         steps.begin("sweeping work dirs", self.now());

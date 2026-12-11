@@ -167,8 +167,16 @@ async fn a_hold_then_a_command_by_hand_then_a_park_are_each_its_own_part() {
 #[tokio::test]
 async fn a_landing_still_open_is_neither_green_nor_red() {
     let w = World::new();
+    let start = w.app_now();
     let wk = w.working(CLAUDE, "a").await;
+    assert_eq!((wk["started_at"].clone(), wk["since"].clone()), (json!(start), json!(start)));
+
+    w.advance(5);
     w.done(&wk, "a", "x").await;
+    let landing_wk = w.worker_on("web", 1).await;
+    assert_eq!(landing_wk["status"], "landing");
+    assert_eq!(landing_wk["since"], json!(start + 5 * MIN));
+    assert_eq!(landing_wk["started_at"], json!(start), "the start stays put");
     w.advance(2);
 
     let landing = w.app.spent_of(Some("web"), Some((1, 1)), None).await.unwrap()["split"]["landing"].clone();

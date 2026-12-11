@@ -186,5 +186,8 @@ fn a_branch_merges_when_every_conflict_is_in_a_regenerated_path_and_not_when_one
     let tip = commit(&git, "src.txt", "tip\n");
     let no = git.merges(&tip, "side", &regenerated).unwrap_err();
     assert_eq!(no.files, ["rec/gen.json", "src.txt"]);
+    // Outside a git repo, git itself fails: its error is kept with no conflicting files.
+    let no = git.at(&dir).merges(&tip, "side", &[]).unwrap_err();
+    assert!(no.git.is_some() && no.files.is_empty(), "{no}");
     std::fs::remove_dir_all(&dir).unwrap();
 }

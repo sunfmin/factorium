@@ -2,7 +2,7 @@
 //! one line, or none (factorium#304: once a never-built unit test of
 //! `review.rs`).
 
-use factorium_domain::review::{Reviewed, read};
+use factorium_domain::pick::{Reviewed, read_review as read};
 
 #[test]
 fn a_reviewer_s_answer_is_taken_only_as_one_verdict_of_one_line() {

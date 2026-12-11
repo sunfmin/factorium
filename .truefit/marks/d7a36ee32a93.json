@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A job's end in a tick only sets its work dir aside: caches moved out, then renamed into the data directory's `trash` (same volume), its path free at once.",
+  "source": "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:33"
+}

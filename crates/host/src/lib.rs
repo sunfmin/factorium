@@ -58,11 +58,6 @@ pub trait Host: Send + Sync {
 }
 
 impl dyn Host + '_ {
-    /// Terminals and the worktrees they run in (legacy direct Orca client).
-    pub fn orca(&self) -> Orca<'_> {
-        Orca(self.programs())
-    }
-
     /// A pluggable workspace and terminal backend CLI (ADR 0070).
     pub fn backend(&self, bin: &str) -> Backend<'_> {
         Backend::new(self.programs(), bin)

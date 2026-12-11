@@ -42,27 +42,63 @@ async fn a_cut_whose_install_takes_ticks_finishes_beside_them_and_is_made_once_i
     *w.host.while_upgrading.lock().unwrap() = Some(hook);
     let wk = w.working(CLAUDE, "a").await;
     w.done(&wk, "a", "x").await;
-    let cut = |t: &Tick| t.lines.iter().find(|l| l["cut"] == "web").cloned();
+    let cut = |t: &Tick, name: &str| t.lines.iter().find(|l| l["cut"] == name).cloned();
     ticks_until(&w, "the cut's install starting", |t| {
-        assert!(cut(t).is_none(), "not before its install answers: {:?}", t.lines);
+        assert!(cut(t, "web").is_none(), "not before its install answers: {:?}", t.lines);
         starts.try_recv().is_ok()
+    })
+    .await;
+    // A second checkout finishes its cut on the same tick so a store failure keeps both for the next.
+    let api = w.checkout("api").await;
+    let hold = w.dir.join("api-tag");
+    let hook = w.dir.join("remotes/api.git/hooks/pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let script = format!("#!/bin/sh\nread _ _ r\ncase \"$r\" in refs/tags/*) {} ;; esac\n", w.holds(&hold));
+    std::fs::write(&hook, script).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    w.git(&api, &["checkout", "-B", "main", "origin/main"]).unwrap();
+    let cfg = std::fs::read_to_string(api.join("factorium.toml")).unwrap().replace("formula = \"web\"\n", "");
+    std::fs::write(api.join("factorium.toml"), cfg).unwrap();
+    w.git(&api, &["add", "factorium.toml"]).unwrap();
+    w.git(&api, &["commit", "-qm", "no formula"]).unwrap();
+    w.git(&api, &["push", "-q", "origin", "main"]).unwrap();
+    ticks_until(&w, "the second cut's tag starting", |t| {
+        assert!(cut(t, "web").is_none(), "its install runs on: {:?}", t.lines);
+        hold.join("started").exists()
     })
     .await;
     for _ in 0..3 {
         w.advance(1);
         let t = tick_quick(&w).await;
-        assert!(cut(&t).is_none(), "its install runs on: {:?}", t.lines);
+        assert!(cut(&t, "web").is_none(), "its install runs on: {:?}", t.lines);
     }
     assert_eq!(w.recorded("CutMade"), 0, "not before its install answers");
     assert!(w.app.moves_run(), "its finish runs beside the ticks");
     let tags = w.git(&w.dir.join("remotes/web.git"), &["tag"]).unwrap();
     assert_eq!(tags, "v0.1.0", "one cut, its tag pushed: no second starts while it finishes");
     end.send(()).unwrap();
-    bounded("its install ending", w.app.held_ended()).await;
+    std::fs::write(hold.join("release"), "").unwrap();
+    bounded("their finishes ending", w.app.held_ended()).await;
+    // A store failure while recording keeps both ended finishes for the next tick.
+    w.migrate(
+        "CREATE TRIGGER fail_cut BEFORE INSERT ON events WHEN NEW.kind = 'CutMade' \
+         BEGIN SELECT RAISE(ABORT, 'store busy'); END;",
+    );
+    let failed = w.app.tick().await.expect_err("the store refused CutMade");
+    assert_eq!(failed.code, "store", "{failed}");
+    assert_eq!(w.recorded("CutMade"), 0, "neither cut recorded while the store failed");
+    assert!(w.app.moves_run(), "both ended finishes stay queued for the next tick");
+    w.migrate("DROP TRIGGER fail_cut;");
     let t = tick_quick(&w).await;
-    let cut = cut(&t).expect("the tick after its install answered records the cut");
-    assert!(cut["failed"].is_null() && cut["installed"] == "web" && cut["version"] == "v0.1.0", "{cut}");
-    assert_eq!(w.recorded("CutMade"), 1);
+    let web_cut = cut(&t, "web").expect("the tick after its install answered records the cut");
+    assert!(
+        web_cut["failed"].is_null() && web_cut["installed"] == "web" && web_cut["version"] == "v0.1.0",
+        "{web_cut}"
+    );
+    let api_cut = cut(&t, "api").expect("the second ended cut was kept across the store failure too");
+    assert!(api_cut["failed"].is_null() && api_cut["version"] == "v0.1.0", "{api_cut}");
+    assert_eq!(w.recorded("CutMade"), 2);
+    assert!(!w.app.moves_run());
 }
 
 #[tokio::test]

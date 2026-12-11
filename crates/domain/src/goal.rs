@@ -121,8 +121,8 @@ impl Goals {
 pub enum GoalEvent {
     GoalAdded { goal: u64, name: String, words: String, at: i64 },
     GoalEdited { goal: u64, name: String, words: String },
-    IssuesPut { goal: u64, parts: Vec<Part> },
-    IssuesTaken { goal: u64, issues: Vec<IssueRef> },
+    IssuesPut(Put),
+    IssuesTaken(Take),
     GoalDropped { goal: u64, why: String, at: i64 },
 }
 
@@ -142,7 +142,7 @@ impl Aggregate for GoalList {
             GoalEvent::GoalEdited { goal, name, words } => {
                 s.all.entry(goal).and_modify(|g| (g.kept.name, g.kept.words) = (name, words));
             }
-            GoalEvent::IssuesPut { goal, parts } => {
+            GoalEvent::IssuesPut(Put { goal, parts }) => {
                 let g = s.all.entry(goal).or_default();
                 for p in parts {
                     match g.parts.iter_mut().find(|q| q.issue == p.issue) {
@@ -154,7 +154,7 @@ impl Aggregate for GoalList {
                     }
                 }
             }
-            GoalEvent::IssuesTaken { goal, issues } => {
+            GoalEvent::IssuesTaken(Take { goal, issues }) => {
                 s.all.entry(goal).and_modify(|g| g.parts.retain(|p| !issues.contains(&p.issue)));
             }
             GoalEvent::GoalDropped { goal, why, at } => {
@@ -188,7 +188,7 @@ command!(AddGoal, "goal.add", GoalList, New, |_p| goals_id(), |s, p, now| {
     s.free(goal, &p.parts)?;
     let mut ev = vec![GoalEvent::GoalAdded { goal, name, words, at: now.0 }];
     if !p.parts.is_empty() {
-        ev.push(GoalEvent::IssuesPut { goal, parts: p.parts.clone() });
+        ev.push(GoalEvent::IssuesPut(Put { goal, parts: p.parts.clone() }));
     }
     Ok(ev)
 });
@@ -217,7 +217,7 @@ pub struct Put {
 command!(PutIssues, "goal.put", GoalList, Put, |_p| goals_id(), |s, p, now| {
     s.kept(p.goal)?;
     s.free(p.goal, &p.parts)?;
-    Ok(vec![GoalEvent::IssuesPut { goal: p.goal, parts: p.parts.clone() }])
+    Ok(vec![GoalEvent::IssuesPut(p.clone())])
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -231,7 +231,7 @@ command!(TakeIssues, "goal.take", GoalList, Take, |_p| goals_id(), |s, p, now| {
     if let Some(i) = p.issues.iter().find(|i| !g.parts.iter().any(|q| q.issue == **i)) {
         return no("not_in_goal", format!("{i} is not of goal {}", p.goal));
     }
-    Ok(vec![GoalEvent::IssuesTaken { goal: p.goal, issues: p.issues.clone() }])
+    Ok(vec![GoalEvent::IssuesTaken(p.clone())])
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -519,16 +519,12 @@ fn left_of(times: &[i64], elapsed: i64) -> Option<(i64, i64)> {
 }
 
 impl Facts {
-    fn seen(&self, i: &IssueRef) -> Option<&Seen> {
-        self.issues.get(i)
-    }
-
     /// What `s` waits for that is not met, as the start holds it: an issue
     /// open, or, for its cut, landed and not in one.
     fn unmet<'a>(&'a self, s: &'a Seen) -> impl Iterator<Item = (&'a Across, IssueRef, &'a Seen)> {
         s.waits.iter().filter_map(|a| {
             let on = IssueRef::new(&a.checkout, a.number);
-            let seen = self.seen(&on)?;
+            let seen = self.issues.get(&on)?;
             let met = match seen.stand {
                 Stand::Closed { .. } => true,
                 Stand::Uncut { .. } => !a.cut,
@@ -541,7 +537,7 @@ impl Facts {
     /// How many issues must land one after another before `issue` starts.
     /// `path`: those that wait for it, so a circle ends.
     fn ahead(&self, issue: &IssueRef, path: &mut Vec<IssueRef>) -> usize {
-        let Some(s) = self.seen(issue).filter(|s| matches!(s.stand, Stand::Waits)) else { return 0 };
+        let Some(s) = self.issues.get(issue).filter(|s| matches!(s.stand, Stand::Waits)) else { return 0 };
         path.push(issue.clone());
         let open = self.unmet(s).filter(|(_, _, seen)| !matches!(seen.stand, Stand::Uncut { .. }));
         let mut ahead = 0;
@@ -557,14 +553,14 @@ impl Facts {
     /// Why `issue`, no worker on it, will not start as things are, if so: by
     /// what it waits for, however far down the line. `path`: those that wait for it.
     fn held(&self, issue: &IssueRef, path: &mut Vec<IssueRef>) -> Option<Cause> {
-        let s = self.seen(issue)?;
+        let s = self.issues.get(issue)?;
         path.push(issue.clone());
         let cause = s.waits.iter().find_map(|a| {
             let on = IssueRef::new(&a.checkout, a.number);
             if path.contains(&on) {
                 return Some(Cause::Circle { on });
             }
-            match &self.seen(&on)?.stand {
+            match &self.issues.get(&on)?.stand {
                 Stand::Closed { finished: false, reason } => Some(Cause::Unlanded { on, reason: reason.clone() }),
                 Stand::Asks(why) => Some(Cause::Person { on, why: why.clone() }),
                 Stand::Uncut { never: Some(why), .. } if a.cut => {
@@ -626,7 +622,7 @@ impl Facts {
     /// The time until `issue` lands, or, `cut`, until a cut holds it; or why
     /// none is given. Read only where nothing is stuck; each issue once (`known`).
     fn left(&self, issue: &IssueRef, cut: bool, known: &mut BTreeMap<IssueRef, Left>) -> Result<Left, String> {
-        let Some(s) = self.seen(issue) else { return Ok(Left::default()) };
+        let Some(s) = self.issues.get(issue) else { return Ok(Left::default()) };
         let landed = match &s.stand {
             Stand::Closed { .. } => return Ok(Left::default()),
             Stand::Uncut { .. } if !cut => return Ok(Left::default()),
@@ -682,7 +678,7 @@ impl Goal {
     pub fn read(&self, n: u64, facts: &Facts) -> Standing {
         let mut g = Standing { goal: n, kept: self.kept.clone(), of: self.parts.len(), ..Standing::default() };
         for Part { issue, sees } in &self.parts {
-            let Some(s) = facts.seen(issue) else { continue };
+            let Some(s) = facts.issues.get(issue) else { continue };
             let (issue, title, sees) = (issue.clone(), s.title.clone(), sees.clone());
             if let Some(cause) = facts.stuck(&issue, s) {
                 let why = cause.to_string();

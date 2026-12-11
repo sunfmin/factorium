@@ -6,8 +6,8 @@ use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
-use factorium_domain::admission;
 use factorium_domain::heavy::{Asker, Reading};
+use factorium_domain::start;
 use factum::Uuid;
 
 use super::World;
@@ -211,8 +211,7 @@ pub async fn entry(w: &World, asker: &Asker) -> Uuid {
 /// default settings: room for `free` hundredths of a core, and nothing else
 /// holds a start.
 pub fn room(at: i64, free: u64) -> Reading {
-    let host =
-        admission::Reading { cpu_busy: 89, cores: free, memory_free: 100, disk_free: 1 << 50, ..Default::default() };
+    let host = start::Reading { cpu_busy: 89, cores: free, memory_free: 100, disk_free: 1 << 50, ..Default::default() };
     Reading { host, at, settings: Default::default() }
 }
 

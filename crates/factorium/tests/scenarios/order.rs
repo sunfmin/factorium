@@ -3,10 +3,10 @@
 //! inside it, and the host's queue in its old order where none declares a
 //! hold (factorium#286).
 
-use factorium_domain::admission;
 use factorium_domain::heavy::queue::{self, Held, Order};
 use factorium_domain::heavy::{Ask, Asker, Entry, HOST, LineJob, Queue, Reading, Used, Window, cost, short};
 use factorium_domain::settings::Settings;
+use factorium_domain::start;
 use factum::Uuid;
 
 use crate::fixture::{by_worker, line_due, room};
@@ -155,7 +155,7 @@ fn a_resource_of_two_slots_takes_two_holders_and_the_oldest_waiting_next() {
 /// 18 cores read at 20%: how many start in one pass of the line, every one
 /// asking on that one reading.
 fn started_in_one_pass(cost: u64) -> usize {
-    let r = admission::Reading { cpu_busy: 20, cores: 18, memory_free: 60, disk_free: 1 << 40, ..Default::default() };
+    let r = start::Reading { cpu_busy: 20, cores: 18, memory_free: 60, disk_free: 1 << 40, ..Default::default() };
     let entries = (1..=5).map(|n| with(entry(n, n as i64), |a| a.cost = Some(cost))).collect();
     let (mut q, now) = (Queue { entries, ..Queue::default() }, MIN);
     let at = Reading { host: r, at: now, settings: Settings::default() };

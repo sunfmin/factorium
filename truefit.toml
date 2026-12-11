@@ -900,7 +900,7 @@ name = "heavy-rules"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRules.cfg"
 limit = 60
-commit = "dd6a7bb81b2aa63d65f50234e3dbde914bd866dc"
+commit = "f459d1c4d70dba25809859f4a54ff6d79f44e194"
 covers = [
   { action = "NoteRules", file = "crates/domain/src/heavy.rs", function = "NoteRules" },
   { action = "NoteRules", file = "crates/factorium/src/heavy.rs", function = "App::note_rules" },
@@ -956,7 +956,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "dd6a7bb81b2aa63d65f50234e3dbde914bd866dc"
+commit = "cef32da27182f5e457be3e6f239699596afa0c0d"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::landings, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -1047,7 +1047,7 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "b475eb272644f68804fc5937f886027c70f778a6"
 covers = [
   { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
@@ -1089,7 +1089,7 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "8ad4f728e0750b5862e5921e2b68c72ae4817792"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
   { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::promote_tip (Git::merge of the base)" },
@@ -1126,7 +1126,7 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "e4ca1f8c84dbb869b1ed046dd41c8bc4803d3ae3"
 covers = [
   { action = "Next", file = "crates/factorium/src/line.rs", function = "App::lines, App::promote_tip" },
   { action = "Next", file = "crates/factorium/src/line/stack.rs", function = "App::landings" },
@@ -1152,7 +1152,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "dc3ee9e290af126be8fe5e4e38050baa88b63484"
+commit = "56729be1df6d7d7873be3d16667b14c917c69168"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
@@ -2316,3 +2316,11 @@ name = "person-only-starts-no-round"
 says = "What only a person can clear starts no round."
 source = "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:31"
 check = ["test what_waits_for_the_owner_is_an_ask_of_the_goal_and_holds_what_waits_for_it"]
+
+[[promise]]
+name = "work-dir-set-aside-into-trash-free-at-once"
+says = "A job's end in a tick only sets its work dir aside: caches moved out, then renamed into the data directory's `trash` (same volume), its path free at once."
+source = "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:33"
+check = ["test a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_go_on, a_work_dir_whose_delete_fails_is_left_in_the_trash_and_the_sweep_deletes_it"]
+why = "setting aside runs synchronously inside one tick under the daemon's lock (atomic rename on the same volume), freeing the path before the tick spawns the beside-the-ticks removal or starts the next job"
+why_forever = true
