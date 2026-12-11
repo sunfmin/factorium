@@ -1,0 +1,37 @@
+{
+  "tip": "df231ca1e676593f620199214b80d7e975e6c647",
+  "from": "c0fbf099ce4f8a811b9ceed59d20af28ec297ad5",
+  "pool": 31,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/upgrade.rs:26:9: replace App::upgrade_from_tap -> Answer<Option<Value>> with Answer::from(Some(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/brew.rs:45:16: delete ! in Brew<'_>::upgrade",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:53:18: replace && with || in App::upgrade_from_tap",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:42:82: replace < with == in App::upgrade_from_tap",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:49:75: replace && with || in App::upgrade_from_tap",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:26:9: replace App::upgrade_from_tap -> Answer<Option<Value>> with Answer::new(None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:49:30: replace != with == in App::upgrade_from_tap",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
