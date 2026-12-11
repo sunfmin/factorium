@@ -65,24 +65,6 @@ fn lock_of(data: &Data, checkout: &str, mv: Move) -> PathBuf {
     }
 }
 
-/// Takes the lock of a move `mv` of `checkout`, naming `holder` and this process; or, held by
-/// another, why it does not run: who holds it.
-fn take(data: &Data, checkout: &str, mv: Move, holder: &str) -> Result<Ticket, String> {
-    let holder = format!("{holder}, pid {}", std::process::id());
-    match lock::take(&lock_of(data, checkout, mv), &holder) {
-        Ok(lock) => Ok(Ticket { checkout: checkout.into(), mv, holder, phase: None, lock }),
-        Err(taken) => {
-            let what = if mv == Move::Promote { "promotion" } else { "cut" };
-            let held = match taken {
-                Taken::Held(held) => held.lines().next().unwrap_or_default().to_string(),
-                Taken::Fails(e) => e,
-            };
-            let held = if held.is_empty() { format!("another {what}") } else { held };
-            Err(format!("a {what} of {checkout} runs: {held}"))
-        }
-    }
-}
-
 /// Whether a move `mv` of `checkout` holds its lock, in any process: it may be making its work dir.
 pub(crate) fn held(data: &Data, checkout: &str, mv: Move) -> bool {
     lock::held(&lock_of(data, checkout, mv))
@@ -167,9 +149,22 @@ impl Flight {
 }
 
 impl App {
-    /// Takes the lock of a move `mv` of `checkout` for `holder` ([`take`]).
+    /// Takes the lock of a move `mv` of `checkout`, naming `holder` and this process; or, held by
+    /// another, why it does not run: who holds it.
     pub(crate) fn move_take(&self, checkout: &str, mv: Move, holder: &str) -> Result<Ticket, String> {
-        take(&self.data(), checkout, mv, holder)
+        let holder = format!("{holder}, pid {}", std::process::id());
+        match lock::take(&lock_of(&self.data(), checkout, mv), &holder) {
+            Ok(lock) => Ok(Ticket { checkout: checkout.into(), mv, holder, phase: None, lock }),
+            Err(taken) => {
+                let what = if mv == Move::Promote { "promotion" } else { "cut" };
+                let held = match taken {
+                    Taken::Held(held) => held.lines().next().unwrap_or_default().to_string(),
+                    Taken::Fails(e) => e,
+                };
+                let held = if held.is_empty() { format!("another {what}") } else { held };
+                Err(format!("a {what} of {checkout} runs: {held}"))
+            }
+        }
     }
 
     /// Hands the move of `ticket` to the ticks, as `doing` runs beside them.

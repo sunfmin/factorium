@@ -6,15 +6,17 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use factorium_domain::changes::{self, PAGE, Position};
+use factorium_domain::issue::{Issue, Issues, Outcome, Until};
+use factorium_domain::issue_id;
 use factorium_domain::tracker::{self, TRACKER};
-use factum::{Event, Store, Uuid};
+use factum::{Aggregate, Event, Store, Uuid};
 use serde_json::{Map, Value, json};
 
 use crate::{Answer, App, Refusal};
 
 /// How often `--follow` and `issue wait` read the log for what committed since: as
 /// agent-cli's `changes --follow` and `job follow` read.
-pub(crate) const POLL: Duration = Duration::from_millis(20);
+const POLL: Duration = Duration::from_millis(20);
 
 /// How many events one read of the log takes.
 const READ: usize = 1000;
@@ -136,6 +138,56 @@ impl App {
         }
         Ok(out)
     }
+
+    /// Waits until each of `numbers` of `checkout` has ended as `until`
+    /// says, or `timeout` ms have passed. Answers each issue's status,
+    /// reason, commit (landed) and outcome, the worst of them as the
+    /// answer's `outcome`, and its exit code as `code`.
+    pub async fn issue_wait(&self, checkout: &str, numbers: &[u64], until: Until, timeout: Option<i64>) -> Answer {
+        let deadline = timeout.map(|ms| self.now().saturating_add(ms));
+        // The cursor before the read: a change after it is followed, none missed.
+        let mut at = self.head().await?;
+        let ids: Vec<_> = numbers.iter().map(|&n| issue_id(checkout, n)).collect();
+        let mut issues = Vec::with_capacity(numbers.len());
+        for &n in numbers {
+            issues.push(self.issue(checkout, n).await?);
+        }
+        let poll = POLL.as_millis() as i64;
+        loop {
+            let now = self.now();
+            let timed_out = deadline.is_some_and(|d| now >= d);
+            if timed_out || issues.iter().all(|i| i.ended(until).is_some()) {
+                return Ok(wait_answer(&issues, until));
+            }
+            let left = deadline.map_or(poll, |d| (d - now).min(poll));
+            self.clock.sleep(left as u64).await;
+            let changed = self.next(&mut at, Some(Issues::NAME), usize::MAX).await?;
+            for (k, &n) in numbers.iter().enumerate() {
+                if changed.iter().any(|e| e.stream.id == ids[k]) {
+                    issues[k] = self.issue(checkout, n).await?;
+                }
+            }
+        }
+    }
+}
+
+/// What `issue wait` answers of `issues`: one not ended as `until` says timed out.
+fn wait_answer(issues: &[Issue], until: Until) -> Value {
+    let outcome = |i: &Issue| i.ended(until).unwrap_or(Outcome::Timeout);
+    let worst = issues.iter().map(outcome).max().unwrap_or(Outcome::Landed);
+    json!({
+        "outcome": worst,
+        "code": worst.code(),
+        "issues": issues.iter().map(|i| json!({
+            "checkout": i.checkout,
+            "number": i.number,
+            "title": i.title,
+            "status": i.status,
+            "reason": i.reason,
+            "commit": i.landed_as(),
+            "outcome": outcome(i),
+        })).collect::<Vec<_>>(),
+    })
 }
 
 /// The position `since` names, the log's start when none; refused

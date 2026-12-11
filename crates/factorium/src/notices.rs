@@ -6,15 +6,17 @@
 //! its key, which is also its idempotency key, so a restart sends nothing twice; what fails is
 //! tried again by the next sender, and past `notice_bound` is a finding. The tick's cards are
 //! here: each ask and each human item as it comes, the Decided records once a day in a digest
-//! (and with it the inbox card, [`crate::inbox`]'s), and each ask's card replaced as it settles.
+//! (and with it the lightbox inbox card and looks, ADR 0055), and each ask's card replaced as it settles.
 //! How a notice looks and goes is [`crate::feishu`]'s.
 
+use factorium_domain::inbox::{self, Waiting};
 use factorium_domain::issue::IssueRef;
 use factorium_domain::issue::{self, IssueEvent, Issues};
 use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Key, Notice, NoticeLog, Notices, Shown};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when::{self, DAY};
 use factorium_domain::{decided, issue_id, tracker, watch};
+use factorium_host::lightbox::{Lightbox, Unread};
 use factum::{Aggregate, By, StreamId};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -318,19 +320,58 @@ impl App {
         }
         Ok(self.state::<NoticeLog>(notice::notices_id()).await?.failing)
     }
-}
 
-/// When the digest was last due at `now`: `digest_at` on the host's clock, `offset` seconds ahead of UTC.
-fn digest_slot(settings: &Settings, now: i64, offset: i64) -> i64 {
-    let at = settings.text(Text::DigestAt).and_then(when::minute_of_day);
-    when::last_at(now, offset, at.unwrap_or_default())
-}
-
-impl App {
     /// When the next digest is due (ms): now, if the last slot's is not cut yet.
     pub(crate) fn next_digest(&self, settings: &Settings, log: &Notices) -> i64 {
         let now = self.now();
         let slot = digest_slot(settings, now, self.host.utc_offset(now));
         if log.digest_due(slot) { now } else { slot + DAY }
     }
+
+    /// What `lightbox inbox` answers now, or why factorium reads nothing of it.
+    pub(crate) fn inbox(&self) -> Result<Vec<Waiting>, String> {
+        Lightbox(self.host.programs()).inbox().map_err(|unread| match unread {
+            Unread::Missing => "lightbox is not on PATH: no inbox card or look is sent".into(),
+            Unread::Failed(why) => why,
+        })
+    }
+
+    /// The inbox's notices this tick, queued: a look at each review an agent waits on, once
+    /// each; and, `due` the digest's slot when it was cut this tick, the daily inbox card.
+    pub(crate) async fn notify_inbox(&self, feishu: &Feishu<'_>, due: Option<i64>) -> Answer<()> {
+        let Ok(waiting) = self.inbox() else { return Ok(()) };
+        let looks = inbox::looks(&waiting).map(|l| (Key::Look(l.awaited.review), Notice::Look(l)));
+        self.queue(looks.collect()).await?;
+        let Some(slot) = due else { return Ok(()) };
+        if let Some(card) = inbox::daily(waiting, feishu.now) {
+            self.queue(vec![(Key::Inbox(slot), Notice::Inbox(card))]).await?;
+        }
+        Ok(())
+    }
+
+    /// Doctor's `reviews`: each project `lightbox inbox` answers now with something new to the
+    /// owner, or a review an agent waits on; or why it is unread.
+    pub(crate) fn reviews_view(&self, next: i64, read: &Result<Vec<Waiting>, String>) -> Value {
+        let next = when::utc(next);
+        let waiting = match read {
+            Err(why) => return json!({ "why": why, "next": next }),
+            Ok(waiting) => waiting.iter().filter(|w| w.new.any() || !w.awaited.is_empty()),
+        };
+        let projects = waiting.map(|w| {
+            json!({
+                "project": w.project,
+                "acted": w.new.acted,
+                "changed": w.new.changed,
+                "texts": w.new.texts,
+                "awaited": w.awaited.iter().map(|a| a.review).collect::<Vec<_>>(),
+            })
+        });
+        json!({ "read": when::utc(self.now()), "projects": projects.collect::<Vec<_>>(), "next": next })
+    }
+}
+
+/// When the digest was last due at `now`: `digest_at` on the host's clock, `offset` seconds ahead of UTC.
+fn digest_slot(settings: &Settings, now: i64, offset: i64) -> i64 {
+    let at = settings.text(Text::DigestAt).and_then(when::minute_of_day);
+    when::last_at(now, offset, at.unwrap_or_default())
 }
