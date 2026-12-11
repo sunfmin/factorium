@@ -172,6 +172,22 @@ fn terminal_run_handles_timeout_cancel_backend_error_and_unreadable_output() {
     // Ended early by factorium (`stop()`) before backend could print JSON.
     let stopped = run_with(SessionRan { ended: true, ..SessionRan::default() });
     assert!(!stopped.ok && !stopped.timed_out && stopped.tail.is_empty(), "{stopped:?}");
+
+    // Ended early with partial stdout: the stdout is kept, not the (empty) stderr.
+    let partial = run_with(SessionRan {
+        said: Said { ok: false, out: "half done\n".into(), err: String::new() },
+        ended: true,
+        ..SessionRan::default()
+    });
+    assert!(!partial.ok && partial.tail == "half done", "{partial:?}");
+
+    // Killed by a signal (no exit code) after a diagnostic: an error, not a clean cancellation.
+    let killed = run_with(SessionRan {
+        said: Said { ok: false, out: String::new(), err: "segmentation fault\n".into() },
+        code: None,
+        ..SessionRan::default()
+    });
+    assert!(!killed.ok && killed.tail == "factorium-rex terminal run: segmentation fault", "{killed:?}");
 }
 
 #[test]
@@ -245,6 +261,12 @@ printf '{"exit_code":%s,"timed_out":false,"output":"%s"}\n' "$code" "$out_esc"
         &|| false,
     );
     assert!(!ran.ok && !ran.timed_out && ran.tail.is_empty(), "{ran:?}");
+
+    // `System::run_session` says a nonzero exit is not ok.
+    let failed = System.run_session("sh", &["-c", "echo out; exit 3"], Duration::from_secs(30), &|_| {}, &|| false);
+    assert!(!failed.said.ok && failed.code == Some(3) && !failed.ended, "{failed:?}");
+    let passed = System.run_session("sh", &["-c", "echo out"], Duration::from_secs(30), &|_| {}, &|| false);
+    assert!(passed.said.ok && passed.code == Some(0) && passed.said.out == "out\n", "{passed:?}");
 
     // Missing backend binary returns a clean failure.
     let missing = Backend::new(&System, "factorium-no-such-backend-5").terminal_run(
