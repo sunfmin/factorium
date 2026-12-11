@@ -712,6 +712,8 @@ pub enum WorkerCmd {
         no_landing: Option<String>,
     },
     /// Hands you to the watch with what you need, kept as a comment on your issue. Then stop. Answers `escalated` true and `said`, what to do now.
+    ///
+    /// Refused (`unread_comments`), keeping nothing and calling no one, while a comment on your issue (the owner's, the watch's) was delivered to you, typed or queued, after your current turn began (when your session does not say, after the last of your comments, escalations or waits on your issue and the message that started a turn): the refusal quotes each in full. Read them; escalate again only if they do not settle your question. What it quoted counts as read: the next escalate, with no newer comment, goes through.
     #[command(verbatim_doc_comment)]
     Escalate { why: String },
     /// Adds a comment to your issue, as yours: for records (measurements, what you found). It changes nothing else and calls no one; to ask for a decision, escalate. Answers `commented` true, with the `checkout` and `number` of your issue.

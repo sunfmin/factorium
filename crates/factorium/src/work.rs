@@ -6,7 +6,9 @@ use std::path::Path;
 
 use factorium_domain::declared::Gating;
 use factorium_domain::issue::{Author, Blocker, FILED_BY, IssueRef, Wait};
+use factorium_domain::outbox::{Message, Outcome};
 use factorium_domain::worker::{self as w, Started, Status, Workers};
+use factorium_harness::Turn;
 use factum::{Command, Uuid};
 use serde_json::json;
 
@@ -18,6 +20,10 @@ use crate::heavy::Exclusive;
 use crate::session::Session;
 use crate::{Answer, App, Refusal, fail};
 use factorium_domain::heavy::Asker;
+
+/// What `worker escalate`'s refusal says before the comments it quotes.
+const UNREAD_COMMENTS: &str = "your issue has comments delivered to you in this turn that you may not have read: \
+    nothing was escalated. Read each below; escalate again only if they do not settle your question";
 
 /// Which live workers [`App::live`] accepts: never one not started
 /// (`no_worker`) or ended (`ended`); `Working`, not one waiting (`waiting`).
@@ -171,16 +177,40 @@ impl App {
         }
     }
 
-    /// Hands the worker to the watch.
+    /// Hands the worker to the watch: refused (`unread_comments`) while a
+    /// comment delivered in its turn may be one it has not read, the
+    /// refusal quoting each, which counts as read from then.
     pub async fn worker_escalate(&self, worker: Uuid, why: &str) -> Answer {
         if why.trim().is_empty() {
             return Err(Refusal::new("no_reason", "say what you need"));
         }
-        let st = self.live(worker, Want::Any).await?.started;
+        let live = self.live(worker, Want::Any).await?;
+        let late = self.show_since(worker, &live.session, self.turn_began(worker, &live).await?).await?;
+        if !late.is_empty() {
+            let why = format!("{UNREAD_COMMENTS}\n\n{}", late.join("\n\n"));
+            return Err(Refusal::new("unread_comments", why));
+        }
+        let st = live.started;
         self.submit::<w::Wait>(w::Because { worker, why: format!("escalated: {why}") }).await?;
         // Kept on its issue; typed back at no one.
         self.note(&st.checkout, st.number, Author::Worker(worker), why).await?;
         Ok(json!({ "escalated": true, "said": "The watch will answer in this terminal. Stop until it does." }))
+    }
+
+    /// When the worker's turn began, ms: a second past the start its session
+    /// records of its open turn, so the comment that opened it is not of it;
+    /// not knowing it, the last of its word on its issue, the message typed
+    /// that started a turn, and its start.
+    async fn turn_began(&self, worker: Uuid, live: &Live) -> Answer<i64> {
+        if let Some(Turn::Open { since }) = self.turn(&live.session) {
+            return Ok((since as i64 + 1) * 1000);
+        }
+        let issue = self.issue(&live.started.checkout, live.started.number).await?;
+        let own = issue.comments.iter().filter(|n| n.by == Author::Worker(worker)).filter_map(|n| n.at).max();
+        let started_turn = |m: &&Message| matches!(m.outcome, Some(Outcome::Submitted | Outcome::Typed));
+        let messages = self.outbox(&live.session).await?.messages;
+        let opened = messages.iter().filter(started_turn).map(|m| m.at).max();
+        Ok([own, opened].into_iter().flatten().fold(live.started.at, i64::max))
     }
 
     /// Keeps a record on the worker's issue, as the worker's comment. It
