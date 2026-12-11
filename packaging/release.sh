@@ -104,6 +104,9 @@ class Factorium < Formula
   version "$1"
 
   depends_on :macos
+  on_arm do
+    depends_on "sunfmin/tap/factorium-rex"
+  end
 
   def install
     bin.install "factorium"
@@ -111,7 +114,11 @@ class Factorium < Formula
 
   def caveats
     <<~EOS
-      factorium starts its sessions through Orca:
+      factorium starts its sessions through Rex Server (factorium-rex):
+        macOS desktop: brew install --cask rex-app
+        headless host: rex server install
+      To use Orca instead:
+        brew install sunfmin/tap/factorium-orca
         brew install --cask stablyai/orca/orca
       Engine accounts are stablehand's:
         brew install sunfmin/tap/stablehand

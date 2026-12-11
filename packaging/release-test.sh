@@ -175,6 +175,16 @@ grep -q '^version = "1.2.3"$' Cargo.toml || fail "Cargo.toml does not say 1.2.3"
 grep -q 'url "@URL@"' dist/factorium.rb && grep -q 'sha256 "@SHA256@"' dist/factorium.rb \
     || fail "the formula has no @URL@ and @SHA256@ for the tap"
 ! grep -q 'depends_on arch' dist/factorium.rb || fail "the formula still holds to one arch"
+awk '/^[[:space:]]*on_arm do$/,/^[[:space:]]*end$/' dist/factorium.rb \
+    | grep -q 'depends_on "sunfmin/tap/factorium-rex"' \
+    || fail "the formula does not depend on sunfmin/tap/factorium-rex inside on_arm"
+caveats=$(awk '/^[[:space:]]*def caveats$/,/^[[:space:]]*end$/' dist/factorium.rb)
+printf '%s\n' "$caveats" | grep -q 'brew install --cask rex-app' \
+    || fail "caveats do not mention brew install --cask rex-app"
+printf '%s\n' "$caveats" | grep -q 'rex server install' \
+    || fail "caveats do not mention rex server install"
+! printf '%s\n' "$caveats" | grep -q 'starts its sessions through Orca' \
+    || fail "caveats still present Orca as the default session backend"
 [ -z "$(tagged)" ] || fail "the tag the cut pushed is still on origin"
 [ -z "$(git tag)" ] || fail "the cut left a tag here: factorium's own tag step would fail"
 
