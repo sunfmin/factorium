@@ -756,6 +756,29 @@ async fn a_base_moved_outside_with_nothing_landed_whose_merge_is_red_pushes_noth
 }
 
 #[tokio::test]
+async fn a_base_moved_outside_with_nothing_landed_whose_base_push_fails_is_promoted_again_and_cut() {
+    let w = World::new();
+    let (moved, _) = moved_alone(&w, "hotfix").await;
+    // origin refuses a push of the base, not of proving (a network failing between the two).
+    let hook = w.dir.join("remotes/web.git/hooks/update");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\n[ \"$1\" != refs/heads/main ]\n").unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let tried = w.app.promote("web").await.unwrap();
+    assert!(tried["retry"].is_string(), "{tried}");
+    let merge = w.remote_tip("web", "proving");
+    assert_eq!(w.remote_tip("web", "main"), moved, "proving took the merge, the base did not move: {tried}");
+    std::fs::remove_file(&hook).unwrap();
+    // Nothing landed, the base an ancestor of proving: the merge recorded is promoted still.
+    let t = w.tick().await;
+    let done = t.lines.iter().find(|l| l["promoted"] == "web").unwrap_or_else(|| panic!("{:?}", t.lines));
+    assert_eq!((done["tip"].as_str().unwrap(), w.remote_tip("web", "main")), (merge.as_str(), merge.clone()), "{done}");
+    let cut = |t: &factorium::Tick| t.lines.iter().any(|l| l["cut"] == "web" && l["version"] == "v0.1.0");
+    assert!(cut(&t) || cut(&w.tick().await), "{:?}", t.lines);
+    assert!(w.tick().await.lines.is_empty(), "nothing owed once cut");
+}
+
+#[tokio::test]
 async fn a_checkouts_landings_stack_the_first_to_ask_at_the_bottom_and_land_in_one_push() {
     let w = World::new();
     w.two_at_work().await;

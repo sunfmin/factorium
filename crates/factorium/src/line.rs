@@ -344,7 +344,7 @@ impl App {
         let git = self.host.git(&c.path);
         // Past when it falls due, the move goes ahead of workers' waiting heavy entries.
         let bound_at = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
-        match l.due(mv, &look, || self.tips(c, &git))? {
+        match l.due(mv, &look, || self.tips(c, &git, l.merging.as_deref()))? {
             // A failed cut whose steps hold now is made, without a new cut.
             Err(NotDue::CutFailed { version, why, retry_at }) => {
                 let read = self.cut_read_back(c, &version).await?;
@@ -526,7 +526,8 @@ impl App {
     /// recorded red; green, the base is fast-forwarded to it, pushed beside the daemon's ticks
     /// holding the promotion's `ticket` ([`push`]), by hand waited for. Both say which case ran.
     /// `tip` a base merged onto the proving tip in the work dir `here`: proving is pushed to it
-    /// first, requiring the tip it merged onto, its regenerated records amended into it.
+    /// first, requiring the tip it merged onto, its regenerated records amended into it, and the
+    /// merge recorded on the line before, so it is promoted again if only proving takes it.
     async fn promote_gated(
         &self,
         c: &Checkout,
@@ -556,6 +557,7 @@ impl App {
                 tip = here.amend(&m.regenerated, &message).map_err(fail("git"))?;
                 promotion.tip = tip.clone();
             }
+            self.submit::<line::RecordMerge>(line::Merge { checkout: c.name.clone(), tip: tip.clone() }).await?;
             each.push((tip.clone(), c.proving.clone(), m.merged.onto.clone()));
         }
         each.push((tip.clone(), c.base.clone(), base));

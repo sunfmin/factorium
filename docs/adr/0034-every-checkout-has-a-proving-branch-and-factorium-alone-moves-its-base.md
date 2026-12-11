@@ -32,13 +32,18 @@ else moves is a base no gate has passed.
   same, due at once, busy or not, and its merge is owed a cut as a landing
   promoted is. The daemon fetches a checkout with nothing else to do once a
   minute, so it sees the move without anyone running `promote`.
+- The promotion records its merge on the line before it pushes proving to
+  it. Proving holding that merge, until a promotion is recorded, is a base
+  moved still: a promotion whose proving push took the merge and whose base
+  push did not (the network, a lost answer, a process dead) is promoted
+  again, and its merge is owed its cut, with nothing landed since.
 
 ## Consequences
 
 - Landing, promotion and cut are the one path to a release ([ADR 0012](0012-the-line-gate-landing-promotion-cut.md)).
 - The outside commits stay in the base's history, and reach it only through
   the gates; before, each outside move cost a merge issue and a worker's attempt.
-- Model: `MoveOutside`, `PromMerge` and `PromProving` in `models/Line.tla`, held by `OutsideKept` and `BaseBehindProving`.
+- Model: `MoveOutside`, `PromMerge`, `PromMerging` and `PromProving` in `models/Line.tla`, held by `OutsideKept`, `BaseBehindProving` and `OutsideCut`.
 - Scenarios: `a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted`,
   `a_base_moved_outside_that_does_not_merge_into_proving_turns_promotion_red_and_stays` and
   `a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red`, and the
