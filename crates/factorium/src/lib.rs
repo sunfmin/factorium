@@ -302,6 +302,8 @@ struct Memory {
     /// Each checkout whose fetch by the lines' pass failed, and why: its moves that read a tip
     /// are refused so.
     unfetched: std::collections::BTreeMap<String, String>,
+    /// When the lines' pass last fetched each checkout whose line has no work (ms).
+    quiet_fetched: std::collections::BTreeMap<String, i64>,
     /// The listeners for the owner's answers on Feishu, by the event each hears ([`listeners`]).
     listeners: std::collections::BTreeMap<&'static str, listeners::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).

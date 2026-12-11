@@ -703,6 +703,58 @@ async fn a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotio
     assert!(w.tick().await.lines.is_empty(), "red on the proving tip: not tried again");
 }
 
+/// web with nothing landed, its proving level with its base, once someone pushed `file` to the
+/// base by hand: the base commit they pushed, and the proving tip.
+async fn moved_alone(w: &World, file: &str) -> (String, String) {
+    w.checkout("web").await;
+    w.kit().await;
+    w.push_by_hand("web", "main", file, "x");
+    (w.remote_tip("web", "main"), w.remote_tip("web", "proving"))
+}
+
+#[tokio::test]
+async fn a_base_moved_outside_with_nothing_landed_is_promoted_by_the_next_tick_and_cut() {
+    let w = World::new();
+    let (moved, proving) = moved_alone(&w, "hotfix").await;
+    let t = w.tick().await;
+    let done = t.lines.iter().find(|l| l["promoted"] == "web").unwrap_or_else(|| panic!("{:?}", t.lines));
+    let tip = done["tip"].as_str().unwrap();
+    assert_eq!((w.remote_tip("web", "main"), w.remote_tip("web", "proving")), (tip.to_string(), tip.to_string()));
+    let merged = &done["merged"];
+    assert_eq!((&merged["base"], &merged["onto"]), (&json!(moved), &json!(proving)), "{done}");
+    assert!(merged["commits"][0].as_str().unwrap().ends_with("write hotfix"), "{done}");
+    assert_eq!(done["gated"], "fast gate and slow steps", "{done}");
+    // Idle: the merge is cut as any promotion, by the same tick or the next.
+    let cut = |t: &factorium::Tick| t.lines.iter().any(|l| l["cut"] == "web" && l["version"] == "v0.1.0");
+    assert!(cut(&t) || cut(&w.tick().await), "{:?}", t.lines);
+    assert!(w.tick().await.lines.is_empty(), "nothing owed once cut");
+}
+
+#[tokio::test]
+async fn a_base_moved_outside_with_nothing_landed_is_promoted_and_cut_by_hand() {
+    let w = World::new();
+    let (moved, _) = moved_alone(&w, "hotfix").await;
+    let done = w.app.promote("web").await.unwrap();
+    assert_eq!(done["promoted"], "web", "{done}");
+    assert_eq!(done["merged"]["base"], json!(moved), "{done}");
+    assert_eq!(w.remote_tip("web", "main"), done["tip"].as_str().unwrap());
+    let cut = w.app.cut("web").await.unwrap();
+    assert_eq!((&cut["cut"], &cut["version"]), (&json!("web"), &json!("v0.1.0")), "{cut}");
+}
+
+#[tokio::test]
+async fn a_base_moved_outside_with_nothing_landed_whose_merge_is_red_pushes_nothing_and_stays_red() {
+    let w = World::new();
+    let (moved, proving) = moved_alone(&w, "RED").await;
+    let t = w.tick().await;
+    let red = t.lines.iter().find(|l| l["promotion"] == "web").unwrap_or_else(|| panic!("{:?}", t.lines));
+    assert!(red["red"].as_str().unwrap().starts_with("fast gate and slow steps"), "{red}");
+    assert_eq!((w.remote_tip("web", "main"), w.remote_tip("web", "proving")), (moved, proving), "nothing pushed");
+    assert!(w.tick().await.lines.is_empty(), "red on the proving tip: not tried again");
+    let why = w.app.cut("web").await.unwrap()["why"].as_str().unwrap().to_string();
+    assert!(why.contains("nothing promoted"), "{why}");
+}
+
 #[tokio::test]
 async fn a_checkouts_landings_stack_the_first_to_ask_at_the_bottom_and_land_in_one_push() {
     let w = World::new();
@@ -901,7 +953,7 @@ fn a_failed_cut_waits_for_a_newer_promotion() {
     assert!(l.cut_failed.is_none());
     let bounds = Bounds { promotion: 10, cut: 10, lead: 0, cut_retry: 0 };
     let look = Look { now: 4, idle: true, asks: Vec::new(), bounds, by_hand: false };
-    assert!(l.due(Move::Cut, &look, || Ok::<_, ()>(String::new())) == Ok(Ok(Due::Cut)));
+    assert!(l.due(Move::Cut, &look, || Err::<line::Tips, ()>(())) == Ok(Ok(Due::Cut)));
 }
 
 /// A cut that failed in a step tries once more `cut_retry` later; a `cut_retry` of 0 tries no more.
@@ -915,11 +967,28 @@ fn a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0
     let due = |cut_retry, now| {
         let bounds = Bounds { promotion: 1000, cut: 1000, lead: 0, cut_retry };
         let look = Look { now, idle: true, asks: Vec::new(), bounds, by_hand: false };
-        l.due(Move::Cut, &look, || Ok::<_, ()>(String::new())).unwrap()
+        l.due(Move::Cut, &look, || Err::<line::Tips, ()>(())).unwrap()
     };
     let failed = |retry_at| Err(NotDue::CutFailed { version: "v0.1.0".into(), why: "x".into(), retry_at });
     assert_eq!(due(5, 14), failed(Some(15)), "not before its wait passed");
     assert_eq!(due(5, 15), Ok(Due::Cut), "due once it has");
     assert_eq!(due(0, 10), failed(None), "a retry of 0 tries no more");
     assert_eq!(due(0, 500), failed(None), "however long after");
+}
+
+/// A base moved outside factorium is something to promote on its own: with nothing landed, its
+/// promotion is due at once, busy or not, and the merge it records is owed a cut.
+#[test]
+fn a_base_moved_outside_with_nothing_landed_is_due_at_once_and_its_merge_owed_a_cut() {
+    let mut l = Line::default();
+    let bounds = Bounds { promotion: 1000, cut: 1000, lead: 0, cut_retry: 0 };
+    let look = Look { now: 4, idle: false, asks: Vec::new(), bounds, by_hand: false };
+    let tips = |base_moved| move || Ok::<_, ()>(line::Tips { proving: "p".into(), base_moved });
+    assert_eq!(l.due(Move::Promote, &look, tips(false)), Ok(Err(NotDue::NothingToPromote)));
+    assert_eq!(l.due(Move::Promote, &look, tips(true)), Ok(Ok(Due::Promote("p".into()))));
+    let merged = line::Merged { base: "b".into(), onto: "p".into(), commits: vec!["b fix".into()] };
+    l.apply(LineEvent::Promoted { tip: "m".into(), at: 4, gated: None, by_hand: None, merged: Some(merged) });
+    assert_eq!(l.uncut.iter().map(|x| (x.number, x.commit.as_str())).collect::<Vec<_>>(), [(line::OUTSIDE, "m")]);
+    let idle = Look { now: 5, idle: true, asks: Vec::new(), bounds, by_hand: false };
+    assert_eq!(l.due(Move::Cut, &idle, tips(false)), Ok(Ok(Due::Cut)));
 }

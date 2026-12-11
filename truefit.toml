@@ -1082,7 +1082,8 @@ covers = [
 # A base moved outside factorium, merged into proving by the promotion that
 # finds it (docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md):
 # one worker, so the outside move's steps and what the line owes after it
-# are checked whole within the limit.
+# are checked whole within the limit, and that it reaches a cut with
+# nothing landed since.
 [[model]]
 name = "line-outside"
 spec = "models/Line.tla"
@@ -1097,6 +1098,9 @@ covers = [
   { action = "PromProving", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring proving), App::push_promotion" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote, Line::apply (Promoted, merged)" },
   { action = "OutsideKept", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring base)" },
+  { action = "PromRead", file = "crates/domain/src/line.rs", function = "Line::due (Tips, base_moved)" },
+  { action = "PromRead", file = "crates/factorium/src/line/fetch.rs", function = "App::tips, App::fetch_lines (QUIET_EVERY_MS)" },
+  { action = "OutsideCut", file = "crates/domain/src/line.rs", function = "Promote, Line::apply (Promoted, nothing landed: OUTSIDE)" },
 ]
 
 # line-run's mapping: a scenario's run with the base moved outside
