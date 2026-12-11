@@ -1,0 +1,54 @@
+{
+  "tip": "b438ded6063eed720f07221b23b03e01bc8af233",
+  "from": "3380fe652a35f1342ad9a4f24833b03f59ee1f2c",
+  "pool": 44,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/upgrade.rs:25:9: replace App::upgrade_from_tap -> Answer<Option<Value>> with Answer::from_iter([None])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:69:9: replace App::clear_upgrade_failure -> Answer<Option<Value>> with Answer::new(Some(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:69:9: replace App::clear_upgrade_failure -> Answer<Option<Value>> with Answer::new(None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/harness/src/harness/agy.rs:346:9: replace <impl Kind for Agy>::prompted -> Option<bool> with Some(true)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:42:79: replace - with / in App::upgrade_from_tap",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:43:27: delete ! in App::upgrade_from_tap",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:69:9: replace App::clear_upgrade_failure -> Answer<Option<Value>> with Answer::from(Some(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:69:9: replace App::clear_upgrade_failure -> Answer<Option<Value>> with Answer::from_iter([None])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:25:9: replace App::upgrade_from_tap -> Answer<Option<Value>> with Answer::from_iter([Some(Default::default())])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/harness/src/harness/agy.rs:329:9: replace <impl Kind for Agy>::recorded_turn -> Option<Turn> with None",
+        "outcome": "killed"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
