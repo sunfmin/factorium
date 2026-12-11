@@ -125,3 +125,20 @@ fn heredoc(chars: &[char], mut i: usize, heredocs: &mut Vec<(String, bool)>) -> 
     heredocs.push((delimiter, tabs));
     i
 }
+
+/// The words of `command` from the one it runs: past variable assignments
+/// and the words that run the next one (`env`, `then`, `do`, …), and the
+/// options of `env` and `xargs`.
+pub(super) fn run(command: &[String]) -> &[String] {
+    let takes_options = command.first().is_some_and(|w| w == "env" || w == "xargs");
+    let skipped = command
+        .iter()
+        .take_while(|w| {
+            let assigns = w.split_once('=').is_some_and(|(n, _)| !n.is_empty() && !n.starts_with('-'));
+            let runs_next = ["env", "exec", "command", "nohup", "time", "nice", "xargs"].contains(&w.as_str())
+                || ["if", "then", "elif", "else", "while", "until", "do", "!", "{"].contains(&w.as_str());
+            assigns || runs_next || (w.starts_with('-') && takes_options)
+        })
+        .count();
+    &command[skipped..]
+}

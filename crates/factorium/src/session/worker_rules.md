@@ -24,6 +24,9 @@ Your brief (the file you were handed) says what the issue is.
   compares (a mutation run) goes through `worker exclusive --background`.
 - End only processes you started, by pid (`cmd & echo $! > pidfile`, then
   `kill`): `pkill` and `killall` by pattern are refused, as they reach every session.
+- Never load the shared host on purpose to reproduce a flake (`yes > /dev/null`,
+  `stress`, a script of them; refused): run the test N times on the host as it
+  is, through `worker exclusive`, and make the test judge a settled state.
 - A device or a host one worker uses at a time (a phone, a build host) is
   a resource the owner declares: name it, `worker exclusive --resource
   <name> -- <command>`, and only that command waits for it; for a hold

@@ -151,8 +151,9 @@ impl Caller {
     /// each factorium command in it as [`Caller::may_run`] says, but any
     /// command's help to every caller ([`asks_help`]), a worker
     /// never pushes, a worker's `brew install|upgrade|reinstall` runs
-    /// only under `factorium worker exclusive`, and neither a worker nor the
-    /// watch ends processes by pattern ([`by_pattern`]).
+    /// only under `factorium worker exclusive`, neither a worker nor the
+    /// watch ends processes by pattern ([`by_pattern`]), and neither starts a
+    /// CPU hog on purpose ([`super::hog`]).
     pub fn may_run_line(&self, line: &str) -> Answer<()> {
         // Each command the line runs (quoted text and heredoc bodies are data),
         // past variable assignments and the words that run the next one (`env`, `then`, …).
@@ -160,17 +161,11 @@ impl Caller {
         let mut found = false;
         for command in super::shell::commands(line) {
             let fed = std::mem::take(&mut found);
-            let takes_options = command.first().is_some_and(|w| w == "env" || w == "xargs");
-            let mut words = command.iter().map(String::as_str).peekable();
-            while let Some(&w) = words.peek() {
-                let assigns = w.split_once('=').is_some_and(|(n, _)| !n.is_empty() && !n.starts_with('-'));
-                let runs_next = ["env", "exec", "command", "nohup", "time", "nice", "xargs"].contains(&w)
-                    || ["if", "then", "elif", "else", "while", "until", "do", "!", "{"].contains(&w);
-                if !(assigns || runs_next || (w.starts_with('-') && takes_options)) {
-                    break;
-                }
-                words.next();
+            let runs = super::shell::run(&command);
+            if !matches!(self, Caller::Owner) && super::hog::starts(runs) {
+                return Err(Refusal::new("guarded", super::hog::WHY));
             }
+            let mut words = runs.iter().map(String::as_str);
             let Some(command) = words.next() else { continue };
             match command.rsplit('/').next() {
                 Some("factorium") => {
