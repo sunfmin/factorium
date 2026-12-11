@@ -9,11 +9,8 @@ use serde_json::Value;
 use crate::orca::{Delivery, Listed, Orca, READ_WAIT, Term};
 use crate::shell::Programs;
 
-/// Default backend binary on PATH for newly opened worktrees and terminals.
+/// Default backend binary on PATH when `backend` is unset or empty.
 pub const DEFAULT_BACKEND: &str = "factorium-rex";
-
-/// Legacy backend assumed for historical records written before ADR 0057.
-pub const LEGACY_BACKEND: &str = "factorium-orca";
 
 /// A workspace and terminal backend reached through [`Programs`].
 pub struct Backend<'a> {

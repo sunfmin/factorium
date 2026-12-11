@@ -418,7 +418,7 @@ impl App {
     }
 
     pub(crate) fn backend_of(&self, recorded: Option<&str>) -> factorium_host::Backend<'_> {
-        self.host.backend(recorded.unwrap_or(factorium_host::LEGACY_BACKEND))
+        self.host.backend(recorded.filter(|s| !s.trim().is_empty()).unwrap_or(factorium_host::DEFAULT_BACKEND))
     }
 
     async fn checkout(&self, name: &str) -> Answer<Checkout> {

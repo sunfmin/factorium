@@ -17,9 +17,9 @@ management belongs to a standalone CLI behind one contract.
 ## Decision
 
 - factorium talks to a pluggable **backend CLI** named by the host text setting
-  `backend` (default `"factorium-rex"`, e.g. `"factorium-orca"` or any program
-  on `PATH` implementing the contract below). factorium carries no Orca- or
-  Rex-specific code or settings.
+  `backend` (unset / empty defaults to `"factorium-rex"`, or `"factorium-orca"`
+  / any program on `PATH` implementing the contract below). factorium carries
+  no Orca- or Rex-specific code or settings.
 - Two standalone MoonBit CLIs built with `tide-cli` implement this contract and
   are published to `sunfmin/tap`:
   - `factorium-orca`: delegates both worktrees and terminals to `orca`.
@@ -30,8 +30,8 @@ management belongs to a standalone CLI behind one contract.
     target via `FACTORIUM_REX_SERVER` or its own config) belongs solely to
     `factorium-rex`.
 - **Smooth switching**: each worker, watch session, and owner chat records the
-  backend program name that opened it (missing on older records defaults to
-  `"factorium-orca"`). Changing `backend` applies to newly opened worktrees and
+  backend program name that opened it (missing or empty defaults to
+  `"factorium-rex"`). Changing `backend` applies to newly opened worktrees and
   terminals while in-flight sessions continue to be read, delivered to, and
   closed through the backend that opened them. Worktree operations on an
   existing path route to the backend that owns it.

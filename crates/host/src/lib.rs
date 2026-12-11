@@ -18,7 +18,7 @@ pub mod reading;
 pub mod shell;
 pub mod stablehand;
 
-pub use backend::{Backend, DEFAULT_BACKEND, LEGACY_BACKEND};
+pub use backend::{Backend, DEFAULT_BACKEND};
 pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use follow::{Followed, Printed};
