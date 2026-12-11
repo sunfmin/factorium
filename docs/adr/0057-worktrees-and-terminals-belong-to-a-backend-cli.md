@@ -81,6 +81,9 @@ Every command prints one JSON object on stdout (exit 0) or `{"error": "…"}`
   -> `{"terminals": [{"handle": "...", "title": "..."}]}`
 - `terminal close --handle <handle>`
   -> `{"ok": true}`
+- `terminal run --dir <path> --title <title> --command <line> [--group <name>] [--timeout <secs>]`
+  -> `{"exit_code": <int|null>, "timed_out": <bool>, "output": "<text>"}`
+  - Runs a background line job (`landing`, `promotion`, `cut`, `idle`) directly inside a non-focused backend terminal window so the owner can watch live output and cancel it via `Ctrl+C` or closing the tab; excluded from `terminal list`.
 
 ### Rex backend semantics (`factorium-rex`)
 
