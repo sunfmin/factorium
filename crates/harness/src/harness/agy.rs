@@ -317,8 +317,8 @@ impl Kind for Agy {
         Layout::Named { dir: ".gemini/antigravity-cli/brain".into(), name: ".system_generated/logs/transcript.jsonl" }
     }
 
-    fn could_record(_cwd: &str, _text: &str, _brief: &str) -> bool {
-        true
+    fn could_record(_cwd: &str, text: &str, brief: &str) -> bool {
+        names_brief(text, brief)
     }
 
     /// The turn `text`, one conversation's transcript, records for the
@@ -326,11 +326,7 @@ impl Kind for Agy {
     /// session's when its first brief pointer is this brief's. A user's input
     /// starts a turn; the model's answer that calls no tool ends it.
     fn recorded_turn(_cwd: &str, text: &str, brief: &str) -> Option<Turn> {
-        let pointer = |value: Value| {
-            let said = request(value["content"].as_str()?);
-            said.starts_with(crate::brief::BRIEF_POINTER_PREFIX).then(|| said == crate::brief::brief_pointer(brief))
-        };
-        if !json_lines(text).filter(user_input).find_map(pointer)? {
+        if !names_brief(text, brief) {
             return None;
         }
         let notes: Vec<Note> = json_lines(text).filter_map(|value| note(&value)).collect();
@@ -341,33 +337,54 @@ impl Kind for Agy {
     /// a shell call (open) or an answer (closed) that spent 15 tokens given
     /// and 11 written.
     fn stand_in(_cwd: &str, brief: &str, open: bool, at: u64) -> String {
-        let iso = session::format_iso(at);
-        let content = format!(
-            "<USER_REQUEST>\n{}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: {iso}.\n</ADDITIONAL_METADATA>",
-            crate::brief::brief_pointer(brief)
-        );
-        let typed = json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
-                            "created_at": iso, "content": content });
-        let mut answer = json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
-                                 "created_at": iso, "model": "gemini-4-neon-high", "input_tokens": 3,
-                                 "cache_read_tokens": 12, "output_tokens": 11 });
-        if open {
-            answer["tool_calls"] = json!([{ "name": SHELL_TOOL, "args": "{'CommandLine': '\"ls\"'}" }]);
-        } else {
-            answer["content"] = json!("Done.");
-        }
-        format!("{typed}\n{answer}\n")
+        stand_in_turn(&crate::brief::brief_pointer(brief), open, at)
     }
 
     const SPENT: Option<super::ReadSpent> = Some(spent);
 
-    fn prompted(_text: &str, _said: &str, _since: u64) -> Option<bool> {
-        None
+    fn prompted(text: &str, said: &str, since: u64) -> Option<bool> {
+        let want = said.trim();
+        let took = |v: Value| {
+            let at = v["created_at"].as_str().and_then(session::parse_iso)?;
+            let content = v["content"].as_str()?;
+            Some(at >= since && request(content) == want)
+        };
+        Some(json_lines(text).filter(user_input).any(|v| took(v) == Some(true)))
     }
 
-    fn took(_cwd: &str, _said: &str, _at: u64) -> Option<String> {
-        None
+    fn took(_cwd: &str, said: &str, at: u64) -> Option<String> {
+        Some(stand_in_turn(said, false, at))
     }
+}
+
+/// Whether `text`'s first brief pointer among its user inputs is `brief`'s.
+fn names_brief(text: &str, brief: &str) -> bool {
+    let pointer = |value: Value| {
+        let said = request(value["content"].as_str()?);
+        said.starts_with(crate::brief::BRIEF_POINTER_PREFIX).then(|| said == crate::brief::brief_pointer(brief))
+    };
+    json_lines(text).filter(user_input).find_map(pointer).unwrap_or(false)
+}
+
+/// One stand-in turn: `said` as the user's input at `at`, then a shell call
+/// (`open`) or a finished answer (`!open`) that spent 15 tokens given and 11
+/// written.
+fn stand_in_turn(said: &str, open: bool, at: u64) -> String {
+    let iso = session::format_iso(at);
+    let content = format!(
+        "<USER_REQUEST>\n{said}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: {iso}.\n</ADDITIONAL_METADATA>"
+    );
+    let typed = json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+                        "created_at": iso, "content": content });
+    let mut answer = json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                             "created_at": iso, "model": "gemini-4-neon-high", "input_tokens": 3,
+                             "cache_read_tokens": 12, "output_tokens": 11 });
+    if open {
+        answer["tool_calls"] = json!([{ "name": SHELL_TOOL, "args": "{'CommandLine': '\"ls\"'}" }]);
+    } else {
+        answer["content"] = json!("Done.");
+    }
+    format!("{typed}\n{answer}\n")
 }
 
 /// The tokens a transcript spent: each answer's input and cache reads

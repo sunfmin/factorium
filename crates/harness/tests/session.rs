@@ -367,6 +367,52 @@ fn an_agy_turn_is_read_from_the_transcript_its_brief_opened() {
     let _ = std::fs::remove_dir_all(&kept);
 }
 
+/// agy's transcript confirms a prompt only when a `USER_INPUT` line in the
+/// transcript opened by this session's brief matches it at or after `since`:
+/// never before `since` (even when the file grew later), never for a
+/// different prompt or non-user line, and never from another session's
+/// transcript in the same kept home.
+#[test]
+fn an_agy_session_reports_only_prompts_its_own_transcript_took_since_a_time() {
+    use serde_json::json;
+    let agy = Harness::read("agy").unwrap();
+    let kept = scratch("agy-prompted");
+    let home = agy.home(&kept, None, &kept);
+    let (brief, other) = ("/briefs/web-1-1.md", "/briefs/web-2-1.md");
+    let at = 1_800_000_000;
+    agy.write_session(&home, &run("/w1", brief), true, at).unwrap();
+    agy.write_session(&home, &run("/w2", other), true, at).unwrap();
+    assert!(agy.write_took(&home, &run("/w1", brief), "use the v2 API", at + 10).unwrap());
+    // A second turn later advances the file's mtime past `at + 11`, so
+    // `since = at + 11` exercises `prompted`'s own `created_at` check.
+    assert!(agy.write_took(&home, &run("/w1", brief), "follow up", at + 20).unwrap());
+    // A planner line carrying `<USER_REQUEST>` is not a user input.
+    let w1_file = std::fs::read_dir(kept.join(".gemini/antigravity-cli/brain"))
+        .unwrap()
+        .flatten()
+        .map(|d| d.path().join(".system_generated/logs/transcript.jsonl"))
+        .find(|p| std::fs::read_to_string(p).is_ok_and(|t| t.contains(brief)))
+        .unwrap();
+    let mut text = std::fs::read_to_string(&w1_file).unwrap();
+    text.push_str(&format!(
+        "{}\n",
+        json!({ "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2027-01-15T08:00:25Z",
+                "content": "<USER_REQUEST>\nfrom planner\n</USER_REQUEST>" })
+    ));
+    std::fs::write(&w1_file, text).unwrap();
+    let mtime = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at + 25);
+    std::fs::File::options().write(true).open(&w1_file).unwrap().set_modified(mtime).unwrap();
+
+    assert_eq!(agy.prompted(&home, &handed("/w1", brief), "use the v2 API", at + 10), Some(true));
+    assert_eq!(agy.prompted(&home, &handed("/w1", brief), "  use the v2 API  ", at + 9), Some(true));
+    assert_eq!(agy.prompted(&home, &handed("/w1", brief), "use the v2 API", at + 11), Some(false), "before since");
+    assert_eq!(agy.prompted(&home, &handed("/w1", brief), "something else", at), Some(false), "other prompt");
+    assert_eq!(agy.prompted(&home, &handed("/w1", brief), "from planner", at), Some(false), "not a user input");
+    assert_eq!(agy.prompted(&home, &handed("/w2", other), "use the v2 API", at), Some(false), "other session");
+    assert_eq!(agy.prompted(&home, &handed("/w1", "/briefs/web-1-1"), "use the v2 API", at), Some(false), "prefix");
+    let _ = std::fs::remove_dir_all(&kept);
+}
+
 /// A tick looks at every live session's files (factorium#221): a second look
 /// at a long session file unchanged since reads it not at all, even shut to
 /// reading, and still answers its turn and its tokens; once it grows, it is
