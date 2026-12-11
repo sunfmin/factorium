@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 26394,
-      "test_lines": 27718,
-      "tests": 903,
+      "prod_lines": 26421,
+      "test_lines": 27786,
+      "tests": 907,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16282,
+      "covered_lines": 16299,
       "uncovered_lines": 107
     }
   },
@@ -659,12 +659,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::idle::a_tick_while_overdue_idle_work_runs_leaves_it_and_its_work_dir_be",
-      "hash": "9dd0cd453f0c1b56",
-      "reason": "No assertion maps: tasks_window's overdue test asserts the window; this asserts a tick while overdue idle work runs starts none beside it and leaves its work dir."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::idle::idle_work_runs_below_factoriums_priority",
       "hash": "ad5bbe3024dc3619",
       "reason": "No assertion maps: the refusals test asserts two refusals; this asserts idle steps run at a nice value above factorium's own."
@@ -716,24 +710,6 @@
       "test": "factorium::scenarios::line::a_gate_step_reading_the_tracker_answers_the_same_under_worker_gate_as_in_the_landing",
       "hash": "160abf038e94a291",
       "reason": "holds a gate step reading the tracker answering the same under worker gate as in the landing; the promote-by-hand refusal test never touches it"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0",
-      "hash": "3c084e891c35eb41",
-      "reason": "holds the retry boundary (not due at 14, due at 15) and that cut_retry 0 never makes a failed cut due; the scenario uses its default retry"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_failed_cut_waits_for_a_newer_promotion",
-      "hash": "1c5c110e9e4d84c6",
-      "reason": "holds that the same commit promoted again keeps the failed cut and only a newer one clears it; the scenario never promotes the same commit twice"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_promoted_merge_of_the_base_promotes_up_to_what_it_merged_onto_or_itself",
-      "hash": "7a88af28fd14aa63",
-      "reason": "holds a promoted merge of a moved base promoting landings up to what it merged onto or itself, leaving later ones unpromoted; a different sequence from the failed-cut test"
     },
     {
       "suite": "rust",
@@ -1061,8 +1037,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 332,
-      "test_seconds": 558.004
+      "uncovered_lines": 330,
+      "test_seconds": 592.806
     }
   }
 }

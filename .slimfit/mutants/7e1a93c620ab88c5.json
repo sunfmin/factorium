@@ -1,0 +1,40 @@
+{
+  "tree": "de8728b004d43972dd1e95c1dff4c7725650f94e+2a66052a90d88061",
+  "picker": "codex:01a26425-d15e-7531-a66d-4bbeddc04c37:default",
+  "author": "claude-code:5e945bc1-948b-5c8d-abd8-712ef4177f35:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/fetch.rs:53:66: replace >= with < in App::fetch_lines",
+        "why": "The new daemon scenario sees the moved base on the first fetch, so it can miss a quiet checkout ceasing to fetch once a minute has elapsed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:50:32: replace || with && in App::fetch_lines",
+        "why": "A checkout with only a stack or only a worker asking to land can lose its immediate fetch during the quiet interval.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:50:101: delete ! in App::fetch_lines",
+        "why": "A checkout whose only remaining work is a pending cut can skip its fetch, and the cut scenario checks the version without checking that a fetch occurred.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/line.rs:146:80: replace == with != in Line::apply",
+        "why": "A merge onto a proving tip beyond the first pending landing can drain the wrong prefix, while the new outside-only cases have no pending landings to distinguish the lookup.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/line.rs:150:27: replace && with || in Line::apply",
+        "why": "A merge that already promotes pending landings can add an extra synthetic cut entry, which a test checking only that a cut occurs could miss.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 38
+}
