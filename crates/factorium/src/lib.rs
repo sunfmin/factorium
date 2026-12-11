@@ -292,6 +292,9 @@ struct Memory {
     /// Whether this app ticks (the daemon's): the work dirs it makes are asked for tick by tick,
     /// not held until their job ends.
     ticks: bool,
+    /// The backend's worktrees as this tick read them for the work dirs it asks for
+    /// ([`workdir`]): read once a tick, at the first, cleared as the next starts.
+    worktrees: Option<Vec<factorium_host::Listed>>,
     /// Each landing waiting its turn that merged onto the proving tip: that tip and its
     /// branch head then, not checked again until one of them moves (factorium#307). An entry
     /// is never wrong, so none is taken out: one per worker that waited, in this process.

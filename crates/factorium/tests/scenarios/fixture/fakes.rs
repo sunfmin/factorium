@@ -165,6 +165,8 @@ pub struct FakeOrca {
     /// a test needs, however slow the host.
     typing_held: Mutex<bool>,
     typing_released: Condvar,
+    /// How many times it was asked to list its worktrees (`worktree list`).
+    pub lists: std::sync::atomic::AtomicUsize,
 }
 
 fn said(ok: bool, out: Value) -> Said {
@@ -494,6 +496,7 @@ impl FakeOrca {
                 }
             }
             ("worktree", "list") => {
+                self.lists.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let mut made = self.made.lock().unwrap();
                 made.retain(|p, _| p.exists());
                 let identities = self.identities.lock().unwrap();

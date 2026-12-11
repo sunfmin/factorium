@@ -205,7 +205,11 @@ impl App {
     /// One pass of the daemon, recorded: a failing one adds to the run of
     /// failures doctor reads, and the watch still looks.
     pub async fn tick(&self) -> Answer<Tick> {
-        let first = !std::mem::replace(&mut self.memory.lock().unwrap().ticks, true);
+        let first = {
+            let mut m = self.memory.lock().unwrap();
+            m.worktrees = None;
+            !std::mem::replace(&mut m.ticks, true)
+        };
         let start = self.now();
         let mut steps = Steps::at(start);
         let mut done = Box::pin(self.pass(&mut steps)).await;

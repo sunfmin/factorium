@@ -306,6 +306,32 @@ async fn idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start()
     assert!(found["what"].as_str().unwrap().contains(&no_path("idle-api")), "{found}");
 }
 
+#[tokio::test]
+async fn a_tick_that_asks_for_several_work_dirs_lists_the_backend_s_worktrees_once_for_them() {
+    let w = World::new();
+    w.kit().await;
+    let dir = w.dir.join("long");
+    std::fs::create_dir_all(&dir).unwrap();
+    let names = ["api", "doc", "web"];
+    for c in names {
+        let path = w.checkout(c).await;
+        let _ = std::fs::remove_dir_all(w.dir.join("by-hand"));
+        let toml = format!("[gate]\nfast = \"true\"\nslow = \"{}\"\n", w.holds(&dir));
+        w.land_by_hand(c, "factorium.toml", &toml);
+        // On its base only, pushed by hand: a base moved outside factorium is promoted at once.
+        w.push_by_hand(c, "main", "a.txt", "a");
+        w.git(&path, &["fetch", "-q", "origin"]).unwrap();
+    }
+    let lists = || w.host.orca.lists.load(std::sync::atomic::Ordering::SeqCst);
+    let before = lists();
+    let t = w.tick_alone().await;
+    let made = line_dirs(&w).len();
+    assert_eq!(made, names.len(), "a promotion's work dir for each: {:?}", t.lines);
+    // The sweep and the watch's first look read their own, after the lines asked.
+    assert_eq!(lists() - before, 3, "one listing for its {made} work dirs, one the sweep's, one the look's");
+    std::fs::write(dir.join("release"), "").unwrap();
+}
+
 /// `web`, whose base ignores `.slimfit/out/`, one landing landed: where its work dir was.
 async fn landed_once(w: &World) -> PathBuf {
     let web = w.checkout("web").await;
