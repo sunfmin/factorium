@@ -267,3 +267,49 @@ async fn a_comment_made_while_its_worker_starts_is_never_lost() {
     assert_eq!(sent.iter().filter(|s| s.contains("a later review")).count(), 1, "{sent:?}");
     w.done(&wk, "a.txt", "x").await;
 }
+
+/// A comment delivered in the worker's turn, then an escalate in that
+/// turn: refused, quoting it, nothing kept nor handed to the watch; the
+/// escalate after, with no newer comment, goes through. Its session not in
+/// a turn, the turn is read as begun at its last word on its issue.
+#[tokio::test]
+async fn escalate_is_refused_past_a_comment_delivered_in_the_turn_and_quotes_it() {
+    for busy in [true, false] {
+        let w = World::new();
+        let wk = w.working(CLAUDE, "t").await;
+        let handle = wk["terminal"].as_str().unwrap();
+        w.set_busy(handle, busy, false);
+        w.app.worker_comment(id(&wk), "reading the body").await.unwrap();
+        w.clock.advance(5_000);
+        let delivery = w.app.issue_comment("web", 1, "point at tide-cli#70\ninstead").await.unwrap()["delivery"].take();
+        assert_eq!(delivery, if busy { "queued" } else { "submitted" });
+        let before = w.comments("web", 1).await;
+        let r = w.app.worker_escalate(id(&wk), "A, B or C?").await.unwrap_err();
+        assert_eq!(r.code, "unread_comments", "{r}");
+        assert!(
+            r.message.contains("escalate again only if") && r.message.ends_with("point at tide-cli#70 | instead"),
+            "{r}"
+        );
+        assert_eq!(w.comments("web", 1).await, before);
+        assert_eq!(worker(&w.app).await["status"], "working");
+
+        w.app.worker_escalate(id(&wk), "still: A, B or C?").await.unwrap();
+        assert_eq!(worker(&w.app).await["status"], "waiting");
+    }
+}
+
+/// With no comment delivered in its turn, escalate goes through as ever:
+/// one that opened the turn, or came before it, was read.
+#[tokio::test]
+async fn escalate_is_taken_past_comments_before_its_turn() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.app.worker_escalate(id(&wk), "which API?").await.unwrap();
+
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    assert_eq!(w.app.issue_comment("web", 1, "use v2").await.unwrap()["delivery"], "submitted");
+    w.set_busy(wk["terminal"].as_str().unwrap(), true, false);
+    w.app.worker_escalate(id(&wk), "which API?").await.unwrap();
+    assert_eq!(worker(&w.app).await["status"], "waiting");
+}

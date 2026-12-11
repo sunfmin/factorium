@@ -76,6 +76,22 @@ impl App {
         Ok(owed.into_iter().map(|o| o.text).collect())
     }
 
+    /// The messages carrying comments (the owner's, the watch's) that were
+    /// delivered (`submitted`, `queued`) to `worker`'s session `s` after
+    /// `since` (ms), as they were typed: shown from now, and typed no more.
+    pub(crate) async fn show_since(&self, worker: Uuid, s: &Session, since: i64) -> Answer<Vec<String>> {
+        let delivered = |m: &Message| matches!(m.outcome, Some(Outcome::Submitted | Outcome::Queued));
+        let after = |m: &Message| !m.comments.is_empty() && m.at > since && delivered(m);
+        let late: Vec<Message> = self.outbox(s).await?.messages.into_iter().filter(after).collect();
+        if late.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<Uuid> = late.iter().flat_map(|m| m.comments.clone()).collect();
+        self.submit::<w::SeeComments>(w::Saw { worker, ids: ids.clone() }).await?;
+        self.submit::<ShowMessages>(Show { terminal: s.terminal.clone(), comments: ids }).await?;
+        Ok(late.into_iter().map(|m| m.text).collect())
+    }
+
     /// Whether session `s`'s files say it took message `m` since it was given.
     fn took(&self, s: &Session, m: &Message) -> bool {
         self.prompted(s, &m.text, (m.at / 1000).saturating_sub(1) as u64) == Some(true)
