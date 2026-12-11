@@ -109,6 +109,7 @@ impl App {
         let base = self.fetched(c, &git, &c.base)?;
         let declared = crate::declared_at(&git, &base)?;
         let Some(cut) = declared.cut else { return Ok(Err("the repo declares no cut".into())) };
+        // Origin's version tags as the lines' fetch left them: no network in the tick.
         let version = next_version(git.version_tags().map_err(fail("git"))?.first().map(String::as_str));
         let short = &base[..base.len().min(7)];
         let about = format!(
