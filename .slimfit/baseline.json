@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 26970,
-      "test_lines": 28493,
-      "tests": 915,
+      "test_lines": 28460,
+      "tests": 912,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16734,
+      "covered_lines": 16736,
       "uncovered_lines": 107
     }
   },
@@ -1040,6 +1040,18 @@
       "test": "factorium::scenarios::in_line::done_on_a_branch_that_conflicts_with_the_tip_is_red_on_its_tick_while_another_landing_gates",
       "hash": "b5ec0031cc9b8de6",
       "reason": "Checks done on a branch already conflicting with proving while #1's fast gate runs beside ticks is told red on that tick without gating #2 while #1 still lands; wait checks worker wait log polling."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::across::an_issue_blocked_by_a_cut_starts_only_once_a_cut_holds_the_landing",
+      "hash": "c53bd1267a7630a7",
+      "reason": "Checks cross-checkout and own-checkout @cut blockers (from issue_block and worker_file, including comments, refusal messages, and snapshot replay) starting only after cut; the non-cut test never promotes or cuts."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::across::an_issue_blocked_by_another_checkouts_starts_once_that_one_lands",
+      "hash": "fd2ba61a5362ae26",
+      "reason": "Checks cross-checkout blocker and own-checkout worker_file follow-up (waiting for worker's issue vs independent starting immediately) starting when web#1 lands; daemon only checks fetch/slow-move logging."
     }
   ],
   "kept_files": [
@@ -1151,8 +1163,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 339,
-      "test_seconds": 576.827
+      "uncovered_lines": 337,
+      "test_seconds": 560.363
     }
   }
 }
