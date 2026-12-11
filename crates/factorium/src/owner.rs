@@ -115,7 +115,8 @@ impl App {
     }
 
     /// The workers, live ones unless `all`: each with the resources it
-    /// holds (since, until it declared) and those it waits for.
+    /// holds (since, until it declared) and those it waits for. Beside them,
+    /// where the watch's sessions run, whether or not one does.
     pub async fn workers(&self, all: bool) -> Answer {
         let mut v = shown(&self.rows(tracker::workers(None, all)).await?);
         let (q, order) = (self.state::<heavy::Heavy>(heavy::queue_id()).await?, self.settings().await?.order());
@@ -130,7 +131,7 @@ impl App {
                 row["urgent"] = json!(self.urgent_worker(me).await?);
             }
         }
-        Ok(json!({ "workers": v }))
+        Ok(json!({ "workers": v, "watch": { "dir": self.data().watch().to_string_lossy() } }))
     }
 
     // ---- the kit and the accounts ----

@@ -24,8 +24,14 @@ factorium holds no signing secret and no release workflow.
   (`packaging/release.sh build`). Its version is Cargo.toml's: the cut
   commits it and the tag goes on that commit, so
   `build` at the tag only checks Cargo.toml says the tag's version.
-- **The cut waits** for the tap's run it dispatched, bounded; a failed run
-  fails the cut, and the tag it pushed is taken away when it ends.
+- **The cut waits** for the tap's run it dispatched, bounded. A run GitHub
+  never gave a runner says nothing of the commit: it is dispatched again on
+  the same tag and build while the bound leaves time. Any other red run fails
+  the cut. The tag the cut pushed is taken away when it ends.
+- **The bound holds one lost run and a green one, not two lost**
+  (`packaging/release.sh` has the numbers). To hold two, the heavy queue's
+  hold bound would have to rise with it, for every command on the host. A cut
+  that loses two runs fails, and is tried once more (ADR 0039).
 - **factorium cuts itself.** The daemon running the cut is the factorium
   being released, and the step is one heavy job inside `[cut] limit` and
   the heavy queue's hold bound (factorium.toml says the numbers).

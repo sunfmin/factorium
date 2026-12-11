@@ -6,7 +6,7 @@
 use factorium_domain::issue::{Blocker, Wait};
 use serde_json::{Value, json};
 
-use crate::fixture::{MESSAGES, OWNER, TAPS, World, id, message, tap};
+use crate::fixture::{MESSAGES, OWNER, TAPS, World, bounded, id, message, tap};
 
 /// [`World::asking`] web#1 alone: its card's message_id.
 async fn asked(kit: bool) -> (World, String) {
@@ -50,10 +50,12 @@ async fn a_quoted_reply_is_followed_to_its_worker_its_comment_and_its_landing_ea
     // A restart between: nothing sent twice, and the follow goes on.
     let again = w.run();
     again.tick().await.unwrap();
+    again.held_ended().await;
     assert_eq!(replied_to(&w, "om_m1").len(), 2, "{:?}", w.replies());
     again.worker_comment(id(&wk), "on it: renaming the flag first").await.unwrap();
     again.worker_comment(id(&wk), "and a second word").await.unwrap();
     again.tick().await.unwrap();
+    again.held_ended().await;
     let said = replied_to(&w, "om_m1");
     assert_eq!(said.len(), 3, "{said:?}");
     assert!(said[2].contains("on it: renaming the flag first") && said[2].contains("factorium issue show web 1"));
@@ -79,7 +81,7 @@ async fn notices_and_follows_kept_before_each_notice_was_are_read_as_they_were()
     assert_eq!(replied_to(&w, "om_m1").len(), 2, "the receipt and who took it");
 
     // As a binary before this one kept them (docs/adr/0025): an ask's card by its ask alone, a
-    // follow's reply by its key alone, a follow by `follow:<answer>`; no snapshot to read.
+    // follow's reply by its key alone and never queued, a follow by `follow:<answer>`; no snapshot to read.
     let db = rusqlite::Connection::open(&w.db).unwrap();
     let mut changed = 0;
     for old in [
@@ -88,6 +90,7 @@ async fn notices_and_follows_kept_before_each_notice_was_are_read_as_they_were()
          '$.sent.notice.Ask') IS NOT NULL",
         "UPDATE events SET data = json_remove(data, '$.sent.notice') WHERE kind = 'NoticeSent' AND \
          json_extract(data, '$.key') LIKE 'follow:%'",
+        "DELETE FROM events WHERE kind = 'Queued' AND json_extract(data, '$.key') LIKE 'follow:%'",
         "UPDATE events SET data = json_set(data, '$.key', 'follow:' || json_extract(data, '$.key')) WHERE kind = \
          'Followed'",
     ] {
@@ -96,13 +99,15 @@ async fn notices_and_follows_kept_before_each_notice_was_are_read_as_they_were()
         changed += n;
     }
     db.execute("DELETE FROM snapshots", []).unwrap();
-    assert_eq!(changed, 3, "the card, the reply, the follow");
+    assert_eq!(changed, 4, "the card, the reply and its queueing, the follow");
 
     let again = w.run();
     again.tick().await.unwrap();
+    again.held_ended().await;
     assert_eq!(replied_to(&w, "om_m1").len(), 2, "nothing sent twice: {:?}", w.replies());
     again.worker_comment(id(&wk), "on it").await.unwrap();
     again.tick().await.unwrap();
+    again.held_ended().await;
     let said = replied_to(&w, "om_m1");
     assert!(said.len() == 3 && said[2].contains("on it"), "the follow goes on: {said:?}");
     let notices = w.doctor().await["notices"].clone();
@@ -217,4 +222,31 @@ async fn a_follow_reply_that_fails_is_tried_each_tick_counted_in_doctor_and_past
     assert_eq!(failing, ["follow:om_m1/not_taken"], "{notices}");
     assert_eq!(notices["follows"], json!({ "open": 1, "replies": 0 }));
     crate::notices::fails_then_found(&w, "notice:follow:om_m1/not_taken").await;
+}
+
+#[tokio::test]
+async fn a_follow_s_later_reply_waits_for_the_one_before_it_that_failed_and_both_go_in_order() {
+    let (w, card) = asked(true).await;
+    w.feed(MESSAGES, &message("om_m1", OWNER, Some(&card), "go on", 1));
+    let wk = taken(&w, 1).await;
+    w.tick().await;
+    assert_eq!(replied_to(&w, "om_m1").len(), 2, "the receipt and who took it");
+    // Feishu refuses the reply of the worker's comment; then the issue lands.
+    w.host.lark.lock().unwrap().fault("reply-refused", true);
+    w.app.worker_comment(id(&wk), "on it").await.unwrap();
+    w.tick().await;
+    // Bounded: the reply that waits starts no sender tick after tick, which would hold a restart.
+    bounded("the ticks while a reply waits", Box::pin(w.lands("web", 1, "a.txt"))).await;
+    bounded("the next tick", w.tick()).await;
+    assert!(!w.app.restart_held(false), "a restart waits for no reply that fails");
+    let notices = w.doctor().await["notices"].clone();
+    let failing: Vec<_> = notices["failing"].as_object().unwrap().keys().cloned().collect();
+    assert_eq!(failing, ["follow:om_m1/answer"], "the landing's is not tried before it: {notices}");
+
+    w.host.lark.lock().unwrap().fault("reply-refused", false);
+    w.tick().await;
+    w.tick().await;
+    let said = replied_to(&w, "om_m1");
+    assert_eq!(said.len(), 4, "{said:?}");
+    assert!(said[2].contains("on it") && said[3].starts_with("web#1 已落地："), "in order: {said:?}");
 }

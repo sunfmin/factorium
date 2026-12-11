@@ -6,7 +6,7 @@
 use factorium::host::Clock;
 use serde_json::{Value, json};
 
-use crate::fixture::{MESSAGES, OWNER, TAPS, World, message, tap, tap_by};
+use crate::fixture::{MESSAGES, OWNER, TAPS, World, bounded, message, paused, tap, tap_by};
 
 /// The same message as the owner's chat lists it (`GET /open-apis/im/v1/messages`).
 fn listed(id: &str, quoting: Option<&str>, text: &str, at: i64) -> Value {
@@ -168,6 +168,21 @@ async fn another_operator_a_repeated_event_an_unknown_act_and_a_stale_button_cha
     let t = w.tick().await;
     assert!(t.heard.iter().any(|h| h["ignored"] == "handled already"), "{:?}", t.heard);
     assert_eq!(w.host.lark.lock().unwrap().answered.len(), answers, "not answered again");
+
+    // A step that fails after another ran: what ran is said before why the rest did not.
+    w.disk_refuses("IssueReadied", true);
+    w.feed(TAPS, &tap("e4", &msgs[1], json!({"act": "comment_ready", "issue": "web#2"}), Some("go on")));
+    let t = w.tick().await;
+    w.disk_refuses("IssueReadied", false);
+    let refused: Vec<_> = t.heard.iter().filter_map(|h| h["refused"].as_str()).collect();
+    assert!(
+        refused.len() == 1 && refused[0].starts_with("没有做：已转给 web#2；") && refused[0].contains("disk"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        (issue(&w, 2).await["status"].clone(), comments(&w, 2).await),
+        (json!("waiting_for_human"), vec!["go on".into()])
+    );
 }
 
 #[tokio::test]
@@ -255,6 +270,70 @@ async fn a_message_sent_while_no_listener_ran_is_handled_once_after_the_next_sta
     assert_eq!(w.replies().len(), 2, "{:?}", w.replies());
 }
 
+/// How many times the owner's chat was listed: each listing first reads the chat of a card.
+fn listings(w: &World) -> usize {
+    w.host.ran.lock().unwrap().iter().filter(|r| r.starts_with("lark-cli api GET /open-apis/im/v1/messages/")).count()
+}
+
+#[tokio::test]
+async fn a_listing_feishu_holds_holds_no_tick_and_the_answer_it_lists_is_handled_once_it_answers() {
+    let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
+    let at = w.clock.now();
+    w.host.lark.lock().unwrap().messages.push(listed("om_m1", Some(&msgs[0]), "go on", at + 1));
+    let (hold, starts, end) = paused();
+    let clock = w.clock.clone();
+    *w.host.while_lark.lock().unwrap() = Some(Box::new(move || {
+        hold();
+        clock.advance(6_000);
+    }));
+    let before = listings(&w);
+    w.advance(6);
+    for _ in 0..3 {
+        bounded("a tick while Feishu holds the listing", w.tick_alone()).await;
+    }
+    bounded("the listing beside the ticks", starts).await.unwrap();
+    assert_eq!(listings(&w) - before, 1, "one listing at a time");
+    assert_eq!(issue(&w, 1).await["status"], "waiting_for_human", "not handled before it answers");
+
+    end.send(()).unwrap();
+    bounded("the listing's end", w.app.held_ended()).await;
+    let t = w.tick().await;
+    let slow = t.heard.iter().find(|h| h["slow"].is_string()).expect("the slow listing logged");
+    assert_eq!(slow, &json!({ "slow": "listen:listing", "ms": 6_000 }));
+    assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
+    w.advance(6);
+    w.tick().await;
+    assert_eq!(comments(&w, 1).await.len(), 1, "handled once");
+    assert_eq!(w.replies().len(), 1, "{:?}", w.replies());
+}
+
+#[tokio::test]
+async fn a_listing_feishu_refuses_is_listed_again_at_the_next_tick_and_is_a_finding_until_one_answers() {
+    let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
+    let at = w.clock.now();
+    w.host.lark.lock().unwrap().messages.push(listed("om_m1", Some(&msgs[0]), "go on", at + 1));
+    // The chat is read off the card: one Feishu does not hold refuses the listing.
+    let held = w.host.lark.lock().unwrap().cards.remove(&msgs[0]).unwrap();
+    let found = async || w.findings().await.into_iter().find(|f| f["key"] == "notice:listen:listing");
+    w.advance(6);
+    for again in ["the listing due", "no time later, though the next is due in 5 min"] {
+        let before = listings(&w);
+        let t = w.tick().await;
+        let failed = t.heard.iter().find(|h| h["listing"] == "failed").expect(again);
+        assert!(failed["said"].as_str().unwrap().contains(&msgs[0]), "what Feishu said: {failed}");
+        assert_eq!(listings(&w) - before, 1, "{again}");
+    }
+    assert_eq!(found().await, None, "within `listen_bound`");
+    w.advance(6);
+    let f = found().await.expect("a finding past `listen_bound`");
+    assert!(f["what"].as_str().unwrap().contains(&msgs[0]), "{f}");
+
+    w.host.lark.lock().unwrap().cards.insert(msgs[0].clone(), held);
+    w.tick().await;
+    assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
+    assert_eq!(found().await, None, "answered: cleared");
+}
+
 #[tokio::test]
 async fn a_tap_applied_whose_answer_feishu_refuses_stands_and_is_not_applied_again() {
     let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
@@ -263,7 +342,7 @@ async fn a_tap_applied_whose_answer_feishu_refuses_stands_and_is_not_applied_aga
     let t = w.tick().await;
     let heard = t.heard.iter().find(|h| h["tap"] == "e1").expect("the tap heard");
     assert!(heard["did"].is_string(), "{heard}");
-    assert!(t.heard.iter().any(|h| h["failed"] == "ack:e1"), "its answer fails, kept to try again: {:?}", t.heard);
+    assert!(t.notices.iter().any(|h| h["failed"] == "ack:e1"), "its answer fails, kept to try again: {:?}", t.notices);
     assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
     assert!(w.host.lark.lock().unwrap().answered.is_empty());
 
@@ -284,7 +363,11 @@ async fn a_quoted_reply_applied_whose_reply_feishu_refuses_stands_and_is_not_app
     let t = w.tick().await;
     let heard = t.heard.iter().find(|h| h["message"] == "om_m1").expect("the reply heard");
     assert!(heard["did"].is_string(), "{heard}");
-    assert!(t.heard.iter().any(|h| h["failed"] == "ack:om_m1"), "its reply fails, kept to try again: {:?}", t.heard);
+    assert!(
+        t.notices.iter().any(|h| h["failed"] == "ack:om_m1"),
+        "its reply fails, kept to try again: {:?}",
+        t.notices
+    );
     assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
     assert!(w.replies().is_empty());
 

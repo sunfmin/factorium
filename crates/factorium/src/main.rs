@@ -11,7 +11,7 @@ mod cli;
 
 agent_help::binary!("factorium");
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -91,6 +91,24 @@ fn main() -> ExitCode {
         let Err((code, why)) = Caller::here().guard(harness, &payload) else { return ExitCode::SUCCESS };
         eprintln!("factorium refuses this: {why}");
         return ExitCode::from(code);
+    }
+    if let Top::Help { of } = &cli.command {
+        return match cli::help(of) {
+            Ok(markdown) => {
+                // Its reader gone (`| head`), it ends quietly.
+                let _ = std::io::stdout().write_all(markdown.as_bytes());
+                ExitCode::SUCCESS
+            }
+            Err(refusal) => {
+                println!("{:#}", json!({ "error": refusal }));
+                ExitCode::FAILURE
+            }
+        };
+    }
+    // A daemon swaps to a new binary by exec, as the same pid: the children
+    // the image before it left running are reaped, before it starts any.
+    if matches!(cli.command, Top::Run) {
+        factorium::host::procs::reap_inherited();
     }
     // These exit with the `code` they answer: the command's, or where the issues waited on ended.
     let exclusive = matches!(

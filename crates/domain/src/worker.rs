@@ -138,6 +138,25 @@ pub struct Worker {
     /// Its role as it was last told it changed; `None`: as it started
     /// (factorium#273).
     pub role_told: Option<RoleRead>,
+    /// When it ran `worker done` while it waited for the watch, refused
+    /// ([`NoteDoneRefused`]): a finding of its own, so the watch hears at
+    /// once. Cleared when its status changes.
+    pub done_refused: Option<i64>,
+    /// The comments for it that it is not known to have seen, oldest first:
+    /// it hands in only once there is none.
+    pub owed: Vec<Owed>,
+}
+
+/// A comment for a worker, owed to it until it has seen it. Its text is
+/// here because it is owed before its issue records it, so a `worker done`
+/// between the two shows it (ADR 0028).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Owed {
+    pub id: Uuid,
+    pub text: String,
+    /// Owed before the worker was recorded started: its start passes it on,
+    /// not the one who made it.
+    pub early: bool,
 }
 
 /// A limit its engine reached, as its screen said, until when, and when it
@@ -316,6 +335,18 @@ pub enum WorkerEvent {
     WorkerLimited(Limit),
     /// It was told its role's directory changed to hold this.
     RoleTold(RoleRead),
+    /// It ran `worker done` while it waited for the watch: refused, and
+    /// the watch is told.
+    DoneRefused {
+        at: i64,
+    },
+    /// A comment for it was made, which it has not seen.
+    CommentOwed(Owed),
+    /// It has seen these comments: they reached its session, or `worker
+    /// done`'s refusal showed them.
+    CommentsSeen {
+        ids: Vec<Uuid>,
+    },
 }
 
 /// A worker's status, why, and since when, in ms.
@@ -362,7 +393,7 @@ impl Aggregate for Workers {
         // one park a word that sends it back ends.
         let on_limit = s.waits_on_limit().is_some();
         if let Some(Standing { status, why, since }) = event.standing() {
-            (s.status, s.why, s.since, s.declared) = (status, why, since, None);
+            (s.status, s.why, s.since, s.declared, s.done_refused) = (status, why, since, None, None);
         }
         match event {
             WorkerEvent::WorkerStarted(started) => s.started = Some(*started),
@@ -395,6 +426,9 @@ impl Aggregate for Workers {
             WorkerEvent::WaitEnded => s.declared = None,
             WorkerEvent::WorkerLimited(l) => (s.limit, s.parked) = (Some(l), true),
             WorkerEvent::RoleTold(read) => s.role_told = Some(read),
+            WorkerEvent::DoneRefused { at } => s.done_refused = Some(at),
+            WorkerEvent::CommentOwed(o) => s.owed.push(o),
+            WorkerEvent::CommentsSeen { ids } => s.owed.retain(|o| !ids.contains(&o.id)),
             _ => {}
         }
     }
@@ -440,13 +474,36 @@ macro_rules! on_worker {
     };
 }
 
+/// Why `worker done` is refused while its worker waits for the watch, and
+/// what the worker does then: what the refusal says and help names.
+pub const DONE_WHILE_WAITING: &str = "you wait for the watch (you escalated, or factorium sent you to it), \
+    so done is refused until the watch sets you working. The watch is told you ran done, as a round of \
+    its own: stop here, it answers in this terminal, and then you run done again. To tell it more, \
+    `factorium worker escalate \"<what>\"`";
+
+/// Refused while it is owed a comment: decided with the hand-in itself, so
+/// no comment is owed between the two.
+fn all_seen(s: &Worker) -> Result<(), Rejection> {
+    if s.owed.is_empty() { Ok(()) } else { no("unseen_comments", "your issue has comments you have not seen") }
+}
+
 on_worker!(AskLanding, "worker.done", Of, |s, p, now| {
     live(s)?;
     match s.status {
-        Status::Working => Ok(vec![WorkerEvent::LandingAsked { at: now.0 }]),
+        Status::Working => {
+            all_seen(s)?;
+            Ok(vec![WorkerEvent::LandingAsked { at: now.0 }])
+        }
         Status::Landing => Ok(Vec::new()),
-        _ => no("waiting", "the worker waits for the watch"),
+        _ => no("waiting", DONE_WHILE_WAITING),
     }
+});
+
+// It ran done while it waited for the watch: kept, so the watch's next
+// look has it as a finding of its own.
+on_worker!(NoteDoneRefused, "worker.done_refused", Of, |s, p, now| {
+    live(s)?;
+    only(s.status == Status::Waiting && s.done_refused.is_none(), WorkerEvent::DoneRefused { at: now.0 })
 });
 
 // It asks to finish without a landing: its issue's work changes no code
@@ -459,7 +516,41 @@ on_worker!(AskFinish, "worker.finish", Because, |s, p, now| {
     if s.status != Status::Working {
         return no("not_working", "only a working worker finishes");
     }
+    all_seen(s)?;
     Ok(vec![WorkerEvent::FinishAsked { evidence: p.why.clone(), at: now.0 }])
+});
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Owe {
+    pub worker: Uuid,
+    pub id: Uuid,
+    pub text: String,
+    /// Refused once it has handed in.
+    pub unless_landing: bool,
+}
+
+/// Why `issue comment --unless-landing` is refused once the worker handed in.
+pub const LANDING: &str = "its worker has handed in: it is landing and takes no more work, so file a new issue";
+
+// A comment is for it, whether or not it is recorded started yet.
+on_worker!(OweComment, "worker.owe_comment", Owe, |s, p, now| {
+    if p.text.trim().is_empty() {
+        return no("no_text", "a comment needs text");
+    }
+    if p.unless_landing && matches!(s.status, Status::Landing | Status::Finishing) {
+        return no("landing", LANDING);
+    }
+    Ok(vec![WorkerEvent::CommentOwed(Owed { id: p.id, text: p.text.clone(), early: s.started.is_none() })])
+});
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Saw {
+    pub worker: Uuid,
+    pub ids: Vec<Uuid>,
+}
+
+on_worker!(SeeComments, "worker.saw_comments", Saw, |s, p, now| {
+    only(s.owed.iter().any(|o| p.ids.contains(&o.id)), WorkerEvent::CommentsSeen { ids: p.ids.clone() })
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

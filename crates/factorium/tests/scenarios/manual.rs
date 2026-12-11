@@ -1,11 +1,11 @@
 //! The manual: every `--help` is agent-help's, assembled from the command
 //! line's doc comments, and nothing in it names what is not there.
 
-// The command line itself, as the binary compiles it: its `answer`s are
-// the binary's to run, not this test's.
+// The command line itself, as the binary compiles it; scenarios that read
+// what a command's own arguments decide run its `answer` here.
 #[allow(dead_code)]
 #[path = "../../src/cli.rs"]
-mod cli;
+pub(crate) mod cli;
 
 use clap::CommandFactory;
 
@@ -48,6 +48,41 @@ fn every_group_s_help_lists_its_subcommands() {
             assert!(help.contains(&entry), "`{group} --help` lacks {entry:?}:\n{help}");
         }
     }
+}
+
+/// Every visible leaf command's `--help` has a summary and says what the
+/// command answers on success (docs/adr/0026): a help that names no
+/// answer, nothing it prints or returns, fails here.
+#[test]
+fn every_command_s_help_says_what_it_answers() {
+    fn leaves(command: &clap::Command, path: &mut Vec<String>, found: &mut Vec<Vec<String>>) {
+        let subs: Vec<_> = command.get_subcommands().filter(|c| !c.is_hide_set()).collect();
+        if subs.is_empty() && !path.is_empty() {
+            found.push(path.clone());
+        }
+        for sub in subs {
+            path.push(sub.get_name().to_owned());
+            leaves(sub, path, found);
+            path.pop();
+        }
+    }
+    let mut found = Vec::new();
+    leaves(&cli::Cli::command(), &mut Vec::new(), &mut found);
+    assert!(found.iter().any(|p| p == &["issue", "close"]), "{found:?}");
+    let manual = cli::manual();
+    let mut silent = Vec::new();
+    for path in found {
+        let path: Vec<&str> = path.iter().map(String::as_str).collect();
+        let help = manual.command_help(&path).unwrap();
+        let command = format!("factorium {}", path.join(" "));
+        let summary = help.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#'));
+        assert!(summary.is_some_and(|s| !s.starts_with("Usage")), "`{command} --help` has no summary:\n{help}");
+        let lower = help.to_lowercase();
+        if !["answer", "prints", "returns"].iter().any(|w| lower.contains(w)) {
+            silent.push(command);
+        }
+    }
+    assert!(silent.is_empty(), "these helps say nothing of what the command answers: {silent:#?}");
 }
 
 /// `checkout list --help` names each field of a checkout it answers, one
@@ -102,4 +137,214 @@ fn worker_s_help_names_the_owner_commands_a_worker_runs() {
         worker.may_run(command, sub).is_err()
     };
     assert!(refused("issue comment") && refused("issue close"), "a worker writes only its own issue");
+}
+
+/// `worker done --help` names its refusal while the worker waits for the
+/// watch, and what the worker does then.
+#[test]
+fn worker_done_s_help_names_its_refusal_while_waiting() {
+    let help = cli::manual().command_help(&["worker", "done"]).unwrap();
+    for says in ["Refused (`waiting`) while you wait for the watch", "you run done again", "worker escalate"] {
+        assert!(help.contains(says), "{says}:\n{help}");
+    }
+}
+
+/// `settings --help` says what it answers: the fields of each setting (the
+/// ones it answers, and only those), `value` null while a text setting is
+/// unset with no default, and every text setting named as text.
+#[tokio::test]
+async fn settings_help_says_what_it_answers() {
+    use factorium_domain::settings::{Setting, Text};
+    let w = crate::fixture::World::new();
+    let help = cli::manual().command_help(&["settings"]).unwrap();
+    let shape = help.split_once("Each is `{").and_then(|(_, r)| r.split_once("}`")).expect("the fields").0;
+    let mut named: Vec<&str> = shape.split(", ").map(|f| f.trim_matches('"')).collect();
+    let all = w.app.settings_set(None, None).await.unwrap();
+    assert!(all.is_array(), "with no name, a list: {all}");
+    let unset = w.app.settings_set(Some("owner_chat_dir"), None).await.unwrap();
+    assert!(unset["value"].is_null(), "an unset text setting with no default: {unset}");
+    let mut answered: Vec<&str> = unset.as_object().unwrap().keys().map(String::as_str).collect();
+    named.sort();
+    answered.sort();
+    assert_eq!(named, answered, "`settings --help` names other fields than it answers:\n{help}");
+    assert!(help.contains("`null` while it is unset with no default"), "{help}");
+    let text = help.split_once("(`unit` `text`: ").and_then(|(_, r)| r.split_once(')')).expect("the text settings").0;
+    for t in Text::all() {
+        assert!(text.contains(&format!("`{}`", t.name())), "`{}` is not named as text: {text}", t.name());
+    }
+    for s in Setting::all() {
+        assert!(!text.contains(&format!("`{}`", s.name())), "`{}` is named as text: {text}", s.name());
+    }
+}
+
+/// `heavy run --help` says how a cut's step (or another line move's) holds
+/// a resource: the named one alone, never `host`, which the move holds, and
+/// within four hold bounds, not the move's `limit`.
+#[test]
+fn heavy_run_s_help_says_how_a_cut_s_step_holds_a_resource() {
+    let help = cli::manual().command_help(&["heavy", "run"]).unwrap();
+    for says in ["a `[cut]` step", "never `host`", "four hold bounds", "not the cut's `limit`"] {
+        assert!(help.contains(says), "`heavy run --help` does not say {says:?}:\n{help}");
+    }
+}
+
+/// `help factorium-toml` names each key a `factorium.toml` may hold, under
+/// its table, one `` - `key` (type, default): … `` line each, and only those,
+/// and its example, which declares every table, is one factorium reads: a key
+/// added to the declaration without its line in the help fails here.
+#[test]
+fn the_help_holds_every_key_of_factorium_toml() {
+    use factorium_domain::declared;
+    let manual = cli::manual();
+    let help = manual.topic_help("factorium-toml").unwrap();
+    let examples = agent_help::code_blocks(&manual, "toml");
+    let example = examples.iter().find(|b| b.at.contains("factorium-toml")).expect("an example");
+    let read = declared::read(Some(&example.code)).unwrap();
+    assert!(read.gate.slow.is_some() && !read.gate.left_out.is_empty(), "{read:?}");
+    assert!(read.gate.regenerated.iter().any(|r| r.contains('*')), "a glob: {read:?}");
+
+    // Each key as the declaration serializes it, a table's as `table.key`:
+    // `left_out`'s own keys are the fits', not the declaration's.
+    let mut declares = Vec::new();
+    for (key, value) in serde_json::to_value(&read).unwrap().as_object().unwrap() {
+        match value.as_object() {
+            Some(table) => declares.extend(table.keys().map(|k| format!("{key}.{k}"))),
+            None => declares.push(key.clone()),
+        }
+    }
+    let (mut table, mut named) = (String::new(), Vec::new());
+    for line in help.lines() {
+        if let Some(head) = line.strip_prefix("## ") {
+            table = head.trim_matches(['`', '[', ']']).to_owned();
+        } else if let Some((key, _)) = line.strip_prefix("- `").and_then(|l| l.split_once("` (")) {
+            named.push(if declares.iter().any(|d| d == key) { key.to_owned() } else { format!("{table}.{key}") });
+        }
+    }
+    declares.sort();
+    named.sort();
+    assert_eq!(named, declares, "`help factorium-toml` names other keys than factorium reads:\n{help}");
+    let index = manual.index().unwrap();
+    assert!(index.contains("- `factorium help factorium-toml`: "), "found from `--help`:\n{index}");
+}
+
+/// `worker done --help` says what to run before it, and what its landing
+/// runs; `issue show --help` whose the role it answers is.
+#[test]
+fn the_help_says_what_comes_before_done_and_whose_a_role_is() {
+    let manual = cli::manual();
+    let done = manual.command_help(&["worker", "done"]).unwrap();
+    for says in ["Before it", "`factorium worker exclusive", "the one full gate of your change", "never required"] {
+        assert!(done.contains(says), "`worker done --help` does not say {says:?}:\n{done}");
+    }
+    let show = manual.command_help(&["issue", "show"]).unwrap();
+    assert!(show.contains("`role_from`"), "{show}");
+}
+
+/// `settings --help` lists every setting with its default, as the code has
+/// them, so a worker, which may not run `settings`, reads a bound by help.
+#[test]
+fn settings_help_lists_each_setting_with_its_default() {
+    use factorium_domain::settings::{Setting, Text};
+    let help = cli::manual().command_help(&["settings"]).unwrap();
+    for s in Setting::all() {
+        let line = format!("- `{}` ({} {}): {}", s.name(), s.default(), s.unit().name(), s.what());
+        assert!(help.contains(&line), "{line}:\n{help}");
+    }
+    for t in Text::all() {
+        let default = t.default().map_or("unset".into(), |d| format!("`{d}`"));
+        let line = format!("- `{}` (text, {default}): {}", t.name(), t.what());
+        assert!(help.contains(&line), "{line}:\n{help}");
+    }
+}
+
+/// The fields of `lightbox inbox` that `settings --help` names are those
+/// factorium reads: a row of them alone, each its own number, is read whole.
+#[test]
+fn settings_help_names_the_fields_read_of_lightbox_inbox() {
+    use factorium::host::{Host, Lightbox};
+    use serde_json::json;
+    let help = cli::manual().command_help(&["settings"]).unwrap();
+    let reads = help.split_once("## What is read of lightbox").expect("the section").1;
+    let reads = reads.split("\n## ").next().unwrap();
+    let mut row = json!({ "awaited": [{}] });
+    let named = reads.lines().filter_map(|l| l.strip_prefix("- `")?.split_once('`').map(|(f, _)| f));
+    for (n, field) in (1..).zip(named) {
+        let value = if field == "project" { json!("example.com/web") } else { json!(n) };
+        match field.split_once('.') {
+            Some(("awaited[]", key)) => row["awaited"][0][key] = value,
+            Some((table, key)) => row[table][key] = value,
+            None => row[field] = value,
+        }
+    }
+    let w = crate::fixture::World::new();
+    w.host.lightbox.lock().unwrap().inbox = vec![row.clone()];
+    let read = Lightbox(w.host.programs()).inbox().unwrap_or_default();
+    let whole = json!([{
+        "project": "example.com/web", "acted": 2, "changed": 3, "texts": 4,
+        "awaited": [{ "review": 5, "batch": 6, "since": 7000 }],
+    }]);
+    assert_eq!(json!(read), whole, "of {row}");
+}
+
+/// What agents read the source for: each in the help of the command or the
+/// topic where they looked.
+#[test]
+fn the_help_says_what_agents_read_the_source_for() {
+    let manual = cli::manual();
+    let command = |path: &[&str]| manual.command_help(path).unwrap();
+    let toml = manual.topic_help("factorium-toml").unwrap();
+    for (help, says) in [
+        (manual.index().unwrap(), r#"{"error": {"code": "…", "message": "…"}}"#),
+        (command(&["issue", "add"]), "Answers it as `issue show` does"),
+        (command(&["worker", "gate"]), "factorium help factorium-toml"),
+        (command(&["run"]), "`moves`"),
+        (command(&["doctor"]), "for 60 min at most"),
+        (command(&["doctor"]), "(`memguard:<pid>:<program>`), for 60 min."),
+        (command(&["watch", "next"]), "no command closes one"),
+        (toml.clone(), "never stretched"),
+        (toml.clone(), "`hold_bound`, 1800 s by default"),
+        (toml.clone(), "`FACTORIUM_WORKER`"),
+        (toml, "that one's latest cut"),
+    ] {
+        assert!(help.contains(says), "does not say {says:?}:\n{help}");
+    }
+}
+
+/// The binary answers every line of the index's topics, and a command's help
+/// by `help <command>` as by `--help`; a name that is neither is refused,
+/// naming the topics there are.
+#[test]
+fn help_answers_topics_and_commands_from_the_binary() {
+    let dir = crate::binary::Dir::new();
+    let said = |args: &[&str]| {
+        let out = crate::binary::bin(&dir).args(args).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    let (code, topic) = said(&["help", "factorium-toml"]);
+    assert!(code == Some(0) && topic.contains("[gate.left_out]"), "{topic}");
+    let (code, all) = said(&["help", "all"]);
+    assert!(code == Some(0) && all.contains("factorium issue show") && all.contains("[gate.left_out]"), "{all}");
+    let same = |by_help: &[&str], by_flag: &[&str]| {
+        let (by_help, by_flag) = (said(by_help), said(by_flag));
+        assert_eq!((by_help.0, by_help.1.trim_end()), (Some(0), by_flag.1.trim_end()));
+    };
+    same(&["help"], &["--help"]);
+    same(&["help", "idle"], &["idle", "--help"]);
+    same(&["help", "issue", "show"], &["issue", "show", "--help"]);
+    let (code, refused) = said(&["help", "nope"]);
+    let refused: serde_json::Value = serde_json::from_str(&refused).unwrap();
+    let message = refused["error"]["message"].as_str().unwrap();
+    assert!(code == Some(1) && refused["error"]["code"] == "no_help", "{refused}");
+    assert!(message.starts_with("no topic `nope`; the topics are: `factorium-toml`"), "the few first: {refused}");
+    assert!(message.contains("`factorium help all`"), "{refused}");
+}
+
+/// Two words that name no command are no topic either: `help` says no
+/// command is so named, not the topics, and where to search it all.
+#[test]
+fn help_of_words_naming_no_command_is_refused_without_the_topics() {
+    let refused = cli::help(&["issue".into(), "nope".into()]).unwrap_err();
+    assert_eq!(refused.code, "no_help", "{refused}");
+    assert!(!refused.message.contains("the topics are"), "{refused}");
+    assert!(refused.message.contains("nope") && refused.message.ends_with("`factorium help all`"), "{refused}");
 }

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::checkout::{Add, Checkout, CheckoutEvent};
-use crate::heavy::{HeavyEvent, Loads, Outcome};
+use crate::heavy::{HeavyEvent, LEARNS_FROM, Loads, Outcome, Used};
 use crate::issue::{Filed, IssueEvent, IssueRef, Standing, Status as IssueStatus};
 
 use crate::worker::{self, Status as WorkerStatus, WorkerEvent};
@@ -96,7 +96,8 @@ pub struct WorkerRow {
 /// A heavy command's row, by its entry: when it was asked (the place it
 /// took: one kept from its asker's entry that left unstarted is that one's
 /// ask), granted and ended, ms, and how its steps ran (factorium#308).
-/// Asked again under a newer binary's rules, its ask is that one's.
+/// Asked again under a newer binary's rules, its ask is that one's, but for
+/// when it was asked: it keeps its place, so its first ask.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunRow {
     pub entry: Uuid,
@@ -110,6 +111,9 @@ pub struct RunRow {
     /// A hold across commands (`worker hold`), not a command.
     #[serde(default)]
     pub hold: bool,
+    /// A gate, a line's or a worker's.
+    #[serde(default)]
+    pub gate: bool,
     pub asked_at: i64,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
@@ -120,11 +124,21 @@ pub struct RunRow {
     /// Each time the queue began holding it for another kind of reason while it waited.
     #[serde(default, skip_serializing)]
     pub held_from: Vec<crate::heavy::HeldFrom>,
+    /// It passed the line, a short command ([`crate::heavy::Queue::passes`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bypassed: bool,
 }
 
 /// Every heavy command of `worker`'s, and each gate of its landings, as asked.
 pub fn runs_of(worker: Uuid) -> Rows<RunRow> {
     Rows::of(Query::table(RUNS).filter("of", Op::Eq, worker.to_string()).order_by("asked_at", false))
+}
+
+/// What the last runs measured of the command `costs_as` took, newest first:
+/// what its cost is learned from ([`crate::heavy::cost`]).
+pub fn used_by(costs_as: &str) -> Rows<Used> {
+    let runs = Query::table(RUNS).filter("costs_as", Op::Eq, costs_as);
+    Rows::of(runs.order_by("ended_at", true).limit(LEARNS_FROM))
 }
 
 /// What the CLI prints of a row: its columns kept only for queries left out.
@@ -179,7 +193,7 @@ pub fn held() -> Rows<IssueRow> {
 }
 
 /// The ready issues no worker holds, by checkout and number; the order
-/// they start in is [`crate::admission::order`]'s.
+/// they start in is the start's ([`crate::start::decide`]).
 pub fn untaken() -> Rows<IssueRow> {
     let q = Query::table(ISSUES).filter("status", Op::Eq, json!(IssueStatus::Ready)).filter("taken", Op::Eq, false);
     Rows::of(q.order_by("checkout", false).order_by("number", false))
@@ -261,8 +275,11 @@ impl Projection for Tracker {
     /// "10": each issue's row keeps when it became ready, from the log.
     /// "11": and what it was filed from, read from its title and body when
     /// its event does not keep it.
+    /// "12": a heavy run's row holds what it took, by the command it teaches the cost of.
+    /// "13": and whether it is a gate, by its asker.
+    /// "14": and when it was first asked, kept when asked again.
     fn version(&self) -> u32 {
-        11
+        14
     }
 
     fn tables(&self) -> Vec<Table> {
@@ -271,7 +288,9 @@ impl Projection for Tracker {
             Table::new(ISSUES, &["checkout", "number", "status", "taken", "from"])
                 .index(&["checkout", "status", "number"]),
             Table::new(WORKERS, &["checkout", "number", "status", "since", "started_at"]).index(&["status"]),
-            Table::new(RUNS, &["of", "asked_at"]).index(&["of"]),
+            Table::new(RUNS, &["of", "asked_at", "costs_as", "ended_at"])
+                .index(&["of"])
+                .index(&["costs_as", "ended_at"]),
         ]
     }
 
@@ -293,9 +312,9 @@ impl Projection for Tracker {
                 let event: IssueEvent = decode(e)?;
                 let mut standing = event.standing();
                 let mut ops = match event {
-                    IssueEvent::IssueOpened { checkout, number, title, body, urgent, task, filed, .. } => {
+                    IssueEvent::IssueOpened { checkout, number, title, body, urgent, tasks, filed, .. } => {
                         let (standing, holder) = (standing.take().unwrap_or_default(), Holder::of(None));
-                        let (ahead, ready_at) = (crate::mutants::ahead(task.as_ref()), e.meta.now.0);
+                        let (ahead, ready_at) = (crate::mutants::ahead(&tasks), e.meta.now.0);
                         let (from, overrules) = match filed {
                             Some(f) => (Some(f.from), f.overrules),
                             None => Filed::read(&title, &body),
@@ -359,19 +378,31 @@ impl Projection for Tracker {
                 };
                 match decode(e)? {
                     HeavyEvent::HeavyQueued { ask, at, place } => {
-                        let of = ask.worker.or(ask.lands);
-                        merge_run(
+                        let (of, lands, hold) = (ask.asker.of(), ask.asker.lands(), ask.asker.hold_for().is_some());
+                        let mut ops = merge_run(
                             ask.id,
-                            json!({ "entry": ask.id, "what": ask.what, "of": of, "lands": ask.lands.is_some(),
-                                "hold": ask.hold_for.is_some(), "asked_at": place.unwrap_or(at) }),
-                        )
+                            json!({ "entry": ask.id, "what": ask.what, "of": of, "lands": lands, "hold": hold,
+                                "gate": ask.asker.gates() }),
+                        );
+                        // Asked again (under new rules), it keeps its place: the row its first ask.
+                        let first = json!({ "asked_at": place.unwrap_or(at) });
+                        ops.push(RowOp::Fill { table: RUNS.into(), key: ask.id.to_string(), fields: first });
+                        ops
                     }
-                    HeavyEvent::HeavyStarted { id, at, load, waited_out, held } => merge_run(
+                    HeavyEvent::HeavyStarted { id, at, load, waited_out, held, bypassed } => merge_run(
                         id,
-                        json!({ "started_at": at, "start_load": load, "waited_out": waited_out, "held_from": held }),
+                        json!({ "started_at": at, "start_load": load, "waited_out": waited_out, "held_from": held,
+                            "bypassed": bypassed }),
                     ),
-                    HeavyEvent::HeavyEnded { id, outcome, load, .. } => {
-                        merge_run(id, json!({ "ended_at": at, "outcome": outcome, "end_load": load }))
+                    HeavyEvent::HeavyEnded { id, outcome, load, used, .. } => {
+                        // Not measured, its row teaches no command's cost.
+                        let (costs_as, Used { cpu_ms, took_ms }) =
+                            used.map_or_else(Default::default, |(c, u)| (Some(c), u));
+                        merge_run(
+                            id,
+                            json!({ "ended_at": at, "outcome": outcome, "end_load": load,
+                                "costs_as": costs_as, "cpu_ms": cpu_ms, "took_ms": took_ms }),
+                        )
                     }
                     HeavyEvent::HeavyRuns(_)
                     | HeavyEvent::HeavyHeld { .. }

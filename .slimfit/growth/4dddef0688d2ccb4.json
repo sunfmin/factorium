@@ -1,0 +1,10 @@
+{
+  "tree": "1e86637d3504f41dce9cfb0a7117fb2c0053d90c+d1fba762150c532c",
+  "lines": 77,
+  "serves": "factorium#701",
+  "considered": "the settle and load rules, deleted with their three settings; the tracker's heavy_runs rows, reused to keep what a run took; Ran's constructors",
+  "reviewer": "codex:01a24e55-de82-7703-ac7f-5e7e828ac894:default",
+  "author": "claude-code:9874da04-f2af-523e-a378-5e0e09d031ad:opus",
+  "cut": "In `crates/host/src/shell.rs`, expose the existing `failed` constructor as `Ran::failed` and reuse it in `crates/factorium/src/gate.rs` for an undeclared resource. In `models/HeavyQueue.tla`, reuse `NoRoomFor` in `CutOnlyWithoutRoom` and `Halt` to remove their duplicate capacity checks, and move the host-only `cut_with_room` fault injection into `Halted`.",
+  "answer": "Ran::failed: done, reused in gate.rs. NoRoomFor in the two invariants: not done, they check the guard built on it, and stated through it they would pass with any mistake in it."
+}

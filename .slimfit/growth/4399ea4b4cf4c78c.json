@@ -1,0 +1,10 @@
+{
+  "tree": "37a1a1730d4fcb167f0ee0a26a872a13165f06ab+cc21986389ce33d2",
+  "lines": 89,
+  "serves": "factorium#736",
+  "considered": "pick::listing, slimfit's answer parsed for the picker (its refusal kept as one string, the picker's rules on top: not reused, the finding needs fault and fix apart); the owes_none memo, reused and renamed listed to hold failed listings too; LineSeen::findings, which carries the new finding",
+  "reviewer": "codex:01a2518e-1155-70c0-98b1-09202cf9fc55:default",
+  "author": "claude-code:4fac6046-dedb-599c-b521-58335820e1ee:opus",
+  "cut": "In crates/domain/src/line.rs, restore the compact formatting of unchanged variants and reuse ListingFailed for the range and diagnostic fields in Unlisted, flattening it to preserve the stored JSON. Carry Unlisted directly in LineEvent to remove the repeated fields and field-by-field cloning. In crates/factorium/src/line/mutants.rs, use RecordListing’s existing no-op on a clear line instead of reading the line before submitting the clear.",
+  "answer": "Made all three cuts: LineEvent's variants compact again (the new variants' doc moved to the enum's), Unlisted holds ListingFailed flattened (the pin's JSON unchanged) and LineEvent::Unlisted carries it whole, and the clear submits RecordListing with no read first."
+}

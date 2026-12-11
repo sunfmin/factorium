@@ -7,12 +7,14 @@
 //! whatever its cause, runs in one order ([`App::finish`]).
 
 use factorium_domain::checkout::Checkout;
+use factorium_domain::idle;
 use factorium_domain::issue::{
     Because, Claim, Claimant, Claiming, CloseIssue, Issue, ReleaseIssue, Take, TakeIssue, Taking,
 };
 use factorium_domain::mutants;
-use factorium_domain::outbox::Outcome;
+use factorium_domain::outbox::{Outcome, Sender};
 use factorium_domain::tracker;
+use factorium_domain::when;
 use factorium_domain::worker::{self as w, Started, StartedRole, Status, Workers};
 use factorium_domain::worker_id;
 use factum::Uuid;
@@ -44,7 +46,7 @@ impl App {
     /// a person's stop meanwhile ends its worker at its end ([`App::stopped_meanwhile`]).
     pub(crate) async fn start_worker(&self, checkout: &str, number: u64) -> Answer {
         let c = self.checkout(checkout).await?;
-        let issue = self.issue(checkout, number).await?;
+        let mut issue = self.issue(checkout, number).await?;
         let pick = self.pick(checkout, &issue.on).await?;
         let attempt = issue.attempts + 1;
         let worker = worker_id(checkout, number, attempt);
@@ -53,7 +55,12 @@ impl App {
         let pid = std::process::id();
         self.submit::<TakeIssue>(Taking { checkout: checkout.into(), number, worker, pid }).await?;
         let started = async {
-            let (st, typed) = match self.open_worker(&c, &issue, attempt, worker, &pick, tip).await {
+            let opened = async {
+                // Read once taken: a comment made before is in its brief, one made after is owed to it.
+                issue.comments = self.issue(checkout, number).await?.comments;
+                self.open_worker(&c, &issue, attempt, worker, &pick, tip).await
+            };
+            let (st, typed) = match opened.await {
                 Ok(opened) => opened,
                 Err(r) => {
                     self.submit::<ReleaseIssue>(Take { checkout: checkout.into(), number, worker }).await?;
@@ -62,7 +69,10 @@ impl App {
             };
             let shown = json!({ "worker": worker, "issue": format!("{checkout}#{number}"), "harness": st.harness, "account": st.account, "worktree": st.worktree });
             match self.begin(worker, &st, typed).await {
-                Ok(()) => self.stopped_meanwhile(checkout, number, worker, shown).await,
+                Ok(()) => {
+                    self.pass_early(worker, &issue).await?;
+                    self.stopped_meanwhile(checkout, number, worker, shown).await
+                }
                 Err((why, r)) => Err(self.undo_start(worker, &st, why, r).await),
             }
         }
@@ -120,10 +130,35 @@ impl App {
         worker: Uuid,
         mut shown: serde_json::Value,
     ) -> Answer {
-        let Some(why) = self.issue(checkout, number).await?.left_why() else { return Ok(shown) };
-        self.end_worker(worker, End::because(why.clone(), true)).await?;
-        shown["ended"] = json!(why);
+        if let Some(why) = self.end_left(checkout, number, worker).await? {
+            shown["ended"] = json!(why);
+        }
         Ok(shown)
+    }
+
+    /// Ends `worker` if its issue left it (closed, or left to a person), as
+    /// the stop would have, its worktree kept. Answers why, if it ended.
+    async fn end_left(&self, checkout: &str, number: u64, worker: Uuid) -> Answer<Option<String>> {
+        let Some(why) = self.issue(checkout, number).await?.left_why() else { return Ok(None) };
+        self.end_worker(worker, End::because(why.clone(), true)).await?;
+        Ok(Some(why))
+    }
+
+    /// Ends each started worker, not ended, whose issue a person's stop
+    /// moved with none to end it: the daemon died between a start's record
+    /// and its last look ([`App::stopped_meanwhile`]), or a stop's process
+    /// between its move and the end. As that look would have, its worktree
+    /// kept: until then it is no doctor finding ([`App::worked_in`]). Runs
+    /// as the daemon starts, with no start under way. Answers what it ended.
+    pub(crate) async fn stop_left(&self) -> Answer<Vec<serde_json::Value>> {
+        let mut ended = Vec::new();
+        for row in self.live_workers().await? {
+            if let Some(why) = self.end_left(&row.checkout, row.number, row.worker).await? {
+                let issue = format!("{}#{}", row.checkout, row.number);
+                ended.push(json!({ "issue": issue, "worker": row.worker, "ended": why }));
+            }
+        }
+        Ok(ended)
     }
 
     /// Records a worker whose session opened as started, and hands it its
@@ -142,6 +177,25 @@ impl App {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Passes a worker just started the comments owed to it since it took
+    /// its issue, but those `briefed`, the issue as its brief holds it, has.
+    async fn pass_early(&self, worker: Uuid, briefed: &Issue) -> Answer<()> {
+        let early = self.state::<Workers>(worker).await?.owed.into_iter().filter(|o| o.early);
+        let (read, unread): (Vec<_>, Vec<_>) = early.partition(|o| briefed.comments.iter().any(|n| n.text == o.text));
+        let ids = read.into_iter().map(|o| o.id).collect();
+        self.submit::<w::SeeComments>(w::Saw { worker, ids }).await?;
+        if unread.is_empty() {
+            return Ok(());
+        }
+        let Some(live) = self.live_or_none(worker, Want::Any).await? else { return Ok(()) };
+        let _ = self.host.backend(live.session.backend()).ready(live.session.terminal());
+        for o in unread {
+            // Not typed, it stays owed: `worker done` shows it.
+            self.tell_owed(&live.session, Sender::Comment, &o.text, vec![o.id], false).await?;
+        }
+        Ok(())
     }
 
     /// Undoes a start that failed after its session opened, for `why`: what
@@ -249,7 +303,7 @@ impl App {
         let mut finished = Vec::new();
         for row in self.rows(tracker::workers(Some(Status::Finishing), false)).await? {
             let evidence = row.state.why.unwrap_or_default();
-            let reason = format!("finished without a landing, its work changing no code: {evidence}");
+            let reason = factorium_domain::issue::finished_on(&evidence);
             self.close(&row.checkout, row.number, &reason, false).await?;
             finished.push(json!({ "finished": format!("{}#{}", row.checkout, row.number), "evidence": evidence }));
         }
@@ -271,7 +325,14 @@ impl App {
         let (path, branch, resumed) = (next.path, next.branch, next.resumed);
         let title = format!("{}#{}", c.name, issue.number);
         let held = self.host.git(&c.path).shown(&tip, "slimfit.toml").and_then(|t| mutants::held_at(&t));
-        let brief = worker_brief(c, issue, &branch, resumed.as_ref(), held.as_deref());
+        // The tasks window's close, where it is open: one started outside it is given none.
+        let mut closes = None;
+        if idle::filed(issue) && !issue.urgent {
+            let (now, offset) = (self.now(), self.clock.offset_min(self.now()));
+            let at = self.settings().await?.tasks_window(offset).and_then(|w| w.closes_at(now));
+            closes = at.map(|at| when::local(at, i64::from(offset) * 60));
+        }
+        let brief = worker_brief(c, issue, &branch, resumed.as_ref(), held.as_deref(), closes.as_deref());
         let role_for = c.role_for(issue.on.role.as_deref());
         let _ = self.refresh_backend().await;
         let role = Role::Worker {
@@ -319,13 +380,15 @@ pub(crate) fn brief_head(i: &factorium_domain::issue::Issue) -> String {
 /// The brief a worker is handed: its issue, what an earlier attempt left in
 /// its worktree, and how it finishes; where its checkout's slimfit holds the
 /// record of mutants at `held_at`, that it runs none before `done`, unless
-/// its issue is the promotion's that runs them.
+/// its issue is the promotion's that runs them; where it lists idle work's
+/// tasks, when their window `closes`.
 fn worker_brief(
     c: &factorium_domain::checkout::Checkout,
     i: &factorium_domain::issue::Issue,
     branch: &str,
     resumed: Option<&Resumed>,
     held_at: Option<&str>,
+    closes: Option<&str>,
 ) -> String {
     let mut b = brief_head(i);
     if !i.comments.is_empty() {
@@ -373,12 +436,18 @@ fn worker_brief(
          you are reported silent 30 min after your turn ends. If you cannot go on without a \
          decision or something you lack, run `factorium worker escalate \"what you need\"` and stop.\n"
     ));
-    if let Some(at) = held_at.filter(|_| !mutants::ahead(i.task.as_ref())) {
+    if let Some(at) = held_at.filter(|_| !mutants::ahead(&i.tasks)) {
         b.push_str(&format!(
             "\nThis checkout's slimfit holds the record of mutants at `{at}` (`slimfit.toml`, `[check] \
              mutants_target`): pick and run no mutants before `done`; the promotion's mutants issue picks and runs \
              them for everything landed since the base. The growth review (`factorium worker review-growth`), when \
              slimfit asks for one, stays before `done`.\n"
+        ));
+    }
+    if let Some(at) = closes {
+        b.push_str(&format!(
+            "\n## The tasks window\n\nIt closes at {at}. Read the clock (`date`) before you begin each task: from \
+             then on begin no other. Finish the one you are on, then hand in what is done.\n"
         ));
     }
     b

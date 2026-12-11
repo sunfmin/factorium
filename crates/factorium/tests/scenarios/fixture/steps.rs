@@ -4,7 +4,8 @@
 
 use std::path::PathBuf;
 
-use factorium::Tick;
+use factorium::{Answer, Tick};
+use factorium_domain::issue::Edit;
 use factorium_harness::{Asked, Harness};
 use serde_json::Value;
 
@@ -17,6 +18,11 @@ pub struct Landed {
 }
 
 impl World {
+    /// The owner marks `checkout`#`number` urgent, or takes the mark away.
+    pub async fn mark_urgent(&self, checkout: &str, number: u64, urgent: bool) -> Answer {
+        self.app.issue_edit(Edit { urgent: Some(urgent), ..Edit::of(checkout, number) }).await
+    }
+
     /// Worker `wk` commits `file` (`text`) in its worktree and is done:
     /// it asks to land.
     pub async fn done(&self, wk: &Value, file: &str, text: &str) {
@@ -34,6 +40,15 @@ impl World {
         Landed { commit: commit.unwrap().into(), tick }
     }
 
+    /// Someone commits `file` (`text`) on the base of repo `name` and pushes it to the base and
+    /// proving both, by hand, as if it had landed and been promoted: no promotion merges it, as one
+    /// does a base moved outside factorium. Answers their clone.
+    pub fn land_by_hand(&self, name: &str, file: &str, text: &str) -> PathBuf {
+        let clone = self.push_by_hand(name, "main", file, text);
+        self.git(&clone, &["push", "-q", "origin", "main:proving"]).unwrap();
+        clone
+    }
+
     /// Someone commits `file` (`text`) on `branch` of repo `name` and pushes
     /// it, by hand, from a clone of their own; answers that clone.
     pub fn push_by_hand(&self, name: &str, branch: &str, file: &str, text: &str) -> PathBuf {
@@ -47,6 +62,18 @@ impl World {
         self.commit(&clone, file, text);
         self.git(&clone, &["push", "-q", "origin", branch]).unwrap();
         clone
+    }
+
+    /// Directories that are no worktree at every path Orca tries for the name `slug`, each
+    /// holding a file git does not ignore: no work dir of that name can be made.
+    pub fn names_taken(&self, slug: &str) -> Vec<PathBuf> {
+        let at = |n| self.dir.join("worktrees").join(if n == 1 { slug.to_string() } else { format!("{slug}-{n}") });
+        let taken: Vec<PathBuf> = (1..=super::ORCA_NAMES).map(at).filter(|d| !d.exists()).collect();
+        for d in &taken {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("notes.txt"), "x").unwrap();
+        }
+        taken
     }
 
     /// The next push to repo `name`'s remote takes effect and its answer is

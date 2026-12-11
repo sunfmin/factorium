@@ -1,0 +1,16 @@
+{
+  "tree": "93237b7713a9785245c9b63d0b305b236799a8da+d1fba762150c532c",
+  "picker": "codex:01a25238-280a-72e2-8215-b00a637e7019:default",
+  "author": "claude-code:e462e797-2f43-5001-9071-d4b6b5ebed8d:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/gate.rs:227:44: replace || with && in logs",
+        "why": "The scenarios print a bare log path, so they may miss that the mutant cannot extract a path wrapped in quotes or backticks.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 16
+}

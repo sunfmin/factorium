@@ -78,8 +78,9 @@ pub struct Issue {
     pub comments: Vec<Note>,
     /// The numbers of the Decided records its body holds (ADR 0024).
     pub decided: Vec<Mark>,
-    /// The task it was filed for, by idle work (§1.16).
-    pub task: Option<Task>,
+    /// The tasks it lists, in order: idle work's (§1.16), or a promotion's
+    /// mutants' one.
+    pub tasks: Vec<Task>,
     /// What its worker plays and where it runs, as the one who filed it
     /// decided: none, the kit's and the host's choice.
     pub on: On,
@@ -272,6 +273,14 @@ pub fn landed_as(commit: &str) -> String {
     format!("{LANDED_AS}{commit}")
 }
 
+/// What the reason of an issue closed by `worker done --no-landing` begins with.
+const FINISHED: &str = "finished without a landing, its work changing no code: ";
+
+/// The reason an issue closes with when its worker finished it with no landing, on `evidence`.
+pub fn finished_on(evidence: &str) -> String {
+    format!("{FINISHED}{evidence}")
+}
+
 /// What `issue wait` waits for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Until {
@@ -322,9 +331,20 @@ impl Issue {
         }
     }
 
+    /// Whether it is open and no worker has taken it yet.
+    pub fn unstarted(&self) -> bool {
+        self.attempts == 0 && self.status != Status::Closed
+    }
+
     /// The commit it landed as, if it closed so.
     pub fn landed_as(&self) -> Option<&str> {
         self.reason.as_deref().filter(|_| self.status == Status::Closed)?.strip_prefix(LANDED_AS)
+    }
+
+    /// Whether it closed with its work done: landed, or finished with no landing needed.
+    pub fn finished(&self) -> bool {
+        let no_code = |r: &String| self.status == Status::Closed && r.starts_with(FINISHED);
+        self.landed_as().is_some() || self.reason.as_ref().is_some_and(no_code)
     }
 
     /// Where it leaves a waiter waiting `until` (`issue wait`): none while it waits on.
@@ -345,6 +365,17 @@ impl Issue {
             Status::Ready => None,
             Status::WaitingForHuman => Some(format!("its issue waits for a person: {reason}")),
             Status::Closed => Some(format!("its issue closed: {reason}")),
+        }
+    }
+
+    /// Refused, saying which, when it can take no more work: it is closed,
+    /// or waits for a person. That its worker handed in is the worker's to
+    /// say ([`crate::worker::OweComment`]).
+    pub fn takes_work(&self) -> Result<(), Rejection> {
+        match self.status {
+            Status::Ready => Ok(()),
+            Status::Closed => no("closed", "it is closed and takes no more work: file a new issue"),
+            Status::WaitingForHuman => no("waiting_for_human", "it waits for a person: file a new issue"),
         }
     }
 
@@ -430,8 +461,9 @@ pub enum IssueEvent {
         /// given one (factorium#276).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        task: Option<Task>,
+        /// `task`, the one it was filed for, before one issue listed them all.
+        #[serde(default, alias = "task", deserialize_with = "one_or_all", skip_serializing_if = "Vec::is_empty")]
+        tasks: Vec<Task>,
         #[serde(default, skip_serializing_if = "On::is_none")]
         on: On,
         /// The numbers of the Decided records its body holds.
@@ -458,6 +490,9 @@ pub enum IssueEvent {
         body: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         decided: Vec<Mark>,
+        /// The tasks its body lists now, if an idle run rewrote them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tasks: Option<Vec<Task>>,
     },
     /// The role its worker starts with from now: a directory, or, `None`, none.
     RoleNamed {
@@ -517,6 +552,20 @@ pub enum IssueEvent {
     },
 }
 
+/// The tasks of an issue opened: all it lists, or the one kept as `task`.
+fn one_or_all<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Task>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Kept {
+        All(Vec<Task>),
+        One(Task),
+    }
+    Ok(match Kept::deserialize(d)? {
+        Kept::All(tasks) => tasks,
+        Kept::One(task) => vec![task],
+    })
+}
+
 /// Where an issue stands, and why it waits for a person or is closed.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Standing {
@@ -559,13 +608,16 @@ impl Aggregate for Issues {
         let standing = event.standing();
         match event {
             IssueEvent::IssueOpened {
-                checkout, number, title, body, task, on, decided, urgent, moved_from, ..
+                checkout, number, title, body, tasks, on, decided, urgent, moved_from, ..
             } => {
-                *s = Issue { checkout, number, title, body, task, on, decided, urgent, ..Issue::default() };
+                *s = Issue { checkout, number, title, body, tasks, on, decided, urgent, ..Issue::default() };
                 s.moved_from = moved_from.map(|m| *m);
             }
             IssueEvent::UrgentMarked { urgent } => s.urgent = urgent,
-            IssueEvent::IssueEdited { title, body, decided } => (s.title, s.body, s.decided) = (title, body, decided),
+            IssueEvent::IssueEdited { title, body, decided, tasks } => {
+                (s.title, s.body, s.decided) = (title, body, decided);
+                s.tasks = tasks.unwrap_or(std::mem::take(&mut s.tasks));
+            }
             IssueEvent::RoleNamed { role } => s.on.role = role,
             // An own-checkout issue waited for until it closes is written as
             // `BlockedBy` and `Unblocked`; any other as `…Across`.
@@ -604,9 +656,9 @@ impl Aggregate for Issues {
         vec![("IssueCommented", authored)]
     }
 
-    /// "5": it keeps what it waits for, of its checkout or another, in one list.
+    /// "6": it keeps the tasks it lists, not one.
     fn code() -> &'static str {
-        "5"
+        "6"
     }
 }
 
@@ -623,8 +675,8 @@ pub struct Open {
     /// What it waits for from the start, each with why: issues, of its
     /// checkout or others, and a time.
     pub blocked_by: Vec<Wait>,
-    /// The task it is filed for, by idle work.
-    pub task: Option<Task>,
+    /// The tasks it lists: idle work's, or a promotion's mutants' one.
+    pub tasks: Vec<Task>,
     /// The role and account its worker is to start with.
     pub on: On,
     /// The numbers for the Decided records its body holds, in order.
@@ -662,7 +714,7 @@ command!(OpenIssue, "issue.open", Issues, Open, |p| issue_id(&p.checkout, p.numb
         body: p.body.clone(),
         waiting_for_human: p.waiting_for_human,
         why: p.why.clone(),
-        task: p.task.clone(),
+        tasks: p.tasks.clone(),
         on: p.on.clone(),
         decided,
         // The owner marks it urgent once it is filed (`issue edit --urgent`).
@@ -694,15 +746,43 @@ macro_rules! on_issue {
     };
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// What an edit changes of issue `number` of `checkout`, all of it or, refused, none.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Edit {
     pub checkout: String,
     pub number: u64,
     pub title: Option<String>,
     pub body: Option<String>,
+    /// The role of the workers that start from now.
+    #[serde(default)]
+    pub role: RoleEdit,
+    /// The owner's mark, put on or taken away.
+    #[serde(default)]
+    pub urgent: Option<bool>,
+    /// The tasks its new body lists, an idle run's: refused once a worker
+    /// has started it.
+    #[serde(default)]
+    pub tasks: Option<Vec<Task>>,
     /// Numbers for the body's Decided records that have none yet, in order.
     #[serde(default)]
     pub fresh: Vec<u64>,
+}
+
+impl Edit {
+    /// An edit of the issue that changes nothing yet.
+    pub fn of(checkout: &str, number: u64) -> Edit {
+        Edit { checkout: checkout.into(), number, ..Edit::default() }
+    }
+}
+
+/// An edit of the role: an `Option` of an `Option` would read back from
+/// JSON the role taken away as the role kept.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub enum RoleEdit {
+    #[default]
+    Keep,
+    Name(String),
+    Remove,
 }
 
 /// How many of `body`'s Decided records need a number, edited into `issue`.
@@ -714,43 +794,35 @@ on_issue!(EditIssue, "issue.edit", Edit, |s, p, now| {
     let title = p.title.clone().unwrap_or_else(|| s.title.clone());
     let body = p.body.clone().unwrap_or_else(|| s.body.clone());
     if title.trim().is_empty() {
-        no("no_title", "an issue needs a title")
-    } else if body.trim().is_empty() {
-        no("no_body", NO_BODY)
-    } else if title == s.title && body == s.body {
-        Ok(Vec::new())
-    } else {
+        return no("no_title", "an issue needs a title");
+    }
+    if body.trim().is_empty() {
+        return no("no_body", NO_BODY);
+    }
+    if p.tasks.is_some() && !crate::idle::unstarted(s) {
+        return no("started", format!("{}#{} is under way: its list of tasks stays", p.checkout, p.number));
+    }
+    let role = match &p.role {
+        RoleEdit::Keep => s.on.role.clone(),
+        RoleEdit::Name(role) => Some(role.clone()),
+        RoleEdit::Remove => None,
+    };
+    let urgent = p.urgent.unwrap_or(s.urgent);
+    let mut events = Vec::new();
+    if role != s.on.role {
+        events.push(IssueEvent::RoleNamed { role });
+    }
+    if urgent != s.urgent {
+        events.push(IssueEvent::UrgentMarked { urgent });
+    }
+    if title != s.title || body != s.body {
         // A record whose head stays keeps its number; one new takes a fresh one.
         let Some(decided) = decided::remarked(&decided::in_body(&body), &s.decided, &p.fresh) else {
             return no("no_numbers", "the body changed since its numbers were given: number it again");
         };
-        Ok(vec![IssueEvent::IssueEdited { title, body, decided }])
+        events.push(IssueEvent::IssueEdited { title, body, decided, tasks: p.tasks.clone() });
     }
-});
-
-/// Issue `number` of `checkout` names `role` for the workers that start
-/// from now, or, `None`, no role.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct NameRole {
-    pub checkout: String,
-    pub number: u64,
-    pub role: Option<String>,
-}
-
-on_issue!(NameIssueRole, "issue.name_role", NameRole, |s, p, now| {
-    only(s.on.role != p.role, IssueEvent::RoleNamed { role: p.role.clone() })
-});
-
-/// Issue `number` of `checkout` marked urgent by the owner, or no longer.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Urgency {
-    pub checkout: String,
-    pub number: u64,
-    pub urgent: bool,
-}
-
-on_issue!(MarkUrgent, "issue.mark_urgent", Urgency, |s, p, now| {
-    only(s.urgent != p.urgent, IssueEvent::UrgentMarked { urgent: p.urgent })
+    Ok(events)
 });
 
 /// Issue `number` of `checkout` waits for `by`, for `why`, or, with
@@ -879,11 +951,32 @@ pub struct Comment {
     pub by: Author,
     /// Its number, if it is a Decided record.
     pub decided: Option<u64>,
+    /// For the worker on the issue; `None`: recorded only.
+    #[serde(default)]
+    pub to: Option<To>,
+}
+
+/// Whom a comment is for.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct To {
+    /// The worker it is owed to; `None`: the next one's brief carries it.
+    /// Refused (`moved`) once the issue is held otherwise.
+    pub worker: Option<Uuid>,
+    /// Refused unless the issue [takes work](Issue::takes_work).
+    pub unless_landing: bool,
 }
 
 on_issue!(CommentIssue, "issue.comment", Comment, |s, p, now| {
     if p.text.trim().is_empty() {
         return no("no_text", "a comment needs text");
+    }
+    if let Some(to) = p.to {
+        if to.unless_landing {
+            s.takes_work()?;
+        }
+        if s.worker != to.worker {
+            return no("moved", "another worker holds it now, or none does");
+        }
     }
     let record = decided::in_comment(&p.text).is_some();
     if record && p.decided.is_none() {
@@ -974,7 +1067,12 @@ pub fn asked(history: impl IntoIterator<Item = (IssueEvent, i64, bool)>) -> Opti
 /// after any "Based on …" line.
 pub fn question(body: &str) -> &str {
     let mut lines = body.lines().map(str::trim).filter(|l| !l.is_empty());
-    lines.find(|l| !l.starts_with("Based on ")).unwrap_or("")
+    lines.find(|l| !names_base(l)).unwrap_or("")
+}
+
+/// Whether `line` of a body says which commit the body is based on.
+pub fn names_base(line: &str) -> bool {
+    line.trim_start().starts_with("Based on ")
 }
 
 /// What `issue move` says when it stops part way (`issue move --help`), so

@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A dependency that declares no `[cut]` is bumped to its base tip, as before: it has no releases to follow, and never bumping it would leave its dependents pinned for good with nothing saying so.",
+  "source": "docs/adr/0050-a-dependency-that-cuts-is-followed-at-its-cuts.md:23"
+}

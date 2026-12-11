@@ -63,13 +63,11 @@ macro_rules! settings {
 
 #[rustfmt::skip]
 settings! {
-    CpuBusyMax "cpu_busy_max" 75 Percent "admission and the queue start nothing while the CPU is busier than this";
-    LoadMax "load_max" 100 Percent "nor while the last minute's load average is past this share of the cores with the CPU busier than half of `cpu_busy_max` (with half the CPU idle, that load waits on no core): the queue then starts nothing, not even alone, until its oldest has waited `queue_wait_bound`";
-    MemoryFreeMin "memory_free_min" 15 Percent "nor while less memory than this is free";
+    CpuBusyMax "cpu_busy_max" 90 Percent "the heavy queue starts a command beside what runs only while the CPU's busy share, the cost of those started since that reading and its own cost stay at or under this; a command's cost is the cores its last 5 runs took (4 with none); it holds no worker's start";
+    MemoryFreeMin "memory_free_min" 15 Percent "admission starts no worker, and the queue nothing beside what runs, while less memory than this is free";
     MemoryUsedMaxMib "memory_used_max_mib" 0 Mib "nor while more memory than this is used, measured as top's `PhysMem used` (all but the free pages): to keep under the bound of the host's memory guard, a job of the host's that kills the largest process past it; 0: off, until the owner gives the guard's own measure";
     DiskFloorGib "disk_floor_gib" 20 Gib "nor while less disk than this is free; worktrees' target/ are reclaimed";
-    WorkersCpuShare "workers_cpu_share" 80 Percent "workers together may hold this much of the CPU";
-    WorkersPerCheckout "workers_per_checkout" 6 Count "a checkout with this many live workers, those in landing among them, starts no other but an urgent issue's or a promotion's mutants issue";
+    WorkersPerCheckout "workers_per_checkout" 6 Count "a checkout with this many live workers, those in landing and those parked among them, starts no other but an urgent issue's, a promotion's mutants issue or one a parked worker of its own waits for";
     WorkerCpuShare "worker_cpu_share" 50 Percent "one worker past this share of the CPU is hot";
     WorkerMemoryGib "worker_memory_gib" 16 Gib "one worker past this resident memory is hot";
     WorkerProcsMax "worker_procs_max" 400 Count "one worker past this many processes is hot";
@@ -79,8 +77,8 @@ settings! {
     ; time:
     HotFor "hot_for" 120 "a share held this long makes a worker hot";
     SilentBound "silent_bound" 1800 "a worker idle this long without done, or hung with its turn open, goes to the watch";
-    HoldBound "hold_bound" 1800 "a heavy command holding others up this long is ended";
-    StallBound "stall_bound" 600 "a heavy queue that starts nothing, or a landing no gate runs for on a line that has not moved, this long goes to the watch";
+    HoldBound "hold_bound" 1800 "a heavy command running while another waits for the host is ended this long after the later of its start and the oldest wait (none is ended while nothing waits): TERM to every process of its session, KILL what is left 2 s later, the one way any run is ended (its own limit, a `[cut]`'s `limit` among them); its tail then ends `ended: it held others up past the hold bound of <bound>s`";
+    StallBound "stall_bound" 600 "a heavy queue that starts nothing, or a landing no fast gate runs or waits for on a line that has not moved, this long goes to the watch";
     PromotionBound "promotion_bound" 3600 "the oldest unpromoted landing waits at most this long";
     MutantsBound "mutants_bound" 1800 "a promotion waits at most this long, from its filing, for the issue that picks and runs the mutants of what it promotes, where slimfit holds them at the base";
     CutBound "cut_bound" 86400 "the oldest uncut promotion waits at most this long";
@@ -91,15 +89,13 @@ settings! {
     RoundAgain "round_again" 1800 "a watch episode still standing this long after its round ended starts another";
     HeldFor "held_for" 1800 "admission held for one reason this long goes to the watch";
     TickEvery "tick_every" 10 "the daemon ticks this often";
-    HeavySettle "heavy_settle" 30 "a heavy command starts beside another only on a reading taken this long after the last start";
-    HeavySettleIdle "heavy_settle_idle" 5 "or this long after it, on a reading at most half of `cpu_busy_max`";
     HeavyKeep "heavy_keep" 600 "a worker's or a program's heavy command that left the queue unstarted (refused, or its waiter gone) keeps its place this long: asked again, it takes it";
-    QueueWaitBound "queue_wait_bound" 300 "admission starts no worker while a heavy command has waited its turn this long; the queue's oldest, with nothing running, waits at most this long for the load to fall under `load_max`";
+    QueueWaitBound "queue_wait_bound" 300 "the heavy queue's oldest, with nothing running, waits at most this long for the memory used to fall under `memory_used_max_mib`";
     PickBound "pick_bound" 600 "a worker's second agent (`worker pick-mutants`, `worker review-growth`) is ended, red, past this";
     UpgradeEvery "upgrade_every" 3600 "a daemon whose host cuts no version of its own formula upgrades it from the tap this often, while no line move runs";
     StarveBound "starve_bound" 14400 "one waiting this long for a resource goes ahead of all others, oldest first, however long it declared it holds";
+    LandingFirstBound "landing_first_bound" 300 "a landing's gate goes ahead of a worker's or a program's heavy command waiting for `host` only until it has waited this long: then the two go oldest first; `starve_bound` orders named resources' holds, not this";
     HoldDefault "hold_default" 1800 "a command that declares no hold of its resource is read as holding it this long, in the shortest-first order of its queue";
-    InboxQuiet "inbox_quiet" 1209600 "a project whose pictures have waited this long in lightbox's inbox (`lightbox inbox`), no agent waiting on its review, leaves the daily inbox card for a line on Monday's";
     NoticeBound "notice_bound" 1800 "a notice to the owner that fails to send, or its card to be replaced, this long goes to the watch; each tick tries it again";
     ListenBound "listen_bound" 300 "a listener for the owner's answers on Feishu (`lark-cli event consume`) not ready this long, as it keeps exiting or never says it is, goes to the watch; each tick starts again one that exited";
     FollowBound "follow_bound" 1800 "an owner's answer on Feishu whose issue no worker has started on this long gets one reply saying so, with its status and what it waits for";
@@ -107,6 +103,7 @@ settings! {
     OwnerChatBound "owner_chat_bound" 1800 "a turn of the owner chat (`owner_chat_dir`) running this long is interrupted, its terminal left open, and the owner told so with what it had said";
     ; text:
     FeishuOwner "feishu_owner" None, "the owner's Feishu open_id (`ou_…`): each ask and the owner's part of each watch report go to him there as a card at once, and the Decided records in a daily digest; unset (`\"\"`), nothing is sent";
+    TasksWindow "tasks_window" Some("00:00-08:00"), "an issue idle work filed (one listing its `tasks`, not a promotion's mutants issue) starts only within this daily window, HH:MM-HH:MM in the host's local time (it may pass midnight), and after the other ready issues; outside it, it stays ready, held by the window, as doctor's `ready` says with when it opens, and the tasks line run past `every` and `tasks_bound` waits for it; none urgent is held, nor one an open issue the window does not hold waits for, nor one already started, whose worker begins no other task once the window it started in closes; `off`: nothing is held";
     DigestAt "digest_at" Some("08:30"), "the daily digest of Decided records is sent at this time of day, HH:MM, in the host's local time";
     OwnerChatDir "owner_chat_dir" None, "the directory, absolute, where the owner's Feishu messages that quote no card are answered: each chat's turns typed into one interactive Claude Code session there, in a terminal of its own he can watch and type in, resumed until he says `/new`, its answer replied on Feishu; unset (`\"\"`), the bot replies that he is to quote a card";
     Backend "backend" None, "the workspace and terminal backend CLI on PATH (`factorium-rex`, `factorium-orca`, or any program implementing ADR 0057); unset (`\"\"`) uses `factorium-rex`";
@@ -146,6 +143,9 @@ impl Text {
             Text::DigestAt if crate::when::minute_of_day(v).is_none() => {
                 Err(format!("`{v}` is no time of day: give one as HH:MM, e.g. 08:30"))
             }
+            Text::TasksWindow if v != "off" && crate::when::window(v).is_err() => Err(format!(
+                "`{v}` is no window such as `00:00-08:00`, nor `off`: two times of day, HH:MM, that differ"
+            )),
             Text::OwnerChatDir if !v.starts_with('/') => {
                 Err(format!("`{v}` is no absolute directory: give one as /Users/…"))
             }
@@ -229,7 +229,8 @@ pub struct Resource {
     /// Run each tick: failing, the resource is down, and what asks for it waits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probe: Option<String>,
-    /// Run once in a down episode, while nothing holds the resource.
+    /// Run once in a down episode, once `heavy::PROBES_BEFORE_REPAIR` probes in a row have failed, while
+    /// an entry waiting asks for the resource (`heavy::Queue::asking`) and nothing holds it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repair: Option<String>,
 }
@@ -250,9 +251,18 @@ impl Settings {
         self.get(S::Time(time)) as i64 * 1000
     }
 
-    /// How each resource's queue is ordered: `starve_bound` and `hold_default`.
+    /// The daily window idle work's issues start in (`tasks_window`), on a
+    /// host `offset` minutes east of UTC; none: `off`.
+    pub fn tasks_window(&self, offset: i32) -> Option<crate::heavy::Window> {
+        let (from, to) = crate::when::window(self.text(Text::TasksWindow).filter(|v| *v != "off")?).ok()?;
+        Some(crate::heavy::Window { from, to, offset })
+    }
+
+    /// How each resource's queue is ordered: `starve_bound`, `hold_default`
+    /// and `landing_first_bound`.
     pub fn order(&self) -> crate::heavy::queue::Order {
-        crate::heavy::queue::Order { starve: self.ms(T::StarveBound), default: self.ms(T::HoldDefault) }
+        let (starve, default) = (self.ms(T::StarveBound), self.ms(T::HoldDefault));
+        crate::heavy::queue::Order { starve, default, landing_first: self.ms(T::LandingFirstBound) }
     }
 
     /// The slots of each named resource `names` asks for that is declared;

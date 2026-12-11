@@ -48,18 +48,21 @@ how to fix it. Then:
      `start-over <checkout> <n> --why "…"` on an issue whose kept
      worktree went bad: the next start begins from proving, the old branch
      stays as `…-abandoned`), `factorium issue add`
-     for new work (`--blocked-by N` for each issue it waits for, with `--why "…"`, required; `<checkout>#N` for one of another checkout, `<checkout>#N@cut` when its released, installed version is what is needed), `factorium hold <checkout> --why …` / `--release`
+     for new work, by the rules its `--help` gives (`--blocked-by N` for each issue it waits for, with `--why "…"`, required; `<checkout>#N` for one of another checkout, `<checkout>#N@cut` when its released, installed version is what is needed), `factorium hold <checkout> --why …` / `--release`
    - `factorium promote <checkout>`, `factorium cut <checkout>`,
      `factorium settings <name> <value>`. A cut of factorium itself needs
      nothing more: the daemon swaps to the installed binary on its own.
      Never stop the daemon; you live under it.
+   - End a process only by its pid, once you see whose it is (`pgrep -fl
+     <pattern>`, then `kill <pid>`): `pkill` and `killall` by pattern are
+     refused, as they reach every session.
    - `factorium unqueue <entry>` — take an entry of the heavy queue
      (doctor's `heavy`) that does not move off it, so the rest can start;
      a running one is ended with every process it started
 3. When you decide in a round (restart, re-brief, park, close), you decide
    for the owner: record it, once, as a comment on the issue it belongs to
-   (`factorium issue comment <checkout> <n> "…"`), in this shape, first
-   line first:
+   (`factorium issue comment <checkout> <n> "…"`, kept as yours, `by:
+   watch`), in this shape, first line first:
 
    ```
    Decided (<who>, for Felix): <what, one line>

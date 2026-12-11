@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use factorium_domain::heavy::Asker;
 use serde_json::{Value, json};
 
 use crate::fixture::{STUCK, World, entry, escaped, escaping, nice_is, own_nice, until_file, worker};
@@ -19,7 +20,7 @@ async fn declares(w: &World, steps: &[String], every: u64, limit: u64) -> PathBu
         "[gate]\nfast = \"true\"\n\n[idle]\nsteps = [{}]\nevery = {every}\nlimit = {limit}\n",
         steps.join(", ")
     );
-    w.push_by_hand("web", "main", "factorium.toml", &toml);
+    w.land_by_hand("web", "factorium.toml", &toml);
     w.git(&web, &["fetch", "-q", "origin"]).unwrap();
     web
 }
@@ -28,7 +29,7 @@ async fn declares(w: &World, steps: &[String], every: u64, limit: u64) -> PathBu
 /// said. Between ticks it waits for the run's steps to end, so it ticks a
 /// few times, not once per turn of a spin: one tick starts it, the next
 /// finds it ended.
-async fn ended(w: &World) -> Value {
+pub(crate) async fn ended(w: &World) -> Value {
     let ticks = async {
         for _ in 0..3 {
             if let Some(v) = w.tick().await.idle.into_iter().find(|v| v.get("green").is_some()) {
@@ -113,9 +114,11 @@ async fn a_tick_while_overdue_idle_work_runs_leaves_it_and_its_work_dir_be() {
         w.holds(&dir),
         answer.display()
     );
-    w.push_by_hand("web", "main", "factorium.toml", &format!("[idle]\ntasks = {line:?}\nevery = 60\nlimit = 60\n"));
+    w.land_by_hand("web", "factorium.toml", &format!("[idle]\ntasks = {line:?}\nevery = 60\nlimit = 60\n"));
     w.git(&web, &["fetch", "-q", "origin"]).unwrap();
     w.app.settings_set(Some("tasks_bound"), Some(600)).await.unwrap();
+    // At 08:00 the tasks window is closed: off, it holds nothing here (tasks_window.rs tests it).
+    w.app.settings_set_given(Some("tasks_window"), Some("off")).await.unwrap();
     w.host.reading.lock().unwrap().cpu_busy = 99;
     w.advance(1);
     assert!(started(&w.tick().await.idle));
@@ -249,7 +252,7 @@ async fn idle_work_refused_its_start_leaves_the_queue_as_it_found_it() {
 }
 
 /// What slimfit's `next --all` answers with tasks of each `(kind, file)`.
-fn next(tasks: &[(&str, &str)]) -> String {
+pub(crate) fn next(tasks: &[(&str, &str)]) -> String {
     let task = |(kind, file): &(&str, &str)| {
         let summary = format!("{file}: 316 lines, changed in 28 commits in 90 days");
         json!({ "kind": kind, "files": [file], "summary": summary, "steps": "Deepen it.", "accept": "slimfit check" })
@@ -261,7 +264,7 @@ fn next(tasks: &[(&str, &str)]) -> String {
 /// A checkout `web` whose idle work's tasks line reads slimfit 0.1.16, then
 /// what the file it answers holds, at most once a minute. No kit: no worker
 /// takes what is filed, so the host stays idle.
-async fn finds_tasks(w: &World) -> PathBuf {
+pub(crate) async fn finds_tasks(w: &World) -> PathBuf {
     let web = w.checkout("web").await;
     let answer = w.dir.join("next.json");
     let line = format!("echo slimfit 0.1.16 && cat '{}'", answer.display());
@@ -270,7 +273,8 @@ async fn finds_tasks(w: &World) -> PathBuf {
     let remote = w.dir.join("remotes/web.git");
     w.git(&w.dir, &["clone", "-q", &remote.to_string_lossy(), &clone.to_string_lossy()]).unwrap();
     w.commit(&clone, "factorium.toml", &toml);
-    w.git(&clone, &["push", "-q", "origin", "main"]).unwrap();
+    // As landed: proving holds it too, so no promotion merges it.
+    w.git(&clone, &["push", "-q", "origin", "main", "main:proving"]).unwrap();
     w.git(&web, &["fetch", "-q", "origin"]).unwrap();
     answer
 }
@@ -284,36 +288,17 @@ async fn files(w: &World) -> Value {
 }
 
 #[tokio::test]
-async fn idle_work_files_each_kinds_next_task_once_none_of_its_kind_is_open() {
+async fn a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_red() {
     let w = World::new();
     let answer = finds_tasks(&w).await;
-    // slimfit's answer, then, after a line of its own (as `truefit --version`
-    // prints before `truefit next --all`), one that names what read it
-    // (`./lines.sh --tasks`, ADR 0031).
-    let lines = json!({ "by": "lines.sh", "tasks": [{ "kind": "crate-lines", "files": ["c/a.rs"], "summary": "crates/c: rose" }] });
-    let said = next(&[("deepen", "a.rs"), ("deepen", "b.rs"), ("redundant-test", "t.rs")]);
-    std::fs::write(&answer, format!("{said}\ntruefit 0.1.5\n{lines}\n")).unwrap();
-    assert_eq!(files(&w).await, json!([1, 2, 3]), "one of each kind, of each answer");
-    let crate_lines = w.app.issue_show("web", 3).await.unwrap();
-    assert_eq!(crate_lines["title"], "lines.sh crate-lines: crates/c: rose");
-    let body = crate_lines["body"].as_str().unwrap();
-    assert!(body.contains("as `lines.sh` read it") && !body.contains("slimfit's rules"), "{body}");
-    let one = w.app.issue_show("web", 1).await.unwrap();
-    assert_eq!(one["title"], "slimfit deepen: a.rs: 316 lines, changed in 28 commits in 90 days");
-    assert_eq!(one["task"], json!({ "kind": "deepen", "files": ["a.rs"] }));
-    let body = one["body"].as_str().unwrap();
-    let tip = w.remote_tip("web", "main");
-    for carried in ["slimfit 0.1.16", tip.as_str(), "\"steps\": \"Deepen it.\"", "\"accept\": \"slimfit check\""] {
-        assert!(body.contains(carried), "{carried} in {body}");
-    }
-    assert_eq!(w.app.issue_show("web", 2).await.unwrap()["task"]["kind"], "redundant-test");
-    assert_eq!(files(&w).await, json!([]), "none while one of its kind is open");
+    std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
+    assert_eq!(files(&w).await, json!([1]));
+    assert_eq!(files(&w).await, json!([]), "none while it is open");
 
     // Closed by hand, without a landing, it holds nothing back: a verdict
-    // to leave it is the tool's keep in the repo.
+    // to leave a task is its worker's why, or the tool's keep in the repo.
     w.app.issue_close("web", 1, "left as it is").await.unwrap();
-    assert_eq!(files(&w).await, json!([4]), "listed still, it is filed again");
-    assert_eq!(w.app.issue_show("web", 4).await.unwrap()["task"]["files"], json!(["a.rs"]));
+    assert_eq!(files(&w).await, json!([2]), "listed still, it is filed again");
 
     std::fs::write(&answer, "no tasks").unwrap();
     w.advance(2);
@@ -343,6 +328,8 @@ async fn a_landed_task_is_held_back_until_its_landing_is_in_the_tip_read() {
     // a promotion would have it.
     w.git(&w.dir.join("edit"), &["push", "-q", "origin", "main:proving"]).unwrap();
     w.kit().await;
+    // At 08:00 the tasks window is closed: off, it holds nothing here (tasks_window.rs tests it).
+    w.app.settings_set_given(Some("tasks_window"), Some("off")).await.unwrap();
     std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
     w.run().idle_now("web").await.unwrap();
     // #2 keeps the checkout busy, so only the hand promotes.
@@ -365,6 +352,8 @@ async fn tasks_overdue_by_tasks_bound_are_filed_on_a_host_never_idle() {
     let answer = finds_tasks(&w).await;
     std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
     w.app.settings_set(Some("tasks_bound"), Some(600)).await.unwrap();
+    // At 08:00 the tasks window is closed: off, it holds nothing here (tasks_window.rs tests it).
+    w.app.settings_set_given(Some("tasks_window"), Some("off")).await.unwrap();
     // No room on the host, ever: it is never idle.
     w.host.reading.lock().unwrap().cpu_busy = 99;
     w.advance(1);
@@ -434,13 +423,17 @@ async fn unqueue_ends_running_idle_work_and_its_whole_process_tree() {
     assert!(started(&w.tick().await.idle));
     let pids = escaped(&dir).await;
     assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "it runs on");
-    let id = entry(&w, "idle work of web").await;
+    let id = entry(&w, &Asker::Idle { checkout: "web".into() }).await;
     let unqueued = w.run().unqueue(id).await.unwrap();
     assert_eq!(unqueued["ended"], true, "{unqueued}");
     assert_eq!(pids.left(), Vec::<u32>::new(), "still running");
     let t = w.tick().await;
     assert!(t.idle.iter().any(|v| v["idle"] == "web" && v["yielded"] == "unqueued"), "{:?}", t.idle);
-    assert_ne!(entry(&w, "idle work of web").await, id, "unrecorded, it is due again: a new entry");
+    assert_ne!(
+        entry(&w, &Asker::Idle { checkout: "web".into() }).await,
+        id,
+        "unrecorded, it is due again: a new entry"
+    );
     assert_eq!(w.app.doctor().await.unwrap()["idle"][0]["last"], json!(null), "an unqueued run is no run");
     // The daemon stops: the run it started again ends with it.
     w.app.run(&std::sync::atomic::AtomicBool::new(true), None).await.unwrap();
@@ -478,8 +471,8 @@ async fn idle_by_hand_runs_now_on_a_busy_host_and_a_busy_tick_leaves_it_be() {
     }
 }
 
-/// A run by hand files its tasks by the one rule: a kind with an open issue
-/// gets none. Its start begins `every` again for the daemon's runs.
+/// A run by hand files its tasks by the one rule: a checkout whose issue of
+/// them is open gets no other. Its start begins `every` again for the daemon's runs.
 #[tokio::test]
 async fn idle_by_hand_files_tasks_by_the_one_rule_and_starts_every_again() {
     let w = World::new();
@@ -487,9 +480,8 @@ async fn idle_by_hand_files_tasks_by_the_one_rule_and_starts_every_again() {
     std::fs::write(&answer, next(&[("deepen", "a.rs"), ("deepen", "b.rs")])).unwrap();
     let run = w.run().idle_now("web").await.unwrap();
     assert_eq!((run["green"].clone(), run["filed"].clone()), (json!(true), json!([1])), "{run}");
-    assert_eq!(w.app.issue_show("web", 1).await.unwrap()["task"], json!({ "kind": "deepen", "files": ["a.rs"] }));
     let again = w.run().idle_now("web").await.unwrap();
-    assert_eq!(again["filed"], json!([]), "deepen has an open issue: {again}");
+    assert_eq!(again["filed"], json!([]), "its issue is open: {again}");
     assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "`every` counts from the run by hand");
     w.advance(2);
     assert!(started(&w.tick().await.idle), "once `every` has passed");
@@ -505,14 +497,14 @@ async fn while_a_run_by_hand_runs_the_daemon_starts_no_idle_work_overdue_as_it_i
     std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
     let tasks = format!("echo slimfit 0.1.16 && cat '{}'", answer.display());
     let toml = format!("[idle]\nsteps = [{:?}]\ntasks = {tasks:?}\nevery = 60\nlimit = 600\n", w.holds(&dir));
-    w.push_by_hand("web", "main", "factorium.toml", &toml);
+    w.land_by_hand("web", "factorium.toml", &toml);
     w.git(&web, &["fetch", "-q", "origin"]).unwrap();
     w.app.settings_set(Some("tasks_bound"), Some(600)).await.unwrap();
     let cli = w.run();
     let forced = cli.idle_now("web");
     let ticks = async {
         until_file(&dir.join("started")).await;
-        // Room on the host, on a reading past `heavy_settle`: the queue would start another.
+        // Room on the host: the queue would start another.
         w.host.reading.lock().unwrap().cpu_busy = 10;
         w.advance(1);
         let t = w.tick().await;
@@ -538,7 +530,7 @@ async fn idle_by_hand_is_refused_without_idle_work_and_while_idle_work_runs() {
     declares(&w, &[w.holds(&dir)], 3600, 60).await;
     assert!(started(&w.tick().await.idle));
     until_file(&dir.join("started")).await;
-    let id = entry(&w, "idle work of web").await;
+    let id = entry(&w, &Asker::Idle { checkout: "web".into() }).await;
     let runs = w.run().idle_now("web").await.unwrap_err();
     assert_eq!(runs.code, "idle_runs", "{}", runs.message);
     assert!(runs.message.contains(&format!("`factorium unqueue {id}`")), "{}", runs.message);
@@ -580,6 +572,25 @@ async fn a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
     let moved = w.remote_tip("web", "main");
     assert_ne!(red["tip"], moved.as_str());
-    let run = ended(&w).await;
+    // The promotion's tick is several: the run it starts may end within them, or after.
+    let run = match t.idle.into_iter().find(|v| v.get("green").is_some()) {
+        Some(run) => run,
+        None => ended(&w).await,
+    };
     assert_eq!((run["tip"].clone(), run["green"].clone()), (json!(moved), json!(true)), "{run}");
+}
+
+/// Idle work whose work dir cannot be made fails its start: doctor names it. The tick that
+/// starts it once it can names it no more: unlike a move's, an idle run's outcome is not its start's.
+#[tokio::test]
+async fn idle_work_that_could_not_start_is_named_until_a_tick_starts_it() {
+    let w = World::new();
+    declares(&w, &["echo ok".into()], 3600, 60).await;
+    let taken = w.names_taken("idle-web");
+    let what = async || w.finding("failing:web").await.map(|f| f["what"].as_str().unwrap().to_string());
+    assert!(!started(&w.tick().await.idle));
+    assert!(what().await.is_some_and(|s| s.contains("idle: orca")), "{:?}", what().await);
+    taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    assert!(started(&w.tick().await.idle));
+    assert_eq!(what().await, None, "its start went well");
 }

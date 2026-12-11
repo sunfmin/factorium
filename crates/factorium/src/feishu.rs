@@ -10,9 +10,10 @@
 use std::time::Duration;
 
 use factorium_domain::decided::{Labeled, chosen, labeled};
-use factorium_domain::inbox::{Inbox, Look, Waiting};
+use factorium_domain::goal::{Cause, News, Stuck, Told};
+use factorium_domain::inbox::{Inbox, Look, New, Waiting};
 use factorium_domain::issue::Status;
-use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Tell};
+use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Sent, Shown, Tell};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when;
 use factorium_host::{Followed, Programs};
@@ -160,8 +161,8 @@ pub(crate) struct Feishu<'a> {
 
 impl Feishu<'_> {
     /// Sends `notice`, `key` its idempotency key (at most 50 characters): a card to the owner,
-    /// a reply in a message's thread, or a tap's answer through its token. Answers the message
-    /// it is (none for a tap's answer), or lark-cli's answer.
+    /// a reply in a message's thread, a tap's answer through its token, or a reaction. Answers the
+    /// message it is (none for a tap's answer or a reaction), or lark-cli's answer.
     pub fn send(&self, notice: &Notice, key: &str) -> Result<String, String> {
         let id = |out: &Value| {
             [&out["data"]["message_id"], &out["message_id"]].into_iter().find_map(Value::as_str).map(str::to_string)
@@ -177,6 +178,10 @@ impl Feishu<'_> {
                 self.call(&["api", "POST", "/open-apis/interactive/v1/card/update", "--as", "bot", "--data", &data])?;
                 Ok(String::new())
             }
+            Notice::React(r) => {
+                self.react(&r.to, &r.emoji)?;
+                Ok(String::new())
+            }
             _ => {
                 let card = self.card(notice).to_string();
                 let args =
@@ -187,15 +192,15 @@ impl Feishu<'_> {
         }
     }
 
-    /// Replaces the card of message `id`, the ask `ask`, by one showing `outcome`.
-    pub fn settle(&self, id: &str, ask: &Ask, outcome: &Outcome) -> Result<(), String> {
-        self.patch(id, &self.settled(ask, outcome))
-    }
-
-    /// Replaces the card of message `id`, the digest part `d`, by one showing
-    /// the records `overruled` overruled.
-    pub fn mark(&self, id: &str, d: &Digest, overruled: &[String]) -> Result<(), String> {
-        self.patch(id, &self.digest(d, overruled))
+    /// Replaces card `sent` by one showing `shown`: an ask's by what became of it, a digest
+    /// part's by its records overruled. A card of another kind is never replaced.
+    pub fn replace(&self, sent: &Sent, shown: &Shown) -> Result<(), String> {
+        let card = match (&sent.notice, shown) {
+            (Notice::Ask(a), Shown::Outcome(o)) => self.settled(a, o),
+            (Notice::Digest(d), Shown::Overruled(overruled)) => self.digest(d, overruled),
+            _ => return Err(format!("no replacement of this card shows {shown:?}")),
+        };
+        self.patch(&sent.message_id, &card)
     }
 
     /// Puts reaction `emoji` (an `emoji_type`, e.g. `OnIt`) on message `id`.
@@ -262,7 +267,8 @@ impl Feishu<'_> {
             Notice::Tell(t) => tell(t),
             Notice::Inbox(i) => self.inbox(i),
             Notice::Look(l) => self.look(l),
-            Notice::Reply(_) | Notice::Tap(_) => Value::Null,
+            Notice::Goal(t) => self.goal(t),
+            Notice::Reply(_) | Notice::Tap(_) | Notice::React(_) => Value::Null,
         }
     }
 
@@ -343,34 +349,49 @@ impl Feishu<'_> {
         card(header(&format!("✓ 已处理 · {i}：{done}"), &sub, "grey"), vec![panel])
     }
 
-    /// The daily inbox card (ADR 0055): a line for each project, how many pictures wait and how
-    /// long; the quiet ones apart; no picture and no link, which a phone cannot open.
+    /// The daily inbox card (ADR 0055): a line for each project, what is new in it; no picture and
+    /// no link, which a phone cannot open.
     fn inbox(&self, i: &Inbox) -> Value {
-        let line = |w: &Waiting| {
-            let waits = w.since.map(|s| format!(" · 等了 {}", waited(i.at - s))).unwrap_or_default();
-            let agent = if w.awaited.is_empty() { "" } else { " · <font color='orange'>有 agent 在等</font>" };
-            format!("**{}**　{} 张{waits}{agent}", esc(&w.project), w.pictures)
-        };
+        let line = |w: &Waiting| format!("**{}**　{}", esc(&w.project), new(w.new));
         let mut lines: Vec<String> = i.lines.iter().map(line).collect();
-        if !i.quiet.is_empty() {
-            lines.push("<font color='grey'>很久没看的（每周一提一次）</font>".into());
-            lines.extend(i.quiet.iter().map(|w| format!("{} 项目 {} 张未看", esc(&w.project), w.pictures)));
-        }
         lines.push(OPEN.into());
-        let sub = format!("{} 个项目的图等你看", i.lines.len() + i.quiet.len());
-        card(header(&format!("待验收 · {}", &self.at(i.at)[..10]), &sub, "purple"), vec![md(&lines.join("\n"))])
+        let sub = format!("{} 个项目", i.lines.len());
+        let title = format!("lightbox 有新内容 · {}", &self.at(i.at)[..10]);
+        card(header(&title, &sub, "purple"), vec![md(&lines.join("\n"))])
     }
 
     /// The card of a review an agent waits on (ADR 0055), sent at once.
     fn look(&self, l: &Look) -> Value {
         let a = &l.awaited;
-        let text = [
+        let mut text = vec![
             format!("agent 在等你看 batch {}（review {}）", a.batch, a.review),
             format!("<font color='grey'>自</font>　{}（{}）", self.at(a.since), waited(self.now - a.since)),
-            format!("<font color='grey'>这个项目</font>　{} 张待验收", l.pictures),
-            OPEN.into(),
         ];
+        text.extend(l.new.any().then(|| format!("<font color='grey'>这个项目</font>　{}", new(l.new))));
+        text.push(OPEN.into());
         card(header("待验收 · agent 在等", &l.project, "orange"), vec![md(&text.join("\n"))])
+    }
+
+    /// The card of a goal (ADR 0069): done, what the owner sees now and how long it took; or not
+    /// moving, each issue that does not and why.
+    fn goal(&self, t: &Told) -> Value {
+        let (title, color, lines) = match &t.news {
+            News::Done { sees, unlanded, took } => {
+                let mut lines: Vec<String> = sees.iter().map(|(_, s)| format!("- {}", esc(s))).collect();
+                lines.extend((!unlanded.is_empty()).then(|| "<font color='grey'>没做就关了的</font>".to_string()));
+                lines.extend(unlanded.iter().map(|(i, why)| format!("- {i}：{}", esc(&cut(why, 200)))));
+                lines.push(format!("<font color='grey'>用时</font>　{}", waited(*took)));
+                ("目标完成，可以用了", "green", lines)
+            }
+            News::Stuck { stuck, done, of, since } => {
+                let line = |s: &Stuck| format!("- **{}** {}：{}", s.issue, esc(&s.title), esc(&cause(&s.cause)));
+                let mut lines: Vec<String> = stuck.iter().map(line).collect();
+                let stood = waited(self.now - since);
+                lines.push(format!("<font color='grey'>自</font>　{}（{stood}）· 已完成 {done}/{of}", self.at(*since)));
+                ("目标没有进展", "orange", lines)
+            }
+        };
+        card(header(title, &t.name, color), vec![md(&lines.join("\n"))])
     }
 
     fn at(&self, ms: i64) -> String {
@@ -378,8 +399,34 @@ impl Feishu<'_> {
     }
 }
 
+/// Why an issue of a goal does not move, as a card says it.
+fn cause(c: &Cause) -> String {
+    match c {
+        Cause::Unlanded { on, reason } => format!("在等 {on}，它没做就关了（{}）", cut(reason, 200)),
+        Cause::Person { on, why } => {
+            let why = why.as_ref().map(|w| format!("（{}）", cut(w, 200))).unwrap_or_default();
+            format!("在等 {on}，它在等你决定{why}")
+        }
+        Cause::Circle { on } => format!("和 {on} 互相等"),
+        Cause::Circled { on, through } => format!("在等 {on}，{on} 和 {through} 互相等"),
+        Cause::Uncut { checkout, why } => format!("{checkout} 发不出新版本（{why}）"),
+        Cause::Long { ms, longest, landings } => {
+            let min = |ms: &i64| ms / 60_000;
+            format!("已经做了 {} 分钟，最近 {landings} 次最长的也只用了 {} 分钟", min(ms), min(longest))
+        }
+    }
+}
+
 /// Where the owner looks at what waits: on his computer, as no phone opens lightbox's page.
 const OPEN: &str = "回到电脑上 `lightbox open`";
+
+/// What is new in a project, as a card says it: each part only when there is some.
+fn new(n: New) -> String {
+    let acted = (n.acted > 0).then(|| format!("你提的意见改好了 {} 处", n.acted));
+    let changed = (n.changed > 0).then(|| format!("已对齐的画面变了 {} 处", n.changed));
+    let texts = (n.texts > 0).then(|| format!("{} 条文字等你选", n.texts));
+    [acted, changed, texts].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+}
 
 /// How long `ms` is, as a card says it: in hours under two days, else in days.
 fn waited(ms: i64) -> String {

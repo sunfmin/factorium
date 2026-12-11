@@ -1,5 +1,5 @@
 //! The host's reading at each heavy entry's start and end, kept with the
-//! entry: whether a gate started or ran past `load_max` is read afterwards
+//! entry: how loaded the host was as a gate started and ran is read afterwards
 //! from factorium's own records, not from someone's `uptime`.
 
 use serde_json::json;
@@ -73,18 +73,17 @@ async fn a_red_landing_is_told_the_hosts_reading_as_its_gate_ran() {
 /// Measured from `issue show --steps` over one day of the host: 2784 heavy
 /// runs waited 212 s at the median, their starts on readings under every
 /// bound, and nothing kept said what held them. Each run keeps how long the
-/// queue held it under each kind of reason: here the settle after the last
-/// start, then the CPU past
-/// `cpu_busy_max`. Its row in `issue show --steps` answers both, and `spent`
+/// queue held it under each kind of reason: here no room for its cost,
+/// then the CPU past `cpu_busy_max`. Its row in `issue show --steps` answers both, and `spent`
 /// sums them by reason beside by command.
 #[tokio::test]
-async fn a_command_held_by_the_settle_then_by_the_cpu_keeps_each_kinds_ms() {
+async fn a_command_held_for_room_then_by_the_cpu_keeps_each_kinds_ms() {
     use crate::fixture::POLL;
     let w = World::new();
     let wk = w.working(CLAUDE, "a").await;
-    // Beside what runs, on a reading near the busy limit: the whole `heavy_settle` (30 s).
+    // Beside what runs, 70% of 18 cores: 3.6 free under the bound, for a cost of 4.
     w.running_on().await;
-    w.reads(40, 60);
+    w.reads(40, 70);
     let dir = w.dir.join("held");
     let line = w.holds(&dir);
     let cli = w.run();
@@ -106,7 +105,7 @@ async fn a_command_held_by_the_settle_then_by_the_cpu_keeps_each_kinds_ms() {
     let (ran, ()) = tokio::time::timeout(STUCK, both).await.expect("it runs");
     assert_eq!(ran.unwrap()["ok"], true);
 
-    let held = json!({ "settle": 10_000, "cpu": 20_000 + POLL });
+    let held = json!({ "room": 10_000, "cpu": 20_000 + POLL });
     let shown = w.app.issue_show_steps("web", 1).await.unwrap();
     let run = &shown["spent"]["attempts"][0]["steps"]["heavy"][0];
     assert_eq!(run["held"], held, "{run}");

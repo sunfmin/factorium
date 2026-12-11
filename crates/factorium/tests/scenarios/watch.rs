@@ -216,6 +216,21 @@ async fn the_worker_and_the_watch_start_alike_each_as_its_role() {
     assert!(rules.contains("You are a factorium worker"), "{rules}");
 }
 
+/// `workers` answers where the watch's sessions run, for a reader of session
+/// records to know them by: with no watch started, and the same once one is.
+#[tokio::test]
+async fn workers_answers_the_directory_the_watch_s_sessions_run_in() {
+    let w = World::new();
+    let before = w.app.workers(true).await.unwrap()["watch"].take();
+    assert!(w.host.orca.terminals.lock().unwrap().is_empty(), "no watch runs");
+    w.kit().await;
+    w.tick().await;
+    let started = w.terminal(&watch_terminal(&w));
+    assert!(started.worktree.is_absolute());
+    assert_eq!(before, json!({ "dir": started.worktree }));
+    assert_eq!(w.app.workers(false).await.unwrap()["watch"], before);
+}
+
 #[tokio::test]
 async fn the_watch_looks_once_every_look_every() {
     let w = World::new();
@@ -532,18 +547,16 @@ async fn a_waiting_worker_the_watch_s_tell_reaches_works_again_and_its_done_land
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
 }
 
-/// The round's action did not end what it found (here: the worker, still
-/// waiting, is refused `done`, its key unchanged): `round_again` after the
-/// report, the next look starts another round, carrying that report.
+/// The round's action did not end what it found (here: the worker still
+/// waits, its key unchanged): `round_again` after the report, the next look
+/// starts another round, carrying that report.
 #[tokio::test]
 async fn a_finding_still_standing_after_its_round_gets_another_carrying_the_last_report() {
     let w = World::new();
-    let wk = escalated(&w).await;
+    escalated(&w).await;
     w.advance(5);
     w.tick().await;
     w.app.watch_report("Answered: v2.", None).await.unwrap();
-    w.commit(&crate::fixture::worktree(&wk), "v2.txt", "v2\n");
-    crate::fixture::refused(w.app.worker_done(id(&wk), None).await, "waiting");
     w.advance(25);
     w.tick().await;
     assert_eq!(w.app.watch_next().await.unwrap()["round"], json!(null), "not before round_again");
@@ -575,4 +588,68 @@ async fn past_its_rounds_a_finding_gets_none_more_and_doctor_shows_it_unresolved
     let unresolved = w.app.doctor().await.unwrap()["unresolved"].clone();
     let key = format!("worker:{}", id(&wk));
     assert_eq!(unresolved, json!([{ "key": key, "what": unresolved[0]["what"], "rounds": 3, "last_report": "try 3" }]));
+}
+
+/// Sent back to work, a waiting worker is working before its line is
+/// typed: one that acts on the line at once, running done, is working when
+/// it does.
+#[tokio::test]
+async fn a_restarted_worker_is_set_working_before_its_line_is_typed() {
+    let w = World::new();
+    let wk = escalated(&w).await;
+    let (db, seen) = (w.db.clone(), std::sync::Arc::new(std::sync::Mutex::new(Vec::new())));
+    let typed = seen.clone();
+    *w.host.orca.while_sending.lock().unwrap() = Some(Box::new(move |text: &str| {
+        if text.contains("Use v2.") {
+            let sql = "SELECT count(*) FROM events WHERE kind = 'WorkerResumed'";
+            let resumed: i64 = rusqlite::Connection::open(&db).unwrap().query_row(sql, [], |r| r.get(0)).unwrap();
+            typed.lock().unwrap().push(resumed);
+        }
+    }));
+    let r = w.app.watch_restart(id(&wk), "Use v2.", false).await.unwrap();
+    assert_eq!(r["resumed"], true, "{r}");
+    assert_eq!(*seen.lock().unwrap(), vec![1], "set working before its line is typed, once");
+    assert_eq!(worker(&w.app).await["status"], "working");
+}
+
+/// A line sending a waiting worker back that is not typed leaves it
+/// waiting for the watch: set working and told go together, or neither.
+#[tokio::test]
+async fn a_restart_whose_line_is_not_typed_leaves_its_worker_waiting() {
+    let w = World::new();
+    let wk = escalated(&w).await;
+    w.host.orca.fault("send-refused", true);
+    assert!(w.app.watch_restart(id(&wk), "Use v2.", false).await.is_err());
+    assert_eq!(worker(&w.app).await["status"], "waiting");
+}
+
+/// A waiting worker that runs done is refused, told what to do, and the
+/// watch's next look has it as an episode of its own, rounded at once
+/// though its waiting episode had its round just now.
+#[tokio::test]
+async fn a_waiting_worker_s_done_is_refused_and_the_watch_s_next_look_rounds_it() {
+    let w = World::new();
+    let wk = escalated(&w).await;
+    w.advance(5);
+    w.tick().await;
+    w.app.watch_report("Answered: v2.", None).await.unwrap();
+    w.advance(1);
+
+    let refused = w.app.worker_done(id(&wk), None).await.unwrap_err();
+    assert_eq!(refused.code, "waiting");
+    for says in ["you wait for the watch", "stop here", "run done again", "factorium worker escalate"] {
+        assert!(refused.message.contains(says), "the refusal names what to do ({says}): {}", refused.message);
+    }
+    w.advance(1);
+    w.tick().await;
+    let next = w.app.watch_next().await.unwrap();
+    assert_eq!(next["round"]["n"], 2, "a round now, not `round_again` after the last: {next}");
+    assert_eq!(next["round"]["episode"], format!("worker:{}:done", wk["worker"].as_str().unwrap()));
+    assert!(next["episode"]["what"].as_str().unwrap().contains("ran `factorium worker done` while it waited"));
+
+    // Sent back to work, its episode closes at the next timed look.
+    w.app.watch_restart(id(&wk), "Run done.", false).await.unwrap();
+    w.advance(5);
+    w.tick().await;
+    assert_eq!(w.app.watch_next().await.unwrap()["episodes"], json!({}));
 }

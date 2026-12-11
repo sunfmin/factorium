@@ -14,9 +14,9 @@ mod start;
 use factorium_domain::admission;
 use factorium_domain::bump;
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::{self, NoteTick, Step, Steps, Ticked};
-use factorium_domain::issue::Author;
-use factorium_domain::line::Lines;
+use factorium_domain::daemon::{self, Daemons, Failed, NoteTick, Step, Steps, Ticked};
+use factorium_domain::issue::{Author, Edit};
+use factorium_domain::line::{Lines, Move};
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use factorium_domain::tracker::{self, WorkerRow};
@@ -29,10 +29,14 @@ use crate::{Answer, App, LineDir, Refusal};
 
 pub use process::handed_lock;
 
-/// How one outcome of a tick's step joins a later tick's, and whether it is something done.
+/// Whether one outcome of a tick's step is something done.
 pub trait Outcome {
     /// It did something: a tick with it is logged, if its field is.
     fn did(&self) -> bool;
+}
+
+/// How one outcome of a tick's step joins a later tick's.
+pub trait Joins {
     /// Joined by what a later tick's step answered.
     fn then(&mut self, later: Self);
 }
@@ -41,16 +45,22 @@ impl<T> Outcome for Vec<T> {
     fn did(&self) -> bool {
         !self.is_empty()
     }
+}
+
+impl<T> Joins for Vec<T> {
     fn then(&mut self, later: Self) {
         self.extend(later);
     }
 }
 
-/// The latest there is.
 impl<T> Outcome for Option<T> {
     fn did(&self) -> bool {
         self.is_some()
     }
+}
+
+/// The latest there is.
+impl<T> Joins for Option<T> {
     fn then(&mut self, later: Self) {
         if later.is_some() {
             *self = later;
@@ -61,9 +71,6 @@ impl<T> Outcome for Option<T> {
 impl Outcome for bool {
     fn did(&self) -> bool {
         *self
-    }
-    fn then(&mut self, later: Self) {
-        *self |= later;
     }
 }
 
@@ -91,7 +98,7 @@ macro_rules! tick {
     };
     (@logged $e:expr) => { Outcome::did(&$e) };
     (@quiet $e:expr) => { false };
-    (@merged $into:expr, $later:expr) => { Outcome::then(&mut $into, $later) };
+    (@merged $into:expr, $later:expr) => { Joins::then(&mut $into, $later) };
     (@kept $into:expr, $later:expr) => { let _ = $later; };
 }
 
@@ -104,6 +111,8 @@ tick! {
     /// --no-landing`), with its evidence.
     finished: Vec<Value> => merged quiet,
     lines: Vec<Value> => merged logged,
+    /// Each checkout's landings, promotion, cut or idle work it could not carry on, and why.
+    failed: Vec<Failed> => merged logged,
     /// Idle work that ended, yielded or started.
     idle: Vec<Value> => merged logged,
     started: Option<Value> => merged logged,
@@ -161,6 +170,27 @@ impl Tick {
     }
 }
 
+/// `did`, of `checkout`'s job of `kind`: its error is kept in `failed` as that checkout's outcome,
+/// and the pass goes on. An error of the store fails the pass.
+pub(crate) fn contained<T>(
+    failed: &mut Vec<Failed>,
+    kind: LineDir,
+    checkout: &str,
+    did: Answer<T>,
+) -> Answer<Option<T>> {
+    match did {
+        Ok(did) => Ok(Some(did)),
+        Err(e) if e.of_store() => Err(e),
+        Err(e) => {
+            let one = Failed { checkout: checkout.into(), kind: kind.name().into(), error: e.to_string() };
+            if !failed.contains(&one) {
+                failed.push(one);
+            }
+            Ok(None)
+        }
+    }
+}
+
 /// A tick's last step: whether to swap to the linked binary, and its proof.
 const PROVING: &str = "proving the binary";
 
@@ -196,7 +226,11 @@ impl App {
             (t.at, t.first, t.took_ms, t.slow) = (start, first, took_ms, slow.is_some());
             (t.steps, t.longest) = (steps.all, longest);
         }
-        let noted = self.submit::<NoteTick>(Ticked { error, slow }).await;
+        let failed = match &done {
+            Ok(t) => Some(self.failed_still(&t.failed).await),
+            Err(_) => None,
+        };
+        let noted = self.submit::<NoteTick>(Ticked { error, slow, failed }).await;
         if done.is_err() || noted.is_err() {
             let settings = self.settings().await.unwrap_or_default();
             if let Err(e) = self.look_if_due(&settings).await {
@@ -207,10 +241,24 @@ impl App {
         noted.and(done)
     }
 
+    /// What a tick that could not carry on `now` leaves standing: that, and what the one before it
+    /// could not whose next try runs beside the ticks, its outcome not known yet.
+    async fn failed_still(&self, now: &[Failed]) -> Vec<Failed> {
+        let before = self.state::<Daemons>(daemon::daemon_id()).await.unwrap_or_default().failed;
+        let tried = |f: &Failed| match LineDir::ALL.into_iter().find(|k| k.name() == f.kind) {
+            Some(LineDir::Landing) => self.stacking(&f.checkout),
+            Some(LineDir::Promotion) => self.runs(&f.checkout, Move::Promote),
+            Some(LineDir::Cut) => self.runs(&f.checkout, Move::Cut),
+            Some(LineDir::Idle) | None => false,
+        };
+        let same = |f: &Failed| now.iter().any(|n| (&n.checkout, &n.kind) == (&f.checkout, &f.kind));
+        before.into_iter().filter(|f| !same(f) && tried(f)).chain(now.iter().cloned()).collect()
+    }
+
     async fn pass(&self, steps: &mut Steps) -> Answer<Tick> {
         let mut t = Tick::default();
         steps.begin("settling the store", self.now());
-        self.engine.settle().await?;
+        self.settle().await?;
         let settings = self.settings().await?;
         steps.begin("idle work's check and closing landed and finished issues", self.now());
         // The live workers, read once here and handed to each step that reads them; read again
@@ -232,6 +280,7 @@ impl App {
         let checkouts = self.listed().await?;
         let lines = self.asking_once(self.lines(&checkouts, &mut live)).await?;
         (t.landed, t.lines, t.fetched, t.moves) = (lines.landed, lines.lines, lines.fetched, lines.moves);
+        t.failed = lines.failed;
         steps.begin("bumps", self.now());
         t.bumped = self.bumps(&checkouts).await?;
         steps.begin("reading the host", self.now());
@@ -264,13 +313,13 @@ impl App {
         }
         steps.begin("idle work's start", self.now());
         // Idle work, once the lines and the workers have what they need.
-        t.idle.extend(self.idle_start(&checkouts, &load, &settings, &live).await?);
-        if admission::disk_short(&load.room(), &settings) {
+        t.idle.extend(self.idle_start(&checkouts, &load, &settings, &live, &mut t.failed).await?);
+        if admission::disk_short(&load.reading(), &settings) {
             self.reclaim();
         }
         steps.begin("sweeping work dirs", self.now());
         // After every job this tick asked for asked: what none asked for is left over.
-        t.work_dirs = self.sweep_work_dirs();
+        t.work_dirs = self.sweep_work_dirs(&checkouts).await;
         steps.begin("resuming parked workers", self.now());
         t.resumed = self.resume_parked(&live).await?;
         steps.begin("the watch's look", self.now());
@@ -286,9 +335,10 @@ impl App {
         steps.begin("reading the owner's sessions", self.now());
         t.heard.extend(Box::pin(self.read_sessions(feishu.as_ref(), &settings)).await?);
         steps.begin("notices to the owner", self.now());
+        // What is due queued; the calls to Feishu run beside the ticks.
         if let Some(f) = &feishu {
-            t.heard.extend(self.send_queued(f).await?);
             t.notices = self.notify(f, &settings).await?;
+            t.notices.extend(self.send_beside().await?);
         }
         steps.begin("upgrading from the tap", self.now());
         t.upgrade = self.upgrade_from_tap(&checkouts, &settings).await?;
@@ -328,6 +378,9 @@ impl App {
         let mut filed = Vec::new();
         // Read once a tick, and only once a checkout pins Flux.
         let mut toolchain = None;
+        // Each checkout's origin, read at most once a pass, when a pin is first compared with it:
+        // read again for each checkout that pins, it was one git process a pair.
+        let mut origins: Vec<Option<Option<String>>> = vec![None; checkouts.len()];
         for c in checkouts {
             let proving = c.fetched_proving();
             let pins = self.host.git(&c.path).shown(&proving, "Cargo.toml").map(|t| bump::pins(&t)).unwrap_or_default();
@@ -345,14 +398,18 @@ impl App {
                 && let Some(b) = bump::flux(&pins, built, &open)
             {
                 filed.push(match b.number {
-                    Some(n) => self.issue_edit(&c.name, n, Some(&b.title), Some(&b.body)).await?,
+                    Some(n) => {
+                        let (title, body) = (Some(b.title), Some(b.body));
+                        self.issue_edit(Edit { title, body, ..Edit::of(&c.name, n) }).await?
+                    }
                     None => self.issue_add(&c.name, &b.title, &b.body, false, &[]).await?,
                 });
             }
-            for d in checkouts.iter().filter(|d| d.name != c.name && !bump::open(&d.name, &open)) {
+            for (i, d) in checkouts.iter().enumerate().filter(|(_, d)| d.name != c.name && !bump::open(&d.name, &open))
+            {
                 let git = self.host.git(&d.path);
-                let Some(pin) = git.origin().ok().and_then(|u| pins.iter().find(|p| bump::same_repo(&p.url, &u)))
-                else {
+                let origin = origins[i].get_or_insert_with(|| git.origin().ok());
+                let Some(pin) = origin.as_ref().and_then(|u| pins.iter().find(|p| bump::same_repo(&p.url, u))) else {
                     continue;
                 };
                 let Ok(tip) = git.sha(&d.fetched_base()) else { continue };

@@ -106,10 +106,10 @@ impl<'a> Backend<'a> {
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
         Ok(rows
             .iter()
-            .map(|w| Listed {
-                path: PathBuf::from(text(&w["path"])),
-                name: text(&w["name"]),
-                comment: text(&w["comment"]),
+            .map(|w| {
+                let path_str = text(&w["path"]);
+                let identity = w["identity"].as_str().map(str::to_string).unwrap_or_else(|| path_str.clone());
+                Listed { identity, path: PathBuf::from(path_str), name: text(&w["name"]), comment: text(&w["comment"]) }
             })
             .collect())
     }
@@ -139,6 +139,14 @@ impl<'a> Backend<'a> {
         }
         let path_s = worktree.to_string_lossy();
         self.call(&["worktree", "remove", "--path", &path_s], false).map(|_| ())
+    }
+
+    /// Removes a worktree by its listed identity (path for pluggable backends).
+    pub fn remove_listed(&self, identity: &str) -> Result<(), String> {
+        if let Some(o) = self.direct_orca() {
+            return o.remove_listed(identity);
+        }
+        self.remove(Path::new(identity))
     }
 
     /// Opens a terminal in `worktree` running `line`, optionally placed in session `group`.

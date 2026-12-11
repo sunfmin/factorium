@@ -1,0 +1,10 @@
+{
+  "tree": "fb14cae9146189db37ca1a192f7209a4799fd247+d1fba762150c532c",
+  "lines": 145,
+  "serves": "factorium#772",
+  "considered": "duplicates.rs (its refusal, its kept whys and --same-as), issue_block, issue_file, file_from_tip (its Based on line is now shared), question's Based on reading (now shared)",
+  "reviewer": "codex:01a25376-06ff-7901-976f-c6ad8f53625f:default",
+  "author": "claude-code:19cea575-7e9f-5796-8ebd-ff780495fb39:opus",
+  "cut": "In crates/factorium/src/apart.rs, issues.rs and cli.rs, move the owner/watch apart check into the existing block path so it can reuse the loaded issue and normalized blocker, then write the apart note before the existing show call. Delete issue_block_apart and its separate CLI dispatch while keeping undo and automatic blocks exempt. In crates/factorium/src/work.rs, reuse the checked filing step that returns the issue number and delete the intermediate issue show and JSON number extraction.",
+  "answer": "Not made: issue_block is also the block factorium makes itself (worker file --same-as), so one path needs a parameter saying who is exempt at every caller, the split issue_add/issue_file already has; and in worker_file building an Open for checked_file takes as many lines as the show and number it replaces, in code this change did not add."
+}

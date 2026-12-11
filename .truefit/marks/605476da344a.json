@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Its issues start only at night: within `tasks_window` (`00:00-08:00`, host time), after the other ready ones, and so does the tasks line run past `every` plus `tasks_bound`. Outside it they stay ready, held, no finding; one urgent, one an issue not held waits for, or one started is not held.",
+  "source": "docs/adr/0014-idle-work.md:20"
+}

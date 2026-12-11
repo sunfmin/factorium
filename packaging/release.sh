@@ -17,8 +17,13 @@
 #                             build, push the tag to origin, run the tap's
 #                             release.yml on it and wait for that run, bounded
 #                             (RELEASE_WAIT_LIMIT seconds from the cut's start,
-#                             default 1700), a failing `gh` asked again until
-#                             then; a cut that ends before its run does
+#                             default 1700), a failing read by `gh` asked
+#                             again until then. A run GitHub never gave a
+#                             runner is dispatched again on the same tag and
+#                             build until then; any other red run fails the
+#                             cut at once. Prints each red run's annotations,
+#                             and names the runs that got no runner when it
+#                             gives up; a cut that ends before its run does
 #                             cancels that run; publishes nothing from this host
 #   release.sh dry            what the gate runs: build at the version
 #                             Cargo.toml says, check the formula, publish
@@ -151,6 +156,54 @@ latest_run() {
         --jq "[.[] | select(.displayTitle == \"factorium $1\") | .databaseId] | max // empty"
 }
 
+# run_jobs <run>: the run's jobs, a line each: its id, its runner's id (0: GitHub
+# gave it none) and how many steps it ran. A read that fails says nothing: `gh
+# api` prints an HTTP error's body on stdout.
+run_jobs() {
+    jobs=$(gh api "repos/$TAP/actions/runs/$1/jobs" \
+        --jq '.jobs[] | "\(.id) \(.runner_id // 0) \(.steps | length)"') || return 1
+    echo "$jobs"
+}
+
+# annotations <jobs>: what GitHub says of each job: the only reason there is
+# for a job that never ran, which has no log.
+annotations() {
+    echo "$1" | while read -r job _; do
+        [ -z "$job" ] || gh api "repos/$TAP/check-runs/$job/annotations" \
+            --jq '.[] | "release: " + .annotation_level + ": " + .message' </dev/null || true
+    done
+}
+
+# never_started <jobs>: there are jobs, and none of them had a runner or ran a step.
+never_started() {
+    [ -n "$1" ] && ! echo "$1" | grep -qv ' 0 0$'
+}
+
+# in_time: the cut's limit is not up.
+in_time() {
+    [ $(($(date +%s) - started)) -lt "$limit" ]
+}
+
+# dispatch: runs the tap's release.yml on $tag; $run is its run, the newest
+# that is not $before.
+dispatch() {
+    gh workflow run release.yml -R "$TAP" -f repo=factorium -f "tag=$tag" || {
+        echo "release: could not dispatch release.yml on factorium $tag$lost" >&2
+        exit 1
+    }
+    dispatched=1 finished='' run=''
+    while :; do
+        found=$(latest_run "$tag") || found=
+        [ -n "$found" ] && [ "$found" != "$before" ] && run=$found && break
+        in_time || {
+            echo "release: no release.yml run of factorium $tag in $TAP after ${limit}s$lost" >&2
+            exit 1
+        }
+        sleep 5
+    done
+    echo "release: waiting for https://github.com/$TAP/actions/runs/$run"
+}
+
 case "${1:-}" in
 build)
     [ $# -eq 3 ] || usage
@@ -172,8 +225,13 @@ check_tag "$2"
 tag=$2
 version=${tag#v}
 started=$(date +%s)
-# Inside factorium.toml's [cut] limit and the heavy queue's hold bound, both 1800s.
+# Inside factorium.toml's [cut] limit and the heavy queue's hold bound, both
+# 1800s. It holds the build (at most 162s of 48 cuts, 2026-12), one run GitHub
+# gives no runner (at most 1024s of 5) and a green one (413s at the median of
+# 46), not two lost: docs/adr/0004 says why it is not raised.
 limit=${RELEASE_WAIT_LIMIT:-1700}
+# What a cut that gives up adds to its reason: the runs that got no runner.
+lost=
 
 # The version, in Cargo.toml and Cargo.lock, committed: the tag goes on it,
 # and the tap's build at the tag reads it there.
@@ -188,22 +246,9 @@ fi
 build "$version" "$DIST"
 before=$(latest_run "$tag")
 push_tag "$tag"
-run=
-gh workflow run release.yml -R "$TAP" -f repo=factorium -f "tag=$tag"
-dispatched=1
-
-# A failing `gh` (GitHub answers HTTP 500 at times) is asked again until the
-# limit: the run it asks about goes on regardless.
-while :; do
-    found=$(latest_run "$tag") || found=
-    [ -n "$found" ] && [ "$found" != "$before" ] && run=$found && break
-    [ $(($(date +%s) - started)) -lt "$limit" ] || {
-        echo "release: no release.yml run of factorium $tag in $TAP after ${limit}s" >&2
-        exit 1
-    }
-    sleep 5
-done
-echo "release: waiting for https://github.com/$TAP/actions/runs/$run"
+# A failing read by `gh` (GitHub answers HTTP 500 at times) is asked again until
+# the limit: the run it asks about goes on regardless.
+dispatch
 while :; do
     state=$(gh run view "$run" -R "$TAP" --json status,conclusion --jq '.status + " " + .conclusion') ||
         state="unknown (gh run view failed)"
@@ -211,13 +256,28 @@ while :; do
     "completed success") finished=1 && break ;;
     completed*)
         finished=1
-        echo "release: run $run of factorium $tag ended '$state'" >&2
+        until jobs=$(run_jobs "$run"); do
+            in_time || break
+            sleep 5
+        done
+        annotations "$jobs" >&2
+        # Only a failure: a run cancelled in the queue was stopped by someone.
+        if [ "$state" = "completed failure" ] && never_started "$jobs"; then
+            lost="${lost:-; GitHub gave no runner to run} $run"
+            if in_time; then
+                echo "release: run $run of factorium $tag got no runner: dispatching it again" >&2
+                before=$run
+                dispatch
+                continue
+            fi
+        fi
+        echo "release: run $run of factorium $tag ended '$state'$lost" >&2
         gh run view "$run" -R "$TAP" --log-failed >&2 || true
         exit 1
         ;;
     esac
-    [ $(($(date +%s) - started)) -lt "$limit" ] || {
-        echo "release: run $run of factorium $tag still '$state' after ${limit}s: gh run view $run -R $TAP" >&2
+    in_time || {
+        echo "release: run $run of factorium $tag still '$state' after ${limit}s: gh run view $run -R $TAP$lost" >&2
         exit 1
     }
     sleep 15

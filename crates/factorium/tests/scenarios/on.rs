@@ -4,7 +4,7 @@
 //! `issue show` answers what the issue took, its time and its tokens.
 
 use factorium::host::Host;
-use factorium_domain::issue::On;
+use factorium_domain::issue::{Edit, On, RoleEdit};
 use factorium_harness::{Harness, RULES, SKILLS};
 use serde_json::json;
 
@@ -125,6 +125,7 @@ async fn an_issue_whose_account_is_used_up_waits_behind_those_that_can_start() {
     assert_eq!((shown["role"].clone(), shown["account"].clone()), (json!(role.to_string_lossy()), json!(null)));
     let t = w.tick().await;
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some(json!("web#2")), "{t:?}");
+    assert!(t.held.is_none(), "the used-up account holds admission only when no issue can start: {t:?}");
     assert_eq!(w.worker_on("web", 2).await["account"], "claude-code", "stablehand's pick: night is used up");
     let skills = w.data().root().join("role/issues/web-2-1").join(SKILLS);
     assert!(skills.is_dir() && std::fs::read_dir(&skills).unwrap().count() == 0, "no skills of its own");
@@ -163,7 +164,7 @@ async fn an_issue_filed_with_no_role_is_edited_to_name_one_and_its_next_worker_s
     w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
     let role = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
 
-    let shown = w.app.issue_name_role("web", 1, Some(&role)).await.unwrap();
+    let shown = w.app.issue_edit(Edit { role: RoleEdit::Name(role.clone()), ..Edit::of("web", 1) }).await.unwrap();
     assert_eq!(shown["role"], json!(role), "issue show answers the role as edited");
     let said = shown["comments"][0].clone();
     assert_eq!(said["by"], "factorium");
@@ -192,7 +193,7 @@ async fn a_live_worker_keeps_the_role_it_started_with_and_the_next_attempt_takes
     let rules_before = std::fs::read_to_string(start.join(RULES)).unwrap();
 
     let second = role_at(&w, "second", "You are the second.\n", "two");
-    w.app.issue_name_role("web", 1, Some(&second)).await.unwrap();
+    w.app.issue_edit(Edit { role: RoleEdit::Name(second.clone()), ..Edit::of("web", 1) }).await.unwrap();
     w.tick().await;
     assert_eq!(w.worker_on("web", 1).await["id"], wk["id"], "the edit restarts no one");
     assert_eq!(std::fs::read_to_string(start.join(RULES)).unwrap(), rules_before);
@@ -218,9 +219,9 @@ async fn no_role_takes_the_role_away_and_a_missing_or_relative_dir_is_refused_as
         .await
         .unwrap();
 
-    refused(w.app.issue_name_role("web", 1, Some("roles/r")).await, "no_role");
+    refused(w.app.issue_edit(Edit { role: RoleEdit::Name("roles/r".into()), ..Edit::of("web", 1) }).await, "no_role");
     let missing = w.host.home().join("roles/none").to_string_lossy().into_owned();
-    refused(w.app.issue_name_role("web", 1, Some(&missing)).await, "no_role");
+    refused(w.app.issue_edit(Edit { role: RoleEdit::Name(missing.clone()), ..Edit::of("web", 1) }).await, "no_role");
     let shown = w.app.issue_show("web", 1).await.unwrap();
     assert_eq!(
         (shown["role"].clone(), shown["comments"].clone()),
@@ -228,7 +229,7 @@ async fn no_role_takes_the_role_away_and_a_missing_or_relative_dir_is_refused_as
         "a refusal changes nothing"
     );
 
-    let shown = w.app.issue_name_role("web", 1, None).await.unwrap();
+    let shown = w.app.issue_edit(Edit { role: RoleEdit::Remove, ..Edit::of("web", 1) }).await.unwrap();
     assert_eq!(shown["role"], json!(null));
     assert!(shown["comments"][0]["text"].as_str().unwrap().contains(&format!("from `{role}` to no role")));
     w.tick().await;
@@ -602,10 +603,13 @@ async fn no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks() {
 
     let handle = w.worker_on("web", 1).await["terminal"].as_str().unwrap().to_string();
     w.set_busy(&handle, true, false);
-    *w.host.orca.window.lock().unwrap() = Some(std::time::Duration::from_secs(2));
+    // Held until released, not for a 2 s window: under load 121-147 a fast gate (2026-12-08) failed
+    // here, its tick slower than the window, the note typed and the restart due.
+    let typing = w.host.orca.hold_typing();
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
     let t = w.tick_alone().await;
     assert_eq!((t.roles.len(), t.restart), (1, None), "typed beside the ticks still");
+    drop(typing);
     w.app.held_ended().await;
     assert!(w.tick_alone().await.restart.is_some(), "due again once its outcome is recorded");
 }

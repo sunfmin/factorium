@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The queue holds the busy share near the limit, and the load it holds back shows only in its wait.",
+  "source": "docs/adr/0010-admission-and-the-heavy-queue.md:33"
+}

@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Each new tip queues anew, so the queue's oldest entry may never show a move that never starts.",
+  "source": "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:27"
+}

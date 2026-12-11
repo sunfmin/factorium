@@ -1,0 +1,33 @@
+{
+  "tip": "7ee102325e9e9fe03db2c9dbfdac84ee020265eb",
+  "from": "14f94f7bc49ebfa3012c344d957af88f4e48f568",
+  "pool": 40,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/feishu.rs:424:5: replace new -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:184:9: replace App::doctor_view -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/feishu.rs:424:26: replace > with >= in new",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/inbox.rs:33:14: replace != with == in New::any",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/inbox.rs:33:9: replace New::any -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/inbox.rs:41:9: replace App::reviews_view -> Value with Default::default()",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

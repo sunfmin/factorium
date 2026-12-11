@@ -1,10 +1,30 @@
 {
-  "commit": "9c3e00b01b6d9b0139dc084aaf96ed64925b8877",
-  "date": "2026-12-04",
-  "inputs": "49c64867e99a1f2f5049a85117a728b1938008163e876182f65b19162c1e95ce",
+  "commit": "fdf79d1f8e28e180cfc203901295fdae4798ea4b",
+  "date": "2026-12-09",
+  "inputs": "90fa696a4006a71dca04621a389337075d9505320efa3572a793a3c226db52b4",
   "result": "passes",
   "traces": {
-    "accept": [],
-    "reject": []
+    "accept": [
+      {
+        "breaks": null,
+        "file": ".truefit/traces/worktrees/accept/resumed-then-started-over.jsonl",
+        "result": "allowed",
+        "step": null
+      }
+    ],
+    "reject": [
+      {
+        "breaks": "WorkNeverLost",
+        "file": ".truefit/traces/worktrees/reject/landing-removes-uncommitted-work.jsonl",
+        "result": "disallowed",
+        "step": 5
+      },
+      {
+        "breaks": "NoStartOverUnderWorker",
+        "file": ".truefit/traces/worktrees/reject/start-over-under-a-worker.jsonl",
+        "result": "disallowed",
+        "step": 5
+      }
+    ]
   }
 }

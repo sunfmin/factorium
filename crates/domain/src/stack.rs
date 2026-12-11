@@ -42,6 +42,9 @@ pub struct Layer {
     /// Once its gate is green: the commit it lands as, its merge with the
     /// regenerated records amended.
     pub green: Option<String>,
+    /// When its gate ended green, ms: a move of its line, as a gate's start is.
+    #[serde(default)]
+    pub green_at: Option<i64>,
     /// Once its gate is red: why, and what kind of red; told once every gate below it is green.
     pub red: Option<(String, RedKind)>,
 }
@@ -60,6 +63,12 @@ pub struct Stack {
 }
 
 impl Stack {
+    /// When the last of its gates that ended green ended, ms: a move of its line until that
+    /// layer lands.
+    pub fn green_at(&self) -> Option<i64> {
+        self.layers.iter().filter_map(|l| l.green_at).max()
+    }
+
     /// The layers that land now: from the bottom, each whose gate is green,
     /// up to the first that is not. Proving moves to the last one's commit.
     pub fn landable(&self) -> &[Layer] {
@@ -234,6 +243,9 @@ pub enum StackEvent {
     LayerGreen {
         worker: Uuid,
         commit: String,
+        /// When, ms; none in an event kept before green ends were timed.
+        #[serde(default)]
+        at: Option<i64>,
     },
     LayerRed {
         worker: Uuid,
@@ -261,9 +273,9 @@ impl Aggregate for Stacks {
         let at = |s: &Stack, w: Uuid| s.layers.iter().position(|l| l.worker == w);
         match event {
             StackEvent::Stacked(layer) => s.layers.push(layer),
-            StackEvent::LayerGreen { worker, commit } => {
+            StackEvent::LayerGreen { worker, commit, at } => {
                 if let Some(l) = s.layers.iter_mut().find(|l| l.worker == worker) {
-                    l.green = Some(commit);
+                    (l.green, l.green_at) = (Some(commit), at);
                 }
             }
             StackEvent::LayerRed { worker, why, kind } => {
@@ -311,7 +323,11 @@ pub struct Green {
 
 // A gate ended on a merge that left the stack while it ran is let be: nothing recorded.
 command!(GreenLayer, "stack.green", Stacks, Green, |p| stack_id(&p.checkout), |s, p, now| {
-    Ok(gated(s, p.worker, &p.merged, || StackEvent::LayerGreen { worker: p.worker, commit: p.commit.clone() }))
+    Ok(gated(s, p.worker, &p.merged, || StackEvent::LayerGreen {
+        worker: p.worker,
+        commit: p.commit.clone(),
+        at: Some(now.0),
+    }))
 });
 
 /// The event of a gate that ended on `merged` of `worker`'s layer, if the stack holds that merge.

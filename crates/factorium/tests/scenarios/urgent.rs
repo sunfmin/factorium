@@ -4,15 +4,13 @@
 //! past its bound; its landing takes the next turn of its checkout's line,
 //! never cutting a running gate short. Blocks still hold it.
 
-use factorium_domain::admission::{self, Reading as Read};
 use factorium_domain::heavy::queue::{self, Order};
-use factorium_domain::heavy::{Ask, Ends, Entry, Heavy, HeavyEvent, Queue, Reading};
-use factorium_domain::settings::Settings;
+use factorium_domain::heavy::{Ask, Asker, Ends, Entry, Heavy, HeavyEvent, Queue, Reading};
 use factum::Aggregate;
 use factum::Uuid;
 use serde_json::Value;
 
-use crate::fixture::{LOOK, POLL, STUCK, World, id};
+use crate::fixture::{LOOK, POLL, STUCK, World, by_worker, id, line_due, no_room, room as with_room};
 
 const MIN: i64 = 60_000;
 
@@ -20,17 +18,11 @@ const MIN: i64 = 60_000;
 fn rows(list: &Value) -> &[Value] {
     list.as_array().map_or(&[], Vec::as_slice)
 }
-const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN };
+const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN, landing_first: 5 * MIN };
 
 /// A worker's waiting entry `n`, queued at `queued_at`.
 fn workers(n: u128, queued_at: i64, urgent: bool) -> Entry {
-    let ask = Ask {
-        id: Uuid::from_u128(n),
-        what: n.to_string(),
-        worker: Some(Uuid::from_u128(100 + n)),
-        urgent,
-        ..Ask::default()
-    };
+    let ask = Ask { id: Uuid::from_u128(n), what: n.to_string(), asker: by_worker(100 + n), urgent, ..Ask::default() };
     Entry { ask, queued_at, ..Entry::default() }
 }
 
@@ -44,32 +36,13 @@ fn ids(line: Vec<&Entry>) -> Vec<u128> {
 }
 
 #[test]
-fn on_a_host_held_at_the_queue_wait_bound_only_an_urgent_start_goes_and_only_the_floors_hold_it() {
-    let s = Settings::default();
-    let q = Queue { entries: vec![workers(1, 0, false)], ..Queue::default() };
-    let now = 301_000;
-    let room =
-        Read { cpu_busy: 95, load: 0, memory_free: 60, memory_used_mib: 0, disk_free: 500 << 30, workers_cpu: 0 };
-    let held = admission::admit(&room, &q, now, &s).unwrap_err();
-    assert!(held.starts_with("cpu"), "{held}");
-    let why = admission::holds(&room, &q, now, &s);
-    assert!(why.iter().any(|w| w.starts_with("queue: `1` has waited 301s")), "{why:?}");
-    assert_eq!(admission::admit_urgent(&room, &s), Ok(()), "the load holds no urgent start");
-    let low = Read { memory_free: 5, ..room };
-    assert!(admission::admit_urgent(&low, &s).unwrap_err().starts_with("memory"));
-    assert_eq!(admission::admit_urgent(&Read { memory_free: 15, ..room }, &s), Ok(()), "at the floor, it starts");
-    let full = Read { disk_free: 1 << 30, ..room };
-    assert!(admission::admit_urgent(&full, &s).unwrap_err().starts_with("disk"));
-}
-
-#[test]
 fn an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_past_its_bound() {
     let (a, b, u) = (workers(1, 0, false), workers(2, MIN, false), workers(3, 2 * MIN, true));
     let q = Queue { entries: vec![a.clone(), b.clone(), u.clone()], ..Queue::default() };
     assert_eq!(ids(queue::line(&q.entries, 3 * MIN, ORDER)), [3, 1, 2]);
-    let at = Reading { read_at: 3 * MIN, settle: 0, order: ORDER, ..Reading::default() };
-    assert_eq!(q.may_start(u.ask.id, Ok(()), Ok(()), at, 3 * MIN), Ok(()));
-    assert_eq!(q.may_start(a.ask.id, Ok(()), Ok(()), at, 3 * MIN).unwrap_err(), "waits behind 3");
+    let at = with_room(3 * MIN, u64::MAX);
+    assert_eq!(q.may_start(u.ask.id, &at, 3 * MIN), Ok(()));
+    assert_eq!(q.may_start(a.ask.id, &at, 3 * MIN).unwrap_err(), "waits behind 3");
     let host = &q.resources(3 * MIN, ORDER)[0];
     assert_eq!(host.waiting[1].why.as_deref(), Some("behind `3`, an urgent issue's"));
     assert!(host.waiting[0].urgent && !host.waiting[1].urgent);
@@ -79,7 +52,7 @@ fn an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_p
         queued_at: 3 * MIN,
         ..Entry::default()
     };
-    late.ask.bound_at = Some(0);
+    late.ask.asker = line_due(0);
     let v = workers(5, 3 * MIN, true);
     let q = Queue { entries: vec![a, b, u, late, v], ..Queue::default() };
     assert_eq!(ids(queue::line(&q.entries, 4 * MIN, ORDER)), [4, 3, 5, 1, 2]);
@@ -117,7 +90,7 @@ async fn starts(w: &World, n: u64) -> Value {
 }
 
 #[tokio::test]
-async fn an_urgent_ready_issue_starts_first_past_the_load_and_a_blocked_one_waits_for_its_block() {
+async fn an_urgent_ready_issue_starts_first_and_a_blocked_one_waits_for_its_block() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
@@ -126,24 +99,17 @@ async fn an_urgent_ready_issue_starts_first_past_the_load_and_a_blocked_one_wait
     }
     // #3 is urgent, but waits for #2.
     w.app.issue_block("web", 3, 2, Some("it needs b's API"), false).await.unwrap();
-    assert_eq!(w.app.issue_mark_urgent("web", 3, true).await.unwrap()["urgent"], true);
+    assert_eq!(w.mark_urgent("web", 3, true).await.unwrap()["urgent"], true);
     assert_eq!(rows(&w.app.issue_list(Some("web"), false).await.unwrap())[2]["urgent"], true);
-    w.app.issue_mark_urgent("web", 2, true).await.unwrap();
-    w.host.reading.lock().unwrap().cpu_busy = 95;
+    w.mark_urgent("web", 2, true).await.unwrap();
     let started = starts(&w, 2).await;
     assert_eq!(started["urgent"]["ahead_of"], serde_json::json!(["web#1"]), "{started}");
-    assert!(started["urgent"]["past"][0].as_str().unwrap().starts_with("cpu"), "{started}");
-    // #3 waits for #2. #2's worker holds no start of #1: the load holds it, with the load's why.
-    let t = w.tick().await;
-    assert!(t.started.is_none(), "#3 waits for #2, #1 for the load: {:?}", t.held);
-    assert!(t.held.as_deref().unwrap().starts_with("cpu"), "the load holds it, not the halt: {:?}", t.held);
     let found: Vec<_> = w.findings().await.into_iter().map(|f| f["what"].as_str().unwrap().to_string()).collect();
     assert!(found.iter().any(|f| f.starts_with("urgent web#2 goes first")), "the halt stands: {found:?}");
-    // The load allows it: #1 starts during the halt, in the ordinary order.
-    w.host.reading.lock().unwrap().cpu_busy = 10;
+    // #3 waits for #2: #1 starts during the halt, in the ordinary order.
     assert!(starts(&w, 1).await["urgent"].is_null());
     // `--no-urgent` takes the mark off.
-    w.app.issue_mark_urgent("web", 3, false).await.unwrap();
+    w.mark_urgent("web", 3, false).await.unwrap();
     assert_eq!(w.app.issue_show("web", 3).await.unwrap()["urgent"], false);
 }
 
@@ -164,10 +130,12 @@ async fn an_urgent_landing_lands_next_after_the_gate_already_running_before_the_
         w.done(&w.worker_on("web", n).await, &format!("f{n}"), "x").await;
         w.advance(1);
     }
+    // No room beside a gate that runs: the others' wait for #1's.
+    w.host.reading.lock().unwrap().cpu_busy = 99;
     // #1's gate starts beside the ticks and ends green; then #4, urgent, asks to land.
     let t = w.tick_alone().await;
     assert!(t.landed.is_empty() && w.app.moves_run(), "#1's gate runs beside the ticks: {t:?}");
-    w.app.issue_mark_urgent("web", 4, true).await.unwrap();
+    w.mark_urgent("web", 4, true).await.unwrap();
     let four = w.worker_on("web", 4).await;
     assert_eq!(four["urgent"], true, "{four}");
     w.done(&four, "f4", "x").await;
@@ -197,7 +165,7 @@ async fn an_urgent_landing_lands_next_after_the_gate_already_running_before_the_
 async fn an_urgent_worker_s_gate_goes_ahead_of_an_entry_not_urgent_that_waited_longer() {
     let w = World::new();
     w.two_at_work().await;
-    w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+    w.mark_urgent("web", 2, true).await.unwrap();
     let (one, two) = (id(&w.worker_on("web", 1).await), id(&w.worker_on("web", 2).await));
     let (a, b) = (w.run(), w.run());
     let mut first = std::pin::pin!(a.worker_exclusive(Some(one), &w.dir, "echo first"));
@@ -217,7 +185,7 @@ async fn an_urgent_worker_s_gate_goes_ahead_of_an_entry_not_urgent_that_waited_l
             let waiting = rows(&host["waiting"]);
             assert_eq!((waiting[0]["worker"].as_str(), waiting[0]["urgent"].as_bool()), (Some(&*two.to_string()), Some(true)), "{host}");
             assert!(waiting[1]["why"].as_str().unwrap().ends_with("an urgent issue's"), "{host}");
-            let heavy = rows(&r["heavy"]).iter().find(|e| e["worker"] == two.to_string()).cloned().unwrap();
+            let heavy = rows(&r["heavy"]).iter().find(|e| e["asker"]["worker"] == two.to_string()).cloned().unwrap();
             assert_eq!(heavy["urgent"], true, "{heavy}");
         };
         tokio::select! {
@@ -256,7 +224,7 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
         ask: Ask {
             id: Uuid::from_u128(2),
             what: "fast gate of web".into(),
-            lands: Some(Uuid::from_u128(200)),
+            asker: Asker::Landing { checkout: "web".into(), worker: Uuid::from_u128(200), bound_at: None },
             ..Ask::default()
         },
         queued_at: MIN,
@@ -264,8 +232,7 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
     };
     let running = Entry { started_at: Some(0), ..workers(4, 0, false) };
     let (exclusive, urgent) = (workers(1, 0, false), workers(3, 2 * MIN, true));
-    let program =
-        Entry { ask: Ask { program: true, worker: None, ..workers(7, 0, false).ask }, ..workers(7, 0, false) };
+    let program = Entry { ask: Ask { asker: Asker::Program, ..workers(7, 0, false).ask }, ..workers(7, 0, false) };
     // Its worker's command, queued before its issue was marked.
     let own = Entry { started_at: Some(0), ..workers(5, 0, false) };
     let cut = Entry {
@@ -282,20 +249,20 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
         program.clone(),
         cut.clone(),
     ];
-    let (halt, halt_for) = (vec!["web#3".into()], vec![own.ask.worker.unwrap()]);
+    let (halt, halt_for) = (vec!["web#3".into()], vec![own.ask.asker.worker().unwrap()]);
     let q = Queue { entries, halt, halt_for, ..Queue::default() };
-    let now = 300 * MIN;
-    let at = Reading { read_at: now, settle: 0, order: ORDER, ..Reading::default() };
-    let (room, none): (Result<(), String>, _) = (Ok(()), Err("cpu: 95% busy".to_string()));
+    // Within `landing_first_bound` of the oldest: the landing's gate still goes first.
+    let now = 4 * MIN;
+    let (room, none) = (with_room(now, u64::MAX), no_room(now));
     // The urgent entry starts next: the landing's gate and the rest wait behind it.
-    assert_eq!(q.may_start(urgent.ask.id, room.clone(), Ok(()), at, now), Ok(()));
+    assert_eq!(q.may_start(urgent.ask.id, &room, now), Ok(()));
     for e in [&gate, &exclusive, &program] {
-        assert_eq!(q.may_start(e.ask.id, room.clone(), Ok(()), at, now).unwrap_err(), "waits behind 3");
+        assert_eq!(q.may_start(e.ask.id, &room, now).unwrap_err(), "waits behind 3");
     }
     let whys: Vec<_> = q.resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
     let behind = Some("behind `3`, an urgent issue's".to_string());
     assert_eq!(whys, [None, behind.clone(), behind.clone(), behind], "behind urgent only as the next ahead");
-    let ends = |q: &Queue, e: &Entry, room: &Result<(), String>| q.ends(e.ask.id, now, i64::MAX, false, room.clone());
+    let ends = |q: &Queue, e: &Entry, at: &Reading| q.ends(e.ask.id, now, i64::MAX, false, at);
     assert_eq!(ends(&q, &running, &room), None, "room for the urgent entry: it starts, nothing is cut short");
     assert_eq!(ends(&q, &running, &none), Some(Ends::Halted), "no room for it: cut short for it");
     assert_eq!(ends(&q, &cut, &none), None, "a line move is never cut short by the halt");
@@ -311,18 +278,10 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
     let quiet =
         Queue { entries: q.entries.iter().filter(|e| e.ask.id != urgent.ask.id).cloned().collect(), ..q.clone() };
     assert_eq!(ends(&quiet, &running, &none), None, "no urgent entry waits: it runs on");
-    assert_eq!(
-        quiet.may_start(gate.ask.id, room.clone(), Ok(()), at, now),
-        Ok(()),
-        "no urgent entry waits: the gate starts"
-    );
+    assert_eq!(quiet.may_start(gate.ask.id, &room, now), Ok(()), "no urgent entry waits: the gate starts");
     let idle = Queue { entries: quiet.entries.iter().filter(|e| e.ask.id != gate.ask.id).cloned().collect(), ..quiet };
-    assert_eq!(
-        idle.may_start(exclusive.ask.id, room.clone(), Ok(()), at, now),
-        Ok(()),
-        "a command not urgent starts with room"
-    );
-    assert!(idle.may_start(exclusive.ask.id, none.clone(), Ok(()), at, now).is_err(), "and waits for room as ever");
+    assert_eq!(idle.may_start(exclusive.ask.id, &room, now), Ok(()), "a command not urgent starts with room");
+    assert!(idle.may_start(exclusive.ask.id, &none, now).is_err(), "and waits for room as ever");
     let q = Queue { halt: Vec::new(), halt_for: Vec::new(), ..q };
     assert_eq!(ends(&q, &running, &none), None, "lifted, nothing is cut");
     assert_eq!(ids(queue::line(&q.entries, now, ORDER)), [3, 2, 1, 7], "lifted: as before");
@@ -345,7 +304,7 @@ async fn halted_workers_start_and_other_checkouts_land_promote_and_cut() {
     for _ in 0..4 {
         w.tick().await;
     }
-    w.app.issue_mark_urgent("app", 2, true).await.unwrap();
+    w.mark_urgent("app", 2, true).await.unwrap();
     w.app.issue_add("app", "c", "body", false, &[]).await.unwrap();
     let t = w.tick().await;
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some("app#3".into()), "{:?}", t.held);
@@ -378,7 +337,7 @@ async fn halted_another_checkout_s_worker_starts_and_its_heavy_command_runs_whil
     w.kit().await;
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    w.app.issue_mark_urgent("web", 1, true).await.unwrap();
+    w.mark_urgent("web", 1, true).await.unwrap();
     w.app.issue_add("api", "a", "body", false, &[]).await.unwrap();
     assert_eq!(w.tick().await.started.unwrap()["issue"], "web#1", "the urgent one first");
     let t = w.tick().await;
@@ -404,7 +363,7 @@ async fn halted_a_running_command_is_cut_short_only_once_the_urgent_gate_waits_w
     let mut running = std::pin::pin!(a.worker_exclusive(Some(one), &w.dir, &line));
     let halted = async {
         crate::fixture::until_file(&dir.join("started")).await;
-        w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+        w.mark_urgent("web", 2, true).await.unwrap();
         w.tick_alone().await;
         // A few polls on, with no urgent command waiting: it runs on.
         for _ in 0..3 {
@@ -441,33 +400,33 @@ async fn an_urgent_start_goes_ahead_of_no_ready_issue_whose_block_is_unmet() {
         w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
     }
     w.app.issue_block("web", 1, 3, Some("it needs c's API"), false).await.unwrap();
-    w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+    w.mark_urgent("web", 2, true).await.unwrap();
     let started = starts(&w, 2).await;
     assert_eq!(started["urgent"]["ahead_of"], serde_json::json!([]), "#1 could not go: {started}");
 }
 
 #[tokio::test]
-async fn admission_held_by_the_load_during_a_halt_is_the_load_s_finding_and_a_full_disk_is_its_own() {
+async fn admission_held_by_memory_or_disk_during_a_halt_is_its_own_finding() {
     let w = World::new();
     w.two_at_work().await;
-    w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+    w.mark_urgent("web", 2, true).await.unwrap();
     w.app.issue_add("web", "c", "body", false, &[]).await.unwrap();
     let found = async || -> Vec<String> {
         w.findings().await.into_iter().map(|f| f["what"].as_str().unwrap().to_string()).collect()
     };
-    w.host.reading.lock().unwrap().cpu_busy = 95;
-    assert!(w.tick().await.held.unwrap().starts_with("cpu"), "the load holds it, not the halt");
+    w.host.reading.lock().unwrap().memory_free = 5;
+    assert!(w.tick().await.held.unwrap().starts_with("memory"), "memory holds it, not the halt");
     w.advance(31);
     w.tick().await;
     let f = found().await;
     assert!(f.iter().any(|f| f.starts_with("urgent web#2 goes first")), "{f:?}");
-    assert!(f.iter().any(|f| f.contains("admission held") && f.contains("cpu")), "the load's own finding: {f:?}");
-    w.host.reading.lock().unwrap().cpu_busy = 10;
+    assert!(f.iter().any(|f| f.contains("admission held") && f.contains("memory")), "memory's own finding: {f:?}");
+    w.host.reading.lock().unwrap().memory_free = 60;
     starts(&w, 3).await;
 
     // An urgent issue held by a full disk: the disk holds it, not the halt.
     w.app.issue_add("web", "d", "body", false, &[]).await.unwrap();
-    w.app.issue_mark_urgent("web", 4, true).await.unwrap();
+    w.mark_urgent("web", 4, true).await.unwrap();
     w.host.reading.lock().unwrap().disk_free = 5 * crate::fixture::GIB;
     assert!(w.tick().await.held.unwrap().starts_with("disk"));
     w.advance(31);
@@ -488,22 +447,22 @@ fn an_urgent_command_holding_the_host_past_the_hold_bound_while_one_waits_is_end
     let marked = Entry { started_at: Some(0), ..workers(1, 0, true) };
     let halting = Entry { started_at: Some(0), ..workers(2, 0, false) };
     let waiter = workers(3, MIN, false);
-    let (room, none): (Result<(), String>, _) = (Ok(()), Err("cpu: 95% busy".to_string()));
     for running in [&marked, &halting] {
-        let (halt, halt_for) = (vec!["web#3".into()], vec![halting.ask.worker.unwrap()]);
+        let (halt, halt_for) = (vec!["web#3".into()], vec![halting.ask.asker.worker().unwrap()]);
         let q = Queue { entries: vec![running.clone(), waiter.clone()], halt, halt_for, ..Queue::default() };
         assert!(q.urgent(running), "it is the urgent issue's");
-        let ends =
-            |q: &Queue, now: i64, room: &Result<(), String>| q.ends(running.ask.id, now, bound, false, room.clone());
-        for r in [&room, &none] {
-            assert_eq!(ends(&q, MIN + bound, r), None, "not yet past the bound since the waiter queued");
-            assert_eq!(ends(&q, MIN + bound + 1, r), Some(Ends::Held), "past it, room {r:?}");
+        // With room, or none.
+        let at = |now: i64, room: bool| if room { with_room(now, u64::MAX) } else { no_room(now) };
+        let ends = |q: &Queue, now: i64, room: bool| q.ends(running.ask.id, now, bound, false, &at(now, room));
+        for room in [true, false] {
+            assert_eq!(ends(&q, MIN + bound, room), None, "not yet past the bound since the waiter queued");
+            assert_eq!(ends(&q, MIN + bound + 1, room), Some(Ends::Held), "past it, room {room}");
         }
         let alone = Queue { entries: vec![running.clone()], ..q.clone() };
-        assert_eq!(ends(&alone, 10 * bound, &none), None, "no one waits: it runs on");
+        assert_eq!(ends(&alone, 10 * bound, false), None, "no one waits: it runs on");
         let stale = Entry { ask: Ask { rules: "0".into(), ..waiter.ask.clone() }, ..waiter.clone() };
         let replaced = Queue { entries: vec![running.clone(), stale], rules: "1".into(), ..q.clone() };
-        assert_eq!(ends(&replaced, 10 * bound, &none), None, "one under replaced rules holds up nothing");
+        assert_eq!(ends(&replaced, 10 * bound, false), None, "one under replaced rules holds up nothing");
     }
 }
 
@@ -515,7 +474,7 @@ async fn an_urgent_worker_s_command_holding_others_up_past_the_hold_bound_is_end
     let w = World::new();
     w.two_at_work().await;
     let (one, two) = (id(&w.worker_on("web", 1).await), id(&w.worker_on("web", 2).await));
-    w.app.issue_mark_urgent("web", 2, true).await.unwrap();
+    w.mark_urgent("web", 2, true).await.unwrap();
     w.tick_alone().await;
     w.host.reading.lock().unwrap().cpu_busy = 99;
     let dir = w.dir.join("urgent");

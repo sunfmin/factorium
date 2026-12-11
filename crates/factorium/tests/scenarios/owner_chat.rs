@@ -12,7 +12,7 @@ use factorium::host::Host;
 use factorium_harness::{Harness, Home};
 use serde_json::{Value, json};
 
-use crate::fixture::{ESCAPE, OWNER, Terminal, World, program};
+use crate::fixture::{ESCAPE, OWNER, Terminal, World, bounded, paused, program};
 
 const MESSAGES: &str = "im.message.receive_v1";
 const ON: Harness = Harness::ClaudeCode;
@@ -139,6 +139,8 @@ async fn an_unquoted_message_is_typed_into_a_session_in_an_orca_terminal_and_its
     answers(&w, &dir, "好的，我看了。").await;
     w.tick().await;
     assert_eq!(replies(&w), vec![("om_m1".to_string(), "好的，我看了。".to_string())]);
+    let sent = w.host.ran.lock().unwrap().iter().filter(|r| r.contains("+messages-reply")).cloned().collect::<Vec<_>>();
+    assert!(sent.len() == 1 && sent[0].contains(" --markdown "), "as markdown: {sent:?}");
 
     // What the turn took, read from the session's file, is doctor's to read; nothing fails.
     let d = w.doctor().await;
@@ -381,10 +383,34 @@ async fn a_message_kept_whose_reaction_feishu_refuses_is_typed_all_the_same() {
     say(&w, "om_m1", "在吗", 1_000);
     let t = w.tick().await;
     let heard = t.heard.iter().find(|h| h["message"] == "om_m1").expect("the message heard");
-    assert!(heard["kept"] == true && heard["unreacted"].is_string(), "{heard}");
+    assert!(heard["kept"] == true, "{heard}");
+    assert!(t.notices.iter().any(|n| n["failed"] == "react:om_m1"), "{:?}", t.notices);
     assert!(reactions(&w).is_empty());
     let handle = chat(&w).await["terminal"].as_str().unwrap().to_string();
     assert_eq!(terminal(&w, &handle).sent, vec!["在吗".to_string()]);
+}
+
+#[tokio::test]
+async fn a_message_kept_whose_reaction_feishu_holds_starts_its_turn_and_is_reacted_once_it_answers() {
+    let (w, _) = chatting().await;
+    let (hold, starts, end) = paused();
+    *w.host.while_lark.lock().unwrap() = Some(hold);
+    say(&w, "om_m1", "在吗", 1_000);
+    let t = bounded("a tick while Feishu holds the reaction", w.tick_alone()).await;
+    assert!(t.heard.iter().any(|h| h["message"] == "om_m1" && h["kept"] == true), "{:?}", t.heard);
+    assert!(chat(&w).await["running_since"].is_number(), "its turn started in the tick");
+    bounded("the reaction beside the ticks", starts).await.unwrap();
+    let t = bounded("the next tick while Feishu holds it", w.tick_alone()).await;
+    assert!(!t.notices.iter().any(|n| n["sent"].is_string()), "{:?}", t.notices);
+
+    end.send(()).unwrap();
+    bounded("the reaction's end", w.app.held_ended()).await;
+    let t = w.tick().await;
+    assert!(t.notices.iter().any(|n| n["sent"] == "react:om_m1"), "{:?}", t.notices);
+    w.tick().await;
+    assert_eq!(reactions(&w), vec![("om_m1".to_string(), "OnIt".to_string())], "made once");
+    let ran = w.host.ran.lock().unwrap().iter().filter(|r| r.starts_with("lark-cli im reactions create")).count();
+    assert_eq!(ran, 1, "asked once");
 }
 
 #[tokio::test]
@@ -397,13 +423,13 @@ async fn a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once() {
     let t = w.tick().await;
     let ended = t.heard.iter().find(|c| c["turn"] == "om_m1").expect("the turn ended");
     assert!(ended["failed"].is_null(), "the turn itself went well: {ended}");
-    assert!(t.heard.iter().any(|h| h["failed"] == "chat:om_m1/0"), "{:?}", t.heard);
+    assert!(t.notices.iter().any(|h| h["failed"] == "chat:om_m1/0"), "{:?}", t.notices);
     assert!(replies(&w).is_empty());
     assert!(w.finding("owner_chat").await.is_none(), "the turn is no finding");
 
     w.host.lark.lock().unwrap().fault("reply-refused", false);
     let t = w.tick().await;
-    assert!(t.heard.iter().any(|h| h["sent"] == "chat:om_m1/0"), "{:?}", t.heard);
+    assert!(t.notices.iter().any(|h| h["sent"] == "chat:om_m1/0"), "{:?}", t.notices);
     w.tick().await;
     assert_eq!(replies(&w), vec![("om_m1".to_string(), "都好".to_string())], "sent once");
     assert!(w.doctor().await["notices"]["failing"].as_object().unwrap().is_empty());

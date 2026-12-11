@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 23030,
-      "test_lines": 23904,
-      "tests": 771,
+      "prod_lines": 26421,
+      "test_lines": 27786,
+      "tests": 907,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 14200,
+      "covered_lines": 16299,
       "uncovered_lines": 107
     }
   },
@@ -59,6 +59,13 @@
       "from": 0.0,
       "to": 1.0,
       "reason": "any_heard's '> 0' made '>= 0' only lets a quiet poll between ticks read the store and run the owner-side steps (hear, chat_turns, send_queued), which act on pending work alone and are idempotent, work the next tick does anyway: it changes cost and timing, not any outcome; the crate is tested only from its scenarios (ADR 0032), where no stand-in leaves work pending across a daemon's wait"
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 1.0,
+      "reason": "The surviving pick (goal.rs:570 guard back == *issue -> true in Facts::held) differs from the original only for an issue upstream of a circle of waits, where both arms tell a false cause; a test killing it would pin a false message. factorium#811 gives that case a true cause and its test kills this mutant."
     }
   ],
   "kept": [
@@ -208,18 +215,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::stall::a_landing_no_gate_runs_for_past_the_stall_bound_is_a_finding_and_lands_once_the_queue_moves",
-      "hash": "c97359c87327c193",
-      "reason": "Asserts the landing finding naming the forgotten entry, its hold clearing it, and the landing once unqueued; the unpromoted test needs #1 landed first, which removes the landing this one stalls."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::stall::a_worker_hung_in_an_open_turn_past_the_silent_bound_goes_to_the_watch_and_lands_once_restarted",
-      "hash": "ef5c5be6dd34d6a7",
-      "reason": "Asserts hung status, the worker finding and watch_restart clearing it; the watch test's waiting worker never crosses the silent bound, so its CPU/screen setup cannot be folded without changing what it checks."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::stall::a_landing_unpromoted_past_the_promotion_bound_is_a_finding_and_is_promoted_once_the_queue_moves",
       "hash": "51a7fd1404812b71",
       "reason": "Asserts the unpromoted finding past the promotion bound behind a forgotten entry; the falls-due test needs a live queue of worker entries that ends, conflicting with a stuck forgotten head."
@@ -241,12 +236,6 @@
       "test": "factorium::scenarios::stall::a_heavy_queue_held_by_what_runs_is_a_finding_only_past_the_hold_bound_and_the_stall_bound",
       "hash": "5773c66136f0241c",
       "reason": "Asserts the queue finding only past hold+stall bounds while something runs at full CPU; the nothing-runs test's setup conflicts (its finding fires at 11 min)."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::stall::a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not",
-      "hash": "d24d6416fe57ce20",
-      "reason": "Pure domain check of findings() for a slow gate started 5 vs 0 min in; no scenario asserts that boundary, and it costs 5 ms."
     },
     {
       "suite": "rust",
@@ -391,33 +380,555 @@
       "test": "factorium::scenarios::line::a_cut_from_the_cli_restarts_the_daemon_onto_the_new_binary",
       "hash": "6b7a311fd25e9d54",
       "reason": "asserts a busy checkout is not cut by the daemon and a cut by hand in another process makes the next tick restart; the relink test cuts on an idle tick with a stale link"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::while_a_landing_runs_beside_the_ticks_the_next_of_its_checkout_stacks_on_it_and_another_checkouts_lands",
+      "hash": "0e633077d06e2c85",
+      "reason": "Asserts that while web's fast gate holds, web's next landing stacks on it with its own gate asked and api's lands, then web's two land in order; queue's long-gate test asserts only a lone landing's missing stall finding, with one checkout and no second landing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_and_the_issue_stays_open",
+      "hash": "197a5be93570d6de",
+      "reason": "No assertion maps: daemon's fetch test asserts a tick's fetch and slow-move timings; this asserts mutants_bound (29 then 30 min), a promotion going on with no worker to start the mutants issue, the issue left open, and no second mutants issue for the next range. The overlap is the tick and landing machinery both run."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_listing_succeeds",
+      "hash": "745dedecbc8deb8f",
+      "reason": "Setups conflict: the other clears its listing finding by a slimfit.toml without the base record; this keeps the finding over a second missed promotion (one finding, range from the first base), after a restart, and clears it only by a listing that succeeds. Folding both clears into one run would leave the second clear nothing to clear."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_failed_listing_is_no_finding_once_slimfit_holds_no_record_at_the_base",
+      "hash": "e31eafd182c5a91e",
+      "reason": "No assertion maps: base.rs's test asserts a local base with its own commits is left and named; this asserts a refused listing's finding is cleared by a promotion once slimfit.toml no longer holds the record at the base. The overlap is landing and promotion machinery."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes_a_tip_that_holds_the_record",
+      "hash": "717f537e09e1abd0",
+      "reason": "No assertion maps: path.rs's test asserts a branch merging a red tip is told again; this asserts the mutants issue filed once per range with its body, brief and doctor wait, the promotion held until the issue lands, and the base then holding the record. Shared lines are the landing path."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_waits_its_turn",
+      "hash": "ce5958dc85fa8c5e",
+      "reason": "No assertion maps: queue's busy-checkout test asserts a slow gate queued within its hold bound; this asserts a failing mutants listing is run once, not once per tick, while that slow gate waits, and one finding after the promotion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_checkout_whose_slimfit_holds_no_record_at_the_base_promotes_as_before_and_asks_slimfit_nothing",
+      "hash": "edd7687a6cf9b1b9",
+      "reason": "No assertion maps: the other starts from a record held at the base and a refused listing; this asserts a checkout that never held one runs no --mutants listing at all and its workers' briefs still ask for mutants before done. Its setup (no record ever) is what the assertions are about."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits",
+      "hash": "ed2dc5a0249d254a",
+      "reason": "No assertion maps: finish.rs's test asserts a listing past its bound is in flight for doctor; this asserts the mutants issue is exempt from workers_per_checkout but not from memory admission, and counts as live after. Different setups (cap of 2, memory short)."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::the_mutants_issue_starts_ahead_of_an_ordinary_one_filed_before_it",
+      "hash": "9b76b4b1d20cff5e",
+      "reason": "No assertion maps: the other asserts no tick runs while the listing runs beside it; this asserts start order, the mutants issue ahead of an ordinary one filed earlier, under memory admission."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_tick_goes_on_while_the_mutants_listing_runs",
+      "hash": "4baf85de090f66b3",
+      "reason": "No assertion maps: this asserts a tick (tick_alone) returns within 20s while the listing is held, and files only after it ends; the other test's ticks never overlap a held listing. Its concurrency setup is what it checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_tick_awaits_the_mutants_listing_beside_it_and_ticks_none_while_it_runs",
+      "hash": "980552556bf9331c",
+      "reason": "No assertion maps: this asserts the world's tick waits for the listing and no tick runs while it is held (counted over 500 ms); the other never holds the listing. Folding the held listing into it would change what each of its cases checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_gate_waiting_its_turn_keeps_its_place_while_the_landing_above_it_has_no_work_dir",
+      "hash": "a4d2e30ffaa87f93",
+      "reason": "No assertion maps: three_landings asserts gates running at once and one push; this asserts that while #3's work dir cannot be made and fails each try, #2's queued gate keeps the same heavy entry and merge, under a one-slot resource. Setups conflict (resource, taken names)."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::three_landings_gate_at_once_the_upper_green_first_wait_and_proving_moves_once_to_the_third_merge",
+      "hash": "586dd5a6b1148265",
+      "reason": "No assertion maps: the held-merge test asserts a tick is not held by a merge beside it; this asserts three gates run at once, each merged onto the one below, doctor's depth and gate states, and one push of all three."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::stacked_gates_holding_a_one_slot_resource_run_in_turn_and_the_wait_is_not_their_limit",
+      "hash": "00a813e30a2e2111",
+      "reason": "No assertion maps: the other asserts a queued gate keeps its place while a landing above has no work dir; this asserts the wait for MAC is not counted against fast_limit and the gates run one after the other, with doctor naming the resource waited for."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::two_stacked_the_upper_green_first_land_in_one_push",
+      "hash": "72f387dede56d051",
+      "reason": "Kept: its run is the line model's kept trace (models/line.sh trace), so it is checked by truefit beside its assertions; three_landings asserts more but is not the trace, and work_dirs' test asserts work dir naming, not stacking."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_it",
+      "hash": "b11500f60424b5d4",
+      "reason": "No assertion maps: queue's long-gate test asserts no stall finding; this asserts a merge held by a git hook leaves the landings' pass under a second, stacks nothing while it runs, and stacks it on the next tick."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order",
+      "hash": "243a166a3e1877ea",
+      "reason": "No assertion maps: this interleaves a sweep between Orca naming a stacking's work dir and its being shown as the landing's, and asserts the sweep leaves it and the asks' order holds; three_landings never sweeps mid-stacking."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_worker_is_not_told_red",
+      "hash": "3604899b85e3e7b1",
+      "reason": "Setups conflict: the other is a promotion's slow gate (asserts the base moves to #2's tip, never recorded red); this is a landing's fast gate and asserts its worker is not told red and the gate runs again. Folding them would make one gate both a landing's and a promotion's."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::while_a_cut_runs_a_worker_starts_two_land_and_their_promotion_is_made_and_is_cut_next",
+      "hash": "86d19d211c8f9423",
+      "reason": "No assertion maps: line's failed-cut test asserts a finding and a wait for a new promotion; this asserts work goes on beside a running cut: a start, two landings, their promotion, and the next cut of them."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes",
+      "hash": "ad9e6205448ce3c7",
+      "reason": "No assertion maps: line's idle-cut test asserts a cut waits until all landed is promoted; this asserts a promotion's slow gate red on a program a cut installed as it ran is not recorded red and runs again."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_gate_red_on_a_program_no_cut_installed_as_it_ran_is_red_though_one_installed_another_or_before",
+      "hash": "d5016001bc7a170c",
+      "reason": "No assertion maps: path's red-then-fix test asserts an ordinary red and a fix; this asserts the install-race exemption does not apply to another program, nor to an install that ended before the gate ran."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read",
+      "hash": "9107e219cb27f777",
+      "reason": "No assertion maps: queue's long-gate test asserts no stall; this asserts a worker starts and lands beside a running slow gate and the base moves to the tip the gate read, not the newer proving tip. It is promotion-moves-base-to-the-tip-it-read's check."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_gate_red_on_a_test_failing_for_another_reason_as_a_cut_installs_is_red",
+      "hash": "d201f7fd60aa5537",
+      "reason": "Same assertions, different input: a red whose log mentions the program only inside a failing test's output must stay red. Folding it into the other's first phase would replace that test's own red input; a table would run both setups anyway, saving nothing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_names_it",
+      "hash": "23ec5a7de7847d87",
+      "reason": "No assertion maps: beside's test asserts the base moves to the tip a slow gate read; this asserts a checkout whose work dir names are all taken fails alone, another checkout still lands, and doctor names it."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir",
+      "hash": "e99f3ffbc1a79b0a",
+      "reason": "No assertion maps: path's regenerated-records test asserts conflict handling; this runs a real cargo build in the work dir and asserts target/ is kept in the cache and given back to the next landing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_ones_work_dir_a_changed_one_is_new",
+      "hash": "9c6a52d7cce5f17e",
+      "reason": "No assertion maps: the cargo test asserts the build cache is kept; this asserts an unchanged file keeps its mtime across landings' work dirs and a changed one is new, at one path. Folding the mtime gate into the cargo gate would make each red ambiguous."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_or_another_name_is_left",
+      "hash": "64e4edcd2d521c13",
+      "reason": "No assertion maps: terminals' test asserts a landed worker's terminal closes; this asserts the sweep names a leftover holding a file not ignored and leaves a live worktree and other names alone."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_removed_work_dir_whose_path_comes_back_with_only_ignored_files_is_swept",
+      "hash": "cde7b47da2654352",
+      "reason": "No assertion maps: daemon's fetch test asserts a tick's fetch timings; this asserts a work dir path that comes back holding only ignored files is swept."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_cut_runs_in_a_work_dir_named_for_its_version_removed_once_it_is_made",
+      "hash": "dbdd9c8e3faf782a",
+      "reason": "No assertion maps: line's lock-holder cut test asserts the cut is made when the lock holder installs it; this asserts the cut's work dir name and comment for its version, and its removal."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_promotion_runs_in_a_work_dir_named_for_its_tip_removed_once_it_promotes",
+      "hash": "07ea0da81c8b5bf0",
+      "reason": "No assertion maps: queue's promote-by-hand test asserts a refusal while the daemon's runs; this asserts the promotion's work dir name and comment for its tip, and its removal."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landing_runs_in_a_work_dir_named_for_its_issue_removed_once_it_lands",
+      "hash": "f519c717f3fa0049",
+      "reason": "No assertion maps: the cut test asserts a cut's work dir; this asserts a landing's, named and commented for its issue. Each job kind names its dir by its own rule."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::idle_work_runs_in_a_work_dir_named_for_its_checkout_removed_once_it_ends",
+      "hash": "7002b5004aaa0af1",
+      "reason": "No assertion maps: idle's red-again test asserts a red run runs again after a promotion; this asserts idle work's dir is named for its checkout and removed when it ends."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_workers_worktree_is_commented_with_its_issue",
+      "hash": "11fe8066ede8c66a",
+      "reason": "No assertion maps: on.rs's test asserts a checkout's default role; this asserts the Orca comment on a worker's worktree names its issue."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_landed_task_is_held_back_until_its_landing_is_in_the_tip_read",
+      "hash": "4ca3bbd6faa54c89",
+      "reason": "No assertion maps: line's promotion test asserts which gates run; this asserts a task whose issue landed on proving is held back until a run reads a tip holding it, then filed again if still listed."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_the_base",
+      "hash": "f44dd735d0b5e1d0",
+      "reason": "No assertion maps: path's regenerated-records test asserts conflict handling; this is the regression for a red idle run staying a finding after its fix was promoted: it runs again once the base moves."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_red",
+      "hash": "abeac0246719914f",
+      "reason": "No assertion maps: idle by hand asserts the one-issue rule for a run by hand; this asserts a tasks issue closed by hand holds nothing back and a tool answering no tasks is red."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_waits_while_a_worker_works_or_a_heavy_command_runs",
+      "hash": "025f044ee1a4b794",
+      "reason": "No assertion maps: the green-before-queued test asserts a finished run is recorded green; this asserts idle work does not start while a worker works or a heavy command runs."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_turned_off_on_a_host_runs_only_by_hand_there",
+      "hash": "6b7cacc66e3f41ee",
+      "reason": "No assertion maps: tasks_window's test asserts a tasks issue waits for the window; this asserts idle work off on a host starts no run there (idle or overdue), its red is no finding, by hand still runs, and turning it on starts it."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::unqueue_ends_running_idle_work_and_its_whole_process_tree",
+      "hash": "c068d18ddab675f8",
+      "reason": "No assertion maps: the every test asserts runs spaced by every; this asserts unqueue kills idle work's whole process tree, a later step's too, and the run is left unrecorded and due."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_yields_to_a_heavy_command_queued_beside_it_and_runs_next_idle_window",
+      "hash": "33c50f1995d01a29",
+      "reason": "No assertion maps: the limit test asserts a run past its limit is red with its tail; this asserts idle work yields to a queued worker command, a yielded run is no run, and the next idle window runs it."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_by_hand_files_tasks_by_the_one_rule_and_starts_every_again",
+      "hash": "6a81a2a06a55ead1",
+      "reason": "No assertion maps: tasks_window's overdue test asserts the window; this asserts a run by hand files by the one-issue rule and restarts every for the daemon's runs."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_runs_when_the_host_is_idle_and_not_again_within_every",
+      "hash": "ae37ffffe7ba7f1e",
+      "reason": "No assertion maps: the red test asserts a finding and episode; this asserts a run starts on an idle host and not again within every."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::tasks_overdue_by_tasks_bound_are_filed_on_a_host_never_idle",
+      "hash": "097f70b1e338cb51",
+      "reason": "No assertion maps: the overdue-run test asserts a tick leaves running idle work be; this asserts tasks overdue by tasks_bound are filed on a host never idle."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_by_hand_is_refused_without_idle_work_and_while_idle_work_runs",
+      "hash": "061df3ef878bf2c3",
+      "reason": "No assertion maps: the red test asserts a finding; this asserts idle by hand's two refusals, with no [idle] and while a run holds the queue."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_past_its_limit_ends_red_with_its_tail",
+      "hash": "e6c89608e12dd459",
+      "reason": "No assertion maps: the red test's step exits 3; this asserts a run past its limit by the world's clock is red with its tail and the limit named."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_that_ended_green_before_a_command_queued_beside_it_is_recorded_green",
+      "hash": "598f132aa3522a5e",
+      "reason": "Setups conflict: the yield test holds its step running so it must yield; this needs a step that ended before the command queued, recorded green. One run cannot be both still running and ended when the command queues."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_runs_below_factoriums_priority",
+      "hash": "ad5bbe3024dc3619",
+      "reason": "No assertion maps: the refusals test asserts two refusals; this asserts idle steps run at a nice value above factorium's own."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_red_run_is_due_again_once_the_base_moves_past_its_tip_a_green_one_after_every",
+      "hash": "98bd3203182b5166",
+      "reason": "A pure test of the due rule (share 0.01): the priority scenario asserts nothing of when a run is due again; it runs in milliseconds."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::idle_work_left_without_every_or_limit_runs_once_a_day_within_an_hour",
+      "hash": "dadd0590d1322b63",
+      "reason": "A pure test of [idle]'s defaults (share 0.04): the manual test asserts the help names every key, not the default values; it runs in milliseconds."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_failed_cut_is_a_finding_and_waits_for_a_new_promotion",
+      "hash": "edcd0ae7b4b90bb9",
+      "reason": "holds a cut failing its retry too: a finding naming both tries, no third try, no tag, cut again once a fixed tip is promoted; the other's retry passes"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_conflicting_only_in_a_regenerated_record_is_promoted_with_the_gates_record",
+      "hash": "93e5f7308ff09544",
+      "reason": "holds a moved base conflicting only in a regenerated record taking proving's copy, amended with the gate's record; the other checks a merge red at its fast gate"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted",
+      "hash": "b8f9f69dc8e45da4",
+      "reason": "holds a moved base merged (both parents, the merge subject), gated by both gates and recorded with base, onto and commits; the push-past-bound test checks none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red",
+      "hash": "0f7b94c0550e735d",
+      "reason": "holds a moved base's merge red at its fast gate turning promotion red, pushing nothing, not retried; the promote-by-hand test never stages it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_that_does_not_merge_into_proving_turns_promotion_red_and_stays",
+      "hash": "3fa619f9f0fdf55b",
+      "reason": "holds a conflicting moved base: promotion red naming the file, nothing pushed, a doctor finding, not retried on the same tip; the held-merge test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_gate_step_reading_the_tracker_answers_the_same_under_worker_gate_as_in_the_landing",
+      "hash": "160abf038e94a291",
+      "reason": "holds a gate step reading the tracker answering the same under worker gate as in the landing; the promote-by-hand refusal test never touches it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_change_slimfit_lists_no_candidates_of_starts_no_picker_and_records_none_with_why",
+      "hash": "acee68497eb768ee",
+      "reason": "holds a change with no candidates starting no picker, answering none with a null picker and a ratchet without --picker, landing green; the no-record test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_reviewer_on_another_harness_that_fails_hands_the_review_to_claude_code_and_the_record_says_so",
+      "hash": "261aedc1e5944aa0",
+      "reason": "holds a failing codex reviewer falling back to Claude Code, fell_back naming codex and the comment saying so; the other's reviewer succeeds"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_picker_say_why_none",
+      "hash": "2ad8b3a84c763ab4",
+      "reason": "holds a picker still asked on an empty or refused listing with added source lines, its none recorded as --no-mutants naming picker and author"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_second_agent_that_answers_prose_twice_hands_the_question_to_the_next_harness",
+      "hash": "b275ff4ab43ba707",
+      "reason": "holds prose answered twice, or a failure on the second ask, handing the question to Claude Code with fell_back recorded; the other's agent answers JSON the second time"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::on_a_grouped_listing_a_pick_slimfit_lists_only_under_its_function_is_taken",
+      "hash": "77f53fe35296ca48",
+      "reason": "holds a pick listed only under its function taken through a --function listing, asked only when needed, an unlisted pick refused"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::an_opus_worker_s_mutants_are_picked_on_codex_grok_or_agy_and_the_record_names_it_and_its_model",
+      "hash": "83d8be8468aeccff",
+      "reason": "holds the picker on codex, grok or agy succeeding, the answer naming harness, model and tokens, its user dir holding only its login; the other's picker fails"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_diff_past_what_a_question_holds_leaves_out_its_largest_files_those_with_candidates_last",
+      "hash": "069f7491745341d4",
+      "reason": "holds a diff too large for one question leaving out its largest files by name, those with candidates last, for picker and reviewer"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_picker_on_another_harness_that_fails_hands_the_pick_to_claude_code_and_the_record_says_so",
+      "hash": "1c426542decec18f",
+      "reason": "holds a codex picker failing or at its limit falling back to Claude Code, the record and comment saying so; in the other stablehand picks no codex at all"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::picked_against_a_target_the_diff_listing_and_commands_are_of_the_range_since_it",
+      "hash": "0228faee20f0e2e8",
+      "reason": "holds picking against a target: the diff, the listing and the check, record and ratchet commands of the range since it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::pick::a_picker_that_says_none_is_worth_one_answers_the_record_of_that",
+      "hash": "d5a9163a08008fdb",
+      "reason": "holds a picker's none given in a fenced json block on the normal listing taken as --no-mutants; the large-diff test asserts only what the question held"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_line_unmoved_past_the_stall_bound_goes_to_the_watch_for_each_landing_and_doctor_shows_each_place",
+      "hash": "f1a4ac67a524c6a0",
+      "reason": "holds doctor showing three waiting landings in their places, each its own stall past the bound, stacked gates in a busy queue no stall, all three landing in one push"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_landing_whose_gate_waited_past_the_stall_bound_and_just_ended_green_is_no_stall",
+      "hash": "7b6d4704c91404f1",
+      "reason": "holds a gate that waited past the bound and just ended green being no stall, and one only if no tick lands it within the bound after"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_landing_whose_gate_waits_in_a_queue_that_starts_nothing_is_the_queues_finding_alone",
+      "hash": "150a718e257dd88c",
+      "reason": "holds a landing behind a forgotten queue entry raising only the queue's finding; in the other no gate is asked for and the landing is its own finding"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_line_snapshot_this_code_kept_is_read_and_one_older_code_kept_is_folded_again",
+      "hash": "db5d2d8ce2a69aca",
+      "reason": "holds a line snapshot older code kept folded again from events and one this code kept read as kept; the gate-priority test never touches it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_worker_hung_in_an_open_turn_past_the_silent_bound_goes_to_the_watch_and_lands_once_restarted",
+      "hash": "8fa668eeb83adadf",
+      "reason": "holds a worker working while CPU or screen moves, hung only past 30 idle minutes with a finding, landing after the watch restarts it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_a_tick_gates_it",
+      "hash": "101d11b6c5abe748",
+      "reason": "holds a landing with no gate asked a finding only past the bound, none while its checkout is held, cleared once landed; the terminal test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not",
+      "hash": "dacb5ec48704761a",
+      "reason": "holds a line job started within the bound counting as the line moving and one started before not; the other checks which waiting gates excuse a landing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends",
+      "hash": "6d1ef4594f8e486b",
+      "reason": "holds a queued message not retyped while the turn runs and typed once when it ends, on Claude Code and Codex; the other stops at queued and checks --now"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::before_its_harness_is_up_the_brief_is_held_and_what_comes_after_waits_on_it",
+      "hash": "bf1c20d01a69dd7a",
+      "reason": "holds nothing typed at the shell before the harness is up, a comment going into the brief, a tell refused not_up, later messages after the brief"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_known_dialog_is_dismissed_first_and_every_message_then_starts_a_turn_typed_once_as_its_sender_s",
+      "hash": "25e5cfeab7123fdf",
+      "reason": "holds a known dialog dismissed with Escape, then each kind of message typed once on one line and submitted with no finding"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red_sends_its_worker_to_the_watch",
+      "hash": "73173e030adadba6",
+      "reason": "holds a message Orca refuses recorded not_typed, refused to its sender per kind, never retried, a comment to a gone terminal saying gone; the other is an unknown dialog"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_message_an_unknown_dialog_takes_is_missed_and_its_worker_goes_to_the_watch_at_once",
+      "hash": "6bb78528ec6bbb5b",
+      "reason": "holds a message an unknown dialog takes marked missed with no key guessed and its worker waiting at once, the why naming sender and dialog"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_queued_message_the_session_took_since_is_submitted_and_one_taken_before_it_is_typed_again",
+      "hash": "feb42546fef3074b",
+      "reason": "holds a queued message taken since submitted without retyping and one matching words taken before typed again; the other lets one pass its bound"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::outbox::a_round_the_watch_s_session_missed_is_passed_again_on_the_next_look",
+      "hash": "f366bdd1b0c5cbae",
+      "reason": "holds a watch round missed behind a dialog passed again on the next look and then not again; the orca-no-answer test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_worktree_s_life_from_start_to_close_is_a_behaviour_of_its_model",
+      "hash": "562aeadeaf0a5dbd",
+      "reason": "holds each step of a worktree's life recorded as a model-state trace and the landed worktree going; the no-slimfit-record test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_landed_worktree_holding_a_nested_one_with_work_stays_and_doctor_names_it",
+      "hash": "40023b9d01d24a62",
+      "reason": "holds a landed worktree holding a nested one with uncommitted work kept and named by doctor; the terminal-closing test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::doctor_finds_a_worktree_no_open_issue_owns_and_discard_fixes_it",
+      "hash": "7ba8d679666868d8",
+      "reason": "holds a closed issue's worktree Orca would not remove found by doctor and discarded, its work on the abandoned branch, the finding cleared"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_tick_during_a_start_over_starts_no_worker_in_the_worktree_it_removes",
+      "hash": "7fdd3d05b78058e5",
+      "reason": "holds a tick run during a start-over starting no worker in the worktree it removes, the next starting afresh, the work on the abandoned branch"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::discarding_an_older_attempt_s_worktree_names_that_attempt_and_its_kept_branch",
+      "hash": "1425eef7824c8708",
+      "reason": "holds discarding an earlier attempt's worktree while a later runs commenting on that attempt and its kept branch; the other's comment is a start-over's"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::starting_over_with_the_proving_tip_unread_discards_the_worktree_and_keeps_its_branch",
+      "hash": "bf57c2d82ee58ca5",
+      "reason": "holds start-over with the tip unread discarding the worktree, keeping an abandoned branch named in its comment, the next start making a new one"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_start_that_failed_after_taking_the_issue_still_resumes_the_kept_worktree",
+      "hash": "3a443059d73b2a48",
+      "reason": "holds a start failing after taking the issue (Orca refuses the session) still resuming the kept worktree; the other refuses before taking anything"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::closing_an_issue_removes_its_kept_worktree_and_keeps_its_branch",
+      "hash": "984563a7a5f1f63d",
+      "reason": "holds closing with the tip readable: the worktree removed, committed and uncommitted work on the abandoned branch, the original deleted, a comment naming it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::closing_an_issue_waiting_for_a_human_removes_the_worktree_it_kept",
+      "hash": "64b53ff1b7d058a0",
+      "reason": "holds a worktree kept while its issue waits for a human removed on close with exactly one comment; the other closes a working issue"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::closing_with_the_proving_tip_unread_removes_the_worktree_and_keeps_its_branch",
+      "hash": "37aab1bd644defca",
+      "reason": "holds closing with the tip unread still removing the worktree and keeping an abandoned branch; the refused-close test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_start_under_way_is_no_doctor_finding",
+      "hash": "053d259da4d4f15f",
+      "reason": "holds doctor in another process naming no orphan while a start opens its session, its worktree made but no worker recorded"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::kept::a_discard_between_a_closed_start_s_record_and_its_last_look_leaves_the_worktree",
+      "hash": "2b830b013e1db27e",
+      "reason": "holds a discard between a closed start's record and its last look refused not_orphaned, the start then ending its worker; the other has the daemon die there"
     }
   ],
   "kept_files": [
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/line.rs",
-      "prod_lines": 207,
-      "commits_90d": 34,
-      "commits_total": 34,
-      "reason": "deepened by factorium#93 (docs/adr/0003): one pass for the tick, two moves for the owner, the cut in line/cut.rs; no commit has touched it since, its churn predates that change"
-    },
-    {
-      "suite": "rust",
-      "file": "crates/domain/src/doctor.rs",
-      "prod_lines": 494,
-      "commits_90d": 39,
-      "commits_total": 39,
-      "reason": "Deep already: one input record (Seen) and three pure functions (findings, unstarted, no_daemon) hide every finding's rule, key, wording and fix; callers in the effect crate and tests (scenarios/stall.rs, admission.rs) only cross that interface. Its churn is each new finding added in its one home, which is the locality the module exists for; splitting it by finding would spread one concept over many shallow modules with the same interface."
-    },
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/cli.rs",
-      "prod_lines": 563,
-      "commits_90d": 59,
-      "commits_total": 59,
-      "reason": "Already deep: it is the clap command tree (the manual, docs/adr/0026, as agent-help reads it) and the one App call each command makes; docs/adr/0002 settles that the manual and its dispatch are one concept with one home. Its churn is commands and flags being added, which land here by design; each arm is a one-line reading of arguments into an App call whose behaviour lives in the library. Splitting it per command group would spread one concept over many files and leave each piece a pass-through."
-    },
     {
       "suite": "rust",
       "file": "crates/factorium/src/heavy.rs",
@@ -425,14 +936,6 @@
       "commits_90d": 58,
       "commits_total": 58,
       "reason": "Deep still (kept before at 293 lines, factorium#206): callers (gate.rs, line/cut.rs, line/stack.rs, idle.rs, work.rs, daemon, doctor) use one runner, heavy(Job, Turn), Job's per-kind constructors (gate, cut, exclusive, hold, idle), the beside hooks keyed by a pick over For (beside, beside_runs, unqueue_beside, beside_ended) and the tick hooks (asking_once, adopt_queued, note_rules, give_back). Behind them sit queueing, place-keeping, stale-rules exec, dead-pid cleanup, session noting, hold-bound/give-way/halt ending, runs beside the ticks and resource holds. Growth to 489 is feature work on the queue (resources and holds factorium#284/#286, urgent #393, stacked landing gates #383, work dirs #377, gate resources #435), each landing its rules in factorium_domain::heavy and only its use here. Splitting holds or the beside bookkeeping into files would move private helpers of the same runner, not deepen it; no test reaches past the interface (queue/admission/stall scenarios). factorium#442"
-    },
-    {
-      "suite": "rust",
-      "file": "crates/domain/src/heavy.rs",
-      "prod_lines": 566,
-      "commits_90d": 45,
-      "commits_total": 45,
-      "reason": "Deep already: one concept, the heavy queue aggregate (state, events, evolve, its five commands), behind a small interface callers use: the commands (heavy.queue/start/end/runs/halt/rules) and Queue's queries may_start, ends, resources, oldest, place, holders, full_for, started/runs, urgent. Behind them sit per-resource queues with covered holds, passed-over reasons (stale rules, full slot, window), urgent halts, kept places of left entries and given-back records; the start order itself is already neutral (neutral::queue). Size and churn are feature work on the queue (resources, holds, windows, urgent ADR 0015, landing-first, settle_idle, event params factorium#463), each landing its rule here and only its use in the binary. Splitting Window, Holding or the event/command half into files would move pieces of the same aggregate, not deepen it; there are no pass-throughs worth removing (running/waiting name the neutral split), callers' own entries filters each ask a different question, and no test reaches past the interface (scenarios drive the binary). factorium#475"
     },
     {
       "suite": "rust",
@@ -444,34 +947,98 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/daemon.rs",
-      "prod_lines": 230,
-      "commits_90d": 106,
-      "commits_total": 106,
-      "reason": "Kept again (factorium#518), smaller than at its last keep (230 prod lines, was 255). The tick is the composition root: pass() orders every step that moves without a command, and each step's rules live behind deeper modules (line.rs lines(), load.rs, swap.rs, daemon/start.rs start_one since #402, daemon/process.rs, notices/feishu hear/notify, upgrade.rs, domain admission/bump/worker/daemon Steps). Of the 106 commits in 90 days, nearly all touch 1-6 lines: one Tick field, its logged() line and its call in pass() for a new step (Feishu notices and answers, fetch timings, parked resume, urgent halt), which is exactly the order this file exists to hold; the big moves out already happened (#402 -128, process.rs -173). Interface stays small (tick, after, Tick::line; listed/live_workers are the shared reads 10+ modules use) and scenarios test through tick() only. Tick::logged() lists the fields that make a tick worth logging on purpose (closed, bumped, held, watch, restart are not), so it cannot be derived. bumps (one call) and resume_parked (one call) moving out would relocate private helpers, not add depth."
-    },
-    {
-      "suite": "rust",
       "file": "crates/domain/src/issue.rs",
       "prod_lines": 714,
       "commits_90d": 48,
       "commits_total": 48,
       "reason": "Deep still: one aggregate (Issue, its events, evolve) behind ~20 one-rule commands and a few queries; every pub helper has callers outside (issues.rs, moved.rs, follows.rs, wait.rs, life.rs, doctor, watch), and blocked_by/blocked_across/waits_for each feed a distinct JSON field or CLI name. Growth since the last keep (608->714 lines) is new rules added in this one home: Doing (status as answered), filed links (typed issue reference), no_body, urgency, not a concept spread out. Waits and Decided numbering need Issue's state and its events; splitting them out moves code and widens Issue's interface without concentrating anything. Tests go through the commands and the CLI only."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/cli.rs",
+      "prod_lines": 713,
+      "commits_90d": 136,
+      "commits_total": 136,
+      "reason": "Deep but for one command, now changed: issue edit made three App calls, so a refused edit was half applied; it is one App::issue_edit(Edit), as docs/adr/0002 says each command is. The rest is the clap command tree (the manual, docs/adr/0026) and one App call per command, with the readings of its arguments. Its churn is commands, flags and help text, which land here by design; split by command group, one concept would spread over files that are each a pass-through."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/cli.rs",
+      "prod_lines": 563,
+      "commits_90d": 59,
+      "commits_total": 59,
+      "reason": "Already deep: it is the clap command tree (the manual, docs/adr/0026, as agent-help reads it) and the one App call each command makes; docs/adr/0002 settles that the manual and its dispatch are one concept with one home. Its churn is commands and flags being added, which land here by design; each arm is a one-line reading of arguments into an App call whose behaviour lives in the library. Splitting it per command group would spread one concept over many files and leave each piece a pass-through."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/heavy.rs",
+      "prod_lines": 890,
+      "commits_90d": 74,
+      "commits_total": 74,
+      "reason": "Kept again (566 prod lines at factorium#475, 890 now). Still one concept: the heavy queue aggregate (its events, evolve and commands heavy.queue/start/end/runs/halt/rules/downs) and Queue's queries; the start order lives in heavy/queue.rs and doctor's view in heavy/seen.rs. The growth is rules of the queue, each landed here with only its use in the binary: Asker (factorium#710), one typed enum in place of five loose Ask fields, whose methods the order, the urgent halt, doctor and spent ask; Reading's room, calm and unheld moved in from admission (ADR 0058) so the queue works out its own room; learned cost and the short pass (#701, #702); Down's probe count and repair (#621, #739, #740); Window's opens/closes (#738). #753 already removed the one-implementor trait and the test-only next. Moving Asker, Reading or Window into files would split one aggregate's types, not hide more behind a smaller interface; no test reaches past the commands and Queue's queries."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/daemon.rs",
+      "prod_lines": 352,
+      "commits_90d": 127,
+      "commits_total": 127,
+      "reason": "Kept again (230 prod lines at factorium#518, 352 now). Still the composition root: pass() orders the tick's steps, each step's rules behind its own module (line.rs, load.rs, swap.rs, daemon/start.rs, daemon/process.rs, notices, upgrade.rs, domain Steps). The growth: the Tick record is now one declaration, the tick! macro naming each field once with how it joins a later tick and whether it puts the tick in daemon.log, in place of three lists kept by hand; failed_still, what a tick could not carry on that a move beside the ticks still retries; and one call each for new steps (probing resources, collecting role checks, idle work's start, notices sent beside the ticks, the owner's sessions, the upgrade from the tap). Its interface stays tick, after and Tick::line, with listed/live_workers the shared reads; scenarios test through tick() alone. bumps and resume_parked are one call each: moving them out would relocate private helpers, not deepen."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line.rs",
+      "prod_lines": 437,
+      "commits_90d": 92,
+      "commits_total": 92,
+      "reason": "Kept (207 prod lines when deepened by factorium#93, 437 now). line.rs is the line's pass and its two owner moves; each move's parts live in line/ (cut, fetch, moves, mutants, push, stack) since #540 and #668. What stays is what the moves share: lines(), the pass over the checkouts; carry, one move's start; gate_move/gate_finish/gate_ended, a gate's run and end for landings and promotions alike; check_waiting/not_merging/red, a landing's merge check and its red; promote_tip/promote_gated, a promotion: a base moved outside merged into proving, its gate, the regenerated records amended, its push. The growth is features of those moves, each landing its rules in a submodule with only its call here. Callers use lines(), promote(), cut() and the beside hooks; no test reaches past promote() and tick(). A line/promote.rs would move the promotion's two private steps out of the module whose gate run they share, not deepen it."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/issues.rs",
+      "prod_lines": 578,
+      "commits_90d": 57,
+      "commits_total": 57,
+      "reason": "the effect side of the issue noun: each issue command one App method over the domain's issue commands (issue.rs holds the rules); its churn is new issue features, each a method here, and a split by command would spread one concept over many shallow files"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/doctor.rs",
+      "prod_lines": 335,
+      "commits_90d": 89,
+      "commits_total": 89,
+      "reason": "already deep: one pure entry, findings(seen, settings, now), behind which every finding is computed from one read of state; its churn is new findings, each a few lines in the one place a finding belongs"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/doctor.rs",
+      "prod_lines": 320,
+      "commits_90d": 78,
+      "commits_total": 78,
+      "reason": "the effect side of doctor: one read of the store and host (seen) feeding the pure findings, and the owner's view of them; its churn follows each new finding's input, which belongs beside the read that gathers it"
+    }
+  ],
+  "kept_mutants": [
+    {
+      "suite": "rust",
+      "mutant": "crates/factorium/src/workdir.rs: replace match guard !dir.exists() with false in Dirs::aside",
+      "hash": "be7a360d9efe588a",
+      "reason": "Equivalent for every answer Orca gives: a worktree Orca lists whose dir is gone, sent to the other arm, fails its rename and is removed by path, and Orca 'worktree rm --worktree path:<gone> --force' forgets it and git deregisters it just as removal by identity does (measured 2026-12-11 on a probe worktree moved away). The scenarios' Orca lists no gone dir. The arm stays: it removes by identity, which reports an Orca failure that Orca::remove hides for a gone dir."
     }
   ],
   "kept_levels": [
     {
       "suite": "rust",
       "metric": "uncovered_lines",
-      "level": 276.0,
-      "reason": "The rise from 255 to 276 came mostly from the owner-side steps between ticks (answers.rs, listeners.rs, daemon/process.rs: +14) and the stablehand adapter; hear_between's 9 lines are since covered by a scenario asserting a tap is applied between ticks. What remains is 1-4 line rare branches in effect code (refusals, IO-failure messages, a proof's record failing, fallback arms), several flickering run to run; a test for each would only run them, not decide more."
+      "level": 365.0,
+      "reason": "The rise from 327 to 364 came with work moved beside the ticks and contained per checkout: a cut's finish recorded by a later tick (its re-queue when the store refuses the record is kept as a span: no fixture fails a store write), a tick's failures still retried beside it (failed_still's promotion/cut arms), idle work's start refused its turn, the work dir sweep's leftovers and a failed remove, and the daily lightbox notice. Since, scenarios assert what four spans decide: issue block's --until/--undo as the command line reads it, --distinct-from's parsing, each cause a goal's card names (which found and fixed a circle named as waiting for itself), a base moved outside merged with a regenerated record amended, and help refusing words that name no command. What stays is 1-3 line branches for an OS call that fails or a record the store refuses; a test would only run them."
     }
   ],
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 308,
-      "test_seconds": 447.934
+      "uncovered_lines": 330,
+      "test_seconds": 592.806
     }
   }
 }

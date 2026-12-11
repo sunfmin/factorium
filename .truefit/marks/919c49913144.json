@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The promotion that finds the base not an ancestor of the proving tip merges the base onto the tip, one merge commit (never a rebase, never a force), runs the fast gate then the slow steps on it, pushes proving to it, then fast-forwards the base to it, and records the base commit and the commits it brought in.",
+  "source": "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:22"
+}

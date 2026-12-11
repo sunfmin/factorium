@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The scenarios call the same `App` methods, with typed arguments ([ADR 0032](0032-tests-only-at-the-outermost-layer.md)).",
+  "source": "docs/adr/0067-a-command-is-an-app-method-not-a-request.md:16",
+  "why": "a description, a measurement, another tool's behaviour or a rejected option, not a promise of factorium's runs"
+}

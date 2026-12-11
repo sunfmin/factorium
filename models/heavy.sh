@@ -3,7 +3,7 @@
 # checks (`truefit model`, and the kept trace):
 #
 #   models/heavy.sh trace [<scenario> [<file>]]
-#       Runs one scenario (default: the settle one, whose run is kept in
+#       Runs one scenario (default: the one of starts by cost, whose run is kept in
 #       models/heavy-run.jsonl) with the queue's records kept as a trace
 #       (crates/factorium/tests/scenarios/fixture/trace.rs), and checks it
 #       against the model: `allowed`, or the first step it does not allow.
@@ -17,13 +17,13 @@ cd "$(dirname "$0")/.."
 
 case "${1:-}" in
   trace)
-    scenario=${2:-queue::beside_what_runs_asks_in_one_second_start_one_per_settled_reading}
+    scenario=${2:-queue::beside_what_runs_asks_in_one_second_start_while_their_costs_fit}
     file=${3:-models/heavy-run.jsonl}
     FACTORIUM_HEAVY_TRACE="$PWD/$file" cargo test -q -p factorium --test scenarios -- --exact "$scenario" >&2 || true
     truefit model heavy-run --trace "$file" | jq '.trace | del(.output)'
     ;;
   broken)
-    broken models/HeavyQueue.tla models/HeavyStarts.cfg models/HeavyCalm.cfg models/HeavyUrgent.cfg models/HeavyEnds.cfg models/HeavyRules.cfg models/HeavyResources.cfg models/HeavyRelease.cfg
+    broken models/HeavyQueue.tla models/HeavyStarts.cfg models/HeavyShort.cfg models/HeavyCalm.cfg models/HeavyUrgent.cfg models/HeavyEnds.cfg models/HeavyRules.cfg models/HeavyResources.cfg models/HeavyRelease.cfg
     ;;
   *)
     sed -n '2,12p' "$0"; exit 2 ;;

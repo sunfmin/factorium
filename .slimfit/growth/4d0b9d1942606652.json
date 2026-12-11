@@ -1,0 +1,10 @@
+{
+  "tree": "c0a0d77f6ac2a0385745337e677c9f7ef4a6b13d+d1fba762150c532c",
+  "lines": 218,
+  "serves": "factorium#797",
+  "considered": "The sweep of work dirs Orca lists (it never sees a directory that is no worktree), Git::dirty and Git::changes (they judge a worktree, which a leftover is not), and the run of failing ticks (it names no checkout)",
+  "reviewer": "codex:01a25791-5d7a-7241-ae47-15e46e16f12f:default",
+  "author": "claude-code:8e428446-6b88-54dd-aed9-6a2452c7a237:opus",
+  "cut": "In crates/factorium/src/idle.rs, start and return from the due-checkout loop on readiness, continue on a recorded checkout error, and return on an OK-but-not-ready result. Delete the temporary ready tuple. In crates/factorium/src/line.rs and crates/factorium/src/line/{cut,push}.rs, pass the tick’s existing lines buffer into cuts_finished and promotions_pushed, as landings already does, and delete both intermediate result vectors. In crates/factorium/tests/scenarios/fixture/fakes.rs, let the existing error builder take a custom message and reuse it for exhausted worktree names.",
+  "answer": "Made all three cuts"
+}

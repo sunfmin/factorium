@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The outside commits stay in the base's history, and reach it only through the gates; before, each outside move cost a merge issue and a worker's attempt.",
+  "source": "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:34"
+}

@@ -2,8 +2,8 @@
 //! target is a trend shown by `./gate.sh`, never a red, and a crate that
 //! keeps growing is a task its idle work files. Run on a copy of the repo's
 //! `gate.sh`, `checks.sh` and `lines.sh`, in a repo of one crate, with
-//! `cargo`, `slimfit`, `truefit`, `docfit` and the release scripts stubbed
-//! green so only the lines are measured.
+//! `cargo`, `slimfit`, `truefit`, `docfit`, the release scripts and
+//! `models/margin.sh` and its test stubbed green so only the lines are measured.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -22,6 +22,7 @@ fn repo() -> (PathBuf, PathBuf) {
         std::fs::copy(root.join(script), dir.join(script)).unwrap();
     }
     std::fs::create_dir_all(dir.join("packaging")).unwrap();
+    std::fs::create_dir_all(dir.join("models")).unwrap();
     for stub in [
         "stubs/cargo",
         "stubs/slimfit",
@@ -29,6 +30,8 @@ fn repo() -> (PathBuf, PathBuf) {
         "stubs/docfit",
         "packaging/release.sh",
         "packaging/release-test.sh",
+        "models/margin.sh",
+        "models/margin-test.sh",
     ] {
         std::fs::write(dir.join(stub), "#!/bin/sh\nexit 0\n").unwrap();
     }
@@ -37,7 +40,7 @@ fn repo() -> (PathBuf, PathBuf) {
     let (head, rest) = lines.split_once("cat <<'EOF'\n").expect("lines.sh's targets");
     let (_, tail) = rest.split_once("EOF\n").expect("the end of lines.sh's targets");
     std::fs::write(dir.join("lines.sh"), format!("{head}cat <<'EOF'\nweb 10\nEOF\n{tail}")).unwrap();
-    sh(&dir, &stubs, "chmod +x stubs/* packaging/* && git init -q && git add -A && git commit -qm specs");
+    sh(&dir, &stubs, "chmod +x stubs/* packaging/* models/* && git init -q && git add -A && git commit -qm specs");
     (dir, stubs)
 }
 

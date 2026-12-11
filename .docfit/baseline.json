@@ -41,9 +41,6 @@
   "crates/factorium/tests/scenarios/across.rs": {
     "local_refs": 3
   },
-  "crates/factorium/tests/scenarios/admission.rs": {
-    "local_refs": 2
-  },
   "crates/factorium/tests/scenarios/answers.rs": {
     "local_refs": 1
   },

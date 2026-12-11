@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A gate that names a resource with a probe never runs while it is down: its limit starts once it holds the resource (ADR 0011).",
+  "source": "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:51"
+}

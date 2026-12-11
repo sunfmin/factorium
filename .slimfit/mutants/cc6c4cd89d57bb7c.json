@@ -1,0 +1,37 @@
+{
+  "tree": "7ee102325e9e9fe03db2c9dbfdac84ee020265eb+d1fba762150c532c",
+  "picker": "codex:01a2549a-b91a-7500-8139-3884e1f6a3a8:default",
+  "author": "claude-code:74b04f0c-6bd9-5c95-9f7e-337965e2d602:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/notices.rs:332:9: replace App::next_digest -> i64 with 0",
+        "why": "The removed scenario checked the exact due timestamp, while the replacement only checks that reviews.next is a string, which an epoch timestamp still satisfies.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/feishu.rs:251:20: replace && with || in Feishu<'_>::call",
+        "why": "The inbox scenarios simulate Lightbox refusals, leaving room for a Feishu send whose transport status and response body disagree to be accepted.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:138:9: replace Notice::card -> bool with true",
+        "why": "The inbox scenarios check two kinds of card without exercising the distinction between cards and other notices.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/inbox.rs:44: the_inbox_card_goes_with_the_digest_a_line_a_project_and_a_quiet_one_only_on_monday",
+      "crates/factorium/tests/scenarios/inbox.rs:119: a_wait_of_inbox_quiet_exactly_is_not_quiet_two_days_read_in_days_and_the_quiet_card_falls_on_monday",
+      "crates/factorium/tests/scenarios/inbox.rs:183: text_items_waiting_are_counted_apart_from_the_pictures_and_an_older_lightbox_s_none_read_as_none",
+      "crates/factorium/tests/scenarios/inbox.rs:210: an_inbox_with_cards_is_told_by_them_one_without_by_its_pictures_and_none_to_look_at_is_left_out",
+      "crates/factorium/tests/scenarios/inbox.rs:239: a_look_says_its_project_s_cards"
+    ]
+  },
+  "added_lines": 63
+}

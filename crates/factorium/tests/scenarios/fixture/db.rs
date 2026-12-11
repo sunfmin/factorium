@@ -86,6 +86,24 @@ impl World {
         );
     }
 
+    /// Each human item's notice sent as a binary before each notice was kept it (ADR 0025):
+    /// its send by its key alone, never queued; no snapshot to read.
+    pub fn human_notices_kept_before_each_notice_was(&self) {
+        let db = self.sql();
+        let stripped = db
+            .execute(
+                "UPDATE events SET data = json_remove(data, '$.sent.notice') WHERE kind = 'NoticeSent' \
+                 AND json_extract(data, '$.key') LIKE 'human:%'",
+                [],
+            )
+            .unwrap();
+        let unqueued = db
+            .execute("DELETE FROM events WHERE kind = 'Queued' AND json_extract(data, '$.key') LIKE 'human:%'", [])
+            .unwrap();
+        assert!(stripped > 0 && unqueued > 0, "{stripped} sent, {unqueued} queued");
+        db.execute("DELETE FROM snapshots", []).unwrap();
+    }
+
     /// Each line has a snapshot kept by code `code` that says it last moved
     /// at `moved`, ms, and holds nothing.
     pub fn line_snapshots_kept_by(&self, code: &str, moved: i64) {
@@ -142,6 +160,15 @@ impl World {
         self.migrate(
             "UPDATE events SET data = json_remove(data, '$.why') WHERE kind = 'BlockedBy'; DELETE FROM snapshots;",
         );
+    }
+
+    /// Each issue as idle work filed it while it filed one a task: its one
+    /// `task`, of `kind`, its file the issue's title.
+    pub fn single_tasks_as_code_before_the_list_filed_them(&self, kind: &str) {
+        self.migrate(&format!(
+            "UPDATE events SET data = json_set(data, '$.task', json_object('kind', '{kind}', 'files', \
+             json_array(json_extract(data, '$.title')))) WHERE kind = 'IssueOpened'; DELETE FROM snapshots;"
+        ));
     }
 
     /// The kit as the code before factorium#291 set it, in place of its one
@@ -237,6 +264,18 @@ impl World {
                 [event.to_string(), format!("checkout/{stream}")],
             )
             .unwrap();
+    }
+
+    /// A newer binary's CLI call built the tracker: its checkpoint is of a
+    /// later version than the code running now.
+    pub fn a_newer_binary_built_the_tracker(&self) {
+        self.migrate("UPDATE checkpoints SET version = version + 1 WHERE projection = 'tracker';");
+    }
+
+    /// The version of the code that built the tracker.
+    pub fn tracker_version(&self) -> i64 {
+        let of = "SELECT version FROM checkpoints WHERE projection = 'tracker'";
+        self.sql().query_row(of, [], |r| r.get(0)).unwrap()
     }
 
     /// An event older code could not read, as a variant it did not know: a

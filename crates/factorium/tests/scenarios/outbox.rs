@@ -148,22 +148,18 @@ async fn a_message_an_unknown_dialog_takes_is_missed_and_its_worker_goes_to_the_
         let waiting = worker(&w.app).await;
         assert_eq!(waiting["status"], "waiting", "{kind:?}: not 30 min of silence");
         let why = waiting["why"].as_str().unwrap();
-        let what = if matches!(kind, Kind::Restart) { "stuck" } else { "did not reach" };
-        assert!(why.contains(what), "{kind:?}: {why}");
-        if !matches!(kind, Kind::Restart) {
-            assert!(why.contains("Enter to confirm"), "{kind:?}: {why}");
-        }
+        // A restart sets it working first: missed, it waits again on why.
+        assert!(why.contains("did not reach") && why.contains("Enter to confirm"), "{kind:?}: {why}");
         // Who it was from, in its own words.
         let from = match kind {
-            Kind::Tell => "the watch's word did not reach it",
+            Kind::Tell | Kind::Restart => "the watch's word did not reach it",
             Kind::Comment => "a comment on its issue did not reach it",
             Kind::Red => "factorium's word did not reach it",
-            Kind::Restart => "",
         };
         assert!(why.starts_with(from), "{kind:?}: {why}");
         match kind {
             Kind::Tell | Kind::Comment => assert_eq!(said["delivery"], "missed", "{kind:?}"),
-            Kind::Restart => assert_eq!(said["resumed"], false, "{kind:?}: it waits on"),
+            Kind::Restart => assert_eq!(said["resumed"], false, "{kind:?}: it waits again"),
             Kind::Red => {}
         }
     }

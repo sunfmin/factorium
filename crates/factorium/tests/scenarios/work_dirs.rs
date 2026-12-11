@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use factorium_host::Orca;
 use serde_json::Value;
 
-use crate::fixture::{STUCK, World, until_file, worker};
+use crate::fixture::{STUCK, World, bounded, until_file, worker};
 
 /// How the comment of a work dir factorium made ends, before its maker's pid.
 const MARK: &str = "factorium removes it when this ends (pid ";
@@ -93,8 +93,14 @@ async fn a_promotion_runs_in_a_work_dir_named_for_its_tip_removed_once_it_promot
     let landed = t.landed[0]["commit"].as_str().expect("#1 lands").to_string();
     let name = format!("promotion web {}", &landed[..7]);
     runs_in_one(&w, &dir, &name, &format!("promotion of web: its gate run on the proving tip {}", &landed[..7])).await;
+    // A directory named as its work dir, no worktree yet: the promotion may be making it.
+    let making = w.dir.join("worktrees/promotion-web-17");
+    std::fs::create_dir(&making).unwrap();
+    w.tick_alone().await;
+    assert!(making.exists(), "left while the promotion runs");
     let did = ends_with_none(&w, &dir).await;
     assert!(did.iter().any(|d| d["promoted"] == "web"), "{did:?}");
+    assert!(!making.exists(), "swept once no promotion runs");
 }
 
 #[tokio::test]
@@ -221,4 +227,265 @@ async fn a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_
     w.tick_alone().await;
     w.lands("web", 2, "b").await;
     assert!(kept.is_file());
+}
+
+/// What Orca says once every path of the name `slug` is taken.
+fn no_path(slug: &str) -> String {
+    format!("Could not find an available worktree path for \"{slug}\"")
+}
+
+#[tokio::test]
+async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_names_it() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.checkout("api").await;
+    w.kit().await;
+    for c in ["web", "api"] {
+        w.app.issue_add(c, "a", "body", false, &[]).await.unwrap();
+        w.tick().await;
+    }
+    for c in ["web", "api"] {
+        w.done(&w.worker_on(c, 1).await, "a", "x").await;
+    }
+    let taken = w.names_taken("landing-web");
+    // Both are merged beside the ticks; the next tick finds web's had no work dir.
+    w.tick_alone().await;
+    assert!(w.app.stackings_ended().await);
+    w.app.issue_add("api", "b", "body", false, &[]).await.unwrap();
+    let t = w.tick_alone().await;
+    let line = t.line().expect("logged");
+    assert!(line.contains("Could not find an available worktree path"), "in the tick's record: {line}");
+    assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some("api#2".into()), "{t:?}");
+    let doctor = w.doctor().await;
+    let landing = doctor["landing"].as_array().unwrap();
+    let api = landing.iter().find(|l| l["issue"] == "api#1").expect("api#1 is landing");
+    assert_eq!(api["stack"]["depth"], 1, "its gate is asked for in the same tick: {api}");
+    let found = w.finding("failing:web").await.expect("doctor names web");
+    let what = found["what"].as_str().unwrap();
+    assert!(what.contains("web") && what.contains("landing") && what.contains(&no_path("landing-web")), "{what}");
+    assert_eq!(w.finding("failing:api").await, None);
+
+    // While it is tried again beside the ticks, it stands.
+    w.tick_alone().await;
+    assert!(w.finding("failing:web").await.is_some(), "it stands while the next try runs");
+    let t = w.until_landed().await;
+    assert_eq!(t.landed[0]["landed"], "api#1", "{:?}", t.landed);
+
+    // It stands too beside a failure of api's own, each tick's: one of two ticks tries web again.
+    w.done(&w.worker_on("api", 2).await, "b", "x").await;
+    let (remote, away) = (w.dir.join("remotes/api.git"), w.dir.join("remotes/away.git"));
+    std::fs::rename(&remote, &away).unwrap();
+    for _ in 0..2 {
+        w.app.stackings_ended().await;
+        w.tick_alone().await;
+        let keys = w.finding_keys().await;
+        assert!(["failing:api", "failing:web"].iter().all(|k| keys.iter().any(|f| f == k)), "{keys:?}");
+    }
+    std::fs::rename(&away, &remote).unwrap();
+
+    taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    // api#2 may land before it.
+    while !w.until_landed().await.landed.iter().any(|l| l["landed"] == "web#1") {}
+    assert_eq!(w.finding("failing:web").await, None, "gone once its landing is stacked");
+}
+
+#[tokio::test]
+async fn idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start() {
+    let w = World::new();
+    w.kit().await;
+    for c in ["api", "web"] {
+        let path = w.checkout(c).await;
+        let _ = std::fs::remove_dir_all(w.dir.join("by-hand"));
+        w.land_by_hand(c, "factorium.toml", "[idle]\nsteps = [\"true\"]\nevery = 3600\nlimit = 60\n");
+        w.git(&path, &["fetch", "-q", "origin"]).unwrap();
+    }
+    w.names_taken("idle-api");
+    let t = w.tick_alone().await;
+    assert!(t.idle.iter().any(|v| v["idle"] == "web" && v["started"] == true), "{t:?}");
+    let found = w.finding("failing:api").await.expect("doctor names api");
+    assert!(found["what"].as_str().unwrap().contains(&no_path("idle-api")), "{found}");
+}
+
+/// `web`, whose base ignores `.slimfit/out/`, one landing landed: where its work dir was.
+async fn landed_once(w: &World) -> PathBuf {
+    let web = w.checkout("web").await;
+    w.kit().await;
+    let by_hand = w.push_by_hand("web", "main", ".gitignore", ".slimfit/out/\n");
+    w.git(&by_hand, &["push", "-q", "origin", "main:proving"]).unwrap();
+    w.git(&web, &["fetch", "-q", "origin"]).unwrap();
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    w.lands("web", 1, "a").await;
+    let at = w.dir.join("worktrees/landing-web");
+    assert!(w.host.orca.removed.lock().unwrap().contains(&at) && !at.exists(), "removed once it landed");
+    at
+}
+
+/// A process its gate left running writes `file` at the path of a work dir removed, `at`.
+fn comes_back(at: &Path, file: &str) {
+    let file = at.join(file);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "x").unwrap();
+}
+
+#[tokio::test]
+async fn a_removed_work_dir_whose_path_comes_back_with_only_ignored_files_is_swept() {
+    let w = World::new();
+    let at = landed_once(&w).await;
+    let numbered = at.with_file_name("landing-web-2-17");
+    for d in [&at, &numbered] {
+        comes_back(d, ".slimfit/out/a.profraw");
+    }
+    let t = w.tick_alone().await;
+    assert!(!at.exists() && !numbered.exists(), "{:?}", t.work_dirs);
+    let removed: Vec<_> = t.work_dirs.iter().filter(|d| d["removed"] == true).map(|d| d["path"].clone()).collect();
+    assert_eq!(removed, [at.display().to_string(), numbered.display().to_string()], "{:?}", t.work_dirs);
+}
+
+#[tokio::test]
+async fn a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_or_another_name_is_left() {
+    let w = World::new();
+    let at = landed_once(&w).await;
+    comes_back(&at, ".slimfit/out/a.profraw");
+    comes_back(&at, ".slimfit/notes.txt");
+    // A worktree of the repo Orca does not list, all its own files ignored or tracked.
+    let live = at.with_file_name("landing-web-2");
+    w.git(&w.dir.join("repos/web"), &["worktree", "add", "-q", "--detach", &live.to_string_lossy()]).unwrap();
+    // Not named as a work dir is, or named as one of `web-3`, whose ignore rules are its own.
+    w.checkout("web-3").await;
+    let others =
+        ["landing-web-old", "landing-webby", "landing-web-2-3-4", "landing-web-3"].map(|n| at.with_file_name(n));
+    others.iter().for_each(|d| comes_back(d, ".slimfit/out/a.profraw"));
+    let t = w.tick_alone().await;
+    assert_eq!(t.work_dirs, Vec::<Value>::new());
+    assert!(at.join(".slimfit/out/a.profraw").exists(), "left whole");
+    assert!(live.join("README").exists() && others.iter().all(|d| d.exists()));
+    let keys: Vec<String> = w.finding_keys().await.into_iter().filter(|k| k.starts_with("work_dir:")).collect();
+    assert_eq!(keys, [format!("work_dir:{}", at.display())]);
+    let found = w.finding(&keys[0]).await.unwrap();
+    assert!(found["what"].as_str().unwrap().contains(".slimfit/notes.txt"), "{found}");
+}
+
+/// What is in the data directory's trash now: ended work dirs whose files wait to be deleted.
+fn trash(w: &World) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(w.data().trash()).into_iter().flatten().flatten();
+    entries.map(|e| e.path()).collect()
+}
+
+/// Orca's removal by identity of a tree whose dir is `named` holds until the scenario sends on
+/// what this answers; the other, its selector once it starts.
+fn removal_held(w: &World, named: &'static str) -> (std::sync::mpsc::Receiver<String>, std::sync::mpsc::Sender<()>) {
+    let (started, starts) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = std::sync::Mutex::new(released);
+    *w.host.orca.while_removing.lock().unwrap() = Some(Box::new(move |sel: &str| {
+        if sel.starts_with("identity:") && sel.contains(named) {
+            let _ = started.send(sel.to_string());
+            let _ = released.lock().unwrap().recv();
+        }
+    }));
+    (starts, release)
+}
+
+/// Seen 2026-12-11: deleting a Swift gate's `.build` (25k files) as a landing's work dir ended
+/// held a tick 58 s. Its end in the tick only sets it aside; its removal through Orca and its
+/// delete run beside the ticks, and the ticks go on while they take.
+#[tokio::test]
+async fn a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_go_on() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let (starts, release) = removal_held(&w, "landing-web");
+    one_done(&w).await;
+    w.gated().await;
+    let at = line_dirs(&w).into_iter().map(|(p, ..)| p).next().expect("its work dir");
+    // Each tick ends however long the removal takes: the finish, then the push, then it lands.
+    let landed = w.until_landed().await;
+    assert!(landed.landed.iter().any(|l| l["landed"] == "web#1"), "{:?}", landed.landed);
+    let removing = starts.try_recv().expect("its removal through Orca runs");
+    assert!(removing.starts_with("identity:"), "by its identity, never its path: {removing}");
+    assert!(!at.exists(), "its path is free at once");
+    let aside = trash(&w);
+    assert_eq!(aside.len(), 1, "its files wait in the trash: {aside:?}");
+    // Every removal from now on ends at once: a promotion's work dir may follow it.
+    *w.host.orca.while_removing.lock().unwrap() = None;
+    release.send(()).unwrap();
+    bounded("its removal ending", w.app.beside_ended()).await;
+    let t = w.tick_alone().await;
+    assert!(!t.work_dirs.iter().any(|d| d["error"].is_string()), "nothing failed: {:?}", t.work_dirs);
+    assert!(!aside[0].exists(), "its files are deleted");
+    assert!(!line_dirs(&w).iter().any(|(p, ..)| *p == at), "Orca forgot it");
+    let repo = w.dir.join("repos").join("web");
+    let registered = w.git(&repo, &["worktree", "list", "--porcelain"]).unwrap();
+    assert!(!registered.contains("landing-web"), "git forgot it: {registered}");
+}
+
+#[tokio::test]
+async fn a_work_dir_whose_delete_fails_is_left_in_the_trash_and_the_sweep_deletes_it() {
+    let w = World::new();
+    let dir = w.dir.join("long");
+    std::fs::create_dir_all(&dir).unwrap();
+    // The fast gate leaves a directory nothing may delete from, until the scenario allows it.
+    declares(&w, &dir, "[gate]\nfast = \"mkdir -p junk/locked && touch junk/locked/f && chmod 555 junk/locked\"\n")
+        .await;
+    one_done(&w).await;
+    w.gated().await;
+    w.until_landed().await;
+    // The tick after its delete failed names it, and deletes it again.
+    let failed = bounded("its delete failing", async {
+        loop {
+            bounded("its removal ending", w.app.beside_ended()).await;
+            let t = w.tick_alone().await;
+            if let Some(f) = t.work_dirs.iter().find(|d| d["error"].is_string()).cloned() {
+                return (f, t.work_dirs);
+            }
+            tokio::time::sleep(crate::fixture::LOOK).await;
+        }
+    })
+    .await;
+    let (f, swept) = failed;
+    let left = PathBuf::from(f["trash"].as_str().unwrap());
+    assert!(left.exists(), "its files stay in the trash: {f}");
+    assert!(swept.iter().any(|d| d["trash"] == f["trash"] && d["deleting"] == true), "{swept:?}");
+    assert_eq!(line_dirs(&w), Vec::new(), "Orca forgot it");
+    std::fs::set_permissions(left.join("junk/locked"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    // A sweep after its last failed try hands it to a delete that can.
+    bounded("the sweep deleting it", async {
+        while left.exists() {
+            w.app.beside_ended().await;
+            w.tick_alone().await;
+            w.app.beside_ended().await;
+        }
+    })
+    .await;
+    assert_eq!(trash(&w), Vec::<PathBuf>::new());
+}
+
+/// Seen 2026-12-11: removing a landed agent-cli worker's worktree (its `target`, tens of thousands
+/// of files) held a tick 67.7 s. A landed worker's worktree is set aside in the tick and removed
+/// beside it, its branch forgotten once it is.
+#[tokio::test]
+async fn a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_which_go_on() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let (starts, release) = removal_held(&w, "web-1-1");
+    one_done(&w).await;
+    let tree = crate::fixture::worktree(&worker(&w.app).await);
+    w.gated().await;
+    let landed = w.until_landed().await;
+    assert!(landed.landed.iter().any(|l| l["landed"] == "web#1"), "{:?}", landed.landed);
+    // The tick that landed it ended while its worktree's removal runs.
+    starts.recv_timeout(STUCK).expect("its worktree's removal through Orca runs");
+    assert!(!tree.exists(), "its path is free at once");
+    *w.host.orca.while_removing.lock().unwrap() = None;
+    release.send(()).unwrap();
+    bounded("its removal ending", w.app.beside_ended()).await;
+    let repo = w.dir.join("repos").join("web");
+    let branches = w.git(&repo, &["branch", "--list", "factorium/web-1-1"]).unwrap();
+    assert_eq!(branches, "", "its branch is forgotten once it is removed");
+    let registered = w.git(&repo, &["worktree", "list", "--porcelain"]).unwrap();
+    assert!(!registered.contains("web-1-1"), "git forgot it: {registered}");
+    let t = w.tick_alone().await;
+    assert!(!t.work_dirs.iter().any(|d| d["error"].is_string()), "nothing failed: {:?}", t.work_dirs);
 }

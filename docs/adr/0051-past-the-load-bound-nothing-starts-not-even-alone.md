@@ -1,6 +1,6 @@
 # 51. Past the load bound nothing starts, not even alone
 
-Status: accepted
+Status: superseded by [ADR 0059](0059-the-heavy-queue-starts-by-learned-cost.md)
 
 ## Context
 

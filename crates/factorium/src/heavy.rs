@@ -10,12 +10,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use factorium_domain::admission;
 use factorium_domain::heavy::{
-    Ask, Begin, End, EndHeavy, Ends, Enqueue, EnqueueHeavy, Entry, Heavy, HeavyEvent, HostLoad, Loads, NoteRules,
-    NoteRun, Outcome, Queue, Reading, Rules, Runs, StartHeavy, Window, queue_id,
+    Ask, Asker, Begin, End, EndHeavy, Ends, Enqueue, EnqueueHeavy, Entry, Heavy, HeavyEvent, HostLoad, LineJob, Loads,
+    NoteRules, NoteRun, Outcome, Queue, Reading, Rules, Runs, StartHeavy, Used, Window, cost, queue_id, short,
 };
-use factorium_domain::settings::Time;
+use factorium_domain::settings::{Settings, Time};
+use factorium_domain::tracker;
+use factorium_domain::worker::{Status, Workers};
 use factorium_host::{PLACE, Priority, Ran, run};
 use factum::Uuid;
 
@@ -32,12 +33,9 @@ const POLL: u64 = 500;
 /// its priority (docs/adr/0010-admission-and-the-heavy-queue.md), limit and env.
 pub(crate) struct Job<'a> {
     what: String,
-    worker: Option<Uuid>,
-    /// Asked by a program of the owner's that is not a worker.
-    program: bool,
-    /// When the line move it is for passes its bound, ms: past then, it
-    /// goes ahead of workers' waiting entries.
-    bound_at: Option<i64>,
+    /// The command its cost is learned as: the same in the same checkout.
+    costs_as: String,
+    asker: Asker,
     dir: &'a Path,
     steps: &'a [String],
     env: Vec<(String, String)>,
@@ -47,13 +45,8 @@ pub(crate) struct Job<'a> {
     priority: Priority,
     /// The resources it asks for, all at once (none: the host).
     resources: Vec<String>,
-    /// A worker's hold across commands, `hold_for` ms by its declaration:
-    /// granted, it runs nothing and stays held after its waiter answers.
-    hold_for: Option<i64>,
-    /// The daily window a hold starts in.
-    window: Option<Window>,
-    /// The worker whose landing this gate is.
-    lands: Option<Uuid>,
+    /// Run by hand: short, it passes the line ([`Queue::passes`]).
+    by_hand: bool,
 }
 
 /// How a command run by hand runs: at background priority, and the
@@ -66,73 +59,77 @@ pub struct Exclusive {
 }
 
 impl<'a> Job<'a> {
-    /// A gate's `steps` in `dir`, each within `limit` s from its start, holding `resources` (none:
-    /// the host): what a gate compares, at normal priority.
-    pub(crate) fn gate(what: String, dir: &'a Path, steps: &'a [String], limit: u64, resources: Vec<String>) -> Self {
-        Job { resources, ..Job::new(what, dir, steps, Duration::from_secs(limit), Priority::Normal) }
+    /// A gate's `steps` in `dir` for `asker` (a line move, a landing or a worker's gate), labelled
+    /// `what`, each within `limit` s from its start, holding `resources` (none: the host): what a
+    /// gate compares, at normal priority.
+    pub(crate) fn gate(
+        asker: Asker,
+        what: String,
+        dir: &'a Path,
+        steps: &'a [String],
+        limit: u64,
+        resources: Vec<String>,
+    ) -> Self {
+        Job { resources, ..Job::new(asker, what, dir, steps, Duration::from_secs(limit), Priority::Normal) }
     }
-    /// A cut's `steps` of `version` in its clone `dir`, each within `limit` s: in the background.
-    pub(crate) fn cut(what: String, dir: &'a Path, steps: &'a [String], version: &str, limit: u64) -> Self {
+    /// The cut of `checkout`, due by `bound_at`: its `steps` of `version` in its clone `dir`, each
+    /// within `limit` s, in the background.
+    pub(crate) fn cut(
+        checkout: &str,
+        bound_at: Option<i64>,
+        dir: &'a Path,
+        steps: &'a [String],
+        version: &str,
+        limit: u64,
+    ) -> Self {
         let env = vec![("FACTORIUM_VERSION".to_string(), version.to_string())];
-        Job { env, ..Job::new(what, dir, steps, Duration::from_secs(limit), Priority::Background) }
+        let asker = Asker::Line { checkout: checkout.into(), job: LineJob::Cut, bound_at };
+        let what = LineJob::Cut.label(checkout);
+        Job { env, ..Job::new(asker, what, dir, steps, Duration::from_secs(limit), Priority::Background) }
     }
-    /// A command run by hand (`worker exclusive`), within four hold bounds of `hold_ms`, a minute
-    /// at least: at a gate's priority, or `background` for work whose time no gate compares.
-    pub(crate) fn exclusive(what: String, dir: &'a Path, steps: &'a [String], hold_ms: i64, how: Exclusive) -> Self {
+    /// A command run by hand for `asker` (`worker exclusive`, `heavy run`), its cost learned as
+    /// `costs_as`, within four hold bounds of `hold_ms`, a minute at least: at a gate's priority,
+    /// or `background` for work whose time no gate compares.
+    pub(crate) fn exclusive(asker: Asker, steps: &'a [String], dir: &'a Path, hold_ms: i64, how: Exclusive) -> Self {
         let limit = 4 * Duration::from_millis(hold_ms.max(60_000) as u64);
         let priority = if how.background { Priority::Background } else { Priority::Normal };
-        Job { resources: how.resources, ..Job::new(what, dir, steps, limit, priority) }
+        let job = Job::new(asker, steps[0].clone(), dir, steps, limit, priority);
+        Job { resources: how.resources, by_hand: true, ..job }
     }
-    /// A worker's hold of `resources` across commands, for `hold_for` ms: it runs no step.
-    pub(crate) fn hold(resources: Vec<String>, hold_for: i64, window: Option<Window>, dir: &'a Path) -> Self {
+    /// `worker`'s hold of `resources` across commands, for `hold_for` ms, starting inside `window`:
+    /// it runs no step.
+    pub(crate) fn hold(
+        worker: Uuid,
+        resources: Vec<String>,
+        hold_for: i64,
+        window: Option<Window>,
+        dir: &'a Path,
+    ) -> Self {
         let what = format!("hold of {}", resources.join(" and "));
-        let job = Job::new(what, dir, &[], Duration::ZERO, Priority::Normal);
-        Job { resources, hold_for: Some(hold_for), window, ..job }
+        let asker = Asker::Hold { worker, hold_for, window };
+        Job { resources, ..Job::new(asker, what, dir, &[], Duration::ZERO, Priority::Normal) }
     }
-    /// Idle work's `steps` in its clone `dir`, all within `limit` s on the app's clock: in the background.
-    pub(crate) fn idle(what: String, dir: &'a Path, steps: &'a [String], limit: u64) -> Self {
-        Job { whole: true, ..Job::new(what, dir, steps, Duration::from_secs(limit), Priority::Background) }
+    /// `checkout`'s idle work: its `steps` in its clone `dir`, all within `limit` s on the app's
+    /// clock, in the background.
+    pub(crate) fn idle(checkout: &str, dir: &'a Path, steps: &'a [String], limit: u64) -> Self {
+        let (asker, what) = (Asker::Idle { checkout: checkout.into() }, factorium_domain::idle::job(checkout));
+        Job { whole: true, ..Job::new(asker, what, dir, steps, Duration::from_secs(limit), Priority::Background) }
     }
-    /// The job of a program of the owner's that is not a worker: it yields as a worker's does.
-    pub(crate) fn of_program(self) -> Self {
-        Job { program: true, ..self }
+    /// The job, its cost learned as the command `costs_as`.
+    pub(crate) fn costs_as(self, costs_as: String) -> Self {
+        Job { costs_as, ..self }
     }
-    /// The fast gate of `worker`'s landing: no entry of the worker's own.
-    pub(crate) fn landing(self, worker: Option<Uuid>) -> Self {
-        Job { lands: worker, ..self }
+    fn new(
+        asker: Asker,
+        what: String,
+        dir: &'a Path,
+        steps: &'a [String],
+        limit: Duration,
+        priority: Priority,
+    ) -> Self {
+        let (env, resources, whole, by_hand) = (Vec::new(), Vec::new(), false, false);
+        Job { costs_as: what.clone(), what, asker, dir, steps, env, limit, whole, priority, resources, by_hand }
     }
-    /// The job for `worker`, or for a line move due by `bound_at`.
-    pub(crate) fn of(self, worker: Option<Uuid>, bound_at: Option<i64>) -> Self {
-        Job { worker, bound_at, ..self }
-    }
-    fn new(what: String, dir: &'a Path, steps: &'a [String], limit: Duration, priority: Priority) -> Self {
-        let env = Vec::new();
-        let (worker, bound_at, resources, hold_for, window, lands) = (None, None, Vec::new(), None, None, None);
-        let (program, whole) = (false, false);
-        Job {
-            what,
-            worker,
-            program,
-            bound_at,
-            dir,
-            steps,
-            env,
-            limit,
-            whole,
-            priority,
-            resources,
-            hold_for,
-            window,
-            lands,
-        }
-    }
-}
-
-/// Who runs a command by hand: a worker (`worker exclusive`; `None` outside a worker's session),
-/// or a program of the owner's that is not a worker (`heavy run`), whose entry yields as a worker's.
-pub(crate) enum Asker {
-    Worker(Option<Uuid>),
-    Program,
 }
 
 /// How a job takes its turn.
@@ -221,6 +218,12 @@ fn outcome(rans: &[Ran]) -> Option<Outcome> {
     })
 }
 
+/// What `rans`, a run's steps, took; none: no step ran, or one was not measured.
+fn used(rans: &[Ran]) -> Option<Used> {
+    let cpu_ms = rans.iter().map(|r| r.cpu_ms).sum::<Option<u64>>()?;
+    (!rans.is_empty()).then(|| Used { cpu_ms, took_ms: rans.iter().map(|r| r.took_ms).sum() })
+}
+
 impl App {
     /// Runs a program of the owner's command `cmd` in `dir` through the queue, as a worker's
     /// `worker exclusive` runs: at a gate's priority, or `background`'s.
@@ -243,18 +246,20 @@ impl App {
         }))
     }
 
-    /// Runs `cmd` in `dir` by hand for `asker`, waiting for its turn, all its resources at once:
-    /// within four hold bounds, at a gate's priority or `background`'s. Answers how it ran. A
-    /// resource the host's settings do not declare is refused.
+    /// Runs `cmd` in `dir` by hand for `asker` (a worker's command, or a program's), waiting for
+    /// its turn, all its resources at once: within four hold bounds, at a gate's priority or
+    /// `background`'s. Answers how it ran. A resource the host's settings do not declare is refused.
     pub(crate) async fn exclusive(&self, asker: Asker, dir: &Path, cmd: &str, how: Exclusive) -> Answer {
         let settings = self.settings().await?;
         settings.slots(&how.resources).map_err(|m| Refusal::new("unknown_resource", m))?;
         let (hold_ms, steps) = (settings.ms(Time::HoldBound), [cmd.to_string()]);
-        let job = Job::exclusive(cmd.into(), dir, &steps, hold_ms, how);
-        let job = match asker {
-            Asker::Worker(worker) => job.of(worker, None),
-            Asker::Program => job.of_program(),
+        // The same command costs alike in every worktree of a checkout; asked by no worker, in its directory.
+        let place = match asker.worker() {
+            Some(w) => self.state::<Workers>(w).await?.started.map(|s| s.checkout),
+            None => None,
         };
+        let costs_as = format!("{cmd} in {}", place.unwrap_or_else(|| dir.display().to_string()));
+        let job = Job::exclusive(asker, &steps, dir, hold_ms, how).costs_as(costs_as);
         let Done { mut rans, load, .. } = self.heavy(job, Turn::Wait).await?.waited();
         let ran = rans.pop().expect("one step");
         Ok(
@@ -282,10 +287,11 @@ impl App {
         let dir = std::env::temp_dir();
         let offset = self.clock.offset_min(self.now());
         let window = between.map(|(from, to)| Window { from, to, offset });
-        let job = Job::hold(resources.to_vec(), hold_for, window, &dir).of(Some(worker), None);
+        let job = Job::hold(worker, resources.to_vec(), hold_for, window, &dir);
         self.heavy(job, Turn::Wait).await?;
         let q = self.state::<Heavy>(queue_id()).await?;
-        let mine = q.running().find(|e| e.is_hold() && e.ask.worker == Some(worker) && e.ask.resources == resources);
+        let mine =
+            q.running().find(|e| e.is_hold() && e.ask.asker.worker() == Some(worker) && e.ask.resources == resources);
         let held = mine.map(factorium_domain::heavy::Holding::from);
         Ok(serde_json::json!({ "resources": resources, "held": held }))
     }
@@ -296,7 +302,7 @@ impl App {
     pub async fn worker_release(&self, worker: Uuid, name: &str) -> Answer {
         let q = self.state::<Heavy>(queue_id()).await?;
         let mine: Vec<_> =
-            q.running().filter(|e| e.is_hold() && e.ask.worker == Some(worker) && e.asks_for(name)).collect();
+            q.running().filter(|e| e.is_hold() && e.ask.asker.worker() == Some(worker) && e.asks_for(name)).collect();
         if mine.is_empty() {
             return Err(Refusal::new("not_held", format!("you hold no {name}")));
         }
@@ -366,7 +372,7 @@ impl App {
             self.beside_add(Work::Heavy(Beside(run, of)));
             return Ok(Took::Beside);
         }
-        if job.hold_for.is_some() {
+        if job.asker.hold_for().is_some() {
             // Granted: it is held until released, or its worker ends.
             return Ok(Took::Ran(Done::default()));
         }
@@ -410,10 +416,9 @@ impl App {
     /// execs the binary Homebrew links now, as the same pid, keeping its
     /// entry `id`; answers why not if it cannot.
     fn as_installed(&self, id: Uuid, stale: Refusal) -> Refusal {
-        use std::os::unix::process::CommandExt;
         let _ = self.linked();
         let Some(link) = self.swapped(true) else { return stale };
-        let e = std::process::Command::new(&link).args(std::env::args_os().skip(1)).env(PLACE, id.to_string()).exec();
+        let e = crate::host::procs::exec(&link, std::env::args_os().skip(1), (PLACE, &id.to_string()));
         Refusal::new("stale", format!("{}; and exec {}: {e}", stale.message, link.display()))
     }
 
@@ -506,7 +511,7 @@ impl App {
         for e in q.running().filter(|e| e.asks().iter().any(|r| *r != factorium_domain::heavy::HOST)) {
             if !e.is_hold() && !alive(e.ask.pid) {
                 gone.push((e.ask.id, "its waiter died"));
-            } else if let Some(w) = e.ask.worker
+            } else if let Some(w) = e.ask.asker.worker()
                 && self.worker_ended(w).await?
             {
                 gone.push((e.ask.id, "its worker ended"));
@@ -528,7 +533,6 @@ impl App {
 
     /// Whether worker `w` has ended.
     async fn worker_ended(&self, w: Uuid) -> Answer<bool> {
-        use factorium_domain::worker::{Status, Workers};
         Ok(self.state::<Workers>(w).await?.status == Status::Ended)
     }
 
@@ -552,9 +556,12 @@ impl App {
         if let (Some(Outcome::Red | Outcome::TimedOut), Some(from), Ok(rans)) = (outcome, started_at, &mut rans)
             && let Some(last) = rans.last_mut()
         {
-            last.tail.push_str(&factorium_domain::memguard::said(&self.kills(from, self.now())));
+            let now = self.now();
+            let kills = self.host.memguard().kills(from, now, self.clock.offset_min(now));
+            last.tail.push_str(&factorium_domain::memguard::said(&kills));
         }
-        let load = self.end_heavy(End { id, outcome, ..End::default() }).await?;
+        let load =
+            self.end_heavy(End { id, outcome, used: rans.as_deref().ok().and_then(used), ..End::default() }).await?;
         rans.map(|rans| Done { rans, load, started_at })
     }
 
@@ -589,31 +596,40 @@ impl App {
         let settings = self.settings().await?;
         // Queued, or asked again under these rules (heavy.queue does nothing if it is so
         // queued): a binary that execed in its place keeps its entry.
-        let (what, worker, program, bound_at) = (job.what.clone(), job.worker, job.program, job.bound_at);
-        let (keep, rules) = (settings.ms(Time::HeavyKeep), self.rules.clone());
-        let (resources, hold_for, window, lands) = (job.resources.clone(), job.hold_for, job.window, job.lands);
-        let slots = settings.slots(&resources).map_err(|m| Refusal::new("unknown_resource", m))?;
+        let slots = settings.slots(&job.resources).map_err(|m| Refusal::new("unknown_resource", m))?;
         // Its issue's mark as it is now, at every ask: an edit reaches an entry that waits.
-        let urgent = match worker.or(lands) {
+        let urgent = match job.asker.of() {
             Some(w) => self.urgent_worker(w).await?,
             None => false,
         };
-        let ask =
-            Ask { id, what, pid, worker, program, bound_at, rules, resources, slots, hold_for, window, lands, urgent };
-        let ask = Enqueue { ask, keep };
-        self.submit::<EnqueueHeavy>(ask).await?;
-        // Stamped before the host is read: a start after it is not in it.
-        let read_at = self.now();
-        let reading = crate::load::Load::queue(&*self.host);
-        let (room, idle) = (admission::room(&reading, &settings), admission::idle(&reading, &settings));
-        let calm = admission::calm(&reading, &settings);
-        let (settle, settle_idle) = (settings.ms(Time::HeavySettle), settings.ms(Time::HeavySettleIdle));
-        let (rules, order, wait) = (self.rules.clone(), settings.order(), settings.ms(Time::QueueWaitBound));
-        let at = Reading { read_at, settle, settle_idle, idle, wait, order };
-        let load = Some(HostLoad::from(&reading));
+        // Learned once, as it is queued: an entry keeps the cost, and whether it is short, it came with.
+        let used = if q.holds(id) { Vec::new() } else { self.rows(tracker::used_by(&job.costs_as)).await? };
+        let (cost, short) = (cost(&used), job.by_hand && short(&used));
+        let ask = Ask {
+            id,
+            what: job.what.clone(),
+            pid,
+            asker: job.asker.clone(),
+            rules: self.rules.clone(),
+            resources: job.resources.clone(),
+            slots,
+            urgent,
+            costs_as: Some(job.costs_as.clone()),
+            cost,
+            short,
+        };
+        self.submit::<EnqueueHeavy>(Enqueue { ask, keep: settings.ms(Time::HeavyKeep) }).await?;
+        let (at, rules) = (self.queue_reading(settings), self.rules.clone());
         // Held, the ask records only a change of the kind of reason it waits for.
-        let events = self.decide::<StartHeavy>(Begin { id, room, calm, at, rules, load }).await?;
-        Ok(events.iter().any(|e| matches!(factorium_domain::tracker::decode(e), Ok(HeavyEvent::HeavyStarted { .. }))))
+        let events = self.decide::<StartHeavy>(Begin { id, at, rules }).await?;
+        Ok(events.iter().any(|e| matches!(tracker::decode(e), Ok(HeavyEvent::HeavyStarted { .. }))))
+    }
+
+    /// The host's reading as the queue is asked with it, under `settings`.
+    fn queue_reading(&self, settings: Settings) -> Reading {
+        // Stamped before the host is read: a start after it is not in it.
+        let at = self.now();
+        Reading { host: crate::load::Load::queue(&*self.host), at, settings }
     }
 
     /// Runs the started `id`'s steps, noting the session each runs in, and
@@ -667,8 +683,9 @@ impl App {
         }
         let q = self.state::<Heavy>(queue_id()).await?;
         // The host's room, as a start reads it: an urgent entry with room starts, and cuts nothing short.
-        let room = admission::room(&crate::load::Load::queue(&*self.host), &self.settings().await?);
-        let ends = q.ends(r.id, self.now(), r.hold_ms, r.yields, room).or((r.yields && busy).then_some(Ends::GaveWay));
+        let at = self.queue_reading(self.settings().await?);
+        let ends = q.ends(r.id, self.now(), r.hold_ms, r.yields, &at);
+        let ends = ends.or((r.yields && busy).then_some(Ends::GaveWay));
         // Steps that ended on their own keep how they ran: the halt cuts nothing that ended.
         let ends = ends.filter(|e| *e != Ends::Halted || !r.run.is_ended());
         r.why = r.why.or(ends);

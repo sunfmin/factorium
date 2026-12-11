@@ -30,6 +30,9 @@ pub struct Episode {
     pub rounds: u32,
     /// How its last round ended, if one did.
     pub ended: Option<RoundEnd>,
+    /// It starts no round ([`Found::quiet`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
 }
 
 /// How an episode's round ended: when (ms), and what the watch reported;
@@ -54,6 +57,7 @@ impl Episode {
     /// ago (ms) with rounds left.
     fn due(&self, now: i64, again: i64, rounds_max: u32) -> bool {
         match &self.ended {
+            _ if self.quiet => false,
             _ if self.round.is_none() => true,
             Some(e) => now - e.at >= again && self.rounds < rounds_max,
             None => false,
@@ -102,6 +106,8 @@ pub struct Watch {
     pub last_look: i64,
     /// Admission held since then, for this reason.
     pub held: Option<(i64, String)>,
+    /// The kind of `held`'s reason; none for one noted before kinds were kept.
+    pub held_kind: Option<crate::start::Kind>,
     /// The report whose owner's part the owner has seen.
     pub seen: u64,
     /// Until when (ms) the owner has read the Decided records (`decided --read`).
@@ -164,6 +170,9 @@ pub enum WatchEvent {
     AdmissionHeld {
         why: String,
         at: i64,
+        /// None in one kept before kinds were.
+        #[serde(default)]
+        kind: Option<crate::start::Kind>,
     },
     AdmissionOpen,
     HumanSeen {
@@ -204,8 +213,8 @@ impl Aggregate for Watches {
                 kept(&mut s.unclosed, (terminal, why));
             }
             WatchEvent::Looked { at } => s.last_look = at,
-            WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard }, at } => {
-                s.episodes.insert(key, Episode { what, fix, opened_at: at, heard, ..Episode::default() });
+            WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard, quiet }, at } => {
+                s.episodes.insert(key, Episode { what, fix, opened_at: at, heard, quiet, ..Episode::default() });
             }
             WatchEvent::EpisodeHeard { key, heard } => {
                 if let Some(e) = s.episodes.get_mut(&key) {
@@ -227,8 +236,8 @@ impl Aggregate for Watches {
                     e.ended = Some(RoundEnd { at: s.last_look, report: None });
                 }
             }
-            WatchEvent::AdmissionHeld { why, at } => s.held = Some((at, why)),
-            WatchEvent::AdmissionOpen => s.held = None,
+            WatchEvent::AdmissionHeld { why, at, kind } => (s.held, s.held_kind) = (Some((at, why)), kind),
+            WatchEvent::AdmissionOpen => (s.held, s.held_kind) = (None, None),
             WatchEvent::HumanSeen { round } => s.seen = round,
             WatchEvent::DecidedRead { at } => s.decided_read = at,
             WatchEvent::Reported(r) => {
@@ -289,6 +298,16 @@ pub struct Found {
     /// What was said about it: comments on a waiting worker's issue.
     #[serde(default)]
     pub heard: Vec<String>,
+    /// A doctor line the watch has nothing to do for: its episode starts no round.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
+}
+
+impl Found {
+    /// A finding the watch starts rounds for, nothing said of it yet.
+    pub fn new(key: String, what: String, fix: impl Into<String>) -> Found {
+        Found { key, what, fix: fix.into(), heard: Vec::new(), quiet: false }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -311,6 +330,7 @@ pub struct Look {
 // past its bound ends; and, with none running, the oldest episode due a
 // round starts one, once the watch's session can take it: one never
 // rounded first, then one still standing `again` after its round ended.
+// A quiet one starts none.
 command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
     let mut ev = vec![WatchEvent::Looked { at: now.0 }];
     for f in &p.found {
@@ -336,7 +356,7 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
             .filter(|(k, e)| e.due(now.0, p.again, p.rounds_max) && !gone.contains(k) && ended != Some(*k))
             .min_by_key(|(_, e)| (e.round.is_some(), e.ended.as_ref().map_or(e.opened_at, |d| d.at)))
             .map(|(k, _)| k.clone())
-            .or_else(|| p.found.iter().find(|f| !s.episodes.contains_key(&f.key)).map(|f| f.key.clone()));
+            .or_else(|| p.found.iter().find(|f| !f.quiet && !s.episodes.contains_key(&f.key)).map(|f| f.key.clone()));
         if let Some(episode) = next {
             ev.push(WatchEvent::RoundStarted { n: s.rounds + 1, episode, at: now.0 });
         }
@@ -366,16 +386,15 @@ command!(FileReport, "watch.report", Watches, Filed, |_p| watch_id(), |s, p, now
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Held {
-    /// Why admission holds; `None`: it admits.
-    pub why: Option<String>,
+    /// What holds the start; `None`: nothing does.
+    pub why: Option<crate::start::Reason>,
 }
 
-// Admission's state: held for one reason stays held since it began.
+// Admission's state: held for one kind of reason stays held since it began.
 command!(NoteAdmission, "watch.admission", Watches, Held, |_p| watch_id(), |s, p, now| {
-    let kind = |w: &str| w.split(':').next().unwrap_or(w).to_string();
     Ok(match (&p.why, &s.held) {
-        (Some(w), Some((_, h))) if kind(w) == kind(h) => Vec::new(),
-        (Some(w), _) => vec![WatchEvent::AdmissionHeld { why: w.clone(), at: now.0 }],
+        (Some(w), Some(_)) if Some(w.kind) == s.held_kind => Vec::new(),
+        (Some(w), _) => vec![WatchEvent::AdmissionHeld { why: w.why.clone(), at: now.0, kind: Some(w.kind) }],
         (None, Some(_)) => vec![WatchEvent::AdmissionOpen],
         (None, None) => Vec::new(),
     })

@@ -1,0 +1,49 @@
+{
+  "tip": "50376e30f975b85dd244e13ea12c7d42f6bc4a9c",
+  "from": "c9d81957d09115b01b27f8bbb7478bb04ef5d407",
+  "pool": 161,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/admission.rs:60:10: replace > with < in over_memory",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/admission.rs:172:5: replace capped -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/doctor.rs:105:5: replace unstarted -> Vec<String> with vec![String::new()]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon/start.rs:26:9: replace App::start_one -> Answer<(Option<Value>, Option<String>)> with Answer::from_iter([(None, Some(String::new()))])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/admission.rs:66:17: replace > with < in busy",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:132:9: replace App::idle_start -> Answer<Option<Value>> with Answer::from_iter([None])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:119:9: replace Dirs::make -> Answer<Git> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:119:9: replace Dirs::make -> Answer<Git> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon/start.rs:26:9: replace App::start_one -> Answer<(Option<Value>, Option<String>)> with Answer::from_iter([(None, Some(\"xyzzy\".into()))])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/admission.rs:52:20: replace < with > in low_memory",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Changes where [ADR 0046](0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md)'s sends run; its keys, its once and its retries stand",
+  "source": "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md:3"
+}

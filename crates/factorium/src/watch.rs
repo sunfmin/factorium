@@ -69,11 +69,12 @@ impl App {
     }
 
     /// Whether a worker started waiting for the watch after `last_look`, or
-    /// its issue was commented on since.
+    /// its issue was commented on since, or it ran done since, refused.
     async fn waits_unseen(&self, last_look: i64) -> Answer<bool> {
         for w in self.rows(tracker::workers(Some(Status::Waiting), false)).await? {
             let on = self.issue(&w.checkout, w.number).await?;
-            if w.state.since > last_look || on.heard_since(w.state.since).any(|n| n.at > Some(last_look)) {
+            let refused = self.state::<w::Workers>(w.worker).await?.done_refused.is_some_and(|at| at > last_look);
+            if refused || w.state.since > last_look || on.heard_since(w.state.since).any(|n| n.at > Some(last_look)) {
                 return Ok(true);
             }
         }
@@ -83,7 +84,7 @@ impl App {
     /// Looks now: findings to episodes, a round if none runs.
     pub async fn look(&self, settings: &Settings) -> Answer {
         let before = self.state::<Watches>(watch_id()).await?;
-        let found = doctor::findings(&self.seen().await?, settings, self.now());
+        let found = doctor::findings(&self.seen(&self.load().await?).await?, settings, self.now());
         let terminal = self.ensure_watch(&before).await?;
         let started = self.state::<Watches>(watch_id()).await?;
         let session = match (&terminal, self.watch_session(&started)) {
@@ -163,13 +164,18 @@ impl App {
                 .issue(&live.started.checkout, live.started.number)
                 .await?
                 .heard_since(live.since)
-                .map(|n| format!("\"{}\"", n.text))
+                .map(|n| n.text.clone())
                 .collect(),
             false => Vec::new(),
         };
-        let Live { started: st, session, .. } = live;
+        let owed = self.state::<w::Workers>(worker).await?.owed;
+        let mut carried: Vec<Uuid> = owed.into_iter().filter(|o| heard.contains(&o.text)).map(|o| o.id).collect();
+        let Live { started: st, session, waiting, on_limit, .. } = live;
         let from = if by == Author::Watch { Sender::Watch } else { Sender::Factorium };
         // Kept on its issue as it is typed: this line is its delivery.
+        if by == Author::Watch {
+            carried.extend(self.owe(worker, text, false).await?);
+        }
         self.note(&st.checkout, st.number, by, text).await?;
         if self.gone(&session).map_err(|why| Refusal::new("orca", why))? {
             self.end_worker(worker, End::because("restarted: its session was gone", true)).await?;
@@ -178,18 +184,34 @@ impl App {
         }
         let heard = match heard.as_slice() {
             [] => String::new(),
-            said => format!(" Comments on your issue while you waited: {}.", said.join(" / ")),
+            said => {
+                let said: Vec<String> = said.iter().map(|t| format!("\"{t}\"")).collect();
+                format!(" Comments on your issue while you waited: {}.", said.join(" / "))
+            }
         };
         let line = format!("{text}{heard} Then go on, and run `factorium worker done` when the work is committed.");
+        // Set working before its line is typed, so it is when it acts on it; one
+        // parked on its engine's limit reads nothing before the reset.
+        let first = waiting && !on_limit;
+        if first {
+            self.submit::<w::Resume>(w::Of { worker }).await?;
+        }
         // A brief never handed goes first: the word is about its work.
-        let delivery = self.tell(&session, from, &line, now).await.and_then(crate::session::heard)?;
+        let delivery = self.tell_owed(&session, from, &line, carried, now).await.and_then(crate::session::heard);
+        // Not typed: it waits for the watch again, as it did.
+        if let (Err(r), true) = (&delivery, first) {
+            self.submit::<w::Wait>(w::Because { worker, why: format!("its restart was not typed: {r}") }).await?;
+        }
+        let delivery = delivery?;
+        // Missed, the outbox sent it back to the watch ([`Message::lost`]).
         if let Outcome::Missed { why } = &delivery {
             return Ok(json!({ "worker": worker, "resumed": false, "delivery": delivery.word(), "missed": why }));
         }
-        // Its engine is at its limit: it stays parked, and the reset sends it back.
+        // Its engine is at its limit: parked on it, it stays so and the reset
+        // sends it back; set working, the next look sees the limit and parks it.
         if let Outcome::Held { until, .. } = &delivery {
             return Ok(
-                json!({ "worker": worker, "resumed": false, "delivery": delivery.word(), "until": until, "missed": delivery.why() }),
+                json!({ "worker": worker, "resumed": first, "delivery": delivery.word(), "until": until, "missed": delivery.why() }),
             );
         }
         self.submit::<w::Resume>(w::Of { worker }).await?;
@@ -206,12 +228,18 @@ impl App {
             return self.restart(worker, Author::Watch, text, now).await;
         }
         // Kept on its issue as it is typed: this line is its delivery.
+        let owed = self.owe(worker, text, false).await?;
         self.note(&st.checkout, st.number, Author::Watch, text).await?;
-        let delivery = self.tell(&session, Sender::Watch, text, now).await.and_then(crate::session::heard)?;
+        let carried = owed.into_iter().collect();
+        let delivery =
+            self.tell_owed(&session, Sender::Watch, text, carried, now).await.and_then(crate::session::heard)?;
         Ok(json!({ "worker": worker, "told": text, "delivery": delivery.word(), "missed": delivery.why() }))
     }
 
-    /// A comment on a worker's issue, passed to the worker exactly once.
+    /// A comment on a worker's issue, owed to it as `id`, passed to the
+    /// worker exactly once: not here if `worker done` showed it already
+    /// (`shown`), or if it was owed as the worker started, which its start
+    /// passes on (`starting`).
     /// Waiting for the watch, it is not typed at: its watch episode reads
     /// the comment from the issue (`Issue::heard_since`), and the line that
     /// sends it back carries it ([`App::restart`]); parked on its
@@ -220,13 +248,19 @@ impl App {
     /// turn. Answers how (`submitted`, `queued`, `brief`, `held`, `missed`, `watch`,
     /// or `none`), and why it did not reach the worker; the issue
     /// keeps the comment for the next brief either way.
-    pub(crate) async fn pass_comment(&self, worker: Uuid, text: &str) -> Answer<(&'static str, Option<String>)> {
+    pub(crate) async fn pass_comment(&self, worker: Uuid, id: Uuid) -> Answer<(&'static str, Option<String>)> {
+        let owed = self.state::<w::Workers>(worker).await?.owed.into_iter().find(|o| o.id == id);
+        let text = match owed {
+            None => return Ok(("shown", None)),
+            Some(o) if o.early => return Ok(("starting", None)),
+            Some(o) => o.text,
+        };
         let Some(live) = self.live_or_none(worker, Want::Any).await? else { return Ok(("none", None)) };
         // Parked on its engine's limit, it is held and typed at the reset.
         if live.hears_through_watch() {
             return Ok(("watch", None));
         }
-        let d = self.tell(&live.session, Sender::Comment, text, false).await?;
+        let d = self.tell_owed(&live.session, Sender::Comment, &text, vec![id], false).await?;
         Ok((d.word(), d.why().map(str::to_string)))
     }
 

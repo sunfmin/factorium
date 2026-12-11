@@ -1,0 +1,54 @@
+{
+  "tip": "7bd958ab0bf14b8adb7219884231242857702d89",
+  "from": "c433d0410b3cdfac5711fc880d68994eb4378f4d",
+  "pool": 111,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line.rs:357:9: replace App::check_waiting -> Answer<()> with Answer::from(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:88:5: replace held -> bool with true",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:172:9: replace App::idle_start -> Answer<Option<Value>> with Answer::from_iter([None])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:42:9: replace App::landings -> Answer<()> with Answer::new(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:240:9: replace App::failed_still -> Vec<Failed> with vec![Default::default()]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:357:9: replace App::check_waiting -> Answer<()> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:172:9: replace App::idle_start -> Answer<Option<Value>> with Answer::from(Some(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:290:25: replace && with || in App::leftovers",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:357:9: replace App::check_waiting -> Answer<()> with Answer::new(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:207:58: delete ! in App::idle_start",
+        "outcome": "killed"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

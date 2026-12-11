@@ -1,12 +1,12 @@
 ----------------------------- MODULE HeavyQueue -----------------------------
 (***************************************************************************)
-(* The host-wide heavy queue (ADR 0010, ADR 0011), as factorium runs it.   *)
+(* The host-wide heavy queue (ADR 0010, 0011, 0059), as factorium runs it. *)
 (*                                                                         *)
-(* The queue is the `heavy` stream (crates/domain/src/heavy.rs): entries,  *)
-(* the last start, and the rules of the daemon that runs. Each command on  *)
+(* The queue is the `heavy` stream (crates/domain/src/heavy.rs): entries   *)
+(* and the rules of the daemon that runs.                 Each command on  *)
 (* it (heavy.queue, heavy.start, heavy.end, heavy.runs, heavy.rules) is    *)
 (* one indivisible step, as the store runs one command at a time; its      *)
-(* start rule is crates/domain/src/neutral/queue.rs. The processes that    *)
+(* start rule is crates/domain/src/heavy/queue.rs. The processes that      *)
 (* ask it (crates/factorium/src/heavy.rs) are the waiters: a CLI run that  *)
 (* waits for its turn (`worker exclusive`, `heavy run`, a gate run by      *)
 (* hand), or idle work that asks once and runs beside the ticks. Each      *)
@@ -21,7 +21,10 @@
 (* one or more (`ask`), granted all at once: "host" by room, as above; a   *)
 (* named one by its `Slots`. One waiting for a named resource whose slots  *)
 (* are all held, or outside the window its hold named, is passed over in   *)
-(* every queue, as a stale one is. Each resource's line puts one waiting   *)
+(* every queue, as a stale one is (so is one asking for a named resource   *)
+(* whose probe failed, Queue::down: no step here takes one down). The      *)
+(* waiting stand in one order over the whole queue (Queue::whole), each    *)
+(* resource's line a part of it: it puts one waiting                       *)
 (* past the starve bound first, then the shortest declared hold (a command *)
 (* declares none, read as `Default`), oldest first. A worker's hold, once  *)
 (* granted, stays held after its waiter answers, until released, and its   *)
@@ -40,7 +43,9 @@
 (* none is passed over for it (ADR 0015, 2026-11-27), and a line move's    *)
 (* entry is never ended for it.                                            *)
 (* A landing's fast gate goes ahead of workers' and programs' entries not  *)
-(* marked, behind those marked (docs/adr/0010).                           *)
+(* marked, behind those marked (docs/adr/0010), until one has waited the   *)
+(* landing-first bound (ADR 0060): that bound is past every Horizon here,  *)
+(* so none has (`Order::aged`).                                            *)
 (*                                                                         *)
 (* Time: `now` is the time of the last step, in the config's units. A     *)
 (* step happens at any time from `now` to `now + MaxStep`, up to Horizon.  *)
@@ -54,12 +59,12 @@ EXTENDS Integers, FiniteSets, TLC
 CONSTANTS
     Ids,        \* the entries' ids: their order breaks a tie of queued_at
     MaxRules,   \* rules are 1..MaxRules, oldest first; 0 is none yet
-    Settle,     \* heavy_settle
-    SettleIdle, \* heavy_settle_idle: on a reading well under the busy limit
+    BusyMax,    \* cpu_busy_max, in the units of a cost
+    Costs,      \* the costs an entry may have, each 1 at least
     Hold,       \* hold_bound
     Horizon,    \* time runs 0..Horizon
     MaxStep,    \* how far one step may move time
-    ReadLag,    \* how long before its ask a reading may be taken
+    ReadLag,    \* how long before its ask a reading's window may begin
     BoundLag,   \* how long after its arrival a line move falls due (0: none has a bound)
     Kinds,      \* the waiters asking: "wait" (a CLI run), "beside" (idle work)
     Unqueues,   \* whether the owner unqueues
@@ -76,6 +81,7 @@ CONSTANTS
     Default,    \* hold_default: what a command, which declares none, is read to hold
     Urgent,     \* whether issues are marked urgent, and halt the queue, and a
                 \* landing's gate is told from other line moves
+    Shorts,     \* whether a command run by hand may be short (ADR 0061)
     Bug         \* "none", or a broken variant
 
 None == -1
@@ -90,25 +96,24 @@ Absent == [in |-> FALSE, queued_at |-> None, started_at |-> None,
 
 \* What entry i asks for, as heavy::Entry holds it besides: its resources,
 \* its declared hold (None: a command), its window's opening (None: any
-\* time), its worker (NoWorker: none), its urgent mark, and whether it is a
-\* landing's gate (`lands`).
+\* time), its worker (NoWorker: none), its urgent mark, whether it is a
+\* landing's gate (`lands`), the CPU it is read to take (`cost`), and
+\* whether it is a short command run by hand (`short`).
 NoWorker == ""
 NoAsk == [res |-> {"host"}, hold |-> None, win |-> None, worker |-> NoWorker, urgent |-> FALSE,
-          lands |-> FALSE]
+          lands |-> FALSE, cost |-> 1, short |-> FALSE]
 
 VARIABLES
     q,           \* q[i]: entry i (Absent when the queue holds none)
-    last_start,  \* Queue::last_start (None: none started yet, the code's 0)
     rules,       \* Queue::rules: the rules of the daemon that runs
     now,         \* the time of the last step
     waiter,      \* waiter[i]: the process that asks for entry i
     ask,         \* ask[i]: what entry i asks for
     halt,        \* Queue::halt is not empty: urgent issues halt the queue
     halt_for,    \* Queue::halt_for: their live workers
-    last         \* the last step, what it read, and the last start before it
-                 \* (`since`): for the properties
+    last         \* the last step, and what it read: for the properties
 
-vars == <<q, last_start, rules, now, waiter, ask, halt, halt_for, last>>
+vars == <<q, rules, now, waiter, ask, halt, halt_for, last>>
 
 Phases == {"none", "waits", "runs", "done"}
 \* `left_at`, `place`: when its entry left unstarted with its place kept
@@ -119,24 +124,23 @@ NoWaiter == [kind |-> "wait", rules |-> 0, yields |-> FALSE, bound |-> None,
 
 TypeOK ==
     /\ \A i \in Ids : q[i].in \/ q[i] = Absent
-    /\ last_start \in Int /\ rules \in 0..MaxRules /\ now \in 0..Horizon
+    /\ rules \in 0..MaxRules /\ now \in 0..Horizon
     /\ \A i \in Ids : waiter[i].kind \in Kinds \cup {"wait"} /\ waiter[i].phase \in Phases
                       /\ waiter[i].rules \in 0..MaxRules
     /\ halt \in BOOLEAN /\ halt_for \subseteq Workers
 
 Init ==
     /\ q = [i \in Ids |-> Absent]
-    /\ last_start = None
     /\ rules = 0
     /\ now = 0
     /\ waiter = [i \in Ids |-> NoWaiter]
     /\ ask = [i \in Ids |-> NoAsk]
     /\ halt = FALSE
     /\ halt_for = {}
-    /\ last = [act |-> "init", i |-> 0, t |-> 0, room |-> FALSE, idle |-> FALSE, calm |-> FALSE, read |-> 0, since |-> None]
+    /\ last = [act |-> "init", i |-> 0, t |-> 0, busy |-> 0, calm |-> FALSE, read |-> 0]
 
 -----------------------------------------------------------------------------
-(* The queue as heavy.rs's Queue and neutral/queue.rs read it.            *)
+(* The queue as heavy.rs's Queue and heavy/queue.rs read it.              *)
 
 Present == {i \in Ids : q[i].in}
 Waiting == {i \in Present : q[i].started_at = None}
@@ -167,16 +171,24 @@ Opened(i, t) == ask[i].win # None /\ t >= ask[i].win
 Outside(i, t) == ask[i].win # None /\ ~Opened(i, t)
 \* `Queue::urgent`: marked so, or of a live worker of an issue that halts it.
 UrgentOf(i) == ask[i].urgent \/ ask[i].worker \in halt_for
+\* `Queue::room`, `Room::fits`: the CPU read `busy` over a window begun at
+\* `since`, the cost of each command but i started since then (a hold runs
+\* nothing), which that reading does not show in full, and i's own cost are
+\* at or under the bound.
+RECURSIVE CostOf(_)
+CostOf(S) == IF S = {} THEN 0 ELSE LET j == CHOOSE j \in S : TRUE IN ask[j].cost + CostOf(S \ {j})
+Pending(i, since) == CostOf({j \in Running \ {i} : ~IsHold(j) /\ q[j].started_at >= since})
+Fits(i, busy, since) == busy + Pending(i, since) + ask[i].cost <= BusyMax
 \* `halted`: a worker's or a program's command not urgent, while urgent
 \* issues halt the queue, holding a resource an urgent waiting entry asks
-\* for with no room for it there: the host's reading `room` found none, or
+\* for with no room for it there: the host's reading has none for its cost, or
 \* the named one's slots are all held. A line move's never is, nor a hold.
 \* Broken (`cut_with_room`), the room is not read.
-NoRoomFor(u, r, room) == IF r = "host" THEN ~room \/ Bug = "cut_with_room"
+NoRoomFor(u, r, busy, since) == IF r = "host" THEN ~Fits(u, busy, since) \/ Bug = "cut_with_room"
                          ELSE ~Covered(u, r) /\ Cardinality(Holders(r)) >= Slots
-Halted(i, room) ==
+Halted(i, busy, since) ==
     /\ halt /\ q[i].yields /\ ~UrgentOf(i) /\ ~IsHold(i)
-    /\ \E u \in Waiting : UrgentOf(u) /\ \E r \in Res(u) \cap Res(i) : NoRoomFor(u, r, room)
+    /\ \E u \in Waiting : UrgentOf(u) /\ \E r \in Res(u) \cap Res(i) : NoRoomFor(u, r, busy, since)
 \* Broken (`halt_holds`), a halt passes over every one not urgent, as it did
 \* before 2026-11-27 (ADR 0015).
 HaltHolds(i) == Bug = "halt_holds" /\ halt /\ q[i].yields /\ ~UrgentOf(i)
@@ -206,6 +218,8 @@ QueueOf(r, t) == {j \in Present : r \in Res(j) /\ ~CoveredC(j, r)
                                   /\ (q[j].started_at # None \/ ~PassedOver(j, t))}
 LineOf(r, t) == {j \in QueueOf(r, t) : q[j].started_at = None}
 RunningIn(r, t) == QueueOf(r, t) \ LineOf(r, t)
+\* `whole`: the waiting entries in at least one resource's line at t.
+Whole(t) == {j \in Waiting : ~PassedOver(j, t) /\ \E r \in Res(j) : ~CoveredC(j, r)}
 
 \* Queued before: by (queued_at, id), as `oldest` orders them.
 Older(a, b) == \/ q[a].queued_at < q[b].queued_at
@@ -235,10 +249,13 @@ FirstKey(S, t) == Key(CHOOSE a \in S : \A b \in S \ {a} : KeyLt(Key(a, t), Key(b
 \* that gives way (`gives`: one that yields, or a landing's gate), just
 \* before the first of them; one marked urgent ahead of every entry that
 \* gives way and is not marked, just before the first of them, behind those
-\* past their bound; and a landing's gate there too, behind the marked
-\* ones. Broken (`no_urgent`), the mark is not read; (`urgent_first`) a
-\* marked one goes ahead of those past their bound; (`no_lands`) a
-\* landing's gate is not told from another line move.
+\* past their bound; and a landing's gate behind the marked ones, just
+\* before the first of those that yield and are not marked. L is the whole
+\* queue's line (Whole): a resource's is that order with only its own, so
+\* two entries stand alike on every line they share. Broken (`no_urgent`),
+\* the mark is not read; (`urgent_first`) a marked one goes ahead of those
+\* past their bound; (`no_lands`) a landing's gate is not told from another
+\* line move.
 MarkedC(i) == ask[i].urgent /\ Bug # "no_urgent"
 LandsC(i) == ask[i].lands /\ Bug # "no_lands"
 Gives(i) == q[i].yields \/ LandsC(i)
@@ -249,7 +266,8 @@ Rank(i, t) == IF Overdue(i, t) THEN IF MarkedC(i) /\ Bug = "urgent_first" THEN 1
               ELSE 3
 PlaceOf(i, L, t) ==
     LET y == IF Rank(i, t) = 0 THEN {j \in L : Gives(j)}
-             ELSE IF Rank(i, t) \in {1, 2} THEN {j \in L : Gives(j) /\ ~MarkedC(j)}
+             ELSE IF Rank(i, t) = 1 THEN {j \in L : Gives(j) /\ ~MarkedC(j)}
+             ELSE IF Rank(i, t) = 2 THEN {j \in L : q[j].yields /\ ~MarkedC(j)}
              ELSE {} IN
     IF y # {} /\ KeyLt(FirstKey(y, t), Key(i, t)) THEN FirstKey(y, t) ELSE Key(i, t)
 KeyLess(i, j, L, t) ==
@@ -261,45 +279,56 @@ NextIn(r, t) ==
     LET L == LineOf(r, t) IN
     IF Bug = "no_line_ahead" THEN OldestOf(L)
     ELSE IF Bug = "by_id" THEN CHOOSE i \in L : \A j \in L : i <= j
-    ELSE CHOOSE i \in L : \A j \in L \ {i} : KeyLess(i, j, L, t)
+    ELSE CHOOSE i \in L : \A j \in L \ {i} : KeyLess(i, j, Whole(t), t)
 
-\* neutral `may_start` on "host"'s queue, after heavy.start's rules check:
-\* the settle is SettleIdle on a reading well under the busy limit (`idle`).
-\* With nothing holding "host" the first of its line starts on a calm
-\* reading (the load under `load_max`), room or not, or once the oldest
-\* waiting has waited `Wait`, however recent the first.
+\* queue.rs's `may_start` on "host"'s queue, after heavy.start's rules
+\* check: beside what holds it, the first of its line starts while it fits
+\* (Fits). With nothing holding "host" the first of its line starts on a
+\* calm reading (the memory used under its bound), room or not, or once the
+\* oldest waiting has waited `Wait`, however recent the first.
 \* Broken: the calm not read (`calm_ignored`); no wait
-\* bound (`calm_forever`); the first's own wait read (`head_waits`).
-SettleOf(idle) == IF idle \/ Bug = "idle_near" THEN SettleIdle ELSE Settle
+\* bound (`calm_forever`); the first's own wait read (`head_waits`); what
+\* the reading does not show not counted (`no_pending`), or counted from the
+\* ask, not the reading (`read_at_ask`); its own cost not counted (`own_free`).
+FitsC(i, busy, read, t) ==
+    IF Bug = "no_pending" THEN busy + ask[i].cost <= BusyMax
+    ELSE IF Bug = "own_free" THEN busy + Pending(i, read) <= BusyMax
+    ELSE Fits(i, busy, IF Bug = "read_at_ask" THEN t ELSE read)
 \* Whether the oldest waiting for "host" at t, i among them, waited past `Wait`.
 WaitedOut(i, t) == t - q[OldestOf(LineOf("host", t) \cup {i})].queued_at > Wait
-HostMay(i, room, idle, calm, read, t) ==
+HostMay(i, busy, calm, read, t) ==
     IF i # NextIn("host", t) THEN FALSE
-    ELSE IF Bug = "room_first" /\ ~room THEN FALSE
+    ELSE IF Bug = "room_first" /\ ~FitsC(i, busy, read, t) THEN FALSE
     ELSE IF RunningIn("host", t) = {} THEN
         \/ calm \/ Bug = "calm_ignored"
         \/ /\ Bug # "calm_forever"
            /\ IF Bug = "head_waits" THEN t - q[i].queued_at > Wait ELSE WaitedOut(i, t)
-    ELSE IF ~room THEN FALSE
-    ELSE IF Bug = "no_settle" THEN TRUE
-    ELSE IF Bug = "settle_at_ask" /\ t - last_start >= SettleOf(idle) THEN TRUE
-    ELSE IF last_start # None /\ (read <= last_start \/ read - last_start < SettleOf(idle)) THEN FALSE
-    ELSE TRUE
+    ELSE FitsC(i, busy, read, t)
+
+\* Queue::passes (ADR 0061): a short command asking for "host" alone
+\* starts at once, line and room or not, while memory and disk hold no start.
+\* A reading here tells the memory apart only with nothing holding "host"
+\* (Readings): beside what does, one past the bound may be the disk's, which
+\* the code holds a short one on and this lets start. Broken
+\* (`short_queues`), it waits its turn.
+Passes(i, calm) == ask[i].short /\ Res(i) = {"host"} /\ calm /\ Bug # "short_queues"
 
 \* Queue::may_start: "start", or "wait": not passed over, and next in each
 \* of its resources' queues it is not covered in, all at once, by each
 \* one's rule: "host"'s room; a named one's slots (a full one is passed over).
-MayStart(i, room, idle, calm, read, t) ==
+\* A short one passes them (Passes).
+MayStart(i, busy, calm, read, t) ==
     IF PassedOver(i, t) \/ (Bug = "full_holds" /\ FullC(i)) THEN "wait"
+    ELSE IF Passes(i, calm) THEN "start"
     ELSE IF \A r \in Res(i) : CoveredC(i, r)
-                \/ (r = "host" /\ HostMay(i, room, idle, calm, read, t))
+                \/ (r = "host" /\ HostMay(i, busy, calm, read, t))
                 \/ (r # "host" /\ NextIn(r, t) = i)
     THEN "start" ELSE "wait"
 
 \* heavy.start: a binary older than the daemon's is refused.
-Decide(i, room, idle, calm, read, t) ==
+Decide(i, busy, calm, read, t) ==
     IF waiter[i].rules < rules /\ Bug # "no_stale" THEN "stale"
-    ELSE MayStart(i, room, idle, calm, read, t)
+    ELSE MayStart(i, busy, calm, read, t)
 
 \* `overheld`: the running i, holding "host", holds others in its queue up
 \* past the hold bound at t. A named resource is never cut short.
@@ -316,8 +345,7 @@ Overheld(i, t) ==
 
 Times == now..(IF now + MaxStep > Horizon THEN Horizon ELSE now + MaxStep)
 Waiter(i, f, v) == waiter' = [waiter EXCEPT ![i][f] = v]
-Did(act, i, t) == last' = [act |-> act, i |-> i, t |-> t, room |-> FALSE, idle |-> FALSE, calm |-> FALSE, read |-> 0,
-                           since |-> last_start]
+Did(act, i, t) == last' = [act |-> act, i |-> i, t |-> t, busy |-> 0, calm |-> FALSE, read |-> 0]
 \* heavy.end (EndHeavy) of i: off the queue. A hold with its worker's own
 \* commands still running inside is releasing instead; a releasing hold
 \* ends with the last of them. Broken (`release_at_once`), a hold ends at once.
@@ -347,7 +375,8 @@ Entry(t, yields, bound) == [Absent EXCEPT !.in = TRUE, !.queued_at = t,
 \* hold`) declares how long it holds, asks for named ones alone, and may
 \* name its window. A line move may be a landing's gate (`lands`). A
 \* worker's entry (one that yields) or a landing's gate is marked urgent
-\* if its issue is.
+\* if its issue is. A command run by hand (a CLI run, no line move, no
+\* hold) may be short.
 Arrive(i, kind, r, yields, bound, a) ==
     /\ waiter[i].phase = "none"
     /\ kind = "beside" => ~yields /\ bound = None
@@ -358,6 +387,7 @@ Arrive(i, kind, r, yields, bound, a) ==
     /\ a.win # None => a.hold # None
     /\ a.lands => Urgent /\ kind = "wait" /\ ~yields
     /\ a.urgent => Urgent /\ (yields \/ a.lands)
+    /\ a.short => kind = "wait" /\ bound = None /\ a.hold = None /\ ~a.lands
     /\ \E t \in Times :
         /\ now' = t
         /\ q' = [q EXCEPT ![i] = Entry(t, yields, bound)]
@@ -366,7 +396,7 @@ Arrive(i, kind, r, yields, bound, a) ==
               !.kind = kind, !.rules = r, !.yields = yields, !.bound = bound,
               !.phase = "waits"]]
         /\ Did("queue", i, t)
-    /\ UNCHANGED <<last_start, rules, halt, halt_for>>
+    /\ UNCHANGED <<rules, halt, halt_for>>
 
 \* heavy.rules: a daemon starts under other rules than the queue's: a newer
 \* binary swapped to, or an older one a rollback went back to. Only the
@@ -375,7 +405,7 @@ Arrive(i, kind, r, yields, bound, a) ==
 NoteRules ==
     /\ \E r \in 1..MaxRules, t \in Times :
         rules # r /\ rules' = r /\ now' = t /\ Did("rules", 0, t)
-    /\ UNCHANGED <<q, last_start, waiter, ask, halt, halt_for>>
+    /\ UNCHANGED <<q, waiter, ask, halt, halt_for>>
 
 \* take_turn, each poll, asks again (heavy.queue) with its issue's mark as
 \* it is now: its waiting entry, queued under its rules, takes it
@@ -387,7 +417,7 @@ Marks(i) ==
     /\ \E t \in Times :
         /\ now' = t /\ Did("mark", i, t)
         /\ ask' = [ask EXCEPT ![i].urgent = ~ask[i].urgent]
-    /\ UNCHANGED <<q, last_start, rules, waiter, halt, halt_for>>
+    /\ UNCHANGED <<q, rules, waiter, halt, halt_for>>
 
 \* heavy.halt: the tick notes which urgent issues halt the queue (none:
 \* it runs as usual), and their live workers.
@@ -397,7 +427,7 @@ NoteHalt ==
         /\ w # {} => h
         /\ <<h, w>> # <<halt, halt_for>>
         /\ halt' = h /\ halt_for' = w /\ now' = t /\ Did("halt", 0, t)
-    /\ UNCHANGED <<q, last_start, rules, waiter, ask>>
+    /\ UNCHANGED <<q, rules, waiter, ask>>
 
 \* take_turn, each poll after its first ask: a waiter whose waiting entry
 \* was taken off (an unqueue) answers `unqueued`, and is not queued again.
@@ -413,23 +443,22 @@ Unqueued(i) ==
            ELSE /\ waiter' = [waiter EXCEPT ![i] = Ended(waiter[i], "unqueued")]
                 /\ Did("unqueued", i, t)
                 /\ UNCHANGED q
-    /\ UNCHANGED <<last_start, rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for>>
 
 
-\* What a reading finds: room or not, well under the busy limit or not, and
-\* calm (the load under its bound) or not; one well under it without room
-\* (memory, disk) is told as one without; under a config whose two settles
-\* are one, being well under tells nothing. Room is read with the load, so
+\* What a reading finds: the CPU busy, up to past the bound (BusyMax + 1: no
+\* room, for the memory's or the disk's sake too), and calm (the memory used
+\* under its bound) or not. Room is read with the memory used, so
 \* a reading that is not calm has none; under a config with no wait
 \* (`Wait` = 0) every reading is calm. Beside what holds "host" only room
 \* is read, so one not calm decides as one without room: it is read only
 \* while nothing started holds "host" (no hold holds it, so none covers it).
-Readings == {<<FALSE, FALSE, TRUE>>, <<TRUE, FALSE, TRUE>>}
-            \cup (IF SettleIdle # Settle THEN {<<TRUE, TRUE, TRUE>>} ELSE {})
-            \cup (IF Wait > 0 /\ ~\E j \in Running : "host" \in Res(j) THEN {<<FALSE, FALSE, FALSE>>} ELSE {})
+Levels == 0..(BusyMax + 1)
+Readings == {<<b, TRUE>> : b \in Levels}
+            \cup (IF Wait > 0 /\ ~\E j \in Running : "host" \in Res(j) THEN {<<BusyMax + 1, FALSE>>} ELSE {})
 
-\* heavy.start (take_turn): i asks on a reading taken at `read`, which
-\* found room or not, and was well under the busy limit (`idle`) or not.
+\* heavy.start (take_turn): i asks on a reading whose window began at
+\* `read`, which found the CPU `busy`.
 \* Started, it runs. Told to wait, a waiter asks again next poll; idle
 \* work leaves the queue. Refused as stale, a waiter execs
 \* the installed binary, whose rules are the newest, keeping its entry, or
@@ -441,26 +470,22 @@ Readings == {<<FALSE, FALSE, TRUE>>, <<TRUE, FALSE, TRUE>>}
 Ask(i) ==
     /\ waiter[i].phase = "waits" /\ q[i].in
     /\ \E t \in Times, rd \in Readings : \E read \in Max(0, t - ReadLag)..t :
-        LET room == rd[1]
-            idle == rd[2]
-            calm == rd[3]
-            d == Decide(i, room, idle, calm, read, t) IN
+        LET busy == rd[1]
+            calm == rd[2]
+            d == Decide(i, busy, calm, read, t) IN
         /\ now' = t
         /\ last' = [act |-> IF d = "stale" THEN "stale" ELSE "ask",
-                    i |-> i, t |-> t, room |-> room, idle |-> idle, calm |-> calm, read |-> read,
-                    since |-> last_start]
+                    i |-> i, t |-> t, busy |-> busy, calm |-> calm, read |-> read]
         /\ \/ /\ d = "start"
               /\ q' = [q EXCEPT ![i].started_at = t]
-              /\ last_start' = IF "host" \in Res(i) THEN t ELSE last_start
               /\ IF IsHold(i) THEN waiter' = [waiter EXCEPT ![i] = Ended(waiter[i], "held")]
                  ELSE Waiter(i, "phase", "runs")
            \/ /\ d = "wait" /\ waiter[i].kind = "wait"
-              /\ UNCHANGED <<q, last_start, waiter>>
+              /\ UNCHANGED <<q, waiter>>
            \/ /\ d \in {"wait", "stale"} /\ waiter[i].kind = "beside"
-              /\ Off(i) /\ UNCHANGED last_start
+              /\ Off(i)
               /\ waiter' = [waiter EXCEPT ![i] = Ended(waiter[i], d)]
            \/ /\ d = "stale" /\ waiter[i].kind = "wait"
-              /\ UNCHANGED last_start
               /\ \/ /\ IF Bug = "stale_requeues"
                        THEN q' = [q EXCEPT ![i].queued_at = t] ELSE UNCHANGED q
                     /\ Waiter(i, "rules", MaxRules)
@@ -478,7 +503,7 @@ GivesUp(i) ==
         /\ now' = t /\ Did("gaveup", i, t)
         /\ waiter' = [waiter EXCEPT ![i] = Left(i, "gaveup", t)]
     /\ Off(i)
-    /\ UNCHANGED <<last_start, rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for>>
 
 \* Its asker asks for the same command again, as a new waiter under the
 \* newest rules, within the keep bound of its entry leaving: queued
@@ -492,33 +517,32 @@ Rejoin(i) ==
         /\ q' = [q EXCEPT ![i] = Entry(IF Bug = "rejoins_at_back" THEN t ELSE waiter[i].place, TRUE, None)]
         /\ waiter' = [waiter EXCEPT ![i] = [NoWaiter EXCEPT
               !.rules = MaxRules, !.yields = TRUE, !.phase = "waits", !.place = waiter[i].place]]
-    /\ UNCHANGED <<last_start, rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for>>
 
 \* heavy.runs: the running i's step runs in a session, noted on its entry.
 NoteRun(i) ==
     /\ waiter[i].phase = "runs" /\ q[i].in /\ ~q[i].noted
     /\ \E t \in Times : now' = t /\ Did("runs", i, t)
     /\ q' = [q EXCEPT ![i].noted = TRUE]
-    /\ UNCHANGED <<last_start, rules, waiter, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, waiter, ask, halt, halt_for>>
 
-\* `look_at`, each poll, on the host's reading (`room`): the running i must
+\* `look_at`, each poll, on the host's reading (`busy`): the running i must
 \* end once unqueued, once it is halted (above), once it holds others up
 \* past the hold bound, or (idle work) once anything else asking for "host"
 \* is queued or the host is busy; its steps are then ended, whole.
 Look(i) ==
     /\ waiter[i].phase = "runs" /\ waiter[i].stop = ""
-    /\ \E t \in Times, busy \in BOOLEAN, room \in BOOLEAN :
+    /\ \E t \in Times, other \in BOOLEAN, busy \in Levels :
         LET why == IF ~q[i].in THEN "unqueued"
-                   ELSE IF Halted(i, room) /\ Bug # "no_halt" THEN "halted"
+                   ELSE IF Halted(i, busy, t) /\ Bug # "no_halt" THEN "halted"
                    ELSE IF Overheld(i, t) /\ Bug # "no_held" THEN "held"
-                   ELSE IF waiter[i].kind = "beside" /\ (busy \/ \E j \in Present \ {i} : "host" \in Res(j)) THEN "gaveway"
+                   ELSE IF waiter[i].kind = "beside" /\ (other \/ \E j \in Present \ {i} : "host" \in Res(j)) THEN "gaveway"
                    ELSE IF Bug = "line_cuts_short" /\ \E j \in Waiting : Overdue(j, t) THEN "gaveway"
                    ELSE ""
         IN /\ now' = t
-           /\ last' = [act |-> "look", i |-> i, t |-> t, room |-> room, idle |-> FALSE, calm |-> FALSE, read |-> 0,
-                       since |-> last_start]
+           /\ last' = [act |-> "look", i |-> i, t |-> t, busy |-> busy, calm |-> FALSE, read |-> t]
            /\ Waiter(i, "stop", why)
-    /\ UNCHANGED <<q, last_start, rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<q, rules, ask, halt, halt_for>>
 
 \* The running i's steps end (done, or ended), and its waiter answers how
 \* they ran: `unqueued` if the queue no longer holds it (run_held; beside's
@@ -534,7 +558,7 @@ Done(i) ==
         IN /\ now' = t /\ Did("done", i, t)
            /\ waiter' = [waiter EXCEPT ![i] = Ended(waiter[i], answer)]
     /\ IF q[i].in THEN Off(i) ELSE UNCHANGED q
-    /\ UNCHANGED <<last_start, rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for>>
 
 \* `factorium unqueue`: heavy.end of any entry, waiting or running (its
 \* session, if noted, is ended then too: its steps end, as Done). A granted
@@ -545,7 +569,7 @@ Unqueue(i) ==
     /\ Off(i)
     /\ IF waiter[i].phase = "done" THEN UNCHANGED waiter
        ELSE Waiter(i, "unqueued", IF q[i].started_at = None THEN "waiting" ELSE "running")
-    /\ UNCHANGED <<last_start, rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for>>
 
 \* A granted hold is given back (heavy.end): `worker release`, or its
 \* worker ended (`give_back`); with its worker's own commands running
@@ -554,12 +578,13 @@ Release(i) ==
     /\ q[i].in /\ q[i].started_at # None /\ IsHold(i)
     /\ \E t \in Times : now' = t /\ Did("release", i, t)
     /\ Off(i)
-    /\ UNCHANGED <<last_start, rules, waiter, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, waiter, ask, halt, halt_for>>
 
 \* What an entry may ask for; marked urgent, or a landing's gate, only under Urgent.
 Flags == IF Urgent THEN BOOLEAN ELSE {FALSE}
 AskOf == [res : Asks, hold : {None} \cup Holds, win : {None} \cup Opens,
-          worker : {NoWorker} \cup Workers, urgent : Flags, lands : Flags]
+          worker : {NoWorker} \cup Workers, urgent : Flags, lands : Flags, cost : Costs,
+          short : IF Shorts THEN BOOLEAN ELSE {FALSE}]
 
 \* Any process, of any kind and rules, asking for anything, for any free id.
 Arrives ==
@@ -573,7 +598,7 @@ Arrives ==
 Tick ==
     /\ now < Horizon
     /\ now' = now + 1 /\ Did("tick", 0, now + 1)
-    /\ UNCHANGED <<q, last_start, rules, waiter, ask, halt, halt_for>>
+    /\ UNCHANGED <<q, rules, waiter, ask, halt, halt_for>>
 
 Next ==
     \/ Tick
@@ -587,13 +612,13 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* What tells states apart: `last` only says which step reached one.
-View == <<q, last_start, rules, now, waiter, ask, halt, halt_for>>
+View == <<q, rules, now, waiter, ask, halt, halt_for>>
 \* Under a config whose invariants read `last`: which step reached a state,
 \* and whose, tell it apart too (its time is `now`; what it read, only the
 \* action properties). Under View, a step that changes nothing else (an
 \* ask told to wait) reaches a state already seen, whose invariants TLC
 \* does not check again.
-StepView == <<q, last_start, rules, now, waiter, ask, halt, halt_for, last.act, last.i>>
+StepView == <<q, rules, now, waiter, ask, halt, halt_for, last.act, last.i>>
 \* A bound on the steps a model check explores (TLCGet("level")).
 CONSTANT Depth
 Shallow == TLCGet("level") < Depth
@@ -626,12 +651,13 @@ Started == Asked /\ q[Who].started_at = None /\ q'[Who].started_at # None
 \* or outside their window; urgent issues pass none over.
 InLine(r, t) == {j \in Waiting : r \in Res(j) /\ ~Covered(j, r) /\ j \notin Stale
                                  /\ ~Full(j) /\ ~Outside(j, t)}
+\* Every resource's line at t: the one order's entries.
+InLines(t) == UNION {InLine(r, t) : r \in {"host"} \cup Named}
 HostIdle == ~\E j \in Running : "host" \in Res(j)
 
 \* What an ask leaves (its `last`): a waiter's ask changes no entry but its
 \* own, and that one only by starting it; told to wait it changes nothing.
-\* So the queue it read is the queue after it, but for its own start, and
-\* the last start before it is `last.since`. Of a waiter's ask: idle work,
+\* So the queue it read is the queue after it, but for its own start. Of a waiter's ask: idle work,
 \* which leaves the queue on any answer but start, asks under none of the
 \* configs that check these (Kinds = {"wait"}).
 AskedBy(i) == last.act = "ask" /\ last.i = i
@@ -675,19 +701,20 @@ Prior(a, b, t) ==
 \* landing's gate) that a line move past its bound (this one) goes ahead
 \* of; or, not past its bound itself, behind one giving way and not marked
 \* urgent that an urgent one (this one) goes ahead of; or, neither past its
-\* bound nor marked itself, behind one giving way and not marked that a
-\* landing's gate (this one) goes ahead of.
+\* bound nor marked itself, behind a worker's or a program's not marked
+\* that a landing's gate (this one) goes ahead of. The one gone ahead of
+\* may wait in another resource's line: the order is the whole queue's.
 GivesWay(i) == q[i].yields \/ ask[i].lands
 InOrder ==
-    [][ Started =>
+    [][ Started /\ ~ask[Who].short =>
         \A r \in Res(Who) : Covered(Who, r) \/
             \A j \in InLine(r, At) \ {Who} :
                 \/ Prior(Who, j, At)
-                \/ Overdue(Who, At) /\ \E y \in InLine(r, At) : GivesWay(y) /\ (y = j \/ Prior(y, j, At))
+                \/ Overdue(Who, At) /\ \E y \in InLines(At) : GivesWay(y) /\ (y = j \/ Prior(y, j, At))
                 \/ /\ ask[Who].urgent /\ ~Overdue(j, At)
-                   /\ \E y \in InLine(r, At) : GivesWay(y) /\ ~ask[y].urgent /\ (y = j \/ Prior(y, j, At))
+                   /\ \E y \in InLines(At) : GivesWay(y) /\ ~ask[y].urgent /\ (y = j \/ Prior(y, j, At))
                 \/ /\ ask[Who].lands /\ ~Overdue(j, At) /\ ~ask[j].urgent
-                   /\ \E y \in InLine(r, At) : GivesWay(y) /\ ~ask[y].urgent /\ (y = j \/ Prior(y, j, At)) ]_vars
+                   /\ \E y \in InLines(At) : q[y].yields /\ ~ask[y].urgent /\ (y = j \/ Prior(y, j, At)) ]_vars
 
 \* A line move past its bound goes ahead of workers' and programs' waiting
 \* entries and landings' gates: none of those starts while one waits in
@@ -695,7 +722,7 @@ InOrder ==
 \* leaves it in the line.)
 LineAhead ==
     \A i \in Ids :
-        (StartedBy(i) /\ GivesWay(i) /\ ~Overdue(i, last.t)) =>
+        (StartedBy(i) /\ ~ask[i].short /\ GivesWay(i) /\ ~Overdue(i, last.t)) =>
             \A r \in Res(i) : Covered(i, r) \/ ~\E j \in InLine(r, last.t) : Overdue(j, last.t)
 
 \* An urgent entry goes ahead of workers' and programs' waiting entries
@@ -703,41 +730,50 @@ LineAhead ==
 \* marked waits in its line.
 UrgentAhead ==
     \A i \in Ids :
-        (StartedBy(i) /\ GivesWay(i) /\ ~ask[i].urgent /\ ~Overdue(i, last.t)) =>
+        (StartedBy(i) /\ ~ask[i].short /\ GivesWay(i) /\ ~ask[i].urgent /\ ~Overdue(i, last.t)) =>
             \A r \in Res(i) : Covered(i, r) \/ ~\E j \in InLine(r, last.t) : ask[j].urgent
 
 \* A landing's gate goes ahead of workers' and programs' waiting entries
 \* not marked urgent: none of those starts while one waits in its line.
 LandingAhead ==
     \A i \in Ids :
-        (StartedBy(i) /\ q[i].yields /\ ~ask[i].urgent) =>
+        (StartedBy(i) /\ ~ask[i].short /\ q[i].yields /\ ~ask[i].urgent) =>
             \A r \in Res(i) : Covered(i, r) \/ ~\E j \in InLine(r, last.t) : ask[j].lands
 
 \* With nothing else holding "host", one asking for it starts only on a
-\* calm reading, the load under its bound, or once the oldest waiting has
-\* waited `Wait`: a gate is not started into an overloaded host.
+\* calm reading, the memory used under its bound, or once the oldest waiting has
+\* waited `Wait`: a gate is not started for the memory guard to kill.
 Calm ==
     \A i \in Ids :
         (StartedBy(i) /\ "host" \in Res(i) /\ IdleBut(i)) => last.calm \/ WaitedOut(i, last.t)
 
 \* With nothing holding "host", the first of its line is not told to wait
 \* once the oldest waiting has waited `Wait`, however recent the first (a
-\* line move past its bound): the load holds the line no longer than that.
+\* line move past its bound): the memory holds the line no longer than that.
 OutWaited ==
     \A i \in Ids :
         ~(/\ AskedBy(i) /\ i \in Waiting
           /\ Res(i) = {"host"} /\ HostIdle /\ waiter[i].rules >= rules
-          /\ i \in InLine("host", last.t) /\ i = NextIn("host", last.t)
+          /\ i \in InLine("host", last.t) /\ i \in LineOf("host", last.t)
+          /\ i = NextIn("host", last.t)
           /\ WaitedOut(i, last.t))
 
-\* It starts one beside what holds "host" only when the host has room, on a
-\* reading taken heavy_settle after the last start of one holding it, or
-\* heavy_settle_idle after it on a reading well under the busy limit.
-Settled ==
+\* It starts one beside what holds "host" only while the CPU read, the cost
+\* of each started since that reading's window began and its own cost are at
+\* or under the bound; but a short one (ShortAtOnce).
+Accounted ==
     \A i \in Ids :
-        (StartedBy(i) /\ "host" \in Res(i) /\ ~IdleBut(i)) =>
-            /\ last.room /\ last.read > last.since
-            /\ last.read - last.since >= IF last.idle THEN SettleIdle ELSE Settle
+        (StartedBy(i) /\ ~ask[i].short /\ "host" \in Res(i) /\ ~IdleBut(i)) => Fits(i, last.busy, last.read)
+
+\* A short command run by hand, asking for "host" alone under the daemon's
+\* rules, starts when it asks while memory and disk hold no start (a calm
+\* reading), whatever runs and waits and the CPU (ADR 0061). An invariant
+\* of the state an ask leaves (its `last`), as AtOnce: told to wait, it is
+\* still waiting.
+ShortAtOnce ==
+    \A i \in Ids :
+        ~(/\ AskedBy(i) /\ i \in Waiting /\ ask[i].short /\ Res(i) = {"host"}
+          /\ waiter[i].rules >= rules /\ last.calm)
 
 \* `slots = n`: n holders at most. A start takes a slot of each named
 \* resource it asks for (but those its worker's hold holds) only while one
@@ -778,7 +814,7 @@ CutOnlyWithoutRoom ==
     \A i \in Ids :
         (Looked(i) /\ waiter[i].stop = "halted") =>
             \E u \in Waiting : UrgentOf(u) /\ \E r \in Res(u) \cap Res(i) :
-                IF r = "host" THEN ~last.room ELSE ~Covered(u, r) /\ Cardinality(Holders(r)) >= Slots
+                IF r = "host" THEN ~Fits(u, last.busy, last.read) ELSE ~Covered(u, r) /\ Cardinality(Holders(r)) >= Slots
 
 \* The halt: while urgent issues halt the queue, a running worker's or
 \* program's command not urgent (no line move, no hold) is cut short once
@@ -788,7 +824,7 @@ Halt ==
     \A i \in Ids :
         (/\ Looked(i) /\ q[i].in /\ halt /\ q[i].yields /\ ~UrgentOf(i) /\ ~IsHold(i)
          /\ \E u \in Waiting : UrgentOf(u) /\ \E r \in Res(u) \cap Res(i) :
-                IF r = "host" THEN ~last.room ELSE ~Covered(u, r) /\ Cardinality(Holders(r)) >= Slots)
+                IF r = "host" THEN ~Fits(u, last.busy, last.read) ELSE ~Covered(u, r) /\ Cardinality(Holders(r)) >= Slots)
         => waiter[i].stop # ""
 
 \* One holding "host" that holds others in its line up past the hold
@@ -841,24 +877,24 @@ KeptPlace ==
             \A j \in Waiting \ {i} :
                 q[j].queued_at > waiter[i].place => q[i].queued_at < q[j].queued_at
 
-\* Under a config whose invariants of an ask read what it read (`room`,
-\* `read`, `since`), which View and StepView leave out: whether each holds
+\* Under a config whose invariants of an ask read what it read (`busy`,
+\* `read`), which View and StepView leave out: whether each holds
 \* tells states apart too. Where none fails it is View, state for state; a
 \* state that breaks one is never taken for one seen that does not.
-StartView == <<View, AtOnce, Calm, OutWaited, LineAhead, UrgentAhead, LandingAhead, Settled, CutOnlyWithoutRoom, Halt>>
+StartView == <<View, AtOnce, ShortAtOnce, Calm, OutWaited, LineAhead, UrgentAhead, LandingAhead, Accounted, CutOnlyWithoutRoom, Halt>>
 
 \* The broken variants, each of the code as it could break, and the
 \* property it breaks (`./models/heavy.sh broken`).
 BrokenVariants == [
     room_first       |-> "AtOnce",       \* the room read before "nothing runs"
-    calm_ignored     |-> "Calm",         \* with nothing running, the load is not read
-    calm_forever     |-> "AtOnce",       \* with nothing running, no wait bound on the load
+    calm_ignored     |-> "Calm",         \* with nothing running, the memory used is not read
+    calm_forever     |-> "AtOnce",       \* with nothing running, no wait bound on the memory used
     head_waits       |-> "OutWaited",    \* the wait bound read on the first of the line, not the oldest
     by_id            |-> "InOrder",      \* the first by id, not by when it was queued
     no_line_ahead    |-> "LineAhead",    \* `next` is just the oldest
-    no_settle        |-> "Settled",      \* no settle interval beside what runs
-    settle_at_ask    |-> "Settled",      \* settled at the ask, not the reading (#102)
-    idle_near        |-> "Settled",      \* the idle settle on a reading near the limit
+    no_pending       |-> "Accounted",    \* the cost of those the reading does not show is not counted
+    read_at_ask      |-> "Accounted",    \* counted since the ask, not since the reading's window (#102)
+    own_free         |-> "Accounted",    \* its own cost is not counted
     line_cuts_short  |-> "NotCutShort",  \* a line move past its bound ends what runs
     held_from_queued |-> "NotCutShort",  \* held counted from the waiter's queueing alone
     no_held          |-> "HeldEnded",    \* the hold bound never ends one
@@ -880,6 +916,7 @@ BrokenVariants == [
     no_halt          |-> "Halt",         \* a halt never cuts short
     no_urgent        |-> "UrgentAhead",  \* the urgent mark is not read in the line
     urgent_first     |-> "LineAhead",    \* an urgent one goes ahead of a line move past its bound
-    no_lands         |-> "LandingAhead"    \* a landing's gate is ranked as another line move
+    no_lands         |-> "LandingAhead",   \* a landing's gate is ranked as another line move
+    short_queues     |-> "ShortAtOnce"     \* a short command waits its turn (before ADR 0061)
 ]
 =============================================================================

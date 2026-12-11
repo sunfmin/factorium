@@ -34,10 +34,10 @@ async fn each_harness_starts_with_its_line_and_its_turn_is_read_from_its_own_ses
             let handle = wk["terminal"].as_str().unwrap();
             let ran = w.host.ran.lock().unwrap().clone();
             let at = |verb: &str| {
-                ran.iter().position(|r| r.starts_with(&format!("orca terminal {verb} --terminal {handle} ")))
+                ran.iter().position(|r| r.starts_with(&format!("factorium-rex terminal {verb} --handle {handle}")))
             };
             assert!(
-                at("wait").is_some() && at("wait") < at("send"),
+                at("ready").is_some() && at("ready") < at("send"),
                 "{key}: the brief is typed once its session is up"
             );
         }

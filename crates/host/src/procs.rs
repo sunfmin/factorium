@@ -17,6 +17,9 @@ pub struct Proc {
     pub command: String,
     /// The worker it runs for, when its environment names one.
     pub worker: Option<String>,
+    /// It has ended and its parent has not reaped it yet (`ps` state `Z`).
+    #[serde(default)]
+    pub zombie: bool,
 }
 
 const TAG: &str = "FACTORIUM_WORKER=";
@@ -25,7 +28,7 @@ const TAG: &str = "FACTORIUM_WORKER=";
 pub fn list() -> Vec<Proc> {
     let user = std::env::var("USER").unwrap_or_default();
     let mut ps = Command::new("ps");
-    ps.args(["-ww", "-E", "-o", "pid=,ppid=,pcpu=,rss=,command="]);
+    ps.args(["-ww", "-E", "-o", "pid=,ppid=,stat=,pcpu=,rss=,command="]);
     if user.is_empty() {
         ps.arg("-ax")
     } else {
@@ -39,13 +42,39 @@ fn parse(line: &str) -> Option<Proc> {
     let mut words = line.split_whitespace();
     let pid = words.next()?.parse().ok()?;
     let ppid = words.next()?.parse().ok()?;
+    let zombie = words.next()?.starts_with('Z');
     let cpu = words.next()?.parse().ok()?;
     let rss_kib = words.next()?.parse().ok()?;
     let rest: Vec<&str> = words.collect();
     let worker = rest.iter().find_map(|w| w.strip_prefix(TAG)).map(str::to_string);
     let command = rest.iter().take_while(|w| !w.contains('=') || !w.chars().next().is_some_and(char::is_uppercase));
     let command = command.copied().collect::<Vec<_>>().join(" ");
-    Some(Proc { pid, ppid, cpu, rss_kib, command, worker })
+    Some(Proc { pid, ppid, cpu, rss_kib, command, worker, zombie })
+}
+
+/// Reaps every child this process has as it calls this, each on a thread of
+/// its own that waits for it to end: called first thing by a process that
+/// `exec`ed into being, before it starts any child itself, since then every
+/// child it has was started by the image it replaced, which held the only
+/// handles to wait on them (a daemon's listeners and gates, when it swaps to
+/// a new binary). Unreaped, each would stay a zombie as long as this process
+/// lives.
+#[allow(unsafe_code)]
+pub fn reap_inherited() {
+    let me = std::process::id();
+    // The system ps, not one first on PATH: a test counts the ticks by that one.
+    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return };
+    let said = String::from_utf8_lossy(&out.stdout);
+    let children = said.lines().filter_map(|line| {
+        let mut words = line.split_whitespace();
+        let pid: libc::pid_t = words.next()?.parse().ok()?;
+        (words.next()?.parse() == Ok(me)).then_some(pid)
+    });
+    for pid in children {
+        // SAFETY: waitpid writes only the status it is handed; `pid` is a
+        // child of this process no handle of its own waits on.
+        std::thread::spawn(move || unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) });
+    }
 }
 
 /// The live processes of session `session`: what a run started in a
@@ -104,6 +133,44 @@ pub fn alive(pid: u32) -> bool {
     // SAFETY: signal 0 only checks that the process exists; none is sent.
     let answered = unsafe { libc::kill(pid, 0) };
     answered == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Runs `program` in place of this process, as the same pid, handed `args`
+/// and this process's environment with `var` set; answers only if it cannot.
+/// The environment it hands is its own copy: std's `CommandExt::exec` points
+/// the process's `environ` at its copy while it tries, under a lock other
+/// readers share, and frees it when the exec fails, so a thread starting a
+/// program meanwhile read freed memory (a NUL byte in a git argument, or a
+/// crash). A failed exec here leaves the process as it was.
+#[allow(unsafe_code)]
+pub fn exec(
+    program: &std::path::Path,
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+    var: (&str, &str),
+) -> std::io::Error {
+    use std::ffi::{CString, OsString};
+    use std::os::unix::ffi::OsStrExt;
+    let c = |s: &std::ffi::OsStr| {
+        CString::new(s.as_bytes())
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "nul byte found in provided data"))
+    };
+    let own = std::env::vars_os().filter(|(k, _)| k != var.0);
+    let env = own.chain([(var.0.into(), var.1.into())]).map(|(mut k, v): (OsString, OsString)| {
+        k.push("=");
+        k.push(v);
+        c(&k)
+    });
+    let argv = std::iter::once(program.as_os_str().to_owned()).chain(args).map(|a| c(&a));
+    let (argv, env) = match (argv.collect::<Result<Vec<_>, _>>(), env.collect::<Result<Vec<_>, _>>()) {
+        (Ok(argv), Ok(env)) => (argv, env),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    let pointers = |v: &[CString]| v.iter().map(|s| s.as_ptr()).chain([std::ptr::null()]).collect::<Vec<_>>();
+    let (argp, envp) = (pointers(&argv), pointers(&env));
+    // SAFETY: each array ends in a null pointer, and the strings they point
+    // at live, unchanged, until execve returns: it only returns on failure.
+    unsafe { libc::execve(argv[0].as_ptr(), argp.as_ptr(), envp.as_ptr()) };
+    std::io::Error::last_os_error()
 }
 
 /// Whether `file` stays open in a program this process runs (`exec`s, or

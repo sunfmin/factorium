@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "Every host with a checkout of the repo would file the same tasks: `checkout edit --no-idle` turns it off on one host.",
+  "source": "docs/adr/0014-idle-work.md:28",
+  "why": "a behaviour factorium's own runs could break"
+}

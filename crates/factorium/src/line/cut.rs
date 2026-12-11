@@ -5,7 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::heavy::{Ends, LineJob};
+use factorium_domain::daemon::Failed;
+use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Lines, next_version};
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
@@ -13,21 +14,20 @@ use serde_json::{Value, json};
 
 use factorium_host::{Git, Host, Ran};
 
-use super::{Did, Held, ran};
-use crate::beside::{Task, Work};
-use crate::heavy::{Job, OnEnded, Turn};
+use super::{Did, Doing, Phase, Ticket, ran};
+use crate::beside::Task;
+use crate::daemon::contained;
+use crate::heavy::{Job, OnEnded, Took, Turn};
 use crate::{Answer, App, LineDir, fail};
 
 /// A cut whose steps passed, finished beside the daemon's ticks: its tag pushed, its formula
 /// installed, and the installed binary proven (factorium#141) or the kegs before it pruned. Each
 /// alone can pass half the hang bound: `brew upgrade` waits up to 90 s for a tap pushed seconds
 /// ago, a `doctor` of a slow binary has up to 120 s (factorium#242); a tick only records how it
-/// ended ([`App::cuts_finished`]).
+/// ended ([`App::cuts_finished`]). Its cut's lock is its [`Ticket`], held until it is recorded.
 pub(crate) struct Finishing {
     /// As recorded failed: its commit the base.
     cut: line::Cut,
-    /// The checkout's cut lock, held until the cut is recorded.
-    _lock: Held,
     /// The formula it installs, if the repo declares one, and when its install started.
     install: Option<(String, i64)>,
     pub(crate) end: Task<Finished>,
@@ -75,9 +75,9 @@ fn finish(
     Finished { made: made.map(|()| (tagged, Some(formula))), keg }
 }
 
-/// The cut of `version` of `checkout` from `base`, its `steps` run in the work dir `dir`, holding
-/// the checkout's cut lock: the same whether its steps are waited on (by hand) or run beside the
-/// daemon's ticks; [`App::cut_finish`] is its one end.
+/// The cut of `version` of `checkout` from `base`, its `steps` run in the work dir `dir`: the same
+/// whether its steps are waited on (by hand) or run beside the daemon's ticks;
+/// [`App::cut_finish`] is its one end.
 #[derive(Clone)]
 pub(crate) struct Cutting {
     pub(crate) checkout: String,
@@ -86,7 +86,6 @@ pub(crate) struct Cutting {
     base: String,
     steps: Vec<String>,
     by_hand: bool,
-    lock: Held,
 }
 
 impl OnEnded for Cutting {
@@ -97,9 +96,15 @@ impl OnEnded for Cutting {
 
 impl App {
     /// Cuts a version of `c` from its base tip, if it declares a cut.
-    /// `bound_at`: when the cut falls due however busy. `lock`: the checkout's cut lock, held
-    /// until the cut is recorded: the daemon's, beside the ticks, holds it on.
-    pub(super) async fn cut_base(&self, c: &Checkout, by_hand: bool, bound_at: Option<i64>, lock: Held) -> Answer<Did> {
+    /// `bound_at`: when the cut falls due however busy. `ticket`: the cut's lock, held until the
+    /// cut is recorded: the daemon's is handed to the ticks while its steps run beside them.
+    pub(super) async fn cut_base(
+        &self,
+        c: &Checkout,
+        by_hand: bool,
+        bound_at: Option<i64>,
+        mut ticket: Ticket,
+    ) -> Answer<Did> {
         let git = self.host.git(&c.path);
         let base = self.fetched(c, &git, &c.base)?;
         let declared = crate::declared_at(&git, &base)?;
@@ -112,24 +117,37 @@ impl App {
         );
         let here = self.work_dir(c, LineDir::Cut, 0, &format!("{} {version}", c.name), &about, &base)?;
         // The steps share the work dir, so they take one turn of the queue.
-        let job = Job::cut(LineJob::Cut.of(&c.name), &here.dir, &cut.steps, &version, cut.limit).of(None, bound_at);
+        let job = Job::cut(&c.name, bound_at, &here.dir, &cut.steps, &version, cut.limit);
         let key = format!("cut:{}:{version}:{base}", c.name);
         let (checkout, dir, steps) = (c.name.clone(), here.dir.clone(), cut.steps.clone());
-        let cutting = Cutting { checkout, dir, version, base, steps, by_hand, lock };
+        let cutting = Cutting { checkout, dir, version, base, steps, by_hand };
         let turn = if by_hand {
+            ticket.at(Phase::Gating, self.now());
             Turn::Wait
         } else {
             Turn::Beside { key: Some(key), yields: false, of: Box::new(cutting.clone()) }
         };
-        match ran(self.heavy(job, turn).await?) {
-            Ok(done) => self.cut_finish(cutting, Ok(done.rans)).await,
+        let took = self.heavy(job, turn).await?;
+        if let Took::Beside = took {
+            self.move_beside(ticket, Doing::gating());
+            return Ok(ran(took).map(|_| Value::Null));
+        }
+        match ran(took) {
+            Ok(done) => self.cut_finish(cutting, Ok(done.rans), Some(ticket), &mut |_| ()).await,
             Err(why) => Ok(Err(why)),
         }
     }
 
-    /// The one end of `cutting`, whose steps ran so or were ended before ([`App::cut_ran`]). Its
-    /// work dir goes either way.
-    pub(super) async fn cut_finish(&self, cutting: Cutting, ended: Result<Vec<Ran>, Ends>) -> Answer<Did> {
+    /// The one end of `cutting`, whose steps ran so or were ended before ([`App::cut_ran`]), its
+    /// `ticket` held until it is recorded. Its work dir goes either way ([`App::work_dir_ending`]),
+    /// each part told to `parts` as it ends.
+    pub(super) async fn cut_finish(
+        &self,
+        cutting: Cutting,
+        ended: Result<Vec<Ran>, Ends>,
+        ticket: Option<Ticket>,
+        parts: &mut (dyn FnMut(&str) + Send),
+    ) -> Answer<Did> {
         let dir = cutting.dir.clone();
         let checkout = cutting.checkout.clone();
         let did = async {
@@ -137,19 +155,23 @@ impl App {
             let Ok(rans) = ended else {
                 return Ok(Err(format!("a move of {} ended while it ran: {}", c.name, ended.unwrap_err())));
             };
-            self.cut_ran(&c, cutting, rans).await
+            let Some(ticket) = ticket else {
+                return Ok(Err(format!("a cut of {} lost its lock as its steps ran", c.name)));
+            };
+            self.cut_ran(&c, cutting, rans, ticket).await
         }
         .await;
-        let _ = self.work_dir_done(LineDir::Cut, &checkout, &dir);
+        parts("its cut's record");
+        let _ = self.work_dir_ending(LineDir::Cut, &checkout, &dir, parts);
         did
     }
 
     /// Finishes `cutting` of `c`, whose steps ran so in its work dir: once they all passed, tagged
     /// and installed ([`finish`]), recorded made or failed. The daemon's finish runs beside the
-    /// ticks ([`Finishing`]) holding its cut lock, and a later tick records the cut once it ends
+    /// ticks ([`Finishing`]) holding its `ticket`, and a later tick records the cut once it ends
     /// ([`App::cuts_finished`]); by hand, it is waited for.
-    async fn cut_ran(&self, c: &Checkout, cutting: Cutting, rans: Vec<Ran>) -> Answer<Did> {
-        let Cutting { dir, version, base, steps, by_hand, lock, .. } = cutting;
+    async fn cut_ran(&self, c: &Checkout, cutting: Cutting, rans: Vec<Ran>, mut ticket: Ticket) -> Answer<Did> {
+        let Cutting { dir, version, base, steps, by_hand, .. } = cutting;
         let here = self.host.git(&c.path).at(&dir);
         let formula = crate::declared_at(&here, &base)?.cut.and_then(|cut| cut.formula);
         let in_step = rans.last().is_some_and(|r| !r.ok);
@@ -170,18 +192,19 @@ impl App {
         // The checkout's own git: the tag is its, and the work dir goes once this returns.
         let (host, git, prove) = (self.host.clone(), self.host.git(&c.path), self.prover());
         let end = Task::blocking(move || finish(host.as_ref(), &git, (&version, tagged), formula, prove));
-        let finishing = Finishing { cut, _lock: lock, install, end };
+        let finishing = Finishing { cut, install, end };
         if by_hand {
+            ticket.at(Phase::Finishing, self.now());
             return self.cut_finished(finishing).await.map_err(|(e, _)| e);
         }
-        self.beside_add(Work::CutFinish(finishing));
+        self.move_beside(ticket, Doing::Finishing(finishing));
         Ok(Err("its tag, install and proof run beside the ticks: the tick that finds them ended records it".into()))
     }
 
     /// Records `f`, its finish ended: what it did; or, its record failing, why, and `f` again,
     /// ended as it did.
     async fn cut_finished(&self, f: Finishing) -> Result<Did, (crate::Refusal, Box<Finishing>)> {
-        let Finishing { cut, _lock, install, end } = f;
+        let Finishing { cut, install, end } = f;
         let panicked = |e| Finished { made: Err(format!("its finish panicked: {e}")), keg: None };
         let finished = end.result().await.unwrap_or_else(panicked);
         if let Some((formula, from)) = &install {
@@ -189,9 +212,7 @@ impl App {
         }
         match self.cut_recorded(cut.clone(), finished.made.clone()).await {
             Ok(did) => Ok(did),
-            Err(e) => {
-                Err((e, Box::new(Finishing { cut, _lock, install, end: Task::spawn(std::future::ready(finished)) })))
-            }
+            Err(e) => Err((e, Box::new(Finishing { cut, install, end: Task::spawn(std::future::ready(finished)) }))),
         }
     }
 
@@ -220,27 +241,24 @@ impl App {
     }
 
     /// Each cut whose finish ran beside the ticks and ended, recorded as it
-    /// ended: what each did. One whose record fails is kept for the next tick.
-    pub(crate) async fn cuts_finished(&self) -> Answer<Vec<Value>> {
-        let mut did = Vec::new();
-        let mut ended = self.beside_collect::<Finishing>(|_| true).into_iter();
-        while let Some(f) = ended.next() {
+    /// ended: what each did, added to `did`. One whose record fails is kept for the next tick, and in `failed`.
+    pub(crate) async fn cuts_finished(&self, did: &mut Vec<Value>, failed: &mut Vec<Failed>) -> Answer<()> {
+        let mut ended = self.finishes_ended().into_iter();
+        while let Some((ticket, f)) = ended.next() {
             match self.cut_finished(f).await {
                 Ok(d) => did.extend(d.ok()),
                 Err((e, f)) => {
-                    // Kept for the next tick, with how it ended, and those not yet recorded.
-                    self.beside_add(Work::CutFinish(*f));
-                    ended.for_each(|f| self.beside_add(Work::CutFinish(f)));
-                    return Err(e);
+                    // Kept for the next tick, with how it ended; and, the store failing, those not yet recorded.
+                    let checkout = f.cut.checkout.clone();
+                    self.move_beside(ticket, Doing::Finishing(*f));
+                    if let Err(e) = contained::<()>(failed, LineDir::Cut, &checkout, Err(e)) {
+                        ended.for_each(|(t, f)| self.move_beside(t, Doing::Finishing(f)));
+                        return Err(e);
+                    }
                 }
             }
         }
-        Ok(did)
-    }
-
-    /// Whether a cut of `checkout` finishes beside the ticks.
-    pub(crate) fn cut_finishing(&self, checkout: &str) -> bool {
-        self.beside_any::<Finishing>(|f| f.cut.checkout == checkout)
+        Ok(())
     }
 
     /// Its factorium runs in the daemon's place only once it opens this

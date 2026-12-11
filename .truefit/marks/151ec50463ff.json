@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "No picture and no `127.0.0.1` link, which a phone cannot open: it says to go back to the computer and run `lightbox open`. Text items (lightbox's ADR 0013: expectations an agent wrote, to accept or ignore; `pending.text`, none from an older lightbox) are counted apart from the pictures, `N 张 · M 条文字`, each only when some wait.",
+  "source": "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:27"
+}

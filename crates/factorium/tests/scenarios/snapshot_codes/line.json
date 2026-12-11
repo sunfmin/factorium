@@ -11,6 +11,8 @@
     "cut_failed": { "version": "0.1.3", "why": "notarize failed", "commit": "b1", "retry_from": 2000, "earlier": "first try failed" },
     "held": "an urgent issue",
     "moved": 1100,
-    "awaited": { "number": 5, "at": 1200 }
+    "awaited": { "number": 5, "at": 1200 },
+    "unlisted": { "from": "b1", "tip": "b2", "at": 1300, "fault": "turtles is needed, found none", "fix": "install turtles" },
+    "merging": "m1"
   }
 }

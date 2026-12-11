@@ -2,6 +2,7 @@
 //! session's outbox (typed, or in its brief: `outbox.rs`), or through the
 //! watch; and is never lost.
 
+use factorium_domain::issue::Author;
 use serde_json::json;
 
 use crate::fixture::{CLAUDE, World, id, worktree};
@@ -250,6 +251,22 @@ async fn a_worker_s_decided_record_shows_up_in_doctor_s_decided() {
     let decided = w.doctor().await["decided"].clone();
     let undo: Vec<_> = decided.as_array().unwrap().iter().map(|d| (d["what"].clone(), d["undo"].clone())).collect();
     assert!(undo.contains(&(json!("bare"), json!(null))), "no field from the next record: {decided}");
+}
+
+/// A Decided record the watch comments for the owner is the watch's: shown
+/// `by: watch`, and still listed in doctor's `decided`.
+#[tokio::test]
+async fn the_watch_s_decided_record_is_by_the_watch() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    let record = "Decided (watch, for Felix): parked web#1\nOptions: A) wait  B) go\nChose: A\nUndo: unpark";
+    let shown = w.app.comment("web", 1, record, false, Author::Watch).await.unwrap();
+    assert_eq!(shown["comments"][0]["by"], "watch", "{shown}");
+    let decided = w.doctor().await["decided"].clone();
+    assert_eq!(decided.as_array().map(Vec::len), Some(1), "{decided}");
+    assert_eq!(decided[0]["issue"], "web#1");
+    assert_eq!(decided[0]["who"], "watch");
 }
 
 /// A comment made while its worker waits for the watch reaches the worker

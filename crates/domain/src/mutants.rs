@@ -10,16 +10,17 @@
 use serde_json::Value;
 
 use crate::idle::Task;
-use crate::line::Awaited;
+use crate::line::{Awaited, ListingFailed, Unlisted};
+use crate::watch::Found;
 
 /// The task kind of a promotion's mutants issue: it starts ahead of the
 /// ordinary ones ([`ahead`]), and one is open per checkout at a time.
 pub const KIND: &str = "promotion-mutants";
 
-/// Whether an issue filed for `task` starts ahead of the ordinary ones,
+/// Whether an issue filed for `tasks` starts ahead of the ordinary ones,
 /// behind the urgent: a promotion's mutants issue, which the base waits for.
-pub fn ahead(task: Option<&Task>) -> bool {
-    task.is_some_and(|t| t.kind == KIND)
+pub fn ahead(tasks: &[Task]) -> bool {
+    tasks.iter().any(|t| t.kind == KIND)
 }
 
 /// The branch `slimfit.toml` holds the record of mutants at
@@ -38,6 +39,53 @@ pub fn owes(listing: &Value) -> bool {
     let landing = &listing["landing"];
     let records = landing["records"].as_array().is_some_and(|r| !r.is_empty());
     crate::pick::due(landing) && !records
+}
+
+/// What slimfit's listing of a range answered, as it exited (`ok`) and printed (`out`, `err`):
+/// the listing, or what it said instead, its fault and its fix: each of its `error`s' where it
+/// refused, else the end of what it printed.
+pub fn listed(ok: bool, out: &str, err: &str) -> Result<Value, (String, Option<String>)> {
+    let said = serde_json::from_str::<Value>(out).ok();
+    if let Some(listing) = said.clone().filter(|v| ok && v.get("error").is_none()) {
+        return Ok(listing);
+    }
+    let errors = said.as_ref().and_then(|v| v["error"].as_array()).filter(|e| !e.is_empty());
+    if let Some(errors) = errors {
+        let all = |key: &str| errors.iter().filter_map(|e| e[key].as_str()).collect::<Vec<_>>().join("; ");
+        let fix = Some(all("fix")).filter(|f| !f.is_empty());
+        return Err((all("fault"), fix));
+    }
+    let printed = format!("{out}\n{err}");
+    let lines: Vec<&str> = printed.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
+    let tail = lines[lines.len().saturating_sub(TAIL)..].join("\n");
+    let why = if ok { "it answered no listing" } else { "it failed" };
+    Err((if tail.is_empty() { format!("{why}, printing nothing") } else { format!("{why}: {tail}") }, None))
+}
+
+/// How many of its last lines stand for a listing slimfit answered with no fault of its own.
+const TAIL: usize = 5;
+
+/// Doctor's finding of `checkout`'s range promoted without its mutants, `unlisted`.
+pub fn unlisted(checkout: &str, u: &Unlisted) -> Found {
+    let short = |sha: &str| sha.get(..10).unwrap_or(sha).to_string();
+    let Unlisted { failed: ListingFailed { from, tip, fault, fix }, at } = u;
+    let then = crate::when::utc(*at);
+    Found::new(
+        format!("listing:{checkout}"),
+        format!(
+            "{checkout}: promoted {}..{} without its mutants: slimfit's listing of the range failed (last at {then}): \
+             {fault}",
+            short(from),
+            short(tip)
+        ),
+        format!(
+            "{}; the next promotion of {checkout} lists again, and this goes once a listing succeeds. No listing \
+             covers {}..{} again: to have its mutants picked, file an issue for that range by hand",
+            fix.as_deref().unwrap_or("make the command slimfit ran work on this host, under the daemon's PATH"),
+            short(from),
+            short(tip)
+        ),
+    )
 }
 
 /// Until when (ms) a promotion waits at `now` for its open mutants issue
@@ -81,5 +129,5 @@ pub fn issue(proving: &str, target: &str, from: &str, tip: &str) -> (String, Str
          4. Commit the tests and `.slimfit/` (its `samples/` too), and land them with `factorium worker done`, \
          as any change (its fast gate).\n"
     );
-    (title, body, Task { kind: KIND.into(), files: Vec::new() })
+    (title, body, Task { kind: KIND.into(), ..Task::default() })
 }

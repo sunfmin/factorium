@@ -12,32 +12,81 @@
 # model and its bounds. A model past half its limit is named on stderr,
 # without failing.
 #
-#   models/margin.sh [<truefit model's arguments>]
-#   models/margin.sh --record [<truefit model's arguments>]
+#   models/margin.sh [<name>...]
+#   models/margin.sh --record [<name>...]
+#   models/margin.sh --landing
+#   models/margin.sh --names
+#
+# With no name, every model truefit.toml declares; with names, those (one
+# `truefit model <name>` each).
 #
 # --record writes each passing model's states into models/margin.json,
 # keeping the others' records, and refuses a model past half its limit:
 # record on an idle host, after shrinking its bounds or deciding that its
 # growth is meant. Commit the record with the change that grew the model.
+#
+# --landing judges the models whose spec or config the landing changes:
+# the files a landing's merge (HEAD, a merge) changes from its first
+# parent, else those HEAD changes since its merge base with origin/proving.
+# It runs no model when the landing changes none, so the fast gate holds a
+# model to its record at the landing that grows it, and costs the others
+# nothing.
+#
+# --names runs no model: it fails naming each model truefit.toml declares
+# that models/margin.json does not record, so the fast gate holds a new
+# model's record at its landing, not the slow gate at the promotion.
 set -eu
 cd "$(dirname "$0")/.."
 record=models/margin.json
 
 recorded=$(cat "$record" 2>/dev/null || echo "{}")
+
+# Each model truefit.toml declares, a line each: its name, spec and config.
+declared() {
+  awk -F'"' '/^\[/ { if (m) print n, s, c; m = 0 }
+    /^\[\[model\]\]/ { m = 1; n = s = c = ""; next }
+    m && /^name *=/ { n = $2 } m && /^spec *=/ { s = $2 } m && /^config *=/ { c = $2 }
+    END { if (m) print n, s, c }' truefit.toml
+}
+
 mode=check
-if [ "${1:-}" = --record ]; then
-  mode=record
-  shift
-fi
+case "${1:-}" in
+  --record) mode=record; shift ;;
+  --names)
+    missing=$(declared | while read -r name _; do echo "$name"; done |
+      jq -Rr --argjson rec "$recorded" 'select($rec[.] == null)')
+    if [ -n "$missing" ]; then
+      printf 'models/margin.sh: declared in truefit.toml, no record in models/margin.json; run models/margin.sh --record <name> on an idle host (shrink its bounds first if it takes past half its limit) and commit models/margin.json:\n%s\n' "$missing" >&2
+      exit 1
+    fi
+    exit 0 ;;
+  --landing)
+    if git rev-parse -q --verify HEAD^2 >/dev/null; then base=HEAD^1
+    else base=$(git merge-base HEAD origin/proving); fi
+    changed=$(git diff --name-only "$base" HEAD)
+    set --
+    for name in $(declared | while read -r name spec config; do
+      if printf '%s\n' "$changed" | grep -qxF -e "$spec" -e "${config:-$spec}"; then echo "$name"; fi
+    done); do set -- "$@" "$name"; done
+    if [ $# = 0 ]; then
+      echo "models/margin.sh: the landing changes no model's spec or config; none run" >&2
+      exit 0
+    fi ;;
+esac
 
-status=0
-report=$(truefit model "$@") || status=$?
-printf '%s\n' "$report"
-[ "$status" = 0 ] || exit "$status"
+# One report per run: `truefit model` reports `models`; one model, `model`.
+reports=
+run() {
+  status=0
+  report=$(truefit model "$@") || status=$?
+  printf '%s\n' "$report"
+  [ "$status" = 0 ] || exit "$status"
+  reports="$reports$report"
+}
+if [ $# = 0 ]; then run; else for name; do run "$name"; done; fi
 
-# `truefit model` reports `models`; one model under `--config`, `model`.
-passed=$(printf '%s' "$report" | jq -c '
-  [.models[]?, .model? | select(. != null)
+passed=$(printf '%s' "$reports" | jq -cs '
+  [.[] | .models[]?, .model? | select(. != null)
    | select(.result == "passes")
    | {name, states, seconds, limit}]')
 slow=$(printf '%s' "$passed" | jq -r '.[]
@@ -66,6 +115,6 @@ grown=$(jq -nr --argjson passed "$passed" --argjson rec "$recorded" '$passed[]
     then "\(.name): \(.states) states, past half again its record of \($rec[.name])"
     else empty end')
 if [ -n "$grown" ]; then
-  printf 'models/margin.sh: states grew past the record; shrink its bounds, or, if the growth is meant, run models/margin.sh --record on an idle host:\n%s\n' "$grown" >&2
+  printf 'models/margin.sh: states grew past the record; shrink its bounds, or, if the growth is meant, run models/margin.sh --record <name> on an idle host:\n%s\n' "$grown" >&2
   exit 1
 fi

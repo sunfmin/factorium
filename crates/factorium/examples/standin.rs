@@ -18,7 +18,7 @@
 //! - `{"orca": method, "args": […]}`: calls factorium's own reader of Orca
 //!   (`factorium::host::Orca`) and prints what it made of the answers.
 //! - `{"world": {…}}`: sets what a scenario sets of the fake's world
-//!   (`slimfit`, `installed`, `tap`, `busy`, `unobserved`
+//!   (`slimfit`, `installed`, `tap`, `inbox`, `busy`, `unobserved`
 //!   and `background`); `real` skips it.
 //! - `"only": "fake" | "real"` on any step runs it on that side alone,
 //!   unprinted: how each side is brought to the same state.
@@ -33,12 +33,14 @@
 //! `TRUEFIT_FAULT`, if set, names a failure the fake answers throughout
 //! (`fakes::ORCA_FAULTS`, `fakes::BREW_FAULTS`,
 //! `fakes::STABLEHAND_FAULTS`, `fakes::SLIMFIT_FAULTS`,
-//! `fakes::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`); `real` never
-//! reads it.
+//! `fakes::rolesmith::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`,
+//! `fakes::lightbox::LIGHTBOX_FAULTS`); `real` never reads it.
 
 #[allow(dead_code)]
 #[path = "../tests/scenarios/fixture/fakes.rs"]
 mod fakes;
+#[path = "../tests/scenarios/fixture/log.rs"]
+mod log;
 
 use std::collections::BTreeMap;
 use std::io::BufRead;
@@ -85,6 +87,7 @@ fn set(fake: &FakeHost, to: &Value) {
     let mut brew = fake.brew.lock().unwrap();
     brew.installed.extend(strings(&to["installed"]));
     brew.tap.extend(strings(&to["tap"]));
+    fake.lightbox.lock().unwrap().inbox.extend(to["inbox"].as_array().into_iter().flatten().cloned());
     if let Some(handle) = to["busy"].as_str() {
         let mut terminals = fake.orca.terminals.lock().unwrap();
         let term = terminals.get_mut(handle).expect("a terminal to be busy");
@@ -166,6 +169,18 @@ fn orca(orca: &Orca, method: &str, a: &[String]) -> Value {
             let row = rows.into_iter().find(|w| w.path == std::path::Path::new(arg(0)));
             row.map_or(Value::Null, |w| json!({ "name": w.name, "comment": w.comment }))
         })),
+        // A work dir set aside: the worktree at a path moved to `arg(1)`, then removed by the
+        // identity Orca listed it with, and once more, gone; its files deleted after.
+        "remove_moved" => {
+            let listed = orca.worktrees().map(|rows| rows.into_iter().find(|w| w.path == std::path::Path::new(arg(0))));
+            let identity = listed.ok().flatten().map(|w| w.identity).unwrap_or_default();
+            if let Err(e) = std::fs::rename(arg(0), arg(1)) {
+                return json!({ "err": e.to_string() });
+            }
+            let (removed, again) = (unit(orca.remove_listed(&identity)), unit(orca.remove_listed(&identity)));
+            let _ = std::fs::remove_dir_all(arg(1));
+            json!({ "identity": !identity.is_empty(), "removed": removed, "again": again })
+        }
         _ => panic!("no Orca reader {method}"),
     }
 }
@@ -204,8 +219,7 @@ fn main() {
     let dir: PathBuf = std::env::current_dir().unwrap();
     let side = Side(
         fake.then(|| {
-            let reading =
-                Reading { cpu_busy: 0, load: 0, memory_free: 100, memory_used_mib: 0, disk_free: 1, disk_total: 1 };
+            let reading = Reading { cores: 1, memory_free: 100, disk_free: 1, disk_total: 1, ..Reading::default() };
             // Its clock reads the time a real program reads, so a time past for one is past for both.
             let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
             let host = FakeHost::at(&dir, Arc::new(ManualClock::new(now)), reading);
@@ -214,12 +228,15 @@ fn main() {
                 Ok(f) if fakes::STABLEHAND_FAULTS.contains(&f.as_str()) => {
                     host.stablehand.lock().unwrap().fault(&f, true)
                 }
-                Ok(f) if fakes::ROLESMITH_FAULTS.contains(&f.as_str()) => {
+                Ok(f) if fakes::rolesmith::ROLESMITH_FAULTS.contains(&f.as_str()) => {
                     host.rolesmith.lock().unwrap().fault(&f, true)
                 }
                 Ok(f) if fakes::SLIMFIT_FAULTS.contains(&f.as_str()) => host.slimfit_fault(&f, true),
                 Ok(f) if fakes::LAUNCHCTL_FAULTS.contains(&f.as_str()) => host.launchctl_fault(&f, true),
                 Ok(f) if fakes::LARK_FAULTS.contains(&f.as_str()) => host.lark.lock().unwrap().fault(&f, true),
+                Ok(f) if fakes::lightbox::LIGHTBOX_FAULTS.contains(&f.as_str()) => {
+                    host.lightbox.lock().unwrap().fault(&f, true)
+                }
                 Ok(f) => host.orca.fault(&f, true),
                 Err(_) => {}
             }

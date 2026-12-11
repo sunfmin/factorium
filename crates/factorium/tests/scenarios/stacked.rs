@@ -289,6 +289,38 @@ async fn stacked_gates_holding_a_one_slot_resource_run_in_turn_and_the_wait_is_n
     assert_eq!(logged(&log), ["start f1 ", "end f1 ", "start f1 f2 ", "end f1 f2 "], "one after the other");
 }
 
+/// A landing whose work dir cannot be made fails its checkout's landings each time it is tried;
+/// the gate below it that waits its turn keeps its place in the queue, its work dir and its layer.
+#[tokio::test]
+async fn a_gate_waiting_its_turn_keeps_its_place_while_the_landing_above_it_has_no_work_dir() {
+    let w = World::new();
+    w.app.resource_declare("MAC", Some(Resource { slots: 1, ..Resource::default() }), false).await.unwrap();
+    let dir = w.dir.join("gates");
+    hold(&dir, 1, true);
+    let log = all_done_with(&w, &dir, &[None, None, None], "resources = [\"MAC\"]\n").await;
+    let taken = w.names_taken("landing-web-3");
+    until_started(&w, &log, 1).await;
+    let waits = async || {
+        let doctor = w.doctor().await;
+        let entry = doctor["heavy"].as_array().unwrap().iter().find(|e| e["waits_for"] == "MAC").cloned();
+        let second = doctor["landing"].as_array().unwrap().iter().find(|l| l["issue"] == "web#2").cloned();
+        (entry.expect("#2's gate waits for MAC")["id"].clone(), second.unwrap()["stack"]["merge"].clone())
+    };
+    let first = waits().await;
+    assert!(first.0.is_string() && first.1.is_string(), "{first:?}");
+    let mut failed = 0;
+    for _ in 0..6 {
+        let t = w.tick_stacked().await;
+        failed += t.failed.iter().filter(|f| f.checkout == "web" && f.kind == "landing").count();
+        assert_eq!(waits().await, first, "the same entry, the same merge");
+    }
+    assert!(failed > 1, "#3 was tried, and failed, again and again: {failed}");
+    taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    hold(&dir, 1, false);
+    let landed: Vec<Value> = ticks_until(&w, 3).await.concat();
+    assert_eq!(issues(&landed), ["web#1", "web#2", "web#3"]);
+}
+
 /// A landing's stacking, its merge onto the top of its stack, runs beside the ticks: while git
 /// holds the merge (a hook that waits), the next tick runs its other steps, its landings' pass
 /// under a second, and stacks nothing; the tick after the merge ended stacks it and asks for its
@@ -325,4 +357,43 @@ async fn a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_
     until_started(&w, &log, 1).await;
     let t = w.until_landed().await;
     assert_eq!(issues(&t.landed), ["web#1"], "{t:?}");
+}
+
+/// A stacking's work dir is named by its slot as Orca makes it, then shown as its landing's: a
+/// tick's sweep between the two leaves the second landing's to the stacking, and the second is
+/// stacked on the first, in the asks' order.
+#[tokio::test]
+async fn a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order() {
+    let w = World::new();
+    let dir = w.dir.join("gates");
+    hold(&dir, 1, true);
+    let log = all_done(&w, &dir, &[None, None]).await;
+    let (reached, at) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let mut once = Some((reached, wait));
+    *w.host.orca.while_naming.lock().unwrap() = Some(Box::new(move |wt: &str| {
+        if wt.ends_with("landing-web-2")
+            && let Some((reached, wait)) = once.take()
+        {
+            reached.send(()).unwrap();
+            let _ = wait.recv();
+        }
+    }));
+    w.tick_alone().await;
+    tokio::time::timeout(STUCK, async {
+        while at.try_recv().is_err() {
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .expect("#2's work dir is made and not yet named");
+    // The sweep runs while the stacking names #2's work dir.
+    w.advance(1);
+    w.tick_alone().await;
+    go.send(()).unwrap();
+    until_started(&w, &log, 2).await;
+    let doctor = w.doctor().await;
+    let stack: Vec<_> = doctor["landing"].as_array().unwrap().iter().map(|l| l["stack"].clone()).collect();
+    assert_eq!((stack[0]["depth"].clone(), stack[1]["depth"].clone()), (json!(1), json!(2)), "{doctor}");
+    assert_eq!(stack[1]["on"], stack[0]["merge"], "#2 merged onto #1's: {doctor}");
 }

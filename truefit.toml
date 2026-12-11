@@ -118,6 +118,20 @@ stdin = """
 {"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
 """
 
+# A work dir set aside: moved from its path, then removed by the identity
+# Orca listed it with, never its path (a work dir made since may be there);
+# once removed, removing it again finds none, and Orca lists none there.
+[[standin.case]]
+name = "moved-worktree"
+stdin = """
+{"scratch": "truefit-moved-worktree"}
+{"orca": "worktree", "args": ["{scratch}", "truefit-moved-worktree", "truefit-moved-worktree", "{sha}"], "keep": {"worktree": "/ok"}}
+{"orca": "remove_moved", "args": ["{worktree}", "{dir}/truefit-moved-away"]}
+{"orca": "listed_worktree", "args": ["{worktree}"]}
+{"scratch": "truefit-moved-worktree"}
+{"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
+"""
+
 # A terminal Orca will not type at: the real one closed first.
 [[standin.case]]
 name = "send-refused"
@@ -283,6 +297,7 @@ env = { HOMEBREW_NO_AUTO_UPDATE = "1", HOMEBREW_NO_ENV_HINTS = "1" }
 stdin = """
 {"run": ["brew", "list", "--formula", "factorium-truefit-none"]}
 {"run": ["brew", "list", "--versions", "factorium-truefit-none"], "read": "out"}
+{"run": ["brew", "outdated", "--quiet", "factorium-truefit-none"], "read": "out"}
 {"run": ["brew", "upgrade", "factorium-truefit-none"]}
 {"run": ["brew", "install", "factorium-truefit-none"]}
 """
@@ -296,6 +311,7 @@ stdin = """
 {"run": ["brew", "list", "--formula", "factorium"]}
 {"run": ["brew", "list", "--versions", "factorium"], "read": "out"}
 {"run": ["brew", "--prefix", "factorium"], "read": "out"}
+{"run": ["brew", "outdated", "--quiet", "factorium"], "read": "out"}
 """
 
 # An install and an upgrade brew refuses, though its tap has the formula:
@@ -474,7 +490,7 @@ run = ["crates/factorium/tests/contract/standin", "fake"]
 real = ["crates/factorium/tests/contract/standin", "real"]
 needs = "rolesmith on PATH, with the source `felix` (sunfmin/lore) added"
 version = ["rolesmith", "--version"]
-# What factorium handles after a step took effect (fakes::ROLESMITH_FAULTS):
+# What factorium handles after a step took effect (fixture/rolesmith.rs):
 # a `tool install` refused, those programs before the failing one
 # installed: it checks again and keeps why the install failed for doctor
 # beside what is still lacking, its issues wait, and the same lack is not
@@ -640,17 +656,45 @@ needs = "lightbox on PATH"
 ready = ["lightbox", "--version"]
 version = ["lightbox", "--version"]
 # factorium reads `lightbox inbox` of the host's own store (docs/adr/0055;
-# fakes::FakeLightbox). A case runs it on a store of its own, `--db` in the
-# case's directory, never the host's: an empty one, and one under a file,
-# which it cannot make.
-# A project waiting, or a review awaited, needs pictures added from a repo
-# with an origin and an agent waiting in `lightbox review`: the scenarios
-# stand in for both (crates/factorium/tests/scenarios/inbox.rs).
+# fixture/lightbox.rs). A case runs it on a store of its own, `--db` in the
+# case's directory, never the host's: an empty one, one under a file,
+# which it cannot make, and one with a project whose text item waits, of
+# which only the fields factorium reads are compared: lightbox may drop any
+# other. Comments acted on, pictures changed and a review awaited need the
+# owner's looks and an agent waiting in `lightbox review`: the scenarios
+# stand in for them (crates/factorium/tests/scenarios/inbox.rs).
+
+# What factorium handles after a step took effect (fixture/lightbox.rs):
+# an `inbox` refused once the day's digest was cut (the digest goes all the
+# same, that day's inbox card never does, and doctor says lightbox's words).
+faults = ["inbox-refused"]
+
 [[standin.case]]
 name = "inbox"
 stdin = """
 {"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": "out"}
 {"run": ["lightbox", "inbox", "--db", "/dev/null/lightbox.db"], "read": ["/faults/*/code"]}
+"""
+
+[[standin.case]]
+name = "inbox-new"
+stdin = """
+{"run": ["git", "init", "-q", "{dir}/web"]}
+{"run": ["git", "-C", "{dir}/web", "remote", "add", "origin", "https://example.com/truefit/web.git"]}
+{"run": ["git", "-C", "{dir}/web", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"]}
+{"run": ["lightbox", "add-text", "--title", "One", "--dir", "{dir}/web", "--db", "{dir}/lightbox.db"], "only": "real"}
+{"world": {"inbox": [{"project": "example.com/truefit/web", "pending": {"text": 1}, "alignment": {"acted": 0, "changed": 0}, "awaited": []}]}}
+{"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": ["/inbox/*/project", "/inbox/*/pending/text", "/inbox/*/alignment/acted", "/inbox/*/alignment/changed", "/inbox/*/awaited"]}
+"""
+
+# An inbox refused: the real one of a store that is no database, made in the
+# case's directory.
+[[standin.case]]
+name = "inbox-refused"
+fault = "inbox-refused"
+stdin = """
+{"run": ["sh", "-c", "echo this file is no database of lightbox > '{dir}/lightbox.db'"]}
+{"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": ["/error", "/faults"]}
 """
 
 # The heavy queue's design (docs/adr/0010-admission-and-the-heavy-queue.md), model-checked by TLC
@@ -663,31 +707,57 @@ name = "heavy-starts"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyStarts.cfg"
 limit = 120
-commit = "4ce7639c33f75eab1c3a6a6a896a8668318b8925"
+commit = "c57ad9e2b18e423a97e6e0f9a8e05a1b908125f5"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::gate" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::heavy, App::take_turn (StartHeavy), App::as_installed" },
-  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, older, Queue::may_start, Queue::queue_of, Queue::passed_over" },
-  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start, next, line, oldest, overdue" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, older, Queue::held_back, Queue::whole, Queue::queue_of, Queue::passed_over" },
+  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start, line, Order::key, gives, oldest, overdue" },
   { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
-  { action = "InOrder", file = "crates/domain/src/heavy/queue.rs", function = "line, next" },
-  { action = "LineAhead", file = "crates/domain/src/heavy/queue.rs", function = "line, next" },
-  { action = "Settled", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
+  { action = "InOrder", file = "crates/domain/src/heavy/queue.rs", function = "line" },
+  { action = "InOrder", file = "crates/domain/src/heavy.rs", function = "Queue::whole" },
+  { action = "LineAhead", file = "crates/domain/src/heavy/queue.rs", function = "line" },
+  { action = "Accounted", file = "crates/domain/src/heavy.rs", function = "Queue::room, Entry::cost, Reading::since, Reading::room" },
+  { action = "Accounted", file = "crates/domain/src/heavy/queue.rs", function = "may_start, Room::fits" },
 ]
 
 # heavy-ends' shape, three entries (.truefit/traces/heavy-starts/): each
-# ask's reading and the last start before it are the step's own (`last`),
-# never the queue's records.
+# ask's reading is the step's own (`last`), never the queue's records.
 [model.trace]
 q = '[i \in Ids |-> r.state.q[i]]'
-last_start = 'r.state.last_start'
 rules = 'r.state.rules'
 now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
 last = 'r.last'
 
-# The load bound (docs/adr/0051-past-the-load-bound-nothing-starts-not-even-alone.md):
+# A short command run by hand passes the line
+# (docs/adr/0061-a-short-command-passes-the-heavy-line.md): heavy-starts'
+# waiters, each of which may be short.
+[[model]]
+name = "heavy-short"
+spec = "models/HeavyQueue.tla"
+config = "models/HeavyShort.cfg"
+limit = 120
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+covers = [
+  { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::exclusive" },
+  { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "short, EnqueueHeavy" },
+  { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy)" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, Queue::passes, Queue::may_start, Queue::held_back, Reading::unheld" },
+  { action = "ShortAtOnce", file = "crates/domain/src/heavy.rs", function = "Queue::passes, StartHeavy" },
+]
+
+# heavy-starts' shape, with whether each entry is short (.truefit/traces/heavy-short/).
+[model.trace]
+q = '[i \in Ids |-> r.state.q[i]]'
+rules = 'r.state.rules'
+now = 'r.now'
+waiter = '[i \in Ids |-> r.state.waiter[i]]'
+ask = '[i \in Ids |-> [NoAsk EXCEPT !.short = r.state.ask[i].short]]'
+last = 'r.last'
+
+# The bound of memory used (docs/adr/0056-a-red-names-the-host-s-memory-guard-s-kills.md):
 # heavy-starts' rule with a wait for a calm reading, in two waiters, so
 # heavy-starts keeps its time; its traces are heavy-starts' shape
 # (.truefit/traces/heavy-calm/).
@@ -696,19 +766,19 @@ name = "heavy-calm"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyCalm.cfg"
 limit = 120
-commit = "b2e15fae7c17dc9ed0858dd1b9ba9d996642f678"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (admission::calm, QueueWaitBound)" },
+  { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy)" },
   { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
   { action = "Calm", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
-  { action = "Calm", file = "crates/domain/src/admission.rs", function = "calm, overloaded" },
+  { action = "Calm", file = "crates/domain/src/admission.rs", function = "over_memory" },
+  { action = "Calm", file = "crates/domain/src/heavy.rs", function = "Reading::calm, StartHeavy" },
   { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
   { action = "OutWaited", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
 ]
 
 [model.trace]
 q = '[i \in Ids |-> r.state.q[i]]'
-last_start = 'r.state.last_start'
 rules = 'r.state.rules'
 now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
@@ -725,7 +795,7 @@ name = "heavy-urgent"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyUrgent.cfg"
 limit = 180
-commit = "399af0c80978f23f3c607d5e4ebfd9c7b15a09d2"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy urgent)" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -735,10 +805,10 @@ covers = [
   { action = "NoteHalt", file = "crates/factorium/src/issues.rs", function = "App::note_halt" },
   { action = "NoteHalt", file = "crates/domain/src/heavy.rs", function = "NoteHalt, Heavy::evolve (HeavyHalted)" },
   { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::may_start, Queue::passed_over, Queue::halted, Queue::urgent" },
-  { action = "Ask", file = "crates/domain/src/neutral/queue.rs", function = "line, next" },
-  { action = "UrgentAhead", file = "crates/domain/src/neutral/queue.rs", function = "line, gives" },
-  { action = "LandingAhead", file = "crates/domain/src/neutral/queue.rs", function = "line, gives" },
-  { action = "LandingAhead", file = "crates/domain/src/heavy.rs", function = "Queued::lands" },
+  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "line" },
+  { action = "UrgentAhead", file = "crates/domain/src/heavy/queue.rs", function = "line, gives" },
+  { action = "LandingAhead", file = "crates/domain/src/heavy/queue.rs", function = "line, gives" },
+  { action = "LandingAhead", file = "crates/domain/src/heavy.rs", function = "Asker::lands" },
   { action = "HaltHolds", file = "crates/domain/src/heavy.rs", function = "Queue::passed_over, Queue::halted, Queue::urgent" },
 ]
 
@@ -747,7 +817,6 @@ covers = [
 # what else an entry asks for is NoAsk's, as this config's constants fix it.
 [model.trace]
 q = '[i \in Ids |-> r.state.q[i]]'
-last_start = 'r.state.last_start'
 rules = 'r.state.rules'
 now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
@@ -763,17 +832,17 @@ name = "heavy-resources"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyResources.cfg"
 limit = 120
-commit = "9df2ceae4868ca5cae68ee8acaa9ea8f7f3cbea7"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::heavy (hold granted)" },
   { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::may_start, Queue::covered, Queue::holders, Queue::full_for, Queue::passed_over, Queue::queue_of, Entry::outside, Window::open_for, Heavy::evolve (HeavyStarted)" },
-  { action = "Ask", file = "crates/domain/src/neutral/queue.rs", function = "Order::key, Order::starved, Order::holds, line, next" },
+  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "Order::key, Order::starved, Order::holds, line" },
   { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
   { action = "SlotsKept", file = "crates/domain/src/heavy.rs", function = "Queue::full_for, Queue::holders" },
-  { action = "InOrder", file = "crates/domain/src/neutral/queue.rs", function = "Order::key, line" },
-  { action = "InWindow", file = "crates/domain/src/heavy.rs", function = "Entry::outside, Queued::joined" },
+  { action = "InOrder", file = "crates/domain/src/heavy/queue.rs", function = "Order::key, line" },
+  { action = "InWindow", file = "crates/domain/src/heavy.rs", function = "Entry::outside, Entry::joined" },
   { action = "InsideHold", file = "crates/domain/src/heavy.rs", function = "Queue::covered" },
 ]
 
@@ -785,7 +854,7 @@ name = "heavy-release"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRelease.cfg"
 limit = 120
-commit = "3acf96e5711a9bb29e90181a0cc641a0ac83398e"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
   { action = "Release", file = "crates/domain/src/heavy.rs", function = "EndHeavy, Queue::inside, Heavy::evolve (HeavyReleasing)" },
@@ -798,13 +867,13 @@ name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyEnds.cfg"
 limit = 120
-commit = "2c6a502c02ed998e2fc6f615e275eb64a1a03cf2"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
   { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::look_at (NoteRun)" },
   { action = "Look", file = "crates/factorium/src/heavy.rs", function = "App::look_at" },
   { action = "Look", file = "crates/domain/src/heavy.rs", function = "Queue::ends, Queue::overheld" },
-  { action = "Look", file = "crates/domain/src/neutral/queue.rs", function = "overheld" },
+  { action = "Look", file = "crates/domain/src/heavy/queue.rs", function = "overheld" },
   { action = "Done", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::heavy (EndHeavy), App::beside" },
   { action = "Unqueue", file = "crates/factorium/src/owner.rs", function = "App::unqueue" },
   { action = "Unqueue", file = "crates/domain/src/heavy.rs", function = "EndHeavy" },
@@ -821,7 +890,6 @@ covers = [
 # (.truefit/traces/heavy-ends/).
 [model.trace]
 q = '[i \in Ids |-> r.state.q[i]]'
-last_start = 'r.state.last_start'
 rules = 'r.state.rules'
 now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
@@ -832,12 +900,12 @@ name = "heavy-rules"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRules.cfg"
 limit = 60
-commit = "2c6a502c02ed998e2fc6f615e275eb64a1a03cf2"
+commit = "dd6a7bb81b2aa63d65f50234e3dbde914bd866dc"
 covers = [
   { action = "NoteRules", file = "crates/domain/src/heavy.rs", function = "NoteRules" },
   { action = "NoteRules", file = "crates/factorium/src/heavy.rs", function = "App::note_rules" },
   { action = "NoteRules", file = "crates/factorium/src/daemon/process.rs", function = "App::daemon_start" },
-  { action = "StaleHoldsNone", file = "crates/domain/src/heavy.rs", function = "Queue::stale, Queue::live, Queue::may_start" },
+  { action = "StaleHoldsNone", file = "crates/domain/src/heavy.rs", function = "Queue::stale, Queue::may_start" },
   { action = "StaleRefused", file = "crates/factorium/src/heavy.rs", function = "App::heavy (stale), App::as_installed" },
   { action = "StaleRefused", file = "crates/domain/src/heavy.rs", function = "StartHeavy" },
   { action = "GivesUp", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (End keeps)" },
@@ -852,7 +920,6 @@ covers = [
 # the waiters' own, never the queue's records.
 [model.trace]
 q = '[i \in Ids |-> r.state.q[i]]'
-last_start = 'r.state.last_start'
 rules = 'r.state.rules'
 now = 'r.now'
 waiter = '[i \in Ids |-> r.state.waiter[i]]'
@@ -866,7 +933,7 @@ name = "heavy-run"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRun.cfg"
 limit = 60
-commit = "2c6a502c02ed998e2fc6f615e275eb64a1a03cf2"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "Next", file = "crates/domain/src/heavy.rs", function = "Heavy::evolve" },
 ]
@@ -875,7 +942,6 @@ covers = [
 # last step are left free.
 [model.trace]
 q = '[i \in Ids |-> IF i > Len(r.state.q) THEN Absent ELSE LET e == r.state.q[i] IN [in |-> e.in, queued_at |-> e.queued_at \div 500, started_at |-> e.started_at \div 500, yields |-> e.yields, bound_at |-> e.bound_at \div 500, noted |-> e.noted, releasing |-> e.releasing]]'
-last_start = 'r.state.last_start \div 500'
 rules = 'r.state.rules'
 now = 'r.now \div 500'
 
@@ -890,10 +956,10 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "dd6a7bb81b2aa63d65f50234e3dbde914bd866dc"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
-  { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::landings, App::due_landings, App::stack_on" },
+  { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::landings, App::stack_start, App::stack_merged, merge_each, merge_onto" },
   { action = "StackOn", file = "crates/domain/src/line.rs", function = "Line::landings" },
   { action = "StackOn", file = "crates/domain/src/line.rs", function = "look" },
   { action = "StackOn", file = "crates/domain/src/stack.rs", function = "StackLanding, Stack::top" },
@@ -901,33 +967,37 @@ covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::ask_gate, App::layer_gated" },
   { action = "StackGate", file = "crates/factorium/src/line.rs", function = "App::gate_move, App::gate_finish" },
   { action = "StackGate", file = "crates/domain/src/stack.rs", function = "GreenLayer, RedLayer" },
-  { action = "StackPush", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (push_requiring, unstack)" },
+  { action = "StackPush", file = "crates/factorium/src/line/push.rs", function = "App::push_stack, App::stack_pushed (push_requiring, unstack)" },
   { action = "StackPush", file = "crates/domain/src/stack.rs", function = "Stack::landable, Unstack" },
   { action = "StackPush", file = "crates/host/src/git.rs", function = "Git::push_requiring" },
   { action = "LandRecord", file = "crates/domain/src/line.rs", function = "RecordLanding" },
   { action = "LandEnd", file = "crates/factorium/src/life.rs", function = "App::end_worker, App::finish (GreenLanding)" },
+  { action = "LandEnd", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (a worker ended already)" },
   { action = "LandClose", file = "crates/factorium/src/life.rs", function = "App::finish (CloseIssue)" },
-  { action = "StackLanded", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (LandStack)" },
+  { action = "StackLanded", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (LandStack)" },
   { action = "StackLanded", file = "crates/domain/src/stack.rs", function = "LandStack" },
-  { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (rest not on the pushed commit), App::unstack" },
-  { action = "StackRed", file = "crates/factorium/src/line/stack.rs", function = "App::land_stack, App::unstack" },
+  { action = "StackStale", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (rest not on the pushed commit)" },
+  { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::unstack" },
+  { action = "StackRed", file = "crates/factorium/src/line/stack.rs", function = "App::stack_pass, App::unstack" },
   { action = "StackRed", file = "crates/domain/src/stack.rs", function = "Stack::red, Unstack" },
   { action = "TellRed", file = "crates/factorium/src/line.rs", function = "App::red" },
   { action = "PromRead", file = "crates/factorium/src/line.rs", function = "App::carry, App::promote_tip (Running::take, fetch base), App::promote" },
-  { action = "PromRead", file = "crates/domain/src/neutral/landing.rs", function = "Line::promotable, Line::on_tip" },
+  { action = "PromRead", file = "crates/domain/src/line.rs", function = "Line::promotable, Line::on_tip" },
   { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::promote_tip, App::gate_move, App::gate_finish (slow gate, red)" },
-  { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated (behind, push_requiring)" },
+  { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated" },
+  { action = "PromPush", file = "crates/factorium/src/line/push.rs", function = "App::push_promotion, App::promotion_pushed (push_requiring)" },
   { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote" },
-  { action = "PromRecord", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (Promoted)" },
+  { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Line::apply (Promoted)" },
   { action = "CutRead", file = "crates/factorium/src/line.rs", function = "App::lines, App::runs" },
   { action = "CutRead", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base (fetch base)" },
-  { action = "CutRead", file = "crates/domain/src/neutral/landing.rs", function = "Line::cut" },
+  { action = "CutRead", file = "crates/domain/src/line.rs", function = "Line::cut" },
   { action = "CutMake", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base, App::cut_finish" },
   { action = "CutMake", file = "crates/domain/src/line.rs", function = "RecordCut" },
   { action = "Die", file = "crates/factorium/src/daemon/process.rs", function = "App::run, App::daemon_start (clear_stacks)" },
   { action = "Die", file = "crates/factorium/src/line/stack.rs", function = "App::clear_stacks" },
   { action = "Fail", file = "crates/factorium/src/daemon.rs", function = "App::tick" },
+  { action = "Fail", file = "crates/factorium/src/line/push.rs", function = "App::stack_pushed (a push whose record fails is kept)" },
   { action = "OneAtATime", file = "crates/factorium/src/daemon/process.rs", function = "App::run (pid file)" },
 ]
 
@@ -951,10 +1021,10 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "LandingMoves", file = "crates/domain/src/doctor.rs", function = "stalls (landing)" },
-  { action = "PromotionMoves", file = "crates/domain/src/doctor.rs", function = "stalls (unpromoted)" },
+  { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "stalls (landing)" },
+  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "stalls (unpromoted)" },
 ]
 
 # line's mapping: a scenario's run (.truefit/traces/line-live/) under
@@ -977,9 +1047,9 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "PromotedCut", file = "crates/domain/src/neutral/landing.rs", function = "Line::apply (CutMade)" },
+  { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
 
 # The code's two steps for a worker's end, between which a daemon may die:
@@ -990,7 +1060,7 @@ name = "line-end"
 spec = "models/Line.tla"
 config = "models/LineEnd.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "LandSweep", file = "crates/factorium/src/life.rs", function = "App::close_landed" },
   { action = "LandedCloses", file = "crates/domain/src/line.rs", function = "RecordLanding" },
@@ -1003,30 +1073,36 @@ name = "line-amend"
 spec = "models/Line.tla"
 config = "models/LineAmend.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::stack_on (regenerated), App::layer_gated (amend)" },
-  { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack (rest not on the pushed commit)" },
+  { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "merge_onto (regenerated), App::layer_gated (amend)" },
+  { action = "StackStale", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed (rest not on the pushed commit)" },
 ]
 
 # A base moved outside factorium, merged into proving by the promotion that
 # finds it (docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md):
 # one worker, so the outside move's steps and what the line owes after it
-# are checked whole within the limit.
+# are checked whole within the limit, and that it reaches a cut with
+# nothing landed since, a push's answer lost or a process dead too.
 [[model]]
 name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
-  { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::promote_tip, App::merge_base" },
+  { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::promote_tip (Git::merge of the base)" },
   { action = "PromMerge", file = "crates/host/src/git.rs", function = "Git::merge" },
   { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::promote_tip (Gating::Full on the merge)" },
-  { action = "PromProving", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring proving)" },
+  { action = "PromMerging", file = "crates/factorium/src/line.rs", function = "App::promote_gated (RecordMerge before the pushes)" },
+  { action = "PromMerging", file = "crates/domain/src/line.rs", function = "RecordMerge, Line::apply (Merging)" },
+  { action = "PromProving", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring proving), App::push_promotion" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote, Line::apply (Promoted, merged)" },
   { action = "OutsideKept", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring base)" },
+  { action = "PromRead", file = "crates/domain/src/line.rs", function = "Line::due (Tips, base_moved)" },
+  { action = "PromRead", file = "crates/factorium/src/line/fetch.rs", function = "App::tips (merging held by proving), App::fetch_lines (QUIET_EVERY_MS)" },
+  { action = "OutsideCut", file = "crates/domain/src/line.rs", function = "Promote, Line::apply (Promoted, nothing landed: OUTSIDE)" },
 ]
 
 # line-run's mapping: a scenario's run with the base moved outside
@@ -1050,9 +1126,11 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "7488d7c2f8f25ed1276c62ed72d216dfe658092c"
+commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "Next", file = "crates/factorium/src/line.rs", function = "App::landings, App::promote_tip, App::cut_base" },
+  { action = "Next", file = "crates/factorium/src/line.rs", function = "App::lines, App::promote_tip" },
+  { action = "Next", file = "crates/factorium/src/line/stack.rs", function = "App::landings" },
+  { action = "Next", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base" },
 ]
 
 [model.trace]
@@ -1073,36 +1151,48 @@ name = "worktrees"
 spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
-commit = "5ebf183a106a25a3b19d064b4944082d30d46acd"
+next = "TraceNext"
+commit = "dc3ee9e290af126be8fe5e4e38050baa88b63484"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
   { action = "Over", file = "crates/domain/src/issue.rs", function = "ClaimIssue, UnclaimIssue" },
   { action = "Over", file = "crates/factorium/src/issues.rs", function = "App::claimed, App::unclaim" },
   { action = "Clear", file = "crates/factorium/src/issues.rs", function = "App::clear_dead_claim" },
-  { action = "Clear", file = "crates/factorium/src/daemon.rs", function = "App::next_issue (claimed)" },
+  { action = "Clear", file = "crates/factorium/src/daemon/start.rs", function = "App::verdicts" },
   { action = "Decide", file = "crates/factorium/src/kept.rs", function = "App::next_worktree, App::kept, App::last_started, holds_own" },
   { action = "Record", file = "crates/factorium/src/life.rs", function = "App::open_worker, App::begin (StartWorker)" },
+  { action = "Stop", file = "crates/factorium/src/life.rs", function = "App::stopped_meanwhile, App::end_left" },
+  { action = "Unopened", file = "crates/factorium/src/life.rs", function = "App::start_worker (ReleaseIssue)" },
   { action = "Undo", file = "crates/factorium/src/life.rs", function = "App::undo_start, App::finish" },
   { action = "Undo", file = "crates/factorium/src/kept.rs", function = "App::release_worker, tip, holds_own" },
   { action = "Free", file = "crates/factorium/src/daemon/process.rs", function = "App::daemon_start" },
-  { action = "Free", file = "crates/factorium/src/life.rs", function = "App::free_unstarted" },
+  { action = "Free", file = "crates/factorium/src/life.rs", function = "App::free_unstarted, App::stop_left" },
   { action = "Ends", file = "crates/factorium/src/issues.rs", function = "App::issue_wait_for_human, App::leave" },
   { action = "Ends", file = "crates/factorium/src/watch.rs", function = "App::restart (its session gone)" },
+  { action = "Hold", file = "crates/factorium/src/issues.rs", function = "App::issue_wait_for_human" },
   { action = "Ready", file = "crates/factorium/src/issues.rs", function = "App::issue_ready" },
-  { action = "Land", file = "crates/factorium/src/line.rs", function = "App::land" },
-  { action = "Release", file = "crates/factorium/src/life.rs", function = "App::finish (End::Landed)" },
+  { action = "Land", file = "crates/factorium/src/line/push.rs", function = "App::stack_landed" },
+  { action = "Unland", file = "crates/factorium/src/life.rs", function = "App::finish_unlanded" },
+  { action = "Release", file = "crates/factorium/src/life.rs", function = "App::finish, App::leave_issue" },
   { action = "Release", file = "crates/factorium/src/kept.rs", function = "App::release_worker" },
   { action = "Over", file = "crates/factorium/src/issues.rs", function = "App::issue_start_over" },
   { action = "Over", file = "crates/factorium/src/kept.rs", function = "App::kept_now" },
-  { action = "Close", file = "crates/factorium/src/issues.rs", function = "App::issue_close" },
+  { action = "Close", file = "crates/factorium/src/issues.rs", function = "App::issue_close, App::claimed_close" },
   { action = "Close", file = "crates/factorium/src/kept.rs", function = "App::left" },
   { action = "ShutStep", file = "crates/factorium/src/issues.rs", function = "App::close" },
-  { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned" },
-  { action = "Abandon", file = "crates/factorium/src/kept.rs", function = "App::abandon, App::remove_worktree" },
-  { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::orphaned" },
-  { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::doctor (orphaned)" },
+  { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
+  { action = "Abandon", file = "crates/factorium/src/kept.rs", function = "App::abandon, App::unworked, App::remove_worktree" },
+  { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::orphaned, App::worked_in" },
+  { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::seen (orphaned)" },
 ]
+
+# worktrees-run's records under this model's two attempts
+# (.truefit/traces/worktrees/), each with the step that reached it, which
+# NoStartOverUnderWorker reads.
+[model.trace]
+s = 'Recorded(r)'
+last = 'Step(r.event, Recorded(r))'
 
 # A scenario's run, as kept_trace.rs records it (crates/factorium/tests/
 # scenarios/fixture/kept_trace.rs): each record one whole tick, command
@@ -1113,14 +1203,13 @@ spec = "models/Worktrees.tla"
 config = "models/WorktreesRun.cfg"
 limit = 60
 next = "TraceNext"
-commit = "5ebf183a106a25a3b19d064b4944082d30d46acd"
+commit = "dc3ee9e290af126be8fe5e4e38050baa88b63484"
 covers = [
   { action = "TraceNext", file = "crates/factorium/tests/scenarios/fixture/kept_trace.rs", function = "KeptTrace::state" },
 ]
 
-# Each record's state as the model's, its processes idle between steps.
 [model.trace]
-s = '[status |-> r.state.status, taken |-> r.state.taken, attempts |-> r.state.attempts, started |-> [a \in Attempts |-> r.state.started[a]], live |-> [a \in Attempts |-> r.state.live[a]], disk |-> [t \in Trees |-> r.state.disk[t]], dirty |-> [t \in Trees |-> Set(r.state.dirty[t])], hasbr |-> [t \in Trees |-> r.state.hasbr[t]], br |-> [t \in Trees |-> Set(r.state.br[t])], kept |-> [t \in Trees |-> Set(r.state.kept[t])], proving |-> Set(r.state.proving), tipok |-> r.state.tipok, made |-> Set(r.state.made), claim |-> "", pc |-> [p \in Procs |-> Idle]]'
+s = 'Recorded(r)'
 
 # The promises the README and the ADRs make, each tied to the check
 # that keeps it (`truefit promise`; the candidates' marks are in
@@ -1145,27 +1234,49 @@ check = ["test an_issue_s_worker_starts_as_its_role_on_its_account_and_its_time_
 name = "used-up-account-waits"
 says = "its issue waits, behind ready issues that can start, and holds admission (`kit: …`, the pick's reasons) only when none can"
 source = "docs/adr/0009-accounts-are-stablehands.md:26"
-check = ["test every_reason_admission_holds_is_named_and_the_kit_only_when_no_issue_can_start, while_the_pick_answers_none_the_issue_waits_until_its_until"]
+check = ["test an_issue_whose_account_is_used_up_waits_behind_those_that_can_start, memory_disk_and_the_kit_each_hold_the_tick_and_doctor_names_them, while_the_pick_answers_none_the_issue_waits_until_its_until"]
 
 [[promise]]
 name = "admission-from-readings"
-says = "whether one more worker may start now, from the host's readings alone"
-source = "docs/adr/0010-admission-and-the-heavy-queue.md:15"
-check = ["test nothing_starts_while_the_host_has_no_room_and_a_long_hold_goes_to_the_watch, memory_disk_and_the_workers_share_each_hold_admission, a_heavy_command_waiting_past_the_queue_wait_bound_holds_admission"]
-why = "admission is a function of one tick's readings and nothing else; admission.rs drives each reading, the queue's wait among them"
+says = "Admission holds a worker's start only on the host's memory (`memory_free_min`, `memory_used_max_mib`) and disk (`disk_floor_gib`)."
+source = "docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md:20"
+check = ["test nothing_starts_while_the_host_has_no_room_and_a_long_hold_goes_to_the_watch, memory_and_disk_each_hold_admission, a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host"]
+why = "admission is a function of one tick's readings and nothing else; admission.rs drives each reading that holds it, and the queue's wait, the CPU and the load, which do not"
+
+[[promise]]
+name = "unstarted-never-names-the-load"
+says = "doctor's `unstarted` names memory, disk or the kit, never the queue, the CPU or the load"
+source = "docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md:38"
+check = ["test doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers, a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host"]
+why = "a function of one reading, with no order of events to break it"
+why_forever = true
 
 [[promise]]
 name = "at-once"
-says = "never starves the oldest (alone, it waits for `load_max` at most `queue_wait_bound`: ADR 0051)"
+says = "never starves the oldest (alone, it waits for `memory_used_max_mib` at most `queue_wait_bound`: ADR 0056)"
 source = "docs/adr/0010-admission-and-the-heavy-queue.md:21"
 check = ["model heavy-starts", "model heavy-calm"]
 why = "factorium has no `truefit sim`: the model checks every order the waiters can ask in, which is what a sim would sample"
 
 [[promise]]
-name = "settled"
-says = "starts one beside what runs only on a reading taken `heavy_settle` after the last start, or `heavy_settle_idle` after it on a reading at most half of `cpu_busy_max`"
-source = "docs/adr/0010-admission-and-the-heavy-queue.md:21"
+name = "accounted"
+says = "The first of the line starts beside what runs while the CPU read, the cost of each command started since that reading and its own cost stay at or under `cpu_busy_max` (90%)"
+source = "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:22"
 check = ["model heavy-starts"]
+
+[[promise]]
+name = "short-at-once"
+says = "A short command starts at once: no line, no CPU room"
+source = "docs/adr/0061-a-short-command-passes-the-heavy-line.md:24"
+check = ["model heavy-short"]
+why = "factorium has no `truefit sim`: the model checks every order the waiters can ask in, which is what a sim would sample"
+
+[[promise]]
+name = "calm"
+says = "only `memory_used_max_mib` holds it, for `queue_wait_bound` at most"
+source = "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:27"
+check = ["model heavy-calm"]
+why = "factorium has no `truefit sim`: the model checks every order the waiters can ask in, which is what a sim would sample"
 
 [[promise]]
 name = "urgent-ahead"
@@ -1178,6 +1289,13 @@ name = "landing-ahead"
 says = "then a landing's fast gate, oldest first"
 source = "docs/adr/0010-admission-and-the-heavy-queue.md:27"
 check = ["model heavy-urgent"]
+
+[[promise]]
+name = "landing-first-bound"
+says = "Then that one goes oldest first with the landings' gates: ahead of each queued after it, behind each queued before it."
+source = "docs/adr/0060-no-command-waits-behind-landings-past-five-minutes.md:19"
+check = ["test a_workers_entry_waiting_past_the_landing_first_bound_starts_before_a_landings_gate_queued_after_it"]
+why = "the order is one pure function (heavy/queue.rs line) of the entries one tick reads and the time; models/HeavyQueue.tla orders landings' gates with no clock, and the scenario drives one past the bound and one short of it through it"
 
 [[promise]]
 name = "halt"
@@ -1211,8 +1329,8 @@ check = ["test gates_run_at_factoriums_priority_and_a_cut_below_it, a_workers_ba
 
 [[promise]]
 name = "line-ahead"
-says = "A line move (promotion, cut) past its bound goes ahead of workers' and programs' waiting entries, taking the next free slot"
-source = "docs/adr/0010-admission-and-the-heavy-queue.md:27"
+says = "a line move (promotion, cut) past its bound goes ahead of every worker's and program's waiting command, however long they have waited"
+source = "docs/adr/0063-a-late-line-move-goes-first.md:23"
 check = ["model heavy-starts"]
 
 [[promise]]
@@ -1267,27 +1385,39 @@ check = ["test a_watch_briefed_with_older_rules_gets_the_running_binary_s_before
 [[promise]]
 name = "idle-only-when-idle"
 says = "at most once per `every` (from the last run's start) and within `limit` for all the steps"
-source = "docs/adr/0014-idle-work.md:14"
+source = "docs/adr/0014-idle-work.md:15"
 check = ["test idle_work_runs_when_the_host_is_idle_and_not_again_within_every, idle_work_past_its_limit_ends_red_with_its_tail, idle_work_waits_while_a_worker_works_or_a_heavy_command_runs"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); its scenarios drive each order the system can be in; idle.rs runs it against a worker, a heavy command and its limit"
 
 [[promise]]
 name = "idle-gives-way"
 says = "so it never goes ahead of a promotion, a cut, a worker's start or a waiting heavy command"
-source = "docs/adr/0014-idle-work.md:15"
+source = "docs/adr/0014-idle-work.md:16"
 check = ["test idle_work_waits_while_a_worker_works_or_a_heavy_command_runs, idle_work_yields_to_a_heavy_command_queued_beside_it_and_runs_next_idle_window"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); its scenarios drive each order the system can be in; idle.rs queues a command beside running idle work"
 
 [[promise]]
-name = "one-open-per-kind"
-says = "So each kind has at most one open issue"
-source = "docs/adr/0014-idle-work.md:18"
-check = ["test idle_work_files_each_kinds_next_task_once_none_of_its_kind_is_open"]
+name = "one-open-list-of-idle-tasks"
+says = "A checkout has at most one open issue of idle tasks"
+source = "docs/adr/0014-idle-work.md:17"
+check = ["test a_run_with_five_tasks_files_one_issue_holding_each_ones_whole_text_in_order, a_run_before_it_starts_rewrites_its_list_and_one_that_finds_none_closes_it, a_run_while_it_is_worked_on_files_nothing_nor_once_its_worker_ended, single_tasks_issues_waiting_are_folded_into_the_one_and_closed_and_one_under_way_is_left"]
+
+[[promise]]
+name = "window-close-hands-in"
+says = "From the tasks window's close, which its brief gives, it begins no other task and hands in what is done; the next run finds the rest."
+source = "docs/adr/0014-idle-work.md:19"
+check = ["test the_window_closing_mid_list_lands_what_is_done_and_the_next_run_lists_the_rest_but_one_left, one_started_outside_the_window_is_given_no_close"]
+
+[[promise]]
+name = "left-task-stays-left"
+says = "A task a worker left with a why is not listed again, told by its kind, files and summary without its numbers"
+source = "docs/adr/0014-idle-work.md:20"
+check = ["test the_window_closing_mid_list_lands_what_is_done_and_the_next_run_lists_the_rest_but_one_left"]
 
 [[promise]]
 name = "tasks-within-bound"
 says = "its tasks line runs without an idle host"
-source = "docs/adr/0014-idle-work.md:19"
+source = "docs/adr/0014-idle-work.md:21"
 check = ["test tasks_overdue_by_tasks_bound_are_filed_on_a_host_never_idle"]
 
 [[promise]]
@@ -1328,7 +1458,7 @@ check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch,
 
 [[promise]]
 name = "landing-moves"
-says = "a landing no gate runs for on a line that has not moved for `stall_bound`"
+says = "a landing no fast gate of its checkout runs or waits for on a line that has not moved for `stall_bound`"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:17"
 check = ["model line-live"]
 
@@ -1389,13 +1519,13 @@ check = ["test a_binary_proven_failing_on_the_host_leaves_the_next_version_to_be
 name = "help-is-the-manual"
 says = "every command's `--help` says what it does and what it answers"
 source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:24"
-kept = "no test reads every command's --help; the help is kept the manual by review of each command's change"
+check = ["test every_command_s_help_says_what_it_answers"]
 
 [[promise]]
 name = "lines-never-fail"
 says = "and never fails"
 source = "docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md:15"
-kept = "`./lines.sh` runs in every gate (checks.sh): one that failed would turn every gate red"
+check = ["test a_crate_over_its_target_leaves_the_gate_green_and_shows_by_how_much"]
 
 [[promise]]
 name = "pick-within-bound"
@@ -1417,9 +1547,9 @@ check = ["test past_moved_reds_max_of_them_in_a_row_it_goes_to_the_watch"]
 
 [[promise]]
 name = "base-moved-only-by-promotion"
-says = "anything else that moves the base turns promotion red"
-source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:17"
-check = ["test a_base_moved_outside_factorium_turns_promotion_red_and_stays"]
+says = "the base is moved only by promotion, and only by fast-forward to a tip its gates passed"
+source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:16"
+check = ["test a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted, a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red"]
 
 [[promise]]
 name = "proving-only-gated"
@@ -1461,14 +1591,14 @@ check = ["test a_landing_with_a_conflict_outside_the_regenerated_records_is_red_
 [[promise]]
 name = "idle-by-hand-outlasts-busy-tick"
 says = "a tick that finds the host busy does not end it, and `unqueue` ends it whole"
-source = "docs/adr/0014-idle-work.md:20"
+source = "docs/adr/0014-idle-work.md:25"
 check = ["test idle_by_hand_runs_now_on_a_busy_host_and_a_busy_tick_leaves_it_be, unqueue_ends_running_idle_work_and_its_whole_process_tree"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); idle.rs runs `idle` by hand on a busy host, a tick beside it, and `unqueue` of it"
 
 [[promise]]
 name = "idle-by-hand-one-open-task"
-says = "so it never files a second open issue of a kind"
-source = "docs/adr/0014-idle-work.md:21"
+says = "so it never files a second open issue of idle tasks"
+source = "docs/adr/0014-idle-work.md:26"
 check = ["test idle_by_hand_files_tasks_by_the_one_rule_and_starts_every_again"]
 
 [[promise]]
@@ -1523,7 +1653,7 @@ check = ["test a_daemon_whose_ticks_fail_on_an_event_a_newer_binary_wrote_still_
 name = "no-tick-waits-for-heavy"
 says = "No tick waits for a heavy run: every gate and step a tick starts runs beside the ticks."
 source = "docs/adr/0005-the-tick-and-the-process-that-ticks.md:34"
-check = ["test a_worker_starts_while_a_promotions_slow_gate_runs_beside_the_ticks_and_it_then_promotes, a_worker_starts_while_a_cut_runs_beside_the_ticks_and_the_cut_is_then_made"]
+check = ["test while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read, while_a_cut_runs_a_worker_starts_two_land_and_their_promotion_is_made_and_is_cut_next"]
 
 [[promise]]
 name = "slow-step-a-finding"
@@ -1541,7 +1671,7 @@ check = ["test a_tick_is_logged_once_it_did_something_or_was_slow, a_tick_line_h
 name = "only-tap-signs"
 says = "the Developer ID identity and the notary key live in sunfmin/homebrew-tap only, and only its `release` workflow signs."
 source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:19"
-kept = "where the secrets live is sunfmin/homebrew-tap's settings, which no run of this repo reads or changes; release.sh holds no signing step, kept so by review of its change"
+check = ["test no_script_or_workflow_of_the_repo_signs_or_holds_a_signing_secret"]
 
 [[promise]]
 name = "build-checks-cargo-version"
@@ -1560,14 +1690,14 @@ name = "shortest-hold-first"
 says = "the shortest declared hold first — a hold's `--for`; a command declares none and is read as `hold_default` — oldest first among equals; one waiting past `starve_bound` goes ahead of all that have not, oldest first, so a long one never starves"
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:15"
 check = ["test a_five_minute_hold_asked_after_a_160_minute_one_goes_first, a_long_hold_past_the_starve_bound_goes_ahead_of_short_ones, a_five_minute_hold_asked_after_a_160_minute_one_takes_the_device_first"]
-why = "factorium has no `truefit sim`, and models/HeavyQueue.tla orders oldest first only; the order is one pure function (neutral/queue.rs next) of the entries one tick reads, and order.rs and resource.rs drive short, long and starved holds through it"
+why = "factorium has no `truefit sim`, and models/HeavyQueue.tla orders oldest first only; the order is one pure function (heavy/queue.rs line) of the entries one tick reads, and order.rs and resource.rs drive short, long and starved holds through it"
 
 [[promise]]
 name = "slots-at-most-n"
 says = "`slots = n`: n holders at most (1 is a mutex)"
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:19"
 check = ["test a_resource_of_two_slots_takes_two_holders_and_the_oldest_waiting_next, two_asking_for_one_slot_run_one_after_the_other_while_a_third_with_none_runs_beside"]
-why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named resource; a start is decided by one tick under the daemon's lock from the held entries (neutral/queue.rs may_start), and resource.rs runs two asking for one slot one after the other"
+why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named resource; a start is decided by one tick under the daemon's lock from the held entries (heavy/queue.rs may_start), and resource.rs runs two asking for one slot one after the other"
 
 [[promise]]
 name = "resources-all-or-none"
@@ -1610,7 +1740,7 @@ why = "`watch tell` to a waiting worker is one command that ends the wait and ty
 [[promise]]
 name = "idle-by-hand-refused"
 says = "It is refused when the base declares no `[idle]`, and while idle work of any checkout runs or waits on the host, naming that entry and `factorium unqueue <id>`."
-source = "docs/adr/0014-idle-work.md:22"
+source = "docs/adr/0014-idle-work.md:27"
 check = ["test idle_by_hand_is_refused_without_idle_work_and_while_idle_work_runs"]
 
 [[promise]]
@@ -1634,7 +1764,7 @@ check = ["test a_db_kept_with_parked_issues_reads_them_as_waiting_for_human_unre
 [[promise]]
 name = "installs-only-at-its-cut"
 says = "a host one of whose checkouts declares the cut of the daemon's own formula (its base, as last fetched, names it in `[cut]`) installs it at that cut, and only then"
-source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:21"
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:22"
 check = ["test a_host_that_cuts_the_daemons_formula_installs_it_only_at_the_cut, a_cut_of_the_daemons_own_formula_asks_for_a_restart"]
 
 [[promise]]
@@ -1692,7 +1822,7 @@ check = ["test a_worker_cannot_file_an_issue_urgent"]
 name = "urgent-start-held-only-by-floors"
 says = "Its start goes before every other ready issue, held only by the memory and disk floors, never by the load."
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:18"
-check = ["test on_a_host_held_at_the_queue_wait_bound_only_an_urgent_start_goes_and_only_the_floors_hold_it, an_urgent_ready_issue_starts_first_past_the_load_and_a_blocked_one_waits_for_its_block"]
+check = ["test an_urgent_ready_issue_starts_first_and_a_blocked_one_waits_for_its_block, admission_held_by_memory_or_disk_during_a_halt_is_its_own_finding"]
 
 [[promise]]
 name = "urgent-landing-next-never-cuts-a-gate"
@@ -1702,9 +1832,9 @@ check = ["test an_urgent_landing_lands_next_after_the_gate_already_running_befor
 
 [[promise]]
 name = "cap-holds-no-mutants-issue"
-says = "A checkout at its `workers_per_checkout` does not hold that issue; admission's load rules do"
+says = "A checkout at its `workers_per_checkout` does not hold that issue; admission does"
 source = "docs/adr/0006-mutants-are-owed-at-promotion.md:25"
-check = ["test at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits"]
+check = ["test at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits"]
 
 [[promise]]
 name = "promotion-waits-at-most-mutants-bound"
@@ -1720,16 +1850,34 @@ check = ["test halted_workers_start_and_other_checkouts_land_promote_and_cut"]
 why = "factorium has no `truefit sim`; models/HeavyQueue.tla's `halted` never picks a line move's entry, but heavy-urgent checks no invariant of this name; the pick is one decision of one tick under the daemon's lock, and urgent.rs lands, promotes and cuts other checkouts during a halt, none failed"
 
 [[promise]]
-name = "cap-holds-no-mutants-issue-load-does"
+name = "cap-holds-no-mutants-issue-admission-does"
 says = "It holds no promotion's mutants issue"
 source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:21"
-check = ["test at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits"]
+check = ["test at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits"]
+
+[[promise]]
+name = "cap-past-only-the-issue-parked-workers-wait-for"
+says = "Past the cap goes only that issue; its worker counts as live."
+source = "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md:18"
+check = ["test a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_for"]
+
+[[promise]]
+name = "cap-over-by-at-most-awaited-issues"
+says = "A checkout runs past its cap by at most the issues its parked workers wait for, each until it starts and frees them."
+source = "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md:28"
+check = ["test a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_for"]
+
+[[promise]]
+name = "capped-never-names-an-awaited-issue"
+says = "doctor's `capped` never names such an issue; its `live` counts the parked workers, as the setting's `what` says."
+source = "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md:30"
+check = ["test a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_for"]
 
 [[promise]]
 name = "capped-names-only-held-issues"
 says = "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or one that starts ahead."
 source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:58"
-check = ["test at_its_cap_the_mutants_issue_waits_for_the_cpu_then_starts_and_an_ordinary_one_still_waits, a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_issue_starts"]
+check = ["test at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits, a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_issue_starts"]
 
 [[promise]]
 name = "worktrees-made-in-orca-removed-when-done"
@@ -1741,7 +1889,7 @@ check = ["test a_landing_runs_in_a_work_dir_named_for_its_issue_removed_once_it_
 name = "promotion-moves-base-to-the-tip-it-read"
 says = "A promotion's gate is on the tip it read, and the base fast-forwards only to that tip, however far proving moved meanwhile."
 source = "docs/adr/0018-a-checkout-s-moves-run-apart.md:33"
-check = ["test a_worker_lands_while_a_promotions_slow_gate_runs_and_the_base_moves_to_the_tip_it_read"]
+check = ["test while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read"]
 
 [[promise]]
 name = "restart-only-once-no-move-runs"
@@ -1825,15 +1973,21 @@ source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:16"
 check = ["test a_swaps_proof_of_a_slow_binary_runs_beside_the_ticks, a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on"]
 
 [[promise]]
+name = "newer-tracker-left-until-nothing-takes-over"
+says = "A tracker a newer version built is left to it: the daemon's ticks fail `newer_version` until it swaps. Once nothing takes over (the link's proof failed, or the daemon went back from it), the daemon rebuilds the tracker as its own version."
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:21"
+check = ["test a_daemon_leaves_the_tracker_a_newer_binary_built_and_swaps_to_it, a_daemon_that_refuses_the_newer_binary_rebuilds_the_tracker_it_built, a_rollback_rebuilds_the_tracker_the_newer_binary_built"]
+
+[[promise]]
 name = "upgrade-failure-is-a-finding"
 says = "a failure is a finding (`daemon:upgrade`), as a link whose proof failed is (`daemon:refused:<version>`)."
-source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:22"
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:23"
 check = ["test a_failed_upgrade_is_a_finding_until_one_works, a_version_from_the_tap_that_fails_its_proof_leaves_the_old_one_running_and_is_a_finding"]
 
 [[promise]]
 name = "upgrade-only-while-no-move-runs"
 says = "Every other host upgrades from the tap each `upgrade_every`, while no line move runs"
-source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:22"
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:23"
 kept = "upgrade.rs ties the upgrade to `upgrade_every`, and upgrade.rs (src) holds it while moves_run(), but no scenario runs a move beside a due upgrade and sees it wait; a test that does is owed"
 kept_until = "2027-01-31"
 
@@ -1914,29 +2068,251 @@ check = ["test a_turn_ending_in_a_thinking_line_then_a_text_line_sends_that_text
 [[promise]]
 name = "red-idle-run-retried-once-the-base-moves"
 says = "A red run is retried on the next idle host once the base moves past its tip, without waiting for `every`."
-source = "docs/adr/0014-idle-work.md:31"
-check = ["test"]
+source = "docs/adr/0014-idle-work.md:33"
+check = ["test a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_the_base, a_red_run_is_due_again_once_the_base_moves_past_its_tip_a_green_one_after_every"]
 
 [[promise]]
 name = "refused-link-put-back-on-the-running-keg"
 says = "A link the daemon refuses is put back on the keg it runs (opt, PATH's links, Homebrew's linked record), so every `factorium` on PATH reads the store; the refusal names what it put back, and stands while the link names that version."
-source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:25"
-check = ["test"]
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:26"
+check = ["test a_refused_version_is_linked_back_to_the_keg_before_as_brew_links, a_version_from_the_tap_that_fails_its_proof_leaves_the_old_one_running_and_is_a_finding, a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on"]
 
 [[promise]]
 name = "owner-chat-answer-is-the-final-message-each-part-sent-once"
 says = "The turn's end and answer (the text of its final message, not the interim lines the session says while it works) are read from its session file; the answer is replied to the last message given, markdown, split below 30 KB, each part sent once and tried again as every notice is"
 source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:34"
-check = ["test"]
+check = ["test a_chat_turn_replies_its_final_message_text_past_a_thinking_line, an_unquoted_message_is_typed_into_a_session_in_an_orca_terminal_and_its_answer_replied, messages_sent_while_a_turn_runs_are_given_together_to_the_next_turn, a_long_reply_is_sent_in_parts_each_within_what_a_feishu_post_holds, a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once"]
 
 [[promise]]
 name = "owner-chat-turn-past-its-bound-interrupted"
 says = "A turn past `owner_chat_bound` is interrupted, its terminal left open, and he is told what it had said; one that fails is told him and is doctor's finding `owner_chat` until a turn goes well."
 source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:34"
-check = ["test"]
+check = ["test a_turn_past_its_bound_is_interrupted_and_one_that_fails_is_told_and_is_a_finding"]
 
 [[promise]]
 name = "owner-chat-answer-at-most-a-tick-late"
 says = "The owner gets the owner chat's answer once Feishu takes it, at most a tick late, not never."
 source = "docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md:41"
-check = ["test"]
+check = ["test a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once, a_turn_s_reply_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding"]
+
+[[promise]]
+name = "tasks-issues-start-only-in-the-window"
+says = "Its issues start only at night: within `tasks_window` (`00:00-08:00`, host time), after the other ready ones, and so does the tasks line run past `every` plus `tasks_bound`. Outside it they stay ready, held, no finding; one urgent, one an issue not held waits for, or one started is not held."
+source = "docs/adr/0014-idle-work.md:22"
+check = ["test a_tasks_issue_is_held_at_noon_and_starts_at_midnight_after_the_others, a_window_may_cross_midnight_and_off_holds_nothing, an_urgent_tasks_issue_and_one_another_waits_for_start_at_noon, a_worker_live_when_the_window_closes_goes_on, the_overdue_tasks_line_waits_for_the_window"]
+
+[[promise]]
+name = "guard-every-write"
+says = "every write stays guarded"
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:27"
+check = ["test the_guard_hook_refuses_a_worker_an_owner_command_and_a_push"]
+
+[[promise]]
+name = "worker-reads-change-nothing"
+says = "They change nothing"
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:31"
+kept = "spent.rs compares the store before and after `spent`, but no test does so for `doctor`, `workers` and `changes`; one that does is owed"
+kept_until = "2027-01-31"
+
+[[promise]]
+name = "none-only-with-a-listed-likeliest"
+says = "A picker that answers none names the listed candidate likeliest to survive: one that never saw the candidates cannot, so its none is not taken."
+source = "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:15"
+check = ["test a_picker_that_says_none_is_worth_one_answers_the_record_of_that, a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_refused_and_nothing_is_kept"]
+
+[[promise]]
+name = "outside-base-merged-gated-promoted"
+says = "The promotion that finds the base not an ancestor of the proving tip merges the base onto the tip, one merge commit (never a rebase, never a force), runs the fast gate then the slow steps on it, pushes proving to it, then fast-forwards the base to it, and records the base commit and the commits it brought in."
+source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:22"
+check = ["test a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted"]
+
+[[promise]]
+name = "outside-merge-red-pushes-nothing"
+says = "Only a merge that conflicts (outside `[gate] regenerated`, taken from proving's copy as a landing's are) or whose gate is red turns promotion red, nothing pushed, and stays red until proving moves."
+source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:27"
+check = ["test a_base_moved_outside_that_does_not_merge_into_proving_turns_promotion_red_and_stays, a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red"]
+
+[[promise]]
+name = "outside-kept"
+says = "The outside commits stay in the base's history, and reach it only through the gates"
+source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:34"
+check = ["test a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted, a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red"]
+
+[[promise]]
+name = "duplicates-only-other-workers-recent-filings"
+says = "The issues that count are the target checkout's open issues that a worker filed (`worker file`, read from the issue's first comment) within `duplicate_window`, a setting, 6 hours by default (0: none count). An issue filed from the filer's own issue, by this worker or an earlier attempt of it, does not count: a series of follow-ups is deliberate."
+source = "docs/adr/0047-a-worker-meeting-an-open-issue-s-defect-waits-on-it.md:24"
+check = ["test a_second_worker_meeting_the_same_defect_waits_on_the_first_issue, naming_each_listed_issue_distinct_files_and_keeps_the_whys, an_issue_a_person_filed_is_not_listed_whoever_comments_first"]
+
+[[promise]]
+name = "refused-take-files-nothing"
+says = "`issue take` is every check the other host's side made: it refuses an issue whose checkout it lacks or whose origin is another repo, and files nothing then."
+source = "docs/adr/0048-factorium-carries-no-transport.md:30"
+check = ["test a_move_the_other_host_cannot_take_files_nothing_there_and_waits_here_until_ready"]
+
+[[promise]]
+name = "stopped-move-resumed-or-filed-once"
+says = "Every such state is one a person resumes with `issue ready`, or ends by running the pipe again, which files it there once."
+source = "docs/adr/0048-factorium-carries-no-transport.md:41"
+check = ["test a_move_the_other_host_cannot_take_files_nothing_there_and_waits_here_until_ready, a_move_run_again_files_it_there_once_and_as_it_was"]
+
+[[promise]]
+name = "uncut-dependency-bumped-to-its-base-tip"
+says = "A dependency that declares no `[cut]` is bumped to its base tip"
+source = "docs/adr/0050-a-dependency-that-cuts-is-followed-at-its-cuts.md:23"
+check = ["test a_pin_behind_its_checkouts_base_gets_one_bump_issue"]
+
+[[promise]]
+name = "library-followed-only-at-its-cuts"
+says = "A library's landings reach its dependents only once it is cut"
+source = "docs/adr/0050-a-dependency-that-cuts-is-followed-at-its-cuts.md:34"
+check = ["test a_pin_of_a_checkout_that_cuts_is_bumped_to_its_latest_cut_alone"]
+
+[[promise]]
+name = "probes-before-the-lines"
+says = "Each tick runs every probe before the lines ask for their gates."
+source = "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:17"
+kept = "daemon.rs probes before the lines' moves, but in down.rs each gate asks for a resource an earlier tick found down, so none breaks if the order turns; a test whose resource dies before the tick that asks for its gate is owed"
+kept_until = "2027-01-31"
+
+[[promise]]
+name = "down-resource-passed-over"
+says = "One failing makes its resource down: the heavy queue passes over every waiting entry that asks for it, as for a full one."
+source = "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:17"
+check = ["test a_gate_asking_for_a_resource_down_waits_while_its_repair_runs_and_lands_once_it_is_up, a_probe_that_fails_twice_and_then_passes_runs_no_repair_and_what_waits_for_it_starts"]
+why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has a full resource but none down; a start is one command on the queue's state, which holds what is down (heavy.rs passed_over), and down.rs has a landing's gate and a program's command each wait while it is down and start once it is up"
+why_until = "2027-01-31"
+
+[[promise]]
+name = "repair-once-after-three-failed-probes-while-asked"
+says = "A down resource's repair runs beside the ticks, once in a down episode, after 3 failed probes in a row (a pass starts the count again; the down record keeps it across a restart), while an entry waiting in the queue asks for it, its daily window open, and no running entry holds it: the holder may be using it, and only the watch can judge that."
+source = "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:21"
+check = ["test three_failed_probes_in_a_row_run_the_repair_once, a_probe_that_fails_twice_and_then_passes_runs_no_repair_and_what_waits_for_it_starts, the_count_of_failed_probes_survives_a_restart_of_the_daemon, a_resource_down_with_nobody_asking_stays_down_quietly_until_an_entry_asks_for_it, an_entry_outside_its_window_asks_for_no_repair_until_it_opens, a_resource_down_under_a_holder_is_left_to_the_watch_and_repaired_once_it_ends"]
+why = "factorium has no `truefit sim`, and no model has a probe or a repair; one tick decides a repair (probe.rs probe_resources), and down.rs drives each of its conditions: the count, a pass, a restart, nobody asking, a closed window and a holder"
+why_until = "2027-01-31"
+
+[[promise]]
+name = "up-resource-never-stopped"
+says = "factorium never stops a resource that is up"
+source = "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:29"
+check = ["test a_probe_that_fails_twice_and_then_passes_runs_no_repair_and_what_waits_for_it_starts"]
+
+[[promise]]
+name = "no-gate-while-its-resource-is-down"
+says = "A gate that names a resource with a probe never runs while it is down"
+source = "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:51"
+check = ["test a_gate_asking_for_a_resource_down_waits_while_its_repair_runs_and_lands_once_it_is_up"]
+
+[[promise]]
+name = "one-open-flux-bump"
+says = "one open bump of Flux per checkout (any title starting \"Bump Flux to \"), none while every Flux pin is that rev"
+source = "docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md:29"
+check = ["test a_flux_pin_unlike_the_installed_toolchains_rev_gets_one_bump_retargeted_as_it_moves"]
+
+[[promise]]
+name = "flux-bump-filed-once-installed"
+says = "A Flux nightly reaches every checkout pinning Flux as one issue each, as soon as the host installs it, whether or not a landing is waiting."
+source = "docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md:38"
+check = ["test a_flux_pin_unlike_the_installed_toolchains_rev_gets_one_bump_retargeted_as_it_moves"]
+
+[[promise]]
+name = "inbox-card-says-what-is-new-daily"
+says = "The **inbox card** goes once a day with the digest, at `digest_at`: from `lightbox inbox`, a line for each project with something new, each part only when there is some: `你提的意见改好了 3 处 · 已对齐的画面变了 2 处 · 1 条文字等你选` (`alignment.acted`, comments acted on, and `alignment.changed`, aligned pictures changed, neither looked at since; `pending.text`)."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:20"
+check = ["test the_inbox_card_goes_with_the_digest_a_line_for_each_project_with_something_new_each_part_only_when_there_is_some"]
+
+[[promise]]
+name = "inbox-card-only-with-something-new"
+says = "With nothing new in any project, no inbox card is sent."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:26"
+check = ["test with_nothing_new_no_inbox_card_goes_however_many_pictures_were_never_looked_at"]
+
+[[promise]]
+name = "inbox-card-opens-nothing-on-a-phone"
+says = "No picture and no `127.0.0.1` link, which a phone cannot open: the card says to go back to the computer and run `lightbox open`."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:28"
+check = ["test the_inbox_card_goes_with_the_digest_a_line_for_each_project_with_something_new_each_part_only_when_there_is_some"]
+
+[[promise]]
+name = "awaited-review-within-a-tick-new-daily"
+says = "An agent blocked on the owner's verdict reaches him within a tick; what is new, once a day."
+source = "docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md:44"
+check = ["test a_review_an_agent_waits_on_is_sent_at_once_and_once, the_inbox_card_goes_with_the_digest_a_line_for_each_project_with_something_new_each_part_only_when_there_is_some"]
+
+[[promise]]
+name = "red-names-the-guard-s-kills"
+says = "Every red read from that tail says it."
+source = "docs/adr/0056-a-red-names-the-host-s-memory-guard-s-kills.md:26"
+check = ["test a_red_run_names_each_kill_the_guard_made_as_it_ran_and_none_from_before, a_red_landing_names_the_kill_in_its_red"]
+
+[[promise]]
+name = "short-held-by-memory-and-disk"
+says = "Memory and disk still hold it, as they hold a worker's start"
+source = "docs/adr/0061-a-short-command-passes-the-heavy-line.md:24"
+check = ["test a_command_is_short_by_the_90th_percentile_of_its_last_5_runs"]
+
+[[promise]]
+name = "line-move-within-its-bound"
+says = "promoted within `promotion_bound`, cut within `cut_bound`"
+source = "docs/adr/0063-a-late-line-move-goes-first.md:26"
+check = ["test a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entries_and_one_just_due_keeps_its_place, a_landing_unpromoted_past_the_promotion_bound_is_a_finding_and_is_promoted_once_the_queue_moves, a_promotion_uncut_past_the_cut_bound_is_a_finding_and_is_cut_once_the_queue_moves"]
+
+[[promise]]
+name = "line-move-within-its-bound-passes-none"
+says = "Within its bound a line move keeps its own place in the order: it passes no worker's command queued before it."
+source = "docs/adr/0063-a-late-line-move-goes-first.md:29"
+check = ["test the_line_ranks_past_its_bound_then_urgent_then_a_landings_gate_then_the_rest, a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entries_and_one_just_due_keeps_its_place"]
+
+[[promise]]
+name = "tick-only-queues-notices"
+says = "The tick only decides what is due: each notice is queued under its key (as tells and replies were already), and each card's replacement (an ask settled, a digest's records overruled) is queued by its card's key."
+source = "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md:16"
+check = ["test a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_once_it_answers, an_ask_s_card_is_replaced_as_it_settles_its_panel_collapsed_with_the_acts_of_now, a_digest_card_is_replaced_at_each_overrule_of_a_record_on_it"]
+
+[[promise]]
+name = "notice-at-most-a-tick-later"
+says = "A notice reaches the owner a tick later at most than it would have."
+source = "docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md:44"
+check = ["test an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time, a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_once_it_answers"]
+
+[[promise]]
+name = "tap-run-without-runner-dispatched-again"
+says = "it is dispatched again on the same tag and build while the bound leaves time"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:27"
+check = ["test a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag"]
+
+[[promise]]
+name = "a-checkouts-error-is-its-own"
+says = "An error in one checkout's landings, promotion, cut or idle work's start is that checkout's outcome in the tick's record (`failed`), and the pass goes on"
+source = "docs/adr/0005-the-tick-and-the-process-that-ticks.md:37"
+check = ["test a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_names_it, a_landing_that_cannot_fetch_is_its_checkouts_finding_and_the_tick_does_its_work, idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start"]
+
+[[promise]]
+name = "no-idle-turns-it-off-here"
+says = "`checkout edit --no-idle` turns it off on one host"
+source = "docs/adr/0014-idle-work.md:28"
+check = ["test idle_work_turned_off_on_a_host_runs_only_by_hand_there"]
+
+[[promise]]
+name = "own-comments-never-hold-done"
+says = "The worker's own comments and those factorium only records never count."
+source = "docs/adr/0022-a-worker-hands-in-through-done.md:27"
+check = ["test done_is_taken_past_comments_the_worker_read_or_wrote"]
+
+[[promise]]
+name = "shown-comment-never-typed-again"
+says = "a comment still queued when `worker done` is refused is shown in that refusal, and factorium never types it again"
+source = "docs/adr/0028-an-issue-s-comments-are-its-one-record.md:20"
+check = ["test a_comment_done_showed_is_not_typed_again_nor_found_missed"]
+
+[[promise]]
+name = "goal-done-when-installed"
+says = "It is done when the owner can use it: every issue closed, every landing of a checkout with a `[cut]` in an installed cut."
+source = "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:24"
+check = ["test a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_once"]
+
+[[promise]]
+name = "person-only-starts-no-round"
+says = "What only a person can clear starts no round."
+source = "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:31"
+check = ["test what_waits_for_the_owner_is_an_ask_of_the_goal_and_holds_what_waits_for_it"]

@@ -9,16 +9,25 @@
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
+use crate::declared::Kind;
+use crate::doctor::{LandingSeen, LineSeen};
+use crate::heavy::{Entry, LineJob, Queue};
 use crate::settings::{Settings, Time};
+use crate::watch::Found;
 use crate::worker::Status;
 use crate::{command, line_id, no};
 
+/// A landing, or a base moved outside factorium that a promotion merged with nothing landed
+/// (number [`OUTSIDE`]): it is owed a cut as a landing promoted is.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Landing {
     pub number: u64,
     pub commit: String,
     pub at: i64,
 }
+
+/// The number of no issue: an uncut [`Landing`] that is a base moved outside factorium.
+pub const OUTSIDE: u64 = 0;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Line {
@@ -46,6 +55,15 @@ pub struct Line {
     pub moved: Option<i64>,
     /// The last work asked for that a promotion waits for first, before its slow gate.
     pub awaited: Option<Awaited>,
+    /// The range promoted without its mutants because slimfit's listing of it failed, until a
+    /// later listing succeeds or the checkout's slimfit.toml holds no record at the base.
+    #[serde(default)]
+    pub unlisted: Option<Unlisted>,
+    /// The merge of a base moved outside factorium a promotion recorded before pushing proving
+    /// to it, until a promotion is recorded: one that proving holds is a base moved still, as
+    /// that promotion's base push may not have taken effect (models/Line.tla, OutsideCut).
+    #[serde(default)]
+    pub merging: Option<String>,
 }
 
 /// A cut made: its version, and the commit it tagged.
@@ -60,6 +78,16 @@ pub struct Made {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Awaited {
     pub number: u64,
+    pub at: i64,
+}
+
+/// A range a promotion went on past because slimfit's listing of its mutants failed: from the
+/// base of the first such promotion to the tip of the last, what slimfit said of the last, and
+/// when it failed (ms).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Unlisted {
+    #[serde(flatten)]
+    pub failed: ListingFailed,
     pub at: i64,
 }
 
@@ -88,7 +116,10 @@ impl CutFailure {
 /// recorded before each was kept, and its `merged` in those that merged no
 /// base moved outside factorium; a cut's `base` (the base commit it was cut
 /// from) in those and in one read back. A made cut's `retried`: the why of
-/// the failed try it retried.
+/// the failed try it retried. `Unlisted`: a promotion's listing of its
+/// mutants failed; `Relisted`: one succeeded, or the checkout holds no
+/// record at the base, so none is missed now. `Merging`: a promotion's merge of a base moved
+/// outside factorium, recorded before its push to proving.
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum LineEvent {
@@ -100,6 +131,9 @@ pub enum LineEvent {
     LandingsHeld { why: String },
     LandingsReleased,
     Awaited { number: u64, at: i64 },
+    Unlisted(Unlisted),
+    Relisted,
+    Merging { tip: String },
 }
 
 impl Line {
@@ -117,8 +151,14 @@ impl Line {
                 // of a base moved outside the line does not hold (a landing merged onto it
                 // already lands as it), up to the proving tip it was merged onto.
                 let held = |c: &str| s.unpromoted.iter().position(|l| l.commit == c);
-                let n = held(&tip).or_else(|| merged.and_then(|m| held(&m.onto)));
+                let n = held(&tip).or_else(|| merged.as_ref().and_then(|m| held(&m.onto)));
                 let n = n.map_or(s.unpromoted.len(), |i| i + 1);
+                // A merge that promotes no landing is owed its cut on its own, as is a tip that
+                // holds the merge recorded, whose base push an earlier promotion did not make.
+                if n == 0 && (merged.is_some() || s.merging.is_some()) {
+                    s.uncut.push(Landing { number: OUTSIDE, commit: tip.clone(), at });
+                }
+                s.merging = None;
                 s.uncut.extend(s.unpromoted.drain(..n));
                 // A newer commit on the base may hold the fix: its cut is owed again.
                 if s.cut_failed.as_ref().is_some_and(|f| f.commit.as_ref() != Some(&tip)) {
@@ -142,16 +182,82 @@ impl Line {
             LineEvent::LandingsHeld { why } => s.held = Some(why),
             LineEvent::LandingsReleased => s.held = None,
             LineEvent::Awaited { number, at } => s.awaited = Some(Awaited { number, at }),
+            LineEvent::Unlisted(mut u) => {
+                // Missed again: the range runs from the first one's base.
+                if let Some(first) = s.unlisted.take() {
+                    u.failed.from = first.failed.from;
+                }
+                s.unlisted = Some(u);
+            }
+            LineEvent::Relisted => s.unlisted = None,
+            LineEvent::Merging { tip } => s.merging = Some(tip),
         }
     }
 }
 
+/// Each landing of a line, oldest first, and when the cut that first held it was made (ms):
+/// none while none did, or where the cut was recorded before its time was kept.
+pub fn landings(history: impl IntoIterator<Item = LineEvent>) -> Vec<(Landing, Option<i64>)> {
+    let (mut line, mut all) = (Line::default(), Vec::new());
+    for event in history {
+        let mut cut = None;
+        match &event {
+            LineEvent::Landed { number, commit, at } => {
+                all.push((Landing { number: *number, commit: commit.clone(), at: *at }, None));
+            }
+            LineEvent::CutMade { at: Some(at), .. } => cut = Some((*at, line.uncut.clone())),
+            _ => {}
+        }
+        line.apply(event);
+        if let Some((at, owed)) = cut {
+            let held = |l: &Landing| owed.contains(l) && !line.uncut.contains(l);
+            all.iter_mut().filter(|(l, _)| held(l)).for_each(|(_, cut)| *cut = Some(at));
+        }
+    }
+    all
+}
+
 /// One of the line's moves that is owed, not asked for: a landing is asked
 /// for ([`Line::landings`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Move {
     Promote,
     Cut,
+}
+
+/// A promotion or a cut of a checkout in flight, as its lock says: its phase, since when (ms),
+/// and who holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InFlight {
+    #[serde(rename = "move")]
+    pub mv: Move,
+    pub phase: Phase,
+    pub since: i64,
+    pub holder: String,
+}
+
+/// Where a move in flight is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    /// Its heavy turn: a promotion's gate, a cut's steps.
+    Gating,
+    /// A promotion's mutants listed by slimfit.
+    Listing,
+    /// A green promotion's pushes.
+    Pushing,
+    /// A cut's tag, install and proof.
+    Finishing,
+}
+
+/// The tips a promotion is judged on, as last fetched: proving's, and whether the base moved
+/// outside factorium: it is no ancestor of proving's, or proving holds the line's merge of it
+/// ([`Line::merging`]) that no promotion recorded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tips {
+    pub proving: String,
+    pub base_moved: bool,
 }
 
 /// What is due: the move, and for a promotion the proving tip it was judged on.
@@ -254,6 +360,14 @@ impl Line {
         self.unpromoted.iter().chain(&self.uncut).any(|l| l.number == number)
     }
 
+    /// Why what landed gets in no cut as things are, if so: its slow gate is red on the proving
+    /// tip, or its cut failed and is not tried again (`cut_retry`, ms, after a step failed).
+    pub fn no_cut(&self, cut_retry: i64) -> Option<String> {
+        let red = self.red.as_ref().map(|(tip, _)| format!("its slow gate is red on proving tip {tip}"));
+        let failed = self.cut_failed.as_ref().filter(|f| f.retry_at(cut_retry).is_none());
+        red.or_else(|| failed.map(|f| format!("cutting {} failed", f.version)))
+    }
+
     /// What the line owes of `mv` at `now`: a promotion of its oldest
     /// unpromoted landing, a cut of its oldest uncut promotion.
     pub fn owed(&self, mv: Move, now: i64, bounds: &Bounds) -> Option<Owed> {
@@ -265,19 +379,25 @@ impl Line {
         Some(Owed { since, bound, due_at, now })
     }
 
-    /// Whether `mv` is due now, or why not, in one call. `tip` reads the
-    /// proving tip: it is called only for a promotion due on everything
-    /// else, which is then judged on that tip, and its error is passed up
-    /// as it is.
+    /// Whether `mv` is due now, or why not, in one call. `tips` reads the
+    /// tips: it is called only for a promotion due on everything else, or
+    /// owing nothing landed, which is then judged on the proving tip, and
+    /// its error is passed up as it is. A base moved outside factorium is
+    /// something to promote on its own: with nothing landed, its promotion
+    /// is due at once, busy or not.
     pub fn due<E>(
         &self,
         mv: Move,
         look: &Look,
-        tip: impl FnOnce() -> Result<String, E>,
+        tips: impl FnOnce() -> Result<Tips, E>,
     ) -> Result<Result<Due, NotDue>, E> {
         match mv {
             Move::Promote => match self.promotable(look) {
-                Ok(()) => Ok(self.on_tip(look, tip()?)),
+                Ok(()) => Ok(self.on_tip(look, tips()?.proving)),
+                Err(NotDue::NothingToPromote) => match tips()? {
+                    Tips { proving, base_moved: true } => Ok(self.on_tip(look, proving)),
+                    _ => Ok(Err(NotDue::NothingToPromote)),
+                },
                 Err(why) => Ok(Err(why)),
             },
             Move::Cut => Ok(self.cut(look)),
@@ -451,14 +571,18 @@ pub struct Promotion {
     /// Asked for by hand.
     #[serde(default)]
     pub by_hand: bool,
-    /// The base moved outside factorium, merged onto the proving tip: `tip` is that merge.
+    /// The base moved outside factorium, merged onto the proving tip: `tip` is that merge; or,
+    /// red as it does not merge, the proving tip.
     #[serde(default)]
     pub merged: Option<Merged>,
 }
 
 command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s, p, now| {
-    if s.unpromoted.is_empty() {
-        return no("nothing_to_promote", "nothing landed since the last promotion");
+    if s.unpromoted.is_empty() && p.merged.is_none() && s.merging.is_none() {
+        return no(
+            "nothing_to_promote",
+            "nothing landed since the last promotion, and no base moved outside factorium",
+        );
     }
     Ok(vec![match p.red.clone() {
         // A merge's red is the proving tip's: it stays red until proving moves.
@@ -473,6 +597,18 @@ command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s
     }])
 });
 
+/// A promotion's merge of a base moved outside factorium onto the proving tip, `tip`, before
+/// proving is pushed to it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Merge {
+    pub checkout: String,
+    pub tip: String,
+}
+
+command!(RecordMerge, "line.merge", Lines, Merge, |p| line_id(&p.checkout), |s, p, now| {
+    Ok(vec![LineEvent::Merging { tip: p.tip.clone() }])
+});
+
 /// The issue a promotion of `checkout` waits for first: the one filed for
 /// the mutants it owes (`crate::mutants`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -483,6 +619,31 @@ pub struct Await {
 
 command!(AwaitMutants, "line.await", Lines, Await, |p| line_id(&p.checkout), |s, p, now| {
     Ok(vec![LineEvent::Awaited { number: p.number, at: now.0 }])
+});
+
+/// What a promotion's listing of its mutants came to: `failed`, what slimfit said of the range
+/// `from..tip`; none, it was listed, or none is owed at the base.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Listing {
+    pub checkout: String,
+    pub failed: Option<ListingFailed>,
+}
+
+/// A listing that failed: of the range `from..tip`, slimfit's fault and its fix, if it gave one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ListingFailed {
+    pub from: String,
+    pub tip: String,
+    pub fault: String,
+    pub fix: Option<String>,
+}
+
+command!(RecordListing, "line.listing", Lines, Listing, |p| line_id(&p.checkout), |s, p, now| {
+    Ok(match &p.failed {
+        Some(failed) => vec![LineEvent::Unlisted(Unlisted { failed: failed.clone(), at: now.0 })],
+        None if s.unlisted.is_some() => vec![LineEvent::Relisted],
+        None => Vec::new(),
+    })
 });
 
 /// What a cut did: the version, the commit it tagged, or why it failed.
@@ -544,5 +705,108 @@ pub fn next_version(last: Option<&str>) -> String {
     match last.and_then(parse) {
         Some((a, b, c)) => format!("v{a}.{b}.{}", c + 1),
         None => "v0.1.0".into(),
+    }
+}
+
+/// Doctor's stall findings: what the line owes and has not done within its
+/// bound. A heavy queue that starts nothing, a landing of `landing` no fast
+/// gate runs or waits for on a line that does not move (a gate's start and its
+/// green end move it), a promotion or a cut past its
+/// bound with none of `lines`' moves in flight running it.
+pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settings, now: i64, f: &mut Vec<Found>) {
+    let stall = s.ms(Time::StallBound);
+    let min = |ms: i64| ms / 60_000;
+    // What waits first in the queue, named so the watch can take it off.
+    let oldest = q.oldest(now);
+    let head = oldest.map_or(String::new(), |e| {
+        let ago = min(now - e.queued_at);
+        format!("; the heavy queue's oldest waiting is {}, queued {ago} min ago", e.named())
+    });
+    let unqueue = "if an entry of the heavy queue (doctor's `heavy`) does not move — its owner no longer asks for it, \
+                   or it runs past the hold bound — take it off with `factorium unqueue <entry>`; an owner still \
+                   alive queues again behind the rest";
+    if let Some(e) = oldest {
+        let waited = now - e.queued_at;
+        let idle = q.running().next().is_none();
+        if (idle && waited > stall) || waited > s.ms(Time::HoldBound) + stall {
+            let running: Vec<String> = q.running().map(Entry::named).collect();
+            let running = if idle { "nothing runs".into() } else { format!("running: {}", running.join(", ")) };
+            f.push(Found::new(
+                format!("queue:{}", e.ask.id),
+                format!(
+                    "the heavy queue has started nothing for {} min: {} waiting and {running}; its oldest, {}, \
+                     does not start",
+                    min(waited),
+                    q.waiting().count(),
+                    e.named()
+                ),
+                unqueue,
+            ));
+        }
+    }
+    let line_of = |c: &str| lines.iter().find(|l| l.checkout == c);
+    // An urgent issue's halt holds no line move: a landing that does not move is a stall during it too.
+    for LandingSeen { worker: id, checkout, number, since, .. } in landing {
+        let seen = line_of(checkout);
+        let line = seen.map(|l| &l.line);
+        let held = line.is_some_and(|l| l.held.is_some());
+        // Behind others on a line that moves (a landing, promotion, cut, job start or landing
+        // gate's green end, which the next tick lands) it waits its turn.
+        let green = seen.and_then(|l| l.green_at);
+        let moved = line.and_then(|l| l.moved).max(q.started(checkout)).max(green).unwrap_or(*since).max(*since);
+        // Its gate waiting in the queue, whether the queue moves is the `queue:` finding's to say.
+        if held || now - moved <= stall || q.asked(checkout, LineJob::Gate(Kind::Fast)) {
+            continue;
+        }
+        f.push(Found::new(
+            format!("landing:{id}"),
+            format!(
+                "{checkout}#{number} has waited {} min to land, no fast gate of {checkout} runs or waits in the heavy \
+                 queue, and its line has not moved for {} min",
+                min(now - since),
+                min(now - moved)
+            ),
+            "a tick asks for the landing's gate: read in daemon.log whether the daemon ticks and what its ticks say \
+             of this checkout, and fix what stops them; the next tick gates the landing",
+        ));
+    }
+    for LineSeen { checkout, line, cuts, mutants, moving, .. } in lines {
+        let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
+        if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &bounds(s)))
+            && owed.overdue()
+            && line.red.is_none()
+            && !runs(Move::Promote)
+            // Its open mutants issue, within its bound, holds the promotion back on purpose.
+            && !mutants.is_some_and(|(_, until)| now < until)
+        {
+            f.push(Found::new(
+                format!("unpromoted:{checkout}"),
+                format!(
+                    "{checkout}#{} landed {} min ago and is not promoted, past the promotion bound of {} min, and \
+                     no promotion runs{head}",
+                    o.number,
+                    min(now - owed.since),
+                    min(owed.bound)
+                ),
+                format!("{unqueue}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
+            ));
+        }
+        if let Some(owed) = line.owed(Move::Cut, now, &bounds(s))
+            && owed.overdue()
+            && *cuts
+            && line.cut_failed.is_none()
+            && !runs(Move::Cut)
+        {
+            f.push(Found::new(
+                format!("uncut:{checkout}"),
+                format!(
+                    "{checkout}: what landed {} min ago is promoted and not cut, past the cut bound of {} min, and \
+                     no cut runs{head}",
+                    min(now - owed.since),
+                    min(owed.bound)
+                ),
+                format!("{unqueue}; then the next tick cuts, or `factorium cut {checkout}` cuts now"),
+            ));
+        }
     }
 }

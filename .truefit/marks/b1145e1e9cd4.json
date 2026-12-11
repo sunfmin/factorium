@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "One failing makes its resource down: the heavy queue passes over every waiting entry that asks for it, as for a full one.",
+  "source": "docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md:17"
+}

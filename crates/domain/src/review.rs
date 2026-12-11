@@ -26,8 +26,8 @@ struct Said {
 }
 
 /// The question the reviewer is asked: `goal` (slimfit's reviewer topic)
-/// and the change's `diff`, each as given, then the one form its answer
-/// takes.
+/// and the change's `diff`, as [`crate::pick::fitted`], then the one form
+/// its answer takes.
 pub fn question(goal: &str, diff: &str) -> String {
     format!("{goal}\n\n# The diff\n\n```diff\n{diff}\n```\n\n{}", crate::pick::how(FORM))
 }

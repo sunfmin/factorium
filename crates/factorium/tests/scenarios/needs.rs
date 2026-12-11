@@ -7,7 +7,7 @@
 
 use factorium::host::Host;
 use factorium_domain::issue::On;
-use factorium_domain::needs::{Lack, Lacking, read_doctor};
+use factorium_domain::needs::{Lack, Lacking};
 use serde_json::json;
 
 use crate::fixture::{World, bounded, paused};
@@ -188,35 +188,6 @@ async fn a_role_lacking_what_cannot_be_installed_holds_its_issues_and_is_the_wat
     assert_eq!(w.finding(&format!("role:{ios}")).await, None);
 }
 
-const MISSING: &str = r#"{"error":{"kind":"failed","message":"the project lacks 2 thing(s), on this machine:","missing":[
-    {"kind":"program","name":"metal","reason":"check `xcrun metal` exits 1","fix":"rolesmith tool install --project /r","from":["felix/ios"]},
-    {"kind":"entry","name":"apple","reason":"no optokens Secret","fix":"optokens put apple --fields KEY"},
-    {"kind":"program","name":"swift","reason":"check `swift` exits 127","fix":"rolesmith tool install --project /r"}]}}"#;
-
-#[test]
-fn a_doctor_that_passes_lacks_nothing_and_one_that_refuses_lacks_what_it_names() {
-    assert_eq!(read_doctor(true, "{\"programs\":[]}", ""), None);
-    let l = read_doctor(false, MISSING, "rolesmith: the project lacks").unwrap();
-    let names: Vec<&str> = l.lacks.iter().map(|l| l.name.as_str()).collect();
-    assert_eq!((names, l.failed.clone()), (vec!["metal", "apple", "swift"], None));
-    assert_eq!(l.fixes(), ["rolesmith tool install --project /r", "optokens put apple --fields KEY"]);
-    assert_eq!(
-        l.what(),
-        "program `metal` (check `xcrun metal` exits 1); entry `apple` (no optokens Secret); program `swift` (check `swift` exits 127)"
-    );
-}
-
-#[test]
-fn a_refusal_naming_nothing_lacks_rolesmiths_own_message() {
-    let said = r#"{"error":{"kind":"failed","message":"/r has no rolesmith.toml"}}"#;
-    let l = read_doctor(false, said, "rolesmith: /r has no rolesmith.toml\n").unwrap();
-    assert_eq!((l.lacks.len(), l.failed.as_deref()), (0, Some("/r has no rolesmith.toml")));
-    let gone = read_doctor(false, "", "rolesmith: No such file or directory\n").unwrap();
-    assert_eq!(gone.failed.as_deref(), Some("No such file or directory"));
-    assert_eq!(read_doctor(false, "", " ").unwrap().failed.as_deref(), Some("it failed and said nothing"));
-    assert_eq!(gone.what(), "rolesmith: No such file or directory");
-}
-
 #[test]
 fn only_a_program_is_installed_and_never_twice_for_the_same_lack() {
     let program = Lack { kind: "program".into(), name: "metal".into(), ..Lack::default() };
@@ -227,4 +198,24 @@ fn only_a_program_is_installed_and_never_twice_for_the_same_lack() {
     assert!(both.to_install(None));
     assert!(both.to_install(Some(&entries)), "a lack an install did not see yet");
     assert!(!both.to_install(Some(&both)), "an install already left it so");
+}
+
+#[tokio::test]
+async fn an_install_that_gives_the_program_leaves_only_the_entry_lacking_and_no_failure() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let ios = role(&w, "ios", true);
+    {
+        let mut rolesmith = w.host.rolesmith.lock().unwrap();
+        rolesmith.lacks_program(&ios, "metal");
+        rolesmith.lacks_entry(&ios, "apple-id");
+    }
+    let on = On { role: Some(ios.clone()), account: None, model: None };
+    w.app.issue_add_on("web", "One", "body", None, &[], on).await.unwrap();
+    assert_eq!(started(&tick_checking(&w).await), None);
+    assert_eq!(started(&tick_checking(&w).await), None, "the entry still lacking holds it");
+    let found = w.finding(&format!("role:{ios}")).await.expect("a finding for the watch");
+    let what = found["what"].as_str().unwrap();
+    assert!(what.ends_with("so no worker starts with it: entry `apple-id` (no optokens Secret)"), "{what}");
 }

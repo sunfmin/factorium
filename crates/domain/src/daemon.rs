@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::needs::Lacking;
+use crate::settings::{Setting, Settings};
+use crate::watch::Found;
 use crate::{command, id};
 
 pub fn daemon_id() -> factum_core::Uuid {
@@ -110,6 +112,15 @@ impl Steps {
     }
 }
 
+/// A checkout's jobs of one kind (`landing`, `promotion`, `cut`, `idle`) that a tick could not
+/// carry on, and why: the tick went on with every other.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Failed {
+    pub checkout: String,
+    pub kind: String,
+    pub error: String,
+}
+
 /// How many quick ticks in a row after a slow one resolve it: ticks are
 /// slow no longer.
 pub const QUICK_TICKS_RESOLVE: u32 = 5;
@@ -156,6 +167,9 @@ pub struct Daemon {
     /// what its workers need, by its path: its issues wait.
     #[serde(default)]
     pub roles: BTreeMap<String, Lacking>,
+    /// What its last tick that did its work could not carry on, each checkout's own.
+    #[serde(default)]
+    pub failed: Vec<Failed>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -183,6 +197,8 @@ pub enum DaemonEvent {
     UpgradeTried(Upgrade),
     /// A role directory was checked.
     RoleChecked(RoleChecked),
+    /// What a tick could not carry on is no longer what the one before it could not.
+    CheckoutsFailed(Vec<Failed>),
 }
 
 pub struct Daemons;
@@ -211,6 +227,7 @@ impl Aggregate for Daemons {
             DaemonEvent::UpgradeTried(u) => s.upgrade = Some(u),
             DaemonEvent::RoleChecked(RoleChecked { dir, lacking: Some(l) }) => _ = s.roles.insert(dir, l),
             DaemonEvent::RoleChecked(RoleChecked { dir, lacking: None }) => _ = s.roles.remove(&dir),
+            DaemonEvent::CheckoutsFailed(failed) => s.failed = failed,
         }
     }
 }
@@ -231,10 +248,14 @@ pub struct Ticked {
     pub error: Option<String>,
     /// How long it took, ms, and its longest step, when that was past half the hang bound.
     pub slow: Option<(i64, Step)>,
+    /// What it could not carry on of one checkout or another; `None`: not known, as it failed itself.
+    #[serde(default)]
+    pub failed: Option<Vec<Failed>>,
 }
 
 // A tick's outcome: a failure adds to the run; a success ends it. A slow one is kept;
-// a quick one counts toward resolving the last slow one, until it does.
+// a quick one counts toward resolving the last slow one, until it does. What it could not carry on
+// is kept when it changed.
 command!(NoteTick, "daemon.tick", Daemons, Ticked, |_p| daemon_id(), |s, p, now| {
     let mut events = match (&p.error, &s.failing) {
         (Some(e), _) => vec![DaemonEvent::TickFailed { at: now.0, error: e.clone() }],
@@ -251,6 +272,9 @@ command!(NoteTick, "daemon.tick", Daemons, Ticked, |_p| daemon_id(), |s, p, now|
         })),
         None if s.slow.as_ref().is_some_and(SlowTick::stands) => events.push(DaemonEvent::TickQuick),
         None => {}
+    }
+    if let Some(failed) = p.failed.as_ref().filter(|f| **f != s.failed) {
+        events.push(DaemonEvent::CheckoutsFailed(failed.clone()));
     }
     Ok(events)
 });
@@ -344,4 +368,138 @@ pub fn down(p: &Probe, tick_every: i64, now: i64) -> Option<String> {
     let silent = now - p.ticked?;
     (silent > hang_bound(tick_every))
         .then(|| format!("pid {pid} holds its lock and has not ticked for {} s: it hangs", silent / 1000))
+}
+
+/// How many zombie children the daemon may have before doctor names them: a
+/// child it waits on is one for a moment at most.
+pub const ZOMBIES_MAX: usize = 3;
+
+/// The daemon as doctor reads it: what it keeps, and its children that
+/// ended and that it has not reaped.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Seen {
+    pub kept: Daemon,
+    pub zombies: usize,
+}
+
+impl Seen {
+    /// Doctor's findings of the daemon: what it could not find at start, a role
+    /// it lacks, its failing or slow ticks, each checkout it cannot carry on, a
+    /// rollback, a swap refused, its zombies, an upgrade failed.
+    pub fn findings(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
+        let d = &self.kept;
+        for program in &d.missing {
+            f.push(Found::new(
+                format!("missing:{program}"),
+                format!("the daemon cannot find `{program}` on its PATH: {}", d.path),
+                "install it, or put its directory on the service's PATH (run `factorium service install` from a shell \
+                 that finds it); the daemon checks again when it starts",
+            ));
+        }
+        for (dir, lacking) in &d.roles {
+            let fixes: Vec<String> = lacking.fixes().iter().map(|f| format!("`{f}`")).collect();
+            let fixes = if fixes.is_empty() {
+                String::new()
+            } else {
+                format!("run what rolesmith gives: {}; ", fixes.join(", "))
+            };
+            f.push(Found::new(
+                format!("role:{dir}"),
+                format!("role {dir} lacks what its workers need, so no worker starts with it: {}", lacking.what()),
+                format!(
+                    "{fixes}`rolesmith doctor --project {dir}` passes once all is there; the daemon checks again before \
+                     each start with it, and starts its issues then"
+                ),
+            ));
+        }
+        if let Some(failing) = &d.failing
+            && failing.ticks >= s.get(Setting::TickFailuresMax)
+        {
+            f.push(Found::new(
+                "daemon:ticks".into(),
+                format!("the daemon's last {} ticks failed: {}", failing.ticks, failing.error),
+                "find what the error names (a program, a repo, the database) and fix it; daemon.log has every tick",
+            ));
+        }
+        let mut checkouts: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for Failed { checkout, kind, error } in &d.failed {
+            checkouts.entry(checkout).or_default().push(format!("{kind}: {error}"));
+        }
+        for (checkout, errors) in checkouts {
+            f.push(Found::new(
+                format!("failing:{checkout}"),
+                format!("{checkout}: the daemon cannot carry on its {}", errors.join("; its ")),
+                "fix what the error names (a path, the repo, its origin, Orca); each tick tries again, and every other \
+                 checkout goes on meanwhile",
+            ));
+        }
+        if let Some(slow) = d.slow.as_ref().filter(|s| s.stands()) {
+            f.push(Found::new(
+                format!("daemon:slow-tick:{}", slow.longest.step),
+                format!(
+                    "a daemon tick took {} s, past half the hang bound, {} min ago; it spent {} s in {}{}",
+                    slow.took_ms / 1000,
+                    (now - slow.at) / 60_000,
+                    slow.longest.ms / 1000,
+                    slow.longest.step,
+                    slow.error.as_ref().map(|e| format!("; the tick failed: {e}")).unwrap_or_default()
+                ),
+                "find what that step waits for (a child process, the network, a lock: `sample` the daemon while it \
+                 runs) and move it beside the ticks, as the lines' gates are; twice as slow reads as a hung daemon",
+            ));
+        }
+        if let Some(r) = &d.rolled_back {
+            f.push(Found::new(
+                "daemon:rollback".into(),
+                format!("the daemon went back from factorium {} to {}: its ticks failed: {}", r.from, r.to, r.error),
+                format!(
+                    "{} cannot run here: fix what the error names and cut a newer version; the daemon swaps to that \
+                     once Homebrew links it, never to {} again",
+                    r.from, r.from
+                ),
+            ));
+        }
+        if let Some(r) = &d.refused {
+            let (links, runs) = match &r.back {
+                Some(back) => (
+                    "which Homebrew linked",
+                    format!(
+                        "Homebrew's link is put back to factorium {back}, which the daemon runs, and the keg of {} kept",
+                        r.version
+                    ),
+                ),
+                None => ("which Homebrew links", "the old binary runs on".into()),
+            };
+            f.push(Found::new(
+                format!("daemon:refused:{}", r.version),
+                format!("the daemon does not swap to factorium {}, {links}: {}", r.version, r.why),
+                format!(
+                    "{runs}; fix what the error names (the copy it names is kept for a look) and cut a \
+                     newer version; the daemon swaps to that once Homebrew links it and it proves, never to {}",
+                    r.version
+                ),
+            ));
+        }
+        if self.zombies > ZOMBIES_MAX {
+            f.push(Found::new(
+                "daemon:zombies".into(),
+                format!(
+                    "the daemon has {} zombie children: processes it started that ended and that it never reaped; each \
+                     holds a pid until the daemon ends",
+                    self.zombies
+                ),
+                "find which spawn leaves its child unwaited (`ps -axo pid,ppid,stat,etime,comm` lists them, with when \
+                 each started) and wait on it; `factorium stop` and `factorium service install` clears them meanwhile",
+            ));
+        }
+        if let Some(why) = d.upgrade.as_ref().and_then(|u| u.failed.as_ref()) {
+            f.push(Found::new(
+                "daemon:upgrade".into(),
+                format!("the daemon could not upgrade its own formula from the tap: {why}"),
+                "fix what brew says (the network, the tap, a lock); the daemon tries again each `upgrade_every`, and \
+                 a try that works ends this",
+            ));
+        }
+    }
 }

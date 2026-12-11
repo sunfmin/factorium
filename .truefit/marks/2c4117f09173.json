@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "`issue take` is every check the other host's side made: it refuses an issue whose checkout it lacks or whose origin is another repo, and files nothing then.",
+  "source": "docs/adr/0048-factorium-carries-no-transport.md:30"
+}

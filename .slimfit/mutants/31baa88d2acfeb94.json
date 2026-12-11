@@ -1,0 +1,33 @@
+{
+  "tree": "98fc99c4ece6974bbd83458f54136268998c39f4+d1fba762150c532c",
+  "picker": "codex:01a2539b-4fb7-7170-b433-82da8e08dac6:default",
+  "author": "claude-code:174206e2-028c-5e0f-941d-1db29830cc28:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/issue.rs:1023:5: replace question -> &str with \"\"",
+        "why": "The filing scenarios check that a Based on line is added or preserved, so they could pass even if the question extracted from that body is always blank.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:58:9: replace <impl OnEnded for Running>::moves_line -> bool with true",
+        "why": "The replacement scenarios check the task list and issue state, so they may miss idle completion being classified as a line move when a promotion or cut runs alongside it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:219:9: replace App::work_dir_done -> Result<(), String> with Ok(())",
+        "why": "The removed scenario reached idle work's cleanup path, and its replacements can verify filing and relisting while the completed run's checkout remains on disk.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/idle.rs:290: idle_work_files_each_kinds_next_task_once_none_of_its_kind_is_open"
+    ]
+  },
+  "added_lines": 409
+}

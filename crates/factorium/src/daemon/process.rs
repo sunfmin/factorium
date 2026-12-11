@@ -25,7 +25,8 @@ impl App {
     /// programs it needs (git, orca, and those of the commands stablehand
     /// keeps, else the fallback's) are looked for on its PATH once, and
     /// what is missing is recorded for doctor, not met tick by tick; a
-    /// start it died in the middle of is undone; the tracker's dead letters
+    /// start it died in the middle of is undone, and a worker a person's stop
+    /// left is ended ([`App::stop_left`]); the tracker's dead letters
     /// are retried by this binary's code.
     pub async fn daemon_start(&self) -> Answer {
         let moved = self.move_commands().await?;
@@ -45,12 +46,17 @@ impl App {
         // Waiters of older binaries no longer start once this one runs.
         self.note_rules().await?;
         self.adopt_queued().await?;
+        // Before the first read of the tracker's rows: one a rollback left newer is rebuilt.
+        self.settle().await?;
         // The landing gates its stacks waited for ran in the process this one replaces.
         self.clear_stacks().await?;
         let freed = self.free_unstarted().await?;
+        let stopped = self.stop_left().await?;
         self.retire_clones()?;
         let retried = self.retry_dead_letters().await?;
-        Ok(json!({ "path": path, "missing": missing, "freed": freed, "moved": moved, "retried": retried }))
+        Ok(
+            json!({ "path": path, "missing": missing, "freed": freed, "stopped": stopped, "moved": moved, "retried": retried }),
+        )
     }
 
     /// Each of the tracker's dead letters projected again by this binary's
@@ -194,14 +200,12 @@ impl App {
     /// Runs `binary` in place of this one, between ticks, as the same pid:
     /// the pid file stays right, and its lock stays held. Answers only if it cannot.
     async fn exec(&self, binary: &std::path::Path, held: &std::fs::File) {
-        use std::os::unix::process::CommandExt;
         let fd = match crate::host::procs::kept_across_exec(held, true) {
             Ok(fd) => fd,
             Err(e) => return eprintln!("restart as {}: its lock would not stay held: {e}", binary.display()),
         };
         let _ = self.beside_where(|_| true, false, true).await;
-        let e =
-            std::process::Command::new(binary).args(std::env::args_os().skip(1)).env(LOCK_FD, fd.to_string()).exec();
+        let e = crate::host::procs::exec(binary, std::env::args_os().skip(1), (LOCK_FD, &fd.to_string()));
         let _ = crate::host::procs::kept_across_exec(held, false);
         eprintln!("restart as {}: {e}", binary.display());
     }
@@ -247,7 +251,7 @@ impl App {
         let mut did = self.hear(feishu.as_ref(), &settings, false).await?;
         if let Some(f) = &feishu {
             did.extend(self.chat_turns(f, &settings).await?);
-            did.extend(self.send_queued(f).await?);
+            did.extend(self.send_beside().await?);
         }
         Ok(did)
     }

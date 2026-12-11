@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Workers run nearly every check through `worker exclusive`, short ones too.",
+  "source": "docs/adr/0061-a-short-command-passes-the-heavy-line.md:7"
+}

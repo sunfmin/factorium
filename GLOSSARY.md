@@ -26,16 +26,24 @@ Each command's `--help` says how it works; the ADRs say why.
 7. **Account**: an engine subscription, kept in stablehand, its one home
    ([ADR 0009](docs/adr/0009-accounts-are-stablehands.md)).
 8. **Admission**: whether one more worker may start now, from the host's
-   readings alone; no concurrency number
-   ([ADR 0010](docs/adr/0010-admission-and-the-heavy-queue.md)).
+   memory and disk alone; no concurrency number, and no heavy command's wait
+   or load, which are the heavy queue's
+   ([ADR 0058](docs/adr/0058-admission-holds-a-start-only-on-what-it-takes.md)).
 9. **Resource** and **heavy command**: a resource is a name and a capacity
    rule, with one queue each: a named resource of `slots = n`, or `host`,
-   as many as the host's readings allow, which is the heavy queue. A heavy
+   as many as the host's readings have room for, which is the heavy queue. A heavy
    command asks for one or more (`worker exclusive`, `heavy run`, every
    gate run; none named is `host`)
    ([ADR 0011](docs/adr/0011-resources-queue-shortest-hold-first.md)).
    One with a probe is **down** while it fails: what asks for it waits
    ([ADR 0053](docs/adr/0053-a-resource-that-can-die-declares-its-probe-and-repair.md)).
+
+   A heavy command's **cost** is the cores its last runs took: `host` starts it while the
+   CPU read, the cost of those started since and its own stay within bound
+   ([ADR 0059](docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md)).
+   A command run by hand is **short** when its last 5 runs took under 30 s at
+   their 90th percentile: it **bypasses** the line and starts at once
+   ([ADR 0061](docs/adr/0061-a-short-command-passes-the-heavy-line.md)).
 10. **Hot worker**: a worker whose processes take more than their share of
     CPU, memory, disk written, disk held or process creation, or that
     stalled holding build locks. Its evidence is taken at once; it is a
@@ -55,13 +63,17 @@ Each command's `--help` says how it works; the ADRs say why.
     finding goes
     ([ADR 0013](docs/adr/0013-the-watch-and-the-daemon-it-reads.md)).
 16. **Idle work**: what a checkout declares under `[idle]`: steps too slow
-    for any gate, run while the host is idle, then its tasks line
+    for any gate, run while the host is idle, then its tasks line,
+    whose **idle tasks** one issue of the checkout lists
     ([ADR 0014](docs/adr/0014-idle-work.md)).
 17. **Urgent**: the owner's mark on an issue, which puts its start, its
     worker's heavy commands and its landing ahead, and, while its worker
     lives, cuts short another worker's or program's heavy command, never a
     start or a line move, when its own waits with no room (the halt)
     ([ADR 0015](docs/adr/0015-an-urgent-issue-halts-the-host.md)).
+18. **Goal**: one thing the owner asked for and the issues that make it, of
+    any checkouts; done once they can use it
+    ([ADR 0069](docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md)).
 
 ## Words within them
 
@@ -75,22 +87,34 @@ Each command's `--help` says how it works; the ADRs say why.
   issue's follow-ups and a record's overrules from it.
 - **Hold**: a worker's hold of a resource across commands (`worker hold`),
   until `worker release` or its worker ends.
+- **In flight**: a checkout's promotion or cut from its lock taken until
+  it is recorded, in a phase: gating, listing (its mutants), pushing,
+  finishing (a cut's tag, install, proof). Its lock says the phase: the
+  tick and doctor read one answer. One queued is not in flight.
+- **Verdict**: whether a ready issue starts now, or what holds it, each
+  reason of a kind (claim, blocker, not before, cap, kit, role, memory,
+  disk): decided once, by the start, which the tick starts by and doctor
+  shows.
 - **Look**: the watch's reading of doctor's findings, with no model.
 - **Episode**: one condition doctor finds, while it stands.
 - **Round**: a brief, an hour (`round_bound`), and the watch's report on
   one episode.
 - **Notice**: what factorium sends the owner on Feishu: an ask (an issue
   waiting for him), a human item (his part of a watch report), a part
-  of the daily digest of Decided records, an inbox card or a look, a
-  tell, a reply, or a tap's answer; each sent once by its key
+  of the daily digest of Decided records, an inbox card or a look, a goal
+  done or not moving, a tell, a reply, or a tap's answer; each sent once
+  by its key
   ([ADR 0046](docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md)).
   The owner answers it there, by its buttons or a reply quoting it, each
   answer applied once as his command
   ([ADR 0041](docs/adr/0041-the-owner-s-answers-on-feishu-are-heard-by-listeners-the-daemon-keeps.md)).
 
+  The tick only queues a notice, or a card's replacement; the sender, one
+  task beside the ticks, calls Feishu
+  ([ADR 0064](docs/adr/0064-the-calls-to-feishu-run-beside-the-ticks.md)).
+
   An answer that acted on an issue is then followed on it, and replied to
-  once each with who took it, its worker's first comment, and how it
-  ended, or that none took it in `follow_bound`
+  as its work goes
   ([ADR 0043](docs/adr/0043-the-owner-is-told-on-feishu-how-the-agent-answered-him.md)).
 
   A **tell** is what a session run in `owner_chat_dir` said to him, read
@@ -99,10 +123,9 @@ Each command's `--help` says how it works; the ADRs say why.
   the owner chat
   ([ADR 0045](docs/adr/0045-factorium-reads-what-control-center-sessions-say-to-the-owner-from-their-files.md)).
 
-  An **inbox card** is what waits in lightbox for his verdict, a line a
-  project, sent daily with the digest; a project quiet past `inbox_quiet`
-  gets a line on Monday's alone. A **look** is a review an agent waits on,
-  sent at once
+  An **inbox card** is what is new to him in lightbox, a line a
+  project, sent daily with the digest. A **look** is a review an agent
+  waits on, sent at once
   ([ADR 0055](docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md)).
 - **Owner chat**: the owner's Feishu messages that quote no card, each
   chat's typed, one turn at a time, into one interactive Claude Code

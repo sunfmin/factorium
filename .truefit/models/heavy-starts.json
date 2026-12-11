@@ -1,16 +1,10 @@
 {
-  "commit": "b94eb1ad8772c9a6023e2123ce14c3fa916fd35e",
-  "date": "2026-12-04",
-  "inputs": "e75aa56b8d67d65670200de1e2d3e90a028fbbc977c69d5c221b0a2eefd68ea7",
+  "commit": "c57ad9e2b18e423a97e6e0f9a8e05a1b908125f5",
+  "date": "2026-12-07",
+  "inputs": "b471878b5e79bf9d30696985bd9d3f8c83a3a778e2122b71fb19da489560c00f",
   "result": "passes",
   "traces": {
     "accept": [
-      {
-        "breaks": null,
-        "file": ".truefit/traces/heavy-starts/accept/idle-settled-beside.jsonl",
-        "result": "allowed",
-        "step": null
-      },
       {
         "breaks": null,
         "file": ".truefit/traces/heavy-starts/accept/line-move-ahead.jsonl",
@@ -19,18 +13,18 @@
       },
       {
         "breaks": null,
-        "file": ".truefit/traces/heavy-starts/accept/settled-beside.jsonl",
+        "file": ".truefit/traces/heavy-starts/accept/shown-beside.jsonl",
+        "result": "allowed",
+        "step": null
+      },
+      {
+        "breaks": null,
+        "file": ".truefit/traces/heavy-starts/accept/two-in-one-pass.jsonl",
         "result": "allowed",
         "step": null
       }
     ],
     "reject": [
-      {
-        "breaks": "Settled",
-        "file": ".truefit/traces/heavy-starts/reject/near-on-idle-settle.jsonl",
-        "result": "disallowed",
-        "step": 6
-      },
       {
         "breaks": "AtOnce",
         "file": ".truefit/traces/heavy-starts/reject/oldest-waits.jsonl",
@@ -38,8 +32,14 @@
         "step": 2
       },
       {
-        "breaks": "Settled",
-        "file": ".truefit/traces/heavy-starts/reject/unsettled-beside.jsonl",
+        "breaks": "Accounted",
+        "file": ".truefit/traces/heavy-starts/reject/past-the-bound-beside.jsonl",
+        "result": "disallowed",
+        "step": 6
+      },
+      {
+        "breaks": "Accounted",
+        "file": ".truefit/traces/heavy-starts/reject/unshown-beside.jsonl",
         "result": "disallowed",
         "step": 4
       },

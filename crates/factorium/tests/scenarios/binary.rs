@@ -16,15 +16,6 @@ impl Dir {
         std::fs::create_dir_all(&d).unwrap();
         Dir(d)
     }
-
-    /// A new one whose `load_max` is out of the host's reach: a test of the
-    /// queue on the real host, whose load is not what it checks, is never
-    /// held up to `queue_wait_bound` by it.
-    fn heavy() -> Dir {
-        let dir = Dir::new();
-        assert!(run(&dir, &["settings", "load_max", "1000000"]).0);
-        dir
-    }
 }
 
 impl Drop for Dir {
@@ -46,10 +37,21 @@ pub(crate) fn sh(dir: &Path, line: &str) {
     assert!(ok.success(), "{line}");
 }
 
-/// The programs through which the binary reaches the host's own service and
-/// sessions: each a stub that fails, so no test stops, opens or reads the
-/// real ones (a test's `stop` once booted out the host's daemon).
-const HOST_PROGRAMS: [&str; 6] = ["launchctl", "orca", "factorium-orca", "factorium-rex", "stablehand", "brew"];
+/// The programs through which the binary reaches the host's own service,
+/// sessions and log, each a stub with the exit code beside it, so no test
+/// stops, opens or reads the real ones (a test's `stop` once booted out the
+/// host's daemon): each fails but `log`, a log with no memory guard kills,
+/// so a red's tail is its command's whatever the host's log holds or
+/// refuses.
+const HOST_PROGRAMS: [(&str, u8); 7] = [
+    ("launchctl", 1),
+    ("orca", 1),
+    ("factorium-orca", 1),
+    ("factorium-rex", 1),
+    ("stablehand", 1),
+    ("brew", 1),
+    ("log", 0),
+];
 
 /// The binary on `dir`'s database (`XDG_DATA_HOME`) and an empty `HOME` (a
 /// fresh host), in no role, with [`HOST_PROGRAMS`] stubbed out, run in `dir`.
@@ -58,8 +60,8 @@ pub(crate) fn bin(dir: &Dir) -> Command {
     if !stubs.exists() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(&stubs).unwrap();
-        for p in HOST_PROGRAMS {
-            std::fs::write(stubs.join(p), "#!/bin/sh\nexit 1\n").unwrap();
+        for (p, code) in HOST_PROGRAMS {
+            std::fs::write(stubs.join(p), format!("#!/bin/sh\nexit {code}\n")).unwrap();
             std::fs::set_permissions(stubs.join(p), std::fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
@@ -159,6 +161,26 @@ fn the_owner_overrules_a_decided_record_from_the_cli() {
     assert_eq!(run(&dir, &["decided", "D1"]).1["overruled"][0]["text"], json!("use v2"));
 }
 
+/// A comment's author is who wrote it: `issue comment` from the watch's
+/// session is the watch's, from the owner's the owner's.
+#[test]
+fn issue_comment_is_by_whoever_s_session_runs_it() {
+    let dir = Dir::new();
+    sh(
+        &dir.0,
+        "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
+    );
+    assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
+    assert!(run(&dir, &["issue", "add", "web", "API", "--body-file", "body"]).0);
+    let record = "Decided (watch, for Felix): parked it\nUndo: unpark";
+    assert!(run_with(&dir, &[("FACTORIUM_WATCH", "1")], &["issue", "comment", "web", "1", record]).0);
+    let (ok, shown) = run(&dir, &["issue", "comment", "web", "1", "go on"]);
+    assert!(ok, "{shown}");
+    let by: Vec<_> = shown["comments"].as_array().unwrap().iter().map(|c| c["by"].clone()).collect();
+    assert_eq!(by, [json!("watch"), json!("owner")], "{shown}");
+    assert_eq!(run(&dir, &["decided", "D1"]).1["who"], json!("watch"));
+}
+
 #[test]
 fn the_cli_records_in_the_xdg_database_and_answers_json() {
     let dir = Dir::new();
@@ -175,7 +197,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
 
     let (ok, issue) = run(&dir, &["issue", "add", "web", "Fix it", "--body-file", "body"]);
     assert!(ok);
-    assert_eq!((issue["number"].clone(), issue["body"].clone()), (json!(1), json!("body")));
+    assert_eq!(issue["number"], json!(1));
+    assert!(issue["body"].as_str().unwrap().ends_with(".\n\nbody"), "{issue}");
     let (ok, brief) = run(&dir, &["issue", "show", "web", "1", "--brief"]);
     assert_eq!((ok, brief.get("body"), brief["title"].clone()), (true, None, json!("Fix it")), "{brief}");
     let (ok, list) = run(&dir, &["issue", "list", "web"]);
@@ -214,10 +237,19 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         answer
     };
     issue(&["add", "web", "Then this", "--body-file", "body", "--waiting-for-human"]);
+    // One change is one issue: a wait for web#1, not started, says why they are apart.
+    const APART: [&str; 2] = ["--apart", "sooner: the owner uses the first by itself"];
+    for same in [
+        &["issue", "block", "web", "2", "--by", "1", "--why", "its schema"][..],
+        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1", "--why", "its schema"],
+    ] {
+        let (ok, answer) = run(&dir, same);
+        assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("not_apart")), "{same:?}: {answer}");
+    }
     // Every block says why (factorium#285): without one it is refused, at block and at add.
     for bare in [
-        &["issue", "block", "web", "2", "--by", "1"][..],
-        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1"],
+        &["issue", "block", "web", "2", "--by", "1", APART[0], APART[1]][..],
+        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1", APART[0], APART[1]],
     ] {
         let (ok, answer) = run(&dir, bare);
         assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_why")), "{bare:?}: {answer}");
@@ -229,6 +261,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "x",
         "--body-file",
         "body",
+        APART[0],
+        APART[1],
         "--blocked-by",
         "1",
         "--why",
@@ -243,13 +277,43 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     assert_eq!(whys, [json!("its schema"), json!("its API")], "{both}");
     let (ok, answer) = run(
         &dir,
-        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1", "--why", "a", "--blocked-by", "2"],
+        &[
+            "issue",
+            "add",
+            "web",
+            "x",
+            "--body-file",
+            "body",
+            APART[0],
+            APART[1],
+            "--blocked-by",
+            "1",
+            "--why",
+            "a",
+            "--blocked-by",
+            "2",
+        ],
     );
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_why")), "{answer}");
     assert!(answer["error"]["message"].as_str().unwrap().contains("#2"), "{answer}");
     let (ok, answer) = run(
         &dir,
-        &["issue", "add", "web", "x", "--body-file", "body", "--blocked-by", "1", "--why", "a", "--why", "b"],
+        &[
+            "issue",
+            "add",
+            "web",
+            "x",
+            "--body-file",
+            "body",
+            APART[0],
+            APART[1],
+            "--blocked-by",
+            "1",
+            "--why",
+            "a",
+            "--why",
+            "b",
+        ],
     );
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("why_twice")), "{answer}");
     // A `--why` before every `--blocked-by` is the person's: refused without `--waiting-for-human`.
@@ -260,6 +324,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "x",
         "--body-file",
         "body",
+        APART[0],
+        APART[1],
         "--why",
         "a",
         "--blocked-by",
@@ -278,6 +344,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "x",
         "--body-file",
         "body",
+        APART[0],
+        APART[1],
         "--why",
         "its schema",
         "--blocked-by",
@@ -295,6 +363,8 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         "x",
         "--body-file",
         "body",
+        APART[0],
+        APART[1],
         "--waiting-for-human",
         "--why",
         "ask",
@@ -310,7 +380,7 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
         .output()
         .unwrap();
     assert!(!alone.status.success(), "a why names a wait");
-    let blocked = issue(&["block", "web", "2", "--by", "1", "--why", "needs its schema"]);
+    let blocked = issue(&["block", "web", "2", "--by", "1", "--why", "needs its schema", APART[0], APART[1]]);
     assert_eq!(blocked["blocked_by"], json!([1]));
     assert_eq!(blocked["waits"][0]["why"], "needs its schema", "{blocked}");
     // A time it waits for: set with its offset, shown in UTC, undone with no time named.
@@ -335,6 +405,11 @@ fn the_cli_records_in_the_xdg_database_and_answers_json() {
     let named = issue(&["edit", "web", "3", "--role", role, "--title", "Recount it"]);
     assert_eq!((named["role"].clone(), named["title"].clone()), (json!(role), json!("Recount it")), "{named}");
     assert_eq!(issue(&["edit", "web", "3", "--no-role"])["role"], json!(null));
+    // An edit is one: refused for its title, it names no role and marks nothing.
+    let (ok, answer) = run(&dir, &["issue", "edit", "web", "3", "--urgent", "--role", role, "--title", " "]);
+    assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_title")), "{answer}");
+    let kept = issue(&["show", "web", "3"]);
+    assert_eq!((kept["urgent"].clone(), kept["role"].clone()), (json!(false), json!(null)), "{kept}");
     // A role named at filing is kept on the issue filed.
     let filed = issue(&["add", "web", "Roled", "--body-file", "body", "--role", role, "--waiting-for-human"]);
     assert_eq!(filed["role"], json!(role), "{filed}");
@@ -459,6 +534,9 @@ fn a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands() {
     let twice = [&file[..], &["--blocked-by", "2", "--why", "b", "--why", "c"]].concat();
     let (ok, answer) = run_with(&dir, &worker, &twice);
     assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("why_twice")), "{answer}");
+    let into = [&file[..6], &["--into", "2"]].concat();
+    let (ok, answer) = run_with(&dir, &worker, &into);
+    assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("no_worker")), "{answer}");
     let done_unlanded: &[&str] = &["worker", "done", "--no-landing", "published"];
     for command in [&["worker", "done"][..], done_unlanded, &["worker", "pick-mutants"], &["worker", "review-growth"]] {
         let (ok, answer) = run_with(&dir, &worker, command);
@@ -538,6 +616,23 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     assert_eq!(hook("factorium spent --since 24h && factorium doctor", true), Some(0), "the worker's reads");
     assert_eq!(hook("factorium spent factorium 198..222 && factorium workers && factorium changes", true), Some(0));
     assert_eq!(hook("factorium decided D1 --overrule x", true), Some(2));
+    // Any command's help changes nothing: a worker reads it, but not the command it describes.
+    for help in [
+        "factorium help settings",
+        "factorium settings --help",
+        "factorium issue close -h",
+        "factorium help",
+        "factorium heavy run --help",
+    ] {
+        assert_eq!(hook(help, true), Some(0), "{help}");
+    }
+    for owner in [
+        "factorium settings",
+        "factorium settings owner_chat_dir /x",
+        "factorium worker exclusive -- x && factorium settings -- --help",
+    ] {
+        assert_eq!(hook(owner, true), Some(2), "{owner}");
+    }
     assert_eq!(hook("git push origin HEAD", true), Some(2));
     // Only what runs as a command counts: a word that names factorium is no command.
     assert_eq!(hook("cargo test -p factorium && factorium worker exclusive -- make", true), Some(0));
@@ -590,27 +685,29 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     }
 }
 
+/// The guard hook's answer to the shell `line` of a Claude Code session of
+/// `role`, its variable (`None`: the owner's): its exit code and what it said.
+fn guard_shell(line: &str, role: Option<(&str, &str)>) -> (Option<i32>, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_factorium"));
+    cmd.args(["guard", "claude-code"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+    cmd.env_remove("FACTORIUM_WORKER").env_remove("FACTORIUM_WATCH").envs(role);
+    let mut child = cmd.spawn().unwrap();
+    let payload = json!({ "tool_name": "Bash", "tool_input": { "command": line } });
+    child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
 /// A worker's `brew install` can build a toolchain from source: it runs in
 /// the heavy queue, under `worker exclusive`, never beside it. On 2026-11-26 a
 /// worker's `brew install zig` compiled LLVM 22 outside the queue, which read
 /// the host as busy and started nothing for 13 min.
 #[test]
 fn the_guard_hook_sends_a_workers_brew_install_through_the_heavy_queue() {
-    let hook = |line: &str, worker: bool| -> (Option<i32>, String) {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_factorium"));
-        cmd.args(["guard", "claude-code"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
-        cmd.env_remove("FACTORIUM_WORKER").env_remove("FACTORIUM_WATCH");
-        if worker {
-            cmd.env("FACTORIUM_WORKER", WORKER);
-        }
-        let mut child = cmd.spawn().unwrap();
-        let payload = json!({ "tool_name": "Bash", "tool_input": { "command": line } });
-        child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
-        let out = child.wait_with_output().unwrap();
-        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
-    };
+    let hook = |line: &str, worker: bool| guard_shell(line, worker.then_some(("FACTORIUM_WORKER", WORKER)));
     for line in [
         "brew install zig",
+        "brew upgrade",
         "cd x && /opt/homebrew/bin/brew upgrade llvm",
         "HOMEBREW_NO_AUTO_UPDATE=1 brew reinstall zig",
     ] {
@@ -624,6 +721,64 @@ fn the_guard_hook_sends_a_workers_brew_install_through_the_heavy_queue() {
         assert_eq!(hook(read_only, true).0, Some(0), "{read_only}");
     }
     assert_eq!(hook("brew install zig", false).0, Some(0), "the owner's own session");
+}
+
+/// Every session runs as one user, so a match by name or command line reaches
+/// the others: on 2026-12-08 a worker's `pkill`, meant for a server of its
+/// own, ended six workers' sessions and the watch's. A session ends processes
+/// by number.
+#[test]
+fn the_guard_hook_refuses_a_session_to_end_processes_by_pattern() {
+    let sessions = [("FACTORIUM_WORKER", WORKER), ("FACTORIUM_WATCH", "1")];
+    for line in [
+        // macOS's pkill reads what follows its first pattern as patterns too.
+        "pkill -f 'server.py' -u \"$(id -u)\" -n",
+        "pkill -f x",
+        "killall node",
+        "/usr/bin/pkill x",
+        "cd a && pkill x",
+        "nohup pkill -9 x",
+        "echo x | xargs -n1 pkill -f",
+        "if true; then pkill x; fi",
+        "pkill -u 502",
+        "pkill -P 123 x",
+        // The P of a signal's name binds to no parent, `-u502` its value.
+        "pkill -STOP -u502",
+        // All but the children of 123.
+        "pkill -v -P 123",
+        "kill $(pgrep -f x)",
+        "kill -9 \"$(pgrep -f x)\" 2>/dev/null",
+        "pgrep -f x | xargs kill",
+    ] {
+        for role in sessions {
+            let (code, said) = guard_shell(line, Some(role));
+            assert_eq!(code, Some(2), "{role:?}: {line}: {said}");
+            for way in ["echo $! > pidfile", "pgrep -fl <pattern>", "lsof -nP -iTCP:<port>", "`kill <pid>`"] {
+                assert!(said.contains(way), "{line}: {said}");
+            }
+        }
+        assert_eq!(guard_shell(line, None).0, Some(0), "the owner's own session: {line}");
+    }
+    for line in [
+        "pkill -P 123",
+        "pkill -TERM -P123 2>/dev/null",
+        "pkill -9 -g 123 > /dev/null 2>&1",
+        "pkill -P $(cat f.pid)",
+        "pkill -F f.pid",
+        "kill 123",
+        "pgrep -fl x",
+        "pgrep -fl x; kill 123",
+        "pgrep -fl x; kill $(cat f.pid)",
+        "pgrep -P 123 | xargs kill",
+        "command -v pkill",
+        "git commit -m 'x\npkill -f x'",
+        "cat > f <<'EOF'\nkillall node\nEOF",
+    ] {
+        for role in sessions {
+            let (code, said) = guard_shell(line, Some(role));
+            assert_eq!(code, Some(0), "{role:?}: {line}: {said}");
+        }
+    }
 }
 
 /// The guard lets a call through only when it has read it: a payload it
@@ -686,7 +841,7 @@ fn a_body_from_a_file_or_stdin_comes_back_byte_for_byte() {
     );
     let repo = dir.0.join("web");
     assert!(run(&dir, &["checkout", "add", "web", repo.to_str().unwrap()]).0);
-    let body = "Say \"hi\" and 'bye'.\n\n`code` and $(cat <<'EOF'\nx\nEOF\n) and $HOME\\n\n";
+    let body = "Based on web 1a2b.\n\nSay \"hi\" and 'bye'.\n\n`code` and $(cat <<'EOF'\nx\nEOF\n) and $HOME\\n\n";
     let file = dir.0.join("body.md");
     std::fs::write(&file, body).unwrap();
 
@@ -775,7 +930,7 @@ fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path(
 
 #[test]
 fn a_program_runs_a_heavy_command_with_its_exit_code_and_reads_the_queues_depth() {
-    let dir = Dir::heavy();
+    let dir = Dir::new();
     let out = bin(&dir).args(["heavy", "run", "--", "sh", "-c", "echo $1; exit 3", "-", "a b"]).output().unwrap();
     let ran: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(out.status.code(), Some(3), "{ran}");
@@ -793,7 +948,7 @@ fn a_program_runs_a_heavy_command_with_its_exit_code_and_reads_the_queues_depth(
 
 #[test]
 fn exclusive_runs_its_words_as_given() {
-    let dir = Dir::heavy();
+    let dir = Dir::new();
     let (ok, ran) = run(&dir, &["worker", "exclusive", "--", "printf", "%s|", "", "a b", "it's", "x=1"]);
     assert!(ok, "{ran}");
     assert_eq!(ran["tail"], "|a b|it's|x=1|");
@@ -801,7 +956,7 @@ fn exclusive_runs_its_words_as_given() {
 
 #[test]
 fn exclusive_runs_at_a_gates_priority_unless_asked_for_background() {
-    let dir = Dir::heavy();
+    let dir = Dir::new();
     // The CLI runs at this process's nice value, as a gate would.
     let nice = |op: &str| crate::fixture::nice_is(op, crate::fixture::own_nice());
     let (ok, ran) = run(&dir, &["worker", "exclusive", "--", "sh", "-c", &nice("-eq")]);
@@ -812,7 +967,7 @@ fn exclusive_runs_at_a_gates_priority_unless_asked_for_background() {
 
 #[test]
 fn a_heavy_command_whose_process_died_holds_nothing_up() {
-    let dir = Dir::heavy();
+    let dir = Dir::new();
     // No reading ever has room: only a queue with nothing running starts one.
     assert!(run(&dir, &["settings", "memory_free_min", "100"]).0);
     sh(&dir.0, "mkfifo go");
@@ -864,7 +1019,7 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
 /// bound takes back the place it had, ahead of one queued after its first ask.
 #[test]
 fn a_waiter_that_gave_up_and_asks_again_starts_before_one_queued_after_it() {
-    let dir = Dir::heavy();
+    let dir = Dir::new();
     // No reading ever has room: one starts only when nothing runs, oldest first.
     assert!(run(&dir, &["settings", "memory_free_min", "100"]).0);
     sh(&dir.0, "mkfifo go");
@@ -995,16 +1150,73 @@ fn alive(pid: &str) -> bool {
     Command::new("kill").args(["-0", "--", pid]).stderr(Stdio::null()).status().unwrap().success()
 }
 
+/// `sh -c line` as [`bin`] runs the binary: on its database, environment
+/// and directory, the binary named `$F`.
+fn in_shell(dir: &Dir, line: &str) -> Command {
+    let b = bin(dir);
+    let mut shell = Command::new("sh");
+    shell.args(["-c", line]).env("F", b.get_program()).current_dir(&dir.0);
+    for (k, v) in b.get_envs() {
+        match v {
+            Some(v) => shell.env(k, v),
+            None => shell.env_remove(k),
+        };
+    }
+    shell
+}
+
 /// Starts the daemon on `dir`, its `ps` one that counts: each tick reads the
 /// host's processes through it.
 fn ticking(dir: &Dir) -> Daemon {
+    counting_ps(dir);
+    Daemon::spawn(bin(dir).arg("run").stdout(Stdio::piped()))
+}
+
+/// Puts a `ps` that counts its calls first on `dir`'s PATH, as [`until_tick`] reads them.
+fn counting_ps(dir: &Dir) {
     let calls = dir.0.join("stubs/ps.calls");
     let ps = format!("#!/bin/sh\necho >> '{}'\nexec /bin/ps \"$@\"\n", calls.display());
     let _ = bin(dir);
     std::fs::write(dir.0.join("stubs/ps"), ps).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(dir.0.join("stubs/ps"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    Daemon::spawn(bin(dir).arg("run").stdout(Stdio::piped()))
+}
+
+/// The children of process `parent` that are zombies, as `ps` lists them.
+fn zombies_of(parent: u32) -> Vec<u32> {
+    let out = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid=,stat="]).output().unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            let zombie = w.get(1)?.parse() == Ok(parent) && w.get(2)?.starts_with('Z');
+            zombie.then(|| w[0].parse().ok()).flatten()
+        })
+        .collect()
+}
+
+/// A daemon swaps to a new binary by `exec`, as the same pid: what the image
+/// before it started and was still running (its two listeners, a gate) are
+/// its children still, with no handle left to wait on them. Here a shell
+/// starts two children and execs the daemon: each is reaped as it ends, never
+/// left a zombie of the daemon (80 of them stood under one on 2026-12-07).
+#[test]
+fn children_a_daemon_inherits_through_an_exec_are_reaped_once_they_end() {
+    let dir = Dir::new();
+    assert!(run(&dir, &["settings", "tick_every", "600"]).0);
+    counting_ps(&dir);
+    let mut shell = in_shell(&dir, r#"sleep 0 & sleep 0 & exec "$F" run"#);
+    let mut daemon = Daemon::spawn(shell.stdout(Stdio::null()).stderr(Stdio::null()));
+    until_tick(&dir, &mut daemon, 1);
+    // A child the daemon itself waits on is a zombie for a moment at most: the
+    // look is taken again until one finds none.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !zombies_of(daemon.id()).is_empty() {
+        assert!(std::time::Instant::now() < until, "zombies of the daemon: {:?}", zombies_of(daemon.id()));
+        std::thread::sleep(crate::fixture::LOOK);
+    }
+    assert!(run(&dir, &["stop"]).0);
+    ended_in_order(&dir, daemon);
 }
 
 /// Until the daemon [`ticking`] on `dir` starts its tick number `ticks`,
@@ -1391,19 +1603,9 @@ fn a_move_goes_through_a_pipe_of_the_three_commands_and_a_broken_pipe_closes_not
     for title in ["Move me", "Keep me"] {
         assert!(run(&dir, &["issue", "add", "web", title, "--body-file", "body"]).0);
     }
-    // The binary in a shell, on the database `bin` gives it: one host is
-    // both ends of the pipe, so take files it here as web#3.
+    // One host is both ends of the pipe, so take files it here as web#3.
     let piped = |line: &str| {
-        let b = bin(&dir);
-        let mut shell = Command::new("sh");
-        shell.args(["-c", line]).env("F", b.get_program());
-        for (k, v) in b.get_envs() {
-            match v {
-                Some(v) => shell.env(k, v),
-                None => shell.env_remove(k),
-            };
-        }
-        let out = shell.output().unwrap();
+        let out = in_shell(&dir, line).output().unwrap();
         let text = String::from_utf8(out.stdout).unwrap();
         (out.status.success(), serde_json::from_str::<Value>(&text).unwrap_or_else(|e| panic!("{e}: {text:?}")))
     };

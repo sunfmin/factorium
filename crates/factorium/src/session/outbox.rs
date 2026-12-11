@@ -7,7 +7,8 @@
 //! the watch at once.
 
 use factorium_domain::outbox::{
-    Give, GiveMessage, Message, Outbox, Outboxes, Outcome, QUEUED_MS, Sender, Try, TryMessage, outbox_id,
+    Give, GiveMessage, Message, Outbox, Outboxes, Outcome, QUEUED_MS, Sender, Show, ShowMessages, Try, TryMessage,
+    outbox_id,
 };
 use factorium_domain::watch::{Watches, watch_id};
 use factorium_domain::worker as w;
@@ -25,16 +26,75 @@ impl App {
     /// how it went. `now`: first stops the running turn with the harness's
     /// own key, so a session stuck in a call reads it at once.
     pub(crate) async fn tell(&self, s: &Session, from: Sender, text: &str, now: bool) -> Answer<Outcome> {
-        let n = self.give(s, from, text).await?;
+        self.tell_owed(s, from, text, Vec::new(), now).await
+    }
+
+    /// [`App::tell`], the message carrying these comments owed to its worker.
+    pub(crate) async fn tell_owed(
+        &self,
+        s: &Session,
+        from: Sender,
+        text: &str,
+        comments: Vec<Uuid>,
+        now: bool,
+    ) -> Answer<Outcome> {
+        let n = self.give_owed(s, from, text, comments).await?;
         Ok(self.flush(&[(s, Some((n, now)))]).await?.remove(0).expect("the message given is tried"))
     }
 
     /// Gives `text` from `from` to session `s`'s record, behind what it
     /// holds, untried: its number, for [`App::flush`] to try.
     pub(crate) async fn give(&self, s: &Session, from: Sender, text: &str) -> Answer<u64> {
+        self.give_owed(s, from, text, Vec::new()).await
+    }
+
+    async fn give_owed(&self, s: &Session, from: Sender, text: &str, comments: Vec<Uuid>) -> Answer<u64> {
         let text = format_message(&from, text);
-        self.submit::<GiveMessage>(Give { terminal: s.terminal.clone(), from, text }).await?;
+        self.submit::<GiveMessage>(Give { terminal: s.terminal.clone(), from, text, comments }).await?;
         Ok(self.outbox(s).await?.messages.len() as u64)
+    }
+
+    /// Records as seen each comment owed to `worker` that a message its
+    /// session `s` read carried.
+    pub(crate) async fn see_read(&self, worker: Uuid, s: &Session) -> Answer<()> {
+        if self.state::<w::Workers>(worker).await?.owed.is_empty() {
+            return Ok(());
+        }
+        let read = |m: &Message| m.outcome.as_ref().is_some_and(Outcome::read) || self.took(s, m);
+        let carrying = self.outbox(s).await?.messages.into_iter().filter(|m| !m.comments.is_empty());
+        let ids = carrying.filter(read).flat_map(|m| m.comments).collect();
+        self.submit::<w::SeeComments>(w::Saw { worker, ids }).await
+    }
+
+    /// The texts of the comments still owed to `worker`, which its caller
+    /// shows it: seen from now, and typed at its session `s` no more.
+    pub(crate) async fn show_owed(&self, worker: Uuid, s: &Session) -> Answer<Vec<String>> {
+        let owed = self.state::<w::Workers>(worker).await?.owed;
+        let ids: Vec<Uuid> = owed.iter().map(|o| o.id).collect();
+        self.submit::<w::SeeComments>(w::Saw { worker, ids: ids.clone() }).await?;
+        self.submit::<ShowMessages>(Show { terminal: s.terminal.clone(), comments: ids }).await?;
+        Ok(owed.into_iter().map(|o| o.text).collect())
+    }
+
+    /// The messages carrying comments (the owner's, the watch's) that were
+    /// delivered (`submitted`, `queued`) to `worker`'s session `s` after
+    /// `since` (ms), as they were typed: shown from now, and typed no more.
+    pub(crate) async fn show_since(&self, worker: Uuid, s: &Session, since: i64) -> Answer<Vec<String>> {
+        let delivered = |m: &Message| matches!(m.outcome, Some(Outcome::Submitted | Outcome::Queued));
+        let after = |m: &Message| !m.comments.is_empty() && m.at > since && delivered(m);
+        let late: Vec<Message> = self.outbox(s).await?.messages.into_iter().filter(after).collect();
+        if late.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<Uuid> = late.iter().flat_map(|m| m.comments.clone()).collect();
+        self.submit::<w::SeeComments>(w::Saw { worker, ids: ids.clone() }).await?;
+        self.submit::<ShowMessages>(Show { terminal: s.terminal.clone(), comments: ids }).await?;
+        Ok(late.into_iter().map(|m| m.text).collect())
+    }
+
+    /// Whether session `s`'s files say it took message `m` since it was given.
+    fn took(&self, s: &Session, m: &Message) -> bool {
+        self.prompted(s, &m.text, (m.at / 1000).saturating_sub(1) as u64) == Some(true)
     }
 
     /// Hands a session the line its start left to be typed, once its
@@ -213,10 +273,7 @@ impl App {
     fn deliver(&self, s: &Session, m: &Message, now: bool) -> Outcome {
         // A notice missed, or a message queued, before may have been taken
         // since: it is not typed twice.
-        let given = (m.at / 1000).saturating_sub(1) as u64;
-        if matches!(m.outcome, Some(Outcome::Missed { .. } | Outcome::Queued))
-            && self.prompted(s, &m.text, given) == Some(true)
-        {
+        if matches!(m.outcome, Some(Outcome::Missed { .. } | Outcome::Queued)) && self.took(s, m) {
             return Outcome::Submitted;
         }
         if m.outcome == Some(Outcome::Queued) && matches!(self.turn(s), Some(Turn::Open { .. })) {

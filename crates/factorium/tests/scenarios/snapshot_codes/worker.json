@@ -5,7 +5,8 @@
       "checkout": "web", "number": 3, "attempt": 1, "harness": "claude", "account": "a1", "home": "/home/a1",
       "model": "opus", "worktree": "/work/web-3-1", "branch": "factorium/web-3-1", "terminal": "t1",
       "brief": "/briefs/web-3-1.md", "base": "b1", "at": 1000,
-      "role": { "dir": "/roles/rust-cli", "from": "checkout", "hash": "r1", "files": { "CLAUDE.md": "f1" } }
+      "role": { "dir": "/roles/rust-cli", "from": "checkout", "hash": "r1", "files": { "CLAUDE.md": "f1" } },
+      "backend": "factorium-rex"
     },
     "status": "landing",
     "reds": 1,
@@ -22,6 +23,8 @@
     "spent": { "in": 100, "out": 20 },
     "declared": { "why": "a download", "at": 1000, "until": 2000 },
     "limit": { "said": "usage limit", "until": 3000, "at": 1000 },
-    "role_told": { "hash": "r2", "files": { "CLAUDE.md": "f2" } }
+    "role_told": { "hash": "r2", "files": { "CLAUDE.md": "f2" } },
+    "done_refused": 4000,
+    "owed": [ { "id": "00000000-0000-0000-0000-000000000001", "text": "use v2", "early": true } ]
   }
 }

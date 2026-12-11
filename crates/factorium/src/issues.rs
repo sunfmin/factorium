@@ -3,6 +3,7 @@
 
 use factorium_domain::checkout::Checkouts;
 use factorium_domain::decided;
+use factorium_domain::goal::Goals;
 use factorium_domain::issue::*;
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
@@ -13,6 +14,7 @@ use factorium_domain::{checkout_id, issue_id};
 use factum::{Aggregate, Command};
 use serde_json::json;
 
+use crate::apart::Apart;
 use crate::duplicates::Distinct;
 use crate::kept::Why;
 use crate::life::End;
@@ -98,14 +100,32 @@ impl App {
     /// `issue add` as `open` says it, its urgent mark among it: checked as
     /// [`App::issue_add_on`], refused `maybe_duplicate` while its checkout
     /// holds open issues workers filed lately that `distinct` does not name
-    /// ([`App::not_duplicate`]), filed, the whys `distinct` gives kept on it
-    /// as the owner's comment, and answered.
-    pub async fn issue_file(&self, open: Open, distinct: &[Distinct]) -> Answer {
+    /// ([`App::not_duplicate`]), and `not_apart` while it waits for one of
+    /// its checkout not started and `apart` says no why
+    /// ([`App::one_change`]), and `no_goal` or `dropped` for a `goal` that is
+    /// not there or was dropped; filed, its body [`App::based`], the whys
+    /// `distinct` and `apart` give kept on it as the owner's comments, and
+    /// answered, put in `goal` with what the owner sees of it, if given.
+    pub async fn issue_file(
+        &self,
+        mut open: Open,
+        distinct: &[Distinct],
+        apart: Option<&Apart>,
+        goal: Option<(u64, Option<String>)>,
+    ) -> Answer {
         let checkout = open.checkout.clone();
         self.checkout(&checkout).await?;
+        if let Some((n, _)) = &goal {
+            self.goals().await?.kept(*n).map_err(factum::Error::Rejected)?;
+        }
         self.not_duplicate(&checkout, None, distinct).await?;
+        let put = |n| format!("add this to its body (`issue edit {checkout} {n} --body-file <f>`)");
+        self.one_change(&checkout, &open.blocked_by, apart, put).await?;
+        open.body = self.based(&checkout, &open.body).await?;
         let number = self.checked_file(open).await?;
+        self.put_filed(IssueRef::new(&checkout, number), goal).await?;
         self.note_distinct(&checkout, number, Author::Owner, distinct).await?;
+        self.note_apart(&checkout, number, Author::Owner, apart).await?;
         self.issue_show(&checkout, number).await
     }
 
@@ -124,12 +144,36 @@ impl App {
     /// filed again or for an overrule.
     pub(crate) async fn file_from_tip(&self, filed: Filed, title: &str, body: &str) -> Answer<IssueRef> {
         let checkout = filed.from.checkout.clone();
-        let c = self.checkout(&checkout).await?;
-        let tip = self.host.git(&c.path).fetch(&c.proving).map_err(crate::fail("git"))?;
-        let body = format!("Based on {checkout} origin/{} {tip}.\n\n{body}", c.proving);
-        let open =
-            Open { checkout: checkout.clone(), title: title.into(), body, filed: Some(filed), ..Open::default() };
-        Ok(IssueRef::new(&checkout, self.open_issue(open).await?))
+        let body = self.on_tip(&checkout, body).await?;
+        let open = Open {
+            checkout: checkout.clone(),
+            title: title.into(),
+            body,
+            filed: Some(filed.clone()),
+            ..Open::default()
+        };
+        let again = IssueRef::new(&checkout, self.open_issue(open).await?);
+        self.put_refiled(&again, &filed).await?;
+        Ok(again)
+    }
+
+    /// `body` after the line that names `checkout`'s proving tip, fetched
+    /// now; where origin does not answer, as last fetched.
+    async fn on_tip(&self, checkout: &str, body: &str) -> Answer<String> {
+        let c = self.checkout(checkout).await?;
+        let git = self.host.git(&c.path);
+        let tip = git.fetch(&c.proving).or_else(|_| git.sha(&c.fetched_proving())).map_err(crate::fail("git"))?;
+        Ok(format!("Based on {checkout} origin/{} {tip}.\n\n{body}", c.proving))
+    }
+
+    /// `body` as a filed issue of `checkout` holds it: [`App::on_tip`],
+    /// unless a line of it names what it is based on, or it is empty, which
+    /// is refused as it is.
+    pub(crate) async fn based(&self, checkout: &str, body: &str) -> Answer<String> {
+        if body.trim().is_empty() || body.lines().any(names_base) {
+            return Ok(body.into());
+        }
+        self.on_tip(checkout, body).await
     }
 
     /// Whether `worker`'s issue is marked urgent now: none started, no.
@@ -149,14 +193,6 @@ impl App {
         let workers = halts(&urgent).filter_map(|i| i.worker).collect();
         let halt = factorium_domain::heavy::Halt { by, workers };
         self.submit::<factorium_domain::heavy::NoteHalt>(halt).await
-    }
-
-    /// `issue edit --urgent`/`--no-urgent`: the owner's mark, which puts its
-    /// start, its worker's heavy commands and its landing ahead (docs/adr/0015-an-urgent-issue-halts-the-host.md).
-    pub async fn issue_mark_urgent(&self, checkout: &str, number: u64, urgent: bool) -> Answer {
-        self.issue(checkout, number).await?;
-        self.submit::<MarkUrgent>(Urgency { checkout: checkout.into(), number, urgent }).await?;
-        self.issue_show(checkout, number).await
     }
 
     /// Opens `open` as the checkout's next issue; answers its number.
@@ -181,8 +217,9 @@ impl App {
     pub async fn issue_list(&self, checkout: Option<&str>, closed: bool) -> Answer {
         let rows = self.rows(tracker::issues(checkout, closed)).await?;
         let mut list = shown(&rows);
+        let goals = self.goals().await?;
         for (row, r) in list.as_array_mut().into_iter().flatten().zip(&rows) {
-            let brief = self.brief(&self.issue(&r.checkout, r.number).await?).await?;
+            let brief = self.brief(&self.issue(&r.checkout, r.number).await?, &goals).await?;
             for (k, v) in brief.as_object().into_iter().flatten() {
                 row[k] = v.clone();
             }
@@ -216,14 +253,14 @@ impl App {
 
     /// `issue show --brief`.
     pub async fn issue_show_brief(&self, checkout: &str, number: u64) -> Answer {
-        self.brief(&self.issue(checkout, number).await?).await
+        self.brief(&self.issue(checkout, number).await?, &self.goals().await?).await
     }
 
     /// Where `i` stands, each field as the full answer has it but `waits`,
     /// only those not met, each `on` and `why`; `comments`, only the last, its text cut to its
     /// first [`BRIEF_TEXT`] characters (`cut`: true); and `spent`, its `ms`
     /// alone. `doing`: its live worker's status, why and since.
-    async fn brief(&self, i: &Issue) -> Answer<serde_json::Value> {
+    async fn brief(&self, i: &Issue, goals: &Goals) -> Answer<serde_json::Value> {
         let held = match i.worker {
             Some(w) => Some(self.state::<Workers>(w).await?),
             None => None,
@@ -245,6 +282,7 @@ impl App {
             "title": i.title,
             "status": Doing::of(i.status, held.as_ref()),
             "urgent": i.urgent,
+            "goal": App::goal_named(goals, &i.checkout, i.number),
             "reason": i.reason,
             "worker": i.worker,
             "doing": doing,
@@ -266,6 +304,7 @@ impl App {
             "body": i.body,
             "status": self.doing(i.status, i.worker).await?,
             "urgent": i.urgent,
+            "goal": App::goal_named(&self.goals().await?, checkout, number),
             "blocked_by": i.blocked_by(),
             "blocked_across": i.blocked_across(),
             "waits": self.blockers(&i).await?,
@@ -273,7 +312,7 @@ impl App {
             "reason": i.reason,
             "worker": i.worker,
             "claim": i.claim,
-            "task": i.task,
+            "tasks": i.tasks,
             "role": role.map(|(r, _)| r),
             "role_from": role.map(|(_, from)| from),
             "account": i.on.account,
@@ -284,15 +323,36 @@ impl App {
         }))
     }
 
-    pub async fn issue_edit(&self, checkout: &str, number: u64, title: Option<&str>, body: Option<&str>) -> Answer {
+    /// `issue edit`: changes what `edit` names, all of it or, refused, none
+    /// (its `fresh` numbers are given here). A title or body changed reaches
+    /// a live worker. A role, checked as at [`App::issue_add_on`], is for the
+    /// workers that start from now: a live one keeps the directory it started
+    /// in, and the change is kept as a comment saying from what to what, so
+    /// the next worker's brief carries why its role differs. The urgent mark
+    /// puts its start, its worker's heavy commands and its landing ahead
+    /// (docs/adr/0015-an-urgent-issue-halts-the-host.md).
+    pub async fn issue_edit(&self, mut edit: Edit) -> Answer {
+        if let RoleEdit::Name(role) = &edit.role {
+            self.role_here(Some(role))?;
+        }
         // A record the edit adds takes the next number; one it keeps keeps its
         // own. Another edit that came first refuses it (`no_numbers`): edit again.
-        let i = self.issue(checkout, number).await?;
-        let fresh = self.give_numbers(unnumbered(&i, body.unwrap_or(&i.body))).await?;
-        let (title, body) = (title.map(Into::into), body.map(Into::into));
-        self.submit::<EditIssue>(Edit { checkout: checkout.into(), number, title, body, fresh }).await?;
-        let passed = match i.worker {
-            Some(worker) => self.pass_edit(worker, &i, &self.issue(checkout, number).await?).await?,
+        let was = self.issue(&edit.checkout, edit.number).await?;
+        edit.fresh = self.give_numbers(unnumbered(&was, edit.body.as_ref().unwrap_or(&was.body))).await?;
+        self.submit::<EditIssue>(&edit).await?;
+        let (checkout, number) = (edit.checkout.as_str(), edit.number);
+        let is = self.issue(checkout, number).await?;
+        if was.on.role != is.on.role {
+            let named = |r: &Option<String>| r.as_ref().map_or("no role".to_string(), |r| format!("`{r}`"));
+            let text = format!(
+                "The owner changed this issue's role from {} to {}: each attempt that starts from now starts with it; a worker already started keeps the role it started with.",
+                named(&was.on.role),
+                named(&is.on.role)
+            );
+            self.note(checkout, number, Author::Factorium, &text).await?;
+        }
+        let passed = match was.worker {
+            Some(worker) => self.pass_edit(worker, &was, &is).await?,
             None => None,
         };
         let mut shown = self.issue_show(checkout, number).await?;
@@ -303,28 +363,6 @@ impl App {
             }
         }
         Ok(shown)
-    }
-
-    /// `issue edit --role`/`--no-role`: names `role` (checked as at
-    /// [`App::issue_add_on`]) for the workers of the issue that start from
-    /// now, or, `None`, no role. A live worker keeps the directory it
-    /// started in. A change is kept as a comment saying from what to what,
-    /// so the next worker's brief carries why its role differs.
-    pub async fn issue_name_role(&self, checkout: &str, number: u64, role: Option<&str>) -> Answer {
-        let role = role.map(String::from);
-        self.on_here(&On { role: role.clone(), ..On::default() })?;
-        let was = self.issue(checkout, number).await?.on.role;
-        if was != role {
-            self.submit::<NameIssueRole>(NameRole { checkout: checkout.into(), number, role: role.clone() }).await?;
-            let named = |r: &Option<String>| r.as_ref().map_or("no role".to_string(), |r| format!("`{r}`"));
-            let text = format!(
-                "The owner changed this issue's role from {} to {}: each attempt that starts from now starts with it; a worker already started keeps the role it started with.",
-                named(&was),
-                named(&role)
-            );
-            self.note(checkout, number, Author::Factorium, &text).await?;
-        }
-        self.issue_show(checkout, number).await
     }
 
     /// Closes an issue; a worker on it ends. The attempt whose worktree its
@@ -461,14 +499,37 @@ impl App {
         self.issue_show(checkout, number).await
     }
 
-    /// `issue comment`: records the comment, then passes it to the worker
-    /// on the issue, if one is ([`App::pass_comment`]). The answer's
+    /// `issue comment`: owes the comment to the worker on the issue, if one
+    /// is, records it, then passes it on ([`App::pass_comment`]). The answer's
     /// `delivery` says how; `undelivered`, why it did not reach the worker.
     /// Comments factorium writes itself are recorded only.
     pub async fn issue_comment(&self, checkout: &str, number: u64, text: &str) -> Answer {
-        self.note(checkout, number, Author::Owner, text).await?;
-        let (delivery, why) = match self.issue(checkout, number).await?.worker {
-            Some(worker) => self.pass_comment(worker, text).await?,
+        self.comment(checkout, number, text, false, Author::Owner).await
+    }
+
+    /// [`App::issue_comment`], recorded as `by`'s: the owner's, or the
+    /// watch's when its session runs `issue comment` (a comment's author is
+    /// who wrote it). With `unless_landing`, refused, recording no comment,
+    /// when the issue can take no more work.
+    pub async fn comment(&self, checkout: &str, number: u64, text: &str, unless_landing: bool, by: Author) -> Answer {
+        let owed = loop {
+            let issue = self.issue(checkout, number).await?;
+            if unless_landing {
+                issue.takes_work().map_err(factum::Error::Rejected)?;
+            }
+            let owed = match issue.worker {
+                Some(worker) => self.owe(worker, text, unless_landing).await?.map(|id| (worker, id)),
+                None => None,
+            };
+            let to = To { worker: issue.worker, unless_landing };
+            match self.note_to(checkout, number, by.clone(), text, Some(to)).await {
+                // A worker took it or left it since it was read, or it closed: read again.
+                Err(r) if r.code == "moved" || (unless_landing && r.code == "ended") => {}
+                recorded => break recorded.map(|()| owed)?,
+            }
+        };
+        let (delivery, why) = match owed {
+            Some((worker, id)) => self.pass_comment(worker, id).await?,
             None => ("none", None),
         };
         let mut shown = self.issue_show(checkout, number).await?;
@@ -484,11 +545,15 @@ impl App {
     /// passes it to no one.
     pub(crate) async fn note(&self, checkout: &str, number: u64, by: Author, text: &str) -> Answer<()> {
         self.issue(checkout, number).await?;
+        self.note_to(checkout, number, by, text, None).await
+    }
+
+    /// Records a comment on an issue that is, `to` its worker or no one.
+    async fn note_to(&self, checkout: &str, number: u64, by: Author, text: &str, to: Option<To>) -> Answer<()> {
         let record = decided::in_comment(text).is_some();
         let decided = self.give_numbers(usize::from(record)).await?.first().copied();
-        let comment = Comment { checkout: checkout.into(), number, text: text.into(), by, decided };
-        self.submit::<CommentIssue>(comment).await?;
-        Ok(())
+        let comment = Comment { checkout: checkout.into(), number, text: text.into(), by, decided, to };
+        self.submit::<CommentIssue>(comment).await
     }
 
     /// The next `count` numbers of the host's Decided records, once the

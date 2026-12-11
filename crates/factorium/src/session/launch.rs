@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use factorium_domain::issue::On;
+use factorium_domain::issue::{Author, On};
 use factorium_domain::kit::{Ask, Choice, Kit, Kits, Picked, kit_id};
 use factorium_domain::outbox::Sender;
 use factorium_domain::tracker::WorkerRow;
@@ -76,6 +76,15 @@ impl Caller {
         }
     }
 
+    /// Who a comment it writes is by.
+    pub fn author(&self) -> Author {
+        match self {
+            Caller::Watch => Author::Watch,
+            Caller::Worker(Some(id)) => Author::Worker(*id),
+            Caller::Owner | Caller::Worker(None) => Author::Owner,
+        }
+    }
+
     /// The worker it is.
     pub fn worker(&self) -> Answer<Uuid> {
         match self {
@@ -106,7 +115,8 @@ impl Caller {
             (_, Caller::Worker(_)) => Err(Refusal::new(
                 "guarded",
                 format!(
-                    "a worker runs only `factorium worker …`, the tracker's reads ({}) and the host's ({}); \
+                    "a worker runs only `factorium worker …`, the tracker's reads ({}), the host's ({}) \
+                     and any command's help (`factorium help <command>`, `factorium <command> --help`); \
                      a worker writes only its own issue, through `factorium worker …`",
                     TRACKER_READS.map(|s| format!("`issue {s}`")).join(", "),
                     HOST_READS.map(|s| format!("`{s}`")).join(", "),
@@ -138,26 +148,37 @@ impl Caller {
     }
 
     /// Refuses the shell `line` its session would run, as the guard hook:
-    /// each factorium command in it as [`Caller::may_run`] says, a worker
-    /// never pushes, and a worker's `brew install|upgrade|reinstall` runs
-    /// only under `factorium worker exclusive`.
+    /// each factorium command in it as [`Caller::may_run`] says, but any
+    /// command's help to every caller ([`asks_help`]), a worker
+    /// never pushes, a worker's `brew install|upgrade|reinstall` runs
+    /// only under `factorium worker exclusive`, and neither a worker nor the
+    /// watch ends processes by pattern ([`by_pattern`]).
     pub fn may_run_line(&self, line: &str) -> Answer<()> {
         // Each command the line runs (quoted text and heredoc bodies are data),
-        // past variable assignments and the words that run the next one (`env`, `exec`, …).
+        // past variable assignments and the words that run the next one (`env`, `then`, …).
+        // `found`: the command before is a `pgrep` by pattern, whose pids a `kill` that names none takes.
+        let mut found = false;
         for command in super::shell::commands(line) {
-            let by_env = command.first().is_some_and(|w| w == "env");
+            let fed = std::mem::take(&mut found);
+            let takes_options = command.first().is_some_and(|w| w == "env" || w == "xargs");
             let mut words = command.iter().map(String::as_str).peekable();
             while let Some(&w) = words.peek() {
                 let assigns = w.split_once('=').is_some_and(|(n, _)| !n.is_empty() && !n.starts_with('-'));
-                let runs_next = ["env", "exec", "command", "nohup", "time", "nice", "xargs"].contains(&w);
-                if !(assigns || runs_next || (w.starts_with('-') && by_env)) {
+                let runs_next = ["env", "exec", "command", "nohup", "time", "nice", "xargs"].contains(&w)
+                    || ["if", "then", "elif", "else", "while", "until", "do", "!", "{"].contains(&w);
+                if !(assigns || runs_next || (w.starts_with('-') && takes_options)) {
                     break;
                 }
                 words.next();
             }
             let Some(command) = words.next() else { continue };
             match command.rsplit('/').next() {
-                Some("factorium") => self.may_run(words.next().unwrap_or(""), words.next().unwrap_or(""))?,
+                Some("factorium") => {
+                    let args: Vec<&str> = words.collect();
+                    if !asks_help(&args) {
+                        self.may_run(args.first().copied().unwrap_or(""), args.get(1).copied().unwrap_or(""))?;
+                    }
+                }
                 Some("git") if matches!(self, Caller::Worker(_)) => {
                     // The subcommand: past git's own options, `-C dir` and `-c x=y` taking a word.
                     while let Some(w) = words.next() {
@@ -187,11 +208,67 @@ impl Caller {
                         return Err(Refusal::new("guarded", why));
                     }
                 }
+                Some("pgrep") => found = by_pattern(words),
+                Some(end @ ("pkill" | "killall" | "kill")) if !matches!(self, Caller::Owner) => {
+                    let matches = match end {
+                        "pkill" => by_pattern(words),
+                        "kill" => fed && !words.any(|w| w.starts_with(['$', '%']) || w.parse::<u32>().is_ok()),
+                        _ => true,
+                    };
+                    if matches {
+                        let why = "a session ends only processes it started, by number: every session runs as one \
+                                   user, so a match by name or command line ends other workers, the watch and the \
+                                   owner's programs. Keep the pid when you start it (`cmd & echo $! > pidfile`) and \
+                                   `kill` that pid (its children: `pkill -P <pid>`); with the pid lost, list with \
+                                   `pgrep -fl <pattern>` or `lsof -nP -iTCP:<port> -sTCP:LISTEN`, see that it is \
+                                   yours, then `kill <pid>`";
+                        return Err(Refusal::new("guarded", why));
+                    }
+                }
                 _ => {}
             }
         }
         Ok(())
     }
+}
+
+/// Whether factorium given `args` only prints a command's help, which changes
+/// nothing, so every caller may read it: `help …`, or `-h`/`--help` before any
+/// `--` (past it, a word is the run command's).
+fn asks_help(args: &[&str]) -> bool {
+    args.first() == Some(&"help") || args.iter().take_while(|w| **w != "--").any(|w| ["-h", "--help"].contains(w))
+}
+
+/// Whether a `pkill` or `pgrep` given `args` picks processes by more than
+/// numbers: it has a pattern, takes all but what it names (`-v`), or is not
+/// bound to a parent (`-P`), a group (`-g`) or a pidfile (`-F`).
+fn by_pattern<'a>(args: impl Iterator<Item = &'a str>) -> bool {
+    // Past redirections, each one's file in its word or the next.
+    let mut file_next = false;
+    let mut args = args.filter(|w| {
+        let to = w.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(['>', '<']);
+        let file = std::mem::replace(&mut file_next, to.is_some_and(|to| to.trim_start_matches('>').is_empty()));
+        !file && to.is_none()
+    });
+    let mut bound = false;
+    while let Some(w) = args.next() {
+        let Some(options) = w.strip_prefix('-') else { return true };
+        // A signal's name (`-TERM`, `-STOP`) holds no options.
+        if options.len() > 1 && options.chars().all(|c| c.is_ascii_uppercase()) {
+            continue;
+        }
+        if let Some(at) = options.find(['P', 'g', 'F', 'G', 'U', 'd', 't', 'u', 'v']) {
+            let (option, value) = options[at..].split_at(1);
+            if option == "v" {
+                return true;
+            }
+            bound |= ["P", "g", "F"].contains(&option);
+            if value.is_empty() {
+                args.next();
+            }
+        }
+    }
+    !bound
 }
 
 /// The role a session is opened for, and where.

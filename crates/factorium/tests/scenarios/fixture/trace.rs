@@ -6,7 +6,6 @@
 //! its slot, by the order of the ids (which breaks a tie of `queued_at`);
 //! rules are ranked oldest first, 0 for none.
 
-use factorium_domain::heavy::queue::Queued;
 use factorium_domain::heavy::{Entry, Heavy, Queue, older};
 use factum::Aggregate;
 use serde_json::{Value, json};
@@ -54,8 +53,6 @@ impl World {
             let rules = versions.iter().position(|v| *v == q.rules).map_or(0, |p| p + 1);
             let state = json!({
                 "q": ids.iter().map(slot).collect::<Vec<_>>(),
-                // Never started: the code's 0, the model's -1.
-                "last_start": if q.last_start == 0 { -1 } else { rel(q.last_start) },
                 "rules": rules,
             });
             out += &json!({ "step": step + 1, "event": kind, "now": rel(now), "state": state }).to_string();
@@ -82,8 +79,8 @@ fn present(e: &Entry, rel: impl Fn(i64) -> i64) -> Value {
         "in": true,
         "queued_at": rel(e.queued_at),
         "started_at": e.started_at.map_or(-1, &rel),
-        "yields": e.yields(),
-        "bound_at": e.ask.bound_at.map_or(-1, &rel),
+        "yields": e.ask.asker.yields(),
+        "bound_at": e.ask.asker.bound_at().map_or(-1, &rel),
         "noted": e.session.is_some(),
         "releasing": e.releasing.is_some(),
     })

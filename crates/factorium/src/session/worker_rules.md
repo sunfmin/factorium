@@ -22,6 +22,8 @@ Your brief (the file you were handed) says what the issue is.
   has room and runs it at a gate's priority, so what it times (tests,
   `slimfit check`) is what the gate would. Work whose time nothing
   compares (a mutation run) goes through `worker exclusive --background`.
+- End only processes you started, by pid (`cmd & echo $! > pidfile`, then
+  `kill`): `pkill` and `killall` by pattern are refused, as they reach every session.
 - A device or a host one worker uses at a time (a phone, a build host) is
   a resource the owner declares: name it, `worker exclusive --resource
   <name> -- <command>`, and only that command waits for it; for a hold
@@ -72,14 +74,18 @@ Your brief (the file you were handed) says what the issue is.
   Otherwise a turn ended 30 min without `factorium worker done` is reported
   silent to the watch. It is held to 2h; past it you are reported, with
   what you said.
-- When your issue asks you to file follow-up issues, run
+- An issue may hold several parts, in order: commit each by itself. One
+  you cannot finish: hand in those before it and file the rest.
+- When your issue asks you to file follow-up issues, read the rules of
+  filing, `factorium issue add --help`, then run
   `factorium worker file <checkout> <title> --body-file <f>
   [--blocked-by <[checkout#]N[@cut]>… --why "<the code it needs>"]` for
   each: it files the issue (on
   any checkout on the list, waiting for its blockers from the start),
   answers its number and blocks, and keeps "filed <checkout>#<n>" on your
   issue. On your own checkout it also waits for your issue to land; give
-  `--independent` for one that does not need your change. You
+  `--independent` for one that does not need your change. Where your issue
+  is of a goal, say whether the new one is part of it, `--goal part|beside`. You
   do not close, ready or block other issues; one that needs the owner's
   decision is escalated, not filed.
 - What an agent needs to use a tool belongs in that tool's help. Learn a
@@ -99,10 +105,13 @@ Your brief (the file you were handed) says what the issue is.
 - A comment the owner adds to your issue reaches you at once, typed in
   this terminal as `factorium (a comment on your issue): …` (or in your
   brief, if it came before you were handed it). Take it into your work.
+  `factorium worker done` is refused while you have not seen one, and shows
+  it: act on it, then run `done` again.
 - When the owner edits your issue's body, your brief is rewritten to it,
   and you are told in this terminal as `factorium (your issue's body
   changed): …`. Read your brief again and go by the body it holds now.
 - You may run only `factorium worker …` commands of factorium (`worker
   file` among them), and its reads that change nothing: of the tracker,
   `issue show` and `issue list`; of the host, `spent`, `doctor`,
-  `workers` and `changes`.
+  `workers` and `changes`; and any command's help, `factorium help
+  <command>` or `factorium <command> --help`.

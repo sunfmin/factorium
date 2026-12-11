@@ -107,9 +107,12 @@ HoldsOwn(S, t, tip) ==
 
 \* orphaned: tree t on disk, on its branch, that no open issue's attempt
 \* owns: its issue closed; or its last started attempt works in another,
-\* and t is no newer attempt's, still starting.
+\* and t is no newer attempt's, still starting. Either way no started
+\* worker not ended works in it (a start's on an issue closed meanwhile,
+\* before its last look ends it).
+InUse(S, t) == \E a \in Attempts : S.live[a] /\ S.started[a] = t /\ Bug # "orphan_live"
 Orphaned(S, t) ==
-    /\ S.disk[t] /\ S.hasbr[t]
+    /\ S.disk[t] /\ S.hasbr[t] /\ ~InUse(S, t)
     /\ \/ S.status = "closed" /\ Bug # "closed_unfound"
        \/ /\ S.status # "closed"
           /\ t # (IF Bug = "orphan_by_attempt" THEN LastStarted(S) ELSE LastTree(S))
@@ -152,10 +155,24 @@ DecideF(S) ==
                    !.pc.daemon = [at |-> "opened", a |-> a, t |-> a]]
 
 \* Its session opens and it is recorded started (StartWorker): at work;
-\* the start frees its claim.
+\* the start frees its claim. An issue a person's stop (`issue close`,
+\* `issue wait-for-human`) moved meanwhile found no started worker to end:
+\* the start ends it first (stopped_meanwhile).
 RecordG(S) == S.pc.daemon.at = "opened"
-RecordF(S) == LET a == S.pc.daemon.a IN
-              Done([S EXCEPT !.started[a] = S.pc.daemon.t, !.live[a] = TRUE], "daemon")
+RecordF(S) == LET a == S.pc.daemon.a
+                  S1 == [S EXCEPT !.started[a] = S.pc.daemon.t, !.live[a] = TRUE]
+              IN IF S.status = "ready" THEN Done(S1, "daemon")
+                 ELSE [S1 EXCEPT !.pc.daemon.at = "stopping"]
+\* stopped_meanwhile: the worker ends as the stop would have ended it, its
+\* worktree kept, its issue free (a closed one is free already).
+StopG(S) == S.pc.daemon.at = "stopping"
+StopF(S) == LET a == S.pc.daemon.a IN
+            Done([S EXCEPT !.live[a] = FALSE, !.taken = IF @ = a THEN 0 ELSE @], "daemon")
+
+\* Its session does not open (open_session refuses): the issue is released
+\* (ReleaseIssue), the worktree next_worktree made or resumed left as it
+\* is: no attempt is recorded started in it.
+UnopenedF(S) == Done([S EXCEPT !.taken = 0], "daemon")
 
 \* Its session does not open: undo_start frees the issue and releases the
 \* worktree (finish: it goes unless it holds work of its own, against the
@@ -170,12 +187,19 @@ UndoF(S) == LET t == S.pc.daemon.t
 \* never recorded started is free again, and the worktree that attempt
 \* made, if it made one, goes as undo_start's does: unless it holds work of
 \* its own, against the tip read now; the start's claim, the dead
-\* daemon's, goes with it.
+\* daemon's, goes with it. A worker it died before its start's last look
+\* could end (stopped_meanwhile), recorded started on an issue a person's
+\* stop moved meanwhile, it ends as that look would have, its worktree
+\* kept (stop_left).
 FreeG(S) == S.pc.daemon.at = "dead"
 Unstarted(S) == S.taken # 0 /\ S.started[S.taken] = 0 /\ Bug # "no_free"
 FreeRm(S) == Unstarted(S) /\ S.disk[S.taken] /\ ~HoldsOwn(S, S.taken, S.tipok)
+LeftBehind(S, a) == /\ S.started[a] # 0 /\ (S.live[a] \/ S.taken = a)
+                    /\ S.status # "ready" /\ Bug # "no_stop"
 FreeF(S) == LET S1 == IF FreeRm(S) THEN Remove(S, S.taken) ELSE S IN
-            [S1 EXCEPT !.taken = IF Unstarted(S) THEN 0 ELSE @, !.pc.daemon = Idle,
+            [S1 EXCEPT !.taken = IF Unstarted(S) \/ (@ # 0 /\ LeftBehind(S, @)) THEN 0 ELSE @,
+                       !.live = [a \in Attempts |-> @[a] /\ ~LeftBehind(S, a)],
+                       !.pc.daemon = Idle,
                        !.claim = IF @ = "daemon" THEN "" ELSE @]
 
 -----------------------------------------------------------------------------
@@ -197,6 +221,10 @@ FailF(S, a) == [S EXCEPT !.live[a] = FALSE]
 \* session is gone (ready).
 EndsG(S, a) == S.taken = a /\ S.started[a] # 0 /\ S.status # "closed"
 EndsF(S, a, st) == [S EXCEPT !.live[a] = FALSE, !.taken = 0, !.status = st]
+\* `issue wait-for-human` while a start is under way (it takes no claim):
+\* the worker on it is not started, so none ends; the start ends it.
+HoldG(S) == S.status = "ready" /\ S.taken # 0 /\ S.started[S.taken] = 0
+HoldF(S) == [S EXCEPT !.status = "human"]
 \* `issue ready`.
 ReadyG(S) == S.status = "human"
 ReadyF(S) == [S EXCEPT !.status = "ready"]
@@ -208,6 +236,12 @@ LandG(S, a) == /\ S.live[a] /\ S.taken = a /\ S.tipok
 LandF(S, a) == LET t == Tree(S, a) IN
                [S EXCEPT !.proving = @ \cup S.br[t], !.live[a] = FALSE, !.status = "closed",
                          !.taken = 0, !.pc.land = [at |-> "landed", a |-> a, t |-> t]]
+\* `worker done --no-landing`, then the tick's finish_unlanded: its issue
+\* closes (CloseIssue: the worker and the claim cleared), no gate run;
+\* then it ends, its worktree going as a landing's does.
+UnlandG(S, a) == S.live[a] /\ S.taken = a /\ S.pc.land.at = "idle"
+UnlandF(S, a) == [S EXCEPT !.live[a] = FALSE, !.status = "closed", !.taken = 0, !.claim = "",
+                           !.pc.land = [at |-> "landed", a |-> a, t |-> Tree(S, a)]]
 \* Then its worktree goes, unless it holds work of its own (release_worker).
 ReleaseG(S) == S.pc.land.at = "landed"
 ReleaseRm(S) == ~HoldsOwn(S, S.pc.land.t, S.tipok)
@@ -219,23 +253,28 @@ ReleaseF(S) == LET S1 == IF ReleaseRm(S) THEN Remove(S, S.pc.land.t) ELSE S IN
 
 \* `issue start-over`: its claim refused while a worker is on the issue;
 \* else the worktree its last attempt kept (kept_now: against the tip as
-\* read now, unread meaning held) is abandoned. (Under its claim no start
-\* changes what it read, so the claim and the read are one step.)
+\* read now, unread meaning held) is abandoned, unless a started worker
+\* not ended works in it (one a closed issue's start just recorded).
+\* (Under its claim no start changes what it read, so the claim and the
+\* read are one step.)
 OverG(S) == LET lt == LastTree(S) IN
             /\ S.pc.over.at = "idle" /\ Unclaimed(S)
             /\ (S.taken = 0 \/ Bug = "start_over_live")
-            /\ lt # 0 /\ S.disk[lt] /\ HoldsOwn(S, lt, S.tipok)
-OverF(S) == [Claim(S, "over") EXCEPT !.pc.over = [at |-> "commit", a |-> 0, t |-> LastTree(S)]]
+            /\ lt # 0 /\ S.disk[lt] /\ HoldsOwn(S, lt, S.tipok) /\ ~InUse(S, lt)
+OverF(S) == [Claim(S, "over") EXCEPT !.pc.over = [at |-> "commit", a |-> LastStarted(S), t |-> LastTree(S)]]
 
 \* `issue close`, under its claim: the worktree its last attempt left on
 \* disk (left), if any, is abandoned once the issue closes. With none, it
 \* just closes (a worker on it ends, its worktree released: there is none
-\* on disk). Closed, the issue holds no claim: it takes no start.
+\* on disk). Closed, the issue holds no claim: it takes no start. A start's
+\* claim does not refuse it (the owner's stop wins): it just closes,
+\* abandoning nothing, and the start ends its worker (StopF).
 CloseG(S) == S.pc.close.at = "idle" /\ Unclaimed(S) /\ S.status # "closed"
+CloseStartingG(S) == S.pc.close.at = "idle" /\ S.claim = "daemon" /\ S.status # "closed"
 Left(S) == IF LastTree(S) # 0 /\ S.disk[LastTree(S)] THEN LastTree(S) ELSE 0
 Shut(S) == [S EXCEPT !.status = "closed", !.taken = 0, !.live = [a \in Attempts |-> FALSE], !.claim = ""]
 CloseF(S) == IF Left(S) = 0 THEN Shut(S)
-             ELSE [Claim(S, "close") EXCEPT !.pc.close = [at |-> "close", a |-> 0, t |-> Left(S)]]
+             ELSE [Claim(S, "close") EXCEPT !.pc.close = [at |-> "close", a |-> LastStarted(S), t |-> Left(S)]]
 \* abandon's first steps for a close: its comment, then the close (a worker
 \* on it ends, keeping its worktree).
 ShutG(S) == S.pc.close.at = "close"
@@ -246,15 +285,18 @@ ShutF(S) == [Shut(S) EXCEPT !.pc.close.at = IF Bug = "close_no_keep" THEN "remov
 DiscardG(S, t) == /\ S.pc.discard.at = "idle" /\ Orphaned(S, t)
                   /\ (S.status = "closed" \/ Unclaimed(S))
 DiscardF(S, t) == LET S1 == IF S.status = "closed" THEN S ELSE Claim(S, "discard") IN
-                  [S1 EXCEPT !.pc.discard = [at |-> "commit", a |-> 0, t |-> t]]
+                  [S1 EXCEPT !.pc.discard = [at |-> "commit", a |-> LastStarted(S), t |-> t]]
 
 \* abandon, by p: its uncommitted changes committed (refused if the
 \* worktree is gone), its branch kept as `-abandoned` at HEAD, the
-\* worktree removed with its branch; then p frees its claim.
+\* worktree removed with its branch; then p frees its claim. A worktree a
+\* started worker not ended works in it does not touch (refused, at its
+\* commit and at its removal): a start on a closed issue, which no claim
+\* holds, may record its worker after a discard's find.
 AbCommitG(S, p) == S.pc[p].at = "commit"
 AbCommitF(S, p) ==
     LET t == S.pc[p].t IN
-    IF ~S.disk[t] THEN Done(S, p)
+    IF ~S.disk[t] \/ InUse(S, t) THEN Done(S, p)
     ELSE IF Bug = "abandon_no_commit" THEN [S EXCEPT !.pc[p].at = "keep"]
     ELSE [S EXCEPT !.br[t] = @ \cup S.dirty[t], !.dirty[t] = {}, !.pc[p].at = "keep"]
 AbKeepG(S, p) == S.pc[p].at = "keep"
@@ -262,7 +304,12 @@ AbKeepF(S, p) == LET t == S.pc[p].t IN
                  IF ~S.disk[t] THEN Done(S, p)     \* its HEAD cannot be read
                  ELSE [S EXCEPT !.kept[t] = S.br[t], !.pc[p].at = "remove"]
 AbRemoveG(S, p) == S.pc[p].at = "remove"
-AbRemoveF(S, p) == Done(Remove(S, S.pc[p].t), p)
+\* Its removal is refused, too, once a worker was recorded started in it
+\* since the abandon began (its `a`: the last attempt started then), even
+\* one ended since: what it made after the commit is not kept.
+StartedSince(S, p) == \E a \in Attempts : a > S.pc[p].a /\ S.started[a] = S.pc[p].t
+AbRemoveF(S, p) == LET t == S.pc[p].t IN
+                   IF InUse(S, t) \/ StartedSince(S, p) THEN Done(S, p) ELSE Done(Remove(S, t), p)
 
 -----------------------------------------------------------------------------
 (* The steps, each with what it read for the properties.                   *)
@@ -275,6 +322,11 @@ Take == TakeG(s) /\ Did(TakeF(s), "take", "daemon", 0, s.tipok, FALSE)
 Decide == DecideG(s) /\ Plain(DecideF(s), "decide", "daemon", DecideF(s).pc.daemon.t)
 Record == RecordG(s) /\ Plain(RecordF(s), "record", "daemon", s.pc.daemon.t)
 Undo == RecordG(s) /\ Did(UndoF(s), "undo", "daemon", s.pc.daemon.t, s.tipok, UndoRm(s))
+Stop == StopG(s) /\ Plain(StopF(s), "stop", "daemon", s.pc.daemon.t)
+Unopened == RecordG(s) /\ Plain(UnopenedF(s), "unopened", "daemon", s.pc.daemon.t)
+Hold == HoldG(s) /\ Plain(HoldF(s), "hold", "cli", 0)
+Unland(a) == UnlandG(s, a) /\ Plain(UnlandF(s, a), "unland", "land", Tree(s, a))
+CloseStarting == CloseStartingG(s) /\ Plain(Shut(s), "close", "close", 0)
 Free == FreeG(s) /\ Did(FreeF(s), "free", "daemon", s.taken, s.tipok, FreeRm(s))
 Edit(a) == EditG(s, a) /\ Plain(EditF(s, a), "edit", "worker", Tree(s, a))
 Commit(a) == CommitG(s, a) /\ Plain(CommitF(s, a), "commit", "worker", Tree(s, a))
@@ -287,10 +339,14 @@ Over == OverG(s) /\ Plain(OverF(s), "over", "over", LastTree(s))
 Close == CloseG(s) /\ Plain(CloseF(s), "close", "close", Left(s))
 ShutStep == ShutG(s) /\ Plain(ShutF(s), "shut", "close", s.pc.close.t)
 Discard(t) == DiscardG(s, t) /\ Plain(DiscardF(s, t), "discard", "discard", t)
+\* (A step with a worker in its worktree changes nothing of it it works
+\* with: refused, or keeping a branch of its commits; t is 0.)
+Touched(p) == IF InUse(s, s.pc[p].t) THEN 0 ELSE s.pc[p].t
+Removed(p) == IF StartedSince(s, p) THEN 0 ELSE Touched(p)
 Abandon(p) ==
-    \/ AbCommitG(s, p) /\ Plain(AbCommitF(s, p), "ab_commit", p, s.pc[p].t)
-    \/ AbKeepG(s, p) /\ Plain(AbKeepF(s, p), "ab_keep", p, s.pc[p].t)
-    \/ AbRemoveG(s, p) /\ Plain(AbRemoveF(s, p), "ab_remove", p, s.pc[p].t)
+    \/ AbCommitG(s, p) /\ Plain(AbCommitF(s, p), "ab_commit", p, Touched(p))
+    \/ AbKeepG(s, p) /\ Plain(AbKeepF(s, p), "ab_keep", p, Touched(p))
+    \/ AbRemoveG(s, p) /\ Plain(AbRemoveF(s, p), "ab_remove", p, Removed(p))
 
 \* The tick clears a claim whose process died (it holds it, idle):
 \* next_issue, ClaimIssue's callers (clear_dead_claim).
@@ -309,9 +365,9 @@ Die ==
     \/ \E p \in CLIs : s.pc[p].at \in Dies /\ Plain([s EXCEPT !.pc[p] = Idle], "die", p, 0)
 
 Next ==
-    \/ Take \/ Decide \/ Record \/ Undo \/ Free \/ Release \/ Ready
-    \/ Over \/ Close \/ ShutStep \/ Tip \/ Die \/ Clear
-    \/ \E a \in Attempts : Edit(a) \/ Commit(a) \/ Fail(a) \/ Ends(a) \/ Land(a)
+    \/ Take \/ Decide \/ Record \/ Undo \/ Stop \/ Unopened \/ Free \/ Release \/ Ready \/ Hold
+    \/ Over \/ Close \/ CloseStarting \/ ShutStep \/ Tip \/ Die \/ Clear
+    \/ \E a \in Attempts : Edit(a) \/ Commit(a) \/ Fail(a) \/ Ends(a) \/ Land(a) \/ Unland(a)
     \/ \E t \in Trees : Discard(t)
     \/ \E p \in CLIs : Abandon(p)
 
@@ -325,26 +381,56 @@ Shallow == TLCGet("level") < Depth
 (* step, the code's steps of it in order with nothing between, from idle   *)
 (* to idle (crates/factorium/tests/scenarios/fixture/kept_trace.rs).       *)
 
-Whole(S2) == s' = S2 /\ last' = last
-\* A record's list, as a set (truefit.toml's mapping).
+\* `last` of a record: its event, the process whose rule it is held to, the
+\* worktree it acts on, the tip it read, and whether a landing removed the
+\* worktree. S is the state after it, in which a start-over's or a close's
+\* worktree is still the last started attempt's. A record does not say
+\* which worktree a discard took (0).
+Step(e, S) == [
+    act     |-> IF e = "start" THEN "take" ELSE e,
+    p       |-> IF e = "start-over" THEN "over" ELSE IF e = "discard" THEN "discard" ELSE "",
+    t       |-> IF e = "discard" THEN 0 ELSE LastTree(S),
+    tip     |-> S.tipok,
+    removed |-> e = "land" /\ LastTree(S) # 0 /\ ~S.disk[LastTree(S)]]
+Whole(S2, e) == s' = S2 /\ last' = Step(e, S2)
+
+\* A record's state as the model's (truefit.toml's mappings), its processes
+\* idle between steps; its lists as sets.
 Set(q) == {q[i] : i \in DOMAIN q}
+Recorded(r) == [
+    status   |-> r.state.status,
+    taken    |-> r.state.taken,
+    attempts |-> r.state.attempts,
+    started  |-> [a \in Attempts |-> r.state.started[a]],
+    live     |-> [a \in Attempts |-> r.state.live[a]],
+    disk     |-> [t \in Trees |-> r.state.disk[t]],
+    dirty    |-> [t \in Trees |-> Set(r.state.dirty[t])],
+    hasbr    |-> [t \in Trees |-> r.state.hasbr[t]],
+    br       |-> [t \in Trees |-> Set(r.state.br[t])],
+    kept     |-> [t \in Trees |-> Set(r.state.kept[t])],
+    proving  |-> Set(r.state.proving),
+    tipok    |-> r.state.tipok,
+    made     |-> Set(r.state.made),
+    claim    |-> "",
+    pc       |-> [p \in Procs |-> Idle]]
+
 Abandoned(S, p) == AbRemoveF(AbKeepF(AbCommitF(S, p), p), p)
 TraceNext ==
     \/ TakeG(s) /\ DecideG(TakeF(s)) /\ RecordG(DecideF(TakeF(s)))
-       /\ \/ Whole(RecordF(DecideF(TakeF(s))))
-          \/ Whole(UndoF(DecideF(TakeF(s))))
+       /\ \/ Whole(RecordF(DecideF(TakeF(s))), "start")
+          \/ Whole(UndoF(DecideF(TakeF(s))), "undo")
     \/ \E a \in Attempts :
-        \/ EditG(s, a) /\ Whole(EditF(s, a))
-        \/ CommitG(s, a) /\ Whole(CommitF(s, a))
-        \/ FailG(s, a) /\ Whole(FailF(s, a))
-        \/ EndsG(s, a) /\ \E st \in {"ready", "human"} : Whole(EndsF(s, a, st))
-        \/ LandG(s, a) /\ Whole(ReleaseF(LandF(s, a)))
-    \/ ReadyG(s) /\ Whole(ReadyF(s))
-    \/ OverG(s) /\ Whole(Abandoned(OverF(s), "over"))
+        \/ EditG(s, a) /\ Whole(EditF(s, a), "edit")
+        \/ CommitG(s, a) /\ Whole(CommitF(s, a), "commit")
+        \/ FailG(s, a) /\ Whole(FailF(s, a), "fail")
+        \/ EndsG(s, a) /\ \E st \in {"ready", "human"} : Whole(EndsF(s, a, st), "ends")
+        \/ LandG(s, a) /\ Whole(ReleaseF(LandF(s, a)), "land")
+    \/ ReadyG(s) /\ Whole(ReadyF(s), "ready")
+    \/ OverG(s) /\ Whole(Abandoned(OverF(s), "over"), "start-over")
     \/ CloseG(s) /\ LET S1 == CloseF(s) IN
-        IF S1.pc.close.at = "idle" THEN Whole(S1) ELSE Whole(Abandoned(ShutF(S1), "close"))
-    \/ \E t \in Trees : DiscardG(s, t) /\ Whole(Abandoned(DiscardF(s, t), "discard"))
-    \/ Whole([s EXCEPT !.tipok = ~@])
+        IF S1.pc.close.at = "idle" THEN Whole(S1, "close") ELSE Whole(Abandoned(ShutF(S1), "close"), "close")
+    \/ \E t \in Trees : DiscardG(s, t) /\ Whole(Abandoned(DiscardF(s, t), "discard"), "discard")
+    \/ Whole([s EXCEPT !.tipok = ~@], "tip")
 
 -----------------------------------------------------------------------------
 (* The properties, in ADR 0021's words.                                    *)
@@ -400,6 +486,8 @@ BrokenVariants == [
     start_over_live   |-> "NoStartOverUnderWorker", \* start-over not refused under a worker
     unclaimed         |-> "NoStartOverUnderWorker", \* no claim: a start runs between a command's read and act (#189)
     closed_unfound    |-> "DoctorFinds",            \* doctor passes over a closed issue's worktree
-    no_free           |-> "DoctorFinds"             \* a daemon starting again frees no start it died in (#190)
+    no_free           |-> "DoctorFinds",            \* a daemon starting again frees no start it died in (#190)
+    orphan_live       |-> "NoStartOverUnderWorker", \* a closed issue's worktree a worker just started in is found
+    no_stop           |-> "DoctorFinds"             \* a daemon starting again ends no worker a stop left
 ]
 =============================================================================

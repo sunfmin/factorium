@@ -8,8 +8,9 @@ use factorium_domain::kit::{Kits, kit_id};
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::stack::{Stacks, stack_id};
+use factorium_domain::start::Until;
 use factorium_domain::tracker;
-use factorium_domain::{admission, daemon, decided, doctor, heavy, watch, worker};
+use factorium_domain::{daemon, decided, doctor, heavy, memguard, watch, worker};
 use factum::Value;
 use serde_json::json;
 
@@ -23,7 +24,7 @@ impl App {
         let stack = self.state::<Stacks>(stack_id(checkout)).await?;
         let Some(at) = stack.layers.iter().position(|l| l.worker.to_string() == worker) else { return Ok(Value::Null) };
         let layer = &stack.layers[at];
-        let entry = queue.entries.iter().find(|e| e.ask.lands == Some(layer.worker));
+        let entry = queue.entries.iter().find(|e| e.ask.asker.lands() && e.ask.asker.of() == Some(layer.worker));
         let gate = match (&layer.green, &layer.red, entry) {
             (Some(_), _, _) if at == 0 => "green".to_string(),
             (Some(_), _, _) => "green, waits for the gates below it".into(),
@@ -35,8 +36,8 @@ impl App {
         Ok(json!({ "depth": at + 1, "on": layer.on, "merge": layer.merged, "gate": gate }))
     }
 
-    /// What doctor reads, from the database and a reading.
-    pub(crate) async fn seen(&self) -> Answer<doctor::Seen> {
+    /// What doctor's findings read, from the database and `load`, the host read now.
+    pub(crate) async fn seen(&self, load: &crate::load::Load) -> Answer<doctor::Seen> {
         let mut seen = doctor::Seen::default();
         for w in self.rows(tracker::workers(Some(worker::Status::Waiting), false)).await? {
             let issue = format!("{}#{}", w.checkout, w.number);
@@ -51,7 +52,8 @@ impl App {
             }
             let limited = wk.waits_on_limit().map(|l| l.until);
             let worker = w.worker.to_string();
-            seen.waiting.push(doctor::WaitingSeen { worker, issue, why, heard, parked, limited });
+            let done_refused = wk.done_refused;
+            seen.waiting.push(doctor::WaitingSeen { worker, issue, why, heard, parked, limited, done_refused });
         }
         for w in self.rows(tracker::workers(Some(worker::Status::Landing), false)).await? {
             let (worker, since) = (w.worker.to_string(), w.state.since);
@@ -76,77 +78,52 @@ impl App {
                 }
                 _ => None,
             };
-            seen.lines.push(doctor::LineSeen { checkout: c.name, line, cuts, stuck, idle, idle_off, mutants, fits });
+            // Its promotion and cut in flight, as their locks say: whichever process runs them.
+            let moving = crate::line::in_flight(&self.data(), &c.name);
+            let green_at = self.state::<Stacks>(stack_id(&c.name)).await?.green_at();
+            seen.lines.push(doctor::LineSeen {
+                checkout: c.name,
+                line,
+                cuts,
+                stuck,
+                idle,
+                idle_off,
+                mutants,
+                fits,
+                moving,
+                green_at,
+            });
         }
-        seen.ready = self.ready_seen().await?;
         seen.stablehand = self.stablehand_seen().await?;
         seen.unmoved = self.unmoved(&self.state::<Kits>(kit_id()).await?);
-        seen.queue = self.state::<heavy::Heavy>(heavy::queue_id()).await?;
-        // Admission's reading: what the heavy queue granted left out, as the tick reads it.
-        let load = self.load().await?;
-        seen.reading = load.admission();
-        let gone = self.gone_holders(&seen.queue, |pid| load.alive(pid)).await?;
-        seen.holders_gone = gone.into_iter().map(|(id, why)| (id, why.into())).collect();
-        seen.given_back_ended = self.ended_of(seen.queue.given_back.iter().filter_map(|g| g.worker)).await?;
+        let queue = self.state::<heavy::Heavy>(heavy::queue_id()).await?;
+        let gone = self.gone_holders(&queue, |pid| load.alive(pid)).await?;
+        let holders_gone = gone.into_iter().map(|(id, why)| (id, why.into())).collect();
+        let given_back_ended = self.ended_of(queue.given_back.iter().filter_map(|g| g.worker)).await?;
+        seen.heavy = heavy::Seen { queue, holders_gone, given_back_ended };
         let w = self.state::<watch::Watches>(watch::watch_id()).await?;
-        seen.held = w.held.clone();
-        seen.daemon = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
-        seen.human = w.reports.iter().filter(|r| r.round > w.seen).filter_map(|r| r.human.clone()).collect();
+        (seen.held, seen.held_kind) = (w.held.clone(), w.held_kind);
+        let kept = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
+        seen.daemon = daemon::Seen { kept, zombies: self.daemon_pid().map_or(0, |pid| load.zombies_of(pid)) };
         (seen.orphans, seen.unclosed) = self.orphans(&w).await?;
         seen.unrecorded = self.unrecorded().await?;
         seen.orphaned = self.orphaned().await?;
         seen.kept_dirs = self.work_dirs_kept();
+        seen.left_dirs = self.work_dirs_left(&self.listed().await?);
         seen.notices_failing = self.notices_failing(&self.settings().await?).await?;
         seen.owner_chat_failed = self.chat_failed(&self.settings().await?).await?;
-        seen.kills = self.kills(self.now() - doctor::KILL_SHOWN, self.now());
+        let now = self.now();
+        match self.host.memguard().kills(now - memguard::KILL_SHOWN, now, self.clock.offset_min(now)) {
+            Ok(kills) => seen.kills = kills,
+            Err(why) => seen.kills_unread = Some(why),
+        }
         let dead = self.engine.dead_letters(factorium_domain::tracker::TRACKER).await?;
         if !dead.is_empty() {
             seen.dead_letters.push((factorium_domain::tracker::TRACKER.into(), dead.len()));
         }
+        // Boxed: its future, inline, would grow every tick's past a scenario thread's stack.
+        seen.goals = Box::pin(self.standings(false)).await?;
         Ok(seen)
-    }
-
-    /// Each ready issue no worker holds, of a listed checkout, as the
-    /// daemon's next start reads it (claims are read, not cleared): whether
-    /// it waits for a blocker or a claim, and why the kit cannot start it.
-    async fn ready_seen(&self) -> Answer<Vec<doctor::ReadySeen>> {
-        let mut ready = Vec::new();
-        for r in self.rows(tracker::untaken()).await? {
-            if self.checkout(&r.checkout).await.is_err() {
-                continue;
-            }
-            let i = self.issue(&r.checkout, r.number).await?;
-            let waits = i.claim.is_some() || !self.blockers(&i).await?.iter().all(|w| w.met.is_some());
-            // As the daemon's next start does, any pick refused holds it.
-            let kit = match waits {
-                true => None,
-                false => self.choice(&r.checkout, &i.on).await.err().map(|e| e.message),
-            };
-            ready.push(doctor::ReadySeen { issue: format!("{}#{}", r.checkout, r.number), waits, kit });
-        }
-        Ok(ready)
-    }
-
-    /// Each checkout at its cap (`workers_per_checkout`) that holds ready
-    /// issues: its live workers, the cap, and those issues (none urgent or
-    /// starting ahead, none waiting for a blocker, its time or a claim), in
-    /// the order they start.
-    async fn capped(&self, ready: &[doctor::ReadySeen], cap: u64) -> Answer<Vec<Value>> {
-        let workers = self.live_workers().await?;
-        let live = admission::live(workers.iter().map(|w| w.checkout.as_str()));
-        let mut held = std::collections::BTreeMap::<String, Vec<String>>::new();
-        for r in admission::order(self.rows(tracker::untaken()).await?, std::iter::empty()) {
-            let issue = format!("{}#{}", r.checkout, r.number);
-            let waits = ready.iter().find(|s| s.issue == issue).is_none_or(|s| s.waits);
-            if !waits && admission::capped(&live, &r, cap) {
-                held.entry(r.checkout).or_default().push(issue);
-            }
-        }
-        let at = |c: &str| live.get(c).copied().unwrap_or(0);
-        Ok(held
-            .into_iter()
-            .map(|(c, waiting)| json!({ "checkout": c, "live": at(&c), "cap": cap, "waiting": waiting }))
-            .collect())
     }
 
     /// Every issue that waits for a person, oldest wait first: its title,
@@ -205,8 +182,11 @@ impl App {
     /// the watch's reports, which this marks seen.
     pub(crate) async fn doctor_view(&self) -> Answer {
         // Boxed: a scenario polls doctor beside a gate on one thread's stack.
-        let seen = Box::pin(self.seen()).await?;
+        let load = self.load().await?;
+        let seen = Box::pin(self.seen(&load)).await?;
         let settings = self.settings().await?;
+        let reading = load.reading();
+        let verdicts = self.verdicts(&self.live_workers().await?, &settings, &reading, Until::All).await?;
         let inbox = self.inbox();
         let notices = self.state::<factorium_domain::notice::NoticeLog>(factorium_domain::notice::notices_id()).await?;
         let findings = doctor::findings(&seen, &settings, self.now());
@@ -222,21 +202,19 @@ impl App {
         if let Some(last) = w.reports.last() {
             self.submit::<watch::SeeHuman>(watch::Seen { round: last.round }).await?;
         }
-        let unstarted = doctor::unstarted(&seen, &settings, self.now());
+        let unstarted: Vec<&String> = verdicts.unstarted().into_iter().map(|r| &r.why).collect();
         let holds: Vec<_> =
             seen.lines.iter().filter_map(|l| Some((l.checkout.clone(), l.line.held.clone()?))).collect();
         let parked: Vec<Value> = (seen.waiting.iter().filter(|w| !w.parked.is_empty()))
             .map(|w| json!({ "worker": w.worker, "issue": w.issue, "why": w.why, "waits_for": w.parked }))
             .collect();
         // Ready issues no worker holds, not to start before their time.
-        let mut timed = Vec::new();
-        for r in self.rows(tracker::untaken()).await? {
-            let i = self.issue(&r.checkout, r.number).await?;
-            if let Some(at) = i.not_before.filter(|at| *at > self.now()) {
-                let issue = format!("{}#{}", r.checkout, r.number);
-                timed.push(json!({ "issue": issue, "until": at, "utc": factorium_domain::when::utc(at) }));
-            }
-        }
+        let timed: Vec<Value> = (verdicts.timed())
+            .map(|(issue, at)| json!({ "issue": issue, "until": at, "utc": factorium_domain::when::utc(at) }))
+            .collect();
+        let ready: Vec<Value> = (verdicts.all.iter())
+            .map(|v| json!({ "issue": v.ready.issue(), "urgent": v.ready.row.urgent, "holds": v.holds }))
+            .collect();
         let limited: Vec<Value> = (seen.waiting.iter())
             .filter_map(|w| Some(json!({ "worker": w.worker, "issue": w.issue, "why": w.why, "until": w.limited? })))
             .collect();
@@ -253,7 +231,7 @@ impl App {
             let line = seen.landing.iter().filter(|o| o.checkout == l.checkout);
             let place = line.clone().position(|o| o.worker == l.worker).map_or(0, |i| i + 1);
             let issue = format!("{}#{}", l.checkout, l.number);
-            let stacked = self.stacked(&l.checkout, &l.worker, &seen.queue).await?;
+            let stacked = self.stacked(&l.checkout, &l.worker, &seen.heavy.queue).await?;
             landing.push(json!({ "worker": l.worker, "issue": issue, "place": place, "of": line.count(), "urgent": l.urgent, "stack": stacked }));
         }
         let idle: Vec<Value> =
@@ -266,29 +244,42 @@ impl App {
                 Some(json!({ "checkout": l.checkout, "issue": issue, "until": until, "utc": utc, "left_s": (until - now) / 1000 }))
             })
             .collect();
+        let moving: Vec<Value> = (seen.lines.iter())
+            .flat_map(|l| l.moving.iter().map(|m| (&l.checkout, m)))
+            .map(|(checkout, m)| {
+                let (since, utc) = (m.since, factorium_domain::when::utc(m.since));
+                json!({ "checkout": checkout, "move": m.mv, "phase": m.phase, "since": since, "utc": utc, "holder": m.holder })
+            })
+            .collect();
         let promoted: Vec<Value> = (seen.lines.iter().filter(|l| l.line.promoted.is_some()))
             .map(|l| json!({ "checkout": l.checkout, "tip": l.line.promoted, "gated": l.line.gated }))
             .collect();
         let mut view = json!({
             // Each entry, and the resource it waits for, down or its slots all held, if one is.
-            "heavy": seen.queue.entries.iter().map(|e| {
+            "heavy": seen.heavy.queue.entries.iter().map(|e| {
                 let mut v = json!(e);
-                v["waits_for"] = json!(seen.queue.down_for(e).map(|(name, _)| name).or(seen.queue.full_for(e)));
+                v["waits_for"] = json!(seen.heavy.queue.down_for(e).map(|(name, _)| name).or(seen.heavy.queue.full_for(e)));
                 v
             }).collect::<Vec<_>>(),
             // Each resource a heavy entry holds or waits for: its holder (since, until it
             // declared) and those waiting for it, in the order they start: each one's declared hold, its
             // window, and why it is not next.
-            "resources": seen.queue.resources(self.now(), settings.order()),
+            "resources": seen.heavy.queue.resources(self.now(), settings.order()),
             // Each checkout's last idle run that ended green or red.
             "idle": idle,
             // Each checkout's last promotion: its tip, and how its gate ran ("slow steps only, tip
             // gated green by <issue>'s landing", or "fast gate and slow steps").
             "promoted": promoted,
+            // Each checkout's promotion and cut in flight, as its lock says: its phase (`gating`, `listing`
+            // its mutants, `pushing`, `finishing` a cut's tag, install and proof), since when (ms, UTC), and
+            // who holds it. One waiting its turn in the heavy queue is not in flight.
+            "moving": moving,
+            // Each open goal, a line each, as `goal list` answers it (docs/adr/0069).
+            "goals": App::goals_view(&seen.goals),
             "findings": findings,
             // Findings the watch's rounds did not end, each with its last report.
             "unresolved": unresolved,
-            "human": seen.human,
+            "human": w.reports.iter().filter(|r| r.round > w.seen).filter_map(|r| r.human.clone()).collect::<Vec<_>>(),
             // Issues waiting for a person, oldest first: answer each with
             // `issue ready` (do it), `issue close` (don't), or `issue comment` then `ready`.
             "asks": self.asks().await?,
@@ -297,9 +288,9 @@ impl App {
             // What goes to the owner on Feishu (docs/adr/0040): to whom, or why nothing is sent; how many were
             // sent, what fails to, and the last digest and the next.
             "notices": self.notices_view(&settings, &notices, &inbox),
-            // What waits in lightbox for the owner's eyes (docs/adr/0055): each project, its pictures, since when, the
-            // reviews agents wait on, and whether it is quiet; or why it is unread. When the next inbox card is due.
-            "reviews": self.reviews_view(&settings, self.next_digest(&settings, &notices), &inbox),
+            // What is new to the owner in lightbox (docs/adr/0055), a project each, and the reviews agents wait on;
+            // or why it is unread. When the next inbox card is due.
+            "reviews": self.reviews_view(self.next_digest(&settings, &notices), &inbox),
             // The owner chat (docs/adr/0042): its directory, or why it is off; each chat's session, its terminal, messages
             // waiting and turn running since; what the turns of the last day took (ms, tokens); its last failure.
             "owner_chat": self.chat_view(&settings).await?,
@@ -315,18 +306,23 @@ impl App {
             "landing": landing,
             // Waiting workers the watch parked behind what their issues wait for, not yet met.
             "parked": parked,
-            // Each checkout at its cap of live workers (`workers_per_checkout`, those in landing among them),
-            // with the ready issues waiting for one of them to end; an urgent one is not held.
-            "capped": self.capped(&seen.ready, settings.get(factorium_domain::settings::Setting::WorkersPerCheckout)).await?,
+            // Each checkout at its cap of live workers (`workers_per_checkout`, those in landing and those parked
+            // among them), with the ready issues waiting for one of them to end; an urgent one is not held, nor
+            // one a parked worker of its checkout waits for (it starts past the cap).
+            "capped": verdicts.capped(),
+            // Each ready issue no worker holds, of a listed checkout, in the order the tick starts them, and what
+            // holds it (`holds`, each its `kind`: claim, blocker, not before, window (idle work's issue outside `tasks_window`, naming when it opens; no finding), cap, kit, role, memory, disk; and
+            // `why`): none, it may start now.
+            "ready": ready,
             // Ready issues parked until their time (ms, and in UTC): none starts before it.
             "not_before": timed,
             // Waiting workers parked until their engine's limit resets, until when (ms).
             "limited": limited,
-            "reading": seen.reading,
+            "reading": reading,
             // The daemon's last tick past half the hang bound: when, how long, its longest step (one a
             // failing tick failed in is `<step> (failed)`), its `error` if it failed, and the
             // quick ticks in a row since (a finding until five).
-            "slow_tick": seen.daemon.slow,
+            "slow_tick": seen.daemon.kept.slow,
             // Working workers waiting on a long command of their own, as they declared, until when (ms).
             "waiting": declared,
             "watch": { "terminal": w.terminal, "round": w.round, "episodes": w.episodes.len() },

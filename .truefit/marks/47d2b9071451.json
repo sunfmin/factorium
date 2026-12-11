@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Adds to [ADR 0016](0016-a-checkout-runs-at-most-workers-per-checkout.md)",
+  "source": "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-for.md:3",
+  "why": "the ADR's status line and its context: what happened, not what the system promises"
+}

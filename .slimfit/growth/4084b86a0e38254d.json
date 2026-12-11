@@ -1,0 +1,10 @@
+{
+  "tree": "4e2ed955361090c0ae1a6bdbb3b277e127894bdd+16eeabc9a5a240a2",
+  "lines": 1069,
+  "serves": "factorium#775",
+  "considered": "Reused: the watch's episodes and rounds, the notices' outbox and keys, Line::apply for which cut held a landing, spent's timed event reader, the issues' waits; spent's times were weighed for the pace and not used, as they sum every attempt, not a landing's",
+  "reviewer": "codex:01a2538e-47a9-7981-853a-db874b65dcbc:default",
+  "author": "claude-code:7bbff8e5-c517-50c0-8791-71375aa9ab9a:opus",
+  "cut": "In crates/factorium/src/goals.rs, share one filtered traversal between goal_list and open_goals, and use goals_view to render both CLI and doctor rows. In crates/domain/src/goal.rs, flatten the existing Kept struct into Goal as well as Standing so Goal::read can clone just the metadata while preserving the JSON fields, merge Finished and Unlanded into one Closed variant using the finished flag already carried by DonePart, and have Facts::ahead count directly from unmet without collecting an intermediate vector. These cuts are based on the supplied diff because repository access was unavailable.",
+  "answer": "All made: goal_list and doctor share App::standings and goals_view; Goal and Standing both flatten Kept; Finished and Unlanded are one Closed with finished; ahead counts from unmet directly"
+}

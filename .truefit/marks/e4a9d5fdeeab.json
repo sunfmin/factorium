@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A Flux nightly reaches every checkout pinning Flux as one issue each, as soon as the host installs it, whether or not a landing is waiting.",
+  "source": "docs/adr/0054-the-installed-flux-is-followed-at-its-rev.md:38"
+}

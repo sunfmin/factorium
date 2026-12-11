@@ -4,6 +4,9 @@
 
 use jiff::Timestamp;
 
+/// A day, ms.
+pub const DAY: i64 = 24 * 60 * 60 * 1000;
+
 /// `s` as ms since the epoch: RFC 3339 with its offset (`Z` or `±HH:MM`;
 /// a space may stand for the `T`, and a fraction finer than a ms is
 /// dropped), or a bare count of ms; either within years -9999 to 9999.
@@ -44,16 +47,9 @@ pub fn minute_of_day(t: &str) -> Option<u32> {
 /// The latest time (ms) at or before `now` that is `minute` of the day on a
 /// clock `offset` seconds ahead of UTC.
 pub fn last_at(now: i64, offset: i64, minute: u32) -> i64 {
-    const DAY: i64 = 24 * 60 * 60 * 1000;
     let local = now + offset * 1000;
     let at = local.div_euclid(DAY) * DAY + i64::from(minute) * 60_000;
     (if at > local { at - DAY } else { at }) - offset * 1000
-}
-
-/// The day of the week `ms` is on a clock `offset` seconds ahead of UTC: 0 Sunday, 1 Monday, … 6 Saturday.
-pub fn weekday(ms: i64, offset: i64) -> i64 {
-    const DAY: i64 = 24 * 60 * 60 * 1000;
-    ((ms + offset * 1000).div_euclid(DAY) + 4).rem_euclid(7)
 }
 
 /// The first time (ms), from a day before `now` on, that a clock `offset`
@@ -61,7 +57,6 @@ pub fn weekday(ms: i64, offset: i64) -> i64 {
 /// of this year or the next, where given, else on any day; `None` for a
 /// date no year has.
 pub fn next_wall(now: i64, offset: i64, date: Option<(u8, u8)>, minute: u32) -> Option<i64> {
-    const DAY: i64 = 24 * 60 * 60 * 1000;
     let Some((month, day)) = date else {
         let at = last_at(now, offset, minute);
         return Some(if at < now { at + DAY } else { at });
@@ -90,9 +85,8 @@ pub fn local(ms: i64, offset: i64) -> String {
 /// is refused.
 pub fn window(s: &str) -> Result<(u32, u32), String> {
     let bad = || format!("`{s}` is no window such as `22:00-07:00`: two times of day, HH:MM, that differ");
-    let minute = minute_of_day;
     let (from, to) = s.split_once('-').ok_or_else(bad)?;
-    match (minute(from), minute(to)) {
+    match (minute_of_day(from), minute_of_day(to)) {
         (Some(from), Some(to)) if from != to => Ok((from, to)),
         _ => Err(bad()),
     }

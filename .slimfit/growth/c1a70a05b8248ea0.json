@@ -1,0 +1,10 @@
+{
+  "tree": "16c12bb5e81076dcca7b1a11330e754da4c9a944+d1fba762150c532c",
+  "lines": 31,
+  "serves": "factorium#698",
+  "considered": "the existing queue (QueueNotices, Notices::unsent) reused for every send instead of a second queue; send_once, send_queued and show deleted; the outbox's flush_beside (an app of its own over the store, beside the ticks) followed rather than a new runner",
+  "reviewer": "codex:01a24e6d-716e-7c72-a29a-0318723cc3cf:default",
+  "author": "claude-code:05486133-3c2a-5201-ba99-ff8967f514e4:opus",
+  "cut": "In crates/domain/src/notice.rs and crates/factorium/src/notices.rs, delete Key::thread and extract the follow’s answer once per queued notice for both the skip and failure checks. In crates/factorium/src/notices.rs, take the sole completed sender result directly instead of merging its fields into an empty Called, and submit QueueReplace with notice::Show at the two call sites to remove App::replace.",
+  "answer": "made all three cuts (commit 'the reviewer's cuts')"
+}

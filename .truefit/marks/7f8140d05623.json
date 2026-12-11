@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/factorium/src/lib.rs was changed by 3 fixes in 180 days, and no registered promise's check covers it",
+  "why": "lib.rs's share of each fix is wiring, no step of its own: it registers the commands (ClaimIssue/UnclaimIssue; OweComment, SeeComments, ShowMessages) and hands the engine's clock to what runs beside it. The promises they keep are where those commands are: one claim at a time is the worktrees model's (covers domain/issue.rs ClaimIssue, issues.rs App::claimed), a comment never lost and idle work's limit on the app's clock are kept by tests (idle_work_past_its_limit_ends_red_with_its_tail)"
+}

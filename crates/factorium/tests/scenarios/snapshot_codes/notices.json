@@ -40,6 +40,7 @@
     "heard": ["e1"],
     "heard_until": 1000,
     "follows": { "om_ask": { "issue": "web#1", "message_id": "om_ask", "from": 3, "at": 1000 } },
-    "queued": { "tell:s1/001": { "Tell": { "session": "s1", "text": "more", "question": false, "part": 1, "of": 2 } } }
+    "queued": { "tell:s1/001": { "Tell": { "session": "s1", "text": "more", "question": false, "part": 1, "of": 2 } } },
+    "replacing": { "ask:web#1@1000": { "Outcome": { "status": "ready", "by": "owner", "at": 1300, "reason": "picked" } } }
   }
 }

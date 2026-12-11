@@ -1,0 +1,24 @@
+{
+  "commit": "dd6a7bb81b2aa63d65f50234e3dbde914bd866dc",
+  "date": "2026-12-10",
+  "inputs": "6599e1d6a99826305e3c2dd5b8e627757ca83bae8749d7790f319a78f9ead2ff",
+  "result": "passes",
+  "traces": {
+    "accept": [
+      {
+        "breaks": null,
+        "file": ".truefit/traces/heavy-short/accept/short-passes-a-full-line.jsonl",
+        "result": "allowed",
+        "step": null
+      }
+    ],
+    "reject": [
+      {
+        "breaks": "ShortAtOnce",
+        "file": ".truefit/traces/heavy-short/reject/short-waits-its-turn.jsonl",
+        "result": "disallowed",
+        "step": 4
+      }
+    ]
+  }
+}

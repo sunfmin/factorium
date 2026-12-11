@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The host runs a memory guard of its own, a root job outside factorium (orca-studio.memguard): every 10 s, once the memory used passes its bound (61440 MB of 64 GiB), it kills the largest process and says so through `logger`, a line naming 杀掉.",
+  "source": "docs/adr/0056-a-red-names-the-host-s-memory-guard-s-kills.md:7"
+}

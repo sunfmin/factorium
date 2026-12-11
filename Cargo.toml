@@ -12,12 +12,12 @@ repository = "https://github.com/sunfmin/factorium"
 factorium-domain = { path = "crates/domain" }
 factorium-harness = { path = "crates/harness" }
 factorium-host = { path = "crates/host" }
-factum = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
-factum-core = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
-factum-sqlite = { git = "https://github.com/sunfmin/factum", rev = "e79b39732266d79535c62aad05603d8e0d68f41b" }
-agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "aab40db1f0b006cd1ee6f5908e2442ef85502faf" }
+factum = { git = "https://github.com/sunfmin/factum", rev = "10f1d404026324725b79c9d0e0e2068cd76f2d35" }
+factum-core = { git = "https://github.com/sunfmin/factum", rev = "10f1d404026324725b79c9d0e0e2068cd76f2d35" }
+factum-sqlite = { git = "https://github.com/sunfmin/factum", rev = "10f1d404026324725b79c9d0e0e2068cd76f2d35" }
+agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "76eff7822ce4d59794e5386fc5191b5e5df0315a" }
 # The one reader of another command's answer (`agent-cli help compose`): the move pipe.
-agent-cli-runtime = { git = "https://github.com/sunfmin/agent-cli", rev = "aab40db1f0b006cd1ee6f5908e2442ef85502faf", features = ["input"] }
+agent-cli-runtime = { git = "https://github.com/sunfmin/agent-cli", rev = "76eff7822ce4d59794e5386fc5191b5e5df0315a", features = ["input"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v5", "v7", "serde"] }

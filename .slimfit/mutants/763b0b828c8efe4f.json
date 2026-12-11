@@ -1,0 +1,45 @@
+{
+  "tree": "c5f868018c6233f87316373879ea7f7e906de235+d1fba762150c532c",
+  "picker": "codex:01a260f3-0e61-7b03-95b6-a28b31414266:default",
+  "author": "claude-code:706b076c-13b6-561f-b6a3-cf65be475665:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/beside.rs:162:9: replace Work::moves_line -> bool with true",
+        "why": "The slow-removal scenarios keep ticking while deletion is blocked, so they may miss a daemon restart treating that deletion as line work it must collect.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:181:9: replace Work::dir -> Option<&Path> with None",
+        "why": "Fake Orca drops renamed paths from its listing, so the slow-removal tests may pass even if the sweep loses the original path it needs to protect.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:207:9: replace Dirs::end -> Result<(), String> with Ok(())",
+        "why": "The blocked-removal scenarios exercise daemon cleanup, so they may miss a job's own thread reporting success while leaving its worktree or caches behind.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:340:9: replace App::work_dir_done -> Result<(), String> with Ok(())",
+        "why": "Gate and cut completion now call work_dir_ending directly, so those scenarios may pass even if callers of work_dir_done silently skip cleanup.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/daemon.rs:104:9: replace Steps::ended with ()",
+        "why": "The completion tests check outcomes and cleanup, so the new timing entries for recording a gate or cut, saving mtimes, moving caches, and setting the directory aside could disappear unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/kept.rs:728: discard_removes_a_clean_detached_nested_worktree_at_a_proving_commit_in_one_call"
+    ]
+  },
+  "added_lines": 152
+}

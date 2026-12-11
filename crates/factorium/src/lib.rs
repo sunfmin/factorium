@@ -5,6 +5,7 @@
 
 mod accounts;
 mod answers;
+mod apart;
 mod beside;
 mod changes;
 mod daemon;
@@ -14,6 +15,7 @@ mod duplicates;
 mod feishu;
 mod follows;
 mod gate;
+mod goals;
 mod heavy;
 mod idle;
 mod inbox;
@@ -24,7 +26,6 @@ mod line;
 mod listeners;
 mod load;
 mod lock;
-mod memguard;
 mod moved;
 mod needs;
 mod notices;
@@ -59,10 +60,13 @@ use factum_sqlite::SqliteStore;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+pub use apart::Apart;
 pub use daemon::{Tick, handed_lock};
 pub use data::{Data, LineDir};
 pub use duplicates::Distinct;
+pub use factorium_domain::goal::Part;
 pub use factorium_host as host;
+pub use goals::Share;
 pub use heavy::Exclusive;
 pub use session::{Caller, DB_ENV};
 pub use work::Filing;
@@ -79,6 +83,13 @@ pub struct Refusal {
 impl Refusal {
     pub fn new(code: &str, message: impl Into<String>) -> Refusal {
         Refusal { code: code.into(), message: message.into() }
+    }
+}
+
+impl Refusal {
+    /// Whether the store itself failed, or what it holds does not read: no one checkout's error.
+    fn of_store(&self) -> bool {
+        matches!(self.code.as_str(), "store" | "bad_state" | "bad_row")
     }
 }
 
@@ -132,8 +143,8 @@ pub fn store(db: &agent_help::Db, var: impl Fn(&str) -> Option<std::ffi::OsStrin
 /// command is registered here, beside the engine (docs/adr/0001).
 fn model() -> Model {
     use factorium_domain::{
-        checkout, daemon, decided, gate, health, heavy, idle, issue, kit, line, notice, outbox, owner_chat, settings,
-        stack, tracker, watch, worker,
+        checkout, daemon, decided, gate, goal, health, heavy, idle, issue, kit, line, notice, outbox, owner_chat,
+        settings, stack, tracker, watch, worker,
     };
     Model::new()
         .aggregate::<checkout::Checkouts>()
@@ -144,8 +155,6 @@ fn model() -> Model {
         .aggregate::<issue::Issues>()
         .command::<issue::OpenIssue>()
         .command::<issue::EditIssue>()
-        .command::<issue::NameIssueRole>()
-        .command::<issue::MarkUrgent>()
         .command::<issue::BlockIssue>()
         .command::<issue::WaitForHuman>()
         .command::<issue::ReadyIssue>()
@@ -162,6 +171,7 @@ fn model() -> Model {
         .aggregate::<worker::Workers>()
         .command::<worker::StartWorker>()
         .command::<worker::AskLanding>()
+        .command::<worker::NoteDoneRefused>()
         .command::<worker::AskFinish>()
         .command::<worker::RedLanding>()
         .command::<worker::GreenLanding>()
@@ -175,15 +185,25 @@ fn model() -> Model {
         .command::<worker::NoteSpent>()
         .command::<worker::NoteRoleTold>()
         .command::<worker::DeclareWait>()
+        .command::<worker::OweComment>()
+        .command::<worker::SeeComments>()
         .command::<health::Observe>()
         .aggregate::<gate::Gates>()
         .command::<gate::RecordGate>()
+        .aggregate::<goal::GoalList>()
+        .command::<goal::AddGoal>()
+        .command::<goal::EditGoal>()
+        .command::<goal::PutIssues>()
+        .command::<goal::TakeIssues>()
+        .command::<goal::DropGoal>()
         .aggregate::<line::Lines>()
         .command::<line::RecordLanding>()
         .command::<line::Promote>()
         .command::<line::RecordCut>()
         .command::<line::HoldLandings>()
         .command::<line::AwaitMutants>()
+        .command::<line::RecordListing>()
+        .command::<line::RecordMerge>()
         .aggregate::<stack::Stacks>()
         .command::<stack::StackLanding>()
         .command::<stack::GreenLayer>()
@@ -226,6 +246,7 @@ fn model() -> Model {
         .aggregate::<outbox::Outboxes>()
         .command::<outbox::GiveMessage>()
         .command::<outbox::TryMessage>()
+        .command::<outbox::ShowMessages>()
         .command::<outbox::HoldTakenMessages>()
         .aggregate::<notice::NoticeLog>()
         .command::<notice::RecordSent>()
@@ -236,6 +257,7 @@ fn model() -> Model {
         .command::<notice::RecordListening>()
         .command::<notice::RecordFollow>()
         .command::<notice::QueueNotices>()
+        .command::<notice::QueueReplace>()
         .aggregate::<owner_chat::OwnerChat>()
         .command::<owner_chat::KeepSaid>()
         .command::<owner_chat::StartTurn>()
@@ -276,12 +298,15 @@ struct Memory {
     /// branch head then, not checked again until one of them moves (factorium#307). An entry
     /// is never wrong, so none is taken out: one per worker that waited, in this process.
     merges: std::collections::BTreeMap<Uuid, (String, String)>,
-    /// Each checkout's proving tip slimfit found owes no record of its mutants: a promotion
-    /// waiting its turn does not ask again of the same tip.
-    owes_none: std::collections::BTreeMap<String, String>,
+    /// Each checkout's proving tip whose mutants' listing a promotion went on past: slimfit found
+    /// it owes no record, or its listing failed. A promotion waiting its turn does not list the
+    /// same tip again.
+    listed: std::collections::BTreeMap<String, String>,
     /// Each checkout whose fetch by the lines' pass failed, and why: its moves that read a tip
     /// are refused so.
     unfetched: std::collections::BTreeMap<String, String>,
+    /// When the lines' pass last fetched each checkout whose line has no work (ms).
+    quiet_fetched: std::collections::BTreeMap<String, i64>,
     /// The listeners for the owner's answers on Feishu, by the event each hears ([`listeners`]).
     listeners: std::collections::BTreeMap<&'static str, listeners::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).

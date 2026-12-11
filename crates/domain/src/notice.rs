@@ -1,7 +1,7 @@
 //! A notice: what factorium sends the owner, wherever he is — an issue that
 //! waits for him (an ask), the owner's part of a watch report (a human
 //! item), a part of the daily digest of Decided records, the pictures waiting for
-//! his eyes in lightbox (an inbox card, a look), or a part of what a session of his
+//! his eyes in lightbox (an inbox card, a look), a goal done or not moving, or a part of what a session of his
 //! control center said to him (a tell), a reply in a
 //! message's thread, a tap's answer — each named by its [`Key`], and the
 //! record of each one sent, or failing, so that none is sent twice (ADRs 0040,
@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::command;
 use crate::issue::{Asker, IssueEvent, IssueRef, Status};
+use crate::watch::Found;
 
 /// An issue waiting for the owner, as it was when it started to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +96,14 @@ pub struct Reply {
     pub markdown: bool,
 }
 
+/// A reaction `emoji` (an `emoji_type`, e.g. `OnIt`) put on message `to`: the owner chat's
+/// mark that his message was taken (ADR 0042).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct React {
+    pub to: String,
+    pub emoji: String,
+}
+
 /// A tap answered through its token: its card replaced at once by `card`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tap {
@@ -102,7 +111,8 @@ pub struct Tap {
     pub card: serde_json::Value,
 }
 
-/// What factorium sends the owner, each once under its [`Key`]: a card, a reply, a tap's answer.
+/// What factorium sends the owner, each once under its [`Key`]: a card, a reply, a tap's answer,
+/// a reaction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Notice {
     Ask(Ask),
@@ -111,17 +121,21 @@ pub enum Notice {
     Tell(Tell),
     Reply(Reply),
     Tap(Tap),
-    /// The daily card of what waits in lightbox (ADR 0055).
+    /// A reaction on one of the owner's messages.
+    React(React),
+    /// The daily card of what is new to the owner in lightbox (ADR 0055).
     Inbox(crate::inbox::Inbox),
     /// A review an agent waits on, sent at once (ADR 0055).
     Look(crate::inbox::Look),
+    /// A goal done, or not moving (ADR 0069).
+    Goal(crate::goal::Told),
 }
 
 impl Notice {
     /// Whether it is a card the owner may tap or quote: an ask, a human item, a digest's part, a
-    /// tell, an inbox card, a look.
+    /// tell, an inbox card, a look, a goal.
     pub fn card(&self) -> bool {
-        !matches!(self, Notice::Reply(_) | Notice::Tap(_))
+        !matches!(self, Notice::Reply(_) | Notice::Tap(_) | Notice::React(_))
     }
 }
 
@@ -144,6 +158,8 @@ pub enum Key {
     Chat { to: String, part: usize },
     /// The acknowledgement of the owner's answer `id`: a tap's, or a message's reply.
     Ack(String),
+    /// The reaction on the owner's message `.0`, kept for his chat.
+    React(String),
     /// The replacement of `.0`'s card, apart from its send.
     Settled(Box<Key>),
     /// Listener `event`'s readiness, or the listing of the owner's chat (`listing`).
@@ -152,6 +168,10 @@ pub enum Key {
     Inbox(i64),
     /// The look at review `.0`, an agent waiting on it.
     Look(u64),
+    /// Goal `goal` done, with the issues put in it until then (`puts` of them).
+    GoalDone { goal: u64, puts: u64 },
+    /// Goal `goal` not moving since `since` (ms).
+    GoalStuck { goal: u64, since: i64 },
     /// A key of a kind this code does not know.
     Other(String),
 }
@@ -175,10 +195,17 @@ impl Key {
             "human" => Key::Human(rest.parse().ok()?),
             "inbox" => Key::Inbox(rest.parse().ok()?),
             "look" => Key::Look(rest.parse().ok()?),
+            "goal-done" => rest
+                .split_once('/')
+                .and_then(|(g, n)| Some(Key::GoalDone { goal: g.parse().ok()?, puts: n.parse().ok()? }))?,
+            "goal-stuck" => rest
+                .split_once('@')
+                .and_then(|(g, s)| Some(Key::GoalStuck { goal: g.parse().ok()?, since: s.parse().ok()? }))?,
             "digest" => parted().and_then(|(u, part)| Some(Key::Digest { until: u.parse().ok()?, part }))?,
             "tell" => parted().map(|(id, part)| Key::Tell { id, part })?,
             "chat" => parted().map(|(to, part)| Key::Chat { to, part })?,
             "ack" => Key::Ack(rest.into()),
+            "react" => Key::React(rest.into()),
             "listen" => Key::Listen(rest.into()),
             "follow" => {
                 let (answer, part) = rest.rsplit_once('/')?;
@@ -212,10 +239,13 @@ impl std::fmt::Display for Key {
             Key::Follow { answer, part } => write!(f, "follow:{answer}/{}", crate::named(part)),
             Key::Chat { to, part } => write!(f, "chat:{to}/{part}"),
             Key::Ack(id) => write!(f, "ack:{id}"),
+            Key::React(id) => write!(f, "react:{id}"),
             Key::Settled(k) => write!(f, "{k} settled"),
             Key::Listen(event) => write!(f, "listen:{event}"),
             Key::Inbox(slot) => write!(f, "inbox:{slot}"),
             Key::Look(review) => write!(f, "look:{review}"),
+            Key::GoalDone { goal, puts } => write!(f, "goal-done:{goal}/{puts}"),
+            Key::GoalStuck { goal, since } => write!(f, "goal-stuck:{goal}@{since}"),
             Key::Other(text) => f.write_str(text),
         }
     }
@@ -311,8 +341,10 @@ pub struct Notices {
     /// Each answer followed on its issue (ADR 0043), by the answer's id; its replies are sent
     /// under [`Key::Follow`].
     pub follows: BTreeMap<String, crate::follow::Follow>,
-    /// Each notice queued, whose text nothing reads again (a tell, a reply): sent once `sent` holds it.
+    /// Each notice queued, to be sent beside the ticks: sent once `sent` holds it.
     pub queued: BTreeMap<Key, Notice>,
+    /// Each card's replacement queued, by its card's key: made once its `sent`'s `shown` holds it.
+    pub replacing: BTreeMap<Key, Shown>,
 }
 
 impl Notices {
@@ -327,9 +359,22 @@ impl Notices {
         (0..c.parts).filter(|&part| !self.sent.contains_key(&Key::Digest { until: c.until, part })).collect()
     }
 
+    /// Whether the notice `key` names was queued or sent.
+    pub fn knows(&self, key: &Key) -> bool {
+        self.queued.contains_key(key) || self.sent.contains_key(key)
+    }
+
     /// The notices queued and not sent yet, in their keys' order.
     pub fn unsent(&self) -> impl Iterator<Item = (&Key, &Notice)> {
         self.queued.iter().filter(|(k, _)| !self.sent.contains_key(*k))
+    }
+
+    /// The cards' replacements queued and not made yet, in their keys' order: each card's key,
+    /// the card as sent, and what it is to show.
+    pub fn unshown(&self) -> impl Iterator<Item = (&Key, &Sent, &Shown)> {
+        self.replacing.iter().filter_map(|(k, shown)| {
+            self.sent.get(k).filter(|s| s.shown.as_ref() != Some(shown)).map(|s| (k, s, shown))
+        })
     }
 
     /// The tell message `id` is, if one is.
@@ -390,6 +435,8 @@ pub enum NoticeEvent {
         key: Key,
         notice: Notice,
     },
+    /// A card's replacement queued, to be made.
+    ReplaceQueued(Show),
 }
 
 pub struct NoticeLog;
@@ -439,6 +486,9 @@ impl Aggregate for NoticeLog {
             }
             NoticeEvent::Queued { key, notice } => {
                 s.queued.insert(key, notice);
+            }
+            NoticeEvent::ReplaceQueued(Show { key, shown }) => {
+                s.replacing.insert(key, shown);
             }
         }
     }
@@ -643,3 +693,43 @@ command!(QueueNotices, "notice.queue", NoticeLog, Queue, |_p| notices_id(), |s, 
     let new = p.parts.iter().filter(|(k, _)| !s.queued.contains_key(k) && !s.sent.contains_key(k));
     Ok(new.map(|(key, notice)| NoticeEvent::Queued { key: key.clone(), notice: notice.clone() }).collect())
 });
+
+// A card's replacement to queue: made by `Notices::unshown`'s reader, once.
+command!(QueueReplace, "notice.replace", NoticeLog, Show, |_p| notices_id(), |s, p, now| {
+    let shows = |sh: Option<&Shown>| sh == Some(&p.shown);
+    let due = s.sent.get(&p.key).is_some_and(|sent| !shows(sent.shown.as_ref())) && !shows(s.replacing.get(&p.key));
+    crate::only(due, NoticeEvent::ReplaceQueued(p.clone()))
+});
+
+/// Doctor's finding of each of `failing` past its bound: a notice that has
+/// not gone out, or a listener that has not been ready.
+pub fn findings(failing: &BTreeMap<Key, Failing>, s: &crate::settings::Settings, now: i64, f: &mut Vec<Found>) {
+    use crate::settings::Time;
+    for (key, failing) in failing {
+        let (min, listener) = ((now - failing.since) / 60_000, key.listener());
+        if now - failing.since < s.ms(if listener { Time::ListenBound } else { Time::NoticeBound }) {
+            continue;
+        }
+        let (what, fix) = match listener {
+            true => (
+                format!(
+                    "the owner's answers on Feishu are not heard: {key} has not been ready for {min} min; lark-cli \
+                     said: {}",
+                    failing.said
+                ),
+                "do what lark-cli said (its login: `lark-cli auth status`; another consumer of the same event, which \
+                 Feishu allows one of: `lark-cli event status`); each tick starts it again. Until it runs, the owner's \
+                 taps fail in his client and his replies are listed from his chat once it does",
+            ),
+            false => (
+                format!(
+                    "the notice {key} to the owner has failed for {min} min, {} tries; lark-cli answered: {}",
+                    failing.tries, failing.said
+                ),
+                "do what lark-cli's answer says (its login: `lark-cli auth status`; the owner's open_id: the setting \
+                 `feishu_owner`); each tick tries it again",
+            ),
+        };
+        f.push(Found::new(format!("notice:{key}"), what, fix));
+    }
+}

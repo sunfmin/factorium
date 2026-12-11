@@ -1,0 +1,49 @@
+{
+  "tip": "d2cd08a9369039bd5fd4fbddbd9e215f8c08a539",
+  "from": "05b344995dcb294c81ac88f1d0db8ee638e5d846",
+  "pool": 82,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/probe.rs:54:9: replace App::probe_resources -> Answer<Vec<Value>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:72:9: replace App::waits_unseen -> Answer<bool> with Answer::from(true)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:413:36: replace + with * in Down::failed_again",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy/seen.rs:54:9: replace Seen::resources with ()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/mutants.rs:50:9: replace App::mutants_first -> Answer<Result<Ticket, Did>> with Answer::new(Ok(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/probe.rs:92:61: replace && with || in App::probe_resources",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/mutants.rs:70:5: replace unlisted -> Found with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:72:9: replace App::waits_unseen -> Answer<bool> with Answer::from(false)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/mutants.rs:68:78: replace == with != in App::mutants_first",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:418:9: replace Down::repair_due -> bool with true",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

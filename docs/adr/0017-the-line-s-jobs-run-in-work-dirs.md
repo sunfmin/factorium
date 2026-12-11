@@ -30,9 +30,19 @@ unnamed "Detached HEAD" workspaces.
   as its job's), as rustc's incremental cache holds absolute paths; and a
   file whose content the last job left gets back that job's mtime.
   Cargo's `-Zchecksum-freshness` still read mtimes on the pinned nightly.
+- A job's end in a tick only sets its work dir aside: caches moved out,
+  then renamed into the data directory's `trash` (same volume), its path
+  free at once. Orca's removal, by the identity it listed (a work dir made
+  since at the path is another), and the delete run beside the ticks: a
+  25k-file `.build` held a tick 58 s. What a failed one leaves, the sweep
+  removes.
 - Each tick, the daemon removes a work dir whose job no longer runs. One
   holding commits no ref holds (a landing's merge aside) is kept, its
   comment saying so, and doctor names it.
+- A removed work dir's path may come back, no worktree: a process its job
+  left running wrote there. Orca tries 100 paths for a name, so the sweep
+  also removes such a directory, beside where Orca last placed one, when the
+  checkout's git ignores all it holds; doctor names any other.
 - The old clones are retired once, as the daemon starts: each `target`
   becomes its cache.
 - A worker's worktree is commented with its issue. Any other tree a

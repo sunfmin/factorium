@@ -2,8 +2,11 @@
 //! colima said `Running` while `docker info` could not connect, and a gate's red was the first
 //! sign). Each tick runs the probe of each resource that declares one, before the lines ask for
 //! their gates; one failing is down, and the heavy queue passes over what asks for it until a
-//! probe finds it up. Its repair runs beside the ticks, once in a down episode, while no entry
-//! holds it; held, or repaired and still down, it is left to the watch (doctor's finding).
+//! probe finds it up. Its repair runs beside the ticks, once in a down episode, once
+//! [`heavy::PROBES_BEFORE_REPAIR`] probes in a row have failed, while a waiting entry asks for
+//! it ([`heavy::Queue::asking`]) and none holds it; held, or repaired and still down, it is left
+//! to the watch (doctor's finding). With nobody asking it stays down, its probes still counted:
+//! the owner may have turned it off.
 
 use std::time::Duration;
 
@@ -44,7 +47,8 @@ fn shell(dir: &std::path::Path, line: String, limit: Duration) -> impl FnOnce() 
 impl App {
     /// The tick's probes: each declared resource with a probe is probed (but one whose repair
     /// runs), the resources down recorded on the heavy queue, a repair that ended collected, and
-    /// one started for each down resource that has had none in this episode and no holder.
+    /// one started for each down resource that has had none in this episode, enough failed probes
+    /// in a row, an entry waiting for it and no holder.
     /// Answers what changed: down, up, repairing, repaired.
     pub(crate) async fn probe_resources(&self, settings: &Settings) -> Answer<Vec<Value>> {
         let q = self.state::<heavy::Heavy>(heavy::queue_id()).await?;
@@ -77,14 +81,16 @@ impl App {
                     did.push(json!({ "up": name }));
                 }
                 (None, None) => {}
-                (Some(why), Some(d)) => d.why = why,
+                (Some(why), Some(d)) => d.failed_again(why),
                 (Some(why), None) => {
                     did.push(json!({ "down": name, "why": why }));
-                    down.insert(name.clone(), Down { since: now, why, repair: None });
+                    down.insert(name.clone(), Down::new(now, why));
                 }
             }
         }
-        for (name, d) in down.iter_mut().filter(|(name, d)| d.repair.is_none() && q.holders(name).next().is_none()) {
+        let needed = |name: &str| q.asking(name, now).next().is_some() && q.holders(name).next().is_none();
+        let due = |name: &str, d: &Down| d.repair.is_none() && d.repair_due() && needed(name);
+        for (name, d) in down.iter_mut().filter(|(name, d)| due(name, d)) {
             let Some(repair) = settings.resources.get(name).and_then(|r| r.repair.clone()) else { continue };
             self.beside_add(Work::Repair(Repairing(name.clone(), Task::blocking(shell(&home, repair, REPAIR_LIMIT)))));
             d.repair = Some(Repair { at: now, ended: None });

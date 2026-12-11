@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A start shows in the CPU reading only after a while, so the queue started one command per settled reading: 30 s after the last start, or 5 s on an idle CPU.",
+  "source": "docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md:7",
+  "why": "a pointer, the reason or how the measure is taken; the rule itself is the promise accounted"
+}

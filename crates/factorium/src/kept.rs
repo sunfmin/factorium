@@ -159,7 +159,8 @@ impl App {
     }
 
     /// Frees an ended worker's worktree: it goes if `remove` and it holds
-    /// nothing that is nowhere else.
+    /// nothing that is nowhere else, set aside now and removed beside the
+    /// ticks ([`App::tree_ending`]), its branch forgotten once it is.
     pub(crate) async fn release_worker(&self, st: &Started, remove: bool) -> Answer<()> {
         let c = self.checkout(&st.checkout).await?;
         let git = self.host.git(&c.path);
@@ -170,7 +171,10 @@ impl App {
         // A nested worktree holding work holds this one, as its own work does: doctor names it.
         let Ok(free) = free_nested(&git, &c, path) else { return Ok(()) };
         drop_nested(&git, free)?;
-        self.remove_worktree(&git, st.backend.as_deref(), path, &st.branch)
+        // Beside the ticks: a landed worker's `target` may hold 100k files.
+        let ending = self.dirs_on(st.backend.as_deref()).aside(path);
+        let (at, branch) = (path.to_path_buf(), st.branch.clone());
+        self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("orca"))
     }
 
     /// The worktree `issue`'s last attempt kept, holding work that is
@@ -185,16 +189,46 @@ impl App {
         Ok(self.last_started(issue).await?.filter(|st| Path::new(&st.worktree).exists()))
     }
 
+    /// Whether a started worker not ended works in `worktree`: one a start
+    /// just recorded on an issue a close moved meanwhile is, until the
+    /// start's last look ends it. No command abandons such a
+    /// worktree, and doctor names none.
+    pub(crate) async fn worked_in(&self, worktree: &Path) -> Answer<bool> {
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let at = real(worktree);
+        Ok(self.live_workers().await?.iter().any(|w| real(Path::new(&w.worktree)) == at))
+    }
+
+    /// The workers ever recorded started in `worktree`, ended or not.
+    async fn started_in(&self, worktree: &Path) -> Answer<Vec<uuid::Uuid>> {
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let (at, all) = (real(worktree), self.rows(tracker::workers(None, true)).await?);
+        Ok(all.into_iter().filter(|w| real(Path::new(&w.worktree)) == at).map(|w| w.worker).collect())
+    }
+
+    /// Refused while a started worker not ended works in `worktree` ([`App::worked_in`]).
+    async fn unworked(&self, worktree: &Path) -> Answer<()> {
+        if self.worked_in(worktree).await? {
+            let why = format!("a worker not ended works in {}: it ends first", worktree.display());
+            return Err(Refusal::new("worked_in", why));
+        }
+        Ok(())
+    }
+
     /// The worktrees of workers that no open issue's attempt owns: on a
     /// worker's branch, `factorium/<checkout>-<n>-<attempt>`,
     /// of an issue that is closed or this database does not hold, or not its
-    /// last started attempt's (which may resume an older attempt's branch).
+    /// last started attempt's (which may resume an older attempt's branch);
+    /// none a worker not ended works in ([`App::worked_in`]).
     pub(crate) async fn orphaned(&self) -> Answer<Vec<Orphaned>> {
         let mut found = Vec::new();
         for c in self.rows(tracker::listed()).await? {
             let Ok(trees) = self.host.git(&c.path).worktrees() else { continue };
             for (path, branch) in trees {
                 let Some(w) = branch.as_deref().and_then(|b| WorkerBranch::parse(&c.name, b)) else { continue };
+                if self.worked_in(&path).await? {
+                    continue;
+                }
                 let (number, attempt) = (w.number, w.attempt);
                 let issue = self.state::<Issues>(issue_id(&c.name, number)).await?;
                 let name = format!("{}#{number}", c.name);
@@ -261,16 +295,24 @@ impl App {
     /// which a comment says as `why` does (a close's comes first; a closed
     /// issue takes no other), and the worktree goes, with its terminals.
     /// Refused, before anything changes, while a nested worktree in it
-    /// holds work ([`nested`]): that is kept where it is, and named.
+    /// holds work ([`nested`]): that is kept where it is, and named; and,
+    /// before its commit and again before its removal, while a worker not
+    /// ended works in it ([`App::worked_in`]): a start on a closed issue,
+    /// which no claim holds, may record its worker after a discard found it.
+    /// Its removal is refused, too, once a worker was recorded started in it
+    /// since the abandon began, even one ended since: what it made after
+    /// the commit is not kept.
     pub(crate) async fn abandon(&self, c: &Checkout, st: &Started, why: Why<'_>) -> Answer<Abandoned> {
         let (git, path) = (self.host.git(&c.path), Path::new(&st.worktree));
         drop_nested(&git, free_nested(&git, c, path)?)?;
+        let before = self.started_in(path).await?;
         let kept = abandoned(&st.branch);
         let (at, comment) = why.said(st.attempt, &kept);
         if let Why::Close(reason) = why {
             self.note(&st.checkout, st.number, Author::Factorium, &comment).await?;
             self.close(&st.checkout, st.number, reason, true).await?;
         }
+        self.unworked(path).await?;
         let tree = git.at(path);
         if tree.dirty().map_err(fail("git"))? {
             tree.run(&["add", "-A"]).map_err(fail("git"))?;
@@ -280,6 +322,11 @@ impl App {
         let head = tree.sha("HEAD").map_err(fail("git"))?;
         // Forced: an abandon Orca refused before made it, at an ancestor of HEAD.
         git.run(&["branch", "--no-track", "--force", &kept, &head]).map_err(fail("git"))?;
+        self.unworked(path).await?;
+        if self.started_in(path).await? != before {
+            let why = format!("a worker started in {} since its abandon began: run it again", st.worktree);
+            return Err(Refusal::new("started_since", why));
+        }
         self.remove_worktree(&git, st.backend.as_deref(), path, &st.branch)?;
         let open = self.issue(&st.checkout, st.number).await.is_ok_and(|i| i.status != Status::Closed);
         if open && !matches!(why, Why::Close(_)) {
@@ -289,7 +336,8 @@ impl App {
     }
 
     /// Removes a worker's worktree through its backend, with its terminals, then
-    /// whatever git keeps of it and its branch.
+    /// whatever git keeps of it and its branch, now: an abandon's refusal is
+    /// its command's answer.
     fn remove_worktree(&self, git: &Git, backend: Option<&str>, path: &Path, branch: &str) -> Answer<()> {
         self.backend_of(backend).remove(path).map_err(fail("orca"))?;
         git.forget(path, branch);

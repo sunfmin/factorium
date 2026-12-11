@@ -5,11 +5,18 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use factorium::host::{Clock, Followed, Git, Host, ManualClock, Printed, Proc, Programs, Reading, Said};
 use factum::Uuid;
 use serde_json::{Value, json};
+
+#[path = "lightbox.rs"]
+pub mod lightbox;
+use lightbox::FakeLightbox;
+#[path = "rolesmith.rs"]
+pub mod rolesmith;
+use rolesmith::FakeRolesmith;
 
 /// A terminal the stand-in Orca keeps: what started it, what was typed at
 /// it, and what it shows.
@@ -101,6 +108,9 @@ pub struct FakeOrca {
     pub removed: Mutex<Vec<PathBuf>>,
     /// The worktrees it made and holds, by path: the name it shows and the comment it keeps.
     pub made: Mutex<BTreeMap<PathBuf, (String, String)>>,
+    /// Each worktree it made, by its identity: its path and its repo. A worktree moved away
+    /// keeps it, as real Orca's does, and is removed by it.
+    identities: Mutex<BTreeMap<String, (PathBuf, PathBuf)>>,
     /// Orca refuses to open terminals while set.
     pub refuse_open: Mutex<bool>,
     /// Terminals open at their shell's prompt while set, their harness not
@@ -135,14 +145,26 @@ pub struct FakeOrca {
     /// While set, this runs with the worktree when a terminal is asked to
     /// open there, before Orca answers.
     pub while_opening: Mutex<Option<Closing>>,
+    /// While set, this runs with the text when a line is typed at a
+    /// terminal (sent with enter), before Orca types it: what another
+    /// process sees in that time.
+    pub while_sending: Mutex<Option<Closing>>,
     /// While set, this runs with the worktree when one is asked to be
     /// removed, before Orca removes it.
     pub while_removing: Mutex<Option<Closing>>,
+    /// While set, this runs with the worktree when it is asked to be shown
+    /// as a name, before Orca shows it so: what a tick sees in that time.
+    pub while_naming: Mutex<Option<Closing>>,
     /// While set, a `terminal send --wait-submit` that starts no turn (to a
     /// busy agent, one Orca does not see, or one in a dialog) takes this long
     /// before it answers, as real Orca waits its whole window for a turn that
     /// does not start; sends to other terminals are not held up by it.
     pub window: Mutex<Option<std::time::Duration>>,
+    /// While set, such a send waits until it is cleared
+    /// ([`FakeOrca::hold_typing`]): Orca's window held open for as long as
+    /// a test needs, however slow the host.
+    typing_held: Mutex<bool>,
+    typing_released: Condvar,
 }
 
 fn said(ok: bool, out: Value) -> Said {
@@ -154,8 +176,15 @@ fn answer(result: Value) -> Said {
 }
 
 fn error(code: &str) -> Said {
-    said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": code, "message": code } }))
+    error_saying(code, code)
 }
+
+fn error_saying(code: &str, message: &str) -> Said {
+    said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": code, "message": message } }))
+}
+
+/// How many paths Orca tries for a worktree's name, `<name>` then `<name>-2` up, before it refuses.
+pub const ORCA_NAMES: u32 = 100;
 
 /// The value after `--name` in `args`.
 fn flag<'a>(args: &[&'a str], name: &str) -> &'a str {
@@ -171,6 +200,16 @@ fn flag<'a>(args: &[&'a str], name: &str) -> &'a str {
 /// program the key ended).
 pub const ORCA_FAULTS: [&str; 3] = ["send-refused", "remove-refused", "refused-after-key"];
 
+/// Typing held by [`FakeOrca::hold_typing`], until this is dropped.
+pub struct TypingHeld<'a>(&'a FakeOrca);
+
+impl Drop for TypingHeld<'_> {
+    fn drop(&mut self) {
+        *self.0.typing_held.lock().unwrap() = false;
+        self.0.typing_released.notify_all();
+    }
+}
+
 impl FakeOrca {
     /// Sets, or clears, the failure `name` (one of [`ORCA_FAULTS`]).
     pub fn fault(&self, name: &str, on: bool) {
@@ -181,6 +220,14 @@ impl FakeOrca {
             _ => panic!("no Orca fault {name}: {ORCA_FAULTS:?}"),
         };
         *flag.lock().unwrap() = on;
+    }
+
+    /// Holds every `terminal send --wait-submit` that starts no turn until
+    /// the guard it answers is dropped: a test that fails while it holds
+    /// releases it as it unwinds, and ends rather than hangs.
+    pub fn hold_typing(&self) -> TypingHeld<'_> {
+        *self.typing_held.lock().unwrap() = true;
+        TypingHeld(self)
     }
 
     /// How long `orca <args>` takes, if it is a slow screen read.
@@ -228,16 +275,18 @@ impl FakeOrca {
                 Ok(p) => said(true, json!({ "path": p })),
                 Err(e) => err(e),
             },
-            Some(["worktree", "list"]) => match orca.worktrees() {
-                Ok(rows) => {
-                    let list: Vec<Value> = rows
+            Some(["worktree", "list"]) => {
+                match orca.worktrees() {
+                    Ok(rows) => {
+                        let list: Vec<Value> = rows
                         .into_iter()
-                        .map(|w| json!({ "path": w.path, "name": w.name, "comment": w.comment }))
+                        .map(|w| json!({ "identity": w.identity, "path": w.path, "name": w.name, "comment": w.comment }))
                         .collect();
-                    said(true, json!({ "worktrees": list }))
+                        said(true, json!({ "worktrees": list }))
+                    }
+                    Err(e) => err(e),
                 }
-                Err(e) => err(e),
-            },
+            }
             Some(["worktree", "set"]) => {
                 let p = Path::new(flag(args, "--path"));
                 if args.contains(&"--name")
@@ -252,10 +301,15 @@ impl FakeOrca {
                 }
                 said(true, json!({ "ok": true }))
             }
-            Some(["worktree", "remove"]) => match orca.remove(Path::new(flag(args, "--path"))) {
-                Ok(()) => said(true, json!({ "ok": true })),
-                Err(e) => err(e),
-            },
+            Some(["worktree", "remove"]) => {
+                let target = flag(args, "--path");
+                let res =
+                    if target.starts_with('/') { orca.remove(Path::new(target)) } else { orca.remove_listed(target) };
+                match res {
+                    Ok(()) => said(true, json!({ "ok": true })),
+                    Err(e) => err(e),
+                }
+            }
             Some(["worktree", "clear"]) => match orca.clear(Path::new(flag(args, "--path"))) {
                 Ok(()) => said(true, json!({ "ok": true })),
                 Err(e) => err(e),
@@ -317,6 +371,13 @@ impl FakeOrca {
                 *self.while_closing.lock().unwrap() = Some(during);
             }
         }
+        if args[..2] == ["terminal", "send"] && args.contains(&"--enter") {
+            let during = self.while_sending.lock().unwrap().take();
+            if let Some(mut during) = during {
+                during(flag(args, "--text"));
+                *self.while_sending.lock().unwrap() = Some(during);
+            }
+        }
         if args[..2] == ["terminal", "create"] {
             let during = self.while_opening.lock().unwrap().take();
             if let Some(mut during) = during {
@@ -331,18 +392,25 @@ impl FakeOrca {
                 *self.while_removing.lock().unwrap() = Some(during);
             }
         }
+        if args[..2] == ["worktree", "set"] && args.contains(&"--display-name") {
+            let during = self.while_naming.lock().unwrap().take();
+            if let Some(mut during) = during {
+                during(flag(args, "--worktree"));
+                *self.while_naming.lock().unwrap() = Some(during);
+            }
+        }
         // Outside every lock: Orca waits on one terminal while it types at another.
         let no_turn = || {
             let t = self.terminals.lock().unwrap();
             t.get(flag(args, "--terminal")).is_some_and(|t| t.busy || t.unobserved || t.dialog)
         };
-        let takes = *self.window.lock().unwrap();
-        if let Some(takes) = takes
-            && args[..2] == ["terminal", "send"]
-            && args.contains(&"--wait-submit")
-            && no_turn()
-        {
-            std::thread::sleep(takes);
+        if args[..2] == ["terminal", "send"] && args.contains(&"--wait-submit") && no_turn() {
+            let takes = *self.window.lock().unwrap();
+            if let Some(takes) = takes {
+                std::thread::sleep(takes);
+            }
+            let held = self.typing_held.lock().unwrap();
+            drop(self.typing_released.wait_while(held, |held| *held).unwrap());
         }
         if let Some(takes) = self.read_takes(args) {
             std::thread::sleep(takes);
@@ -377,7 +445,12 @@ impl FakeOrca {
                     .is_ok();
                     (!root.join("worktrees").join(format!("{slug}{s}")).exists() && !taken).then_some(s)
                 };
-                let suffix = (1..).find_map(free).unwrap();
+                let Some(suffix) = (1..=ORCA_NAMES).find_map(free) else {
+                    let message = format!(
+                        "Could not find an available worktree path for \"{slug}\". Pick a different worktree name."
+                    );
+                    return error_saying("runtime_error", &message);
+                };
                 let path = root.join("worktrees").join(format!("{slug}{suffix}"));
                 let (branch, sha) = (format!("{}{suffix}", flag(args, "--branch")), flag(args, "--base-branch"));
                 let branch = branch.as_str();
@@ -388,6 +461,11 @@ impl FakeOrca {
                 }
                 let shown = (flag(args, "--name").to_string(), flag(args, "--comment").to_string());
                 self.made.lock().unwrap().insert(path.clone(), shown);
+                let mut identities = self.identities.lock().unwrap();
+                // Real Orca's is opaque; the dir's name in it lets a scenario hold one removal.
+                let identity = format!("wt2:local:{}-{slug}{suffix}", identities.len() + 1);
+                identities.insert(identity, (path.clone(), repo.clone()));
+                drop(identities);
                 let id = format!("wt-{}", held.len() + 1);
                 held.insert(id, path.clone());
                 // Orca opens a shell in a new workspace.
@@ -414,14 +492,35 @@ impl FakeOrca {
             ("worktree", "list") => {
                 let mut made = self.made.lock().unwrap();
                 made.retain(|p, _| p.exists());
+                let identities = self.identities.lock().unwrap();
+                let identity = |p: &Path| identities.iter().rev().find(|(_, (at, _))| at == p).map(|(i, _)| i.clone());
                 let rows: Vec<Value> = made
                     .iter()
-                    .map(|(p, (name, comment))| json!({ "path": p, "displayName": name, "comment": comment }))
+                    .map(|(p, (name, comment))| {
+                        let identity = json!({ "key": identity(p) });
+                        json!({ "path": p, "displayName": name, "comment": comment, "identity": identity })
+                    })
                     .collect();
                 answer(json!({ "worktrees": rows, "totalCount": rows.len(), "truncated": false }))
             }
             ("worktree", "rm") => {
-                let path = path_of(flag(args, "--worktree")).unwrap();
+                let sel = flag(args, "--worktree");
+                let path = match sel.strip_prefix("identity:") {
+                    // As real Orca: one moved away is forgotten, and git deregisters it.
+                    Some(identity) => match self.identities.lock().unwrap().remove(identity) {
+                        Some((path, repo)) if !path.exists() => {
+                            self.removed.lock().unwrap().push(path.clone());
+                            if let Err(e) = git_of(root, &repo, &["worktree", "prune"]) {
+                                return Said { ok: false, out: String::new(), err: e };
+                            }
+                            self.made.lock().unwrap().remove(&path);
+                            return answer(json!({ "removed": true }));
+                        }
+                        Some((path, _)) => path,
+                        None => return error("selector_not_found"),
+                    },
+                    None => path_of(sel).unwrap(),
+                };
                 self.removed.lock().unwrap().push(path.clone());
                 // A worktree gone from disk is gone from Orca too.
                 if !path.exists() {
@@ -441,8 +540,7 @@ impl FakeOrca {
                         "Refusing to delete worktree because it contains another registered worktree: {}",
                         inner.display()
                     );
-                    let error = json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": "refused", "message": message } });
-                    return said(false, error);
+                    return error_saying("refused", &message);
                 }
                 if path.exists()
                     && let Err(e) = git_of(root, &path, &["worktree", "remove", "--force", &path.to_string_lossy()])
@@ -637,6 +735,15 @@ impl FakeBrew {
                 Some(v) => text(true, format!("{formula} {v}\n")),
                 None => text(false, String::new()),
             },
+            // Fails naming each outdated; one no tap has, it cannot answer; one not installed is not outdated.
+            ["outdated", "--quiet", named @ ..] => {
+                let known = |f: &&str| self.tap.contains_key(*f) || self.installed.contains_key(*f);
+                let newer = |f: &&&str| {
+                    self.installed.get(**f).is_some_and(|v| self.tap.get(**f).is_some_and(|tapped| tapped != v))
+                };
+                let outdated: String = named.iter().filter(newer).map(|f| format!("{f}\n")).collect();
+                text(outdated.is_empty() && named.iter().all(known), outdated)
+            }
             ["upgrade", _] if !self.installed.contains_key(&formula) => text(false, String::new()),
             ["install" | "upgrade", _] if self.refuses.is_some() => {
                 Said { ok: false, out: String::new(), err: self.refuses.clone().unwrap() }
@@ -734,94 +841,6 @@ pub fn link_bin(root: &Path, formula: &str) {
         let _ = std::fs::remove_file(&link);
         let to = Path::new("../Cellar").join(kept).join("bin").join(program.file_name());
         std::os::unix::fs::symlink(to, link).unwrap();
-    }
-}
-
-/// rolesmith as factorium runs it, `doctor --project <dir> --json` and
-/// `tool install --project <dir> --json`, answering as rolesmith does: a
-/// directory without `rolesmith.toml` is refused; else each thing its roles
-/// lack, an install giving the programs it can.
-#[derive(Default)]
-pub struct FakeRolesmith {
-    /// Each project's directory → what its roles lack, as `doctor` lists
-    /// each under `error.missing` (`kind`, `name`, `reason`, `fix`).
-    pub lacks: BTreeMap<String, Vec<Value>>,
-    /// Installs refuse while set ([`FakeRolesmith::fault`]).
-    install_refused: bool,
-}
-
-/// The failures rolesmith can be made to answer (truefit.toml's rolesmith
-/// `faults`, named by `TRUEFIT_FAULT` to `standin fake`), each as real
-/// rolesmith refuses (`error.kind` `failed`, exit 1): `install-refused`,
-/// a `tool install` whose last program's script fails, those before it
-/// installed (with none lacking, it refuses at once), as one whose record
-/// names a role its library lacks.
-pub const ROLESMITH_FAULTS: [&str; 1] = ["install-refused"];
-
-impl FakeRolesmith {
-    /// Sets, or clears, the failure `name` (one of [`ROLESMITH_FAULTS`]).
-    pub fn fault(&mut self, name: &str, on: bool) {
-        match name {
-            "install-refused" => self.install_refused = on,
-            _ => panic!("no rolesmith fault {name}: {ROLESMITH_FAULTS:?}"),
-        }
-    }
-
-    /// A program `name` that `dir`'s roles lack, as doctor names it.
-    pub fn lacks_program(&mut self, dir: &str, name: &str) {
-        let fix = format!("rolesmith tool install --project {dir}");
-        let lack = json!({ "kind": "program", "name": name, "reason": format!("check `{name} --version` exits 127"), "fix": fix });
-        self.lacks.entry(dir.into()).or_default().push(lack);
-    }
-
-    /// An optokens Secret `name` that `dir`'s roles lack, as doctor names it.
-    pub fn lacks_entry(&mut self, dir: &str, name: &str) {
-        let fix = format!("optokens put {name} --fields TOKEN");
-        let lack = json!({ "kind": "entry", "name": name, "reason": "no optokens Secret", "fix": fix });
-        self.lacks.entry(dir.into()).or_default().push(lack);
-    }
-
-    fn answer(&mut self, args: &[&str]) -> Said {
-        let refused = |message: String, extra: Option<(&str, Value)>| {
-            let mut error = json!({ "kind": "failed", "message": message });
-            if let Some((key, list)) = extra {
-                error[key] = list;
-            }
-            Said { ok: false, out: json!({ "error": error }).to_string(), err: format!("rolesmith: {message}\n") }
-        };
-        let (verb, dir) = match args {
-            ["doctor", "--project", dir, "--json"] => ("doctor", *dir),
-            ["tool", "install", "--project", dir, "--json"] => ("install", *dir),
-            _ => return refused(format!("no stand-in for {args:?}"), None),
-        };
-        if !Path::new(dir).join("rolesmith.toml").is_file() {
-            return refused(format!("{dir} has no rolesmith.toml"), None);
-        }
-        let lacks = self.lacks.entry(dir.into()).or_default();
-        let ok = |out: Value| Said { ok: true, out: out.to_string(), err: String::new() };
-        match verb {
-            "doctor" if lacks.is_empty() => {
-                ok(json!({ "entries": [], "host": null, "programs": [], "project": dir, "roles": [] }))
-            }
-            "doctor" => refused(
-                format!("the project lacks {} thing(s), on this machine:", lacks.len()),
-                Some(("missing", json!(lacks))),
-            ),
-            _ => {
-                // In order; refused, the last fails, those before it installed.
-                let programs = lacks.iter().filter(|l| l["kind"] == "program").map(|l| l["name"].clone());
-                let names: Vec<String> = programs.map(|n| n.as_str().unwrap_or_default().to_string()).collect();
-                let installed = if self.install_refused { &names[..names.len().saturating_sub(1)] } else { &names[..] };
-                lacks.retain(|l| !installed.iter().any(|n| l["name"] == n.as_str()));
-                if self.install_refused {
-                    let tool = names.last().map_or("install".into(), |n| format!("tool {n}"));
-                    return refused(format!("{tool}: its script exits 1: no such toolchain"), None);
-                }
-                let tools: Vec<Value> =
-                    installed.iter().map(|n| json!({ "name": n, "method": "script", "formula": null })).collect();
-                ok(json!({ "host": null, "project": dir, "roles": [], "tools": tools }))
-            }
-        }
     }
 }
 
@@ -1274,37 +1293,6 @@ pub const OWNER_CHAT: &str = "oc_owner";
 /// not hold.
 pub const LARK_FAULTS: [&str; 3] = ["answer-refused", "reply-refused", "react-refused"];
 
-/// lightbox as factorium runs it (lightbox 0.1.30): `inbox` answers each project with
-/// pictures waiting for the owner's verdict, `{"inbox": [...]}`, from the rows a scenario
-/// sets; a store whose directory it cannot make (`--db` under a file), or any read while a
-/// scenario sets `refused`, is refused as lightbox refuses it, on stdout, exit 1.
-#[derive(Default)]
-pub struct FakeLightbox {
-    /// The projects `inbox` answers, each as lightbox prints it.
-    pub inbox: Vec<Value>,
-    /// The fault every read is refused with, while set.
-    pub refused: Option<String>,
-}
-
-impl FakeLightbox {
-    fn answer(&self, args: &[&str]) -> Said {
-        let db = flag(args, "--db");
-        if args.first() != Some(&"inbox") {
-            return Said { ok: false, out: String::new(), err: format!("lightbox: no fake for {args:?}") };
-        }
-        let unmade = !db.is_empty() && Path::new(db).parent().is_some_and(|p| std::fs::create_dir_all(p).is_err());
-        if let Some(message) = self.refused.as_deref().or(unmade.then_some("the store: File exists (os error 17)")) {
-            let fault = json!({ "code": "store", "message": message, "fix": "check that the store's path is a file this user can write" });
-            return Said {
-                ok: false,
-                out: json!({ "error": message, "faults": [fault] }).to_string(),
-                err: String::new(),
-            };
-        }
-        Said { ok: true, out: format!("{}\n", json!({ "inbox": self.inbox })), err: String::new() }
-    }
-}
-
 /// lark-cli as factorium runs it, as its bot (lark-cli 1.0.100): `im
 /// +messages-send` delivers a card to the owner alone, the same message for
 /// the same idempotency key, and `api PATCH /open-apis/im/v1/messages/<id>`
@@ -1572,10 +1560,14 @@ pub struct FakeHost {
     /// The host's log, as `log show --style compact` prints the lines its
     /// predicate picks: the memory guard's kills.
     pub log: Mutex<String>,
+    /// Whether `log show` is refused the host's log, as for a user not in admin.
+    pub log_refused: Mutex<bool>,
     /// Runs each time the processes are read, as every tick does.
     pub reading_procs: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// stablehand: its accounts and the limits reported.
     pub stablehand: Mutex<FakeStablehand>,
+    /// Runs before each `stablehand pick` answers: what happens between a start's read and its take.
+    pub while_picking: Mutex<Option<Box<dyn FnMut() + Send>>>,
     /// slimfit: its whole command line, else its subcommand → what it prints
     /// (`help picker`, `help reviewer`, `check`).
     pub slimfit: Mutex<BTreeMap<String, String>>,
@@ -1607,6 +1599,9 @@ pub struct FakeHost {
     pub ran: Mutex<Vec<String>>,
     /// Runs, once, on the next `sleep`: what happens while the app waits.
     pub while_sleeping: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Runs, once, as the next command is submitted, before it is decided:
+    /// what another process records between an app's read and its write.
+    pub while_submitting: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// While set, `sleep` takes the seconds it is given; otherwise none.
     pub sleeps_take: Mutex<bool>,
     /// While set, this process reads as gone too: what a later process sees
@@ -1614,6 +1609,9 @@ pub struct FakeHost {
     pub gone: Mutex<bool>,
     /// lark-cli: the cards it delivered to the owner on Feishu.
     pub lark: Mutex<FakeLark>,
+    /// Runs, once, after the next lark-cli call did what it asks and before its answer reaches
+    /// factorium: a call Feishu took and has not answered yet.
+    pub while_lark: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// lightbox: what its inbox answers.
     pub lightbox: Mutex<FakeLightbox>,
     /// How far the host's local time is ahead of UTC, seconds: +09:00.
@@ -1630,10 +1628,10 @@ impl FakeHost {
         make_home(root);
         let (orca, brew, procs, reading_procs) = Default::default();
         let (stablehand, slimfit, missing, service, ran, while_sleeping, gone) = Default::default();
-        let (sleeps_take, while_listing) = Default::default();
+        let (sleeps_take, while_listing, while_submitting) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
         let (bootstrap_refused, lark, while_upgrading, while_rolesmith) = Default::default();
-        let (lightbox, log) = Default::default();
+        let (lightbox, log, log_refused, while_lark, while_picking) = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
             orca,
@@ -1641,8 +1639,10 @@ impl FakeHost {
             reading,
             procs,
             log,
+            log_refused,
             reading_procs,
             stablehand,
+            while_picking,
             slimfit,
             slimfit_function_refused,
             while_listing,
@@ -1656,9 +1656,11 @@ impl FakeHost {
             bootstrap_refused,
             ran,
             while_sleeping,
+            while_submitting,
             sleeps_take,
             gone,
             lark,
+            while_lark,
             lightbox,
             utc_offset: Mutex::new(9 * 3600),
             clock,
@@ -1734,7 +1736,14 @@ impl Programs for FakeHost {
                 let keeps_keg = env.contains(&("HOMEBREW_NO_INSTALL_CLEANUP", "1"));
                 self.brew.lock().unwrap().answer(&self.root, args, keeps_keg)
             }
-            "stablehand" => self.stablehand.lock().unwrap().answer(args, self.clock.now()),
+            "stablehand" => {
+                let during = (args.first() == Some(&"pick")).then(|| self.while_picking.lock().unwrap().take());
+                if let Some(mut during) = during.flatten() {
+                    during();
+                    *self.while_picking.lock().unwrap() = Some(during);
+                }
+                self.stablehand.lock().unwrap().answer(args, self.clock.now())
+            }
             "slimfit" => {
                 if args.contains(&"--function") && *self.slimfit_function_refused.lock().unwrap() {
                     return Said { ok: false, out: SLIMFIT_FUNCTION_REFUSED.into(), err: String::new() };
@@ -1755,10 +1764,16 @@ impl Programs for FakeHost {
                 }
                 self.rolesmith.lock().unwrap().answer(args)
             }
-            "lark-cli" => self.lark.lock().unwrap().answer(args),
+            "lark-cli" => {
+                let said = self.lark.lock().unwrap().answer(args);
+                // Taken first: a call made while it holds is not held behind its lock.
+                let during = self.while_lark.lock().unwrap().take();
+                during.into_iter().for_each(|d| d());
+                said
+            }
             "lightbox" => self.lightbox.lock().unwrap().answer(args),
             "ps" => Said { ok: true, out: self.brew.lock().unwrap().ps.clone(), err: String::new() },
-            "log" => Said { ok: true, out: self.log.lock().unwrap().clone(), err: String::new() },
+            "log" => super::log::answer(&self.log.lock().unwrap(), *self.log_refused.lock().unwrap(), args),
             "sleep" => {
                 if let Some(then) = self.while_sleeping.lock().unwrap().take() {
                     then();
@@ -1861,7 +1876,11 @@ impl Host for FakeHost {
     fn home(&self) -> PathBuf {
         home(&self.root)
     }
+    /// Each command submitted asks for it first.
     fn clock(&self) -> Arc<dyn Clock> {
+        // Taken first: what it runs submits commands of its own.
+        let during = self.while_submitting.lock().unwrap().take();
+        during.into_iter().for_each(|d| d());
         self.clock.clone()
     }
     fn utc_offset(&self, _at: i64) -> i64 {

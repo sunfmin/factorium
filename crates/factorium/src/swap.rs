@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use factorium_domain::daemon::{NoteRollback, NoteSwap, Refused, Rollback, RolledBack, Swap};
 use factorium_domain::settings::{Setting, Settings};
+use factorium_domain::tracker::TRACKER;
+use factum::codes;
 use serde::{Deserialize, Serialize};
 
 /// What a binary whose ticks all failed hands the kept one it execs: the
@@ -87,6 +89,35 @@ impl crate::App {
             self.memory.lock().unwrap().refusal = Some(Swap { refused, links });
         }
         proven?.ok().filter(|()| !same).map(|()| link)
+    }
+
+    /// Catches the tracker up with the log, for the daemon. One a newer
+    /// binary built is refused `newer_version` while the daemon may still
+    /// swap to the linked binary; once nothing takes over, it is rebuilt as
+    /// this code builds it (docs/adr/0030).
+    pub(crate) async fn settle(&self) -> crate::Answer<()> {
+        match self.engine.settle().await {
+            Err(factum::Error::Rejected(r)) if r.code == codes::NEWER_VERSION && !self.hands_over() => {
+                self.engine.rebuild(TRACKER).await?;
+                Ok(self.engine.settle().await?)
+            }
+            settled => Ok(settled?),
+        }
+    }
+
+    /// Whether the daemon may yet swap to the linked binary: another than
+    /// this one and than the one a rollback left, its proof not failed.
+    /// Mid-upgrade, when the link resolves to nothing, it may.
+    fn hands_over(&self) -> bool {
+        let (running, refused) = {
+            let m = self.memory.lock().unwrap();
+            (m.running.clone(), m.refused.clone())
+        };
+        running.is_some_and(|(me, link)| {
+            link.canonicalize().map_or(true, |to| {
+                to != me && Some(&to) != refused.as_ref() && !matches!(self.proofs.of(&to), Some(Err(_)))
+            })
+        })
     }
 
     /// Records the linked binary the daemon does not swap to, as its proof

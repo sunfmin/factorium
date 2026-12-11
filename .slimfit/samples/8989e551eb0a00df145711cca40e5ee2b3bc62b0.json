@@ -1,0 +1,37 @@
+{
+  "tip": "8989e551eb0a00df145711cca40e5ee2b3bc62b0",
+  "from": "18c805bd7fe76279f6ddde5dc4d3eea1e5acff5d",
+  "pool": 31,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/launch.rs:151:9: replace Caller::may_run_line -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:151:9: replace Caller::may_run_line -> Answer<()> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:154:76: replace || with && in Caller::may_run_line",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:242:15: replace && with || in by_pattern",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:248:26: replace > with == in by_pattern",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:238:5: replace by_pattern -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:203:63: delete ! in Caller::may_run_line",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

@@ -6,24 +6,26 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
+use factorium::{Answer, Tick};
 use factorium_domain::daemon::{Daemon, DaemonEvent, Daemons, Probe, Refused, SlowTick, Step, Steps, down, slow};
 use factum::Aggregate;
 
-use crate::fixture::{CLAUDE, LOOK, OPENS, OPENS_ONCE, World, bounded, program};
+use crate::fixture::{CLAUDE, LOOK, NEEDS_NEWER, OPENS, OPENS_ONCE, World, bounded, program};
 
 #[tokio::test]
 async fn ticks_failing_in_a_row_past_the_bound_are_a_finding_and_a_round() {
     let w = World::new();
-    let wk = w.working(CLAUDE, "t").await;
-    w.done(&wk, "a.txt", "a\n").await;
-    // Its remote is gone: every landing's fetch fails.
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    // Its remote is gone: every start's fetch fails.
     let remote = w.dir.join("remotes/web.git");
     let away = w.dir.join("remotes/away.git");
     std::fs::rename(&remote, &away).unwrap();
 
     for n in 1..=3 {
         w.advance(5);
-        let failed = w.app.tick().await.expect_err("the landing cannot fetch");
+        let failed = w.app.tick().await.expect_err("the start cannot fetch");
         assert_eq!(failed.code, "git");
         let found = w.finding("daemon:ticks").await;
         assert_eq!(found.is_some(), n == 3, "tick {n}: {found:?}");
@@ -39,6 +41,30 @@ async fn ticks_failing_in_a_row_past_the_bound_are_a_finding_and_a_round() {
     w.advance(5);
     w.tick().await;
     assert_eq!(w.finding("daemon:ticks").await, None, "a tick that works ends the run");
+}
+
+/// A checkout whose origin cannot be read fails its own landing, not the tick: doctor names it,
+/// and git's error, from that tick until one that lands it.
+#[tokio::test]
+async fn a_landing_that_cannot_fetch_is_its_checkouts_finding_and_the_tick_does_its_work() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.done(&wk, "a.txt", "a\n").await;
+    let (remote, away) = (w.dir.join("remotes/web.git"), w.dir.join("remotes/away.git"));
+    std::fs::rename(&remote, &away).unwrap();
+    for _ in 1..=4 {
+        w.advance(5);
+        w.tick_alone().await;
+        let found = w.finding("failing:web").await.expect("doctor names web");
+        let what = found["what"].as_str().unwrap();
+        assert!(what.contains("landing: git: git fetch") && what.contains("web.git"), "{what}");
+        assert_eq!(what.matches("landing: ").count(), 1, "its error once: {what}");
+    }
+    assert_eq!(w.finding("daemon:ticks").await, None, "no tick failed");
+    std::fs::rename(&away, &remote).unwrap();
+    w.advance(5);
+    assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
+    assert_eq!(w.finding("failing:web").await, None);
 }
 
 #[tokio::test]
@@ -213,6 +239,24 @@ async fn a_daemon_that_restarted_as_its_own_pid_is_no_other_daemon() {
     std::fs::write(w.data().pid(), std::process::id().to_string()).unwrap();
     let ran = w.app.run(&AtomicBool::new(true), None).await.unwrap();
     assert_eq!(ran, json!({ "stopped": true, "ticks": 0 }));
+}
+
+/// Zombie children of the daemon, past a few, are a finding: each is a child
+/// it started and never reaped, holding a pid for as long as it runs.
+#[tokio::test]
+async fn a_daemon_with_more_than_a_few_zombie_children_is_a_finding() {
+    let w = World::new();
+    let daemon = std::process::id();
+    std::fs::write(w.data().pid(), daemon.to_string()).unwrap();
+    let child = |pid: u32, ppid: u32, zombie: bool| factorium_host::Proc { pid, ppid, zombie, ..Default::default() };
+    // Its children running, and zombies of another parent, are none of its.
+    let mut procs = vec![child(10, daemon, false), child(11, 4242, true), child(12, 4242, true)];
+    procs.extend((20..23).map(|pid| child(pid, daemon, true)));
+    *w.host.procs.lock().unwrap() = procs;
+    assert_eq!(w.finding("daemon:zombies").await, None, "3 is a few");
+    w.host.procs.lock().unwrap().push(child(23, daemon, true));
+    let found = w.finding("daemon:zombies").await.expect("4 zombies of the daemon are a finding");
+    assert!(found["what"].as_str().unwrap().contains("4 zombie children"), "{found}");
 }
 
 /// The pid file, locked as a daemon locks it while it runs, saying `said`.
@@ -460,6 +504,97 @@ async fn a_daemon_whose_ticks_fail_on_an_event_a_newer_binary_wrote_still_swaps_
         tokio::time::sleep(crate::fixture::LOOK).await;
     };
     assert_eq!(restart, link0, "it swaps to the linked binary by itself");
+}
+
+/// `app`'s failed ticks on a tracker a newer binary built, until `done` answers.
+async fn refused_until<T>(w: &World, app: &factorium::App, done: impl Fn(&Answer<Tick>) -> Option<T>) -> T {
+    let begun = std::time::Instant::now();
+    loop {
+        w.advance(5);
+        let ticked = app.tick().await;
+        if let Some(t) = done(&ticked) {
+            return t;
+        }
+        assert_eq!(ticked.expect_err("refused").code, "newer_version");
+        assert!(begun.elapsed() < crate::fixture::STUCK, "the proof ends");
+        tokio::time::sleep(crate::fixture::LOOK).await;
+    }
+}
+
+/// A CLI call of the newer binary linked rebuilt the tracker before the
+/// daemon swapped: the daemon leaves it as built, and hands over.
+#[tokio::test]
+async fn a_daemon_leaves_the_tracker_a_newer_binary_built_and_swaps_to_it() {
+    let w = World::new();
+    let link0 = w.running_as(&w.app, "factorium");
+    w.checkout("web").await;
+    w.tick().await;
+    link(&w, "0.1.0");
+    w.a_newer_binary_built_the_tracker();
+    let newer = w.tracker_version();
+    assert_eq!(refused_until(&w, &w.app, |t| w.app.after(t)).await, link0);
+    assert_eq!(w.tracker_version(), newer, "not rebuilt by the older one");
+}
+
+/// The newer binary fails its proof, after a CLI call of it rebuilt the
+/// tracker: nothing takes over, so the daemon rebuilds the tracker as its
+/// own code does, ticks on, and puts the link back.
+#[tokio::test]
+async fn a_daemon_that_refuses_the_newer_binary_rebuilds_the_tracker_it_built() {
+    let w = World::new();
+    w.running_as(&w.app, "factorium");
+    w.checkout("web").await;
+    w.tick().await;
+    let own = w.tracker_version();
+    w.links_newer("factorium", NEEDS_NEWER);
+    w.a_newer_binary_built_the_tracker();
+    let good = |t: &Answer<Tick>| {
+        assert_eq!(w.app.after(t), None, "not to a binary that fails its proof");
+        t.is_ok().then_some(())
+    };
+    refused_until(&w, &w.app, good).await;
+    assert_eq!(w.tracker_version(), own);
+    assert_eq!(w.app.checkout_list().await.unwrap()[0]["name"], "web", "its rows are built again");
+    // Its ticks go well again, so one records the refusal and puts the link back.
+    let begun = std::time::Instant::now();
+    while w.finding("daemon:refused:0.1.0").await.is_none() {
+        assert!(begun.elapsed() < crate::fixture::STUCK, "a good tick records the refusal");
+        w.advance(5);
+        assert_eq!(w.tick().await.restart, None);
+        tokio::time::sleep(LOOK).await;
+    }
+    assert!(w.dir.join("brew/opt/factorium").canonicalize().unwrap().ends_with("0.0.9"), "linked back");
+}
+
+/// The kept binary a rollback execs meets the tracker the one it replaces
+/// built: it starts and ticks on it, rebuilt, and again when a CLI call of
+/// the version still linked built it anew.
+#[tokio::test]
+async fn a_rollback_rebuilds_the_tracker_the_newer_binary_built() {
+    let w = World::new();
+    w.running_as(&w.app, "factorium");
+    w.checkout("web").await;
+    w.tick().await;
+    let own = w.tracker_version();
+    let new = link(&w, "0.1.0");
+    let swapped = w.run();
+    swapped.runs_as(&new);
+    unreadable(&w, true);
+    for _ in 1..=3 {
+        w.advance(5);
+        swapped.tick().await.unwrap_err();
+    }
+    unreadable(&w, false);
+    w.a_newer_binary_built_the_tracker();
+    let old = w.run();
+    old.runs_as(&swapped.fallback().unwrap());
+    old.daemon_start().await.unwrap();
+    assert_eq!(w.tracker_version(), own, "rebuilt as it starts");
+    w.a_newer_binary_built_the_tracker();
+    w.advance(5);
+    old.tick().await.unwrap();
+    assert_eq!(w.tracker_version(), own, "and at a tick");
+    assert!(w.finding("daemon:rollback").await.is_some());
 }
 
 #[tokio::test]

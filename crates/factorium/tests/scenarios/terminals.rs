@@ -4,9 +4,10 @@
 //! ignores is recorded, and doctor names it. Doctor names the factorium
 //! terminals nothing holds. Each reads what the CLI prints.
 
+use factorium_domain::issue::Author;
 use serde_json::{Value, json};
 
-use crate::fixture::{CLAUDE, Terminal, World, findings, keyed, worker};
+use crate::fixture::{CLAUDE, Terminal, World, findings, keyed, refused, worker};
 
 fn handle(wk: &Value) -> &str {
     wk["terminal"].as_str().unwrap()
@@ -238,6 +239,9 @@ async fn a_landed_worker_whose_issue_close_the_store_refused_has_it_closed_on_th
     let issue = w.app.issue_show("web", 1).await.unwrap();
     assert_eq!((&issue["status"], &issue["worker"]), (&json!("ready"), &wk["worker"]), "open, held: {issue}");
     assert_eq!(w.app.workers(false).await.unwrap()["workers"], json!([]), "the worker ended landed");
+    // About to close, it takes a record, but no more work.
+    refused(w.app.comment("web", 1, "a later review", true, Author::Owner).await, "landing");
+    assert_eq!(w.app.issue_comment("web", 1, "a record").await.unwrap()["delivery"], "none");
 
     w.disk_refuses("IssueClosed", false);
     let t = w.app.tick().await.expect("the next tick closes it");
