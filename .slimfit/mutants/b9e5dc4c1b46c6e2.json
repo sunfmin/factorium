@@ -1,0 +1,34 @@
+{
+  "tree": "c5668e8eb375e431e57a1e513f0fbcf05dc8c24a+d1fba762150c532c",
+  "picker": "codex:01a26669-a918-7782-8deb-13932f4e300c:default",
+  "author": "claude-code:e4eec5ec-67a1-5fa7-ac86-aef707154e44:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/workdir.rs:193:42: replace != with == in Dirs::make",
+        "why": "The new test counts listings for three distinct directories, so it can pass even if creating one directory evicts earlier entries needed for same-tick reuse.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:391:37: replace != with == in App::work_dir_ending",
+        "why": "Ending one directory would leave its entry cached and discard the others, which may only surface when another request in the same tick needs those entries.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/brew.rs:113:9: replace Brew<'_>::linked_keg -> Option<(PathBuf, String)> with None",
+        "why": "A successful lookup through the short opt-link name of a tap-qualified formula has no new test, so treating an installed keg as absent could slip through.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:211:13: delete ! in App::tick",
+        "why": "The listing-count scenario exercises one tick, leaving room for first-tick behavior to run on later ticks without an assertion catching it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 59
+}
