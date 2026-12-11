@@ -7,6 +7,7 @@
 //! same list.
 
 mod health;
+mod hog;
 mod launch;
 mod outbox;
 mod shell;

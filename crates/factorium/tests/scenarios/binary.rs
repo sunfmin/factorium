@@ -688,8 +688,17 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
 /// The guard hook's answer to the shell `line` of a Claude Code session of
 /// `role`, its variable (`None`: the owner's): its exit code and what it said.
 fn guard_shell(line: &str, role: Option<(&str, &str)>) -> (Option<i32>, String) {
+    guard_shell_in(Path::new("."), line, role)
+}
+
+/// [`guard_shell`], the guard run in `dir`, as a session's runs in its own.
+fn guard_shell_in(dir: &Path, line: &str, role: Option<(&str, &str)>) -> (Option<i32>, String) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_factorium"));
-    cmd.args(["guard", "claude-code"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+    cmd.current_dir(dir)
+        .args(["guard", "claude-code"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
     cmd.env_remove("FACTORIUM_WORKER").env_remove("FACTORIUM_WATCH").envs(role);
     let mut child = cmd.spawn().unwrap();
     let payload = json!({ "tool_name": "Bash", "tool_input": { "command": line } });
@@ -776,6 +785,53 @@ fn the_guard_hook_refuses_a_session_to_end_processes_by_pattern() {
     ] {
         for role in sessions {
             let (code, said) = guard_shell(line, Some(role));
+            assert_eq!(code, Some(0), "{role:?}: {line}: {said}");
+        }
+    }
+}
+
+/// Every session shares the host's cores: on one night two workers started
+/// `yes` hogs on purpose to reproduce a flake and starved every gate for 25
+/// and 49 min (heavy entries 01a265a0, 01a2666e). A session runs the test N times on the host as
+/// it is instead.
+#[test]
+fn the_guard_hook_refuses_a_session_a_cpu_hog_started_on_purpose() {
+    let dir = Dir::new();
+    std::fs::write(dir.0.join("x.sh"), "#!/bin/sh\nfor i in 1 2; do\n  yes >/dev/null &\ndone\n").unwrap();
+    std::fs::write(dir.0.join("calm.sh"), "#!/bin/sh\nyes | head -3\n").unwrap();
+    let sessions = [("FACTORIUM_WORKER", WORKER), ("FACTORIUM_WATCH", "1")];
+    for line in [
+        "yes > /dev/null &",
+        "yes >/dev/null &",
+        "nohup yes 1>/dev/null 2>&1 &",
+        "for i in $(seq 18)\ndo yes > /dev/null &\ndone",
+        "stress-ng --cpu 8",
+        "/usr/local/bin/stress --cpu 4 --timeout 60",
+        "sh ./x.sh",
+        "bash -e x.sh 36 30",
+        "./x.sh",
+        "bash -c 'yes > /dev/null &'",
+    ] {
+        for role in sessions {
+            let (code, said) = guard_shell_in(&dir.0, line, Some(role));
+            assert_eq!(code, Some(2), "{role:?}: {line}: {said}");
+            for way in ["load the shared host on purpose", "factorium worker exclusive --", "settled state"] {
+                assert!(said.contains(way), "{line}: {said}");
+            }
+        }
+        assert_eq!(guard_shell_in(&dir.0, line, None).0, Some(0), "the owner's own session: {line}");
+    }
+    for line in [
+        "yes | head -3",
+        "yes n | cmd",
+        "yes 2>/dev/null | head",
+        "sh ./calm.sh",
+        "sh ./missing.sh",
+        "echo 'yes > /dev/null &'",
+        "grep -n stress-ng notes.md",
+    ] {
+        for role in sessions {
+            let (code, said) = guard_shell_in(&dir.0, line, Some(role));
             assert_eq!(code, Some(0), "{role:?}: {line}: {said}");
         }
     }
