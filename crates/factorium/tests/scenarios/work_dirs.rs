@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use factorium_host::Orca;
+use factorium_host::{Backend, DEFAULT_BACKEND};
 use serde_json::Value;
 
 use crate::fixture::{STUCK, World, bounded, until_file, worker};
@@ -147,7 +147,7 @@ async fn a_work_dir_whose_job_is_gone_is_removed_at_the_next_tick_and_one_holdin
     let w = World::new();
     let web = w.checkout("web").await;
     let head = w.git(&web, &["rev-parse", "HEAD"]).unwrap();
-    let orca = Orca(&*w.host);
+    let orca = Backend::new(&*w.host, DEFAULT_BACKEND);
     let gone = format!("a landing. {MARK}999999).");
     let mine = format!("a promotion. {MARK}{}).", std::process::id());
     let left = orca.worktree(&web, "landing web#9", "left-9", &head, &gone).unwrap();

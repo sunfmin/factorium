@@ -38,7 +38,7 @@ impl App {
     }
 
     /// Tries again what each live worker's session holds, the sessions at
-    /// once (factorium#279), beside the ticks: a try waits out Orca's
+    /// once (factorium#279), beside the ticks: a try waits out the backend's
     /// window for a turn that does not start, and the tick watching the
     /// workers would wait on it. A brief held is tried again
     /// even while its worker waits, as it is its brief. Only sessions that
@@ -57,7 +57,7 @@ impl App {
 
     /// Looks at each live worker of `workers`, with its `share` of the
     /// host: their screens read at once, each on a thread of
-    /// its own, so one Orca is slow to answer holds up the tick by one read,
+    /// its own, so one the backend is slow to answer holds up the tick by one read,
     /// not by all; then each in turn, in `workers`' order, as
     /// [`App::worker_health`] decides. Answers what it found, if anything.
     pub(crate) async fn workers_health(
@@ -70,7 +70,7 @@ impl App {
         for &worker in workers {
             lives.extend(self.live_or_none(worker, Want::Any).await?.map(|live| (worker, live)));
         }
-        // Orca did not answer one: nothing is known of it this tick.
+        // The backend did not answer one: nothing is known of it this tick.
         let sights: Vec<(Uuid, Live, Sight)> = std::thread::scope(|scope| {
             let reading: Vec<_> = lives
                 .into_iter()

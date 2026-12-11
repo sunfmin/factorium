@@ -1,8 +1,8 @@
 //! A harness session, from open to a confirmed close: the one module that
-//! reaches Orca's terminals. It opens a session's terminal (the kit's pick,
+//! reaches the backend's terminals. It opens a session's terminal (the kit's pick,
 //! its harness's launch line); sees what it is doing from its screen and its
 //! session files (the session file is the turn); passes it messages through
-//! its outbox ([`outbox`]), typed only once its harness is up; and closes it, confirmed against Orca's list of
+//! its outbox ([`outbox`]), typed only once its harness is up; and closes it, confirmed against the backend's list of
 //! terminals, a failed close recorded. Doctor's orphans are read from that
 //! same list.
 
@@ -131,8 +131,8 @@ impl App {
         })
     }
 
-    /// Whether a session's terminal is gone (its program ended, or Orca no
-    /// longer knows it). `Err`: Orca gave no answer to tell, and why.
+    /// Whether a session's terminal is gone (its program ended, or the backend no
+    /// longer knows it). `Err`: the backend gave no answer to tell, and why.
     pub(crate) fn gone(&self, s: &Session) -> Result<bool, String> {
         match self.host.backend(&s.backend).screen(&s.terminal) {
             Term::Running(_) => Ok(false),
@@ -247,7 +247,7 @@ impl App {
             let screen = match self.host.backend(&s.backend).screen(&s.terminal) {
                 Term::Running(screen) => screen,
                 Term::Exited => return Err(Refusal::new("gone", "its session's terminal is gone")),
-                Term::Unreadable(why) => return Err(Refusal::new("orca", why)),
+                Term::Unreadable(why) => return Err(Refusal::new("backend", why)),
             };
             if let Some(why) = s.harness.not_up(&screen) {
                 return Err(Refusal::new("not_up", format!("its harness is not up: {why}")));
@@ -256,7 +256,7 @@ impl App {
             if dismissed == DISMISS_TRIES {
                 return Err(Refusal::new("not_up", format!("its harness asks and stays asking: {asks}")));
             }
-            self.host.backend(&s.backend).press(&s.terminal, key).map_err(crate::fail("orca"))?;
+            self.host.backend(&s.backend).press(&s.terminal, key).map_err(crate::fail("backend"))?;
             dismissed += 1;
         }
     }
@@ -301,12 +301,12 @@ impl App {
         Ok(Some(t.clone()))
     }
 
-    /// Orca's terminals this database's factorium opened (a worker's, ended
+    /// The backend's terminals this database's factorium opened (a worker's, ended
     /// or not, or a watch session's) that neither a live worker nor the
     /// watch's session now holds, as (handle, title); and, apart from them,
-    /// those whose close failed that Orca lists still, as (handle, title,
+    /// those whose close failed that the backend lists still, as (handle, title,
     /// why). A terminal another daemon, on another database, opened is
-    /// never this one's, whatever its title. Orca unreadable: no orphans
+    /// never this one's, whatever its title. The backend unreadable: no orphans
     /// known, and every failed close as recorded.
     pub(crate) async fn orphans(&self, watch: &Watch) -> Answer<Orphans> {
         let (mut opened, mut held) = (watch.opened.clone(), Vec::new());

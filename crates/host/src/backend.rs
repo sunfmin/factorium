@@ -1,20 +1,55 @@
 //! Pluggable workspace and terminal backend CLI (ADR 0070): `factorium-orca`,
 //! `factorium-rex`, or any program on PATH implementing the backend contract.
-//! Setting the backend to `"orca"` falls back to calling `orca` directly.
+//! What the backend's answers mean is read here and nowhere else.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::orca::{Delivery, Listed, Orca, READ_WAIT, Term};
 use crate::shell::{Priority, Programs, Ran, SessionRan, tail};
+
+/// A terminal as the backend reports it now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Term {
+    /// It runs; its screen as rendered.
+    Running(Vec<String>),
+    /// Its program ended, or the backend no longer knows it.
+    Exited,
+    /// The backend gave no answer to tell; why. Nothing is known of the terminal.
+    Unreadable(String),
+}
+
+/// Whether a line typed at an agent reached it, as the backend watched it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// It started a turn: the agent reads it now.
+    Submitted,
+    /// No turn started while the backend watched: the agent holds it, if at
+    /// all, until its running turn ends.
+    Queued,
+}
+
+/// A worktree as the backend lists it: where it is, the name it shows, the
+/// comment it keeps, and the identity of this one of the worktrees ever at
+/// its path (its path, if the backend gave none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub path: PathBuf,
+    pub name: String,
+    pub comment: String,
+    pub identity: String,
+}
+
+/// How long a terminal's screen is given to be read: past it, nothing is
+/// known of the terminal, and the tick that asked goes on.
+pub const READ_WAIT: Duration = Duration::from_secs(5);
 
 /// Default backend binary on PATH when `backend` is unset or empty.
 pub const DEFAULT_BACKEND: &str = "factorium-rex";
 
 /// The backend of a session, worktree or work dir that records none: it was
-/// opened before backends were recorded, and then everything opened on Orca.
+/// opened before backends were recorded, when `factorium-orca` opened everything.
 const UNRECORDED_BACKEND: &str = "factorium-orca";
 
 /// The backend that opened what records `recorded` as its backend: that one,
@@ -56,10 +91,6 @@ impl<'a> Backend<'a> {
         Backend { programs, bin }
     }
 
-    fn direct_orca(&self) -> Option<Orca<'a>> {
-        (self.bin == "orca").then_some(Orca(self.programs))
-    }
-
     fn call(&self, args: &[&str], timed: bool) -> Result<Value, String> {
         let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
         let said = if timed {
@@ -82,9 +113,6 @@ impl<'a> Backend<'a> {
 
     /// Creates a worktree of `repo` named `name` on branch `branch` at `sha`.
     pub fn worktree(&self, repo: &Path, name: &str, branch: &str, sha: &str, comment: &str) -> Result<PathBuf, String> {
-        if let Some(o) = self.direct_orca() {
-            return o.worktree(repo, name, branch, sha, comment);
-        }
         let repo_s = repo.to_string_lossy();
         let answer = self.call(
             &[
@@ -112,18 +140,12 @@ impl<'a> Backend<'a> {
 
     /// Closes every terminal in `worktree`.
     pub fn clear(&self, worktree: &Path) -> Result<(), String> {
-        if let Some(o) = self.direct_orca() {
-            return o.clear(worktree);
-        }
         let path_s = worktree.to_string_lossy();
         self.call(&["worktree", "clear", "--path", &path_s], false).map(|_| ())
     }
 
     /// Every worktree managed by this backend.
     pub fn worktrees(&self) -> Result<Vec<Listed>, String> {
-        if let Some(o) = self.direct_orca() {
-            return o.worktrees();
-        }
         let answer = self.call(&["worktree", "list"], false)?;
         let rows = answer["worktrees"]
             .as_array()
@@ -141,44 +163,30 @@ impl<'a> Backend<'a> {
 
     /// Updates the display name of `worktree`.
     pub fn show_as(&self, worktree: &Path, name: &str) -> Result<(), String> {
-        if let Some(o) = self.direct_orca() {
-            return o.show_as(worktree, name);
-        }
         let path_s = worktree.to_string_lossy();
         self.call(&["worktree", "set", "--path", &path_s, "--name", name], false).map(|_| ())
     }
 
     /// Updates the comment of `worktree`.
     pub fn comment(&self, worktree: &Path, comment: &str) -> Result<(), String> {
-        if let Some(o) = self.direct_orca() {
-            return o.comment(worktree, comment);
-        }
         let path_s = worktree.to_string_lossy();
         self.call(&["worktree", "set", "--path", &path_s, "--comment", comment], false).map(|_| ())
     }
 
     /// Removes `worktree` and its terminals.
     pub fn remove(&self, worktree: &Path) -> Result<(), String> {
-        if let Some(o) = self.direct_orca() {
-            return o.remove(worktree);
-        }
         let path_s = worktree.to_string_lossy();
         self.call(&["worktree", "remove", "--path", &path_s], false).map(|_| ())
     }
 
-    /// Removes a worktree by its listed identity (path for pluggable backends).
+    /// Removes a worktree by its listed identity (its path, or the identity
+    /// the backend listed); the backend answers either through `--path`.
     pub fn remove_listed(&self, identity: &str) -> Result<(), String> {
-        if let Some(o) = self.direct_orca() {
-            return o.remove_listed(identity);
-        }
         self.remove(Path::new(identity))
     }
 
     /// Opens a terminal in `worktree` running `line`, optionally placed in session `group`.
     pub fn open(&self, worktree: &Path, title: &str, line: &str, group: Option<&str>) -> Result<String, String> {
-        if let Some(o) = self.direct_orca() {
-            return o.open(worktree, title, line);
-        }
         let dir_s = worktree.to_string_lossy();
         let mut args = vec!["terminal", "open", "--dir", &dir_s, "--title", title, "--command", line];
         if let Some(g) = group {
@@ -193,33 +201,21 @@ impl<'a> Backend<'a> {
 
     /// Waits up to 60s for `terminal`'s program to be ready.
     pub fn ready(&self, terminal: &str) -> Result<(), String> {
-        if let Some(o) = self.direct_orca() {
-            return o.ready(terminal);
-        }
         self.call(&["terminal", "ready", "--handle", terminal, "--timeout", "60"], false).map(|_| ())
     }
 
     /// Types `text` and Enter into `terminal`.
     pub fn send(&self, terminal: &str, text: &str) -> Result<(), String> {
-        if let Some(o) = self.direct_orca() {
-            return o.send(terminal, text);
-        }
         self.call(&["terminal", "send", "--handle", terminal, "--text", text], false).map(|_| ())
     }
 
     /// Types raw `key` without Enter into `terminal` and settles briefly.
     pub fn press(&self, terminal: &str, key: &str) -> Result<(), String> {
-        if let Some(o) = self.direct_orca() {
-            return o.press(terminal, key);
-        }
         self.call(&["terminal", "press", "--handle", terminal, "--key", key], false).map(|_| ())
     }
 
     /// Delivers `text` (and Enter) to `terminal`, optionally interrupting first.
     pub fn deliver(&self, terminal: &str, text: &str, interrupt: Option<&str>) -> Result<Delivery, String> {
-        if let Some(o) = self.direct_orca() {
-            return o.deliver(terminal, text, interrupt);
-        }
         let mut args = vec!["terminal", "deliver", "--handle", terminal, "--text", text];
         if let Some(key) = interrupt {
             args.extend(["--interrupt", key]);
@@ -234,9 +230,6 @@ impl<'a> Backend<'a> {
 
     /// Reads `terminal`'s rendered screen (within [`READ_WAIT`]).
     pub fn screen(&self, terminal: &str) -> Term {
-        if let Some(o) = self.direct_orca() {
-            return o.screen(terminal);
-        }
         let answer = match self.call(&["terminal", "screen", "--handle", terminal, "--lines", "200"], true) {
             Ok(v) => v,
             Err(why) => return Term::Unreadable(why),
@@ -253,9 +246,6 @@ impl<'a> Backend<'a> {
 
     /// Lists live terminals as `(handle, title)`.
     pub fn terminals(&self) -> Result<Vec<(String, String)>, String> {
-        if let Some(o) = self.direct_orca() {
-            return o.terminals();
-        }
         let answer = self.call(&["terminal", "list"], false)?;
         let rows = answer["terminals"]
             .as_array()
@@ -266,19 +256,13 @@ impl<'a> Backend<'a> {
 
     /// Closes `terminal`.
     pub fn close(&self, terminal: &str) -> Result<(), String> {
-        if let Some(o) = self.direct_orca() {
-            return o.close(terminal);
-        }
         self.call(&["terminal", "close", "--handle", terminal], false).map(|_| ())
     }
 
     /// Runs `spec.command` in `spec.dir` through `<backend> terminal run` (ADR 0070)
     /// in its own session so `started`, `stop`, and `end(session)` work identically
-    /// to [`crate::shell::run`]. Direct legacy `"orca"` falls back to local `shell::run`.
+    /// to [`crate::shell::run`].
     pub fn terminal_run(&self, spec: TerminalRun<'_>, started: &dyn Fn(u32), stop: &dyn Fn() -> bool) -> Ran {
-        if self.direct_orca().is_some() {
-            return crate::shell::run(spec.dir, spec.command, spec.env, spec.limit, spec.priority, started, stop);
-        }
         let (dir_s, wrapped, timeout_s) = (
             spec.dir.to_string_lossy(),
             wrap_command(spec.command, spec.env, spec.priority),

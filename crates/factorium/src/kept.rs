@@ -124,7 +124,7 @@ impl App {
     }
 
     /// The worktree the attempt on `name` at `issue` starts in: the one its
-    /// last attempt kept, with what it holds, else one Orca makes on `name`,
+    /// last attempt kept, with what it holds, else one the backend makes on `name`,
     /// a new branch from the proving `tip`.
     pub(crate) async fn next_worktree(
         &self,
@@ -141,9 +141,9 @@ impl App {
                 changes: here.changes().map_err(fail("git"))?,
             };
             // The next session is to be its one tab, as in a new worktree:
-            // what an earlier attempt left there, a tab Orca would resume
+            // what an earlier attempt left there, a tab the backend would resume
             // among it, goes first.
-            self.backend_of(st.backend.as_deref()).clear(Path::new(&st.worktree)).map_err(fail("orca"))?;
+            self.backend_of(st.backend.as_deref()).clear(Path::new(&st.worktree)).map_err(fail("backend"))?;
             return Ok(Next { path: PathBuf::from(st.worktree), branch: st.branch, resumed: Some(resumed) });
         }
         let branch = name.name();
@@ -154,7 +154,7 @@ impl App {
         let backend_name = self.refresh_backend().await;
         let backend = self.host.backend(&backend_name);
         let path =
-            backend.worktree(Path::new(&c.path), &name.worker(), &branch, tip, &comment).map_err(fail("orca"))?;
+            backend.worktree(Path::new(&c.path), &name.worker(), &branch, tip, &comment).map_err(fail("backend"))?;
         Ok(Next { path, branch, resumed: None })
     }
 
@@ -174,7 +174,7 @@ impl App {
         // Beside the ticks: a landed worker's `target` may hold 100k files.
         let ending = self.dirs_on(st.backend.as_deref()).aside(path);
         let (at, branch) = (path.to_path_buf(), st.branch.clone());
-        self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("orca"))
+        self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("backend"))
     }
 
     /// The worktree `issue`'s last attempt kept, holding work that is
@@ -320,7 +320,7 @@ impl App {
             tree.run(&["commit", "--quiet", "--no-verify", "-m", &message]).map_err(fail("git"))?;
         }
         let head = tree.sha("HEAD").map_err(fail("git"))?;
-        // Forced: an abandon Orca refused before made it, at an ancestor of HEAD.
+        // Forced: an abandon the backend refused before made it, at an ancestor of HEAD.
         git.run(&["branch", "--no-track", "--force", &kept, &head]).map_err(fail("git"))?;
         self.unworked(path).await?;
         if self.started_in(path).await? != before {
@@ -339,7 +339,7 @@ impl App {
     /// whatever git keeps of it and its branch, now: an abandon's refusal is
     /// its command's answer.
     fn remove_worktree(&self, git: &Git, backend: Option<&str>, path: &Path, branch: &str) -> Answer<()> {
-        self.backend_of(backend).remove(path).map_err(fail("orca"))?;
+        self.backend_of(backend).remove(path).map_err(fail("backend"))?;
         git.forget(path, branch);
         Ok(())
     }
@@ -396,7 +396,7 @@ fn free_nested(git: &Git, c: &Checkout, path: &Path) -> Answer<Vec<PathBuf>> {
 }
 
 /// Removes the `free` nested worktrees ([`free_nested`]), before what holds
-/// them is committed (they are no work of its own) and before Orca removes it.
+/// them is committed (they are no work of its own) and before the backend removes it.
 fn drop_nested(git: &Git, free: Vec<PathBuf>) -> Answer<()> {
     free.iter().try_for_each(|inner| git.worktree_remove(inner).map_err(fail("git")))
 }

@@ -430,7 +430,7 @@ impl Seen {
             f.push(Found::new(
                 format!("failing:{checkout}"),
                 format!("{checkout}: the daemon cannot carry on its {}", errors.join("; its ")),
-                "fix what the error names (a path, the repo, its origin, Orca); each tick tries again, and every other \
+                "fix what the error names (a path, the repo, its origin, the backend); each tick tries again, and every other \
                  checkout goes on meanwhile",
             ));
         }

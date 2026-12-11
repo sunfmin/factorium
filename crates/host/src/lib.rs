@@ -1,8 +1,8 @@
-//! The host's effects: git, Orca's terminals, shell commands under a limit,
+//! The host's effects: git, the backend's worktrees and terminals, shell commands under a limit,
 //! the host's readings, its processes, and the programs the app reads the
 //! answers of. Every one the app reaches through [`Host`] so that a scenario
-//! stands in for it; git and shell commands are always real. Orca, Homebrew,
-//! stablehand, lightbox, rolesmith and the log are programs
+//! stands in for it; git and shell commands are always real. The backend,
+//! Homebrew, stablehand, lightbox, rolesmith and the log are programs
 //! whose answers the app reads: a scenario stands in for the programs, never
 //! for what is made of their answers.
 
@@ -13,7 +13,6 @@ pub mod follow;
 pub mod git;
 pub mod lightbox;
 pub mod memguard;
-pub mod orca;
 pub mod procs;
 pub mod proof;
 pub mod reading;
@@ -21,14 +20,13 @@ pub mod rolesmith;
 pub mod shell;
 pub mod stablehand;
 
-pub use backend::{Backend, DEFAULT_BACKEND, TerminalRun, opened_on};
+pub use backend::{Backend, DEFAULT_BACKEND, Delivery, Listed, READ_WAIT, Term, TerminalRun, opened_on};
 pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use follow::{Followed, Printed};
 pub use git::{Git, Lag, NoMerge};
 pub use lightbox::Lightbox;
 pub use memguard::Memguard;
-pub use orca::{Delivery, Listed, Orca, Term};
 pub use procs::Proc;
 pub use reading::Reading;
 pub use rolesmith::Rolesmith;
@@ -36,7 +34,7 @@ pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, r
 
 /// What the app asks of the machine beyond git and the shell.
 pub trait Host: Send + Sync {
-    /// The programs the app runs and reads the answers of: orca, brew,
+    /// The programs the app runs and reads the answers of: the backend, brew,
     /// stablehand, rolesmith, slimfit, log.
     fn programs(&self) -> &dyn Programs;
     /// The host's reading now.

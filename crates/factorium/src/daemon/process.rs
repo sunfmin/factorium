@@ -22,7 +22,7 @@ const STOP_POLL: u64 = 100;
 
 impl App {
     /// The daemon starts: the kit's commands move to stablehand, once; the
-    /// programs it needs (git, orca, and those of the commands stablehand
+    /// programs it needs (git, the backend, and those of the commands stablehand
     /// keeps, else the fallback's) are looked for on its PATH once, and
     /// what is missing is recorded for doctor, not met tick by tick; a
     /// start it died in the middle of is undone, and a worker a person's stop

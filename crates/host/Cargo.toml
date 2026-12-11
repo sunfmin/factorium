@@ -1,6 +1,6 @@
 [package]
 name = "factorium-host"
-description = "The host's effects for factorium: git, Orca terminals, commands with limits, readings, processes, stablehand, Homebrew, lightbox, rolesmith, the memory guard's log"
+description = "The host's effects for factorium: git, the backend's worktrees and terminals, commands with limits, readings, processes, stablehand, Homebrew, lightbox, rolesmith, the memory guard's log"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

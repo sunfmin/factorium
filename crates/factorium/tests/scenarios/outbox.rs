@@ -177,7 +177,7 @@ async fn a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red
         assert_eq!(m["outcome"]["outcome"], "not_typed", "{kind:?}");
         assert!(m["outcome"]["why"].as_str().unwrap().contains("terminal_not_writable"), "{kind:?}: {m}");
         match kind {
-            Kind::Tell | Kind::Restart => crate::fixture::refused(said, "orca"),
+            Kind::Tell | Kind::Restart => crate::fixture::refused(said, "backend"),
             Kind::Comment => {
                 let said = said.unwrap();
                 assert_eq!(said["delivery"], "none");
@@ -222,7 +222,7 @@ async fn told_now_when_orca_refuses_once_the_key_went_whoever_asked_hears_the_tu
         assert_eq!(m["outcome"]["outcome"], "not_typed", "{kind:?}");
         let why = m["outcome"]["why"].as_str().unwrap();
         assert!(why.contains("terminal_exited") && why.contains("turn was stopped first"), "{kind:?}: {why}");
-        crate::fixture::refused(said, "orca");
+        crate::fixture::refused(said, "backend");
         // Whoever said it heard so: it is not typed again.
         w.host.orca.fault("refused-after-key", false);
         let n = w.terminal(handle).sent.len();

@@ -217,7 +217,7 @@ impl Git {
     }
 
     /// This worktree, detached on `rev` as git checks it out, nothing else
-    /// in it: the branch it was made on (Orca makes each on one) deleted.
+    /// in it: the branch it was made on (the backend makes each on one) deleted.
     /// A worktree of the checkout sees its tags and remote-tracking refs
     /// as the checkout has them, so a gate here measures against the base
     /// the checkout has.

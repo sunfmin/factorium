@@ -86,7 +86,7 @@ impl App {
     /// daemon, the one process that starts workers, died in the middle of
     /// its start (factorium#190), so it runs as the daemon starts, with no
     /// start under way. As [`App::undo_start`] does, its issue is free again
-    /// and the worktree Orca made for it goes, unless it holds work of its
+    /// and the worktree the backend made for it goes, unless it holds work of its
     /// own (held, doctor names it). Answers what it freed.
     pub(crate) async fn free_unstarted(&self) -> Answer<Vec<serde_json::Value>> {
         let mut freed = Vec::new();
@@ -171,7 +171,7 @@ impl App {
         match self.hand_brief(&session, &typed).await.map_err(failed)? {
             // Typed once the harness is up, on a later look.
             Outcome::NotTyped { code, .. } if code == "not_up" => Ok(()),
-            // Up, yet Orca would not type at it: the start fails.
+            // Up, yet the backend would not type at it: the start fails.
             Outcome::NotTyped { code, why } => {
                 Err((format!("its brief could not be typed: {why}"), Refusal::new(&code, why)))
             }
@@ -225,7 +225,7 @@ impl App {
 
     /// The one order a worker ends in. Its terminal is closed first, before
     /// it is recorded ended (factorium#43): an ended worker's terminal that
-    /// Orca lists still is an orphan, which the watch would close in its
+    /// the backend lists still is an orphan, which the watch would close in its
     /// stead. Then it is recorded landed or ended (`status`: as it stands;
     /// `None`: never recorded started); then its issue closes, or is free
     /// again; then its worktree goes, unless kept or holding work of its

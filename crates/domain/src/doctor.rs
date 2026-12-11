@@ -33,11 +33,14 @@ pub struct Seen {
     pub dead_letters: Vec<(String, usize)>,
     /// The daemon: what it keeps, and its children not reaped.
     pub daemon: daemon::Seen,
-    /// Orca terminals titled as factorium's that no live worker or the
-    /// watch holds.
+    /// The backend CLI factorium opens on now (ADR 0070): what lists the
+    /// orphans and the unclosed, and what their fixes name.
+    pub backend: String,
+    /// The backend's terminals titled as factorium's that no live worker or
+    /// the watch holds.
     pub orphans: Vec<Terminal>,
-    /// Terminals factorium closed that Orca refused to close or lists
-    /// still.
+    /// Terminals factorium closed that the backend refused to close or
+    /// lists still.
     pub unclosed: Vec<Unclosed>,
     /// Live workers' sessions past their first turn whose home holds no
     /// session file of their worktree.
@@ -86,7 +89,7 @@ pub struct KeptDir {
 }
 
 /// A directory at a path of `checkout`'s work dirs that is no worktree, and why the sweep leaves
-/// it: each takes one of the names Orca tries for the next work dir.
+/// it: each takes one of the names the backend tries for the next work dir.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LeftDir {
     pub checkout: String,
@@ -154,7 +157,7 @@ pub struct LandingSeen {
     pub urgent: bool,
 }
 
-/// An Orca terminal: its handle and title.
+/// A backend's terminal: its handle and title.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Terminal {
     pub handle: String,
@@ -358,8 +361,8 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     for Terminal { handle, title } in &seen.orphans {
         f.push(Found::new(
             format!("orphan:{handle}"),
-            format!("Orca terminal {handle} ({title}) is factorium's, but no live worker or the watch holds it"),
-            format!("close it: `orca terminal close --terminal {handle}`"),
+            format!("terminal {handle} ({title}) is factorium's, but no live worker or the watch holds it"),
+            format!("close it: `{} terminal close --handle {handle}`", seen.backend),
         ));
     }
     for Orphaned { path, branch, kept, why, nested, .. } in &seen.orphaned {
@@ -388,7 +391,8 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
             ),
             format!(
                 "keep what you need of it on a branch (`git -C {path} branch <name> HEAD`), then remove it: \
-                 `orca worktree rm --worktree path:{path} --force`"
+                 `{} worktree remove --path {path}`",
+                seen.backend
             ),
         ));
     }
@@ -400,7 +404,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
                  ended. The sweep leaves it, as {why}"
             ),
             "keep what you need of it and remove it; find what writes there once the job is over (a process its gate \
-             left running). Orca makes no work dir once every path it tries is taken",
+             left running). The backend makes no work dir once every path it tries is taken",
         ));
     }
     for Unrecorded { worker, issue, harness, home, worktree } in &seen.unrecorded {
@@ -408,7 +412,7 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
             format!("unrecorded:{worker}"),
             format!(
                 "worker {worker} on {issue} has run a turn, yet {home}, where its {harness} session's files are read, \
-                 holds none of {worktree}: each message Orca's look does not see taken is called missed, and a \
+                 holds none of {worktree}: each message the backend's look does not see taken is called missed, and a \
                  restart never resumes it"
             ),
             "find where its session writes (the home its terminal's line gives it) and open an issue on factorium: \
@@ -418,8 +422,8 @@ pub fn findings(seen: &Seen, s: &Settings, now: i64) -> Vec<Found> {
     for Unclosed { handle, title, why } in &seen.unclosed {
         f.push(Found::new(
             format!("unclosed:{handle}"),
-            format!("factorium closed Orca terminal {handle} ({title}), and it is not closed: {why}"),
-            format!("close it: `orca terminal close --terminal {handle}`"),
+            format!("factorium closed terminal {handle} ({title}), and it is not closed: {why}"),
+            format!("close it: `{} terminal close --handle {handle}`", seen.backend),
         ));
     }
     // Last: a process the guard names stays one finding however often (ADR 0065).

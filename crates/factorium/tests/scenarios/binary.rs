@@ -43,15 +43,8 @@ pub(crate) fn sh(dir: &Path, line: &str) {
 /// host's daemon): each fails but `log`, a log with no memory guard kills,
 /// so a red's tail is its command's whatever the host's log holds or
 /// refuses.
-const HOST_PROGRAMS: [(&str, u8); 7] = [
-    ("launchctl", 1),
-    ("orca", 1),
-    ("factorium-orca", 1),
-    ("factorium-rex", 1),
-    ("stablehand", 1),
-    ("brew", 1),
-    ("log", 0),
-];
+const HOST_PROGRAMS: [(&str, u8); 6] =
+    [("launchctl", 1), ("factorium-orca", 1), ("factorium-rex", 1), ("stablehand", 1), ("brew", 1), ("log", 0)];
 
 /// The binary on `dir`'s database (`XDG_DATA_HOME`) and an empty `HOME` (a
 /// fresh host), in no role, with [`HOST_PROGRAMS`] stubbed out, run in `dir`.

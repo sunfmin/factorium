@@ -97,7 +97,7 @@ async fn left_by_a_close(w: &World) -> PathBuf {
     std::fs::write(tree.join("wip.txt"), "half done").unwrap();
     w.host.orca.fault("remove-refused", true);
     let refused = w.app.issue_close("web", 1, "not needed").await.unwrap_err();
-    assert_eq!(refused.code, "orca", "{refused:?}");
+    assert_eq!(refused.code, "backend", "{refused:?}");
     w.host.orca.fault("remove-refused", false);
     assert!(tree.exists());
     tree

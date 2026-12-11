@@ -17,6 +17,9 @@ use lightbox::FakeLightbox;
 #[path = "rolesmith.rs"]
 pub mod rolesmith;
 use rolesmith::FakeRolesmith;
+#[path = "orca_cli.rs"]
+pub mod orca_cli;
+use orca_cli::OrcaCli;
 
 /// A terminal the stand-in Orca keeps: what started it, what was typed at
 /// it, and what it shows.
@@ -128,8 +131,6 @@ pub struct FakeOrca {
     held: Mutex<BTreeMap<String, PathBuf>>,
     /// Repos Orca was just given: their own worktree is not found once yet.
     finding: Mutex<Vec<PathBuf>>,
-    /// While set, a repo Orca was just given is never found.
-    pub never_found: Mutex<bool>,
     /// Orca refuses to remove worktrees while set ([`FakeOrca::fault`]).
     refuse_rm: Mutex<bool>,
     /// Orca refuses to close a terminal while set, a worktree's all among them.
@@ -246,7 +247,7 @@ impl FakeOrca {
     }
 
     /// Answers the ADR 0070 backend CLI contract (`factorium-orca`, `factorium-rex`, …)
-    /// by delegating to this `FakeOrca` through `Orca`.
+    /// as `factorium-orca` does: through [`OrcaCli`], from this `FakeOrca`.
     fn answer_backend(&self, root: &Path, args: &[&str], now_ms: i64) -> Said {
         struct Bridge<'a> {
             orca: &'a FakeOrca,
@@ -265,7 +266,7 @@ impl FakeOrca {
             }
         }
         let bridge = Bridge { orca: self, root, now_ms };
-        let orca = factorium::host::Orca(&bridge);
+        let orca = OrcaCli(&bridge);
         let err = |e: String| said(false, json!({ "error": e }));
         match args.get(..2) {
             Some(["worktree", "create"]) => match orca.worktree(
@@ -567,9 +568,7 @@ impl FakeOrca {
                         let mut finding = self.finding.lock().unwrap();
                         match finding.iter().position(|p| p == Path::new(path)) {
                             Some(i) => {
-                                if !*self.never_found.lock().unwrap() {
-                                    finding.remove(i);
-                                }
+                                finding.remove(i);
                                 return error("selector_not_found");
                             }
                             None => PathBuf::from(path),

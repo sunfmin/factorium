@@ -906,7 +906,7 @@ fn a_tick_past_half_the_hang_bound_is_slow_and_kept_until_a_slower_one() {
 #[tokio::test]
 async fn watching_ten_workers_whose_screens_orca_reads_slowly_takes_one_read_and_one_past_the_limit_has_no_verdict() {
     use crate::fixture::{SHELL, id};
-    use factorium::host::orca::READ_WAIT;
+    use factorium::host::READ_WAIT;
     use std::time::{Duration, Instant};
 
     let w = World::new();

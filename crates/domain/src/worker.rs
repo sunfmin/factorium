@@ -319,8 +319,8 @@ pub enum WorkerEvent {
     /// No longer parked: what its issue waited for was met, or it was
     /// sent back to work.
     WorkerUnparked,
-    /// Its terminal was closed and Orca no longer lists it; `failed`: why
-    /// it was not (Orca refused, or lists it still).
+    /// Its terminal was closed and the backend no longer lists it; `failed`: why
+    /// it was not (the backend refused, or lists it still).
     SessionClosed {
         failed: Option<String>,
     },
@@ -675,7 +675,7 @@ on_worker!(Unpark, "worker.unpark", Of, |s, p, now| only(s.parked, WorkerEvent::
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Closed {
     pub worker: Uuid,
-    /// Why its terminal is not closed; `None`: Orca no longer lists it.
+    /// Why its terminal is not closed; `None`: the backend no longer lists it.
     pub failed: Option<String>,
 }
 

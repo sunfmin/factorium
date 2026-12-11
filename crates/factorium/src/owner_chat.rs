@@ -1,6 +1,6 @@
 //! The owner chat (ADR 0042): the owner's Feishu messages that quote no card,
 //! while `owner_chat_dir` is set, answered by an interactive Claude Code
-//! session in that directory, in an Orca terminal of its chat's that he can
+//! session in that directory, in a backend terminal of its chat's that he can
 //! watch and type in, on the account stablehand picks, as his own sessions
 //! there run. Each message gets a reaction, sent beside the ticks, and waits for its chat's
 //! turn; a chat's turn is typed through its session's outbox once neither a
@@ -229,7 +229,7 @@ impl App {
         let line = ON.chat_line(&chat).ok_or_else(|| Refusal::new("owner_chat", "it runs no chat session"))?;
         let backend = settings.text(Text::Backend).unwrap_or(factorium_host::DEFAULT_BACKEND).to_string();
         let terminal =
-            self.host.backend(&backend).open(&dir, &title(&dir), &line, Some("factorium")).map_err(fail("orca"))?;
+            self.host.backend(&backend).open(&dir, &title(&dir), &line, Some("factorium")).map_err(fail("backend"))?;
         // The secrets file is the terminal's line's now: it reads and removes it.
         env.hand_over();
         Ok((terminal, id, backend))
@@ -268,7 +268,7 @@ fn chat_dir(settings: &Settings) -> String {
     settings.text(Text::OwnerChatDir).unwrap_or_default().to_string()
 }
 
-/// A chat terminal's title, where the owner finds it in Orca: `飞书 · <its directory's name>`.
+/// A chat terminal's title, where the owner finds it in the backend: `飞书 · <its directory's name>`.
 fn title(dir: &Path) -> String {
     format!("飞书 · {}", dir.file_name().map_or_else(|| dir.to_string_lossy(), |n| n.to_string_lossy()))
 }

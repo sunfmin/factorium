@@ -508,7 +508,7 @@ impl App {
     /// recorded. One waiting for the watch, unless parked on its engine's
     /// limit, is told once it works again. What each is owed is recorded
     /// in its outbox, then all of them are typed at at once (factorium#279),
-    /// beside the ticks: no tick waits on Orca's window (factorium#311).
+    /// beside the ticks: no tick waits on the backend's delivery (factorium#311).
     /// Answers each one told, its delivery as it stands now: `queued` while
     /// it is typed.
     pub(crate) async fn tell_role_changes(&self, live: &[WorkerRow]) -> Answer<Vec<Value>> {
@@ -571,7 +571,7 @@ impl App {
         for kept in &launched.kept {
             keep(kept).map_err(io)?;
         }
-        let terminal = self.host.backend(backend).open(at, title, &launched.line, group).map_err(fail("orca"))?;
+        let terminal = self.host.backend(backend).open(at, title, &launched.line, group).map_err(fail("backend"))?;
         Ok((terminal, launched.typed))
     }
 }

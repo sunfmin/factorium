@@ -106,6 +106,7 @@ impl App {
         let kept = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
         seen.daemon = daemon::Seen { kept, zombies: self.daemon_pid().map_or(0, |pid| load.zombies_of(pid)) };
         (seen.orphans, seen.unclosed) = self.orphans(&w).await?;
+        seen.backend = self.current_backend();
         seen.unrecorded = self.unrecorded().await?;
         seen.orphaned = self.orphaned().await?;
         seen.kept_dirs = self.work_dirs_kept();

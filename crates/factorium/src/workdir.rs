@@ -1,6 +1,6 @@
 //! The work dirs of the line and idle work (docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md). Each job
 //! (a landing's merge and fast gate, a promotion's slow gate, a cut's steps,
-//! a run of idle work) runs in an Orca worktree of its checkout of its own:
+//! a run of idle work) runs in a backend worktree of its checkout of its own:
 //! named for the job, commented with what runs there, detached at the rev
 //! the job reads, and removed when the job ends, green or red. A worktree of
 //! the checkout sees its tags and `origin/*` refs as the checkout has them.
@@ -11,14 +11,14 @@
 //! job's start and out at its end, so a job builds where a worker's own run
 //! does and no repo's scripts change. The build reads its
 //! cache as one reused clone's would: the work dir is made at one path per
-//! checkout and kind (Orca's path follows the name it is made with; it is
+//! checkout and kind (the backend's path follows the name it is made with; it is
 //! then shown as its job's), as rustc's incremental cache holds absolute
 //! paths; and each file whose content is as the last job of its kind left
 //! it gets back the mtime it had then, as a build tool reads a file as
 //! changed by its mtime and a new worktree's are all new.
 //!
 //! A job's end only sets its work dir aside, renamed into the trash
-//! ([`Dirs::set_aside`]); its removal through Orca and the delete of its
+//! ([`Dirs::set_aside`]); its removal through the backend and the delete of its
 //! files run beside the ticks ([`Removing`]), as they take as long as its
 //! files are many. What a failed one left the sweep removes.
 //!
@@ -27,7 +27,7 @@
 //! holds commits found nowhere else is kept, and doctor names it.
 //!
 //! A path of a work dir removed may come back, no worktree: a process its job
-//! left running wrote there. Each takes one of the names Orca tries, so the
+//! left running wrote there. Each takes one of the names the backend tries, so the
 //! sweep removes it too, when git ignores all it holds; doctor names any other.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,7 +53,7 @@ const MARK: &str = "factorium removes it when this ends (pid ";
 const KEPT: &str = "Its job is gone; factorium kept it, as it holds commits found nowhere else.";
 
 /// A work dir's removal beside the ticks ([`Ending::finish`]), or the delete of what a failed
-/// one left in the trash: the path it was at, which the sweep leaves while Orca lists it there;
+/// one left in the trash: the path it was at, which the sweep leaves while the backend lists it there;
 /// where its files are; and its task, which answers why it failed, if it did.
 pub(crate) struct Removing {
     pub(crate) dir: Option<PathBuf>,
@@ -78,7 +78,7 @@ const MTIMES: &str = "mtimes.json";
 /// is factorium's own.
 const LANDING: &str = "Land ";
 
-/// A work dir factorium made, as Orca lists it.
+/// A work dir factorium made, as the backend lists it.
 #[derive(Clone, Debug)]
 pub(crate) struct Made {
     pub(crate) kind: LineDir,
@@ -112,8 +112,8 @@ fn named(kind: LineDir, label: &str, about: &str) -> (String, String) {
     (format!("{} {label}", kind.name()), format!("{about} {MARK}{}).", std::process::id()))
 }
 
-/// Whether the directory `file` is named as Orca places a work dir of `checkout`'s jobs of `kind`:
-/// Orca's slug of `<kind> <checkout>`, then its slot's number and Orca's own, each if it has one.
+/// Whether the directory `file` is named as the backend places a work dir of `checkout`'s jobs of `kind`:
+/// the backend's slug of `<kind> <checkout>`, then its slot's number and the backend's own, each if it has one.
 fn placed_as(file: &str, kind: LineDir, checkout: &str) -> bool {
     let slug = |s: &str| -> String {
         s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect()
@@ -146,7 +146,7 @@ pub(crate) struct Dirs {
 impl Dirs {
     /// The work dir of `c`'s job of `kind`, `label` naming it after the kind
     /// (it starts with the checkout's name) and `about` saying what runs
-    /// there: an Orca worktree of the checkout detached at `rev`, the
+    /// there: a backend worktree of the checkout detached at `rev`, the
     /// declared caches of its `slot` moved in. One of the same name this process made is
     /// reused, reset to `rev`: a job waiting its turn asks each tick. Jobs of a kind that run at
     /// once (a checkout's stacked landings) each take a slot of their own, its path and cache;
@@ -166,14 +166,14 @@ impl Dirs {
         let backend = self.host.backend(&self.backend);
         let listed = match listed {
             Some(l) => l,
-            none => none.insert(backend.worktrees().map_err(fail("orca"))?),
+            none => none.insert(backend.worktrees().map_err(fail("backend"))?),
         };
         let mine = listed.iter().filter_map(Made::of).find(|m| m.name == name && m.pid == Some(std::process::id()));
         let path = match mine.filter(|m| m.path.is_dir()) {
             Some(m) => m.path,
             None => {
                 let nth = |sep: &str| if slot == 0 { String::new() } else { format!("{sep}{}", slot + 1) };
-                // Named `<kind> <checkout> <n>` until it is shown as `name`, Orca's slug of it its
+                // Named `<kind> <checkout> <n>` until it is shown as `name`, the backend's slug of it its
                 // path (`<kind>-<checkout>-<n>`): a sweep in between reads its checkout as
                 // [`Made::of`] does, and leaves it to the stacking that makes it.
                 let (made_as, branch) = (
@@ -181,14 +181,14 @@ impl Dirs {
                     format!("factorium-line/{}-{}{}", kind.name(), c.name, nth("-")),
                 );
                 let path =
-                    backend.worktree(Path::new(&c.path), &made_as, &branch, rev, &comment).map_err(fail("orca"))?;
+                    backend.worktree(Path::new(&c.path), &made_as, &branch, rev, &comment).map_err(fail("backend"))?;
                 // Where the sweep looks for what is left at such a path ([`App::leftovers`]).
                 let (made_in, at) = (self.data.made_in(kind, &c.name), path.parent().unwrap_or(&path));
                 let _ = std::fs::create_dir_all(self.data.line(kind))
                     .and_then(|()| std::fs::write(made_in, at.as_os_str().as_encoded_bytes()));
                 if let Err(e) = backend.show_as(&path, &name) {
                     let _ = backend.remove(&path);
-                    return Err(Refusal::new("orca", e));
+                    return Err(Refusal::new("backend", e));
                 }
                 listed.retain(|l| l.path != path);
                 listed.push(Listed { path: path.clone(), name: name.clone(), comment, identity: String::new() });
@@ -222,9 +222,9 @@ impl Dirs {
     /// this process did not make), the slot's previous copy renamed into the trash
     /// ([`Dirs::trash_old`]); then the work dir renamed into the data directory's trash, so
     /// its path is free at once. Each part, as it ends, is told to `parts`. Answers the rest,
-    /// which takes as long as its files are many: its worktree removed through Orca and its
+    /// which takes as long as its files are many: its worktree removed through the backend and its
     /// files deleted ([`Ending::finish`]). One that cannot be renamed (another volume) is
-    /// removed through Orca where it is, by the rest.
+    /// removed through the backend where it is, by the rest.
     pub(crate) fn set_aside(
         &self,
         kind: LineDir,
@@ -265,9 +265,9 @@ impl Dirs {
         }
     }
 
-    /// Sets the Orca worktree at `dir` aside, a work dir or a worker's: renamed into the data
-    /// directory's trash, its path free at once, if Orca lists it and the rename can be made;
-    /// else removed through Orca now, where it is. Answers the rest ([`Ending::finish`]).
+    /// Sets the worktree at `dir` aside, a work dir or a worker's: renamed into the data
+    /// directory's trash, its path free at once, if the backend lists it and the rename can be made;
+    /// else removed through the backend now, where it is. Answers the rest ([`Ending::finish`]).
     pub(crate) fn aside(&self, dir: &Path) -> Ending {
         let backend = self.host.backend(&self.backend);
         let listed = backend.worktrees().map(|l| l.into_iter().find(|l| l.path == dir));
@@ -375,7 +375,7 @@ impl App {
     }
 
     /// Ends the work dir at `dir` of `checkout`'s job of `kind`: set aside now, each part told to
-    /// `parts` as it ends ([`Dirs::set_aside`]); the rest, its removal through Orca and its files'
+    /// `parts` as it ends ([`Dirs::set_aside`]); the rest, its removal through the backend and its files'
     /// delete, beside the ticks ([`Removing`]). Answers why it is not removed, if that is known now.
     pub(crate) fn work_dir_ending(
         &self,
@@ -396,7 +396,7 @@ impl App {
     }
 
     /// Ends the tree that was at `dir`, set aside as `ending`, beside the ticks ([`Removing`]):
-    /// removed through Orca, its files deleted, then `after`, once it is removed. One removed
+    /// removed through the backend, its files deleted, then `after`, once it is removed. One removed
     /// already, or not, is answered now, `after` run if it is.
     pub(crate) fn tree_ending(
         &self,
@@ -436,8 +436,8 @@ impl App {
         own.into_iter().filter(|c| !c.split_once(' ').is_some_and(|(_, s)| s.starts_with(LANDING))).collect()
     }
 
-    /// Each directory left at a path of `checkouts`' work dirs: named as one, beside where Orca last
-    /// placed one, with no `.git`, neither Orca's nor a worktree of the repo, and of no job that may
+    /// Each directory left at a path of `checkouts`' work dirs: named as one, beside where the backend last
+    /// placed one, with no `.git`, neither the backend's nor a worktree of the repo, and of no job that may
     /// be making its work dir now (a stacking; a promotion or a cut, by its lock).
     fn leftovers(&self, checkouts: &[Checkout]) -> Vec<Leftover> {
         let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
@@ -468,9 +468,9 @@ impl App {
                 }
                 // Read after the directories: one made since is listed.
                 let git = self.host.git(&c.path);
-                let (Ok(orcas), Ok(gits)) = (self.backend().worktrees(), git.worktrees()) else { continue };
+                let (Ok(listed), Ok(gits)) = (self.backend().worktrees(), git.worktrees()) else { continue };
                 let held: BTreeSet<PathBuf> =
-                    orcas.iter().map(|l| real(&l.path)).chain(gits.iter().map(|(p, _)| real(p))).collect();
+                    listed.iter().map(|l| real(&l.path)).chain(gits.iter().map(|(p, _)| real(p))).collect();
                 dirs.retain(|p| !held.contains(&real(p)));
                 dirs.sort();
                 left.extend(dirs.into_iter().map(|path| Leftover {
