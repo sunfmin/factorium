@@ -1,0 +1,49 @@
+{
+  "tip": "de8728b004d43972dd1e95c1dff4c7725650f94e",
+  "from": "91ddb495bdc2df0e7472f778a08af4de4ae35918",
+  "pool": 35,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/fetch.rs:44:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:87:9: replace App::tips -> Answer<Tips> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:87:9: replace App::tips -> Answer<Tips> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:54:21: replace || with && in App::fetch_lines",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:44:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::from(vec![])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:50:101: delete ! in App::fetch_lines",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/line.rs:146:80: replace == with != in Line::apply",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:453:9: replace App::promote_tip -> Answer<Did> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:87:9: replace App::tips -> Answer<Tips> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:44:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

@@ -954,6 +954,8 @@ fn a_promoted_merge_of_the_base_promotes_up_to_what_it_merged_onto_or_itself() {
     l.apply(LineEvent::Landed { number: 2, commit: "b".into(), at: 1 });
     l.apply(LineEvent::Promoted { tip: "m".into(), at: 2, gated: None, by_hand: None, merged: merged() });
     assert_eq!(l.unpromoted.iter().map(|x| x.commit.as_str()).collect::<Vec<_>>(), ["b"], "b is on the merge");
+    let uncut: Vec<_> = l.uncut.iter().map(|x| (x.number, x.commit.as_str())).collect();
+    assert_eq!(uncut, [(1, "a")], "a merge that promotes a landing owes no cut of its own");
     let mut l = Line::default();
     l.apply(LineEvent::Landed { number: 1, commit: "a".into(), at: 0 });
     l.apply(LineEvent::Landed { number: 1, commit: "m".into(), at: 1 });
