@@ -357,9 +357,9 @@ fn merge_each(
     mut below: Option<Layer>,
     landings: Vec<Onto>,
 ) -> Vec<Merge> {
-    let mut did = Vec::new();
+    let (mut did, mut listed) = (Vec::new(), None);
     for l in landings {
-        match merge_onto(dirs, c, git, tip, below.as_ref(), l) {
+        match merge_onto(dirs, &mut listed, c, git, tip, below.as_ref(), l) {
             Ok(Merge::Stacked(layer)) => {
                 below = Some(layer.clone());
                 did.push(Merge::Stacked(layer));
@@ -377,7 +377,15 @@ fn merge_each(
 /// Merges `l`'s branch onto the layer `below` it, the top of `c`'s stack (none, the proving
 /// `tip`), in a work dir of its own. One that does not merge there waits while it merges onto the
 /// tip; one that does not merge onto the tip is red.
-fn merge_onto(dirs: &Dirs, c: &Checkout, git: &Git, tip: &str, below: Option<&Layer>, l: Onto) -> Answer<Merge> {
+fn merge_onto(
+    dirs: &Dirs,
+    listed: &mut Option<Vec<factorium_host::Listed>>,
+    c: &Checkout,
+    git: &Git,
+    tip: &str,
+    below: Option<&Layer>,
+    l: Onto,
+) -> Answer<Merge> {
     let on = below.map_or(tip, |l| l.merged.as_str()).to_string();
     let (name, short) = (format!("{}#{}", c.name, l.number), &on[..on.len().min(7)]);
     let onto = if below.is_some() { "the landings stacked below it, at" } else { "the proving tip" };
@@ -385,7 +393,7 @@ fn merge_onto(dirs: &Dirs, c: &Checkout, git: &Git, tip: &str, below: Option<&La
         "factorium's landing of {name} ({}): its branch {} merged onto {onto} {short}, its fast gate run here.",
         l.title, l.branch
     );
-    let here = dirs.make(c, LineDir::Landing, l.slot, (&name, &about), &on)?;
+    let here = dirs.make(listed, c, LineDir::Landing, l.slot, (&name, &about), &on)?;
     let message = format!("Land {name}: {}", l.title);
     // Conflicts only in the records the gate regenerates take the copy below, rewritten by
     // the gate (#225).

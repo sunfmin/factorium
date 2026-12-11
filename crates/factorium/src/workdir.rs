@@ -150,9 +150,12 @@ impl Dirs {
     /// declared caches of its `slot` moved in. One of the same name this process made is
     /// reused, reset to `rev`: a job waiting its turn asks each tick. Jobs of a kind that run at
     /// once (a checkout's stacked landings) each take a slot of their own, its path and cache;
-    /// every other job takes slot 0.
+    /// every other job takes slot 0. `listed` is the backend's worktrees as read for the work dirs
+    /// asked for together (a tick's, a stacking's): read here if it holds none yet, the one made
+    /// added to it, so those asked for together list them once (factorium#842).
     pub(crate) fn make(
         &self,
+        listed: &mut Option<Vec<Listed>>,
         c: &Checkout,
         kind: LineDir,
         slot: usize,
@@ -161,7 +164,10 @@ impl Dirs {
     ) -> Answer<Git> {
         let (name, comment) = named(kind, label, about);
         let backend = self.host.backend(&self.backend);
-        let listed = backend.worktrees().map_err(fail("orca"))?;
+        let listed = match listed {
+            Some(l) => l,
+            none => none.insert(backend.worktrees().map_err(fail("orca"))?),
+        };
         let mine = listed.iter().filter_map(Made::of).find(|m| m.name == name && m.pid == Some(std::process::id()));
         let path = match mine.filter(|m| m.path.is_dir()) {
             Some(m) => m.path,
@@ -184,6 +190,8 @@ impl Dirs {
                     let _ = backend.remove(&path);
                     return Err(Refusal::new("orca", e));
                 }
+                listed.retain(|l| l.path != path);
+                listed.push(Listed { path: path.clone(), name: name.clone(), comment, identity: String::new() });
                 path
             }
         };
@@ -318,7 +326,9 @@ impl App {
         Dirs { host: self.host.clone(), data: self.data(), backend: factorium_host::opened_on(backend).to_string() }
     }
 
-    /// The work dir of `c`'s job of `kind`, as [`Dirs::make`] makes it, used by this process.
+    /// The work dir of `c`'s job of `kind`, as [`Dirs::make`] makes it, used by this process. A
+    /// tick's work dirs share one listing of the backend's worktrees, read at the first it asks
+    /// for; one asked for by hand lists them itself.
     pub(crate) fn work_dir(
         &self,
         c: &Checkout,
@@ -328,7 +338,13 @@ impl App {
         about: &str,
         rev: &str,
     ) -> Answer<Git> {
-        let here = self.dirs().make(c, kind, slot, (label, about), rev)?;
+        let ticks = self.memory.lock().unwrap().ticks;
+        let mut listed = if ticks { self.memory.lock().unwrap().worktrees.take() } else { None };
+        let made = self.dirs().make(&mut listed, c, kind, slot, (label, about), rev);
+        if ticks {
+            self.memory.lock().unwrap().worktrees = listed;
+        }
+        let here = made?;
         self.work_dir_used(&here.dir);
         Ok(here)
     }
@@ -368,7 +384,13 @@ impl App {
         dir: &Path,
         parts: &mut (dyn FnMut(&str) + Send),
     ) -> Result<(), String> {
-        self.memory.lock().unwrap().work_dirs.remove(dir);
+        {
+            let mut m = self.memory.lock().unwrap();
+            m.work_dirs.remove(dir);
+            if let Some(l) = &mut m.worktrees {
+                l.retain(|l| l.path != dir);
+            }
+        }
         let ending = self.dirs().set_aside(kind, checkout, dir, parts);
         self.tree_ending(Some(dir), ending, || ())
     }
