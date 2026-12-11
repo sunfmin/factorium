@@ -301,11 +301,7 @@ impl App {
     }
 
     pub(crate) fn dirs_on(&self, backend: Option<&str>) -> Dirs {
-        Dirs {
-            host: self.host.clone(),
-            data: self.data(),
-            backend: backend.filter(|s| !s.trim().is_empty()).unwrap_or(factorium_host::DEFAULT_BACKEND).to_string(),
-        }
+        Dirs { host: self.host.clone(), data: self.data(), backend: factorium_host::opened_on(backend).to_string() }
     }
 
     /// The work dir of `c`'s job of `kind`, as [`Dirs::make`] makes it, used by this process.

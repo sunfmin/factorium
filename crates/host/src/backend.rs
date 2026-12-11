@@ -12,6 +12,17 @@ use crate::shell::Programs;
 /// Default backend binary on PATH when `backend` is unset or empty.
 pub const DEFAULT_BACKEND: &str = "factorium-rex";
 
+/// The backend of a session, worktree or work dir that records none: it was
+/// opened before backends were recorded, and then everything opened on Orca.
+const UNRECORDED_BACKEND: &str = "factorium-orca";
+
+/// The backend that opened what records `recorded` as its backend: that one,
+/// or, when it records none (or an empty one), [`UNRECORDED_BACKEND`],
+/// whatever the `backend` setting is now.
+pub fn opened_on(recorded: Option<&str>) -> &str {
+    recorded.filter(|s| !s.trim().is_empty()).unwrap_or(UNRECORDED_BACKEND)
+}
+
 /// A workspace and terminal backend reached through [`Programs`].
 pub struct Backend<'a> {
     programs: &'a dyn Programs,
