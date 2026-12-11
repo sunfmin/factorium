@@ -108,9 +108,13 @@ async fn an_urgent_ready_issue_starts_first_and_a_blocked_one_waits_for_its_bloc
     assert!(found.iter().any(|f| f.starts_with("urgent web#2 goes first")), "the halt stands: {found:?}");
     // #3 waits for #2: #1 starts during the halt, in the ordinary order.
     assert!(starts(&w, 1).await["urgent"].is_null());
-    // `--no-urgent` takes the mark off.
+    // `--no-urgent` takes the mark off; #3 still waits for #2, so an urgent #4 goes ahead of none.
     w.mark_urgent("web", 3, false).await.unwrap();
     assert_eq!(w.app.issue_show("web", 3).await.unwrap()["urgent"], false);
+    w.app.issue_add("web", "d", "body", false, &[]).await.unwrap();
+    w.mark_urgent("web", 4, true).await.unwrap();
+    let started = starts(&w, 4).await;
+    assert_eq!(started["urgent"]["ahead_of"], serde_json::json!([]), "#3 could not go: {started}");
 }
 
 #[tokio::test]
@@ -389,20 +393,6 @@ async fn halted_a_running_command_is_cut_short_only_once_the_urgent_gate_waits_w
     let ran = ran.unwrap();
     assert!(ran["ok"] == false && ran.to_string().contains("an urgent issue's command waits with no room"), "{ran}");
     assert!(!gated.unwrap().is_null(), "the urgent gate ran");
-}
-
-#[tokio::test]
-async fn an_urgent_start_goes_ahead_of_no_ready_issue_whose_block_is_unmet() {
-    let w = World::new();
-    w.checkout("web").await;
-    w.kit().await;
-    for title in ["a", "b", "c"] {
-        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
-    }
-    w.app.issue_block("web", 1, 3, Some("it needs c's API"), false).await.unwrap();
-    w.mark_urgent("web", 2, true).await.unwrap();
-    let started = starts(&w, 2).await;
-    assert_eq!(started["urgent"]["ahead_of"], serde_json::json!([]), "#1 could not go: {started}");
 }
 
 #[tokio::test]

@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 26970,
-      "test_lines": 28512,
-      "tests": 917,
+      "test_lines": 28503,
+      "tests": 916,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16734,
+      "covered_lines": 16736,
       "uncovered_lines": 107
     }
   },
@@ -944,6 +944,36 @@
       "test": "factorium::scenarios::parked::a_worker_blocked_while_it_works_goes_back_when_it_waits_with_the_blocker_already_met",
       "hash": "153a9218a72e6a5a",
       "reason": "Checks a blocker landing while the worker is still working does not interrupt it and escalating afterwards resumes it on the next tick; doing only checks status shapes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::urgent::halted_workers_start_and_other_checkouts_land_promote_and_cut",
+      "hash": "591a71656135d098",
+      "reason": "Checks that during an urgent halt a ready issue of the urgent checkout starts, doctor describes halt rules, and other checkouts land, promote, and cut; the line test checks brew install failure read-back."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::urgent::an_urgent_landing_lands_next_after_the_gate_already_running_before_the_others",
+      "hash": "9001628fa893455d",
+      "reason": "Checks that marking a waiting worker urgent moves it to place 1 behind an already-running landing gate and lands in exact order with ahead_of; landing_first checks heavy-queue priority of a landing gate over worker_exclusive."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::urgent::an_urgent_worker_s_command_holding_others_up_past_the_hold_bound_is_ended_and_the_waiter_runs",
+      "hash": "b1ab661d01ef2e2c",
+      "reason": "Checks that a running urgent worker command holding the host past the 1800s hold bound is ended with the hold-bound message and lets the waiter run; the gate test checks queueing priority before running."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::urgent::halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it",
+      "hash": "8069c2e942daa748",
+      "reason": "Pure unit test of Queue halt and halt_for cutting short non-urgent commands only with no room or full device slot while sparing line moves and own commands; landing_first checks no halt semantics."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::urgent::an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_past_its_bound",
+      "hash": "f843d685a1c47f19",
+      "reason": "Pure unit test asserting exact urgent ordering behind overdue line moves and exact human-readable doctor why strings; one_order only checks pairwise order consistency on random queues."
     }
   ],
   "kept_files": [
@@ -1055,8 +1085,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 339,
-      "test_seconds": 567.963
+      "uncovered_lines": 337,
+      "test_seconds": 573.731
     }
   }
 }
