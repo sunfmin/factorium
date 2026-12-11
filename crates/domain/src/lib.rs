@@ -5,7 +5,6 @@
 //! findings.
 //! Nothing here reads a clock or touches the host.
 
-pub mod admission;
 pub mod bump;
 pub mod changes;
 pub mod checkout;
@@ -32,7 +31,6 @@ pub mod outage;
 pub mod outbox;
 pub mod owner_chat;
 pub mod pick;
-pub mod review;
 pub mod settings;
 pub mod spent;
 pub mod stack;

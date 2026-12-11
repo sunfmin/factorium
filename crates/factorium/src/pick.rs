@@ -9,7 +9,6 @@
 
 use factorium_domain::issue::Author;
 use factorium_domain::pick::{self, Taken};
-use factorium_domain::review;
 use factorium_domain::settings::Time;
 use factorium_domain::worker::Started;
 use factorium_harness::{Ask, Asked, Harness};
@@ -62,10 +61,10 @@ impl App {
     /// reviewer fails, the last one's refusal, and nothing is kept.
     pub async fn worker_review_growth(&self, worker: Uuid) -> Answer {
         let (st, diff) = self.change(worker, None).await?;
-        let question = review::question(&self.slimfit(&["help", "reviewer"])?, &pick::fitted(&diff, &Value::Null));
+        let question = pick::review_question(&self.slimfit(&["help", "reviewer"])?, &pick::fitted(&diff, &Value::Null));
         let (serves, quote) = (format!("{}#{}", st.checkout, st.number), factorium_harness::quoted);
-        self.second(&st, worker, "reviewer", &question, review::FORM, |text, t| {
-            Ok(review::answer(&review::read(text)?, &serves, t, quote))
+        self.second(&st, worker, "reviewer", &question, pick::REVIEW_FORM, |text, t| {
+            Ok(pick::review_answer(&pick::read_review(text)?, &serves, t, quote))
         })
         .await
     }

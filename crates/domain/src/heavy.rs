@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
-use crate::admission;
 use crate::declared::Kind;
 use crate::settings::{Setting, Settings};
+use crate::start;
 use crate::worker::Status;
 use crate::{command, id, no};
 
@@ -189,7 +189,7 @@ pub struct HeldFrom {
     pub kind: Held,
 }
 
-/// The host's reading as the heavy queue keeps it with a run ([`crate::admission::Reading`]):
+/// The host's reading as the heavy queue keeps it with a run ([`start::Reading`]):
 /// its load (the last minute's load average, in percent of the cores) and
 /// the CPU's busy share, in percent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,8 +198,8 @@ pub struct HostLoad {
     pub cpu_busy: u64,
 }
 
-impl From<&crate::admission::Reading> for HostLoad {
-    fn from(r: &crate::admission::Reading) -> HostLoad {
+impl From<&start::Reading> for HostLoad {
+    fn from(r: &start::Reading) -> HostLoad {
         HostLoad { load: r.load, cpu_busy: r.cpu_busy }
     }
 }
@@ -740,7 +740,7 @@ impl Queue {
 
     /// Whether the waiting `id` passes the line at `now`: a short command
     /// asking for [`HOST`] alone, not passed over, while memory and disk hold
-    /// no start by the reading `at` ([`crate::admission::admit`]). The CPU's
+    /// no start by the reading `at` ([`start::Reading::holds`]). The CPU's
     /// room holds it not: it is gone before a reading would show it.
     pub fn passes(&self, id: Uuid, at: &Reading, now: i64) -> bool {
         let short = |e: &&Entry| e.ask.id == id && e.ask.short && e.asks() == [HOST];
@@ -866,7 +866,7 @@ impl Queue {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Reading {
-    pub host: admission::Reading,
+    pub host: start::Reading,
     pub at: i64,
     pub settings: Settings,
 }
@@ -885,8 +885,8 @@ impl Reading {
         let (r, s) = (&self.host, &self.settings);
         let max = s.get(Setting::CpuBusyMax);
         let busy = (r.cpu_busy > max).then(|| format!("cpu: {}% busy, over {max}%", r.cpu_busy));
-        let disk = admission::low_disk(r, s).map(|why| (Held::Disk, why));
-        let memory = || admission::low_memory(r, s).map(|why| (Held::Memory, why));
+        let disk = r.low_disk(s).map(|why| (Held::Disk, why));
+        let memory = || r.low_memory(s).map(|why| (Held::Memory, why));
         disk.or(busy.map(|why| (Held::Cpu, why))).or_else(memory).map_or(Ok(()), Err)?;
         self.calm()?;
         // A percent of the CPU is a hundredth of a core for each core.
@@ -898,13 +898,13 @@ impl Reading {
     /// once it has waited `queue_wait_bound`), as the host's memory guard
     /// would kill what it starts.
     pub fn calm(&self) -> Result<(), Holds> {
-        admission::over_memory(&self.host, &self.settings).map_or(Ok(()), |why| Err((Held::Memory, why)))
+        self.host.over_memory(&self.settings).map_or(Ok(()), |why| Err((Held::Memory, why)))
     }
 
-    /// Whether memory and disk hold no start ([`crate::admission::admit`]):
+    /// Whether memory and disk hold no start ([`start::Reading::holds`]):
     /// a short command passes the line.
     pub fn unheld(&self) -> bool {
-        admission::admit(&self.host, &self.settings).is_ok()
+        self.host.holds(&self.settings).is_empty()
     }
 }
 

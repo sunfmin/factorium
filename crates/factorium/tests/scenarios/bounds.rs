@@ -55,10 +55,10 @@ async fn each_admission_bound_has_room_at_its_value_and_none_past_it() {
 /// leaves free in hundredths of a core. The load average bounds nothing.
 #[test]
 fn the_queue_s_cpu_bound_has_room_at_its_value_and_none_past_it() {
-    use factorium_domain::admission;
     use factorium_domain::heavy::Reading;
+    use factorium_domain::start;
     let at = |cpu_busy| {
-        let host = admission::Reading {
+        let host = start::Reading {
             cpu_busy,
             load: 300,
             cores: 18,

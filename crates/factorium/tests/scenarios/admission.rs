@@ -514,8 +514,8 @@ async fn a_ready_issue_that_waits_for_a_blocker_is_no_reason() {
 /// heavy queue: what `held` and `by_reason` name it by.
 #[test]
 fn each_reason_the_reading_gives_is_its_own_kind_of_hold() {
-    use factorium_domain::admission::Reading;
     use factorium_domain::heavy::queue::Held;
+    use factorium_domain::start::Reading;
     let room = |host: &Reading| factorium_domain::heavy::Reading { host: *host, ..Default::default() }.room();
     let ok = Reading { cpu_busy: 10, memory_free: 50, disk_free: 500 * GIB, ..Reading::default() };
     let cases = [

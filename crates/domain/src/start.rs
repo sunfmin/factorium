@@ -23,11 +23,69 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-use crate::admission::{self, Reading};
 use crate::heavy::Window;
 use crate::issue::{On, urgent_first};
-use crate::settings::Settings;
+use crate::settings::{Setting, Settings};
 use crate::tracker::IssueRow;
+
+/// What the host read, as the rules see it (ADR 0058).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Reading {
+    pub cpu_busy: u64,
+    /// How long before it was read the window `cpu_busy` is over may have begun, ms.
+    pub cpu_over_ms: i64,
+    pub cores: u64,
+    /// The last minute's load average, in percent of the cores: kept with
+    /// each heavy run, bounding nothing.
+    pub load: u64,
+    pub memory_free: u64,
+    /// Memory used, MiB, as `memory_used_max_mib` measures it.
+    pub memory_used_mib: u64,
+    pub disk_free: u64,
+}
+
+const GIB: u64 = 1 << 30;
+
+impl Reading {
+    /// Whether the disk is under its floor: the time to reclaim `target/`.
+    pub fn disk_short(&self, s: &Settings) -> bool {
+        self.disk_free < s.get(Setting::DiskFloorGib) * GIB
+    }
+
+    /// Why the disk is under its floor, if it is.
+    pub fn low_disk(&self, s: &Settings) -> Option<String> {
+        self.disk_short(s).then(|| {
+            // In tenths cut, not rounded: a byte under the floor never reads as the floor.
+            let tenths = (self.disk_free as u128 * 10 / GIB as u128) as u64;
+            let floor = s.get(Setting::DiskFloorGib);
+            format!("disk: {}.{} GiB free, under the floor of {floor} GiB", tenths / 10, tenths % 10)
+        })
+    }
+
+    /// Why too little memory is free, if it is.
+    pub fn low_memory(&self, s: &Settings) -> Option<String> {
+        let min = s.get(Setting::MemoryFreeMin);
+        (self.memory_free < min).then(|| format!("memory: {}% free, under {min}%", self.memory_free))
+    }
+
+    /// Why the host's memory used is past `memory_used_max_mib`, if it is set and it is.
+    pub fn over_memory(&self, s: &Settings) -> Option<String> {
+        let max = s.get(Setting::MemoryUsedMaxMib);
+        (max > 0 && self.memory_used_mib > max)
+            .then(|| format!("memory: {} MiB used, over {max} MiB", self.memory_used_mib))
+    }
+
+    /// Every reason admission holds a start, the disk first: each reading
+    /// beside its limit, in the limit's unit.
+    pub fn holds(&self, s: &Settings) -> Vec<Reason> {
+        let disk = self.low_disk(s).map(|why| Reason { kind: Kind::Disk, why });
+        let memory = [self.low_memory(s), self.over_memory(s)]
+            .into_iter()
+            .flatten()
+            .map(|why| Reason { kind: Kind::Memory, why });
+        disk.into_iter().chain(memory).collect()
+    }
+}
 
 /// What kind of thing holds a start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -262,7 +320,7 @@ pub async fn decide<E>(
     let ordinary: Vec<(String, bool)> = ready.iter().map(|r| (r.issue(), waits(r))).collect();
     urgent_first(&mut ready, |r| r.row.ahead);
     urgent_first(&mut ready, |r| r.row.urgent);
-    let admission = admission::holds(reading, s);
+    let admission = reading.holds(s);
     let mut all = Vec::new();
     let mut ahead_of = Vec::new();
     for r in ready {
