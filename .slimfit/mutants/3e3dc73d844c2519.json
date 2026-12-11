@@ -1,0 +1,22 @@
+{
+  "tree": "eca7978982ba77cbf1e3ef068d344f8f882f25c6+c19e55fa4b848e31",
+  "picker": "codex:01a2639f-43c2-7322-9a2a-985bcbf03406:default",
+  "author": "claude-code:b7f5d4f0-7a0b-569b-9077-f5aac9bd86b8:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/work.rs:206:37: replace + with * in App::turn_began",
+        "why": "This drops the one-second offset, and the tests do not place a delivered comment just after the recorded start second.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:209:57: replace == with != in App::turn_began",
+        "why": "The fallback test lets a submitted message set the cutoff, so it can pass even when the worker's own comment is ignored.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 46
+}

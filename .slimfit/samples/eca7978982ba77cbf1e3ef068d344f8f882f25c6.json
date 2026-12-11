@@ -1,0 +1,49 @@
+{
+  "tip": "eca7978982ba77cbf1e3ef068d344f8f882f25c6",
+  "from": "ab051bf7bc3d38ca13a8066f46412ab1c896d080",
+  "pool": 35,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/outbox.rs:84:74: replace && with || in App::show_since",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:84:66: replace > with < in App::show_since",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:84:58: replace && with || in App::show_since",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:83:9: replace App::show_since -> Answer<Vec<String>> with Answer::from(vec![String::new()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:205:9: replace App::turn_began -> Answer<i64> with Answer::from_iter([1])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:205:9: replace App::turn_began -> Answer<i64> with Answer::from_iter([0])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:83:9: replace App::show_since -> Answer<Vec<String>> with Answer::from_iter([vec![\"xyzzy\".into()]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:184:9: replace App::worker_escalate -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:887:9: replace Top::answer -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:83:9: replace App::show_since -> Answer<Vec<String>> with Answer::from(vec![\"xyzzy\".into()])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
