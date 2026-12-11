@@ -363,6 +363,9 @@ async fn a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entrie
     let (ran, ()) = tokio::time::timeout(STUCK, async { tokio::join!(running, line) }).await.expect("nothing hangs");
     assert_eq!(ran.unwrap()["ok"], true);
     assert_eq!(w.remote_tip("web", "main"), landed);
+    // The kept trace is the queue's own records, not a worker's `HeavyHeld`.
+    assert!(w.events_recorded("worker/%", "HeavyHeld") > 0, "a worker's entry was held");
+    assert_eq!(w.heavy_trace().lines().count() as i64, w.events_recorded("heavy/%", "%"));
 }
 
 /// Three workers on `web` ask to land at once, and their line takes a slow

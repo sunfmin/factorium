@@ -6,8 +6,8 @@
 //! its slot, by the order of the ids (which breaks a tie of `queued_at`);
 //! rules are ranked oldest first, 0 for none.
 
-use factorium_domain::heavy::{Entry, Heavy, Queue, older};
-use factum::Aggregate;
+use factorium_domain::heavy::{Entry, Heavy, Queue, older, queue_id};
+use factum::{Aggregate, StreamId};
 use serde_json::{Value, json};
 
 use super::World;
@@ -16,12 +16,14 @@ use super::World;
 const TRACE: &str = "FACTORIUM_HEAVY_TRACE";
 
 impl World {
-    /// The queue's records so far, one JSON line each.
+    /// The queue's records so far, one JSON line each: its stream's alone,
+    /// not another stream's events of a like kind (a worker's `HeavyHeld`).
     pub fn heavy_trace(&self) -> String {
         let db = self.sql();
-        let mut rows = db.prepare("SELECT kind, data, meta FROM events WHERE kind LIKE 'Heavy%' ORDER BY seq").unwrap();
+        let stream = StreamId::new(Heavy::NAME, queue_id()).to_string();
+        let mut rows = db.prepare("SELECT kind, data, meta FROM events WHERE stream = ?1 ORDER BY seq").unwrap();
         let rows: Vec<(String, Value, i64)> = rows
-            .query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+            .query_map([stream], |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
             .unwrap()
             .map(|r| r.unwrap())
             .map(|(kind, data, meta)| {
@@ -59,6 +61,12 @@ impl World {
             out.push('\n');
         }
         out
+    }
+
+    /// How many events are recorded on streams `LIKE stream` of a kind `LIKE kind`.
+    pub fn events_recorded(&self, stream: &str, kind: &str) -> i64 {
+        let q = "SELECT count(*) FROM events WHERE stream LIKE ?1 AND kind LIKE ?2";
+        self.sql().query_row(q, [stream, kind], |r| r.get(0)).unwrap()
     }
 
     /// Writes the run's trace where [`TRACE`] names, if it does: each world
