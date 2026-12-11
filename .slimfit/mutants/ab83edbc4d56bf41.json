@@ -1,0 +1,28 @@
+{
+  "tree": "df231ca1e676593f620199214b80d7e975e6c647+d1fba762150c532c",
+  "picker": "codex:01a26754-67c8-7fe3-acad-75080af30104:default",
+  "author": "agy:ac3dffc8-7c39-59b9-8360-7dce787aea01:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/upgrade.rs:43:32: delete ! in App::upgrade_from_tap",
+        "why": "The scenarios may miss clearing a recorded failure during the cooldown after both formulae become ineligible for tap upgrades.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:53:12: delete ! in App::upgrade_from_tap",
+        "why": "The scenarios may miss a backend upgrade starting during the cooldown with a recorded failure and the daemon link still present.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/brew.rs:105:13: replace && with || in Brew<'_>::newest",
+        "why": "The non-Homebrew backend scenario may never exercise this separate check, where a successful outdated query could mask a missing formula.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 44
+}
