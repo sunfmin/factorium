@@ -1,0 +1,33 @@
+{
+  "tree": "b438ded6063eed720f07221b23b03e01bc8af233+d1fba762150c532c",
+  "picker": "codex:01a26513-aca5-7602-ae8b-3652507d9590:default",
+  "author": "agy:c9c3fc2f-5abe-560a-ba9f-436bae7a512e:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/upgrade.rs:42:86: replace < with <= in App::upgrade_from_tap",
+        "why": "This delays retry at the exact deadline, which the scenario can miss if time advances before it observes the upgrade.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/harness/src/harness/agy.rs:321:9: replace <impl Kind for Agy>::could_record -> bool with true",
+        "why": "Accepting every transcript at this stage may escape the session assertions if later turn validation rejects the wrong brief.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:794:5: replace project_name -> String with \"xyzzy\".into()",
+        "why": "The renamed empty-home test is insensitive to directory naming, and transcript fixtures can mask the regression if they use the same helper as discovery.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/harness/tests/prompted.rs:16: only_claude_code_s_session_files_say_whether_a_text_was_taken_as_a_prompt"
+    ]
+  },
+  "added_lines": 61
+}
