@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "gate.sh was changed by 3 fixes in 180 days, and no registered promise's check covers it",
+  "why": "gate.sh is the repo's landing check script, not runtime system behaviour: the three fixes only added rustup PATH precedence and truefit model trace invocations (line-run, worktrees-run) to the gate."
+}
