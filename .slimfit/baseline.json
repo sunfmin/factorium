@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 26976,
-      "test_lines": 28487,
-      "tests": 920,
+      "prod_lines": 26993,
+      "test_lines": 28623,
+      "tests": 917,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16720,
+      "covered_lines": 16778,
       "uncovered_lines": 107
     }
   },
@@ -218,12 +218,6 @@
       "test": "factorium::scenarios::stall::a_landing_unpromoted_past_the_promotion_bound_is_a_finding_and_is_promoted_once_the_queue_moves",
       "hash": "51a7fd1404812b71",
       "reason": "Asserts the unpromoted finding past the promotion bound behind a forgotten entry; the falls-due test needs a live queue of worker entries that ends, conflicting with a stuck forgotten head."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::stall::a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entries_and_one_just_due_keeps_its_place",
-      "hash": "ca2aef06a7c017bd",
-      "reason": "Asserts FIFO place of a just-due slow gate and that past due it goes ahead of a worker's entry; queue's busy-checkout test has no worker entries waiting, so neither ordering assertion maps."
     },
     {
       "suite": "rust",
@@ -1228,8 +1222,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 359,
-      "test_seconds": 938.648
+      "uncovered_lines": 336,
+      "test_seconds": 815.677
     }
   }
 }
