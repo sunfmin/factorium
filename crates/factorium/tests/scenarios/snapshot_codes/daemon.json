@@ -10,6 +10,6 @@
     "refused": { "version": "0.1.3", "why": "its proof failed", "back": "0.1.2" },
     "upgrade": { "at": 1000, "failed": "brew refused" },
     "roles": { "rust-cli": { "lacks": [ { "kind": "program", "name": "flux", "reason": "not on PATH", "fix": "rolesmith tool install" } ], "failed": "would not install" } },
-    "failed": [ { "checkout": "web", "kind": "landing", "error": "orca: no path" } ]
+    "failed": [ { "checkout": "web", "kind": "landing", "error": "factorium-rex worktree create: no path" } ]
   }
 }

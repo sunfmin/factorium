@@ -590,7 +590,7 @@ async fn idle_work_that_could_not_start_is_named_until_a_tick_starts_it() {
     let what = async || w.finding("failing:web").await.map(|f| f["what"].as_str().unwrap().to_string());
     assert!(!started(&w.tick().await.idle));
     assert!(what().await.is_some_and(|s| s.contains("idle: backend")), "{:?}", what().await);
-    taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    std::fs::remove_dir_all(&taken).unwrap();
     assert!(started(&w.tick().await.idle));
     assert_eq!(what().await, None, "its start went well");
 }

@@ -139,7 +139,7 @@ async fn a_worker_its_reset_does_not_reach_is_the_watch_s() {
     w.tick().await;
     let key = format!("worker:{}", wk["worker"].as_str().unwrap());
     assert!(!finding_keys(&w.app.doctor().await.unwrap()).contains(&key));
-    w.host.orca.fault("send-refused", true);
+    w.host.backend.fault("send-refused", true);
     w.advance(171);
     let t = w.tick().await;
     assert!(t.resumed[0]["refused"].is_string(), "{t:?}");

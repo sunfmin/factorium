@@ -485,7 +485,7 @@ async fn named_until_its_next_try_ends(toml: &str, kind: &str, recorded: &str) {
         w.tick_alone().await;
     }
     assert!(named(&what().await), "its work dir cannot be made: {:?}", what().await);
-    taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    std::fs::remove_dir_all(&taken).unwrap();
     w.ticks_to(&dir.join("started")).await;
     for _ in 0..2 {
         w.advance(1);

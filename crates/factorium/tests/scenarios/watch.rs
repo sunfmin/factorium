@@ -43,7 +43,7 @@ async fn no_round_is_typed_before_the_watch_s_session_is_up_and_idle() {
 }
 
 fn watch_terminal(w: &World) -> String {
-    let t = w.host.orca.terminals.lock().unwrap();
+    let t = w.host.backend.terminals.lock().unwrap();
     t.iter().find(|(_, t)| t.title == "factorium watch").map(|(h, _)| h.clone()).expect("the watch's terminal")
 }
 
@@ -169,17 +169,17 @@ async fn a_new_watch_session_gets_the_round_that_is_running() {
 }
 
 #[tokio::test]
-async fn while_orca_gives_no_answer_the_watch_ends_no_worker_and_starts_no_second_session() {
+async fn while_the_backend_gives_no_answer_the_watch_ends_no_worker_and_starts_no_second_session() {
     let w = World::new();
     let wk = escalated(&w).await;
     w.advance(5);
     w.tick().await;
-    *w.host.orca.down.lock().unwrap() = Some("orca: the runtime is not running".into());
+    *w.host.backend.down.lock().unwrap() = Some("factorium-rex: rex server unreachable".into());
     crate::fixture::refused(w.app.watch_restart(id(&wk), "go on", false).await, "backend");
     w.advance(5);
     w.tick().await;
-    *w.host.orca.down.lock().unwrap() = None;
-    let sessions = w.host.orca.terminals.lock().unwrap().values().filter(|t| t.title == "factorium watch").count();
+    *w.host.backend.down.lock().unwrap() = None;
+    let sessions = w.host.backend.terminals.lock().unwrap().values().filter(|t| t.title == "factorium watch").count();
     assert_eq!(sessions, 1, "its session may yet run");
     assert_eq!(worker(&w.app).await["status"], "waiting", "the worker is not ended");
 }
@@ -222,7 +222,7 @@ async fn the_worker_and_the_watch_start_alike_each_as_its_role() {
 async fn workers_answers_the_directory_the_watch_s_sessions_run_in() {
     let w = World::new();
     let before = w.app.workers(true).await.unwrap()["watch"].take();
-    assert!(w.host.orca.terminals.lock().unwrap().is_empty(), "no watch runs");
+    assert!(w.host.backend.terminals.lock().unwrap().is_empty(), "no watch runs");
     w.kit().await;
     w.tick().await;
     let started = w.terminal(&watch_terminal(&w));
@@ -251,14 +251,14 @@ async fn a_watch_whose_rules_cannot_be_written_is_refused_io_and_no_terminal_ope
     std::fs::create_dir_all(w.data().watch().join(RULES).join("in-the-way")).unwrap();
     let r = w.app.tick().await.expect_err("the look fails");
     assert_eq!(r.code, "io", "{r}");
-    assert!(w.host.orca.terminals.lock().unwrap().is_empty(), "no session without its rules");
+    assert!(w.host.backend.terminals.lock().unwrap().is_empty(), "no session without its rules");
 }
 
 /// A session file's stamp after any tell a scenario sends.
 pub(crate) const NEXT_CENTURY: &str = "2100-01-01T00:00:00.000Z";
 
 #[tokio::test]
-async fn a_tell_orca_saw_no_turn_for_is_submitted_when_claude_code_s_session_took_it() {
+async fn a_tell_the_backend_saw_no_turn_for_is_submitted_when_claude_code_s_session_took_it() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
     let (handle, cwd) = (wk["terminal"].as_str().unwrap(), wk["worktree"].as_str().unwrap());
@@ -294,7 +294,7 @@ async fn a_tell_orca_saw_no_turn_for_is_submitted_when_claude_code_s_session_too
     write(&file, &format!("{}\n{long_ago}\n", queued.join("\n")));
     assert_eq!(w.app.watch_tell(id(&wk), "look at the FIFO", false).await.unwrap()["delivery"], "queued");
 
-    // Taken as its prompt: the session's own file says so where Orca saw nothing.
+    // Taken as its prompt: the session's own file says so where the backend saw nothing.
     let took = line("user", NEXT_CENTURY, json!({ "message": { "role": "user", "content": said } }));
     write(&file, &format!("{}\n{took}\n", queued.join("\n")));
     assert_eq!(w.app.watch_tell(id(&wk), "look at the FIFO", true).await.unwrap()["delivery"], "submitted");
@@ -375,7 +375,7 @@ async fn a_tell_claude_code_takes_into_its_running_turn_is_submitted_and_one_ano
         w.tick().await;
         let wk = worker(&w.app).await;
         let (handle, cwd) = (wk["terminal"].as_str().unwrap(), wk["worktree"].as_str().unwrap());
-        // The turn it was typed into has ended, and Orca saw no turn start.
+        // The turn it was typed into has ended, and the backend saw no turn start.
         w.set_busy(handle, false, true);
         let said = "factorium (the watch): look at the FIFO";
         let took = if taken { said } else { "factorium (the watch): something else" };
@@ -505,9 +505,9 @@ async fn a_watch_briefed_with_older_rules_gets_the_running_binary_s_before_its_n
     assert_eq!(live_watch(&w), now, "the same rules: the same session");
 }
 
-/// The watch's terminal that runs: a closed one stays in Orca's fake.
+/// The watch's terminal that runs: a closed one stays in the fake backend.
 fn live_watch(w: &World) -> String {
-    let t = w.host.orca.terminals.lock().unwrap();
+    let t = w.host.backend.terminals.lock().unwrap();
     let live: Vec<&String> =
         t.iter().filter(|(_, t)| t.title == "factorium watch" && t.alive).map(|(h, _)| h).collect();
     assert_eq!(live.len(), 1, "one watch session runs");
@@ -584,7 +584,7 @@ async fn a_restarted_worker_is_set_working_before_its_line_is_typed() {
     let wk = escalated(&w).await;
     let (db, seen) = (w.db.clone(), std::sync::Arc::new(std::sync::Mutex::new(Vec::new())));
     let typed = seen.clone();
-    *w.host.orca.while_sending.lock().unwrap() = Some(Box::new(move |text: &str| {
+    *w.host.backend.while_sending.lock().unwrap() = Some(Box::new(move |text: &str| {
         if text.contains("Use v2.") {
             let sql = "SELECT count(*) FROM events WHERE kind = 'WorkerResumed'";
             let resumed: i64 = rusqlite::Connection::open(&db).unwrap().query_row(sql, [], |r| r.get(0)).unwrap();
@@ -603,7 +603,7 @@ async fn a_restarted_worker_is_set_working_before_its_line_is_typed() {
 async fn a_restart_whose_line_is_not_typed_leaves_its_worker_waiting() {
     let w = World::new();
     let wk = escalated(&w).await;
-    w.host.orca.fault("send-refused", true);
+    w.host.backend.fault("send-refused", true);
     assert!(w.app.watch_restart(id(&wk), "Use v2.", false).await.is_err());
     assert_eq!(worker(&w.app).await["status"], "waiting");
 }

@@ -682,7 +682,7 @@ async fn a_tick_names_each_fetch_of_a_line_with_work_and_each_slow_move() {
     assert!(t.fetched.is_empty() && t.moves.is_empty(), "no line has work: {:?} {:?}", t.fetched, t.moves);
     // The landing's tick ends the worker: its terminal's close takes 2 s.
     let clock = w.clock.clone();
-    *w.host.orca.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| clock.advance(2_000)));
+    *w.host.backend.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| clock.advance(2_000)));
     w.done(&wk, "a.txt", "a\n").await;
     let t = w.tick().await;
     assert!(!t.landed.is_empty(), "{t:?}");
@@ -706,11 +706,11 @@ async fn a_tick_past_half_the_hang_bound_is_a_finding_naming_its_longest_step() 
         async move {
             // The landing's tick ends the worker: its terminal's close takes 70 s.
             let clock = w.clock.clone();
-            *w.host.orca.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| clock.advance(70_000)));
+            *w.host.backend.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| clock.advance(70_000)));
             w.done(&wk, file, "a\n").await;
             let t = w.tick().await;
             assert!(!t.landed.is_empty(), "{t:?}");
-            *w.host.orca.while_closing.lock().unwrap() = None;
+            *w.host.backend.while_closing.lock().unwrap() = None;
         }
     };
     slow_tick(wk, "a.txt").await;
@@ -763,7 +763,7 @@ async fn a_slow_tick_whose_pass_fails_names_the_step_it_failed_in_and_its_error(
     // The landing's tick ends the worker: its terminal's close takes 70 s, and then
     // the disk refuses to record it landed.
     let clock = w.clock.clone();
-    *w.host.orca.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| clock.advance(70_000)));
+    *w.host.backend.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| clock.advance(70_000)));
     w.disk_refuses("WorkerLanded", true);
     let failed = w.app.tick().await.expect_err("the landing cannot be recorded");
     assert!(failed.to_string().contains("disk I/O error"), "{failed}");
@@ -899,12 +899,13 @@ fn a_tick_past_half_the_hang_bound_is_slow_and_kept_until_a_slower_one() {
 }
 
 /// daemon.log, 2026-11-26 ~12:17 JST: a tick spent 55 s watching 18 workers, as their screens
-/// were read one after another and Orca was slow to answer. They are read
+/// were read one after another and the backend was slow to answer. They are read
 /// at once, so ten slow reads cost the tick one; a read past its limit is
 /// given up, and that worker gets no verdict that tick, as an unreadable
 /// screen does.
 #[tokio::test]
-async fn watching_ten_workers_whose_screens_orca_reads_slowly_takes_one_read_and_one_past_the_limit_has_no_verdict() {
+async fn watching_ten_workers_whose_screens_the_backend_reads_slowly_takes_one_read_and_one_past_the_limit_has_no_verdict()
+ {
     use crate::fixture::{SHELL, id};
     use factorium::host::READ_WAIT;
     use std::time::{Duration, Instant};
@@ -925,7 +926,7 @@ async fn watching_ten_workers_whose_screens_orca_reads_slowly_takes_one_read_and
         // Its harness went back to the shell, long enough ago to be a verdict.
         w.set_screen(&handle, &[SHELL]);
         let read = if n == 10 { READ_WAIT * 4 } else { Duration::from_secs(1) };
-        w.host.orca.terminals.lock().unwrap().get_mut(&handle).unwrap().reads_take = Some(read);
+        w.host.backend.terminals.lock().unwrap().get_mut(&handle).unwrap().reads_take = Some(read);
         workers.push((id(&wk), handle));
     }
     w.advance(6);
@@ -943,7 +944,7 @@ async fn watching_ten_workers_whose_screens_orca_reads_slowly_takes_one_read_and
     assert!(seen.iter().all(|s| s["waits"].as_str().unwrap().contains("not up 6 min")), "{seen:?}");
 
     // Read in time again, it is judged as the others were.
-    w.host.orca.terminals.lock().unwrap().get_mut(&workers[9].1).unwrap().reads_take = None;
+    w.host.backend.terminals.lock().unwrap().get_mut(&workers[9].1).unwrap().reads_take = None;
     let seen = w.tick_alone().await.seen;
     assert_eq!(seen.iter().map(|s| s["worker"].clone()).collect::<Vec<_>>(), vec![json!(workers[9].0.to_string())]);
 }

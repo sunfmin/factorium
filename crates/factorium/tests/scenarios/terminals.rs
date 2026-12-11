@@ -1,6 +1,6 @@
 //! What factorium opens, factorium closes: a worker's terminal when the
 //! worker ends, whatever ends it; the watch's on `factorium stop`. A close
-//! counts once Orca no longer lists the terminal; one Orca refuses or
+//! counts once the backend no longer lists the terminal; one it refuses or
 //! ignores is recorded, and doctor names it. Doctor names the factorium
 //! terminals nothing holds. Each reads what the CLI prints.
 
@@ -26,7 +26,7 @@ async fn a_landed_worker_s_terminal_is_closed() {
     assert!(closed(&w, &wk).await);
 }
 
-/// Real Orca lists a terminal until its close returns, seconds for an
+/// A real backend lists a terminal until its close returns, seconds for an
 /// agent's: a doctor run in that time (the watch's) finds the worker still
 /// holds it, so the watch never closes it in the worker's stead.
 #[tokio::test]
@@ -53,16 +53,16 @@ async fn a_session_that_cannot_be_handed_its_brief_has_its_terminal_closed() {
     w.checkout("web").await;
     w.kit_of(&["codex=codex"]).await;
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
-    w.host.orca.fault("send-refused", true);
+    w.host.backend.fault("send-refused", true);
     assert!(w.app.tick().await.is_err());
     let rows = w.app.workers(true).await.unwrap()["workers"].take();
     let rows = rows.as_array().unwrap();
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(closed(&w, &rows[0]).await, "{rows:?}");
 
-    // Its next start fails too, and Orca will not close that terminal: the
+    // Its next start fails too, and the backend will not close that terminal: the
     // refusal names the terminal left open.
-    *w.host.orca.refuse_close.lock().unwrap() = true;
+    *w.host.backend.refuse_close.lock().unwrap() = true;
     let refused = format!("{:?}", w.app.tick().await.unwrap_err());
     let rows = w.app.workers(true).await.unwrap()["workers"].take();
     let open = rows.as_array().unwrap().iter().find(|r| r["closed"] == false).expect("one left open");
@@ -83,7 +83,7 @@ async fn a_start_that_fails_after_its_session_opened_closes_it_and_frees_its_iss
         w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.disk_refuses(kind, true);
         assert!(w.app.tick().await.is_err(), "{kind}");
-        let opened: Vec<(String, Terminal)> = w.host.orca.terminals.lock().unwrap().clone().into_iter().collect();
+        let opened: Vec<(String, Terminal)> = w.host.backend.terminals.lock().unwrap().clone().into_iter().collect();
         let opened: Vec<_> = opened.into_iter().filter(|(_, t)| t.title == "web#1").collect();
         assert_eq!(opened.len(), 1, "{kind}: {opened:?}");
         assert!(opened[0].1.closed, "{kind}: what the start opened is closed");
@@ -115,9 +115,9 @@ async fn stop_closes_the_watch_s_terminal_and_the_next_tick_starts_a_new_session
     assert_eq!(w.app.doctor().await.unwrap()["watch"]["terminal"], second.as_str(), "the watch holds it");
 }
 
-/// Orca's terminal `handle` open again, as when closing it did not take.
+/// The backend's terminal `handle` open again, as when closing it did not take.
 fn reopen(w: &World, handle: &str) {
-    let mut t = w.host.orca.terminals.lock().unwrap();
+    let mut t = w.host.backend.terminals.lock().unwrap();
     let term = t.get_mut(handle).unwrap();
     (term.alive, term.closed) = (true, false);
 }
@@ -136,7 +136,7 @@ async fn doctor_names_only_terminals_its_own_factorium_opened_that_nothing_holds
     let watch = w.app.doctor().await.unwrap()["watch"]["terminal"].as_str().unwrap().to_string();
     {
         // Another daemon's, on another database: titled as this one titles its own.
-        let mut t = w.host.orca.terminals.lock().unwrap();
+        let mut t = w.host.backend.terminals.lock().unwrap();
         for (handle, title) in [("other-watch", "factorium watch"), ("other-web", "web#9"), ("notes", "notes")] {
             t.insert(handle.into(), Terminal { title: title.into(), alive: true, ..Default::default() });
         }
@@ -170,13 +170,13 @@ fn unclosed(found: &Value) -> Vec<(String, String)> {
     findings(found).iter().filter_map(of).collect()
 }
 
-/// A close Orca answers and does not carry out leaves the terminal listed:
+/// A close the backend answers and does not carry out leaves the terminal listed:
 /// the worker's row says why it is not closed, and doctor names it, once.
 #[tokio::test]
-async fn a_close_orca_ignores_is_recorded_and_named_by_doctor() {
+async fn a_close_the_backend_ignores_is_recorded_and_named_by_doctor() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
-    *w.host.orca.ignore_close.lock().unwrap() = true;
+    *w.host.backend.ignore_close.lock().unwrap() = true;
     w.done(&wk, "a.txt", "a\n").await;
     assert!(!w.tick().await.landed.is_empty(), "it lands all the same");
     assert!(!closed(&w, &wk).await);
@@ -190,17 +190,17 @@ async fn a_close_orca_ignores_is_recorded_and_named_by_doctor() {
     assert!(named[0].1.contains("web#1") && named[0].1.contains("lists it still"), "{named:?}");
     assert_eq!(orphans(&found), Vec::<String>::new(), "named once, as unclosed");
 
-    // Closed by hand: Orca no longer lists it, and doctor no longer names it.
-    *w.host.orca.ignore_close.lock().unwrap() = false;
-    w.host.orca.terminals.lock().unwrap().get_mut(handle(&wk)).unwrap().closed = true;
+    // Closed by hand: the backend no longer lists it, and doctor no longer names it.
+    *w.host.backend.ignore_close.lock().unwrap() = false;
+    w.host.backend.terminals.lock().unwrap().get_mut(handle(&wk)).unwrap().closed = true;
     assert_eq!(unclosed(&w.app.doctor().await.unwrap()), Vec::new());
 }
 
 #[tokio::test]
-async fn a_close_orca_refuses_is_recorded_and_named_by_doctor() {
+async fn a_close_the_backend_refuses_is_recorded_and_named_by_doctor() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
-    *w.host.orca.refuse_close.lock().unwrap() = true;
+    *w.host.backend.refuse_close.lock().unwrap() = true;
     w.app.issue_close("web", 1, "not needed").await.unwrap();
     let row = w.app.workers(true).await.unwrap()["workers"][0].clone();
     assert_eq!(row["closed"], false);
@@ -214,7 +214,7 @@ async fn a_watch_terminal_left_open_by_stop_is_named_by_doctor() {
     let w = World::new();
     w.kit().await;
     let first = w.tick().await.watch.unwrap()["watch"].as_str().unwrap().to_string();
-    *w.host.orca.ignore_close.lock().unwrap() = true;
+    *w.host.backend.ignore_close.lock().unwrap() = true;
     assert_eq!(w.app.stop().await.unwrap()["watch_closed"], first);
     let named = unclosed(&w.app.doctor().await.unwrap());
     assert_eq!(named.len(), 1, "{named:?}");
@@ -263,43 +263,27 @@ async fn ended_keeping_its_worktree(w: &World, wk: &Value) -> std::path::PathBuf
 }
 
 #[tokio::test]
-async fn a_worker_that_ends_leaves_no_tab_or_resume_record_in_its_worktree() {
+async fn a_worker_that_ends_leaves_no_terminal_in_its_worktree() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
     let tree = ended_keeping_its_worktree(&w, &wk).await;
     assert!(tree.exists(), "its worktree is kept");
     assert!(closed(&w, &wk).await);
-    assert_eq!(w.tabs_in(&tree), Vec::<String>::new(), "its whole tab goes, not only its terminal");
+    assert_eq!(w.terminals_in(&tree), Vec::<String>::new(), "none is left open there");
 }
 
 #[tokio::test]
-async fn a_terminal_lost_in_a_reboot_leaves_no_tab_beside_the_next_attempt() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "t").await;
-    w.vanish_terminal(handle(&wk));
-    w.tick().await;
-    assert_eq!(worker(&w.app).await["why"], "its session's terminal is gone");
-    let tree = ended_keeping_its_worktree(&w, &wk).await;
-    assert_eq!(w.tabs_in(&tree), Vec::<String>::new(), "the lost terminal's tab and resume record go with it");
-    w.app.issue_ready("web", 1).await.unwrap();
-    w.tick().await.started.unwrap();
-    let next = worker(&w.app).await;
-    assert_eq!(crate::fixture::worktree(&next), tree, "the next attempt resumes the same worktree");
-    assert_eq!(w.tabs_in(&tree), vec![handle(&next).to_string()], "only the next attempt's tab is there");
-}
-
-#[tokio::test]
-async fn an_attempt_resuming_a_worktree_clears_the_tabs_an_earlier_one_left() {
+async fn an_attempt_resuming_a_worktree_clears_the_terminals_an_earlier_one_left() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
     let tree = ended_keeping_its_worktree(&w, &wk).await;
-    // A tab left in the worktree since: one the owner opened, or one an
+    // A terminal left in the worktree since: one the owner opened, or one an
     // older factorium ended without closing.
-    let left = Terminal { worktree: tree.clone(), title: "left".into(), vanished: true, ..Default::default() };
-    w.host.orca.terminals.lock().unwrap().insert("left".into(), left);
+    let left = Terminal { worktree: tree.clone(), title: "left".into(), ..Default::default() };
+    w.host.backend.terminals.lock().unwrap().insert("left".into(), left);
     w.app.issue_ready("web", 1).await.unwrap();
     w.tick().await.started.unwrap();
-    assert_eq!(w.tabs_in(&tree), vec![handle(&worker(&w.app).await).to_string()]);
+    assert_eq!(w.terminals_in(&tree), vec![handle(&worker(&w.app).await).to_string()]);
 }
 
 #[tokio::test]
@@ -315,7 +299,7 @@ async fn switching_backend_routes_existing_and_new_sessions_to_their_own_backend
 
     // New issue starts under `factorium-orca` with `--group factorium:web`.
     w.app.issue_add("web", "second", "body", false, Default::default()).await.unwrap();
-    let started = w.tick().await.started.expect("second worker starts under orca");
+    let started = w.tick().await.started.expect("second worker starts under factorium-orca");
     assert!(started["worker"].is_string());
 
     let ran_after_start = w.host.ran.lock().unwrap().clone();
@@ -346,11 +330,11 @@ fn ran_on(w: &World, of: &str) -> Vec<String> {
 }
 
 /// A session that records no backend was opened before backends were
-/// recorded (ADR 0070), on Orca: its worker, its watch, its terminal's
+/// recorded (ADR 0070), through `factorium-orca`: its worker, its watch, its terminal's
 /// close and its worktree are reached through `factorium-orca`, whatever
 /// `backend` is set to now.
 #[tokio::test]
-async fn sessions_that_record_no_backend_are_reached_through_factorium_orca() {
+async fn sessions_that_record_no_backend_are_reached_through_the_backend_that_opened_everything_before() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
     let watch = w.app.doctor().await.unwrap()["watch"]["terminal"].as_str().expect("the watch runs").to_string();

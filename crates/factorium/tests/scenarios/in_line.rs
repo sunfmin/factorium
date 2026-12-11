@@ -165,7 +165,7 @@ async fn a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_con
     // The tick that merges both beside the ticks, then the one that stacks #1 and asks its gate.
     let mut t = w.tick_alone().await;
     assert!(bounded("their merges ending", w.app.stackings_ended()).await);
-    let made = w.host.orca.made.lock().unwrap().values().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+    let made = w.host.backend.made.lock().unwrap().values().map(|(name, _)| name.clone()).collect::<Vec<_>>();
     assert!(!made.iter().any(|n| n.contains("web#2")), "#2's work dir ends with its merge: {made:?}");
     t.then(w.tick_alone().await);
     assert!(t.landed.is_empty(), "#1's gate runs beside, #2 merges onto the tip: {:?}", t.landed);

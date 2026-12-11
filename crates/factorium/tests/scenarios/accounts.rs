@@ -45,15 +45,11 @@ async fn a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_an
     w.kit().await;
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let secrets = w.data().secrets();
-    *w.host.orca.refuse_open.lock().unwrap() = true;
+    *w.host.backend.refuse_open.lock().unwrap() = true;
     let refused = w.app.tick().await.unwrap_err();
-    assert!(refused.message.contains("orca terminal create: terminal_create_failed"), "not the kit's: {refused:?}");
-    // Refused, not unknown: its worktree is not given to Orca as a repo.
-    assert!(
-        !w.host.ran.lock().unwrap().iter().any(|r| r.starts_with("orca repo add --path") && r.contains("worktrees"))
-    );
+    assert!(refused.message.contains("terminal open: terminal open refused"), "not the kit's: {refused:?}");
     assert_eq!(std::fs::read_dir(&secrets).unwrap().count(), 0, "a terminal that never opened leaves no secret");
-    *w.host.orca.refuse_open.lock().unwrap() = false;
+    *w.host.backend.refuse_open.lock().unwrap() = false;
     w.tick().await;
     let wk = worker(&w.app).await;
     assert_eq!(wk["account"], "team");
@@ -378,7 +374,7 @@ async fn the_watch_starts_on_its_account_s_secret() {
     w.app.worker_escalate(crate::fixture::id(&wk), "which API version?").await.unwrap();
     w.advance(5);
     w.tick().await;
-    let t = w.host.orca.terminals.lock().unwrap();
+    let t = w.host.backend.terminals.lock().unwrap();
     let watch = t.values().find(|t| t.title == "factorium watch").expect("the watch's terminal");
     let reads = watch.line.starts_with(". ") && watch.line.contains(&format!("{}/", w.data().secrets().display()));
     assert!(reads && !watch.line.contains("sk-ant"), "it reads its secret from a file first");
@@ -408,11 +404,11 @@ async fn an_account_s_login_file_takes_the_place_of_the_host_user_s_link_that_wo
 /// `~/.claude`, as claude-code-2 was on 2026-11-29. Its session runs in
 /// `~/.claude`, which its line leaves it. Escalated with no session file
 /// there, it is doctor's finding, not a run of missed deliveries; once its
-/// file is there, none. Then it writes each prompt it takes there and Orca
+/// file is there, none. Then it writes each prompt it takes there and the backend
 /// sees none of its turns start: the watch's restart is read where the
 /// session wrote it, submitted, and its worker resumed.
 #[tokio::test]
-async fn a_bound_claude_code_worker_is_read_where_its_session_runs_and_a_restart_orca_did_not_see_resumes_it() {
+async fn a_bound_claude_code_worker_is_read_where_its_session_runs_and_a_restart_the_backend_did_not_see_resumes_it() {
     let w = World::new();
     let home = w.host.home().join(".claude");
     w.host.stablehand.lock().unwrap().bound("claude-code-2", "claude-code", &this_machine(), &home);

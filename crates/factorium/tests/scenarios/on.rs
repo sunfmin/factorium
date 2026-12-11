@@ -411,7 +411,7 @@ const IN_THE_BACKGROUND: [[&str; 3]; 2] = [
 ];
 
 /// factorium#281: those workers took word that their role changed as a
-/// prompt, a turn of a few seconds Orca's window saw no start of; Claude
+/// prompt, a turn of a few seconds the backend's window saw no start of; Claude
 /// Code wrote the long line in the block it pastes into. Found in the
 /// session file, it was submitted; found only after the look that typed it,
 /// it is found on the next look, and not typed again.
@@ -474,7 +474,7 @@ async fn word_that_its_role_changed_an_unknown_dialog_takes_is_typed_again_on_th
 
     // The dialog gone, the next look types it again, and it starts a turn.
     w.set_busy(&handle, false, false);
-    w.host.orca.terminals.lock().unwrap().get_mut(&handle).unwrap().dialog = false;
+    w.host.backend.terminals.lock().unwrap().get_mut(&handle).unwrap().dialog = false;
     w.tick().await;
     assert_eq!(role_outcomes(&w, 1).await, vec![json!("submitted")]);
     assert_eq!(worker(&w.app).await["status"], "working");
@@ -493,11 +493,11 @@ async fn a_lost_word_whose_wait_the_disk_refuses_fails_and_is_not_dropped() {
 }
 
 /// factorium#311: a rolesmith sync that rewrote skills every live worker shares held two ticks
-/// 28 s and 38 s telling 5 and 7 of them, as the tick waited for every try's outcome and Orca
+/// 28 s and 38 s telling 5 and 7 of them, as the tick waited for every try's outcome and the backend
 /// holds a try for a busy agent's whole window. The tick gives each its note and goes on; the
 /// typing runs beside the ticks, and each is typed at once, its delivery recorded.
 #[tokio::test]
-async fn a_role_change_under_seven_busy_workers_adds_no_orca_window_to_the_tick_and_each_is_typed_once() {
+async fn a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once() {
     let w = World::new();
     w.kit_of(&[CLAUDE]).await;
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
@@ -516,14 +516,14 @@ async fn a_role_change_under_seven_busy_workers_adds_no_orca_window_to_the_tick_
         handles.push(handle);
     }
     let window = std::time::Duration::from_secs(3);
-    *w.host.orca.window.lock().unwrap() = Some(window);
+    *w.host.backend.window.lock().unwrap() = Some(window);
 
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
     let started = std::time::Instant::now();
     let told = w.tick_alone().await.roles;
     let took = started.elapsed();
     eprintln!("the tick that told 7 busy workers their role changed took {} ms", took.as_millis());
-    assert!(took < window, "the tick waited on Orca's window: {took:?}");
+    assert!(took < window, "the tick waited on the backend's window: {took:?}");
     let words: Vec<_> = told.iter().map(|t| t["delivery"].clone()).collect();
     assert_eq!(words, vec![json!("queued"); 7], "each is queued while it is typed: {told:?}");
 
@@ -543,10 +543,10 @@ async fn a_role_change_under_seven_busy_workers_adds_no_orca_window_to_the_tick_
 
 /// daemon.log, 2026-11-27 01:59 JST, v0.1.134: a tick spent 20.4 s of 26.6 s watching 8 workers, its screen reads
 /// given 5 s each and read at once: the rest was the retry of what their sessions held, typed in
-/// the tick, each try waiting out Orca's window for a turn that does not start. Held messages are
+/// the tick, each try waiting out the backend's window for a turn that does not start. Held messages are
 /// tried again beside the ticks, as role notes are: the tick watches its workers in about one read.
 #[tokio::test]
-async fn a_held_message_tried_again_adds_no_orca_window_to_watching_workers() {
+async fn a_held_message_tried_again_adds_no_backend_window_to_watching_workers() {
     let w = World::new();
     w.kit_of(&[CLAUDE]).await;
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
@@ -569,10 +569,10 @@ async fn a_held_message_tried_again_adds_no_orca_window_to_watching_workers() {
         assert_eq!(role_outcomes(&w, n).await, vec![json!("missed")], "worker {n}: in its dialog still");
     }
 
-    // Held until released, not for a 3 s window: proves the tick completes while Orca's window
+    // Held until released, not for a 3 s window: proves the tick completes while the backend's window
     // is still held open, without sleeping twice per run.
-    let typing = w.host.orca.hold_typing();
-    crate::fixture::bounded("the tick did not wait on Orca's window", w.tick_alone()).await;
+    let typing = w.host.backend.hold_typing();
+    crate::fixture::bounded("the tick did not wait on the backend's window", w.tick_alone()).await;
     assert!(w.app.restart_held(false), "retries are still typing beside the tick");
     drop(typing);
     w.app.held_ended().await;
@@ -604,7 +604,7 @@ async fn no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks() {
     w.set_busy(&handle, true, false);
     // Held until released, not for a 2 s window: under load 121-147 a fast gate (2026-12-08) failed
     // here, its tick slower than the window, the note typed and the restart due.
-    let typing = w.host.orca.hold_typing();
+    let typing = w.host.backend.hold_typing();
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
     let t = w.tick_alone().await;
     assert_eq!((t.roles.len(), t.restart), (1, None), "typed beside the ticks still");
@@ -614,7 +614,7 @@ async fn no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks() {
 }
 
 /// factorium#281: on 0.1.98 the step that told 5 workers their role changed
-/// took 28.1 s, two of them missed, each waited out a grace after Orca's
+/// took 28.1 s, two of them missed, each waited out a grace after the backend's
 /// window. A notice missed waits for the next look instead, and that look
 /// is one window too.
 #[tokio::test]
@@ -638,7 +638,7 @@ async fn a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is
         handles.push(handle);
     }
     let window = std::time::Duration::from_secs(2);
-    *w.host.orca.window.lock().unwrap() = Some(window);
+    *w.host.backend.window.lock().unwrap() = Some(window);
     *w.host.sleeps_take.lock().unwrap() = true;
     let bound = window + std::time::Duration::from_secs(2);
 

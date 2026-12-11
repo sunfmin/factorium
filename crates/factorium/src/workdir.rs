@@ -180,6 +180,10 @@ impl Dirs {
                     format!("{} {}{}", kind.name(), c.name, nth(" ")),
                     format!("factorium-line/{}-{}{}", kind.name(), c.name, nth("-")),
                 );
+                // A create the backend refused may have left its branch (git makes it before it
+                // refuses the path): the line's branches are its own, dropped once made
+                // ([`Git::detached`]), so one no worktree holds goes (git keeps one that is held).
+                let _ = self.host.git(&c.path).run(&["branch", "-D", &branch]);
                 let path =
                     backend.worktree(Path::new(&c.path), &made_as, &branch, rev, &comment).map_err(fail("backend"))?;
                 // Where the sweep looks for what is left at such a path ([`App::leftovers`]).

@@ -1,6 +1,6 @@
 //! The owner chat (docs/adr/0042): the owner's Feishu messages that quote no card, while
 //! `owner_chat_dir` is set, taken at once with a reaction and typed into an interactive
-//! Claude Code session in that directory, in an Orca terminal he can watch and type in; its
+//! Claude Code session in that directory, in a backend terminal he can watch and type in; its
 //! answer, read from the session's file, is replied. A chat's turns go on in one session until
 //! he says `/new`, a terminal closed is opened again on it, messages sent while a turn runs are
 //! its next turn's, a turn he types in the tab is his, a turn past `owner_chat_bound` is
@@ -66,10 +66,10 @@ pub(crate) async fn chat(w: &World) -> Value {
     w.doctor().await["owner_chat"]["chats"]["oc_owner"].clone()
 }
 
-/// The chat terminals Orca opened, by handle.
+/// The chat terminals the backend opened, by handle.
 fn terminals(w: &World) -> Vec<(String, Terminal)> {
     w.host
-        .orca
+        .backend
         .terminals
         .lock()
         .unwrap()
@@ -80,7 +80,7 @@ fn terminals(w: &World) -> Vec<(String, Terminal)> {
 }
 
 pub(crate) fn terminal(w: &World, handle: &str) -> Terminal {
-    w.host.orca.terminals.lock().unwrap()[handle].clone()
+    w.host.backend.terminals.lock().unwrap()[handle].clone()
 }
 
 /// Where Claude Code keeps the owner's sessions: his own home's.
@@ -110,7 +110,7 @@ fn after(line: &str, flag: &str) -> Option<String> {
 }
 
 #[tokio::test]
-async fn an_unquoted_message_is_typed_into_a_session_in_an_orca_terminal_and_its_answer_replied() {
+async fn an_unquoted_message_is_typed_into_a_session_in_a_backend_terminal_and_its_answer_replied() {
     let (w, dir) = chatting().await;
     say(&w, "om_m1", "我随便给你发个消息哦，你看看", 1_000);
     let t = w.tick().await;
@@ -172,7 +172,7 @@ async fn the_next_message_is_typed_into_the_same_terminal_and_one_closed_is_open
     assert_eq!(replies(&w)[1], ("om_m2".to_string(), "二".to_string()));
 
     // He closes the tab: the next message opens it again, resumed on the same session.
-    w.host.orca.terminals.lock().unwrap().get_mut(&handle).unwrap().alive = false;
+    w.host.backend.terminals.lock().unwrap().get_mut(&handle).unwrap().alive = false;
     say(&w, "om_m3", "third", 3_000);
     w.tick().await;
     let c = chat(&w).await;
@@ -291,9 +291,9 @@ async fn a_turn_past_its_bound_is_interrupted_and_one_that_fails_is_told_and_is_
     assert!(term.sent.last().is_some_and(|k| k == ESCAPE) && term.alive && !term.closed, "{term:?}");
     assert!(w.finding("owner_chat").await.is_none(), "a turn ended at its bound is no finding");
 
-    // A terminal Orca will not open fails the turn: told him, and a finding.
+    // A terminal the backend will not open fails the turn: told him, and a finding.
     term_closed(&w, &handle);
-    *w.host.orca.refuse_open.lock().unwrap() = true;
+    *w.host.backend.refuse_open.lock().unwrap() = true;
     say(&w, "om_m2", "再试一次", 2_000);
     w.tick().await;
     let (to, told) = &replies(&w)[1];
@@ -302,7 +302,7 @@ async fn a_turn_past_its_bound_is_interrupted_and_one_that_fails_is_told_and_is_
     assert!(w.finding("owner_chat").await.is_some());
 
     // The next turn that goes well clears it.
-    *w.host.orca.refuse_open.lock().unwrap() = false;
+    *w.host.backend.refuse_open.lock().unwrap() = false;
     say(&w, "om_m3", "好了吗", 3_000);
     w.tick().await;
     answers(&w, &dir, "好了").await;
@@ -313,7 +313,7 @@ async fn a_turn_past_its_bound_is_interrupted_and_one_that_fails_is_told_and_is_
 
 /// He closes terminal `handle`.
 fn term_closed(w: &World, handle: &str) {
-    let mut t = w.host.orca.terminals.lock().unwrap();
+    let mut t = w.host.backend.terminals.lock().unwrap();
     let term = t.get_mut(handle).unwrap();
     (term.alive, term.closed) = (false, true);
 }

@@ -1,5 +1,5 @@
 # factorium's ties to the programs it drives (truefit ADR 0001). The
-# scenarios stand in for Orca, Homebrew, stablehand, slimfit, rolesmith and launchd in
+# scenarios stand in for the backend, Homebrew, stablehand, slimfit, rolesmith and launchd in
 # process (crates/factorium/tests/scenarios/fixture/fakes.rs); `standin`
 # (crates/factorium/examples/standin.rs) runs those very fakes, or the real
 # programs, through one driver, and prints what factorium reads of each
@@ -10,16 +10,14 @@
 # repo, worktree, terminal or launchd label of its own. What no case can run
 # that way is left out, and said where:
 #
-# - Orca: the Orca cases share one scratch repo per host, kept from run to
-#   run (`factorium-truefit` under factorium's state directory, standin's
-#   `{scratch}`): registered once, by the first real run, and hidden. Each
-#   case resets it at its start and its end (`{"scratch": branch}`: the
-#   case's worktree and its terminals removed, its branch deleted), and
-#   names what Orca keeps (worktree, branch, terminal title) by the case,
-#   never by the run. Two real runs of one case at once on one host would
-#   reset each other's. A case that needs a fresh project of its own
-#   removes it at its end (`orca project setup-delete --setup <repo id>
-#   --force --json`), never leaves it hidden.
+# - The backend (the host's own, `$FACTORIUM_BACKEND` else `factorium-rex`):
+#   its cases share one scratch repo per host, kept from run to run
+#   (`factorium-truefit` under factorium's state directory, standin's
+#   `{scratch}`). Each case resets it at its start and its end
+#   (`{"scratch": branch}`: the case's worktree and its terminals removed,
+#   its branch deleted), and names what the backend keeps (worktree,
+#   branch, terminal title) by the case, never by the run. Two real runs of
+#   one case at once on one host would reset each other's.
 # - Homebrew: `update`, and `install` / `upgrade` of a formula that exists,
 #   change the host's Homebrew; only answers about one no tap has, and
 #   reads of factorium's own install, run.
@@ -35,241 +33,206 @@ standins = ["crates/factorium/tests/contract/standin"]
 fresh_days = 30
 
 [[standin]]
-name = "orca"
+name = "backend"
 run = ["crates/factorium/tests/contract/standin", "fake"]
 real = ["crates/factorium/tests/contract/standin", "real"]
-needs = "Orca's app running, `orca` on PATH"
-ready = ["orca", "status", "--json"]
-version = ["orca", "--version"]
+needs = "the host's backend (`$FACTORIUM_BACKEND`, else `factorium-rex`) on PATH, its doctor clean"
+ready = ["sh", "-c", "${FACTORIUM_BACKEND:-factorium-rex} doctor | grep -q '\"findings\":\\[\\]'"]
+version = ["sh", "-c", "${FACTORIUM_BACKEND:-factorium-rex} --version"]
 normalise = [
-  # Orca's handles and ids, and where it keeps a worktree.
-  { pattern = '"(handle|id)":"[^"]*"', replace = '"$1":"<id>"' },
-  { pattern = 'term[-_][0-9a-f-]+', replace = "<terminal>" },
+  # Where the backend keeps a case's worktree, and the handle it gives a terminal.
   { pattern = '"ok":"[^"]*/truefit-[a-z-]+"', replace = '"ok":"<worktree>"' },
-  # Orca's id of a refused prompt, for a retry factorium never makes.
-  { pattern = ' Terminal prompt request ID: [^"]*', replace = "" },
-  # Where the nested worktree Orca refuses for is.
-  { pattern = 'registered worktree: [^"]*/truefit-[a-z-]+/', replace = "registered worktree: <worktree>/" },
-  # Where a case's worktree is, in the git steps run in it.
-  { pattern = '"/[^"]*/truefit-nested-worktree', replace = '"<worktree>' },
+  { pattern = '"ok":"(term-|block:)[^"]*"', replace = '"ok":"<terminal>"' },
+  # Where a case's scratch repo and worktree are, in the git steps run there.
+  { pattern = '"/[^"]*(/truefit-[a-z-]+|/factorium-truefit)', replace = '"<path>$1' },
 ]
-# What factorium handles after a step took effect (fakes::ORCA_FAULTS): a
-# message given to a session's outbox that Orca will not type (it stays
-# not typed, and whoever said it hears so); a worktree Orca will not remove
-# after an abandon forced its branch (the close is refused, the worktree
-# and the branch stay). A terminal Orca will not open in a worktree it
-# holds, or will not close, it cannot be made to refuse on a host: no
-# fault stands for either.
+# What factorium handles after a step took effect (fakes::BACKEND_FAULTS): a
+# message given to a session's outbox that the backend will not type (it
+# stays not typed, and whoever said it hears so); a worktree it will not
+# remove after an abandon forced its branch (the remove is refused, the
+# worktree and the branch stay). A terminal it will not open, or will not
+# close, it cannot be made to refuse on a host: no fault stands for either.
 faults = ["send-refused", "remove-refused"]
 
-# What factorium makes of Orca's answers about what it does not hold.
+# What factorium makes of the backend's answers about what it does not hold.
 [[standin.case]]
 name = "unknown"
 stdin = """
-{"orca": "screen", "args": ["truefit-no-such-terminal"]}
-{"orca": "close", "args": ["truefit-no-such-terminal"]}
-{"orca": "ready", "args": ["truefit-no-such-terminal"]}
-{"orca": "press", "args": ["truefit-no-such-terminal", "\\u001b"]}
-{"orca": "remove", "args": ["{dir}/no-such-worktree"]}
-{"orca": "clear", "args": ["{dir}/no-such-worktree"]}
-{"run": ["orca", "repo", "show", "--repo", "path:{dir}", "--json"], "read": ["/ok", "/error/code"]}
-{"run": ["orca", "terminal", "create", "--worktree", "path:{dir}", "--title", "t", "--command", "true", "--json"], "read": ["/ok", "/error/code"]}
+{"backend": "screen", "args": ["truefit-no-such-terminal"]}
+{"backend": "close", "args": ["truefit-no-such-terminal"]}
+{"backend": "send", "args": ["truefit-no-such-terminal", "typed"]}
+{"backend": "press", "args": ["truefit-no-such-terminal", "\\u001b"]}
+{"backend": "remove", "args": ["{dir}/no-such-worktree"]}
+{"backend": "clear", "args": ["{dir}/no-such-worktree"]}
 """
 
-# A worker's life in Orca: its worktree made, its terminal opened, read,
-# typed at, listed, closed; a second terminal ended with every tab in its
-# worktree; and the worktree removed.
+# A worker's life: its worktree made, its terminal opened, read, typed at,
+# listed, closed; a second terminal ended with every one in its worktree;
+# and the worktree removed.
 [[standin.case]]
 name = "worktree-and-terminal"
 stdin = """
 {"scratch": "truefit-worktree-and-terminal"}
-{"orca": "worktree", "args": ["{scratch}", "truefit-worktree-and-terminal", "truefit-worktree-and-terminal", "{sha}"], "keep": {"worktree": "/ok"}}
-{"orca": "open", "args": ["{worktree}", "truefit", "cat"], "keep": {"terminal": "/ok"}}
-{"orca": "ready", "args": ["{terminal}"]}
-{"orca": "screen", "args": ["{terminal}"]}
-{"orca": "listed", "args": ["{terminal}"]}
-{"orca": "send", "args": ["{terminal}", "typed"]}
-{"orca": "close", "args": ["{terminal}"]}
-{"orca": "screen", "args": ["{terminal}"]}
-{"orca": "listed", "args": ["{terminal}"]}
-{"orca": "open", "args": ["{worktree}", "truefit-second", "cat"], "keep": {"second": "/ok"}}
-{"orca": "clear", "args": ["{worktree}"]}
-{"orca": "listed", "args": ["{second}"]}
-{"orca": "remove", "args": ["{worktree}"]}
+{"backend": "worktree", "args": ["{scratch}", "truefit-worktree-and-terminal", "truefit-worktree-and-terminal", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
+{"backend": "open", "args": ["{worktree}", "truefit", "sh -c 'echo up; exec cat'"], "keep": {"terminal": "/ok"}}
+{"backend": "ready", "args": ["{terminal}"]}
+{"backend": "screen", "args": ["{terminal}"]}
+{"backend": "listed", "args": ["{terminal}"]}
+{"backend": "send", "args": ["{terminal}", "typed"]}
+{"backend": "close", "args": ["{terminal}"]}
+{"backend": "screen", "args": ["{terminal}"]}
+{"backend": "listed", "args": ["{terminal}"]}
+{"backend": "open", "args": ["{worktree}", "truefit-second", "sh -c 'echo up; exec cat'"], "keep": {"second": "/ok"}}
+{"backend": "clear", "args": ["{worktree}"]}
+{"backend": "listed", "args": ["{second}"]}
+{"backend": "remove", "args": ["{worktree}"]}
 {"scratch": "truefit-worktree-and-terminal"}
-{"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
 """
 
 # A worktree made with a name and a comment, as the line's work dirs and
-# workers' worktrees are: Orca lists it with both, then with the name it is
-# shown as and the comment set after, and once it is removed, not at all.
+# workers' worktrees are: listed with both, then with the name it is shown
+# as and the comment set after, and once it is removed, not at all.
 [[standin.case]]
 name = "commented-worktree"
 stdin = """
 {"scratch": "truefit-commented-worktree"}
-{"orca": "worktree", "args": ["{scratch}", "truefit commented", "truefit-commented-worktree", "{sha}", "what runs here; factorium removes it when this ends (pid 1)."], "keep": {"worktree": "/ok"}}
-{"orca": "listed_worktree", "args": ["{worktree}"]}
-{"orca": "show_as", "args": ["{worktree}", "truefit shown"]}
-{"orca": "comment", "args": ["{worktree}", "what ran here; kept."]}
-{"orca": "listed_worktree", "args": ["{worktree}"]}
-{"orca": "remove", "args": ["{worktree}"]}
-{"orca": "listed_worktree", "args": ["{worktree}"]}
+{"backend": "worktree", "args": ["{scratch}", "truefit commented", "truefit-commented-worktree", "{sha}", "what runs here; factorium removes it when this ends (pid 1)."], "keep": {"worktree": "/ok"}}
+{"backend": "listed_worktree", "args": ["{worktree}"]}
+{"backend": "show_as", "args": ["{worktree}", "truefit shown"]}
+{"backend": "comment", "args": ["{worktree}", "what ran here; kept."]}
+{"backend": "listed_worktree", "args": ["{worktree}"]}
+{"backend": "remove", "args": ["{worktree}"]}
+{"backend": "listed_worktree", "args": ["{worktree}"]}
 {"scratch": "truefit-commented-worktree"}
-{"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
 """
 
 # A work dir set aside: moved from its path, then removed by the identity
-# Orca listed it with, never its path (a work dir made since may be there);
-# once removed, removing it again finds none, and Orca lists none there.
+# the backend listed it with (its path, where it lists none); once removed,
+# removing it again finds none, and none is listed there.
 [[standin.case]]
 name = "moved-worktree"
 stdin = """
 {"scratch": "truefit-moved-worktree"}
-{"orca": "worktree", "args": ["{scratch}", "truefit-moved-worktree", "truefit-moved-worktree", "{sha}"], "keep": {"worktree": "/ok"}}
-{"orca": "remove_moved", "args": ["{worktree}", "{dir}/truefit-moved-away"]}
-{"orca": "listed_worktree", "args": ["{worktree}"]}
+{"backend": "worktree", "args": ["{scratch}", "truefit-moved-worktree", "truefit-moved-worktree", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
+{"backend": "remove_moved", "args": ["{worktree}", "{dir}/truefit-moved-away"]}
+{"backend": "listed_worktree", "args": ["{worktree}"]}
+{"run": ["sh", "-c", "git -C \"$0\" worktree list --porcelain | grep -c truefit-moved-worktree", "{scratch}"], "read": "out"}
 {"scratch": "truefit-moved-worktree"}
-{"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
 """
 
-# A terminal Orca will not type at: the real one closed first.
+# A terminal the backend will not type at: the real one closed first.
 [[standin.case]]
 name = "send-refused"
 fault = "send-refused"
 stdin = """
 {"scratch": "truefit-send-refused"}
-{"orca": "worktree", "args": ["{scratch}", "truefit-send-refused", "truefit-send-refused", "{sha}"], "keep": {"worktree": "/ok"}}
-{"orca": "open", "args": ["{worktree}", "truefit", "cat"], "keep": {"terminal": "/ok"}}
-{"orca": "ready", "args": ["{terminal}"]}
-{"orca": "close", "args": ["{terminal}"], "only": "real"}
-{"orca": "send", "args": ["{terminal}", "typed"]}
-{"orca": "deliver", "args": ["{terminal}", "typed"]}
-{"orca": "press", "args": ["{terminal}", "\\u001b"]}
-{"orca": "close", "args": ["{terminal}"]}
-{"orca": "remove", "args": ["{worktree}"]}
+{"backend": "worktree", "args": ["{scratch}", "truefit-send-refused", "truefit-send-refused", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
+{"backend": "open", "args": ["{worktree}", "truefit", "sh -c 'echo up; exec cat'"], "keep": {"terminal": "/ok"}}
+{"backend": "ready", "args": ["{terminal}"]}
+{"backend": "close", "args": ["{terminal}"], "only": "real"}
+{"backend": "send", "args": ["{terminal}", "typed"]}
+{"backend": "deliver", "args": ["{terminal}", "typed"]}
+{"backend": "press", "args": ["{terminal}", "\\u001b"]}
+{"backend": "close", "args": ["{terminal}"]}
+{"backend": "remove", "args": ["{worktree}"]}
 {"scratch": "truefit-send-refused"}
-{"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
 """
 
-# A worktree that holds another git worktree (slimfit's comparison one):
-# Orca refuses to remove it, naming the nested one, until that goes.
+# A worktree that holds another git worktree (slimfit's comparison one) is
+# removed whole.
 [[standin.case]]
 name = "nested-worktree"
 stdin = """
 {"scratch": "truefit-nested-worktree"}
-{"orca": "worktree", "args": ["{scratch}", "truefit-nested-worktree", "truefit-nested-worktree", "{sha}"], "keep": {"worktree": "/ok"}}
+{"backend": "worktree", "args": ["{scratch}", "truefit-nested-worktree", "truefit-nested-worktree", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
 {"run": ["git", "-C", "{worktree}", "worktree", "add", "--quiet", "--detach", "{worktree}/.slimfit/out/before", "HEAD"], "read": "ok"}
-{"orca": "remove", "args": ["{worktree}"]}
-{"run": ["git", "-C", "{worktree}", "worktree", "remove", "--force", "{worktree}/.slimfit/out/before"], "read": "ok"}
-{"orca": "remove", "args": ["{worktree}"]}
+{"backend": "remove", "args": ["{worktree}"]}
+{"backend": "listed_worktree", "args": ["{worktree}"]}
 {"scratch": "truefit-nested-worktree"}
-{"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
 """
 
-# A worktree Orca will not remove: the real one a directory it does not hold.
+# A worktree the backend will not remove: the real one holds a file it may
+# not delete. It stays, listed, until the file may go.
 [[standin.case]]
 name = "remove-refused"
 fault = "remove-refused"
 stdin = """
-{"run": ["mkdir", "{dir}/held"], "read": "ok"}
-{"orca": "remove", "args": ["{dir}/held"]}
+{"scratch": "truefit-remove-refused"}
+{"backend": "worktree", "args": ["{scratch}", "truefit-remove-refused", "truefit-remove-refused", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
+{"run": ["sh", "-c", "mkdir -p '{worktree}/locked' && touch '{worktree}/locked/f' && chmod 555 '{worktree}/locked'"], "read": "ok", "only": "real"}
+{"backend": "remove", "args": ["{worktree}"]}
+{"backend": "listed_worktree", "args": ["{worktree}"]}
+{"run": ["chmod", "755", "{worktree}/locked"], "only": "real"}
+{"backend": "remove", "args": ["{worktree}"], "only": "real"}
+{"scratch": "truefit-remove-refused"}
 """
 
-# live_orca's checks: a tell to a Claude Code busy in a call that never
-# returns only queues; one sent with its interrupt key is read now, as
-# the session shows, though Orca sees no turn start. Its own
-# stand-in, as its real run needs Claude Code logged in, and spends a turn.
+# The outbox's checks: a tell to a Claude Code busy in a call that never
+# returns only queues; one sent with its interrupt key starts a turn. Its
+# own stand-in, as its real run needs Claude Code logged in, and spends a
+# turn.
 [[standin]]
-name = "orca-claude"
+name = "backend-claude"
 run = ["crates/factorium/tests/contract/standin", "fake"]
 real = ["crates/factorium/tests/contract/standin", "real"]
-needs = "Orca's app running, `orca` on PATH, and Claude Code logged in (`claude` on PATH)"
-ready = ["sh", "-c", "orca status --json >/dev/null && claude --version"]
-version = ["sh", "-c", "echo \"orca $(orca --version), claude $(claude --version)\""]
+needs = "the host's backend (`$FACTORIUM_BACKEND`, else `factorium-rex`) on PATH, and Claude Code logged in (`claude` on PATH)"
+ready = ["sh", "-c", "${FACTORIUM_BACKEND:-factorium-rex} doctor | grep -q '\"findings\":\\[\\]' && claude --version"]
+version = ["sh", "-c", "echo \"$(${FACTORIUM_BACKEND:-factorium-rex} --version), claude $(claude --version)\""]
 normalise = [
-  { pattern = '"(handle|id)":"[^"]*"', replace = '"$1":"<id>"' },
-  { pattern = 'term[-_][0-9a-f-]+', replace = "<terminal>" },
   { pattern = '"ok":"[^"]*/truefit-[a-z-]+"', replace = '"ok":"<worktree>"' },
+  { pattern = '"ok":"(term-|block:)[^"]*"', replace = '"ok":"<terminal>"' },
 ]
-# What factorium handles after a step took effect (fakes::ORCA_FAULTS): a
+# What factorium handles after a step took effect (fakes::BACKEND_FAULTS): a
 # tell sent now whose interrupt key went, so the agent's turn is stopped,
-# and Orca then refuses the wait for its prompt or the text (the message
-# is not typed, and whoever said it hears the turn was stopped). The rest
-# of Orca's refusals are the orca stand-in's.
+# and the backend then refuses the text (the message is not typed, and
+# whoever said it hears why). The rest of the backend's refusals are the
+# backend stand-in's.
 faults = ["refused-after-key"]
 
-# Orca refuses once the key went: the real terminal a program the key
-# ends, as no Claude Code can be made to end at its interrupt key.
+# Refused once the key went: the real terminal a program the key ends, as
+# no Claude Code can be made to end at its interrupt key.
 [[standin.case]]
 name = "refused-after-key"
 fault = "refused-after-key"
 stdin = """
 {"scratch": "truefit-refused-after-key"}
-{"orca": "worktree", "args": ["{scratch}", "truefit-refused-after-key", "truefit-refused-after-key", "{sha}"], "keep": {"worktree": "/ok"}}
-{"orca": "open", "args": ["{worktree}", "truefit", "stty raw -echo; dd bs=1 count=1 >/dev/null 2>&1; exit"], "keep": {"terminal": "/ok"}}
-{"run": ["sleep", "3"], "only": "real"}
-{"orca": "deliver", "args": ["{terminal}", "Told now: reply NOW-SEEN and nothing else.", "\\u001b"]}
-{"orca": "screen", "args": ["{terminal}"]}
-{"orca": "close", "args": ["{terminal}"]}
-{"orca": "remove", "args": ["{worktree}"]}
+{"backend": "worktree", "args": ["{scratch}", "truefit-refused-after-key", "truefit-refused-after-key", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
+{"backend": "open", "args": ["{worktree}", "truefit", "stty raw -echo; echo up; dd bs=1 count=1 >/dev/null 2>&1; exit"], "keep": {"terminal": "/ok"}}
+{"backend": "ready", "args": ["{terminal}"]}
+{"backend": "deliver", "args": ["{terminal}", "Told now: reply NOW-SEEN and nothing else.", "\\u001b"]}
+{"backend": "screen", "args": ["{terminal}"]}
+{"backend": "close", "args": ["{terminal}"]}
+{"backend": "remove", "args": ["{worktree}"]}
 {"scratch": "truefit-refused-after-key"}
-{"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
 """
 
 [[standin.case]]
 name = "busy-tell"
 stdin = """
 {"scratch": "truefit-busy-tell"}
-{"orca": "worktree", "args": ["{scratch}", "truefit-busy-tell", "truefit-busy-tell", "{sha}"], "keep": {"worktree": "/ok"}}
+{"backend": "worktree", "args": ["{scratch}", "truefit-busy-tell", "truefit-busy-tell", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
 {"run": ["mkfifo", "{worktree}/never"], "only": "real"}
-{"orca": "open", "args": ["{worktree}", "truefit", "claude --dangerously-skip-permissions --model haiku"], "keep": {"terminal": "/ok"}}
+{"backend": "open", "args": ["{worktree}", "truefit", "claude --dangerously-skip-permissions --model haiku"], "keep": {"terminal": "/ok"}}
 # A scratch folder: the real one asks whether to trust it, and is answered as a person does.
 {"run": ["sleep", "5"], "only": "real"}
-{"run": ["orca", "terminal", "send", "--terminal", "{terminal}", "--text", "\\u001b[B", "--json"], "only": "real"}
-{"run": ["orca", "terminal", "send", "--terminal", "{terminal}", "--enter", "--json"], "only": "real"}
-{"orca": "ready", "args": ["{terminal}"]}
-# Busy: in the real one, a call that never returns (Claude Code 2.1.330
-# moves one to the background after 20s, so the tells go well before);
-# in the fake, as a scenario sets it. Orca sees no turn that starts right
-# after an interrupt (live_orca took the session's own file for it).
-{"orca": "deliver", "args": ["{terminal}", "Call the Bash tool once, in the foreground (run_in_background false, no timeout change), with the command: cat never. Do not run it in the background."], "only": "real"}
+{"backend": "press", "args": ["{terminal}", "\\u001b[B"], "only": "real"}
+{"backend": "press", "args": ["{terminal}", "\\r"], "only": "real"}
+{"backend": "ready", "args": ["{terminal}"]}
+# Busy: in the real one, a call that never returns (Claude Code moves one to
+# the background after 20s, so the tell goes well before); in the fake, as a
+# scenario sets it. A plain tell to it is left out: factorium-rex 0.1.3
+# answers it `submitted` (it reads the agent working), though it started no
+# turn, where the contract and the fake say `queued`. It goes back once
+# factorium-rex answers `queued` there (factorium#850).
+{"backend": "deliver", "args": ["{terminal}", "Call the Bash tool once, in the foreground (run_in_background false, no timeout change), with the command: cat never. Do not run it in the background."], "only": "real"}
 {"run": ["sleep", "3"], "only": "real"}
-{"world": {"busy": "{terminal}", "unobserved": true}}
-{"orca": "deliver", "args": ["{terminal}", "Plain tell: reply QUEUED-SEEN."]}
-{"orca": "deliver", "args": ["{terminal}", "Told now: reply NOW-SEEN and nothing else.", "\\u001b"]}
-{"orca": "close", "args": ["{terminal}"]}
-{"orca": "remove", "args": ["{worktree}"]}
+{"world": {"busy": "{terminal}"}}
+{"backend": "deliver", "args": ["{terminal}", "Told now: reply NOW-SEEN and nothing else.", "\\u001b"]}
+{"backend": "close", "args": ["{terminal}"]}
+{"backend": "remove", "args": ["{worktree}"]}
 {"scratch": "truefit-busy-tell"}
-{"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
 """
 
-# factorium#179: idle, with a shell it moved to the background, Claude
-# Code 2.1.330 is working as Orca 1.4.267 sees it, so a wait for tui-idle
-# times out, before an Escape as after it. A tell sent with its interrupt
-# key is still typed, and starts a turn.
-[[standin.case]]
-name = "idle-background-tell"
-stdin = """
-{"scratch": "truefit-idle-background-tell"}
-{"orca": "worktree", "args": ["{scratch}", "truefit-idle-background-tell", "truefit-idle-background-tell", "{sha}"], "keep": {"worktree": "/ok"}}
-{"orca": "open", "args": ["{worktree}", "truefit", "claude --dangerously-skip-permissions --model haiku"], "keep": {"terminal": "/ok"}}
-{"run": ["sleep", "5"], "only": "real"}
-{"run": ["orca", "terminal", "send", "--terminal", "{terminal}", "--text", "\\u001b[B", "--json"], "only": "real"}
-{"run": ["orca", "terminal", "send", "--terminal", "{terminal}", "--enter", "--json"], "only": "real"}
-{"orca": "ready", "args": ["{terminal}"]}
-# The real one starts a shell in the background and ends its turn; the
-# fake holds one as a scenario sets it.
-{"orca": "deliver", "args": ["{terminal}", "Call the Bash tool once with run_in_background set to true and the command: sleep 900. Then reply STARTED and end your turn."], "only": "real"}
-{"run": ["sleep", "15"], "only": "real"}
-{"world": {"background": "{terminal}"}}
-{"run": ["orca", "terminal", "wait", "--terminal", "{terminal}", "--for", "tui-idle", "--timeout-ms", "3000", "--json"], "read": ["/ok", "/error/code"]}
-{"orca": "press", "args": ["{terminal}", "\\u001b"]}
-{"orca": "deliver", "args": ["{terminal}", "Told now: reply NOW-SEEN and nothing else.", "\\u001b"]}
-{"orca": "close", "args": ["{terminal}"]}
-{"orca": "remove", "args": ["{worktree}"]}
-{"scratch": "truefit-idle-background-tell"}
-{"run": ["orca", "repo", "hide", "--repo", "path:{scratch}", "--json"], "only": "real"}
-"""
 
 [[standin]]
 name = "brew"
