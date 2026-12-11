@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use factorium_domain::issue::On;
+use factorium_domain::issue::{Author, On};
 use factorium_domain::kit::{Ask, Choice, Kit, Kits, Picked, kit_id};
 use factorium_domain::outbox::Sender;
 use factorium_domain::tracker::WorkerRow;
@@ -73,6 +73,15 @@ impl Caller {
             Caller::Owner => "owner",
             Caller::Worker(_) => "worker",
             Caller::Watch => "watch",
+        }
+    }
+
+    /// Who a comment it writes is by.
+    pub fn author(&self) -> Author {
+        match self {
+            Caller::Watch => Author::Watch,
+            Caller::Worker(Some(id)) => Author::Worker(*id),
+            Caller::Owner | Caller::Worker(None) => Author::Owner,
         }
     }
 

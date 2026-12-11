@@ -6,6 +6,7 @@
 use std::sync::{Arc, Barrier};
 
 use factorium::{Answer, App};
+use factorium_domain::issue::Author;
 use serde_json::Value;
 
 use crate::fixture::{CLAUDE, World, another, id, refused, worker, worktree};
@@ -114,7 +115,7 @@ async fn done_shows_the_watch_s_word_and_what_never_reached_the_session() {
 }
 
 async fn join(w: &World) -> Answer {
-    w.app.comment("web", 1, "a later review", true).await
+    w.app.comment("web", 1, "a later review", true, Author::Owner).await
 }
 
 /// Refused with `code`, and no comment recorded.
@@ -131,8 +132,8 @@ async fn unless_landing_a_comment_is_taken_where_work_can_still_take_it() {
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let ready = join(&w).await.unwrap();
     assert_eq!((&ready["status"], &ready["delivery"]), (&"ready".into(), &"none".into()));
-    refused(w.app.comment("web", 1, " ", true).await, "no_text");
-    refused(w.app.comment("web", 9, "x", true).await, "no_issue");
+    refused(w.app.comment("web", 1, " ", true, Author::Owner).await, "no_text");
+    refused(w.app.comment("web", 9, "x", true, Author::Owner).await, "no_issue");
 
     let w = World::new();
     w.working(CLAUDE, "t").await;
@@ -199,7 +200,7 @@ fn a_comment_and_a_done_at_once_never_both_pass() {
                     let start = start.clone();
                     another(&db, &host, async move |app: App| {
                         start.wait();
-                        app.comment("web", 1, "a later review", true).await
+                        app.comment("web", 1, "a later review", true, Author::Owner).await
                     })
                 });
                 let done = another(&db, &host, {
@@ -257,7 +258,8 @@ async fn a_comment_made_while_its_worker_starts_is_never_lost() {
         if std::mem::replace(&mut made, true) {
             return;
         }
-        let said = another(&db, &host, async |app: App| app.comment("web", 1, "a later review", true).await);
+        let said =
+            another(&db, &host, async |app: App| app.comment("web", 1, "a later review", true, Author::Owner).await);
         assert_eq!(said.unwrap().unwrap()["delivery"], "starting");
     }));
     w.tick().await;

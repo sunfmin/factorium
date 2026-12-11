@@ -153,6 +153,26 @@ fn the_owner_overrules_a_decided_record_from_the_cli() {
     assert_eq!(run(&dir, &["decided", "D1"]).1["overruled"][0]["text"], json!("use v2"));
 }
 
+/// A comment's author is who wrote it: `issue comment` from the watch's
+/// session is the watch's, from the owner's the owner's.
+#[test]
+fn issue_comment_is_by_whoever_s_session_runs_it() {
+    let dir = Dir::new();
+    sh(
+        &dir.0,
+        "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
+    );
+    assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
+    assert!(run(&dir, &["issue", "add", "web", "API", "--body-file", "body"]).0);
+    let record = "Decided (watch, for Felix): parked it\nUndo: unpark";
+    assert!(run_with(&dir, &[("FACTORIUM_WATCH", "1")], &["issue", "comment", "web", "1", record]).0);
+    let (ok, shown) = run(&dir, &["issue", "comment", "web", "1", "go on"]);
+    assert!(ok, "{shown}");
+    let by: Vec<_> = shown["comments"].as_array().unwrap().iter().map(|c| c["by"].clone()).collect();
+    assert_eq!(by, [json!("watch"), json!("owner")], "{shown}");
+    assert_eq!(run(&dir, &["decided", "D1"]).1["who"], json!("watch"));
+}
+
 #[test]
 fn the_cli_records_in_the_xdg_database_and_answers_json() {
     let dir = Dir::new();

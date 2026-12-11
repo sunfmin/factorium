@@ -504,12 +504,14 @@ impl App {
     /// `delivery` says how; `undelivered`, why it did not reach the worker.
     /// Comments factorium writes itself are recorded only.
     pub async fn issue_comment(&self, checkout: &str, number: u64, text: &str) -> Answer {
-        self.comment(checkout, number, text, false).await
+        self.comment(checkout, number, text, false, Author::Owner).await
     }
 
-    /// [`App::issue_comment`]; with `unless_landing`, refused, recording no
-    /// comment, when the issue can take no more work.
-    pub async fn comment(&self, checkout: &str, number: u64, text: &str, unless_landing: bool) -> Answer {
+    /// [`App::issue_comment`], recorded as `by`'s: the owner's, or the
+    /// watch's when its session runs `issue comment` (a comment's author is
+    /// who wrote it). With `unless_landing`, refused, recording no comment,
+    /// when the issue can take no more work.
+    pub async fn comment(&self, checkout: &str, number: u64, text: &str, unless_landing: bool, by: Author) -> Answer {
         let owed = loop {
             let issue = self.issue(checkout, number).await?;
             if unless_landing {
@@ -520,7 +522,7 @@ impl App {
                 None => None,
             };
             let to = To { worker: issue.worker, unless_landing };
-            match self.note_to(checkout, number, Author::Owner, text, Some(to)).await {
+            match self.note_to(checkout, number, by.clone(), text, Some(to)).await {
                 // A worker took it or left it since it was read, or it closed: read again.
                 Err(r) if r.code == "moved" || (unless_landing && r.code == "ended") => {}
                 recorded => break recorded.map(|()| owed)?,
