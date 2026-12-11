@@ -40,6 +40,15 @@ impl World {
         Landed { commit: commit.unwrap().into(), tick }
     }
 
+    /// Someone commits `file` (`text`) on the base of repo `name` and pushes it to the base and
+    /// proving both, by hand, as if it had landed and been promoted: no promotion merges it, as one
+    /// does a base moved outside factorium. Answers their clone.
+    pub fn land_by_hand(&self, name: &str, file: &str, text: &str) -> PathBuf {
+        let clone = self.push_by_hand(name, "main", file, text);
+        self.git(&clone, &["push", "-q", "origin", "main:proving"]).unwrap();
+        clone
+    }
+
     /// Someone commits `file` (`text`) on `branch` of repo `name` and pushes
     /// it, by hand, from a clone of their own; answers that clone.
     pub fn push_by_hand(&self, name: &str, branch: &str, file: &str, text: &str) -> PathBuf {

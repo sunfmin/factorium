@@ -20,7 +20,7 @@ async fn declares(w: &World, steps: &[String], every: u64, limit: u64) -> PathBu
         "[gate]\nfast = \"true\"\n\n[idle]\nsteps = [{}]\nevery = {every}\nlimit = {limit}\n",
         steps.join(", ")
     );
-    w.push_by_hand("web", "main", "factorium.toml", &toml);
+    w.land_by_hand("web", "factorium.toml", &toml);
     w.git(&web, &["fetch", "-q", "origin"]).unwrap();
     web
 }
@@ -114,7 +114,7 @@ async fn a_tick_while_overdue_idle_work_runs_leaves_it_and_its_work_dir_be() {
         w.holds(&dir),
         answer.display()
     );
-    w.push_by_hand("web", "main", "factorium.toml", &format!("[idle]\ntasks = {line:?}\nevery = 60\nlimit = 60\n"));
+    w.land_by_hand("web", "factorium.toml", &format!("[idle]\ntasks = {line:?}\nevery = 60\nlimit = 60\n"));
     w.git(&web, &["fetch", "-q", "origin"]).unwrap();
     w.app.settings_set(Some("tasks_bound"), Some(600)).await.unwrap();
     // At 08:00 the tasks window is closed: off, it holds nothing here (tasks_window.rs tests it).
@@ -273,7 +273,8 @@ pub(crate) async fn finds_tasks(w: &World) -> PathBuf {
     let remote = w.dir.join("remotes/web.git");
     w.git(&w.dir, &["clone", "-q", &remote.to_string_lossy(), &clone.to_string_lossy()]).unwrap();
     w.commit(&clone, "factorium.toml", &toml);
-    w.git(&clone, &["push", "-q", "origin", "main"]).unwrap();
+    // As landed: proving holds it too, so no promotion merges it.
+    w.git(&clone, &["push", "-q", "origin", "main", "main:proving"]).unwrap();
     w.git(&web, &["fetch", "-q", "origin"]).unwrap();
     answer
 }
@@ -496,7 +497,7 @@ async fn while_a_run_by_hand_runs_the_daemon_starts_no_idle_work_overdue_as_it_i
     std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
     let tasks = format!("echo slimfit 0.1.16 && cat '{}'", answer.display());
     let toml = format!("[idle]\nsteps = [{:?}]\ntasks = {tasks:?}\nevery = 60\nlimit = 600\n", w.holds(&dir));
-    w.push_by_hand("web", "main", "factorium.toml", &toml);
+    w.land_by_hand("web", "factorium.toml", &toml);
     w.git(&web, &["fetch", "-q", "origin"]).unwrap();
     w.app.settings_set(Some("tasks_bound"), Some(600)).await.unwrap();
     let cli = w.run();
