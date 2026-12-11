@@ -63,7 +63,7 @@ impl dyn Host + '_ {
         Orca(self.programs())
     }
 
-    /// A pluggable workspace and terminal backend CLI (ADR 0057).
+    /// A pluggable workspace and terminal backend CLI (ADR 0070).
     pub fn backend(&self, bin: &str) -> Backend<'_> {
         Backend::new(self.programs(), bin)
     }

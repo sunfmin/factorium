@@ -5,6 +5,19 @@
 set -eu
 cd "$(dirname "$0")"
 
+# Prefer rustup's shims over a system/Homebrew cargo earlier on PATH so
+# rust-toolchain.toml is honored without overriding test stubs on PATH.
+PATH="$PATH:${HOME:-}/.cargo/bin"
+case "$(command -v cargo 2>/dev/null || true)" in
+/opt/homebrew/* | /usr/local/* | /usr/bin/*)
+    if rustup_bin=$(command -v rustup 2>/dev/null); then
+        rustup_dir=$(dirname "$rustup_bin")
+        [ -x "$rustup_dir/cargo" ] && PATH="$rustup_dir:$PATH"
+    fi
+    ;;
+esac
+export PATH
+
 # Each crate's source lines against its target: a trend and a source of
 # idle tasks, never a gate (docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md).
 ./lines.sh

@@ -33,6 +33,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 PATH="$PATH:$HOME/.cargo/bin"
+case "$(command -v cargo 2>/dev/null || true)" in
+/opt/homebrew/* | /usr/local/* | /usr/bin/*)
+    if rustup_bin=$(command -v rustup 2>/dev/null); then
+        rustup_dir=$(dirname "$rustup_bin")
+        [ -x "$rustup_dir/cargo" ] && PATH="$rustup_dir:$PATH"
+    fi
+    ;;
+esac
 export PATH
 
 REPO=https://github.com/sunfmin/factorium

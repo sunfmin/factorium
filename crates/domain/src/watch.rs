@@ -94,7 +94,7 @@ pub struct Watch {
     /// The hash of the rules its session was briefed with ([`Started::rules`]);
     /// `None`: briefed before rules were recorded.
     pub rules: Option<String>,
-    /// The backend CLI that opened its terminal (ADR 0057).
+    /// The backend CLI that opened its terminal (ADR 0070).
     #[serde(default)]
     pub backend: Option<String>,
     pub episodes: BTreeMap<String, Episode>,
@@ -263,7 +263,7 @@ pub struct Started {
     /// The hash of the rules its brief was written from: a binary whose
     /// rules hash otherwise restarts it between rounds.
     pub rules: Option<String>,
-    /// The backend CLI that opened its terminal (ADR 0057).
+    /// The backend CLI that opened its terminal (ADR 0070).
     #[serde(default)]
     pub backend: Option<String>,
 }

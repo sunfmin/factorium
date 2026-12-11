@@ -242,7 +242,7 @@ impl FakeOrca {
         None
     }
 
-    /// Answers the ADR 0057 backend CLI contract (`factorium-orca`, `factorium-rex`, …)
+    /// Answers the ADR 0070 backend CLI contract (`factorium-orca`, `factorium-rex`, …)
     /// by delegating to this `FakeOrca` through `Orca`.
     fn answer_backend(&self, root: &Path, args: &[&str], now_ms: i64) -> Said {
         struct Bridge<'a> {
