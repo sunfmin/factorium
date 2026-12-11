@@ -298,6 +298,7 @@ fn the_help_says_what_agents_read_the_source_for() {
         (command(&["issue", "add"]), "Answers it as `issue show` does"),
         (command(&["worker", "gate"]), "factorium help factorium-toml"),
         (command(&["run"]), "`moves`"),
+        (command(&["run"]), "A worker whose work landed ends inside the tick, in the move `the landings of web`"),
         (command(&["doctor"]), "for 60 min at most"),
         (command(&["doctor"]), "(`memguard:<pid>:<program>`), for 60 min."),
         (command(&["watch", "next"]), "no command closes one"),
