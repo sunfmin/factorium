@@ -1,20 +1,21 @@
-//! A host that cuts no version of the daemon's own formula still keeps it
-//! current (factorium#269): each `upgrade_every`, while no line move runs,
-//! the daemon upgrades its formula from the tap, beside the ticks. The
-//! daemon swaps to what that links by the rule every link is swapped to by
-//! (docs/adr/0030): once it proves on a copy of this host's database.
+//! A host that cuts no version of the daemon's own formula (or its Homebrew
+//! backend formula) still keeps it current (factorium#269): each
+//! `upgrade_every`, while no line move runs, the daemon upgrades the due
+//! formulae from the tap, beside the ticks. The daemon swaps to what that
+//! links by the rule every link is swapped to by (docs/adr/0030): once it
+//! proves on a copy of this host's database.
 //! The link the daemon runs by, gone while it runs (its keg taken by
 //! another brew's cleanup), is installed again the next tick, on any host.
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{self, NoteUpgrade, Upgraded};
-use factorium_domain::settings::{Settings, Time};
+use factorium_domain::settings::{Settings, Text, Time};
 use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
 use crate::{Answer, App};
 
-/// The upgrade of the daemon's own formula from the tap, running beside the ticks: what brew
+/// The upgrade of due formulae from the tap, running beside the ticks: what brew
 /// said, or why it failed.
 pub(crate) struct Upgrading(pub(crate) Task<Result<String, String>>);
 
@@ -38,30 +39,45 @@ impl App {
         };
         // What PATH finds, the workers' and the hooks' alike, is this link: gone, it is due now.
         let gone = !link.exists();
-        if !gone {
-            let waiting = self.moves_run() || last.is_some_and(|u| self.now() - u.at < settings.ms(Time::UpgradeEvery));
-            if waiting && !stale {
-                return Ok(None);
-            }
-            if self.cuts(checkouts, &formula) {
-                return self.clear_upgrade_failure(stale).await;
-            }
-            if waiting {
-                return Ok(None);
-            }
+        let waiting = self.moves_run() || last.is_some_and(|u| self.now() - u.at < settings.ms(Time::UpgradeEvery));
+        if !gone && waiting && !stale {
+            return Ok(None);
+        }
+        let own_due = gone || !self.cuts(checkouts, &formula);
+        let backend = settings.text(Text::Backend).unwrap_or(factorium_host::DEFAULT_BACKEND);
+        let backend_due =
+            !gone && backend != formula && !self.cuts(checkouts, backend) && self.host.brew().installed(backend);
+        if !own_due && !backend_due {
+            return self.clear_upgrade_failure(stale).await;
+        }
+        if !gone && waiting {
+            return Ok(None);
+        }
+        let mut due = Vec::new();
+        if own_due {
+            due.push(formula.clone());
+        }
+        if backend_due {
+            due.push(backend.to_string());
         }
         let host = self.host.clone();
-        let (f, missing) = (formula.clone(), link.to_string_lossy().into_owned());
+        let (f, missing) = (formula, link.to_string_lossy().into_owned());
         let shown = missing.clone();
+        let formulae = due.clone();
         let upgrade = move || {
-            let said = host.brew().upgrade_newest(&f);
+            let names: Vec<&str> = formulae.iter().map(String::as_str).collect();
+            let said = host.brew().upgrade_newest(&names);
             said.map_err(|e| if gone { format!("{shown} was gone, and installing {f} again failed: {e}") } else { e })
         };
         self.beside_add(Work::Upgrade(Upgrading(Task::blocking(upgrade))));
-        Ok(Some(match gone {
-            true => json!({ "upgrading": formula, "missing": missing }),
-            false => json!({ "upgrading": formula }),
-        }))
+        let mut out = json!({ "upgrading": due[0] });
+        if let Some(extra) = due.get(1) {
+            out["backend"] = json!(extra);
+        }
+        if gone {
+            out["missing"] = json!(missing);
+        }
+        Ok(Some(out))
     }
 
     /// Clears a recorded upgrade failure when upgrading from the tap no longer applies.
