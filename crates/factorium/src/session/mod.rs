@@ -36,6 +36,7 @@ const DISMISS_TRIES: u32 = 3;
 #[derive(Clone)]
 pub(crate) struct Session {
     terminal: String,
+    backend: String,
     /// The worker it is, if it is a worker's.
     worker: Option<Uuid>,
     harness: Harness,
@@ -49,13 +50,25 @@ pub(crate) struct Session {
 impl Session {
     /// The owner chat's session `id` of `harness`, in `terminal`, keeping
     /// its files in `home`.
-    pub(crate) fn of_chat(terminal: &str, harness: Harness, home: Home, id: &str) -> Session {
-        Session { terminal: terminal.into(), worker: None, harness, home, which: Which::Named(id.into()) }
+    pub(crate) fn of_chat(terminal: &str, backend: Option<&str>, harness: Harness, home: Home, id: &str) -> Session {
+        Session {
+            terminal: terminal.into(),
+            backend: backend.unwrap_or(factorium_host::LEGACY_BACKEND).into(),
+            worker: None,
+            harness,
+            home,
+            which: Which::Named(id.into()),
+        }
     }
 
     /// Its terminal's handle.
     pub(crate) fn terminal(&self) -> &str {
         &self.terminal
+    }
+
+    /// The backend CLI that opened its terminal.
+    pub(crate) fn backend(&self) -> &str {
+        &self.backend
     }
 }
 
@@ -88,6 +101,7 @@ impl App {
         let harness = Harness::read(&st.harness).ok_or_else(|| Refusal::new("no_harness", st.harness.clone()))?;
         Ok(Session {
             terminal: st.terminal.clone(),
+            backend: st.backend.clone().unwrap_or_else(|| factorium_host::LEGACY_BACKEND.into()),
             worker: Some(worker),
             harness,
             home: self.recorded_home(harness, st.account.as_deref(), st.home.as_deref()),
@@ -108,6 +122,7 @@ impl App {
         let harness = watch.harness.as_deref().and_then(Harness::read)?;
         Some(Session {
             terminal: watch.terminal.clone()?,
+            backend: watch.backend.clone().unwrap_or_else(|| factorium_host::LEGACY_BACKEND.into()),
             worker: None,
             harness,
             home: self.recorded_home(harness, watch.account.as_deref(), watch.home.as_deref()),
@@ -118,18 +133,18 @@ impl App {
     /// Whether a session's terminal is gone (its program ended, or Orca no
     /// longer knows it). `Err`: Orca gave no answer to tell, and why.
     pub(crate) fn gone(&self, s: &Session) -> Result<bool, String> {
-        match self.host.orca().screen(&s.terminal) {
+        match self.host.backend(&s.backend).screen(&s.terminal) {
             Term::Running(_) => Ok(false),
             Term::Exited => Ok(true),
             Term::Unreadable(why) => Err(why),
         }
     }
 
-    /// What a session is doing, seen from outside; `None`: Orca did not
+    /// What a session is doing, seen from outside; `None`: backend did not
     /// answer, so nothing is known. A limit in the words `past` (one seen
     /// before, still on its screen) is no limit now.
     fn see(&self, s: &Session, past: Option<&str>) -> Option<Sight> {
-        let screen = match self.host.orca().screen(&s.terminal) {
+        let screen = match self.host.backend(&s.backend).screen(&s.terminal) {
             Term::Running(screen) => screen,
             Term::Exited => return Some(Sight::Gone),
             Term::Unreadable(_) => return None,
@@ -228,7 +243,7 @@ impl App {
     pub(crate) fn up(&self, s: &Session) -> Answer<()> {
         let mut dismissed = 0;
         loop {
-            let screen = match self.host.orca().screen(&s.terminal) {
+            let screen = match self.host.backend(&s.backend).screen(&s.terminal) {
                 Term::Running(screen) => screen,
                 Term::Exited => return Err(Refusal::new("gone", "its session's terminal is gone")),
                 Term::Unreadable(why) => return Err(Refusal::new("orca", why)),
@@ -240,43 +255,36 @@ impl App {
             if dismissed == DISMISS_TRIES {
                 return Err(Refusal::new("not_up", format!("its harness asks and stays asking: {asks}")));
             }
-            self.host.orca().press(&s.terminal, key).map_err(crate::fail("orca"))?;
+            self.host.backend(&s.backend).press(&s.terminal, key).map_err(crate::fail("orca"))?;
             dismissed += 1;
         }
     }
 
-    /// Orca's terminals now, as (handle, title): what confirms a close, and
+    /// The backend's terminals now, as (handle, title): what confirms a close, and
     /// what doctor's orphans are read from.
-    fn terminals(&self) -> Result<Vec<(String, String)>, String> {
-        self.host.orca().terminals()
+    fn terminals_on(&self, backend: &str) -> Result<Vec<(String, String)>, String> {
+        self.host.backend(backend).terminals()
     }
 
-    /// Closes a terminal, confirmed: Orca no longer lists it, whatever its
-    /// close answered (a terminal Orca forgot is closed). `Err`: why it is
-    /// not, or not known to be.
-    pub(crate) fn close_terminal(&self, terminal: &str) -> Result<(), String> {
-        let refused = self.host.orca().close(terminal).err();
-        let still = match self.terminals() {
+    /// Closes a terminal on `backend`, confirmed: the backend no longer lists it.
+    pub(crate) fn close_terminal_on(&self, backend: Option<&str>, terminal: &str) -> Result<(), String> {
+        let bin = backend.unwrap_or(factorium_host::LEGACY_BACKEND);
+        let refused = self.host.backend(bin).close(terminal).err();
+        let still = match self.terminals_on(bin) {
             Ok(listed) if !listed.iter().any(|(h, _)| h == terminal) => return Ok(()),
-            Ok(_) => "Orca lists it still after its close".to_string(),
-            Err(why) => format!("Orca's terminals could not be listed to confirm its close: {why}"),
+            Ok(_) => format!("{bin} lists it still after its close"),
+            Err(why) => format!("{bin}'s terminals could not be listed to confirm its close: {why}"),
         };
-        Err(refused.map_or(still.clone(), |r| format!("Orca refused to close it ({r}); {still}")))
+        Err(refused.map_or(still.clone(), |r| format!("{bin} refused to close it ({r}); {still}")))
     }
 
     /// Closes a worker's terminal and records how that went; answers why it
-    /// is not closed, if it is not. Run before the worker is recorded
-    /// ended ([`App::finish`]). Its worktree is its alone until the next
-    /// attempt starts, after this: every tab there goes with its resume
-    /// record, its own among them even when its terminal is already gone,
-    /// so Orca never resumes it.
+    /// is not closed, if it is not.
     pub(crate) async fn close_worker_session(&self, worker: Uuid, st: &w::Started) -> Answer<Option<String>> {
-        let closed = self.close_terminal(&st.terminal);
-        let cleared = self.host.orca().clear(std::path::Path::new(&st.worktree));
+        let closed = self.close_terminal_on(st.backend.as_deref(), &st.terminal);
+        let cleared = self.backend_of(st.backend.as_deref()).clear(std::path::Path::new(&st.worktree));
         let failed = closed.and(cleared.map_err(|why| format!("its worktree's tabs stay: {why}"))).err();
         match self.submit::<w::NoteClosed>(w::Closed { worker, failed: failed.clone() }).await {
-            // An ended worker's record stays as it was, and one never
-            // recorded started has none: Orca's list shows the rest.
             Err(r) if r.code == "ended" || r.code == "no_worker" => Ok(failed),
             other => other.map(|()| failed),
         }
@@ -287,7 +295,7 @@ impl App {
     pub(crate) async fn close_watch_session(&self) -> Answer<Option<String>> {
         let watch = self.state::<Watches>(watch_id()).await?;
         let Some(t) = &watch.terminal else { return Ok(None) };
-        let failed = self.close_terminal(t).err();
+        let failed = self.close_terminal_on(watch.backend.as_deref(), t).err();
         self.submit::<EndWatch>(watch::Ended { failed }).await?;
         Ok(Some(t.clone()))
     }
@@ -315,7 +323,8 @@ impl App {
             opened.push(r.terminal);
         }
         held.extend(watch.terminal.clone());
-        let Ok(listed) = self.terminals() else { return Ok((Vec::new(), unclosed)) };
+        let backend = self.refresh_backend().await;
+        let Ok(listed) = self.terminals_on(&backend) else { return Ok((Vec::new(), unclosed)) };
         unclosed.retain(|u| listed.iter().any(|(l, _)| *l == u.handle) && !held.contains(&u.handle));
         let orphans = listed
             .into_iter()

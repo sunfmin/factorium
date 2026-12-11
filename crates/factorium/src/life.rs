@@ -273,8 +273,10 @@ impl App {
         let held = self.host.git(&c.path).shown(&tip, "slimfit.toml").and_then(|t| mutants::held_at(&t));
         let brief = worker_brief(c, issue, &branch, resumed.as_ref(), held.as_deref());
         let role_for = c.role_for(issue.on.role.as_deref());
+        let _ = self.refresh_backend().await;
         let role = Role::Worker {
             id: worker,
+            checkout: &c.name,
             worktree: &path,
             name: &name,
             title: &title,
@@ -302,6 +304,7 @@ impl App {
             base: tip,
             at: 0,
             role,
+            backend: Some(opened.backend),
         };
         Ok((started, opened.typed))
     }

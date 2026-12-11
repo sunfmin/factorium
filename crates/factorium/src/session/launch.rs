@@ -199,7 +199,15 @@ pub(crate) enum Role<'a> {
     /// A worker in its worktree, handed `brief`, which `name` names.
     /// `role`: the role directory its issue names, whose rules and skills it
     /// starts with beside the worker's rules.
-    Worker { id: Uuid, worktree: &'a Path, name: &'a str, title: &'a str, brief: &'a str, role: Option<&'a str> },
+    Worker {
+        id: Uuid,
+        checkout: &'a str,
+        worktree: &'a Path,
+        name: &'a str,
+        title: &'a str,
+        brief: &'a str,
+        role: Option<&'a str>,
+    },
     /// The watch, in its home.
     Watch,
 }
@@ -226,6 +234,7 @@ pub(crate) struct Pick {
 /// line does not.
 pub(crate) struct Opened {
     pub(crate) terminal: String,
+    pub(crate) backend: String,
     pub(crate) brief: PathBuf,
     pub(crate) typed: Option<String>,
     /// The watch's: the hash of the rules it was briefed with.
@@ -356,8 +365,9 @@ impl App {
     /// written for it.
     pub(crate) fn open_session(&self, role: Role, pick: &Pick) -> Answer<Opened> {
         let (mut rules_hash, mut role_read) = (None, None);
-        let (dir, worktree, brief, title, mut env) = match role {
-            Role::Worker { id, worktree, name, title, brief, role } => {
+        let backend = self.current_backend();
+        let (dir, worktree, brief, title, group, mut env) = match role {
+            Role::Worker { id, checkout, worktree, name, title, brief, role } => {
                 let path = self.data().brief(name);
                 std::fs::create_dir_all(path.parent().expect("a parent")).map_err(io)?;
                 std::fs::write(&path, brief).map_err(io)?;
@@ -366,7 +376,14 @@ impl App {
                     Some(_) => self.data().issue_role(name),
                 };
                 role_read = role_dir(&dir, role.map(Path::new)).map_err(io)?;
-                (dir, worktree.to_path_buf(), path, title.to_string(), vec![(WORKER_ENV, id.to_string())])
+                (
+                    dir,
+                    worktree.to_path_buf(),
+                    path,
+                    title.to_string(),
+                    format!("factorium:{checkout}"),
+                    vec![(WORKER_ENV, id.to_string())],
+                )
             }
             Role::Watch => {
                 let (home, brief) = self.watch_home();
@@ -375,7 +392,14 @@ impl App {
                 std::fs::write(home.join(RULES), &rules).map_err(io)?;
                 std::fs::write(&brief, &rules).map_err(io)?;
                 rules_hash = Some(rules_hash_of(&rules));
-                (home.clone(), home, brief, WATCH_TITLE.to_string(), vec![(WATCH_ENV, "1".to_string())])
+                (
+                    home.clone(),
+                    home,
+                    brief,
+                    WATCH_TITLE.to_string(),
+                    "factorium".to_string(),
+                    vec![(WATCH_ENV, "1".to_string())],
+                )
             }
         };
         // The session runs factorium by name: this one, on this database.
@@ -398,10 +422,10 @@ impl App {
             brief: &brief_text,
             secrets: session.secrets_file(),
         };
-        let (terminal, typed) = self.open_terminal(pick, &start, &worktree, &title)?;
+        let (terminal, typed) = self.open_terminal(pick, &start, &worktree, &title, &backend, Some(&group))?;
         session.hand_over();
         let home = home.path().to_string_lossy().into_owned();
-        Ok(Opened { terminal, brief, typed, rules: rules_hash, role: role_read, home })
+        Ok(Opened { terminal, backend, brief, typed, rules: rules_hash, role: role_read, home })
     }
 
     /// A role changed under a live worker (factorium#273): its session read
@@ -462,12 +486,20 @@ impl App {
 
     /// Opens the terminal of the session `start` says: its terminal, and
     /// the line to type at it once its harness is up.
-    fn open_terminal(&self, pick: &Pick, start: &Start, at: &Path, title: &str) -> Answer<(String, Option<String>)> {
+    fn open_terminal(
+        &self,
+        pick: &Pick,
+        start: &Start,
+        at: &Path,
+        title: &str,
+        backend: &str,
+        group: Option<&str>,
+    ) -> Answer<(String, Option<String>)> {
         let launched = pick.harness.launch(start).map_err(|e| Refusal::new("harness", e))?;
         for kept in &launched.kept {
             keep(kept).map_err(io)?;
         }
-        let terminal = self.host.orca().open(at, title, &launched.line).map_err(fail("orca"))?;
+        let terminal = self.host.backend(backend).open(at, title, &launched.line, group).map_err(fail("orca"))?;
         Ok((terminal, launched.typed))
     }
 }

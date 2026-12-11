@@ -108,7 +108,8 @@ settings! {
     ; text:
     FeishuOwner "feishu_owner" None, "the owner's Feishu open_id (`ou_…`): each ask and the owner's part of each watch report go to him there as a card at once, and the Decided records in a daily digest; unset (`\"\"`), nothing is sent";
     DigestAt "digest_at" Some("08:30"), "the daily digest of Decided records is sent at this time of day, HH:MM, in the host's local time";
-    OwnerChatDir "owner_chat_dir" None, "the directory, absolute, where the owner's Feishu messages that quote no card are answered: each chat's turns typed into one interactive Claude Code session there, in an Orca terminal of its own he can watch and type in, resumed until he says `/new`, its answer replied on Feishu; unset (`\"\"`), the bot replies that he is to quote a card";
+    OwnerChatDir "owner_chat_dir" None, "the directory, absolute, where the owner's Feishu messages that quote no card are answered: each chat's turns typed into one interactive Claude Code session there, in a terminal of its own he can watch and type in, resumed until he says `/new`, its answer replied on Feishu; unset (`\"\"`), the bot replies that he is to quote a card";
+    Backend "backend" Some("factorium-rex"), "the workspace and terminal backend CLI on PATH (`factorium-rex`, `factorium-orca`, or any program implementing ADR 0057)";
 }
 
 impl Text {

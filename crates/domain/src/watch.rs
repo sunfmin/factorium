@@ -90,6 +90,9 @@ pub struct Watch {
     /// The hash of the rules its session was briefed with ([`Started::rules`]);
     /// `None`: briefed before rules were recorded.
     pub rules: Option<String>,
+    /// The backend CLI that opened its terminal (ADR 0057).
+    #[serde(default)]
+    pub backend: Option<String>,
     pub episodes: BTreeMap<String, Episode>,
     /// The round running now.
     pub round: Option<Round>,
@@ -187,14 +190,14 @@ impl Aggregate for Watches {
 
     fn evolve(s: &mut Watch, event: WatchEvent) {
         match event {
-            WatchEvent::WatchStarted(Started { terminal, harness, account, home, rules }) => {
+            WatchEvent::WatchStarted(Started { terminal, harness, account, home, rules, backend }) => {
                 kept(&mut s.opened, terminal.clone());
-                (s.terminal, s.harness, s.account, s.home, s.rules) =
-                    (Some(terminal), Some(harness), account, home, rules)
+                (s.terminal, s.harness, s.account, s.home, s.rules, s.backend) =
+                    (Some(terminal), Some(harness), account, home, rules, backend)
             }
             WatchEvent::BriefHanded | WatchEvent::RoundSent { .. } => {}
             WatchEvent::WatchEnded => {
-                (s.terminal, s.harness, s.account, s.home, s.rules) = (None, None, None, None, None)
+                (s.terminal, s.harness, s.account, s.home, s.rules, s.backend) = (None, None, None, None, None, None)
             }
             WatchEvent::WatchCloseFailed { terminal, why } => {
                 s.unclosed.retain(|(t, _)| *t != terminal);
@@ -251,6 +254,9 @@ pub struct Started {
     /// The hash of the rules its brief was written from: a binary whose
     /// rules hash otherwise restarts it between rounds.
     pub rules: Option<String>,
+    /// The backend CLI that opened its terminal (ADR 0057).
+    #[serde(default)]
+    pub backend: Option<String>,
 }
 
 command!(StartWatch, "watch.start", Watches, Started, |_p| watch_id(), |s, p, now| {

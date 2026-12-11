@@ -29,7 +29,8 @@ impl App {
     /// are retried by this binary's code.
     pub async fn daemon_start(&self) -> Answer {
         let moved = self.move_commands().await?;
-        let mut needed = vec!["git".to_string(), "orca".to_string()];
+        let backend = self.refresh_backend().await;
+        let mut needed = vec!["git".to_string(), backend];
         let kept = self.kept_commands().map(|k| k.into_values().collect::<Vec<_>>());
         for command in kept.unwrap_or_else(|_| vec![factorium_domain::kit::FALLBACK_COMMAND.into()]) {
             if let Some(program) = command.split_whitespace().next().map(str::to_string)

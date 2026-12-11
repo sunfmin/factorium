@@ -49,7 +49,7 @@ pub(crate) fn sh(dir: &Path, line: &str) {
 /// The programs through which the binary reaches the host's own service and
 /// sessions: each a stub that fails, so no test stops, opens or reads the
 /// real ones (a test's `stop` once booted out the host's daemon).
-const HOST_PROGRAMS: [&str; 4] = ["launchctl", "orca", "stablehand", "brew"];
+const HOST_PROGRAMS: [&str; 6] = ["launchctl", "orca", "factorium-orca", "factorium-rex", "stablehand", "brew"];
 
 /// The binary on `dir`'s database (`XDG_DATA_HOME`) and an empty `HOME` (a
 /// fresh host), in no role, with [`HOST_PROGRAMS`] stubbed out, run in `dir`.

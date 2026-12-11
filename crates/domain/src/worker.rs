@@ -48,6 +48,10 @@ pub struct Started {
     pub at: i64,
     /// The role it started with; `None`: none (factorium#250).
     pub role: Option<StartedRole>,
+    /// The backend CLI that opened its worktree and terminal (ADR 0057);
+    /// `None`: started before backends were recorded (defaults to `factorium-orca`).
+    #[serde(default)]
+    pub backend: Option<String>,
 }
 
 /// The role an attempt started with, as it was at its start: a role

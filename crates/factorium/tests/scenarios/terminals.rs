@@ -297,3 +297,41 @@ async fn an_attempt_resuming_a_worktree_clears_the_tabs_an_earlier_one_left() {
     w.tick().await.started.unwrap();
     assert_eq!(w.tabs_in(&tree), vec![handle(&worker(&w.app).await).to_string()]);
 }
+
+#[tokio::test]
+async fn switching_backend_routes_existing_and_new_sessions_to_their_own_backend() {
+    let w = World::new();
+    // First worker starts under default backend (`factorium-rex`).
+    let wk1 = w.working(CLAUDE, "first").await;
+    let h1 = handle(&wk1).to_string();
+
+    // Switch backend to `factorium-orca` while wk1 is still live.
+    w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
+
+    // New issue starts under `factorium-orca` with `--group factorium:web`.
+    w.app.issue_add("web", "second", "body", false, Default::default()).await.unwrap();
+    let started = w.tick().await.started.expect("second worker starts under orca");
+    assert!(started["worker"].is_string());
+
+    let ran_after_start = w.host.ran.lock().unwrap().clone();
+    assert!(
+        ran_after_start
+            .iter()
+            .any(|l| l.starts_with("factorium-orca terminal open") && l.contains("--group factorium:web")),
+        "new worker opens via factorium-orca with checkout group: {ran_after_start:?}"
+    );
+    assert!(
+        ran_after_start.iter().any(|l| l.starts_with("factorium-rex terminal screen") && l.contains(&h1)),
+        "existing worker still read via factorium-rex: {ran_after_start:?}"
+    );
+
+    // Closing wk1 routes its close to `factorium-rex`, not `factorium-orca`.
+    w.host.ran.lock().unwrap().clear();
+    w.app.issue_close("web", 1, "done").await.unwrap();
+    let ran_after_close = w.host.ran.lock().unwrap().clone();
+    assert!(
+        ran_after_close.iter().any(|l| l.starts_with("factorium-rex terminal close") && l.contains(&h1)),
+        "existing worker closes via factorium-rex: {ran_after_close:?}"
+    );
+}

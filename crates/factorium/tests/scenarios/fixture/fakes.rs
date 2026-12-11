@@ -186,7 +186,124 @@ impl FakeOrca {
     /// How long `orca <args>` takes, if it is a slow screen read.
     fn read_takes(&self, args: &[&str]) -> Option<std::time::Duration> {
         let t = self.terminals.lock().unwrap();
-        (args[..2] == ["terminal", "read"]).then(|| t.get(flag(args, "--terminal"))?.reads_take).flatten()
+        if args.len() >= 2 && args[..2] == ["terminal", "read"] {
+            return t.get(flag(args, "--terminal"))?.reads_take;
+        }
+        if args.len() >= 2 && args[..2] == ["terminal", "screen"] {
+            return t.get(flag(args, "--handle"))?.reads_take;
+        }
+        None
+    }
+
+    /// Answers the ADR 0057 backend CLI contract (`factorium-orca`, `factorium-rex`, …)
+    /// by delegating to this `FakeOrca` through `Orca`.
+    fn answer_backend(&self, root: &Path, args: &[&str], now_ms: i64) -> Said {
+        struct Bridge<'a> {
+            orca: &'a FakeOrca,
+            root: &'a Path,
+            now_ms: i64,
+        }
+        impl Programs for Bridge<'_> {
+            fn run(&self, program: &str, args: &[&str]) -> Said {
+                if program == "sleep" {
+                    return Said { ok: true, ..Default::default() };
+                }
+                self.orca.answer(self.root, args, self.now_ms)
+            }
+            fn run_env(&self, program: &str, args: &[&str], _env: &[(&str, &str)]) -> Said {
+                self.run(program, args)
+            }
+        }
+        let bridge = Bridge { orca: self, root, now_ms };
+        let orca = factorium::host::Orca(&bridge);
+        let err = |e: String| said(false, json!({ "error": e }));
+        match args.get(..2) {
+            Some(["worktree", "create"]) => match orca.worktree(
+                Path::new(flag(args, "--repo")),
+                flag(args, "--name"),
+                flag(args, "--branch"),
+                flag(args, "--rev"),
+                flag(args, "--comment"),
+            ) {
+                Ok(p) => said(true, json!({ "path": p })),
+                Err(e) => err(e),
+            },
+            Some(["worktree", "list"]) => match orca.worktrees() {
+                Ok(rows) => {
+                    let list: Vec<Value> = rows
+                        .into_iter()
+                        .map(|w| json!({ "path": w.path, "name": w.name, "comment": w.comment }))
+                        .collect();
+                    said(true, json!({ "worktrees": list }))
+                }
+                Err(e) => err(e),
+            },
+            Some(["worktree", "set"]) => {
+                let p = Path::new(flag(args, "--path"));
+                if args.contains(&"--name")
+                    && let Err(e) = orca.show_as(p, flag(args, "--name"))
+                {
+                    return err(e);
+                }
+                if args.contains(&"--comment")
+                    && let Err(e) = orca.comment(p, flag(args, "--comment"))
+                {
+                    return err(e);
+                }
+                said(true, json!({ "ok": true }))
+            }
+            Some(["worktree", "remove"]) => match orca.remove(Path::new(flag(args, "--path"))) {
+                Ok(()) => said(true, json!({ "ok": true })),
+                Err(e) => err(e),
+            },
+            Some(["worktree", "clear"]) => match orca.clear(Path::new(flag(args, "--path"))) {
+                Ok(()) => said(true, json!({ "ok": true })),
+                Err(e) => err(e),
+            },
+            Some(["terminal", "open"]) => {
+                match orca.open(Path::new(flag(args, "--dir")), flag(args, "--title"), flag(args, "--command")) {
+                    Ok(h) => said(true, json!({ "handle": h })),
+                    Err(e) => err(e),
+                }
+            }
+            Some(["terminal", "ready"]) => match orca.ready(flag(args, "--handle")) {
+                Ok(()) => said(true, json!({ "ok": true })),
+                Err(e) => err(e),
+            },
+            Some(["terminal", "send"]) => match orca.send(flag(args, "--handle"), flag(args, "--text")) {
+                Ok(()) => said(true, json!({ "ok": true })),
+                Err(e) => err(e),
+            },
+            Some(["terminal", "press"]) => match orca.press(flag(args, "--handle"), flag(args, "--key")) {
+                Ok(()) => said(true, json!({ "ok": true })),
+                Err(e) => err(e),
+            },
+            Some(["terminal", "deliver"]) => {
+                let int = args.contains(&"--interrupt").then(|| flag(args, "--interrupt"));
+                match orca.deliver(flag(args, "--handle"), flag(args, "--text"), int) {
+                    Ok(factorium::host::Delivery::Submitted) => said(true, json!({ "delivery": "submitted" })),
+                    Ok(factorium::host::Delivery::Queued) => said(true, json!({ "delivery": "queued" })),
+                    Err(e) => err(e),
+                }
+            }
+            Some(["terminal", "screen"]) => match orca.screen(flag(args, "--handle")) {
+                factorium::host::Term::Running(lines) => said(true, json!({ "status": "running", "lines": lines })),
+                factorium::host::Term::Exited => said(true, json!({ "status": "exited" })),
+                factorium::host::Term::Unreadable(why) => err(why),
+            },
+            Some(["terminal", "list"]) => match orca.terminals() {
+                Ok(rows) => {
+                    let list: Vec<Value> = rows.into_iter().map(|(h, t)| json!({ "handle": h, "title": t })).collect();
+                    said(true, json!({ "terminals": list }))
+                }
+                Err(e) => err(e),
+            },
+            Some(["terminal", "close"]) => match orca.close(flag(args, "--handle")) {
+                Ok(()) => said(true, json!({ "ok": true })),
+                Err(e) => err(e),
+            },
+            _ => err(format!("unexpected backend args: {args:?}")),
+        }
     }
 
     fn answer(&self, root: &Path, args: &[&str], now_ms: i64) -> Said {
@@ -1587,7 +1704,9 @@ impl Programs for FakeHost {
     /// A screen read that takes past `limit` is waited for until `limit`,
     /// then given up, as the real one is ended.
     fn run_within(&self, program: &str, args: &[&str], limit: std::time::Duration) -> Option<Said> {
-        if program == "orca" && self.orca.read_takes(args).is_some_and(|t| t > limit) {
+        if matches!(program, "orca" | "factorium-orca" | "factorium-rex")
+            && self.orca.read_takes(args).is_some_and(|t| t > limit)
+        {
             self.ran.lock().unwrap().push(format!("{program} {}", args.join(" ")));
             std::thread::sleep(limit);
             return None;
@@ -1606,6 +1725,7 @@ impl Programs for FakeHost {
         }
         match program {
             "orca" => self.orca.answer(&self.root, args, self.clock.now()),
+            "factorium-orca" | "factorium-rex" => self.orca.answer_backend(&self.root, args, self.clock.now()),
             "brew" => {
                 let during = (args.first() == Some(&"upgrade")).then(|| self.while_upgrading.lock().unwrap().take());
                 if let Some(during) = during.flatten() {

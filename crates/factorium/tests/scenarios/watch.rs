@@ -230,6 +230,7 @@ async fn the_watch_looks_once_every_look_every() {
 #[tokio::test]
 async fn a_watch_home_orca_never_finds_is_given_up_after_five_more_tries() {
     let w = World::new();
+    w.app.settings_set_given(Some("backend"), Some("orca")).await.unwrap();
     *w.host.orca.never_found.lock().unwrap() = true;
     w.checkout("web").await;
     w.kit().await;
@@ -309,6 +310,7 @@ async fn a_tell_orca_saw_no_turn_for_is_submitted_when_claude_code_s_session_too
 async fn a_tell_its_session_takes_just_after_orca_s_window_is_submitted_and_one_never_taken_is_missed() {
     for takes in [true, false] {
         let w = World::new();
+        w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
         w.checkout("web").await;
         w.kit().await;
         w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
@@ -366,6 +368,7 @@ async fn a_tell_missed_by_a_worker_that_ended_meanwhile_is_answered_missed() {
 async fn a_tell_claude_code_takes_into_its_running_turn_is_submitted_and_one_another_prompt_took_is_missed() {
     for taken in [true, false] {
         let w = World::new();
+        w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
         w.checkout("web").await;
         w.kit().await;
         w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();

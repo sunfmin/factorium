@@ -98,6 +98,7 @@ fn named(kind: LineDir, label: &str, about: &str) -> (String, String) {
 pub(crate) struct Dirs {
     host: std::sync::Arc<dyn factorium_host::Host>,
     data: crate::data::Data,
+    backend: String,
 }
 
 impl Dirs {
@@ -117,8 +118,8 @@ impl Dirs {
         rev: &str,
     ) -> Answer<Git> {
         let (name, comment) = named(kind, label, about);
-        let orca = self.host.orca();
-        let listed = orca.worktrees().map_err(fail("orca"))?;
+        let backend = self.host.backend(&self.backend);
+        let listed = backend.worktrees().map_err(fail("orca"))?;
         let mine = listed.iter().filter_map(Made::of).find(|m| m.name == name && m.pid == Some(std::process::id()));
         let path = match mine.filter(|m| m.path.is_dir()) {
             Some(m) => m.path,
@@ -128,9 +129,10 @@ impl Dirs {
                     format!("{} {}{nth}", kind.name(), c.name),
                     format!("factorium-line/{}-{}{nth}", kind.name(), c.name),
                 );
-                let path = orca.worktree(Path::new(&c.path), &made_as, &branch, rev, &comment).map_err(fail("orca"))?;
-                if let Err(e) = orca.show_as(&path, &name) {
-                    let _ = orca.remove(&path);
+                let path =
+                    backend.worktree(Path::new(&c.path), &made_as, &branch, rev, &comment).map_err(fail("orca"))?;
+                if let Err(e) = backend.show_as(&path, &name) {
+                    let _ = backend.remove(&path);
                     return Err(Refusal::new("orca", e));
                 }
                 path
@@ -166,14 +168,14 @@ impl Dirs {
                 let _ = std::fs::rename(&there, &kept);
             }
         }
-        self.host.orca().remove(dir)
+        self.host.backend(&self.backend).remove(dir)
     }
 }
 
 impl App {
     /// What makes and ends the work dirs, for a job's thread.
     pub(crate) fn dirs(&self) -> Dirs {
-        Dirs { host: self.host.clone(), data: self.data() }
+        Dirs { host: self.host.clone(), data: self.data(), backend: self.current_backend() }
     }
 
     /// The work dir of `c`'s job of `kind`, as [`Dirs::make`] makes it, used by this process.
@@ -217,9 +219,9 @@ impl App {
         self.dirs().end(kind, checkout, dir)
     }
 
-    /// The work dirs factorium made, as Orca lists them now.
+    /// The work dirs factorium made, as the backend lists them now.
     pub(crate) fn work_dirs(&self) -> Result<Vec<Made>, String> {
-        Ok(self.host.orca().worktrees()?.iter().filter_map(Made::of).collect())
+        Ok(self.backend().worktrees()?.iter().filter_map(Made::of).collect())
     }
 
     /// The work dirs the sweep kept, as doctor names them: each with the
@@ -276,7 +278,7 @@ impl App {
             let path = m.path.display().to_string();
             if !self.work_dir_holds(&m).is_empty() {
                 let about = m.comment.rsplit_once(MARK).map_or(m.comment.as_str(), |(about, _)| about.trim_end());
-                let kept = match self.host.orca().comment(&m.path, &format!("{about} {KEPT}")) {
+                let kept = match self.backend().comment(&m.path, &format!("{about} {KEPT}")) {
                     Ok(()) => {
                         json!({ "work_dir": m.name, "path": path, "kept": "it holds commits found nowhere else" })
                     }

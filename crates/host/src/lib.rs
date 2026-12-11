@@ -6,6 +6,7 @@
 //! whose answers the app reads: a scenario stands in for the programs, never
 //! for what is made of their answers.
 
+pub mod backend;
 pub mod brew;
 pub mod clock;
 pub mod follow;
@@ -17,6 +18,7 @@ pub mod reading;
 pub mod shell;
 pub mod stablehand;
 
+pub use backend::{Backend, DEFAULT_BACKEND, LEGACY_BACKEND};
 pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use follow::{Followed, Printed};
@@ -50,9 +52,14 @@ pub trait Host: Send + Sync {
 }
 
 impl dyn Host + '_ {
-    /// Terminals and the worktrees they run in.
+    /// Terminals and the worktrees they run in (legacy direct Orca client).
     pub fn orca(&self) -> Orca<'_> {
         Orca(self.programs())
+    }
+
+    /// A pluggable workspace and terminal backend CLI (ADR 0057).
+    pub fn backend(&self, bin: &str) -> Backend<'_> {
+        Backend::new(self.programs(), bin)
     }
 
     /// git in `dir`, as this host runs it, dating what it commits by the host's clock.

@@ -102,7 +102,7 @@ impl App {
                 return Ok(Some(Ended::failed(format!("its prompt could not be typed: {why}"), ms)));
             }
             // Stopped, not closed: the session and its terminal go on.
-            let _ = self.host.orca().press(s.terminal(), ON.interrupt());
+            let _ = self.host.backend(s.backend()).press(s.terminal(), ON.interrupt());
             return Ok(Some(Ended::bounded(said.unwrap_or_default(), ms, bound)));
         }
         if m.pending() {
@@ -141,7 +141,7 @@ impl App {
         let (fresh, given) = owner_chat::next(&c.waiting);
         let mut session = self.chat_session(c);
         if let Some(s) = session.take_if(|_| !fresh.is_empty()) {
-            let _ = self.close_terminal(s.terminal());
+            let _ = self.close_terminal_on(Some(s.backend()), s.terminal());
         }
         if let Some(s) = &session {
             match self.gone(s) {
@@ -166,10 +166,15 @@ impl App {
         let Some(to) = given.last().map(|s| s.id.clone()) else { return Ok(did) };
         let s = match (session, opened) {
             (Some(s), _) => s,
-            (None, Some(Ok((terminal, id)))) => {
-                let open = owner_chat::Open { chat: chat.into(), terminal: terminal.clone(), session: id.clone() };
+            (None, Some(Ok((terminal, id, backend)))) => {
+                let open = owner_chat::Open {
+                    chat: chat.into(),
+                    terminal: terminal.clone(),
+                    session: id.clone(),
+                    backend: Some(backend.clone()),
+                };
                 self.submit::<owner_chat::OpenChat>(open).await?;
-                Session::of_chat(&terminal, ON, self.home_at(ON, None), &id)
+                Session::of_chat(&terminal, Some(&backend), ON, self.home_at(ON, None), &id)
             }
             (None, opened) => {
                 let why = opened.and_then(Result::err).map_or_else(|| "no terminal was opened".into(), |r| r.message);
@@ -195,13 +200,13 @@ impl App {
     /// Chat `c`'s session, as its terminal runs it; none while it has no terminal.
     fn chat_session(&self, c: &owner_chat::Chat) -> Option<Session> {
         let (terminal, id) = (c.terminal.as_deref()?, c.session.as_deref()?);
-        Some(Session::of_chat(terminal, ON, self.home_at(ON, None), id))
+        Some(Session::of_chat(terminal, c.backend.as_deref(), ON, self.home_at(ON, None), id))
     }
 
     /// A terminal opened in `owner_chat_dir` running Claude Code on the account stablehand
     /// picks, as the owner's own sessions there run: on `session`, resumed, if one is named,
-    /// else on a fresh session under a new id. Answers the terminal and the session's id.
-    async fn chat_open(&self, settings: &Settings, session: Option<&str>) -> Answer<(String, String)> {
+    /// else on a fresh session under a new id. Answers the terminal, session id, and backend.
+    async fn chat_open(&self, settings: &Settings, session: Option<&str>) -> Answer<(String, String, String)> {
         let dir = PathBuf::from(chat_dir(settings));
         if !dir.is_dir() {
             let why = format!("owner_chat_dir {} is no directory", dir.display());
@@ -223,10 +228,12 @@ impl App {
             resume: session.is_some(),
         };
         let line = ON.chat_line(&chat).ok_or_else(|| Refusal::new("owner_chat", "it runs no chat session"))?;
-        let terminal = self.host.orca().open(&dir, &title(&dir), &line).map_err(fail("orca"))?;
+        let backend = settings.text(Text::Backend).unwrap_or(factorium_host::DEFAULT_BACKEND).to_string();
+        let terminal =
+            self.host.backend(&backend).open(&dir, &title(&dir), &line, Some("factorium")).map_err(fail("orca"))?;
         // The secrets file is the terminal's line's now: it reads and removes it.
         env.hand_over();
-        Ok((terminal, id))
+        Ok((terminal, id, backend))
     }
 
     /// The owner chat as doctor reads it: its directory, each chat's session and the terminal

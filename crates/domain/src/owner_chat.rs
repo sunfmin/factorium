@@ -46,6 +46,8 @@ pub struct Turn {
 pub struct Chat {
     pub session: Option<String>,
     pub terminal: Option<String>,
+    #[serde(default)]
+    pub backend: Option<String>,
     pub waiting: Vec<Said>,
     pub turn: Option<Turn>,
 }
@@ -192,11 +194,14 @@ impl Aggregate for OwnerChat {
                 s.took.push(took);
                 s.failed = failed.map(|why| Failed { at: took.at, why });
             }
-            ChatEvent::Opened(Open { chat, terminal, session }) => {
+            ChatEvent::Opened(Open { chat, terminal, session, backend }) => {
                 let c = s.chats.entry(chat).or_default();
-                (c.terminal, c.session) = (Some(terminal), Some(session));
+                (c.terminal, c.session, c.backend) = (Some(terminal), Some(session), backend);
             }
-            ChatEvent::Closed(Close { chat }) => s.chats.entry(chat).or_default().terminal = None,
+            ChatEvent::Closed(Close { chat }) => {
+                let c = s.chats.entry(chat).or_default();
+                (c.terminal, c.backend) = (None, None);
+            }
         }
     }
 }
@@ -254,6 +259,8 @@ pub struct Open {
     pub chat: String,
     pub terminal: String,
     pub session: String,
+    #[serde(default)]
+    pub backend: Option<String>,
 }
 
 command!(OpenChat, "owner_chat.open", OwnerChat, Open, |_p| owner_chat_id(), |s, p, now| {

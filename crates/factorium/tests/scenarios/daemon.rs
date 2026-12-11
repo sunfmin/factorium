@@ -45,10 +45,10 @@ async fn ticks_failing_in_a_row_past_the_bound_are_a_finding_and_a_round() {
 async fn a_program_missing_at_start_is_a_finding() {
     let w = World::new();
     w.kit().await;
-    *w.host.missing.lock().unwrap() = vec!["orca".into(), "claude".into()];
+    *w.host.missing.lock().unwrap() = vec!["factorium-rex".into(), "claude".into()];
     let ran = w.app.run(&AtomicBool::new(true), None).await.unwrap();
     assert_eq!(ran["ticks"], 0);
-    for program in ["orca", "claude"] {
+    for program in ["factorium-rex", "claude"] {
         let found = w.finding(&format!("missing:{program}")).await.expect(program);
         assert!(found["what"].as_str().unwrap().contains("on its PATH"), "{found}");
     }
@@ -56,7 +56,7 @@ async fn a_program_missing_at_start_is_a_finding() {
 
     w.host.missing.lock().unwrap().clear();
     assert_eq!(w.app.daemon_start().await.unwrap()["missing"], json!([]));
-    assert_eq!(w.finding("missing:orca").await, None, "a start that finds it clears it");
+    assert_eq!(w.finding("missing:factorium-rex").await, None, "a start that finds it clears it");
 }
 
 #[tokio::test]

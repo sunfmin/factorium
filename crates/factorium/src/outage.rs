@@ -20,6 +20,7 @@ impl App {
             terminal,
             harness: watch.harness.clone().unwrap_or_default(),
             account: watch.account.clone(),
+            backend: watch.backend.clone(),
         });
         let data = self.data();
         keep(&data.watch_reach(), reach.as_ref());
@@ -52,12 +53,13 @@ impl App {
             terminal: Some(reach.terminal),
             harness: Some(reach.harness),
             account: reach.account,
+            backend: reach.backend,
             ..Watch::default()
         };
         let s = self.watch_session(&watch).ok_or("the watch's harness is not known")?;
         self.up(&s).map_err(|r| r.to_string())?;
         let text = o.brief(env!("CARGO_PKG_VERSION"), &self.data().root().display().to_string());
-        self.host.orca().deliver(s.terminal(), &text, None).map(drop)
+        self.host.backend(s.backend()).deliver(s.terminal(), &text, None).map(drop)
     }
 
     /// `factorium doctor`: what [`App::doctor_view`] answers, or, when the

@@ -40,7 +40,7 @@ impl App {
     /// Hands a session the line its start left to be typed, once its
     /// harness has had up to a minute to settle.
     pub(crate) async fn hand_brief(&self, s: &Session, typed: &str) -> Answer<Outcome> {
-        let _ = self.host.orca().ready(&s.terminal);
+        let _ = self.host.backend(&s.backend).ready(&s.terminal);
         self.tell(s, Sender::Brief, typed, false).await
     }
 
@@ -198,7 +198,7 @@ impl App {
         let until = match limit.filter(|l| l.until > self.now()) {
             Some(l) => l.until,
             None => {
-                let Term::Running(screen) = self.host.orca().screen(&s.terminal) else { return None };
+                let Term::Running(screen) = self.host.backend(&s.backend).screen(&s.terminal) else { return None };
                 self.new_limit(s.harness.stopped(&screen), limit.map(|l| l.said.as_str()))?.1
             }
         };
@@ -232,26 +232,29 @@ impl App {
         if let Err(r) = self.up(s) {
             return not_typed(r.code, r.message);
         }
-        let orca = self.host.orca();
+        let backend = self.host.backend(&s.backend);
         if m.from == Sender::Brief {
-            return orca.send(&s.terminal, &m.text).map_or_else(|e| not_typed("orca", e), |()| Outcome::Typed);
+            return backend.send(&s.terminal, &m.text).map_or_else(|e| not_typed("orca", e), |()| Outcome::Typed);
         }
         let since = (self.now() / 1000).saturating_sub(1) as u64;
         let key = now.then(|| s.harness.interrupt());
-        let seen = match orca.deliver(&s.terminal, &m.text, key) {
+        let seen = match backend.deliver(&s.terminal, &m.text, key) {
             Ok(seen) => seen,
             Err(e) => return not_typed("orca", e),
         };
         if seen == Delivery::Submitted {
             return Outcome::Submitted;
         }
-        // Orca misses a turn that starts right after an interrupt or ends
-        // within a second; the session's own file, where its harness keeps
-        // one, says whether the text was taken as a prompt. One taken at the
-        // end of Orca's window is written a moment after it: the file is
-        // read again for a few seconds before the text is called missed; a
-        // notice is looked for again on the session's next look instead.
-        let grace = if m.from.notice() { 0 } else { GRACE_SECS };
+        // A backend without native turn-start wait (such as Rex) or Orca
+        // missing a fast turn relies on the session's own file to confirm
+        // whether the prompt was taken.
+        let grace = if m.from.notice() {
+            0
+        } else if matches!(s.backend.as_str(), "orca" | "factorium-orca") {
+            GRACE_SECS
+        } else {
+            BACKEND_GRACE_SECS
+        };
         for waited in 0..=grace {
             if self.prompted(s, &m.text, since) == Some(true) {
                 return Outcome::Submitted;
@@ -263,7 +266,7 @@ impl App {
                 self.host.programs().run("sleep", &["1"]);
             }
         }
-        let shows = match orca.screen(&s.terminal) {
+        let shows = match backend.screen(&s.terminal) {
             Term::Running(screen) => {
                 screen.iter().rev().take(3).rev().map(|r| r.trim()).collect::<Vec<_>>().join(" / ")
             }
@@ -292,6 +295,9 @@ struct Flushing<'a> {
 
 /// How long a session has, after Orca's window, to write the prompt it took.
 const GRACE_SECS: u32 = 3;
+/// Grace window for pluggable backend CLIs (such as Rex) that rely on the
+/// harness's session file to confirm delivery.
+const BACKEND_GRACE_SECS: u32 = 10;
 
 /// What a sender who waits on the answer hears: the refusal of a message
 /// not typed.

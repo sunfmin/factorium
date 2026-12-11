@@ -17,6 +17,8 @@ pub struct Reach {
     pub terminal: String,
     pub harness: String,
     pub account: Option<String>,
+    #[serde(default)]
+    pub backend: Option<String>,
 }
 
 /// Looks failing in a row on the same store error.

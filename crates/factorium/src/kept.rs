@@ -143,7 +143,7 @@ impl App {
             // The next session is to be its one tab, as in a new worktree:
             // what an earlier attempt left there, a tab Orca would resume
             // among it, goes first.
-            self.host.orca().clear(Path::new(&st.worktree)).map_err(fail("orca"))?;
+            self.backend_of(st.backend.as_deref()).clear(Path::new(&st.worktree)).map_err(fail("orca"))?;
             return Ok(Next { path: PathBuf::from(st.worktree), branch: st.branch, resumed: Some(resumed) });
         }
         let branch = name.name();
@@ -151,8 +151,10 @@ impl App {
             "factorium's worker on {}#{} ({}): factorium removes this worktree when the issue lands or closes.",
             c.name, name.number, issue.title
         );
-        let orca = self.host.orca();
-        let path = orca.worktree(Path::new(&c.path), &name.worker(), &branch, tip, &comment).map_err(fail("orca"))?;
+        let backend_name = self.refresh_backend().await;
+        let backend = self.host.backend(&backend_name);
+        let path =
+            backend.worktree(Path::new(&c.path), &name.worker(), &branch, tip, &comment).map_err(fail("orca"))?;
         Ok(Next { path, branch, resumed: None })
     }
 
@@ -168,7 +170,7 @@ impl App {
         // A nested worktree holding work holds this one, as its own work does: doctor names it.
         let Ok(free) = free_nested(&git, &c, path) else { return Ok(()) };
         drop_nested(&git, free)?;
-        self.remove_worktree(&git, path, &st.branch)
+        self.remove_worktree(&git, st.backend.as_deref(), path, &st.branch)
     }
 
     /// The worktree `issue`'s last attempt kept, holding work that is
@@ -278,7 +280,7 @@ impl App {
         let head = tree.sha("HEAD").map_err(fail("git"))?;
         // Forced: an abandon Orca refused before made it, at an ancestor of HEAD.
         git.run(&["branch", "--no-track", "--force", &kept, &head]).map_err(fail("git"))?;
-        self.remove_worktree(&git, path, &st.branch)?;
+        self.remove_worktree(&git, st.backend.as_deref(), path, &st.branch)?;
         let open = self.issue(&st.checkout, st.number).await.is_ok_and(|i| i.status != Status::Closed);
         if open && !matches!(why, Why::Close(_)) {
             self.note(&st.checkout, st.number, Author::Factorium, &comment).await?;
@@ -286,11 +288,10 @@ impl App {
         Ok(Abandoned { worktree: st.worktree.clone(), branch: kept })
     }
 
-    /// Removes a worker's worktree through Orca, with its terminals, then
-    /// whatever git keeps of it and its branch. Orca refuses one that holds
-    /// another git worktree: [`drop_nested`] comes first.
-    fn remove_worktree(&self, git: &Git, path: &Path, branch: &str) -> Answer<()> {
-        self.host.orca().remove(path).map_err(fail("orca"))?;
+    /// Removes a worker's worktree through its backend, with its terminals, then
+    /// whatever git keeps of it and its branch.
+    fn remove_worktree(&self, git: &Git, backend: Option<&str>, path: &Path, branch: &str) -> Answer<()> {
+        self.backend_of(backend).remove(path).map_err(fail("orca"))?;
         git.forget(path, branch);
         Ok(())
     }
