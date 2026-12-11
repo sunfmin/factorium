@@ -59,6 +59,11 @@ pub struct Line {
     /// later listing succeeds or the checkout's slimfit.toml holds no record at the base.
     #[serde(default)]
     pub unlisted: Option<Unlisted>,
+    /// The merge of a base moved outside factorium a promotion recorded before pushing proving
+    /// to it, until a promotion is recorded: one that proving holds is a base moved still, as
+    /// that promotion's base push may not have taken effect (models/Line.tla, OutsideCut).
+    #[serde(default)]
+    pub merging: Option<String>,
 }
 
 /// A cut made: its version, and the commit it tagged.
@@ -113,7 +118,8 @@ impl CutFailure {
 /// from) in those and in one read back. A made cut's `retried`: the why of
 /// the failed try it retried. `Unlisted`: a promotion's listing of its
 /// mutants failed; `Relisted`: one succeeded, or the checkout holds no
-/// record at the base, so none is missed now.
+/// record at the base, so none is missed now. `Merging`: a promotion's merge of a base moved
+/// outside factorium, recorded before its push to proving.
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum LineEvent {
@@ -127,6 +133,7 @@ pub enum LineEvent {
     Awaited { number: u64, at: i64 },
     Unlisted(Unlisted),
     Relisted,
+    Merging { tip: String },
 }
 
 impl Line {
@@ -146,10 +153,12 @@ impl Line {
                 let held = |c: &str| s.unpromoted.iter().position(|l| l.commit == c);
                 let n = held(&tip).or_else(|| merged.as_ref().and_then(|m| held(&m.onto)));
                 let n = n.map_or(s.unpromoted.len(), |i| i + 1);
-                // A merge that promotes no landing is owed its cut on its own.
-                if n == 0 && merged.is_some() {
+                // A merge that promotes no landing is owed its cut on its own, as is a tip that
+                // holds the merge recorded, whose base push an earlier promotion did not make.
+                if n == 0 && (merged.is_some() || s.merging.is_some()) {
                     s.uncut.push(Landing { number: OUTSIDE, commit: tip.clone(), at });
                 }
+                s.merging = None;
                 s.uncut.extend(s.unpromoted.drain(..n));
                 // A newer commit on the base may hold the fix: its cut is owed again.
                 if s.cut_failed.as_ref().is_some_and(|f| f.commit.as_ref() != Some(&tip)) {
@@ -181,6 +190,7 @@ impl Line {
                 s.unlisted = Some(u);
             }
             LineEvent::Relisted => s.unlisted = None,
+            LineEvent::Merging { tip } => s.merging = Some(tip),
         }
     }
 }
@@ -242,7 +252,8 @@ pub enum Phase {
 }
 
 /// The tips a promotion is judged on, as last fetched: proving's, and whether the base moved
-/// outside factorium (it is no ancestor of proving's).
+/// outside factorium: it is no ancestor of proving's, or proving holds the line's merge of it
+/// ([`Line::merging`]) that no promotion recorded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tips {
     pub proving: String,
@@ -567,7 +578,7 @@ pub struct Promotion {
 }
 
 command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s, p, now| {
-    if s.unpromoted.is_empty() && p.merged.is_none() {
+    if s.unpromoted.is_empty() && p.merged.is_none() && s.merging.is_none() {
         return no(
             "nothing_to_promote",
             "nothing landed since the last promotion, and no base moved outside factorium",
@@ -584,6 +595,18 @@ command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s
             merged: p.merged.clone(),
         },
     }])
+});
+
+/// A promotion's merge of a base moved outside factorium onto the proving tip, `tip`, before
+/// proving is pushed to it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Merge {
+    pub checkout: String,
+    pub tip: String,
+}
+
+command!(RecordMerge, "line.merge", Lines, Merge, |p| line_id(&p.checkout), |s, p, now| {
+    Ok(vec![LineEvent::Merging { tip: p.tip.clone() }])
 });
 
 /// The issue a promotion of `checkout` waits for first: the one filed for

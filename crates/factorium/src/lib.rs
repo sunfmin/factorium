@@ -203,6 +203,7 @@ fn model() -> Model {
         .command::<line::HoldLandings>()
         .command::<line::AwaitMutants>()
         .command::<line::RecordListing>()
+        .command::<line::RecordMerge>()
         .aggregate::<stack::Stacks>()
         .command::<stack::StackLanding>()
         .command::<stack::GreenLayer>()

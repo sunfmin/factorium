@@ -82,10 +82,12 @@ impl App {
     }
 
     /// The tips a promotion of `c` is judged on, in its `git`, as origin had them at the lines'
-    /// fetch; refused as that fetch was, if it failed.
-    pub(crate) fn tips(&self, c: &Checkout, git: &Git) -> Answer<Tips> {
+    /// fetch; refused as that fetch was, if it failed. `merging`: the line's merge of a base
+    /// moved outside factorium no promotion recorded ([`factorium_domain::line::Line::merging`]).
+    pub(crate) fn tips(&self, c: &Checkout, git: &Git, merging: Option<&str>) -> Answer<Tips> {
         let (proving, base) = (self.fetched(c, git, &c.proving)?, self.fetched(c, git, &c.base)?);
-        Ok(Tips { base_moved: !git.is_ancestor(&base, &proving), proving })
+        let held = merging.is_some_and(|m| git.is_ancestor(m, &proving));
+        Ok(Tips { base_moved: held || !git.is_ancestor(&base, &proving), proving })
     }
 
     /// `branch` of `c`, in its `git`, as origin had it at the lines' fetch; refused as that
