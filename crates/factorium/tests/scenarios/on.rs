@@ -563,19 +563,18 @@ async fn a_held_message_tried_again_adds_no_orca_window_to_watching_workers() {
         w.open_dialog(&handle, &["Try the new thing?", "› Yes", "Enter to confirm"]);
         handles.push(handle);
     }
-    let window = std::time::Duration::from_secs(3);
-    *w.host.orca.window.lock().unwrap() = Some(window);
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
     assert_eq!(w.tick().await.roles.len(), 3);
     for n in 1..=3 {
         assert_eq!(role_outcomes(&w, n).await, vec![json!("missed")], "worker {n}: in its dialog still");
     }
 
-    let started = std::time::Instant::now();
-    w.tick_alone().await;
-    let took = started.elapsed();
-    eprintln!("the tick that tried 3 missed notes again took {} ms", took.as_millis());
-    assert!(took < window, "the tick waited on Orca's window: {took:?}");
+    // Held until released, not for a 3 s window: proves the tick completes while Orca's window
+    // is still held open, without sleeping twice per run.
+    let typing = w.host.orca.hold_typing();
+    crate::fixture::bounded("the tick did not wait on Orca's window", w.tick_alone()).await;
+    assert!(w.app.restart_held(false), "retries are still typing beside the tick");
+    drop(typing);
     w.app.held_ended().await;
     for (n, handle) in (1..=3).zip(&handles) {
         let typed = w.terminal(handle).sent.iter().filter(|s| s.contains("your role changed")).count();

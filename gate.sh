@@ -18,31 +18,68 @@ case "$(command -v cargo 2>/dev/null || true)" in
 esac
 export PATH
 
-./checks.sh
+# Run independent non-slimfit checks in parallel; keep `slimfit check` alone
+# afterwards so no concurrent compile perturbs its CPU/wall measurement.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/factorium-gate.XXXXXX")
+pids=""
+cleanup() { rm -rf "$tmp"; }
+abort() {
+    for p in $pids; do kill "$p" 2>/dev/null || true; done
+    rm -rf "$tmp"
+    exit 130
+}
+trap cleanup EXIT
+trap abort INT TERM
+
+# Checks (lines, fmt, host + Linux clippy), then build `standin` once and run
+# each stand-in of the scenario world against its contract's cases
+# (truefit.toml): the stand-ins alone, never the real programs.
+(
+    ./checks.sh
+    cargo build --quiet -p factorium --example standin
+    FACTORIUM_STANDIN_PREBUILT=1 truefit contract
+) >"$tmp/1.out" 2>"$tmp/1.err" &
+p1=$!; pids="$pids $p1"
 
 # The release script parses, and its cut runs against fakes (docs/adr/0004):
 # cheap, so a change to it is held at its landing.
-sh -n packaging/release.sh
-sh packaging/release-test.sh
-
-# The tests run once, instrumented, under slimfit (docs/adr/0032). What
-# `slimfit check` holds is slimfit's, test time among it (`test_seconds`,
-# the tests' CPU time): `slimfit check --help`, `slimfit help mutants-scope`.
-slimfit check
-
-# Each stand-in of the scenario world answers its contract's cases
-# (truefit.toml): the stand-ins alone, never the real programs.
-truefit contract
+(
+    sh -n packaging/release.sh
+    sh packaging/release-test.sh
+) >"$tmp/2.out" 2>"$tmp/2.err" &
+p2=$!; pids="$pids $p2"
 
 # Each model truefit.toml declares has its states recorded (models/margin.sh
 # --names), and each model whose spec or config the landing changes stays
 # within half again its record (--landing; checked against a fake truefit by
 # models/margin-test.sh): a landing that changes no model runs none, the
 # models whole are ./slow.sh's.
-models/margin.sh --names
-sh models/margin-test.sh
-models/margin.sh --landing
+(
+    models/margin.sh --names
+    sh models/margin-test.sh
+    models/margin.sh --landing
+) >"$tmp/3.out" 2>"$tmp/3.err" &
+p3=$!; pids="$pids $p3"
 
 # Each document in its one home, within its budget, and no tracked file
 # citing this host's tracker anew (docfit.toml; `docfit check --help`).
-docfit check
+docfit check >"$tmp/4.out" 2>"$tmp/4.err" &
+p4=$!; pids="$pids $p4"
+
+rc=0
+wait "$p1" || rc=$?
+wait "$p2" || rc=$?
+wait "$p3" || rc=$?
+wait "$p4" || rc=$?
+for i in 1 2 3 4; do
+    if [ -s "$tmp/$i.out" ]; then cat "$tmp/$i.out"; fi
+    if [ -s "$tmp/$i.err" ]; then cat "$tmp/$i.err" >&2; fi
+done
+if [ "$rc" -ne 0 ]; then
+    exit "$rc"
+fi
+
+# The tests run once, instrumented, under slimfit (docs/adr/0032). What
+# `slimfit check` holds is slimfit's, test time among it (`test_seconds`,
+# the tests' CPU time): `slimfit check --help`, `slimfit help mutants-scope`.
+slimfit check

@@ -5,5 +5,8 @@
 # case's directory.
 set -eu
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
-cargo build --quiet --manifest-path "$repo/Cargo.toml" -p factorium --example standin
-exec "$repo/target/debug/examples/standin" "$@"
+bin="$repo/target/debug/examples/standin"
+if [ "${FACTORIUM_STANDIN_PREBUILT:-}" != 1 ] || [ ! -x "$bin" ]; then
+    (cd "$repo" && cargo build --quiet -p factorium --example standin)
+fi
+exec "$bin" "$@"
