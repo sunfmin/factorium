@@ -388,3 +388,57 @@ async fn a_queued_message_the_session_took_since_is_submitted_and_one_taken_befo
         assert_eq!(says, kit == CLAUDE, "{kit}: only Claude Code's files say what it took");
     }
 }
+
+/// On a backend whose `deliver` answers `queued`, an agy session confirms
+/// submission from its `transcript.jsonl`, and once a `Queued` message or a
+/// `Missed` role notice appears in its transcript it is marked `submitted`
+/// without being re-typed.
+#[tokio::test]
+async fn an_agy_session_on_a_queued_backend_confirms_submitted_turns_and_does_not_retype_taken_messages() {
+    use factorium::host::Host;
+    use factorium_harness::RULES;
+
+    let w = World::new();
+    let role = w.host.home().join("roles/coder");
+    std::fs::create_dir_all(&role).unwrap();
+    std::fs::write(role.join(RULES), "v1\n").unwrap();
+    let path = w.repo("web");
+    w.app.checkout_add("web", &path, "main", "proving", Some(&role.to_string_lossy())).await.unwrap();
+    w.kit_of(&["agy=agy"]).await;
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let wk = worker(&w.app).await;
+    let handle = wk["terminal"].as_str().unwrap();
+
+    // Direct delivery: backend answers `queued`, agy transcript records `USER_INPUT` -> `submitted`.
+    w.takes_unseen(handle);
+    let said = w.app.watch_tell(id(&wk), "use v2", false).await.unwrap();
+    assert_eq!(said["delivery"], "submitted", "{said}");
+    assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "submitted");
+
+    // Queued behind a running turn, then taken before the next tick -> `submitted`, not re-typed.
+    w.host.orca.terminals.lock().unwrap().get_mut(handle).unwrap().takes = false;
+    w.set_busy(handle, true, true);
+    w.app.watch_tell(id(&wk), "use v3", false).await.unwrap();
+    assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "queued");
+    let typed = w.terminal(handle).sent.len();
+    w.set_busy(handle, false, true);
+    assert!(w.took(handle, "factorium (the watch): use v3", (w.app_now() / 1000) as u64));
+    w.advance(1);
+    w.tick().await;
+    assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "submitted");
+    assert_eq!(w.terminal(handle).sent.len(), typed, "taken queued message is not re-typed");
+
+    // Missed role notice, then taken before the next tick -> `submitted`, not re-typed.
+    std::fs::write(role.join(RULES), "v2\n").unwrap();
+    w.advance(1);
+    assert_eq!(w.tick().await.roles.len(), 1);
+    let missed = last(&w, &wk).await;
+    assert_eq!(missed["outcome"]["outcome"], "missed", "{missed}");
+    let typed = w.terminal(handle).sent.len();
+    assert!(w.took(handle, missed["text"].as_str().unwrap(), (w.app_now() / 1000) as u64));
+    w.advance(1);
+    w.tick().await;
+    assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "submitted");
+    assert_eq!(w.terminal(handle).sent.len(), typed, "taken missed notice is not re-typed");
+}

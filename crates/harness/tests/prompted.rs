@@ -10,16 +10,17 @@ fn run(cwd: &str, brief: &str) -> Handed {
     Handed::new("/start", cwd, brief)
 }
 
-/// Claude Code's session files say what it took: with none, it took
-/// nothing. Every other harness's files do not say, so it never answers.
+/// Claude Code's and agy's session files say what they took: with none,
+/// they took nothing. Every other harness's files do not say, so it never
+/// answers.
 #[test]
-fn only_claude_code_s_session_files_say_whether_a_text_was_taken_as_a_prompt() {
+fn only_claude_code_and_agy_session_files_say_whether_a_text_was_taken_as_a_prompt() {
     let nowhere = Path::new("/nonexistent/factorium-prompted");
     let handed = Which::Handed(run("/w", "brief"));
     for &h in Harness::all() {
         let home = h.home(nowhere, None, nowhere);
         let said = h.prompted(&home, &handed, "use the v2 API", 0);
-        let says = if h == Harness::read("claude-code").unwrap() { Some(false) } else { None };
+        let says = if matches!(h.key(), "claude-code" | "agy") { Some(false) } else { None };
         assert_eq!(said, says, "{}", h.key());
     }
 }
