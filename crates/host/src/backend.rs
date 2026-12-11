@@ -3,11 +3,12 @@
 //! Setting the backend to `"orca"` falls back to calling `orca` directly.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::orca::{Delivery, Listed, Orca, READ_WAIT, Term};
-use crate::shell::Programs;
+use crate::shell::{Priority, Programs, Ran, SessionRan, tail};
 
 /// Default backend binary on PATH when `backend` is unset or empty.
 pub const DEFAULT_BACKEND: &str = "factorium-rex";
@@ -21,6 +22,24 @@ const UNRECORDED_BACKEND: &str = "factorium-orca";
 /// whatever the `backend` setting is now.
 pub fn opened_on(recorded: Option<&str>) -> &str {
     recorded.filter(|s| !s.trim().is_empty()).unwrap_or(UNRECORDED_BACKEND)
+}
+
+/// Grace above `--timeout` before the caller ends `<backend> terminal run`,
+/// letting the backend capture output and print its JSON summary on timeout.
+const TERMINAL_RUN_GRACE: Duration = Duration::from_secs(5);
+
+/// Parameters for [`Backend::terminal_run`].
+pub struct TerminalRun<'a> {
+    pub dir: &'a Path,
+    pub title: &'a str,
+    pub group: &'a str,
+    pub command: &'a str,
+    pub env: &'a [(String, String)],
+    /// Caller-side wall-clock limit (`Duration::MAX` when enforced via `stop`).
+    pub limit: Duration,
+    /// Timeout seconds passed to `--timeout <secs>`.
+    pub timeout_secs: u64,
+    pub priority: Priority,
 }
 
 /// A workspace and terminal backend reached through [`Programs`].
@@ -257,4 +276,93 @@ impl<'a> Backend<'a> {
         }
         self.call(&["terminal", "close", "--handle", terminal], false).map(|_| ())
     }
+
+    /// Runs `spec.command` in `spec.dir` through `<backend> terminal run` (ADR 0070)
+    /// in its own session so `started`, `stop`, and `end(session)` work identically
+    /// to [`crate::shell::run`]. Direct legacy `"orca"` falls back to local `shell::run`.
+    pub fn terminal_run(&self, spec: TerminalRun<'_>, started: &dyn Fn(u32), stop: &dyn Fn() -> bool) -> Ran {
+        if self.direct_orca().is_some() {
+            return crate::shell::run(spec.dir, spec.command, spec.env, spec.limit, spec.priority, started, stop);
+        }
+        let (dir_s, wrapped, timeout_s) = (
+            spec.dir.to_string_lossy(),
+            wrap_command(spec.command, spec.env, spec.priority),
+            spec.timeout_secs.max(1).to_string(),
+        );
+        let args = [
+            "terminal",
+            "run",
+            "--dir",
+            &dir_s,
+            "--title",
+            spec.title,
+            "--group",
+            spec.group,
+            "--timeout",
+            &timeout_s,
+            "--command",
+            &wrapped,
+        ];
+        let limit = spec.limit.saturating_add(TERMINAL_RUN_GRACE);
+        self.parse_terminal_run(self.programs.run_session(&self.bin, &args, limit, started, stop))
+    }
+
+    fn parse_terminal_run(&self, run: SessionRan) -> Ran {
+        let mk = |ok, code, said: String, timed_out| Ran {
+            ok,
+            code,
+            tail: tail(&said),
+            said,
+            took_ms: run.took_ms,
+            cpu_ms: None,
+            timed_out,
+        };
+        let err =
+            |code, detail: &str, timed_out| mk(false, code, format!("{} terminal run: {detail}", self.bin), timed_out);
+        if let Some(why) = run.spawn_err {
+            return err(None, &why, false);
+        }
+        if let Ok(a) = serde_json::from_str::<Value>(&run.said.out) {
+            if let (Some(to), Some(out)) = (a["timed_out"].as_bool(), a["output"].as_str()) {
+                let code = a["exit_code"].as_i64().and_then(|c| i32::try_from(c).ok());
+                let to = to || run.timed_out;
+                return mk(!run.ended && !to && code == Some(0), code, out.into(), to);
+            }
+            if let Some(msg) = a["error"].as_str() {
+                return err(run.code, msg, run.timed_out);
+            }
+        }
+        // Ended by factorium (`stop()`, `unqueue`, `hold_bound`, `deadline`) before
+        // the backend printed a JSON summary: record cancellation cleanly.
+        if run.ended || (run.code.is_none() && run.said.out.trim().is_empty() && run.said.err.trim().is_empty()) {
+            let said = if !run.said.out.is_empty() { run.said.out } else { run.said.err };
+            return mk(false, run.code, said, run.timed_out);
+        }
+        // Unreadable or non-JSON exit (e.g. older backend lacking `terminal run` or
+        // crash): surface a clear error instead of silently bypassing the backend.
+        let detail = [run.said.err.trim(), run.said.out.trim()]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .unwrap_or("unreadable answer");
+        err(run.code, detail, false)
+    }
+}
+
+/// Wraps `line` with `env` variables and `nice -n 10` for `Priority::Background`
+/// so both take effect inside remote backend terminals (such as Rex server).
+fn wrap_command(line: &str, env: &[(String, String)], priority: Priority) -> String {
+    if env.is_empty() && priority == Priority::Normal {
+        return line.to_string();
+    }
+    let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let mut parts: Vec<String> = Vec::new();
+    if !env.is_empty() {
+        parts.push("env".into());
+        parts.extend(env.iter().map(|(k, v)| quote(&format!("{k}={v}"))));
+    }
+    if priority == Priority::Background {
+        parts.extend(["nice".into(), "-n".into(), "10".into()]);
+    }
+    parts.extend(["sh".into(), "-c".into(), quote(line)]);
+    parts.join(" ")
 }

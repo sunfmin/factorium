@@ -17,7 +17,7 @@ use factorium_domain::heavy::{
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::tracker;
 use factorium_domain::worker::{Status, Workers};
-use factorium_host::{PLACE, Priority, Ran, run};
+use factorium_host::{PLACE, Priority, Ran, TerminalRun, run};
 use factum::Uuid;
 
 use crate::beside::{Task, Work};
@@ -203,6 +203,19 @@ pub(crate) struct Running {
     stop: Arc<AtomicBool>,
     sessions: tokio::sync::mpsc::UnboundedReceiver<u32>,
     pub(crate) run: Task<Vec<Ran>>,
+}
+
+/// The backend session group for a job that runs through `<backend> terminal run`
+/// (ADR 0070): line moves (landing fast gate, promotion gate, cut) and idle work.
+/// Workers' own commands (`worker exclusive`, `worker gate`), `heavy run`, and
+/// holds stay on local `shell::run`.
+fn terminal_group(asker: &Asker) -> Option<String> {
+    match asker {
+        Asker::Line { checkout, .. } | Asker::Landing { checkout, .. } | Asker::Idle { checkout } => {
+            Some(format!("factorium:{checkout}"))
+        }
+        Asker::Worker { .. } | Asker::Hold { .. } | Asker::Program => None,
+    }
 }
 
 /// How `rans`, a run's steps up to the first that failed, ran; none: no step
@@ -664,11 +677,34 @@ impl App {
         let (stop, (session, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
         let (dir, steps, env, priority) = (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
         let (ended, clock, limit) = (stop.clone(), self.clock.clone(), deadline.map_or(job.limit, |_| Duration::MAX));
+        let via = terminal_group(&job.asker).map(|group| (self.current_backend(), group, job.what.clone()));
+        let host = self.host.clone();
         let run = Task::blocking(move || {
             let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.now() >= d);
             let (started, mut rans) = (|s| session.send(s).unwrap_or(()), Vec::<Ran>::new());
             while rans.len() < steps.len() && rans.last().is_none_or(|r| r.ok) {
-                rans.push(run(&dir, &steps[rans.len()], &env, limit, priority, &started, &stop));
+                let step = &steps[rans.len()];
+                let ran = match &via {
+                    Some((backend, group, title)) => {
+                        let timeout_secs = match deadline {
+                            Some(d) => ((d - clock.now()).max(0) as u64).div_ceil(1000),
+                            None => limit.as_millis().div_ceil(1000) as u64,
+                        };
+                        let spec = TerminalRun {
+                            dir: &dir,
+                            title,
+                            group,
+                            command: step,
+                            env: &env,
+                            limit,
+                            timeout_secs,
+                            priority,
+                        };
+                        host.backend(backend).terminal_run(spec, &started, &stop)
+                    }
+                    None => run(&dir, step, &env, limit, priority, &started, &stop),
+                };
+                rans.push(ran);
             }
             rans
         });
