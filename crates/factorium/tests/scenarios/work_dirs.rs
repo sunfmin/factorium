@@ -332,6 +332,35 @@ async fn a_tick_that_asks_for_several_work_dirs_lists_the_backend_s_worktrees_on
     std::fs::write(dir.join("release"), "").unwrap();
 }
 
+/// A tick's shared listing of the worktrees keeps every one it holds: `api`'s promotion making a
+/// work dir, then ending it (its base does not merge), drops none but its own, so `web`'s
+/// promotion, its gate waiting its turn, takes the work dir it made the tick before.
+#[tokio::test]
+async fn a_work_dir_made_and_ended_in_a_tick_leaves_the_one_a_later_job_takes_again() {
+    let w = World::new();
+    w.two_at_work().await;
+    w.done(&w.worker_on("web", 1).await, "a", "a").await;
+    assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
+    let web = |w: &World| -> Vec<PathBuf> {
+        line_dirs(w).into_iter().filter(|(_, n, _)| n.starts_with("promotion web")).map(|(p, ..)| p).collect()
+    };
+    w.while_busy(async {
+        w.advance(31);
+        w.tick().await;
+        let before = web(&w);
+        assert_eq!(before.len(), 1, "its gate waits its turn in a work dir: {:?}", line_dirs(&w));
+        // `api`, listed before `web`: its base moved outside factorium conflicts with its proving.
+        w.checkout("api").await;
+        w.push_by_hand("api", "proving", "a", "ours");
+        w.push_by_hand("api", "main", "a", "theirs");
+        let t = w.tick().await;
+        let red = t.lines.iter().find(|l| l["promotion"] == "api").unwrap_or_else(|| panic!("{:?}", t.lines));
+        assert!(red["red"].as_str().unwrap().contains("conflicts in: a"), "{red}");
+        assert_eq!(web(&w), before, "web's gate takes its work dir again: {:?}", line_dirs(&w));
+    })
+    .await;
+}
+
 /// `web`, whose base ignores `.slimfit/out/`, one landing landed: where its work dir was.
 async fn landed_once(w: &World) -> PathBuf {
     let web = w.checkout("web").await;
