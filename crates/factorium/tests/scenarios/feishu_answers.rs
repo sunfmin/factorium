@@ -253,7 +253,18 @@ async fn a_message_sent_while_no_listener_ran_is_handled_once_after_the_next_sta
     let at = w.clock.now();
     end(&w, MESSAGES);
     assert!(!w.feed(MESSAGES, &message("om_m1", OWNER, Some(&msgs[0]), "go on", at + 1)), "none heard it");
-    w.host.lark.lock().unwrap().messages.push(listed("om_m1", Some(&msgs[0]), "go on", at + 1));
+    // A rich-text ("post") reply's runs are joined into its text.
+    let mut rich = listed("om_m1", Some(&msgs[0]), "", at + 1);
+    rich["msg_type"] = json!("post");
+    rich["body"]["content"] = json!(
+        json!({ "title": "", "content": [[
+            { "tag": "text", "text": "go" },
+            { "tag": "at", "user_id": "ou_1" },
+            { "tag": "text", "text": "on" },
+        ]] })
+        .to_string()
+    );
+    w.host.lark.lock().unwrap().messages.push(rich);
     w.tick().await;
     assert_eq!(issue(&w, 1).await["status"], "waiting_for_human", "started again, not ready yet");
     w.tick().await;
