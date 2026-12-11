@@ -1010,6 +1010,36 @@
       "test": "factorium::scenarios::path::a_start_after_a_kept_worktree_was_removed_starts_fresh",
       "hash": "c78be29a6e188b04",
       "reason": "Checks starting fresh on web-1-2 with a non-resume brief after the kept worktree was externally removed by git worktree remove; kept checks issue_start_over with unreachable origin."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::a_conflict_only_in_a_regenerated_record_is_not_red_and_keeps_its_place",
+      "hash": "202d3e819648acf3",
+      "reason": "Checks a queued landing waiting behind another whose only conflict is in a regenerated record is not rejected by check_waiting and keeps its place to land second; path checks single-landing kept-entry merging."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_its_own_merge",
+      "hash": "588a521ae972b3ff",
+      "reason": "Checks a landing stacked on one that regenerated a record regenerates the record on its own merge commit with the copy-below commit message; stacked checks no regenerated records."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::a_landing_that_no_longer_merges_once_another_lands_is_told_on_that_tick_ahead_of_its_turn",
+      "hash": "dc6388ddbaeaba8f",
+      "reason": "Checks with three workers and cpu_busy=99 that when #1 lands, #3 behind #2 is told red on that same tick with terminal message while #2 stays landing and lands next; the post-receive test checks push-in-flight timing on two workers."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_conflicts_with_lands",
+      "hash": "2f775e83b8800ccf",
+      "reason": "Checks with a post-receive hook holding #1's push after proving moved that #2 is not told red before #1's push finishes, #2's merge work dir is cleaned up, and #1 lands before #2 is told; the other test checks done on an already-conflicting branch."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::done_on_a_branch_that_conflicts_with_the_tip_is_red_on_its_tick_while_another_landing_gates",
+      "hash": "b5ec0031cc9b8de6",
+      "reason": "Checks done on a branch already conflicting with proving while #1's fast gate runs beside ticks is told red on that tick without gating #2 while #1 still lands; wait checks worker wait log polling."
     }
   ],
   "kept_files": [
