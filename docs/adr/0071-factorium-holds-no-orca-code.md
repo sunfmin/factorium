@@ -28,7 +28,8 @@ named Orca where the backend was meant.
 
 ## Consequences
 
-- The scenarios' fake backend answers the contract as `factorium-orca`
-  does, through a reader of Orca's answers kept with the fake
-  (`crates/factorium/tests/scenarios/fixture/orca_cli.rs`), so truefit holds the fake to
-  real Orca until a fake of the contract itself replaces it.
+- The scenarios' fake backend answers the contract itself
+  (`crates/factorium/tests/scenarios/fixture/backend.rs`), and truefit's `backend`
+  and `backend-claude` stand-ins hold it to the host's real backend. What only
+  Orca does (its selectors, its retries, the tabs it keeps after a reboot) is
+  `factorium-orca`'s to handle and test, not factorium's.

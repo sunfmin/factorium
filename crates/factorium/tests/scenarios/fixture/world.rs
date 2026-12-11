@@ -260,7 +260,7 @@ impl World {
 
     /// A kimi worker whose terminal opens at its shell's prompt.
     pub async fn at_shell(&self) -> Value {
-        *self.host.orca.opens_at_shell.lock().unwrap() = true;
+        *self.host.backend.opens_at_shell.lock().unwrap() = true;
         self.working("kimi=kimi", "t").await
     }
 
@@ -344,7 +344,7 @@ impl World {
     }
 
     pub fn terminal(&self, handle: &str) -> Terminal {
-        self.host.orca.terminals.lock().unwrap()[handle].clone()
+        self.host.backend.terminals.lock().unwrap()[handle].clone()
     }
 
     /// Runs doctor, as another process on its database, each time one
@@ -353,7 +353,7 @@ impl World {
     pub fn doctor_while_closing(&self) -> Arc<Mutex<Vec<Value>>> {
         let found = Arc::new(Mutex::new(Vec::new()));
         let (db, host, into) = (self.db.clone(), Arc::downgrade(&self.host), found.clone());
-        *self.host.orca.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| {
+        *self.host.backend.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| {
             let (db, host) = (db.clone(), host.upgrade().unwrap());
             let doctor = std::thread::spawn(move || {
                 let app = App::open(&db, "owner", host).unwrap();
@@ -366,38 +366,24 @@ impl World {
     }
 
     pub fn set_screen(&self, handle: &str, lines: &[&str]) {
-        let mut t = self.host.orca.terminals.lock().unwrap();
+        let mut t = self.host.backend.terminals.lock().unwrap();
         t.get_mut(handle).unwrap().screen = lines.iter().map(|l| l.to_string()).collect();
     }
 
     /// Its harness opens a dialog of its own, showing `lines`.
     pub fn open_dialog(&self, handle: &str, lines: &[&str]) {
-        let mut t = self.host.orca.terminals.lock().unwrap();
+        let mut t = self.host.backend.terminals.lock().unwrap();
         let term = t.get_mut(handle).unwrap();
         (term.dialog, term.screen) = (true, lines.iter().map(|l| l.to_string()).collect());
     }
 
-    /// Its agent moves a shell to the background, and holds it.
-    pub fn background_shell(&self, handle: &str) {
-        self.host.orca.terminals.lock().unwrap().get_mut(handle).unwrap().background = true;
-    }
-
     pub fn kill_terminal(&self, handle: &str) {
-        self.host.orca.terminals.lock().unwrap().get_mut(handle).unwrap().alive = false;
+        self.host.backend.terminals.lock().unwrap().get_mut(handle).unwrap().alive = false;
     }
 
-    /// Loses a terminal as a reboot does: its handle goes stale, its tab
-    /// and resume record stay.
-    pub fn vanish_terminal(&self, handle: &str) {
-        let mut t = self.host.orca.terminals.lock().unwrap();
-        let term = t.get_mut(handle).unwrap();
-        (term.alive, term.vanished) = (false, true);
-    }
-
-    /// The terminals whose tab or resume record Orca keeps in `worktree`,
-    /// live or vanished.
-    pub fn tabs_in(&self, worktree: &Path) -> Vec<String> {
-        let t = self.host.orca.terminals.lock().unwrap();
+    /// The terminals the backend holds in `worktree`, not closed, their program running or not.
+    pub fn terminals_in(&self, worktree: &Path) -> Vec<String> {
+        let t = self.host.backend.terminals.lock().unwrap();
         t.iter().filter(|(_, t)| t.worktree == worktree && !t.closed).map(|(h, _)| h.clone()).collect()
     }
 

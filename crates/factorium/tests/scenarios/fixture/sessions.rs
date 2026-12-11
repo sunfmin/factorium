@@ -100,7 +100,7 @@ impl World {
         let st = self.started().into_iter().rfind(|s| s.terminal == handle);
         let st = st.unwrap_or_else(|| panic!("terminal {handle}: no session the app started runs in it"));
         let home = st.home.unwrap_or_else(|| self.kept_home(st.harness.key()));
-        let mut t = self.host.orca.terminals.lock().unwrap();
+        let mut t = self.host.backend.terminals.lock().unwrap();
         let term = t.get_mut(handle).unwrap();
         let handed = self.handed(&term.worktree.to_string_lossy());
         term.run.insert(Run { harness: st.harness, home, handed: Handed { brief: st.brief, ..handed } }).clone()
@@ -123,11 +123,11 @@ impl World {
     }
 
     /// The agent in terminal `handle` writes each prompt it takes to its
-    /// session, and Orca sees none of its turns start: only that file
+    /// session, and the backend sees none of its turns start: only that file
     /// tells a prompt taken.
     pub fn takes_unseen(&self, handle: &str) {
         self.run_of(handle);
-        let mut t = self.host.orca.terminals.lock().unwrap();
+        let mut t = self.host.backend.terminals.lock().unwrap();
         let term = t.get_mut(handle).unwrap();
         (term.takes, term.unobserved) = (true, true);
     }
@@ -144,7 +144,7 @@ impl World {
     pub fn set_busy(&self, handle: &str, busy: bool, unobserved: bool) {
         let run = self.run_of(handle);
         {
-            let mut t = self.host.orca.terminals.lock().unwrap();
+            let mut t = self.host.backend.terminals.lock().unwrap();
             let term = t.get_mut(handle).unwrap();
             (term.busy, term.unobserved) = (busy, unobserved);
         }

@@ -12,27 +12,27 @@
 //!   does. `read` is what is printed of the answer: `"ok"` (the default,
 //!   whether it succeeded), `"out"` (that and its stdout), or a list of
 //!   JSON pointers into its stdout, `*` standing for each item of an array
-//!   or object. Programs the scenarios stand in for (orca, brew, stablehand,
+//!   or object. Programs the scenarios stand in for (the backend, brew, stablehand,
 //!   slimfit, rolesmith, launchctl, sleep, lark-cli, lightbox) go to the fake; any other runs for real on
 //!   both sides (git, to make a case's repo).
-//! - `{"orca": method, "args": […]}`: calls the reader of Orca's answers
-//!   (`fakes::orca_cli`, what `factorium-orca` makes of them) and prints what
-//!   it made of the answers.
+//! - `{"backend": method, "args": […]}`: calls the backend as factorium does
+//!   (host's `Backend`), the fake or the host's own (`$FACTORIUM_BACKEND`, else
+//!   `factorium-rex`), and prints what factorium reads of its answer.
 //! - `{"world": {…}}`: sets what a scenario sets of the fake's world
-//!   (`slimfit`, `installed`, `tap`, `inbox`, `busy`, `unobserved`
-//!   and `background`); `real` skips it.
+//!   (`slimfit`, `installed`, `tap`, `inbox`, `busy` and `unobserved`);
+//!   `real` skips it.
 //! - `"only": "fake" | "real"` on any step runs it on that side alone,
 //!   unprinted: how each side is brought to the same state.
 //! - `"keep": {"name": pointer}` keeps a value of the answer (`""`: its
 //!   whole trimmed stdout) as `{name}` in later steps, beside `{dir}` (the
 //!   working directory), `{uid}`, `{nonce}` (unique to the run), `{machine}` (this one, as
 //!   `hostname -s` names it) and
-//!   `{scratch}`: the Orca cases' one repo per host (truefit.toml).
+//!   `{scratch}`: the backend cases' one repo per host (truefit.toml).
 //! - `{"scratch": branch}`: makes `{scratch}` if need be, keeps its head as
 //!   `{sha}`, and removes its worktrees on `branch` and the branch.
 //!
 //! `TRUEFIT_FAULT`, if set, names a failure the fake answers throughout
-//! (`fakes::ORCA_FAULTS`, `fakes::BREW_FAULTS`,
+//! (`fakes::BACKEND_FAULTS`, `fakes::BREW_FAULTS`,
 //! `fakes::STABLEHAND_FAULTS`, `fakes::SLIMFIT_FAULTS`,
 //! `fakes::rolesmith::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`,
 //! `fakes::lightbox::LIGHTBOX_FAULTS`); `real` never reads it.
@@ -48,19 +48,37 @@ use std::io::BufRead;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use factorium::host::{ManualClock, Programs, Reading, Said, System, Term};
+use factorium::host::{Backend, DEFAULT_BACKEND, ManualClock, Programs, Reading, Said, System, Term};
 use fakes::FakeHost;
-use fakes::orca_cli::OrcaCli;
 use serde_json::{Value, json};
 
 /// What the scenarios stand in for: the rest is real on both sides.
-const FAKED: [&str; 9] =
-    ["orca", "brew", "stablehand", "slimfit", "rolesmith", "launchctl", "sleep", "lark-cli", "lightbox"];
+const FAKED: [&str; 10] = [
+    "factorium-rex",
+    "factorium-orca",
+    "brew",
+    "stablehand",
+    "slimfit",
+    "rolesmith",
+    "launchctl",
+    "sleep",
+    "lark-cli",
+    "lightbox",
+];
 
 /// The programs a side runs: the fake's world, or the machine, where
 /// stablehand runs on books of the case's own (`{dir}/.stablehand`), never
 /// the host's, and finds the engines a case makes in `{dir}/bin` first.
 struct Side(Option<FakeHost>, PathBuf);
+
+impl Side {
+    /// The backend as factorium reaches it: the fake's, or the host's own,
+    /// `$FACTORIUM_BACKEND` else factorium's default.
+    fn backend(&self) -> Backend<'_> {
+        let real = std::env::var("FACTORIUM_BACKEND").ok().filter(|_| self.0.is_none());
+        Backend::new(self, real.unwrap_or_else(|| DEFAULT_BACKEND.to_string()))
+    }
+}
 
 impl Programs for Side {
     fn run(&self, program: &str, args: &[&str]) -> Said {
@@ -91,12 +109,9 @@ fn set(fake: &FakeHost, to: &Value) {
     brew.tap.extend(strings(&to["tap"]));
     fake.lightbox.lock().unwrap().inbox.extend(to["inbox"].as_array().into_iter().flatten().cloned());
     if let Some(handle) = to["busy"].as_str() {
-        let mut terminals = fake.orca.terminals.lock().unwrap();
+        let mut terminals = fake.backend.terminals.lock().unwrap();
         let term = terminals.get_mut(handle).expect("a terminal to be busy");
         (term.busy, term.unobserved) = (true, to["unobserved"] == true);
-    }
-    if let Some(handle) = to["background"].as_str() {
-        fake.orca.terminals.lock().unwrap().get_mut(handle).expect("a terminal with a shell").background = true;
     }
 }
 
@@ -132,63 +147,65 @@ fn read(said: &Said, how: &Value) -> Value {
     }
 }
 
-/// An Orca reader's result as printed: its value, or why it failed.
+/// A call's result as printed: its value, or that it was refused (each backend words its
+/// refusals its own way; factorium only passes them on).
 fn made<T: Into<Value>>(r: Result<T, String>) -> Value {
-    r.map_or_else(|why| json!({ "err": why }), |v| json!({ "ok": v.into() }))
+    r.map_or_else(|_| json!({ "err": "refused" }), |v| json!({ "ok": v.into() }))
 }
 
-/// What the reader of Orca's answers makes of the answers to `method`.
-fn orca(orca: &OrcaCli, method: &str, a: &[String]) -> Value {
+/// What factorium reads of the backend's answer to `method`.
+fn backend(backend: &Backend, method: &str, a: &[String]) -> Value {
     let arg = |i: usize| a.get(i).map(String::as_str).unwrap_or_default();
     let unit = |r: Result<(), String>| made(r.map(|()| true));
     match method {
         "worktree" => {
-            made(orca.worktree(arg(0).as_ref(), arg(1), arg(2), arg(3), arg(4)).map(|p| p.display().to_string()))
+            made(backend.worktree(arg(0).as_ref(), arg(1), arg(2), arg(3), arg(4)).map(|p| p.display().to_string()))
         }
-        "remove" => unit(orca.remove(arg(0).as_ref())),
-        "open" => made(orca.open(arg(0).as_ref(), arg(1), arg(2))),
-        "ready" => unit(orca.ready(arg(0))),
-        "send" => unit(orca.send(arg(0), arg(1))),
-        "press" => unit(orca.press(arg(0), arg(1))),
-        "close" => unit(orca.close(arg(0))),
-        "clear" => unit(orca.clear(arg(0).as_ref())),
-        "deliver" => made(orca.deliver(arg(0), arg(1), a.get(2).map(String::as_str)).map(|d| format!("{d:?}"))),
-        // Which of the three it is: the rows are the harness's, not Orca's.
-        "screen" => json!(match orca.screen(arg(0)) {
-            Term::Running(_) => "running".to_string(),
-            Term::Exited => "exited".to_string(),
-            Term::Unreadable(why) => format!("unreadable: {why}"),
+        "remove" => unit(backend.remove(arg(0).as_ref())),
+        "open" => made(backend.open(arg(0).as_ref(), arg(1), arg(2), None)),
+        "ready" => unit(backend.ready(arg(0))),
+        "send" => unit(backend.send(arg(0), arg(1))),
+        "press" => unit(backend.press(arg(0), arg(1))),
+        "close" => unit(backend.close(arg(0))),
+        "clear" => unit(backend.clear(arg(0).as_ref())),
+        "deliver" => made(backend.deliver(arg(0), arg(1), a.get(2).map(String::as_str)).map(|d| format!("{d:?}"))),
+        // Which of the three it is: the rows are the harness's, not the backend's.
+        "screen" => json!(match backend.screen(arg(0)) {
+            Term::Running(_) => "running",
+            Term::Exited => "exited",
+            Term::Unreadable(_) => "unreadable",
         }),
-        // The title Orca lists the terminal under, if it lists it: Orca
-        // lists the host's other terminals too, which no case reads.
-        "listed" => made(orca.terminals().map(|t| {
+        // The title the backend lists the terminal under, if it lists it: it lists the
+        // host's other terminals too, which no case reads.
+        "listed" => made(backend.terminals().map(|t| {
             t.into_iter().find(|(h, _)| h == arg(0)).map(|(_, title)| title).map_or(Value::Null, Value::from)
         })),
-        "comment" => unit(orca.comment(arg(0).as_ref(), arg(1))),
-        "show_as" => unit(orca.show_as(arg(0).as_ref(), arg(1))),
-        // The name and comment Orca lists the worktree at a path with, if it lists it.
-        "listed_worktree" => made(orca.worktrees().map(|rows| {
+        "comment" => unit(backend.comment(arg(0).as_ref(), arg(1))),
+        "show_as" => unit(backend.show_as(arg(0).as_ref(), arg(1))),
+        // The name and comment the backend lists the worktree at a path with, if it lists it.
+        "listed_worktree" => made(backend.worktrees().map(|rows| {
             let row = rows.into_iter().find(|w| w.path == std::path::Path::new(arg(0)));
             row.map_or(Value::Null, |w| json!({ "name": w.name, "comment": w.comment }))
         })),
         // A work dir set aside: the worktree at a path moved to `arg(1)`, then removed by the
-        // identity Orca listed it with, and once more, gone; its files deleted after.
+        // identity the backend listed it with, and once more, gone; its files deleted after.
         "remove_moved" => {
-            let listed = orca.worktrees().map(|rows| rows.into_iter().find(|w| w.path == std::path::Path::new(arg(0))));
+            let listed =
+                backend.worktrees().map(|rows| rows.into_iter().find(|w| w.path == std::path::Path::new(arg(0))));
             let identity = listed.ok().flatten().map(|w| w.identity).unwrap_or_default();
             if let Err(e) = std::fs::rename(arg(0), arg(1)) {
                 return json!({ "err": e.to_string() });
             }
-            let (removed, again) = (unit(orca.remove_listed(&identity)), unit(orca.remove_listed(&identity)));
+            let (removed, again) = (unit(backend.remove_listed(&identity)), unit(backend.remove_listed(&identity)));
             let _ = std::fs::remove_dir_all(arg(1));
             json!({ "identity": !identity.is_empty(), "removed": removed, "again": again })
         }
-        _ => panic!("no Orca reader {method}"),
+        _ => panic!("no backend call {method}"),
     }
 }
 
 /// The scratch repo at `repo`, made if need be, without `branch` or its
-/// worktrees (removed through Orca): its head.
+/// worktrees (removed through the backend): its head.
 fn scratch(side: &Side, repo: &str, branch: &str) -> String {
     side.run("git", &["init", "-q", "-b", "main", repo]);
     let git = |args: &[&str]| side.run("git", &[&["-C", repo], args].concat());
@@ -199,7 +216,7 @@ fn scratch(side: &Side, repo: &str, branch: &str) -> String {
     let listed = git(&["worktree", "list", "--porcelain"]).out;
     for entry in listed.split("\n\n").filter(|e| e.lines().any(|l| l == on)) {
         if let Some(path) = entry.lines().find_map(|l| l.strip_prefix("worktree ")) {
-            let _ = OrcaCli(side).remove(path.as_ref());
+            let _ = side.backend().remove(path.as_ref());
         }
     }
     git(&["worktree", "prune"]);
@@ -239,7 +256,7 @@ fn main() {
                 Ok(f) if fakes::lightbox::LIGHTBOX_FAULTS.contains(&f.as_str()) => {
                     host.lightbox.lock().unwrap().fault(&f, true)
                 }
-                Ok(f) => host.orca.fault(&f, true),
+                Ok(f) => host.backend.fault(&f, true),
                 Err(_) => {}
             }
             host
@@ -282,9 +299,9 @@ fn main() {
                 set(fake, to);
             }
             continue;
-        } else if let Some(method) = step["orca"].as_str() {
-            let answer = orca(&OrcaCli(&side), method, &strings(&step["args"]));
-            (json!({ "orca": method, "made": answer }), answer, String::new())
+        } else if let Some(method) = step["backend"].as_str() {
+            let answer = backend(&side.backend(), method, &strings(&step["args"]));
+            (json!({ "backend": method, "made": answer }), answer, String::new())
         } else {
             let run = strings(&step["run"]);
             let args: Vec<&str> = run[1..].iter().map(String::as_str).collect();

@@ -97,7 +97,7 @@ async fn done_is_taken_past_comments_the_worker_read_or_wrote() {
 async fn done_shows_the_watch_s_word_and_what_never_reached_the_session() {
     let (w, wk) = queued(CLAUDE, true).await;
     w.app.watch_tell(id(&wk), "and log it", false).await.unwrap();
-    w.host.orca.fault("send-refused", true);
+    w.host.backend.fault("send-refused", true);
     w.app.issue_comment("web", 1, "in JSON").await.unwrap();
     let r = w.app.worker_done(id(&wk), None).await.unwrap_err();
     assert!(r.message.ends_with("use the v2 API\n\nand log it\n\nin JSON"), "{r}");
@@ -254,7 +254,7 @@ async fn a_comment_made_while_its_worker_starts_is_never_lost() {
     let (db, host) = (w.db.clone(), w.host.clone());
     // The worker's terminal alone: the watch's opens after it.
     let mut made = false;
-    *w.host.orca.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+    *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
         if std::mem::replace(&mut made, true) {
             return;
         }
@@ -263,7 +263,7 @@ async fn a_comment_made_while_its_worker_starts_is_never_lost() {
         assert_eq!(said.unwrap().unwrap()["delivery"], "starting");
     }));
     w.tick().await;
-    *w.host.orca.while_opening.lock().unwrap() = None;
+    *w.host.backend.while_opening.lock().unwrap() = None;
     let wk = worker(&w.app).await;
     let sent = w.terminal(wk["terminal"].as_str().unwrap()).sent;
     assert_eq!(sent.iter().filter(|s| s.contains("a later review")).count(), 1, "{sent:?}");

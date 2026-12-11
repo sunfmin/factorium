@@ -263,24 +263,24 @@ async fn one_working(w: &World) -> String {
 }
 
 #[tokio::test]
-async fn orca_failing_to_answer_is_no_gone_terminal() {
+async fn the_backend_failing_to_answer_is_no_gone_terminal() {
     let w = World::new();
     let terminal = one_working(&w).await;
-    *w.host.orca.down.lock().unwrap() = Some("orca: the runtime is not running".into());
+    *w.host.backend.down.lock().unwrap() = Some("factorium-rex: rex server unreachable".into());
     w.tick().await;
     assert_eq!(worker(&w.app).await["status"], "working", "nothing is known of its terminal");
-    *w.host.orca.down.lock().unwrap() = None;
+    *w.host.backend.down.lock().unwrap() = None;
     w.kill_terminal(&terminal);
     w.tick().await;
-    assert_eq!(worker(&w.app).await["why"], "its session's terminal is gone", "Orca says it exited");
+    assert_eq!(worker(&w.app).await["why"], "its session's terminal is gone", "the backend says it exited");
 }
 
 #[tokio::test]
-async fn a_terminal_orca_no_longer_knows_is_gone() {
+async fn a_terminal_the_backend_no_longer_knows_is_gone() {
     let w = World::new();
     let terminal = one_working(&w).await;
-    // Orca restarted: the handle is stale.
-    w.host.orca.terminals.lock().unwrap().remove(&terminal);
+    // The backend restarted: it no longer knows the handle.
+    w.host.backend.terminals.lock().unwrap().remove(&terminal);
     w.tick().await;
     let gone = worker(&w.app).await;
     assert_eq!(

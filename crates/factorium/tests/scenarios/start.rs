@@ -112,7 +112,7 @@ fn claim(w: &World, n: u64) {
 }
 
 fn claim_on(db: &std::path::Path, host: &Arc<FakeHost>, n: u64) {
-    *host.orca.while_removing.lock().unwrap() = Some(Box::new(|_: &str| panic!("the start-over's process dies")));
+    *host.backend.while_removing.lock().unwrap() = Some(Box::new(|_: &str| panic!("the start-over's process dies")));
     let died = another(db, host, move |app| async move { app.issue_start_over("web", n, "x").await });
     assert!(died.is_err(), "it died");
 }

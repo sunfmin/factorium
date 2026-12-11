@@ -315,7 +315,7 @@ async fn a_gate_waiting_its_turn_keeps_its_place_while_the_landing_above_it_has_
         assert_eq!(waits().await, first, "the same entry, the same merge");
     }
     assert!(failed > 1, "#3 was tried, and failed, again and again: {failed}");
-    taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    std::fs::remove_dir_all(&taken).unwrap();
     hold(&dir, 1, false);
     let landed: Vec<Value> = ticks_until(&w, 3).await.concat();
     assert_eq!(issues(&landed), ["web#1", "web#2", "web#3"]);
@@ -359,7 +359,7 @@ async fn a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_
     assert_eq!(issues(&t.landed), ["web#1"], "{t:?}");
 }
 
-/// A stacking's work dir is named by its slot as Orca makes it, then shown as its landing's: a
+/// A stacking's work dir is named by its slot as the backend makes it, then shown as its landing's: a
 /// tick's sweep between the two leaves the second landing's to the stacking, and the second is
 /// stacked on the first, in the asks' order.
 #[tokio::test]
@@ -371,7 +371,7 @@ async fn a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps
     let (reached, at) = std::sync::mpsc::channel();
     let (go, wait) = std::sync::mpsc::channel::<()>();
     let mut once = Some((reached, wait));
-    *w.host.orca.while_naming.lock().unwrap() = Some(Box::new(move |wt: &str| {
+    *w.host.backend.while_naming.lock().unwrap() = Some(Box::new(move |wt: &str| {
         if wt.ends_with("landing-web-2")
             && let Some((reached, wait)) = once.take()
         {

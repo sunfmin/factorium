@@ -1,5 +1,5 @@
 //! The line's work dirs: each job (a landing, a promotion, a cut, a run of
-//! idle work) runs in an Orca worktree of its checkout of its own, named and
+//! idle work) runs in a backend worktree of its checkout of its own, named and
 //! commented with what it is for, and removed once the job ends. A worker's
 //! worktree is commented with its issue. A work dir whose job is gone is
 //! removed at the next tick, or, holding commits found nowhere else, kept
@@ -15,10 +15,12 @@ use crate::fixture::{STUCK, World, bounded, until_file, worker};
 /// How the comment of a work dir factorium made ends, before its maker's pid.
 const MARK: &str = "factorium removes it when this ends (pid ";
 
-/// The line's work dirs the stand-in Orca holds now: path, name and comment.
+/// The line's work dirs the stand-in backend lists now (one set aside is gone from its path):
+/// path, name and comment.
 fn line_dirs(w: &World) -> Vec<(PathBuf, String, String)> {
-    let made = w.host.orca.made.lock().unwrap();
-    let line = made.iter().filter(|(_, (_, c))| c.contains(MARK) || c.contains("factorium kept it"));
+    let made = w.host.backend.made.lock().unwrap();
+    let listed = made.iter().filter(|(p, _)| p.exists());
+    let line = listed.filter(|(_, (_, c))| c.contains(MARK) || c.contains("factorium kept it"));
     line.map(|(p, (n, c))| (p.clone(), n.clone(), c.clone())).collect()
 }
 
@@ -137,7 +139,7 @@ async fn a_workers_worktree_is_commented_with_its_issue() {
     w.app.issue_add("web", "a title", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     let path = crate::fixture::worktree(&worker(&w.app).await);
-    let (name, comment) = w.host.orca.made.lock().unwrap().get(&path).cloned().expect("Orca made it");
+    let (name, comment) = w.host.backend.made.lock().unwrap().get(&path).cloned().expect("the backend made it");
     assert_eq!(name, "web-1-1");
     assert!(comment.contains("worker on web#1 (a title)") && comment.contains("lands or closes"), "{comment}");
 }
@@ -147,12 +149,12 @@ async fn a_work_dir_whose_job_is_gone_is_removed_at_the_next_tick_and_one_holdin
     let w = World::new();
     let web = w.checkout("web").await;
     let head = w.git(&web, &["rev-parse", "HEAD"]).unwrap();
-    let orca = Backend::new(&*w.host, DEFAULT_BACKEND);
+    let backend = Backend::new(&*w.host, DEFAULT_BACKEND);
     let gone = format!("a landing. {MARK}999999).");
     let mine = format!("a promotion. {MARK}{}).", std::process::id());
-    let left = orca.worktree(&web, "landing web#9", "left-9", &head, &gone).unwrap();
-    let asked_by_none = orca.worktree(&web, "promotion web 1234567", "left-p", &head, &mine).unwrap();
-    let holding = orca.worktree(&web, "cut web v9.9.9", "left-c", &head, &gone).unwrap();
+    let left = backend.worktree(&web, "landing web#9", "left-9", &head, &gone).unwrap();
+    let asked_by_none = backend.worktree(&web, "promotion web 1234567", "left-p", &head, &mine).unwrap();
+    let holding = backend.worktree(&web, "cut web v9.9.9", "left-c", &head, &gone).unwrap();
     w.commit(&holding, "version", "9.9.9");
     w.git(&holding, &["checkout", "-q", "--detach"]).unwrap();
     w.git(&web, &["branch", "-D", "left-c"]).unwrap();
@@ -200,7 +202,7 @@ async fn a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_one
     let mtime = |s: &str| s.parse::<f64>().unwrap();
     assert!(mtime(&second[1]) > mtime(&first[1]) + 1.0, "changed: new ({first:?} then {second:?})");
     // Both at one path, made as `landing web`, as a build cache holds absolute paths.
-    let removed = w.host.orca.removed.lock().unwrap().clone();
+    let removed = w.host.backend.removed.lock().unwrap().clone();
     let landings: Vec<_> = removed.iter().filter(|p| p.ends_with("landing-web")).collect();
     assert_eq!(landings.len(), 2, "{removed:?}");
 }
@@ -229,9 +231,9 @@ async fn a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_
     assert!(kept.is_file());
 }
 
-/// What Orca says once every path of the name `slug` is taken.
+/// What the backend says when the path of the name `slug` is taken.
 fn no_path(slug: &str) -> String {
-    format!("Could not find an available worktree path for \"{slug}\"")
+    format!("worktrees/{slug}' already exists")
 }
 
 #[tokio::test]
@@ -254,7 +256,7 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     w.app.issue_add("api", "b", "body", false, &[]).await.unwrap();
     let t = w.tick_alone().await;
     let line = t.line().expect("logged");
-    assert!(line.contains("Could not find an available worktree path"), "in the tick's record: {line}");
+    assert!(line.contains(&no_path("landing-web")), "in the tick's record: {line}");
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some("api#2".into()), "{t:?}");
     let doctor = w.doctor().await;
     let landing = doctor["landing"].as_array().unwrap();
@@ -283,7 +285,7 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     }
     std::fs::rename(&away, &remote).unwrap();
 
-    taken.iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+    std::fs::remove_dir_all(&taken).unwrap();
     // api#2 may land before it.
     while !w.until_landed().await.landed.iter().any(|l| l["landed"] == "web#1") {}
     assert_eq!(w.finding("failing:web").await, None, "gone once its landing is stacked");
@@ -322,7 +324,7 @@ async fn a_tick_that_asks_for_several_work_dirs_lists_the_backend_s_worktrees_on
         w.push_by_hand(c, "main", "a.txt", "a");
         w.git(&path, &["fetch", "-q", "origin"]).unwrap();
     }
-    let lists = || w.host.orca.lists.load(std::sync::atomic::Ordering::SeqCst);
+    let lists = || w.host.backend.lists.load(std::sync::atomic::Ordering::SeqCst);
     let before = lists();
     let t = w.tick_alone().await;
     let made = line_dirs(&w).len();
@@ -372,7 +374,7 @@ async fn landed_once(w: &World) -> PathBuf {
     w.tick().await;
     w.lands("web", 1, "a").await;
     let at = w.dir.join("worktrees/landing-web");
-    assert!(w.host.orca.removed.lock().unwrap().contains(&at) && !at.exists(), "removed once it landed");
+    assert!(w.host.backend.removed.lock().unwrap().contains(&at) && !at.exists(), "removed once it landed");
     at
 }
 
@@ -403,7 +405,7 @@ async fn a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_o
     let at = landed_once(&w).await;
     comes_back(&at, ".slimfit/out/a.profraw");
     comes_back(&at, ".slimfit/notes.txt");
-    // A worktree of the repo Orca does not list, all its own files ignored or tracked.
+    // A worktree of the repo the backend does not list, all its own files ignored or tracked.
     let live = at.with_file_name("landing-web-2");
     w.git(&w.dir.join("repos/web"), &["worktree", "add", "-q", "--detach", &live.to_string_lossy()]).unwrap();
     // Not named as a work dir is, or named as one of `web-3`, whose ignore rules are its own.
@@ -427,14 +429,14 @@ fn trash(w: &World) -> Vec<PathBuf> {
     entries.map(|e| e.path()).collect()
 }
 
-/// Orca's removal by identity of a tree whose dir is `named` holds until the scenario sends on
-/// what this answers; the other, its selector once it starts.
+/// The backend's removal of a tree whose dir is `named` holds until the scenario sends on
+/// what this answers; the other, its path once it starts.
 fn removal_held(w: &World, named: &'static str) -> (std::sync::mpsc::Receiver<String>, std::sync::mpsc::Sender<()>) {
     let (started, starts) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let released = std::sync::Mutex::new(released);
-    *w.host.orca.while_removing.lock().unwrap() = Some(Box::new(move |sel: &str| {
-        if sel.starts_with("identity:") && sel.contains(named) {
+    *w.host.backend.while_removing.lock().unwrap() = Some(Box::new(move |sel: &str| {
+        if sel.contains(named) {
             let _ = started.send(sel.to_string());
             let _ = released.lock().unwrap().recv();
         }
@@ -443,7 +445,7 @@ fn removal_held(w: &World, named: &'static str) -> (std::sync::mpsc::Receiver<St
 }
 
 /// Seen 2026-12-11: deleting a Swift gate's `.build` (25k files) as a landing's work dir ended
-/// held a tick 58 s. Its end in the tick only sets it aside; its removal through Orca and its
+/// held a tick 58 s. Its end in the tick only sets it aside; its removal through the backend and its
 /// delete run beside the ticks, and the ticks go on while they take.
 #[tokio::test]
 async fn a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_go_on() {
@@ -457,19 +459,18 @@ async fn a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_g
     // Each tick ends however long the removal takes: the finish, then the push, then it lands.
     let landed = w.until_landed().await;
     assert!(landed.landed.iter().any(|l| l["landed"] == "web#1"), "{:?}", landed.landed);
-    let removing = starts.try_recv().expect("its removal through Orca runs");
-    assert!(removing.starts_with("identity:"), "by its identity, never its path: {removing}");
+    starts.try_recv().expect("its removal through the backend runs");
     assert!(!at.exists(), "its path is free at once");
     let aside = trash(&w);
     assert_eq!(aside.len(), 1, "its files wait in the trash: {aside:?}");
     // Every removal from now on ends at once: a promotion's work dir may follow it.
-    *w.host.orca.while_removing.lock().unwrap() = None;
+    *w.host.backend.while_removing.lock().unwrap() = None;
     release.send(()).unwrap();
     bounded("its removal ending", w.app.beside_ended()).await;
     let t = w.tick_alone().await;
     assert!(!t.work_dirs.iter().any(|d| d["error"].is_string()), "nothing failed: {:?}", t.work_dirs);
     assert!(!aside[0].exists(), "its files are deleted");
-    assert!(!line_dirs(&w).iter().any(|(p, ..)| *p == at), "Orca forgot it");
+    assert!(!line_dirs(&w).iter().any(|(p, ..)| *p == at), "the backend forgot it");
     let repo = w.dir.join("repos").join("web");
     let registered = w.git(&repo, &["worktree", "list", "--porcelain"]).unwrap();
     assert!(!registered.contains("landing-web"), "git forgot it: {registered}");
@@ -502,7 +503,7 @@ async fn a_work_dir_whose_delete_fails_is_left_in_the_trash_and_the_sweep_delete
     let left = PathBuf::from(f["trash"].as_str().unwrap());
     assert!(left.exists(), "its files stay in the trash: {f}");
     assert!(swept.iter().any(|d| d["trash"] == f["trash"] && d["deleting"] == true), "{swept:?}");
-    assert_eq!(line_dirs(&w), Vec::new(), "Orca forgot it");
+    assert_eq!(line_dirs(&w), Vec::new(), "the backend forgot it");
     std::fs::set_permissions(left.join("junk/locked"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     // A sweep after its last failed try hands it to a delete that can.
     bounded("the sweep deleting it", async {
@@ -531,9 +532,9 @@ async fn a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_w
     let landed = w.until_landed().await;
     assert!(landed.landed.iter().any(|l| l["landed"] == "web#1"), "{:?}", landed.landed);
     // The tick that landed it ended while its worktree's removal runs.
-    starts.recv_timeout(STUCK).expect("its worktree's removal through Orca runs");
+    starts.recv_timeout(STUCK).expect("its worktree's removal through the backend runs");
     assert!(!tree.exists(), "its path is free at once");
-    *w.host.orca.while_removing.lock().unwrap() = None;
+    *w.host.backend.while_removing.lock().unwrap() = None;
     release.send(()).unwrap();
     bounded("its removal ending", w.app.beside_ended()).await;
     let repo = w.dir.join("repos").join("web");

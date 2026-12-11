@@ -64,15 +64,12 @@ impl World {
         clone
     }
 
-    /// Directories that are no worktree at every path Orca tries for the name `slug`, each
-    /// holding a file git does not ignore: no work dir of that name can be made.
-    pub fn names_taken(&self, slug: &str) -> Vec<PathBuf> {
-        let at = |n| self.dir.join("worktrees").join(if n == 1 { slug.to_string() } else { format!("{slug}-{n}") });
-        let taken: Vec<PathBuf> = (1..=super::ORCA_NAMES).map(at).filter(|d| !d.exists()).collect();
-        for d in &taken {
-            std::fs::create_dir_all(d).unwrap();
-            std::fs::write(d.join("notes.txt"), "x").unwrap();
-        }
+    /// A directory that is no worktree at the path the backend makes for the name `slug`,
+    /// holding a file: no work dir of that name can be made there.
+    pub fn names_taken(&self, slug: &str) -> PathBuf {
+        let taken = self.dir.join("worktrees").join(slug);
+        std::fs::create_dir_all(&taken).unwrap();
+        std::fs::write(taken.join("notes.txt"), "x").unwrap();
         taken
     }
 

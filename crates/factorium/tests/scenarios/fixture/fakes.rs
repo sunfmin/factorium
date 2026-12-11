@@ -1,14 +1,13 @@
-//! The machine a scenario runs on: Orca, Homebrew, stablehand, slimfit, lark-cli and launchd as
+//! The machine a scenario runs on: its backend, Homebrew, stablehand, slimfit, lark-cli and launchd as
 //! programs whose answers the scenario gives, the host's readings and
 //! processes, and its one clock. Git is real.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 
 use factorium::host::{Clock, Followed, Git, Host, ManualClock, Printed, Proc, Programs, Reading, Said};
-use factum::Uuid;
 use serde_json::{Value, json};
 
 #[path = "lightbox.rs"]
@@ -17,658 +16,16 @@ use lightbox::FakeLightbox;
 #[path = "rolesmith.rs"]
 pub mod rolesmith;
 use rolesmith::FakeRolesmith;
-#[path = "orca_cli.rs"]
-pub mod orca_cli;
-use orca_cli::OrcaCli;
-
-/// A terminal the stand-in Orca keeps: what started it, what was typed at
-/// it, and what it shows.
-#[derive(Clone, Debug, Default)]
-pub struct Terminal {
-    pub worktree: PathBuf,
-    pub title: String,
-    pub line: String,
-    pub sent: Vec<String>,
-    pub screen: Vec<String>,
-    pub alive: bool,
-    /// Its agent is in a turn that does not end (a hung call): a line typed
-    /// with Enter queues behind it, and only Escape stops it.
-    pub busy: bool,
-    /// Orca does not see its agent's turns start (one that ends within a
-    /// second, or starts right after an interrupt).
-    pub unobserved: bool,
-    /// Its agent holds a shell it moved to the background: Orca sees it
-    /// working, in a turn or not (Claude Code 2.1.330), so a wait for it
-    /// to sit idle times out.
-    pub background: bool,
-    /// Closed through Orca: its tab is gone, not only its program.
-    pub closed: bool,
-    /// Lost with Orca's runtime (a reboot): Orca lists it no more and
-    /// answers its handle stale, `--tab` and all, yet keeps its tab and
-    /// resume record, to resume it later, until its worktree's terminals
-    /// are closed with `--all`.
-    pub vanished: bool,
-    /// Its harness opened a dialog of its own: a line typed with Enter
-    /// answers it and starts no turn; Escape dismisses it, back to its prompt.
-    pub dialog: bool,
-    /// How long Orca takes to read its screen (daemon.log, 2026-11-26: one slow
-    /// Orca answer held a tick 55 s); reads of other terminals are not
-    /// held up by it.
-    pub reads_take: Option<std::time::Duration>,
-    /// The session its agent runs, as the app recorded it at its start
-    /// (read by [`crate::fixture::World::run_of`] once a scenario first
-    /// moves it): what its busy and idle, and each prompt it takes, are
-    /// written to, by its harness's own stand-in.
-    pub run: Option<Run>,
-    /// Its agent writes each prompt it takes with Enter, idle and with no
-    /// dialog up, to its session: a turn that took it and ended then.
-    pub takes: bool,
-}
-
-/// The session a terminal's agent runs: its harness, the home the app
-/// recorded for it at its start, and where it started, runs and its brief.
-#[derive(Clone, Debug)]
-pub struct Run {
-    pub harness: factorium_harness::Harness,
-    pub home: PathBuf,
-    pub handed: factorium_harness::Handed,
-}
-
-impl Run {
-    fn home(&self) -> factorium_harness::Home {
-        factorium_harness::Home::recorded(&self.home)
-    }
-
-    /// Its turn is `open` or ended, at `at` (epoch seconds).
-    pub fn write(&self, open: bool, at: u64) {
-        self.harness.write_session(&self.home(), &self.handed, open, at).unwrap();
-    }
-
-    /// It took `said` as its user's prompt at `at` (epoch seconds), in a turn
-    /// that ended then. Whether its harness's files say so.
-    pub fn took(&self, said: &str, at: u64) -> bool {
-        self.harness.write_took(&self.home(), &self.handed, said, at).unwrap()
-    }
-}
-
-/// A terminal's screen at its shell's prompt, as zsh draws it.
-pub const SHELL: &str = "felix@macnoMac-Studio web-1-1 % ";
-/// The Escape key, as Orca is given it to type.
-pub const ESCAPE: &str = "\x1b";
-/// A terminal's screen with its harness up: its prompt, and a footer with
-/// the words a harness that names some shows once up (Kimi Code's).
-pub const UP: &str = "› Ask anything · ? for shortcuts · context: 0% (0/1M)";
-
-/// What runs while a terminal closes, given its handle.
-pub type Closing = Box<dyn FnMut(&str) + Send>;
-
-/// Orca as `orca … --json` answers: its envelopes are shaped as Orca 1.4
-/// answered them (`{"ok":true,"result":…}`, `{"ok":false,"error":{"code",
-/// "message"}}`, `terminal read` giving `terminal.status` and `terminal.tail`).
-#[derive(Default)]
-pub struct FakeOrca {
-    pub terminals: Mutex<BTreeMap<String, Terminal>>,
-    pub removed: Mutex<Vec<PathBuf>>,
-    /// The worktrees it made and holds, by path: the name it shows and the comment it keeps.
-    pub made: Mutex<BTreeMap<PathBuf, (String, String)>>,
-    /// Each worktree it made, by its identity: its path and its repo. A worktree moved away
-    /// keeps it, as real Orca's does, and is removed by it.
-    identities: Mutex<BTreeMap<String, (PathBuf, PathBuf)>>,
-    /// Orca refuses to open terminals while set.
-    pub refuse_open: Mutex<bool>,
-    /// Terminals open at their shell's prompt while set, their harness not
-    /// up; else at the harness's own screen.
-    pub opens_at_shell: Mutex<bool>,
-    /// Orca refuses to type at terminals while set ([`FakeOrca::fault`]).
-    refuse_send: Mutex<bool>,
-    /// While set, a terminal's program ends at the key typed at it, and Orca
-    /// refuses what comes after, as it does for one exited
-    /// ([`FakeOrca::fault`]).
-    key_ends: Mutex<bool>,
-    /// While set, `orca` prints no answer, only this on stderr (its runtime is down).
-    pub down: Mutex<Option<String>>,
-    /// The repos and worktrees Orca holds, by id.
-    held: Mutex<BTreeMap<String, PathBuf>>,
-    /// Repos Orca was just given: their own worktree is not found once yet.
-    finding: Mutex<Vec<PathBuf>>,
-    /// Orca refuses to remove worktrees while set ([`FakeOrca::fault`]).
-    refuse_rm: Mutex<bool>,
-    /// Orca refuses to close a terminal while set, a worktree's all among them.
-    pub refuse_close: Mutex<bool>,
-    /// While set, Orca answers a terminal's close, or a worktree's, and
-    /// leaves it as it was.
-    pub ignore_close: Mutex<bool>,
-    /// Real Orca (1.4.254) takes seconds to close an agent's terminal (2.2s
-    /// for dsh's) and lists it, connected, until the close returns. While
-    /// set, this runs with the handle when one terminal's close is asked,
-    /// before it takes: what another process sees in that time.
-    pub while_closing: Mutex<Option<Closing>>,
-    /// While set, this runs with the worktree when a terminal is asked to
-    /// open there, before Orca answers.
-    pub while_opening: Mutex<Option<Closing>>,
-    /// While set, this runs with the text when a line is typed at a
-    /// terminal (sent with enter), before Orca types it: what another
-    /// process sees in that time.
-    pub while_sending: Mutex<Option<Closing>>,
-    /// While set, this runs with the worktree when one is asked to be
-    /// removed, before Orca removes it.
-    pub while_removing: Mutex<Option<Closing>>,
-    /// While set, this runs with the worktree when it is asked to be shown
-    /// as a name, before Orca shows it so: what a tick sees in that time.
-    pub while_naming: Mutex<Option<Closing>>,
-    /// While set, a `terminal send --wait-submit` that starts no turn (to a
-    /// busy agent, one Orca does not see, or one in a dialog) takes this long
-    /// before it answers, as real Orca waits its whole window for a turn that
-    /// does not start; sends to other terminals are not held up by it.
-    pub window: Mutex<Option<std::time::Duration>>,
-    /// While set, such a send waits until it is cleared
-    /// ([`FakeOrca::hold_typing`]): Orca's window held open for as long as
-    /// a test needs, however slow the host.
-    typing_held: Mutex<bool>,
-    typing_released: Condvar,
-    /// How many times it was asked to list its worktrees (`worktree list`).
-    pub lists: std::sync::atomic::AtomicUsize,
-}
+#[path = "backend.rs"]
+pub mod backend;
+pub use backend::*;
 
 fn said(ok: bool, out: Value) -> Said {
     Said { ok, out: out.to_string(), err: String::new() }
 }
-
-fn answer(result: Value) -> Said {
-    said(true, json!({ "id": Uuid::now_v7().to_string(), "ok": true, "result": result }))
-}
-
-fn error(code: &str) -> Said {
-    error_saying(code, code)
-}
-
-fn error_saying(code: &str, message: &str) -> Said {
-    said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": code, "message": message } }))
-}
-
-/// How many paths the stand-in Orca tries for a worktree's name, `<name>` then `<name>-2` up,
-/// before it refuses (kept small so `names_taken` does not spawn 100 `git check-ignore` calls per sweep).
-pub const ORCA_NAMES: u32 = 10;
-
 /// The value after `--name` in `args`.
 fn flag<'a>(args: &[&'a str], name: &str) -> &'a str {
     args.iter().position(|a| *a == name).and_then(|i| args.get(i + 1)).copied().unwrap_or_default()
-}
-
-/// The failures the stand-in Orca answers when asked (truefit.toml's orca
-/// `faults`, named by `TRUEFIT_FAULT` to `standin fake`), each as real Orca
-/// 1.4.267 answers it: `send-refused`, a terminal it will not type at (as
-/// one closed); `remove-refused`, a worktree it will not remove (as a
-/// directory it does not hold); `refused-after-key`, a terminal that takes
-/// a key and then refuses the wait for it and the text after (as one whose
-/// program the key ended).
-pub const ORCA_FAULTS: [&str; 3] = ["send-refused", "remove-refused", "refused-after-key"];
-
-/// Typing held by [`FakeOrca::hold_typing`], until this is dropped.
-pub struct TypingHeld<'a>(&'a FakeOrca);
-
-impl Drop for TypingHeld<'_> {
-    fn drop(&mut self) {
-        *self.0.typing_held.lock().unwrap() = false;
-        self.0.typing_released.notify_all();
-    }
-}
-
-impl FakeOrca {
-    /// Sets, or clears, the failure `name` (one of [`ORCA_FAULTS`]).
-    pub fn fault(&self, name: &str, on: bool) {
-        let flag = match name {
-            "send-refused" => &self.refuse_send,
-            "remove-refused" => &self.refuse_rm,
-            "refused-after-key" => &self.key_ends,
-            _ => panic!("no Orca fault {name}: {ORCA_FAULTS:?}"),
-        };
-        *flag.lock().unwrap() = on;
-    }
-
-    /// Holds every `terminal send --wait-submit` that starts no turn until
-    /// the guard it answers is dropped: a test that fails while it holds
-    /// releases it as it unwinds, and ends rather than hangs.
-    pub fn hold_typing(&self) -> TypingHeld<'_> {
-        *self.typing_held.lock().unwrap() = true;
-        TypingHeld(self)
-    }
-
-    /// How long `orca <args>` takes, if it is a slow screen read.
-    fn read_takes(&self, args: &[&str]) -> Option<std::time::Duration> {
-        let t = self.terminals.lock().unwrap();
-        if args.len() >= 2 && args[..2] == ["terminal", "read"] {
-            return t.get(flag(args, "--terminal"))?.reads_take;
-        }
-        if args.len() >= 2 && args[..2] == ["terminal", "screen"] {
-            return t.get(flag(args, "--handle"))?.reads_take;
-        }
-        None
-    }
-
-    /// Answers the ADR 0070 backend CLI contract (`factorium-orca`, `factorium-rex`, …)
-    /// as `factorium-orca` does: through [`OrcaCli`], from this `FakeOrca`.
-    fn answer_backend(&self, root: &Path, args: &[&str], now_ms: i64) -> Said {
-        struct Bridge<'a> {
-            orca: &'a FakeOrca,
-            root: &'a Path,
-            now_ms: i64,
-        }
-        impl Programs for Bridge<'_> {
-            fn run(&self, program: &str, args: &[&str]) -> Said {
-                if program == "sleep" {
-                    return Said { ok: true, ..Default::default() };
-                }
-                self.orca.answer(self.root, args, self.now_ms)
-            }
-            fn run_env(&self, program: &str, args: &[&str], _env: &[(&str, &str)]) -> Said {
-                self.run(program, args)
-            }
-        }
-        let bridge = Bridge { orca: self, root, now_ms };
-        let orca = OrcaCli(&bridge);
-        let err = |e: String| said(false, json!({ "error": e }));
-        match args.get(..2) {
-            Some(["worktree", "create"]) => match orca.worktree(
-                Path::new(flag(args, "--repo")),
-                flag(args, "--name"),
-                flag(args, "--branch"),
-                flag(args, "--rev"),
-                flag(args, "--comment"),
-            ) {
-                Ok(p) => said(true, json!({ "path": p })),
-                Err(e) => err(e),
-            },
-            Some(["worktree", "list"]) => {
-                match orca.worktrees() {
-                    Ok(rows) => {
-                        let list: Vec<Value> = rows
-                        .into_iter()
-                        .map(|w| json!({ "identity": w.identity, "path": w.path, "name": w.name, "comment": w.comment }))
-                        .collect();
-                        said(true, json!({ "worktrees": list }))
-                    }
-                    Err(e) => err(e),
-                }
-            }
-            Some(["worktree", "set"]) => {
-                let p = Path::new(flag(args, "--path"));
-                if args.contains(&"--name")
-                    && let Err(e) = orca.show_as(p, flag(args, "--name"))
-                {
-                    return err(e);
-                }
-                if args.contains(&"--comment")
-                    && let Err(e) = orca.comment(p, flag(args, "--comment"))
-                {
-                    return err(e);
-                }
-                said(true, json!({ "ok": true }))
-            }
-            Some(["worktree", "remove"]) => {
-                let target = flag(args, "--path");
-                let res =
-                    if target.starts_with('/') { orca.remove(Path::new(target)) } else { orca.remove_listed(target) };
-                match res {
-                    Ok(()) => said(true, json!({ "ok": true })),
-                    Err(e) => err(e),
-                }
-            }
-            Some(["worktree", "clear"]) => match orca.clear(Path::new(flag(args, "--path"))) {
-                Ok(()) => said(true, json!({ "ok": true })),
-                Err(e) => err(e),
-            },
-            Some(["terminal", "open"]) => {
-                match orca.open(Path::new(flag(args, "--dir")), flag(args, "--title"), flag(args, "--command")) {
-                    Ok(h) => said(true, json!({ "handle": h })),
-                    Err(e) => err(e),
-                }
-            }
-            Some(["terminal", "ready"]) => match orca.ready(flag(args, "--handle")) {
-                Ok(()) => said(true, json!({ "ok": true })),
-                Err(e) => err(e),
-            },
-            Some(["terminal", "send"]) => match orca.send(flag(args, "--handle"), flag(args, "--text")) {
-                Ok(()) => said(true, json!({ "ok": true })),
-                Err(e) => err(e),
-            },
-            Some(["terminal", "press"]) => match orca.press(flag(args, "--handle"), flag(args, "--key")) {
-                Ok(()) => said(true, json!({ "ok": true })),
-                Err(e) => err(e),
-            },
-            Some(["terminal", "deliver"]) => {
-                let int = args.contains(&"--interrupt").then(|| flag(args, "--interrupt"));
-                match orca.deliver(flag(args, "--handle"), flag(args, "--text"), int) {
-                    Ok(factorium::host::Delivery::Submitted) => said(true, json!({ "delivery": "submitted" })),
-                    Ok(factorium::host::Delivery::Queued) => said(true, json!({ "delivery": "queued" })),
-                    Err(e) => err(e),
-                }
-            }
-            Some(["terminal", "screen"]) => match orca.screen(flag(args, "--handle")) {
-                factorium::host::Term::Running(lines) => said(true, json!({ "status": "running", "lines": lines })),
-                factorium::host::Term::Exited => said(true, json!({ "status": "exited" })),
-                factorium::host::Term::Unreadable(why) => err(why),
-            },
-            Some(["terminal", "list"]) => match orca.terminals() {
-                Ok(rows) => {
-                    let list: Vec<Value> = rows.into_iter().map(|(h, t)| json!({ "handle": h, "title": t })).collect();
-                    said(true, json!({ "terminals": list }))
-                }
-                Err(e) => err(e),
-            },
-            Some(["terminal", "close"]) => match orca.close(flag(args, "--handle")) {
-                Ok(()) => said(true, json!({ "ok": true })),
-                Err(e) => err(e),
-            },
-            _ => err(format!("unexpected backend args: {args:?}")),
-        }
-    }
-
-    fn answer(&self, root: &Path, args: &[&str], now_ms: i64) -> Said {
-        if let Some(why) = &*self.down.lock().unwrap() {
-            return Said { ok: false, out: String::new(), err: why.clone() };
-        }
-        if args[..2] == ["terminal", "close"] && !args.contains(&"--all") {
-            let during = self.while_closing.lock().unwrap().take();
-            if let Some(mut during) = during {
-                during(flag(args, "--terminal"));
-                *self.while_closing.lock().unwrap() = Some(during);
-            }
-        }
-        if args[..2] == ["terminal", "send"] && args.contains(&"--enter") {
-            let during = self.while_sending.lock().unwrap().take();
-            if let Some(mut during) = during {
-                during(flag(args, "--text"));
-                *self.while_sending.lock().unwrap() = Some(during);
-            }
-        }
-        if args[..2] == ["terminal", "create"] {
-            let during = self.while_opening.lock().unwrap().take();
-            if let Some(mut during) = during {
-                during(flag(args, "--worktree"));
-                *self.while_opening.lock().unwrap() = Some(during);
-            }
-        }
-        if args[..2] == ["worktree", "rm"] {
-            let during = self.while_removing.lock().unwrap().take();
-            if let Some(mut during) = during {
-                during(flag(args, "--worktree"));
-                *self.while_removing.lock().unwrap() = Some(during);
-            }
-        }
-        if args[..2] == ["worktree", "set"] && args.contains(&"--display-name") {
-            let during = self.while_naming.lock().unwrap().take();
-            if let Some(mut during) = during {
-                during(flag(args, "--worktree"));
-                *self.while_naming.lock().unwrap() = Some(during);
-            }
-        }
-        // Outside every lock: Orca waits on one terminal while it types at another.
-        let no_turn = || {
-            let t = self.terminals.lock().unwrap();
-            t.get(flag(args, "--terminal")).is_some_and(|t| t.busy || t.unobserved || t.dialog)
-        };
-        if args[..2] == ["terminal", "send"] && args.contains(&"--wait-submit") && no_turn() {
-            let takes = *self.window.lock().unwrap();
-            if let Some(takes) = takes {
-                std::thread::sleep(takes);
-            }
-            let held = self.typing_held.lock().unwrap();
-            drop(self.typing_released.wait_while(held, |held| *held).unwrap());
-        }
-        if let Some(takes) = self.read_takes(args) {
-            std::thread::sleep(takes);
-        }
-        let mut held = self.held.lock().unwrap();
-        let path_of = |sel: &str| sel.strip_prefix("path:").map(PathBuf::from);
-        match (args[0], args[1]) {
-            ("repo", "show") => match held.iter().find(|(_, p)| Some(*p) == path_of(flag(args, "--repo")).as_ref()) {
-                Some((id, p)) => answer(json!({ "repo": { "id": id, "path": p } })),
-                None => error("repo_not_found"),
-            },
-            ("repo", "add") => {
-                let (id, path) = (format!("repo-{}", held.len() + 1), PathBuf::from(flag(args, "--path")));
-                held.insert(id.clone(), path.clone());
-                self.finding.lock().unwrap().push(path.clone());
-                answer(json!({ "repo": { "id": id, "path": path } }))
-            }
-            ("worktree", "create") => {
-                let repo = path_of(flag(args, "--repo")).unwrap();
-                // As Orca: the dir is the name made a slug, and a taken dir or branch gets a suffix.
-                let slug: String = flag(args, "--name")
-                    .chars()
-                    .map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' })
-                    .collect();
-                let free = |n: u32| {
-                    let s = if n == 1 { String::new() } else { format!("-{n}") };
-                    if root.join("worktrees").join(format!("{slug}{s}")).exists() {
-                        return None;
-                    }
-                    let taken = git_of(
-                        root,
-                        &repo,
-                        &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}{s}", flag(args, "--branch"))],
-                    )
-                    .is_ok();
-                    (!taken).then_some(s)
-                };
-                let Some(suffix) = (1..=ORCA_NAMES).find_map(free) else {
-                    let message = format!(
-                        "Could not find an available worktree path for \"{slug}\". Pick a different worktree name."
-                    );
-                    return error_saying("runtime_error", &message);
-                };
-                let path = root.join("worktrees").join(format!("{slug}{suffix}"));
-                let (branch, sha) = (format!("{}{suffix}", flag(args, "--branch")), flag(args, "--base-branch"));
-                let branch = branch.as_str();
-                if let Err(e) =
-                    git_of(root, &repo, &["worktree", "add", "--quiet", "-b", branch, &path.to_string_lossy(), sha])
-                {
-                    return Said { ok: false, out: String::new(), err: e };
-                }
-                let shown = (flag(args, "--name").to_string(), flag(args, "--comment").to_string());
-                self.made.lock().unwrap().insert(path.clone(), shown);
-                let mut identities = self.identities.lock().unwrap();
-                // Real Orca's is opaque; the dir's name in it lets a scenario hold one removal.
-                let identity = format!("wt2:local:{}-{slug}{suffix}", identities.len() + 1);
-                identities.insert(identity, (path.clone(), repo.clone()));
-                drop(identities);
-                let id = format!("wt-{}", held.len() + 1);
-                held.insert(id, path.clone());
-                // Orca opens a shell in a new workspace.
-                let shell =
-                    Terminal { worktree: path.clone(), title: "shell".into(), alive: true, ..Default::default() };
-                self.terminals.lock().unwrap().insert(format!("shell-{}", flag(args, "--name")), shell);
-                answer(json!({ "worktree": { "path": path, "branch": branch } }))
-            }
-            ("worktree", "set") => {
-                let path = path_of(flag(args, "--worktree")).unwrap();
-                match self.made.lock().unwrap().get_mut(&path) {
-                    Some((name, comment)) => {
-                        if args.contains(&"--comment") {
-                            *comment = flag(args, "--comment").into();
-                        }
-                        if args.contains(&"--display-name") {
-                            *name = flag(args, "--display-name").into();
-                        }
-                        answer(json!({ "worktree": { "path": path, "displayName": name, "comment": comment } }))
-                    }
-                    None => error("selector_not_found"),
-                }
-            }
-            ("worktree", "list") => {
-                self.lists.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let mut made = self.made.lock().unwrap();
-                made.retain(|p, _| p.exists());
-                let identities = self.identities.lock().unwrap();
-                let identity = |p: &Path| identities.iter().rev().find(|(_, (at, _))| at == p).map(|(i, _)| i.clone());
-                let rows: Vec<Value> = made
-                    .iter()
-                    .map(|(p, (name, comment))| {
-                        let identity = json!({ "key": identity(p) });
-                        json!({ "path": p, "displayName": name, "comment": comment, "identity": identity })
-                    })
-                    .collect();
-                answer(json!({ "worktrees": rows, "totalCount": rows.len(), "truncated": false }))
-            }
-            ("worktree", "rm") => {
-                let sel = flag(args, "--worktree");
-                let path = match sel.strip_prefix("identity:") {
-                    // As real Orca: one moved away is forgotten, and git deregisters it.
-                    Some(identity) => match self.identities.lock().unwrap().remove(identity) {
-                        Some((path, repo)) if !path.exists() => {
-                            self.removed.lock().unwrap().push(path.clone());
-                            if let Err(e) = git_of(root, &repo, &["worktree", "prune"]) {
-                                return Said { ok: false, out: String::new(), err: e };
-                            }
-                            self.made.lock().unwrap().remove(&path);
-                            return answer(json!({ "removed": true }));
-                        }
-                        Some((path, _)) => path,
-                        None => return error("selector_not_found"),
-                    },
-                    None => path_of(sel).unwrap(),
-                };
-                self.removed.lock().unwrap().push(path.clone());
-                // A worktree gone from disk is gone from Orca too.
-                if !path.exists() {
-                    return error("selector_not_found");
-                }
-                if *self.refuse_rm.lock().unwrap() {
-                    return error("selector_not_found");
-                }
-                // Orca refuses a worktree that holds another git registers.
-                let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-                let listed = git_of(root, &path, &["worktree", "list", "--porcelain"]).unwrap_or_default();
-                let inner = listed.lines().filter_map(|l| l.strip_prefix("worktree ")).map(PathBuf::from);
-                if let Some(inner) =
-                    inner.into_iter().find(|p| real(p) != real(&path) && real(p).starts_with(real(&path)))
-                {
-                    let message = format!(
-                        "Refusing to delete worktree because it contains another registered worktree: {}",
-                        inner.display()
-                    );
-                    return error_saying("refused", &message);
-                }
-                if path.exists()
-                    && let Err(e) = git_of(root, &path, &["worktree", "remove", "--force", &path.to_string_lossy()])
-                {
-                    return Said { ok: false, out: String::new(), err: e };
-                }
-                self.made.lock().unwrap().remove(&path);
-                answer(json!({ "removed": true }))
-            }
-            ("terminal", "create") => {
-                if *self.refuse_open.lock().unwrap() {
-                    return error("terminal_create_failed");
-                }
-                let sel = flag(args, "--worktree");
-                let worktree = match sel.split_once("::") {
-                    Some((id, path)) if held.get(id.strip_prefix("id:").unwrap_or(id)).is_some() => {
-                        let mut finding = self.finding.lock().unwrap();
-                        match finding.iter().position(|p| p == Path::new(path)) {
-                            Some(i) => {
-                                finding.remove(i);
-                                return error("selector_not_found");
-                            }
-                            None => PathBuf::from(path),
-                        }
-                    }
-                    Some(_) => return error("selector_not_found"),
-                    None => match path_of(sel).filter(|p| held.values().any(|h| h == p)) {
-                        Some(p) => p,
-                        None => return error("selector_not_found"),
-                    },
-                };
-                let mut t = self.terminals.lock().unwrap();
-                let handle = format!("term-{}", t.keys().filter(|k| k.starts_with("term-")).count() + 1);
-                let screen = if *self.opens_at_shell.lock().unwrap() { SHELL } else { UP };
-                let term = Terminal {
-                    worktree,
-                    title: flag(args, "--title").into(),
-                    line: flag(args, "--command").into(),
-                    alive: true,
-                    screen: vec![screen.into()],
-                    ..Default::default()
-                };
-                t.insert(handle.clone(), term);
-                answer(json!({ "terminal": { "handle": handle } }))
-            }
-            ("terminal", verb) => {
-                let mut t = self.terminals.lock().unwrap();
-                if verb == "close" && args.contains(&"--all") {
-                    let worktree = path_of(flag(args, "--worktree"));
-                    if !worktree.as_ref().is_some_and(|w| held.values().any(|h| h == w)) {
-                        return error("selector_not_found");
-                    }
-                    // A worktree with no terminal in it has none to refuse.
-                    let open = t.values().any(|t| Some(&t.worktree) == worktree.as_ref() && !t.closed);
-                    if open && *self.refuse_close.lock().unwrap() {
-                        return error("terminal_close_failed");
-                    }
-                    if *self.ignore_close.lock().unwrap() {
-                        return answer(json!({ "closed": true }));
-                    }
-                    for t in t.values_mut().filter(|t| Some(&t.worktree) == worktree.as_ref()) {
-                        (t.alive, t.closed) = (false, true);
-                    }
-                    return answer(json!({ "closed": true }));
-                }
-                if verb == "list" {
-                    let open = t.iter().filter(|(_, t)| !t.closed && !t.vanished);
-                    let rows: Vec<Value> = open.map(|(h, t)| json!({ "handle": h, "title": t.title })).collect();
-                    return answer(json!({ "terminals": rows }));
-                }
-                let handle = flag(args, "--terminal");
-                let Some(term) = t.get_mut(handle).filter(|t| !t.vanished) else {
-                    return error("terminal_handle_stale");
-                };
-                let status = if term.alive { "running" } else { "exited" };
-                let ended = *self.key_ends.lock().unwrap() && !term.alive;
-                match verb {
-                    "read" => {
-                        answer(json!({ "terminal": { "handle": handle, "status": status, "tail": term.screen } }))
-                    }
-                    "wait" if ended => error("terminal_exited"),
-                    "send" if ended => error("terminal_not_writable"),
-                    "wait" if term.background && flag(args, "--for") == "tui-idle" => error("timeout"),
-                    "wait" => answer(json!({ "terminal": { "handle": handle, "status": status }, "satisfied": true })),
-                    "send" if *self.refuse_send.lock().unwrap() => error("terminal_not_writable"),
-                    "send" if term.alive => {
-                        let (text, enter) = (flag(args, "--text"), args.contains(&"--enter"));
-                        term.sent.push(text.into());
-                        if !enter && text == ESCAPE {
-                            term.busy = false;
-                            term.alive = !*self.key_ends.lock().unwrap();
-                            if term.dialog {
-                                (term.dialog, term.screen) = (false, vec![UP.into()]);
-                            }
-                        }
-                        if let Some(run) =
-                            term.run.as_ref().filter(|_| term.takes && enter && !term.busy && !term.dialog)
-                        {
-                            run.took(text, (now_ms / 1000) as u64);
-                        }
-                        // A watched prompt that reaches an idle agent starts a turn.
-                        let mut stages = vec!["input_accepted"];
-                        if enter && !term.busy && !term.unobserved && !term.dialog && args.contains(&"--wait-submit") {
-                            stages.push("turn_started");
-                        }
-                        let prompt = enter.then(|| json!({ "stages": stages, "provider": "claude" }));
-                        answer(json!({ "send": { "handle": handle, "accepted": true, "prompt": prompt } }))
-                    }
-                    "close" if *self.refuse_close.lock().unwrap() => error("terminal_close_failed"),
-                    "close" if *self.ignore_close.lock().unwrap() => answer(json!({ "closed": true })),
-                    "close" => {
-                        (term.alive, term.closed) = (false, true);
-                        answer(json!({ "closed": true }))
-                    }
-                    _ => error("terminal_exited"),
-                }
-            }
-            _ => error("unknown_command"),
-        }
-    }
 }
 
 /// Homebrew as `brew` answers. Its tap holds, once `brew update` sees it,
@@ -1559,7 +916,7 @@ const SLIMFIT_FUNCTION_REFUSED: &str = r#"{"error": [{"fault": "suite rust: its 
 
 /// The machine as a scenario has it.
 pub struct FakeHost {
-    pub orca: FakeOrca,
+    pub backend: FakeBackend,
     pub brew: Mutex<FakeBrew>,
     pub reading: Mutex<Reading>,
     pub procs: Mutex<Vec<Proc>>,
@@ -1632,7 +989,7 @@ impl FakeHost {
     /// reading as given, nothing else on it yet.
     pub fn at(root: &Path, clock: Arc<ManualClock>, reading: Reading) -> FakeHost {
         make_home(root);
-        let (orca, brew, procs, reading_procs) = Default::default();
+        let (backend, brew, procs, reading_procs) = Default::default();
         let (stablehand, slimfit, missing, service, ran, while_sleeping, gone) = Default::default();
         let (sleeps_take, while_listing, while_submitting) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
@@ -1640,7 +997,7 @@ impl FakeHost {
         let (lightbox, log, log_refused, while_lark, while_picking) = Default::default();
         let reading = Mutex::new(reading);
         FakeHost {
-            orca,
+            backend,
             brew,
             reading,
             procs,
@@ -1712,8 +1069,8 @@ impl Programs for FakeHost {
     /// A screen read that takes past `limit` is waited for until `limit`,
     /// then given up, as the real one is ended.
     fn run_within(&self, program: &str, args: &[&str], limit: std::time::Duration) -> Option<Said> {
-        if matches!(program, "orca" | "factorium-orca" | "factorium-rex")
-            && self.orca.read_takes(args).is_some_and(|t| t > limit)
+        if matches!(program, "factorium-orca" | "factorium-rex")
+            && self.backend.read_takes(args).is_some_and(|t| t > limit)
         {
             self.ran.lock().unwrap().push(format!("{program} {}", args.join(" ")));
             std::thread::sleep(limit);
@@ -1732,8 +1089,7 @@ impl Programs for FakeHost {
             return Said { ok: false, out: String::new(), err: format!("{program}: not found") };
         }
         match program {
-            "orca" => self.orca.answer(&self.root, args, self.clock.now()),
-            "factorium-orca" | "factorium-rex" => self.orca.answer_backend(&self.root, args, self.clock.now()),
+            "factorium-orca" | "factorium-rex" => self.backend.answer(&self.root, args, self.clock.now()),
             "brew" => {
                 let during = (args.first() == Some(&"upgrade")).then(|| self.while_upgrading.lock().unwrap().take());
                 if let Some(during) = during.flatten() {
@@ -1864,7 +1220,7 @@ impl Programs for FakeHost {
                     ..Default::default()
                 };
             }
-            if let Some(why) = self.orca.down.lock().unwrap().clone() {
+            if let Some(why) = self.backend.down.lock().unwrap().clone() {
                 return factorium::host::SessionRan {
                     said: said(false, json!({ "error": why })),
                     code: Some(1),

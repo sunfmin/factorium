@@ -87,22 +87,6 @@ async fn behind_a_running_turn_every_message_queues_and_only_now_stops_the_turn_
     }
 }
 
-#[tokio::test]
-async fn told_now_while_idle_with_a_shell_in_the_background_the_message_is_submitted_though_orca_never_sees_it_idle() {
-    for kind in [Kind::Tell, Kind::Restart] {
-        let w = World::new();
-        let wk = w.working(CLAUDE, "t").await;
-        let handle = wk["terminal"].as_str().unwrap();
-        kind.prepare(&w, &wk).await;
-        w.background_shell(handle);
-        let before = w.terminal(handle).sent.len();
-        assert_eq!(kind.say(&w, &wk, true).await.unwrap()["delivery"], "submitted", "{kind:?}");
-        let sent = w.terminal(handle).sent[before..].to_vec();
-        assert!(sent.len() == 2 && sent[0] == ESCAPE && sent[1].starts_with(kind.opens()), "{kind:?}: {sent:?}");
-        assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "submitted", "{kind:?}");
-    }
-}
-
 /// Claude Code's dialog after a turn ended, as two workers showed it on
 /// 2026-11-18 while their landing's red was typed at them.
 const AUTO_MODE_DIALOG: [&str; 4] = [
@@ -171,25 +155,25 @@ async fn a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red
         let w = World::new();
         let wk = w.working(CLAUDE, "t").await;
         kind.prepare(&w, &wk).await;
-        w.host.orca.fault("send-refused", true);
+        w.host.backend.fault("send-refused", true);
         let said = kind.say(&w, &wk, false).await;
         let m = last(&w, &wk).await;
         assert_eq!(m["outcome"]["outcome"], "not_typed", "{kind:?}");
-        assert!(m["outcome"]["why"].as_str().unwrap().contains("terminal_not_writable"), "{kind:?}: {m}");
+        assert!(m["outcome"]["why"].as_str().unwrap().contains("is not writable"), "{kind:?}: {m}");
         match kind {
             Kind::Tell | Kind::Restart => crate::fixture::refused(said, "backend"),
             Kind::Comment => {
                 let said = said.unwrap();
                 assert_eq!(said["delivery"], "none");
-                assert!(said["undelivered"].as_str().unwrap().contains("terminal_not_writable"), "{said}");
+                assert!(said["undelivered"].as_str().unwrap().contains("is not writable"), "{said}");
             }
             Kind::Red => {
                 let why = worker(&w.app).await["why"].as_str().unwrap().to_string();
-                assert!(why.contains("did not reach it") && why.contains("terminal_not_writable"), "{why}");
+                assert!(why.contains("did not reach it") && why.contains("is not writable"), "{why}");
             }
         }
         // Not typed, it is not tried again: whoever said it heard so.
-        w.host.orca.fault("send-refused", false);
+        w.host.backend.fault("send-refused", false);
         let n = w.terminal(wk["terminal"].as_str().unwrap()).sent.len();
         w.advance(1);
         w.tick().await;
@@ -203,28 +187,27 @@ async fn a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red
     }
 }
 
-/// truefit's orca-claude `refused-after-key`: the interrupt key went, so the
-/// agent's turn is stopped (here its program ends), and Orca refuses what comes after.
+/// truefit's backend-claude `refused-after-key`: the interrupt key went, so the
+/// agent's turn is stopped (here its program ends), and the backend refuses the text after.
 #[tokio::test]
-async fn told_now_when_orca_refuses_once_the_key_went_whoever_asked_hears_the_turn_was_stopped_and_nothing_is_retyped()
-{
+async fn told_now_when_the_backend_refuses_once_the_key_went_whoever_asked_hears_why_and_nothing_is_retyped() {
     for kind in [Kind::Tell, Kind::Restart] {
         let w = World::new();
         let wk = w.working(CLAUDE, "t").await;
         let handle = wk["terminal"].as_str().unwrap();
         kind.prepare(&w, &wk).await;
         w.set_busy(handle, true, false);
-        w.host.orca.fault("refused-after-key", true);
+        w.host.backend.fault("refused-after-key", true);
         let said = kind.say(&w, &wk, true).await;
         assert_eq!(w.terminal(handle).sent.last().map(String::as_str), Some(ESCAPE), "{kind:?}: the key went");
         assert!(!w.terminal(handle).busy, "{kind:?}: its turn was stopped");
         let m = last(&w, &wk).await;
         assert_eq!(m["outcome"]["outcome"], "not_typed", "{kind:?}");
         let why = m["outcome"]["why"].as_str().unwrap();
-        assert!(why.contains("terminal_exited") && why.contains("turn was stopped first"), "{kind:?}: {why}");
+        assert!(why.contains("no open terminal"), "{kind:?}: {why}");
         crate::fixture::refused(said, "backend");
         // Whoever said it heard so: it is not typed again.
-        w.host.orca.fault("refused-after-key", false);
+        w.host.backend.fault("refused-after-key", false);
         let n = w.terminal(handle).sent.len();
         w.advance(1);
         w.tick().await;
@@ -290,7 +273,7 @@ async fn a_round_the_watch_s_session_missed_is_passed_again_on_the_next_look() {
     assert_eq!((&m["from"], &m["outcome"]["outcome"]), (&json!({ "kind": "round", "n": 1 }), &json!("missed")));
     assert!(m["text"].as_str().unwrap().starts_with("factorium round 1: "), "{m}");
 
-    w.host.orca.terminals.lock().unwrap().get_mut(&watch).unwrap().dialog = false;
+    w.host.backend.terminals.lock().unwrap().get_mut(&watch).unwrap().dialog = false;
     w.set_screen(&watch, &[UP]);
     w.advance(5);
     w.tick().await;
@@ -417,7 +400,7 @@ async fn an_agy_session_on_a_queued_backend_confirms_submitted_turns_and_does_no
     assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "submitted");
 
     // Queued behind a running turn, then taken before the next tick -> `submitted`, not re-typed.
-    w.host.orca.terminals.lock().unwrap().get_mut(handle).unwrap().takes = false;
+    w.host.backend.terminals.lock().unwrap().get_mut(handle).unwrap().takes = false;
     w.set_busy(handle, true, true);
     w.app.watch_tell(id(&wk), "use v3", false).await.unwrap();
     assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "queued");
