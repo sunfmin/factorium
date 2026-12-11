@@ -443,7 +443,7 @@ impl App {
     }
 
     pub(crate) fn backend_of(&self, recorded: Option<&str>) -> factorium_host::Backend<'_> {
-        self.host.backend(recorded.filter(|s| !s.trim().is_empty()).unwrap_or(factorium_host::DEFAULT_BACKEND))
+        self.host.backend(factorium_host::opened_on(recorded))
     }
 
     async fn checkout(&self, name: &str) -> Answer<Checkout> {

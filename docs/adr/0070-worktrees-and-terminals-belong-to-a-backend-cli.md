@@ -24,10 +24,10 @@ to a standalone CLI behind one contract.
   - `factorium-rex`: manages worktrees via `git worktree` under
     `$XDG_DATA_HOME/factorium-rex/worktrees/<checkout>/<name>` and terminals
     via `rex`; Rex config (`FACTORIUM_REX_SERVER`) stays in `factorium-rex`.
-- **Smooth switching**: each worker, watch, and owner chat records its backend
-  (missing/empty defaults to `"factorium-rex"`). Changing `backend` applies to
-  new sessions; in-flight sessions and existing worktree paths route to the
-  backend that opened them.
+- **Smooth switching**: each worker, watch, and owner chat records its backend.
+  Changing `backend` applies to new sessions; in-flight sessions and existing
+  worktree paths route to the backend that opened them; none recorded:
+  `"factorium-orca"` (opened on Orca).
 - **Startup and rules**: daemon startup checks `git` and the configured
   `backend` on `PATH`; `crates/factorium/src/session/worker_rules.md` names
   the configured backend for extra worktrees.

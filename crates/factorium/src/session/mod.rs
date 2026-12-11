@@ -53,7 +53,7 @@ impl Session {
     pub(crate) fn of_chat(terminal: &str, backend: Option<&str>, harness: Harness, home: Home, id: &str) -> Session {
         Session {
             terminal: terminal.into(),
-            backend: backend.filter(|s| !s.trim().is_empty()).unwrap_or(factorium_host::DEFAULT_BACKEND).into(),
+            backend: factorium_host::opened_on(backend).into(),
             worker: None,
             harness,
             home,
@@ -101,12 +101,7 @@ impl App {
         let harness = Harness::read(&st.harness).ok_or_else(|| Refusal::new("no_harness", st.harness.clone()))?;
         Ok(Session {
             terminal: st.terminal.clone(),
-            backend: st
-                .backend
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(factorium_host::DEFAULT_BACKEND)
-                .into(),
+            backend: factorium_host::opened_on(st.backend.as_deref()).into(),
             worker: Some(worker),
             harness,
             home: self.recorded_home(harness, st.account.as_deref(), st.home.as_deref()),
@@ -127,12 +122,7 @@ impl App {
         let harness = watch.harness.as_deref().and_then(Harness::read)?;
         Some(Session {
             terminal: watch.terminal.clone()?,
-            backend: watch
-                .backend
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(factorium_host::DEFAULT_BACKEND)
-                .into(),
+            backend: factorium_host::opened_on(watch.backend.as_deref()).into(),
             worker: None,
             harness,
             home: self.recorded_home(harness, watch.account.as_deref(), watch.home.as_deref()),
@@ -278,7 +268,7 @@ impl App {
 
     /// Closes a terminal on `backend`, confirmed: the backend no longer lists it.
     pub(crate) fn close_terminal_on(&self, backend: Option<&str>, terminal: &str) -> Result<(), String> {
-        let bin = backend.filter(|s| !s.trim().is_empty()).unwrap_or(factorium_host::DEFAULT_BACKEND);
+        let bin = factorium_host::opened_on(backend);
         let refused = self.host.backend(bin).close(terminal).err();
         let still = match self.terminals_on(bin) {
             Ok(listed) if !listed.iter().any(|(h, _)| h == terminal) => return Ok(()),

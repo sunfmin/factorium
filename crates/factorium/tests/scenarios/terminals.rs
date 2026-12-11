@@ -339,3 +339,42 @@ async fn switching_backend_routes_existing_and_new_sessions_to_their_own_backend
         "existing worker closes via factorium-rex: {ran_after_close:?}"
     );
 }
+
+/// The backend calls on terminal or worktree `of`, as the host ran them.
+fn ran_on(w: &World, of: &str) -> Vec<String> {
+    w.host.ran.lock().unwrap().iter().filter(|l| l.starts_with("factorium-") && l.contains(of)).cloned().collect()
+}
+
+/// A session that records no backend was opened before backends were
+/// recorded (ADR 0070), on Orca: its worker, its watch, its terminal's
+/// close and its worktree are reached through `factorium-orca`, whatever
+/// `backend` is set to now.
+#[tokio::test]
+async fn sessions_that_record_no_backend_are_reached_through_factorium_orca() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    let watch = w.app.doctor().await.unwrap()["watch"]["terminal"].as_str().expect("the watch runs").to_string();
+    let (term, tree) = (handle(&wk).to_string(), crate::fixture::worktree(&wk).to_string_lossy().into_owned());
+    w.sessions_as_code_before_backends_wrote_them();
+    w.app.settings_set_given(Some("backend"), Some("factorium-rex")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
+
+    w.app.watch_tell(crate::fixture::id(&wk), "use v2", false).await.unwrap();
+    w.app.worker_escalate(crate::fixture::id(&wk), "which API?").await.unwrap();
+    w.app.watch_restart(crate::fixture::id(&wk), "use v2.", false).await.unwrap();
+    w.app.issue_comment("web", 1, "and log it").await.unwrap();
+    w.tick().await;
+    w.done(&wk, "a.txt", "a\n").await;
+    assert!(!w.tick().await.landed.is_empty());
+    assert!(closed(&w, &wk).await);
+    assert_eq!(w.app.stop().await.unwrap()["watch_closed"], watch);
+
+    for (of, verbs) in [(&term, &["deliver", "close"][..]), (&tree, &[][..]), (&watch, &["close"][..])] {
+        let ran = ran_on(&w, of);
+        assert!(!ran.is_empty(), "{of} is reached");
+        assert!(ran.iter().all(|l| l.starts_with("factorium-orca ")), "{of} only through factorium-orca: {ran:?}");
+        for verb in verbs {
+            assert!(ran.iter().any(|l| l.contains(&format!("terminal {verb}"))), "{of}: {verb}: {ran:?}");
+        }
+    }
+}

@@ -155,6 +155,16 @@ impl World {
         );
     }
 
+    /// Sessions as code before backends were recorded (ADR 0070) wrote
+    /// them: each worker's, the watch's and each owner chat's start names
+    /// no backend; they were all opened on Orca.
+    pub fn sessions_as_code_before_backends_wrote_them(&self) {
+        self.migrate(
+            "UPDATE events SET data = json_remove(data, '$.backend', '$.data.backend') \
+             WHERE kind IN ('WorkerStarted', 'WatchStarted', 'Opened'); DELETE FROM snapshots;",
+        );
+    }
+
     /// Blocks as the code before factorium#285 wrote them: no why.
     pub fn blocks_as_code_before_285_wrote_them(&self) {
         self.migrate(
