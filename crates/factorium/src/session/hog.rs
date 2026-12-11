@@ -2,7 +2,8 @@
 //! output thrown away, `stress`/`stress-ng`, or a script that holds one.
 //! Every session shares the host's cores with the gates and the heavy queue;
 //! on one night of 2026-12 two workers loaded it to reproduce a flake and
-//! starved every gate for 25 and 49 min (factorium#847).
+//! starved every gate for 25 and 49 min
+//! (heavy entries 01a265a0, 01a2666e).
 
 use std::path::Path;
 

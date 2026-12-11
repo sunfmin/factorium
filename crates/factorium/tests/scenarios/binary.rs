@@ -792,7 +792,7 @@ fn the_guard_hook_refuses_a_session_to_end_processes_by_pattern() {
 
 /// Every session shares the host's cores: on one night two workers started
 /// `yes` hogs on purpose to reproduce a flake and starved every gate for 25
-/// and 49 min (factorium#847). A session runs the test N times on the host as
+/// and 49 min (heavy entries 01a265a0, 01a2666e). A session runs the test N times on the host as
 /// it is instead.
 #[test]
 fn the_guard_hook_refuses_a_session_a_cpu_hog_started_on_purpose() {
