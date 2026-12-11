@@ -103,9 +103,52 @@ async fn a_failed_upgrade_is_a_finding_until_one_works() {
     let found = w.finding("daemon:upgrade").await.expect("a finding");
     assert!(found["what"].as_str().unwrap().contains("curl"), "{found}");
     w.host.brew.lock().unwrap().fault("upgrade-refused", false);
+    assert_eq!(w.tick().await.upgrade, None, "not due yet");
+    assert!(w.finding("daemon:upgrade").await.is_some(), "finding stands until a retry works");
     w.advance(60);
     assert_eq!(upgraded(&w).await["upgraded"], true);
     assert_eq!(w.finding("daemon:upgrade").await, None);
+}
+
+#[tokio::test]
+async fn a_recorded_upgrade_failure_clears_when_a_checkout_cuts_the_daemons_formula() {
+    let w = World::new();
+    w.running_as(&w.app, "web");
+    w.host.brew.lock().unwrap().fault("upgrade-refused", true);
+    assert_eq!(upgraded(&w).await["upgraded"], false);
+    assert!(w.finding("daemon:upgrade").await.is_some());
+    let tries = || w.host.brewed().iter().filter(|b| *b == "upgrade web").count();
+    assert_eq!(tries(), 1);
+
+    // Adding a checkout whose base cuts `web` stops tap auto-upgrade and clears the stale finding.
+    w.checkout("web").await;
+    assert_eq!(w.tick().await.upgrade, None);
+    assert_eq!(w.finding("daemon:upgrade").await, None);
+    assert_eq!(tries(), 1, "no brew upgrade once a checkout cuts the formula");
+
+    w.advance(61);
+    assert_eq!(w.tick().await.upgrade, None);
+    assert_eq!(tries(), 1);
+}
+
+#[tokio::test]
+async fn a_recorded_upgrade_failure_clears_when_the_daemon_restarts_from_a_non_homebrew_binary() {
+    let w = World::new();
+    w.running_as(&w.app, "factorium");
+    w.host.brew.lock().unwrap().fault("upgrade-refused", true);
+    assert_eq!(upgraded(&w).await["upgraded"], false);
+    assert!(w.finding("daemon:upgrade").await.is_some());
+    assert_eq!(upgrades(&w), 1);
+
+    // Restarting from a local binary outside Homebrew's Cellar makes `own_formula()` None.
+    let local = w.dir.join("local/bin/factorium");
+    crate::fixture::program(&local, OPENS);
+    let restarted = w.run();
+    restarted.runs_as(&local.canonicalize().unwrap());
+
+    assert_eq!(restarted.tick().await.unwrap().upgrade, None);
+    assert_eq!(w.finding("daemon:upgrade").await, None);
+    assert_eq!(upgrades(&w), 1, "no brew upgrade from a non-Homebrew binary");
 }
 
 #[tokio::test]
