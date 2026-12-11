@@ -56,11 +56,6 @@ impl<'a> Backend<'a> {
         Backend { programs, bin }
     }
 
-    /// The backend program name.
-    pub fn bin(&self) -> &str {
-        &self.bin
-    }
-
     fn direct_orca(&self) -> Option<Orca<'a>> {
         (self.bin == "orca").then_some(Orca(self.programs))
     }
