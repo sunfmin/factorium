@@ -211,7 +211,8 @@ impl Dirs {
 
     /// What of the end of the work dir at `dir` of `checkout`'s job of `kind` is quick: its
     /// tracked files' mtimes kept and its caches moved back out, to its slot's (slot 0's for one
-    /// this process did not make); then the work dir renamed into the data directory's trash, so
+    /// this process did not make), the slot's previous copy renamed into the trash
+    /// ([`Dirs::trash_old`]); then the work dir renamed into the data directory's trash, so
     /// its path is free at once. Each part, as it ends, is told to `parts`. Answers the rest,
     /// which takes as long as its files are many: its worktree removed through Orca and its
     /// files deleted ([`Ending::finish`]). One that cannot be renamed (another volume) is
@@ -231,7 +232,7 @@ impl Dirs {
             for d in cached(dir) {
                 let (there, kept) = (dir.join(&d), cache.join(&d));
                 if there.exists() {
-                    let _ = std::fs::remove_dir_all(&kept);
+                    self.trash_old(&kept);
                     let _ = std::fs::create_dir_all(kept.parent().unwrap_or(&cache));
                     let _ = std::fs::rename(&there, &kept);
                 }
@@ -241,6 +242,19 @@ impl Dirs {
         let ending = self.aside(dir);
         parts("its work dir set aside");
         ending
+    }
+
+    /// Clears a cache's slot `kept` of its previous copy, if it holds one: renamed into the data
+    /// directory's trash, whose sweep deletes it beside the ticks, as its files may be many;
+    /// deleted where it is only if the rename cannot be made.
+    fn trash_old(&self, kept: &Path) {
+        if !kept.exists() {
+            return;
+        }
+        let trash = self.data.trash().join(trash_name(kept));
+        if std::fs::create_dir_all(self.data.trash()).and_then(|()| std::fs::rename(kept, &trash)).is_err() {
+            let _ = std::fs::remove_dir_all(kept);
+        }
     }
 
     /// Sets the Orca worktree at `dir` aside, a work dir or a worker's: renamed into the data
