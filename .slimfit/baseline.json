@@ -1052,6 +1052,36 @@
       "test": "factorium::scenarios::across::an_issue_blocked_by_another_checkouts_starts_once_that_one_lands",
       "hash": "fd2ba61a5362ae26",
       "reason": "Checks cross-checkout blocker and own-checkout worker_file follow-up (waiting for worker's issue vs independent starting immediately) starting when web#1 lands; daemon only checks fetch/slow-move logging."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_cut_whose_install_takes_ticks_finishes_beside_them_and_is_made_once_it_answers",
+      "hash": "7b9b1b137ae599ad",
+      "reason": "it checks a held install keeps each tick quick, one tag pushed, no CutMade before it answers, a store failure keeping two checkouts' ended finishes for the next tick, then both made; the daemon test reads tick timings and never holds an install"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_cut_finishing_past_its_bound_is_in_flight_for_doctor_and_no_uncut_finding",
+      "hash": "d436e8735237216c",
+      "reason": "it checks doctor's moving shows the cut finishing past its bound and no uncut finding; line's brew test never holds the finish past a bound"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_promotion_pushing_past_its_bound_is_in_flight_for_doctor_and_no_unpromoted_finding",
+      "hash": "cf1aa1b15b0d8e1c",
+      "reason": "it checks doctor's moving shows the promotion pushing past its bound and no unpromoted finding, recorded the tick after; the queue test checks a slow gate's queueing and never holds a push"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_landing_whose_push_takes_ticks_lands_beside_them_once_it_answers",
+      "hash": "43d8d892add2c8ad",
+      "reason": "it checks a landing's held push keeps ticks quick and lands once origin answers; the cut test holds an install, another move with its own record"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_promotion_listing_its_mutants_past_its_bound_is_in_flight_for_doctor_and_no_unpromoted_finding",
+      "hash": "9ee6433280587045",
+      "reason": "it checks a promotion listing its mutants past its bound is in flight with no unpromoted finding and files its mutants issue once read; line's slow-gate test checks a red gate's output file"
     }
   ],
   "kept_files": [
