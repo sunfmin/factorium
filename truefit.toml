@@ -1152,7 +1152,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "dc3ee9e290af126be8fe5e4e38050baa88b63484"
+commit = "56729be1df6d7d7873be3d16667b14c917c69168"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
