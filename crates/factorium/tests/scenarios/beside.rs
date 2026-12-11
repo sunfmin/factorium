@@ -126,8 +126,10 @@ async fn queued_of_web(w: &World) -> Vec<String> {
 #[tokio::test]
 async fn while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read() {
     let w = World::new();
-    let dir = w.dir.join("long");
-    declares(&w, &dir, "[gate]\nfast = \"true\"\nslow = \"{long}\"\n").await;
+    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    // #2's promotion holds in its own `g`, so the ticks that record #1's cannot also end it.
+    let slow = format!("if test -e b; then {}; else {{long}}; fi", w.holds(&g));
+    declares(&w, &dir, &format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n")).await;
     let main = w.remote_tip("web", "main");
     let t = lands_alone(&w).await;
     let read = t.landed[0]["commit"].as_str().expect("#1 lands").to_string();
@@ -144,6 +146,7 @@ async fn while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_bas
     let lines = ends(&w, &dir, "Promoted").await;
     assert!(lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == read.as_str()), "{lines:?}");
     assert_eq!(w.remote_tip("web", "main"), read, "the base moves to the tip it read, not past it");
+    std::fs::write(g.join("release"), "").unwrap();
     let t = w.tick().await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == two.as_str()), "then #2's: {:?}", t.lines);
     assert!(!w.app.moves_run(), "no move runs on");
