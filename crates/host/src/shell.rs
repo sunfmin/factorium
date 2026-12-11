@@ -72,6 +72,20 @@ pub const PLACE: &str = "FACTORIUM_HEAVY_PLACE";
 /// How long an ended run's processes get to exit after TERM before KILL.
 const GRACE: Duration = Duration::from_secs(2);
 
+/// Resolves `<gitdir>/factorium-run.log` when `dir` is a git worktree or repo,
+/// so a backend status tab (such as `factorium-rex`) can `tail -F` live output
+/// without dirtying the working tree.
+fn worktree_log(dir: &Path) -> Option<std::path::PathBuf> {
+    let dot_git = dir.join(".git");
+    if dot_git.is_dir() {
+        return Some(dot_git.join("factorium-run.log"));
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
+    let rel = text.strip_prefix("gitdir:")?.trim();
+    let gitdir = if Path::new(rel).is_absolute() { std::path::PathBuf::from(rel) } else { dir.join(rel) };
+    gitdir.is_dir().then(|| gitdir.join("factorium-run.log"))
+}
+
 /// Runs `line` with `sh -c` in `dir` at `priority`, with `env` added, in a
 /// session of its own, ending it after `limit`. `started` is told the
 /// session as it starts; `stop` is asked every 20ms whether to end it
@@ -86,7 +100,10 @@ pub fn run(
     stop: &dyn Fn() -> bool,
 ) -> Ran {
     let at = Instant::now();
-    let log = std::env::temp_dir().join(format!("factorium-run-{}-{:?}", std::process::id(), at));
+    let (log, remove_log) = match worktree_log(dir) {
+        Some(path) => (path, false),
+        None => (std::env::temp_dir().join(format!("factorium-run-{}-{:?}", std::process::id(), at)), true),
+    };
     let file = match std::fs::File::create(&log) {
         Ok(f) => f,
         Err(e) => return Ran::failed(format!("cannot make {}: {e}", log.display())),
@@ -129,7 +146,9 @@ pub fn run(
     if let Ok(mut f) = std::fs::File::open(&log) {
         let _ = f.read_to_string(&mut said);
     }
-    let _ = std::fs::remove_file(&log);
+    if remove_log {
+        let _ = std::fs::remove_file(&log);
+    }
     let code = waited.and_then(|(status, _)| status.code());
     let cpu_ms = waited.filter(|_| !ended).map(|(_, cpu_ms)| cpu_ms);
     let took_ms = at.elapsed().as_millis() as u64;
