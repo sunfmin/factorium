@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/factorium/src/lib.rs was changed by 4 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The four fixes only wire new factum commands into model() (RecordMerge, OweComment, SeeComments, ShowMessages, ClaimIssue, UnclaimIssue) or store App::clock; the promises themselves are already checked by models line-outside and worktrees and by scenario tests."
+}
