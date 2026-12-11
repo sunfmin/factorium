@@ -343,10 +343,15 @@ async fn a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entrie
             let first = dirs[1..].iter().find(|d| started(d)).unwrap().clone();
             let second = dirs[1..].iter().find(|d| **d != first).unwrap().clone();
 
+            // The one started and the one waiting both asleep on the clock: the waiter's ask of
+            // the minute it was just due is in, so none lands after the clock moved, decided
+            // at that minute, when the slow gate kept its FIFO place behind it.
+            w.until(async || w.clock.asleep() == 2).await;
             // Past when it fell due, it goes ahead of the worker's entry still waiting.
             w.advance(1);
             std::fs::write(first.join("release"), "").unwrap();
-            w.until(async || w.queued().await.len() <= 2).await;
+            // The first's entry gone and the waiter's ask of this minute in, asleep again.
+            w.until(async || w.queued().await.len() <= 2 && w.clock.asleep() == 1).await;
             let t = w.tick().await;
             assert!(
                 t.lines.iter().any(|l| l["promoted"] == "web"),
