@@ -136,9 +136,10 @@ async fn queued_of_web(w: &World) -> Vec<String> {
 
 /// Holds each tick that starts web's push of main until that push's `git` ended, as a loaded
 /// host's tick may run on that long: the same tick then finds it ended, records the promotion
-/// and starts the next (factorium#846). `gates`: where each promotion's slow gate wrote its work
-/// dir. That dir set aside, its push was started: the clock read after, on the tick's thread,
-/// waits for the push web's origin names ([`push_of_main`]) to be gone.
+/// and starts the next, as 3 of 26 whole runs, 2-3 at once, did. `gates`: where each
+/// promotion's slow gate wrote its work dir. That dir set aside, its push was started: the
+/// clock read after, on the tick's thread, waits for the push web's origin names
+/// ([`push_of_main`]) to be gone.
 fn push_ends_within_its_tick(w: &World, gates: &Path) {
     let pid = w.dir.join("push-of-main");
     let hook = w.dir.join("remotes/web.git/hooks/pre-receive");
