@@ -49,3 +49,20 @@ fn no_scenario_starts_a_loop_but_the_one_world_holds_gives() {
     }
     assert_eq!(found, ["fixture/world.rs"], "a shell loop outside World::holds");
 }
+
+/// A wait on ticks that times out says what it waited through: each tick's lines and what failed,
+/// then each event the store recorded since the wait began, and none before.
+#[tokio::test]
+async fn what_ticks_said_holds_each_ticks_lines_and_failures_and_the_events_since() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    let said = w.said();
+    let t = w.tick_said(&said).await;
+    assert!(t.started.is_some(), "the tick starts a worker");
+    let told = w.told(&said);
+    assert!(told.contains("lines [] failed []"), "{told}");
+    assert!(told.contains("IssueTaken"), "the events since: {told}");
+    assert!(!told.contains("IssueOpened"), "none before: {told}");
+}

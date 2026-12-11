@@ -318,13 +318,14 @@ impl World {
 
     /// Ticks, as the daemon ticks, the clock still, until `path` is there: what they did, as one.
     /// A landing's push, then its promotion's, run beside the ticks before the move that holds at
-    /// `path` starts.
+    /// `path` starts. Past [`super::STUCK`] it fails saying what each tick did and the events since.
     pub async fn ticks_to(&self, path: &Path) -> Tick {
-        let mut t = self.tick_alone().await;
-        bounded(&path.display().to_string(), async {
+        let said = self.said();
+        let mut t = self.tick_said(&said).await;
+        self.bounded_said(&path.display().to_string(), &said, async {
             while !path.exists() {
                 tokio::time::sleep(LOOK).await;
-                t.then(self.tick_alone().await);
+                t.then(self.tick_said(&said).await);
             }
         })
         .await;
