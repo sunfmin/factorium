@@ -318,3 +318,32 @@ async fn escalate_is_taken_past_comments_before_its_turn() {
         assert_eq!(worker(&w.app).await["status"], "waiting", "{opened}");
     }
 }
+
+/// The comment that opened the turn, delivered in the same second as the
+/// start the session records, is of no later turn: escalate goes through.
+#[tokio::test]
+async fn escalate_is_taken_past_the_comment_that_opened_the_turn_in_its_second() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.clock.advance(5_500 - w.app_now() % 1_000);
+    assert_eq!(w.app.issue_comment("web", 1, "use v2").await.unwrap()["delivery"], "submitted");
+    w.set_busy(wk["terminal"].as_str().unwrap(), true, false);
+    w.app.worker_escalate(id(&wk), "which API?").await.unwrap();
+    assert_eq!(worker(&w.app).await["status"], "waiting");
+}
+
+/// Its session's turn not open, a comment queued past the worker's own
+/// word is unread: only the worker's comments move the turn's start.
+#[tokio::test]
+async fn escalate_is_refused_past_a_queued_comment_with_no_open_turn() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    let terminal = wk["terminal"].as_str().unwrap();
+    w.app.worker_comment(id(&wk), "reading the body").await.unwrap();
+    w.clock.advance(5_000);
+    w.set_busy(terminal, true, false);
+    assert_eq!(w.app.issue_comment("web", 1, "use v2").await.unwrap()["delivery"], "queued");
+    w.set_busy(terminal, false, false);
+    let r = w.app.worker_escalate(id(&wk), "which API?").await.unwrap_err();
+    assert!(r.code == "unread_comments" && r.message.ends_with("use v2"), "{r}");
+}
