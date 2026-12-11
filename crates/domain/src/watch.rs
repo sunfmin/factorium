@@ -115,7 +115,7 @@ pub struct Watch {
     /// The terminals its sessions were started in, the latest `KEPT`: the
     /// only watch terminals this database's factorium calls its own.
     pub opened: Vec<String>,
-    /// Terminals of its sessions whose close failed, with why: Orca
+    /// Terminals of its sessions whose close failed, with why: the backend
     /// refused, or lists them still.
     pub unclosed: Vec<(String, String)>,
 }
@@ -275,7 +275,7 @@ command!(StartWatch, "watch.start", Watches, Started, |_p| watch_id(), |s, p, no
 /// How closing the watch's session's terminal went.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Ended {
-    /// Why its terminal is not closed; `None`: Orca no longer lists it.
+    /// Why its terminal is not closed; `None`: the backend no longer lists it.
     pub failed: Option<String>,
 }
 

@@ -61,7 +61,7 @@ impl Sender {
     /// Whether a message from it tells of nothing in its worker's task: word
     /// that its role changed. Typed and missed, it is kept and typed again on
     /// the session's next look, and its worker goes to no one over it; so
-    /// no look waits on it past Orca's window (factorium#281).
+    /// no look waits on it past the backend's delivery (factorium#281).
     pub fn notice(&self) -> bool {
         *self == Sender::Role
     }
@@ -99,7 +99,7 @@ pub enum Outcome {
     /// Written into the session's brief, still to be typed.
     Brief,
     /// Not typed: the session could not take it now (its harness not up,
-    /// its terminal gone, Orca refused), with the refusal's code.
+    /// its terminal gone, the backend refused), with the refusal's code.
     NotTyped { code: String, why: String },
     /// Typed, and it started no turn and none runs: something other than
     /// the session's prompt took it.

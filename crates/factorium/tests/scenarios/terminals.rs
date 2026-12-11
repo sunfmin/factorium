@@ -156,7 +156,7 @@ async fn doctor_names_only_terminals_its_own_factorium_opened_that_nothing_holds
     seen.sort();
     assert_eq!(seen, expected);
     let lost = findings(&found).iter().find(|f| f["key"] == format!("orphan:{mine}")).unwrap();
-    assert!(lost["fix"].as_str().unwrap().contains(&format!("orca terminal close --terminal {mine}")), "{lost}");
+    assert!(lost["fix"].as_str().unwrap().contains(&format!("factorium-rex terminal close --handle {mine}")), "{lost}");
 
     // A new watch session holds its own terminal; the old one stays an orphan.
     w.advance(5);

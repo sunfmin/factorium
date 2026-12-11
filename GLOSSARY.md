@@ -129,7 +129,7 @@ Each command's `--help` says how it works; the ADRs say why.
   ([ADR 0055](docs/adr/0055-the-owner-is-sent-what-waits-in-lightbox-daily-and-a-review-awaited-at-once.md)).
 - **Owner chat**: the owner's Feishu messages that quote no card, each
   chat's typed, one turn at a time, into one interactive Claude Code
-  session in `owner_chat_dir`, in an Orca tab he can watch and type in,
+  session in `owner_chat_dir`, in a backend terminal he can watch and type in,
   resumed until he says `/new`
   ([ADR 0042](docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md)).
 - **doctor**: not a concept of its own: the findings computed from the

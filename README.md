@@ -22,7 +22,7 @@ them with Developer ID, notarizes and publishes them
 ([ADR 4](docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md)).
 
 The daemon runs as a launchd agent, started again whenever it exits.
-Install it from a shell whose PATH finds git, orca, stablehand and the
+Install it from a shell whose PATH finds git, the backend, stablehand and the
 engines' programs: that PATH is written into the agent. launchd does not load it
 by itself after a reboot: a boot loads no Background agent from
 ~/Library/LaunchAgents, at boot or at a login, and only root's jobs run

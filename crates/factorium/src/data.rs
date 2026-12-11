@@ -95,7 +95,7 @@ impl Data {
         self.0.join(kind.name())
     }
 
-    /// Says which directory `checkout`'s work dirs of `kind` are made in, as Orca last placed one.
+    /// Says which directory `checkout`'s work dirs of `kind` are made in, as the backend last placed one.
     pub fn made_in(&self, kind: LineDir, checkout: &str) -> PathBuf {
         self.line(kind).join(format!("{checkout}.made-in"))
     }

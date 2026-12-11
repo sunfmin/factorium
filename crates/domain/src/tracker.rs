@@ -86,7 +86,7 @@ pub struct WorkerRow {
     pub started_at: i64,
     #[serde(flatten)]
     pub state: worker::Standing,
-    /// Its terminal was closed and Orca no longer lists it.
+    /// Its terminal was closed and the backend no longer lists it.
     #[serde(default)]
     pub closed: bool,
     /// Why closing its terminal failed, the last time it was tried.

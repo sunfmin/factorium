@@ -175,7 +175,7 @@ async fn while_orca_gives_no_answer_the_watch_ends_no_worker_and_starts_no_secon
     w.advance(5);
     w.tick().await;
     *w.host.orca.down.lock().unwrap() = Some("orca: the runtime is not running".into());
-    crate::fixture::refused(w.app.watch_restart(id(&wk), "go on", false).await, "orca");
+    crate::fixture::refused(w.app.watch_restart(id(&wk), "go on", false).await, "backend");
     w.advance(5);
     w.tick().await;
     *w.host.orca.down.lock().unwrap() = None;
@@ -243,24 +243,6 @@ async fn the_watch_looks_once_every_look_every() {
 }
 
 #[tokio::test]
-async fn a_watch_home_orca_never_finds_is_given_up_after_five_more_tries() {
-    let w = World::new();
-    w.app.settings_set_given(Some("backend"), Some("orca")).await.unwrap();
-    *w.host.orca.never_found.lock().unwrap() = true;
-    w.checkout("web").await;
-    w.kit().await;
-    // The first tick looks, and the look opens the watch's session.
-    let failed = w.app.tick().await;
-    let ran = w.host.ran.lock().unwrap().clone();
-    let home = w.data().watch();
-    let by_repo = ran.iter().filter(|r| r.starts_with("orca terminal create --worktree id:")).count();
-    assert_eq!(by_repo, 6, "by its repo, then five tries more: {failed:?} {ran:#?}");
-    let slept = ran.iter().filter(|r| *r == "sleep 1").count();
-    assert_eq!(slept, 5, "a second between tries");
-    assert!(ran.iter().any(|r| r.starts_with(&format!("orca repo add --path {}", home.display()))));
-}
-
-#[tokio::test]
 async fn a_watch_whose_rules_cannot_be_written_is_refused_io_and_no_terminal_opens() {
     let w = World::new();
     w.kit().await;
@@ -319,23 +301,22 @@ async fn a_tell_orca_saw_no_turn_for_is_submitted_when_claude_code_s_session_too
 }
 
 /// factorium#64's worker on 2026-11-18: its red was taken as its prompt
-/// 9.1s after it was typed, as Orca's window ended, and written to its
-/// session file just after factorium read it.
+/// 9.1s after it was typed, as the backend's delivery ended, and written to
+/// its session file just after factorium read it.
 #[tokio::test]
-async fn a_tell_its_session_takes_just_after_orca_s_window_is_submitted_and_one_never_taken_is_missed() {
+async fn a_tell_its_session_takes_just_after_the_delivery_is_submitted_and_one_never_taken_is_missed() {
     for takes in [true, false] {
         let w = World::new();
-        w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
         w.checkout("web").await;
         w.kit().await;
         w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.tick().await;
         let wk = worker(&w.app).await;
         let handle = wk["terminal"].as_str().unwrap();
-        // Idle, and Orca sees no turn start.
+        // Idle, and the backend sees no turn start.
         w.set_busy(handle, false, true);
         if takes {
-            // The row lands while factorium waits, after Orca's window.
+            // The row lands while factorium waits, after the delivery.
             let (run, now) = (w.run_of(handle), (w.app_now() / 1000) as u64);
             *w.host.while_sleeping.lock().unwrap() = Some(Box::new(move || {
                 run.took("factorium (the watch): look at the FIFO", now);
@@ -349,7 +330,11 @@ async fn a_tell_its_session_takes_just_after_orca_s_window_is_submitted_and_one_
         if takes {
             assert_eq!((delivery, slept, status), (json!("submitted"), 1, json!("working")), "read again once written");
         } else {
-            assert_eq!((delivery, slept, status), (json!("missed"), 3, json!("waiting")), "a few seconds' grace");
+            assert_eq!(
+                (delivery, slept, status),
+                (json!("missed"), 10, json!("waiting")),
+                "the grace, whatever the backend"
+            );
         }
     }
 }

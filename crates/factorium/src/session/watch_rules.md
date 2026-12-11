@@ -9,7 +9,7 @@ Each round is typed at you as one line: what was found (an episode) and
 how to fix it. Then:
 
 1. Look: `factorium doctor`, `factorium workers`, `factorium issue show
-   <checkout> <number>`, the worker's worktree and its terminal (Orca).
+   <checkout> <number>`, the worker's worktree and its terminal (the backend).
 2. Act with factorium's commands:
    - `factorium watch tell <worker> "<text>"` — type at a worker; to
      one that waits for you it is `restart`: it ends the wait

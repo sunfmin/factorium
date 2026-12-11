@@ -1,45 +1,15 @@
-//! Orca: the worktrees agents work in and the terminals they run in. Every
-//! call is `orca … --json`, run through [`Programs`]; what Orca's answers
-//! mean is read here and nowhere else.
+//! What `factorium-orca` makes of Orca's answers, as the scenarios' fake
+//! backend answers the backend contract (ADR 0070) from [`super::FakeOrca`]:
+//! the translation of each contract call into `orca … --json` and back.
+//! factorium itself reaches only the contract ([`factorium::host::Backend`]);
+//! `standin` runs this same reader against the fake and the real Orca, so
+//! the fake is held to Orca's answers.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::shell::Programs;
-
-/// A terminal as Orca reports it now.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Term {
-    /// It runs; its screen as rendered.
-    Running(Vec<String>),
-    /// Its program ended, or Orca no longer knows it.
-    Exited,
-    /// Orca gave no answer to tell; why. Nothing is known of the terminal.
-    Unreadable(String),
-}
-
-/// Whether a line typed at an agent reached it, as Orca watched it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Delivery {
-    /// It started a turn: the agent reads it now.
-    Submitted,
-    /// No turn started while Orca watched: the agent holds it, if at all,
-    /// until its running turn ends.
-    Queued,
-}
-
-/// A worktree as Orca lists it: where it is, the name it shows, the
-/// comment it keeps, and the identity of this one of the worktrees ever at
-/// its path (empty, if Orca gave none).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Listed {
-    pub path: PathBuf,
-    pub name: String,
-    pub comment: String,
-    pub identity: String,
-}
+use factorium::host::{Delivery, Listed, Programs, READ_WAIT, Term};
 
 /// How long, in seconds, a delivery watches for its line to start a turn.
 const SUBMIT_WAIT: u32 = 10;
@@ -48,12 +18,8 @@ const SUBMIT_WAIT: u32 = 10;
 /// program back to idle.
 const PRESS_WAIT: u32 = 5;
 
-/// How long a terminal's screen is given to be read: past it, nothing is
-/// known of the terminal, and the tick that asked goes on.
-pub const READ_WAIT: Duration = Duration::from_secs(5);
-
-/// Orca, reached through the programs the host runs.
-pub struct Orca<'a>(pub &'a dyn Programs);
+/// Orca, reached through the programs a side runs.
+pub struct OrcaCli<'a>(pub &'a dyn Programs);
 
 /// Why an Orca call failed: its error code (Orca's message is its code), or
 /// what it printed when it gave no answer.
@@ -68,7 +34,7 @@ impl From<Failed> for String {
     }
 }
 
-impl Orca<'_> {
+impl OrcaCli<'_> {
     /// Runs `orca <args> --json`. An error names the subcommand alone, never
     /// the arguments: a terminal's command line is one, and may be long. A
     /// screen read is given [`READ_WAIT`] to answer: past it, it failed as
@@ -252,7 +218,7 @@ impl Orca<'_> {
         self.pressed(terminal).map_err(String::from)
     }
 
-    /// Waits for a terminal to sit idle after a key, as [`Orca::press`] does.
+    /// Waits for a terminal to sit idle after a key, as [`OrcaCli::press`] does.
     fn pressed(&self, terminal: &str) -> Result<(), Failed> {
         match self.settle(terminal, PRESS_WAIT * 1000) {
             Err(f) if f.code.as_deref() == Some("timeout") => Ok(()),
@@ -263,7 +229,7 @@ impl Orca<'_> {
     /// Types `text` and Enter at an agent's terminal and watches, up to
     /// `SUBMIT_WAIT` seconds, whether it started a turn. `interrupt`: first
     /// types that key (no Enter) to stop the agent's running turn, and waits
-    /// for its prompt to be idle, as [`Orca::press`] does. Orca never resends
+    /// for its prompt to be idle, as [`OrcaCli::press`] does. Orca never resends
     /// a prompt it watched. A refusal once the key went says so: the
     /// agent's turn was stopped, and nothing took its place.
     pub fn deliver(&self, terminal: &str, text: &str, interrupt: Option<&str>) -> Result<Delivery, String> {

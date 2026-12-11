@@ -476,7 +476,7 @@ async fn named_until_its_next_try_ends(toml: &str, kind: &str, recorded: &str) {
     let taken = w.names_taken(&format!("{kind}-web"));
     lands_alone(&w).await;
     let what = async || w.finding("failing:web").await.map(|f| f["what"].as_str().unwrap().to_string());
-    let named = |what: &Option<String>| what.as_deref().is_some_and(|s| s.contains(&format!("{kind}: orca")));
+    let named = |what: &Option<String>| what.as_deref().is_some_and(|s| s.contains(&format!("{kind}: backend")));
     for _ in 0..5 {
         if named(&what().await) {
             break;

@@ -95,6 +95,31 @@ fn terminal_run_passes_contract_flags_and_parses_json_into_ran() {
     );
 }
 
+/// A backend named `orca` is an ordinary program: it is asked the contract,
+/// and a run goes through its `terminal run`, never a shell of factorium's own.
+#[test]
+fn a_backend_named_orca_is_asked_the_contract_like_any_program() {
+    let stub = Stub::new(ok_json(r#"{"exit_code":0,"timed_out":false,"output":"ran"}"#));
+    let ran = Backend::new(&stub, "orca").terminal_run(
+        spec(Path::new("/tmp/worktree"), "true", &[], Priority::Normal),
+        &|_| {},
+        &|| false,
+    );
+    assert!(ran.ok && ran.tail == "ran", "{ran:?}");
+    assert_eq!(stub.seen.lock().unwrap()[0][..3], ["orca", "terminal", "run"]);
+
+    struct Asked(Mutex<Vec<String>>);
+    impl Programs for Asked {
+        fn run(&self, program: &str, args: &[&str]) -> Said {
+            self.0.lock().unwrap().push(format!("{program} {}", args.join(" ")));
+            Said { ok: false, out: String::new(), err: "not the contract".into() }
+        }
+    }
+    let asked = Asked(Mutex::default());
+    assert_eq!(Backend::new(&asked, "orca").worktrees(), Err("orca worktree list: not the contract".into()));
+    assert_eq!(asked.0.lock().unwrap()[..], ["orca worktree list"]);
+}
+
 #[test]
 fn terminal_run_wraps_env_and_background_priority_and_trims_tail() {
     let long: String = (1..=80).map(|i| format!("l{i}\n")).collect();
@@ -266,14 +291,6 @@ printf '{"exit_code":%s,"timed_out":false,"output":"%s"}\n' "$code" "$out_esc"
         &|| false,
     );
     assert!(!missing.ok && missing.tail.contains("factorium-no-such-backend-5"), "{missing:?}");
-
-    // Legacy direct "orca" falls back to local shell::run.
-    let direct = Backend::new(&System, "orca").terminal_run(
-        spec(&dir, "echo direct-ok", &[], Priority::Normal),
-        &|_| {},
-        &|| false,
-    );
-    assert!(direct.ok && direct.tail == "direct-ok", "{direct:?}");
 
     // Default `Programs::run_session` delegates to `Programs::run`.
     struct Plain;

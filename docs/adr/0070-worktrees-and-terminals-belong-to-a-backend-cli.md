@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-factorium used Orca directly (`crates/host/src/orca.rs`) for git worktrees
+factorium used Orca directly (its own Orca client) for git worktrees
 (workers and line jobs) and interactive terminals (workers, watch, owner
 chat). That tied factorium to one macOS app and blocked Rex server (Linux or
 headless hosts) or other multiplexers without backend-specific code inside
@@ -61,5 +61,4 @@ Commands emit one JSON object on stdout (exit 0) or `{"error": "…"}`
   Rex, Linux with Rex, or other multiplexers).
 - Existing SQLite databases with Orca handles work via `factorium-orca`
   without migration.
-- `crates/host/src/backend.rs` holds the client; scenario stand-ins implement
-  the contract.
+- `crates/host/src/backend.rs` holds the client (ADR 0071).

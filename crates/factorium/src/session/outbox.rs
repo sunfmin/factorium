@@ -114,7 +114,7 @@ impl App {
 
     /// Tries what each of `sessions` holds beside the ticks, as
     /// [`App::flush`] does, on an app of its own over the same store: no
-    /// tick waits on Orca's window (factorium#311). The next tick reads how
+    /// tick waits on the backend's delivery (factorium#311). The next tick reads how
     /// each went from its outbox. A session typed at beside already is left
     /// to the look after that ended.
     pub(crate) fn flush_beside<'a>(&self, sessions: impl IntoIterator<Item = &'a Session>) -> Answer<()> {
@@ -177,7 +177,7 @@ impl App {
     /// a brief still held waits on it: a comment goes into the brief, word
     /// that the body changed is there already, anything else is refused as
     /// the brief was. The sessions are typed at
-    /// at once, each one's next message on a thread of its own: Orca waits
+    /// at once, each one's next message on a thread of its own: the backend waits
     /// on a busy agent for its whole window (factorium#279). Answers, by
     /// session, how its message `n` went.
     pub(crate) async fn flush(&self, asked: &[(&Session, Option<(u64, bool)>)]) -> Answer<Vec<Option<Outcome>>> {
@@ -291,27 +291,21 @@ impl App {
         }
         let backend = self.host.backend(&s.backend);
         if m.from == Sender::Brief {
-            return backend.send(&s.terminal, &m.text).map_or_else(|e| not_typed("orca", e), |()| Outcome::Typed);
+            return backend.send(&s.terminal, &m.text).map_or_else(|e| not_typed("backend", e), |()| Outcome::Typed);
         }
         let since = (self.now() / 1000).saturating_sub(1) as u64;
         let key = now.then(|| s.harness.interrupt());
         let seen = match backend.deliver(&s.terminal, &m.text, key) {
             Ok(seen) => seen,
-            Err(e) => return not_typed("orca", e),
+            Err(e) => return not_typed("backend", e),
         };
         if seen == Delivery::Submitted {
             return Outcome::Submitted;
         }
-        // A backend without native turn-start wait (such as Rex) or Orca
-        // missing a fast turn relies on the session's own file to confirm
-        // whether the prompt was taken.
-        let grace = if m.from.notice() {
-            0
-        } else if matches!(s.backend.as_str(), "orca" | "factorium-orca") {
-            GRACE_SECS
-        } else {
-            BACKEND_GRACE_SECS
-        };
+        // A backend that saw no turn start (it has no wait for one, or missed
+        // a fast turn) leaves the session's own file to confirm whether the
+        // prompt was taken.
+        let grace = if m.from.notice() { 0 } else { GRACE_SECS };
         for waited in 0..=grace {
             if self.prompted(s, &m.text, since) == Some(true) {
                 return Outcome::Submitted;
@@ -350,11 +344,9 @@ struct Flushing<'a> {
     told: Option<Outcome>,
 }
 
-/// How long a session has, after Orca's window, to write the prompt it took.
-const GRACE_SECS: u32 = 3;
-/// Grace window for pluggable backend CLIs (such as Rex) that rely on the
-/// harness's session file to confirm delivery.
-const BACKEND_GRACE_SECS: u32 = 10;
+/// How long a session has, after the backend's delivery, to write the
+/// prompt it took: what a backend with no wait for a turn's start relies on.
+const GRACE_SECS: u32 = 10;
 
 /// What a sender who waits on the answer hears: the refusal of a message
 /// not typed.

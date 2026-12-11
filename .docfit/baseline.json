@@ -2,9 +2,6 @@
   "crates/domain/src/heavy.rs": {
     "local_refs": 2
   },
-  "crates/domain/src/idle.rs": {
-    "local_refs": 1
-  },
   "crates/domain/src/issue.rs": {
     "local_refs": 8
   },
@@ -39,7 +36,7 @@
     "local_refs": 1
   },
   "crates/factorium/tests/scenarios/across.rs": {
-    "local_refs": 3
+    "local_refs": 2
   },
   "crates/factorium/tests/scenarios/answers.rs": {
     "local_refs": 1
@@ -198,9 +195,6 @@
     "local_refs": 2
   },
   "crates/host/tests/clock.rs": {
-    "local_refs": 1
-  },
-  "crates/host/tests/orca.rs": {
     "local_refs": 1
   },
   "docs/adr/0001-owner-commands-by-concept.md": {

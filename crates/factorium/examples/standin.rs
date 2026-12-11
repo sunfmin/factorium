@@ -15,8 +15,9 @@
 //!   or object. Programs the scenarios stand in for (orca, brew, stablehand,
 //!   slimfit, rolesmith, launchctl, sleep, lark-cli, lightbox) go to the fake; any other runs for real on
 //!   both sides (git, to make a case's repo).
-//! - `{"orca": method, "args": […]}`: calls factorium's own reader of Orca
-//!   (`factorium::host::Orca`) and prints what it made of the answers.
+//! - `{"orca": method, "args": […]}`: calls the reader of Orca's answers
+//!   (`fakes::orca_cli`, what `factorium-orca` makes of them) and prints what
+//!   it made of the answers.
 //! - `{"world": {…}}`: sets what a scenario sets of the fake's world
 //!   (`slimfit`, `installed`, `tap`, `inbox`, `busy`, `unobserved`
 //!   and `background`); `real` skips it.
@@ -47,8 +48,9 @@ use std::io::BufRead;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use factorium::host::{ManualClock, Orca, Programs, Reading, Said, System, Term};
+use factorium::host::{ManualClock, Programs, Reading, Said, System, Term};
 use fakes::FakeHost;
+use fakes::orca_cli::OrcaCli;
 use serde_json::{Value, json};
 
 /// What the scenarios stand in for: the rest is real on both sides.
@@ -135,8 +137,8 @@ fn made<T: Into<Value>>(r: Result<T, String>) -> Value {
     r.map_or_else(|why| json!({ "err": why }), |v| json!({ "ok": v.into() }))
 }
 
-/// What factorium's Orca reader makes of the answers to `method`.
-fn orca(orca: &Orca, method: &str, a: &[String]) -> Value {
+/// What the reader of Orca's answers makes of the answers to `method`.
+fn orca(orca: &OrcaCli, method: &str, a: &[String]) -> Value {
     let arg = |i: usize| a.get(i).map(String::as_str).unwrap_or_default();
     let unit = |r: Result<(), String>| made(r.map(|()| true));
     match method {
@@ -197,7 +199,7 @@ fn scratch(side: &Side, repo: &str, branch: &str) -> String {
     let listed = git(&["worktree", "list", "--porcelain"]).out;
     for entry in listed.split("\n\n").filter(|e| e.lines().any(|l| l == on)) {
         if let Some(path) = entry.lines().find_map(|l| l.strip_prefix("worktree ")) {
-            let _ = Orca(side).remove(path.as_ref());
+            let _ = OrcaCli(side).remove(path.as_ref());
         }
     }
     git(&["worktree", "prune"]);
@@ -281,7 +283,7 @@ fn main() {
             }
             continue;
         } else if let Some(method) = step["orca"].as_str() {
-            let answer = orca(&Orca(&side), method, &strings(&step["args"]));
+            let answer = orca(&OrcaCli(&side), method, &strings(&step["args"]));
             (json!({ "orca": method, "made": answer }), answer, String::new())
         } else {
             let run = strings(&step["run"]);

@@ -177,7 +177,7 @@ impl App {
             carried.extend(self.owe(worker, text, false).await?);
         }
         self.note(&st.checkout, st.number, by, text).await?;
-        if self.gone(&session).map_err(|why| Refusal::new("orca", why))? {
+        if self.gone(&session).map_err(|why| Refusal::new("backend", why))? {
             self.end_worker(worker, End::because("restarted: its session was gone", true)).await?;
             let issue = format!("{}#{}", st.checkout, st.number);
             return Ok(json!({ "worker": worker, "ended": true, "issue": issue }));
