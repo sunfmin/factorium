@@ -625,6 +625,8 @@ pub enum IssueCmd {
     /// Adds a comment: it reaches the live worker on the issue at once (typed at its session, or in its brief not yet handed; a waiting worker's through its watch episode, and typed with the line that sends it back to work), never stopping its running turn, and the next worker's brief carries it. Answers `delivery`: `submitted`, `queued` or `missed` (typed at its session), `brief`, `watch`, `starting` (its worker is starting: in its brief, or typed once it is up), `shown` (by its `worker done`, refused), or `none` (no worker, or delivery failed: `undelivered` says why).
     ///
     /// A worker cannot hand in past it: `worker done` is refused, showing it, while the worker has not seen it.
+    ///
+    /// It is the owner's comment (`by: owner`), but the watch's (`by: watch`) when the watch's session runs it: a Decided record the watch writes for the owner stays the watch's, and doctor's `decided` lists it all the same.
     #[command(verbatim_doc_comment)]
     Comment {
         checkout: String,
@@ -969,7 +971,7 @@ impl Top {
                 }
                 IssueCmd::StartOver { checkout, number, why } => app.issue_start_over(&checkout, number, &why).await,
                 IssueCmd::Comment { checkout, number, text, unless_landing } => {
-                    app.comment(&checkout, number, &text, unless_landing).await
+                    app.comment(&checkout, number, &text, unless_landing, caller.author()).await
                 }
                 IssueCmd::Block { checkout, number, by, why, until, apart, undo } => {
                     let by = match (by, until) {

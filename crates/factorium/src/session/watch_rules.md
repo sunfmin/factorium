@@ -61,8 +61,8 @@ how to fix it. Then:
      a running one is ended with every process it started
 3. When you decide in a round (restart, re-brief, park, close), you decide
    for the owner: record it, once, as a comment on the issue it belongs to
-   (`factorium issue comment <checkout> <n> "…"`), in this shape, first
-   line first:
+   (`factorium issue comment <checkout> <n> "…"`, kept as yours, `by:
+   watch`), in this shape, first line first:
 
    ```
    Decided (<who>, for Felix): <what, one line>
