@@ -21,7 +21,7 @@ pub mod rolesmith;
 pub mod shell;
 pub mod stablehand;
 
-pub use backend::{Backend, DEFAULT_BACKEND, opened_on};
+pub use backend::{Backend, DEFAULT_BACKEND, TerminalRun, opened_on};
 pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use follow::{Followed, Printed};
@@ -32,7 +32,7 @@ pub use orca::{Delivery, Listed, Orca, Term};
 pub use procs::Proc;
 pub use reading::Reading;
 pub use rolesmith::Rolesmith;
-pub use shell::{PLACE, Priority, Programs, Ran, Said, System, end, run};
+pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, run};
 
 /// What the app asks of the machine beyond git and the shell.
 pub trait Host: Send + Sync {

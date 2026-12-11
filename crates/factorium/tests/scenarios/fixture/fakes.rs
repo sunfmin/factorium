@@ -1841,6 +1841,63 @@ impl Programs for FakeHost {
         assert_eq!((program, args.first().copied()), ("lark-cli", Some("event")), "no stand-in follows {program}");
         self.lark.lock().unwrap().follow(args)
     }
+
+    fn run_session(
+        &self,
+        program: &str,
+        args: &[&str],
+        limit: std::time::Duration,
+        started: &dyn Fn(u32),
+        stop: &dyn Fn() -> bool,
+    ) -> factorium::host::SessionRan {
+        if matches!(program, "factorium-orca" | "factorium-rex") && args.get(..2) == Some(&["terminal", "run"]) {
+            self.ran.lock().unwrap().push(format!("{program} {}", args.join(" ")));
+            if !self.found(program) {
+                return factorium::host::SessionRan {
+                    spawn_err: Some(format!("{program}: not found")),
+                    ..Default::default()
+                };
+            }
+            if let Some(why) = self.orca.down.lock().unwrap().clone() {
+                return factorium::host::SessionRan {
+                    said: said(false, json!({ "error": why })),
+                    code: Some(1),
+                    ..Default::default()
+                };
+            }
+            let dir = Path::new(flag(args, "--dir"));
+            let command = flag(args, "--command");
+            let run_limit = if limit == std::time::Duration::MAX {
+                std::time::Duration::MAX
+            } else if args.contains(&"--timeout") {
+                flag(args, "--timeout")
+                    .parse::<u64>()
+                    .map(std::time::Duration::from_secs)
+                    .map_or(limit, |t| t.min(limit))
+            } else {
+                limit
+            };
+            let ran =
+                factorium::host::run(dir, command, &[], run_limit, factorium::host::Priority::Normal, started, stop);
+            let ended = !ran.ok && !ran.timed_out && ran.code == Some(0);
+            let answer = json!({
+                "exit_code": ran.code,
+                "timed_out": ran.timed_out,
+                "output": ran.said,
+            });
+            return factorium::host::SessionRan {
+                said: said(true, answer),
+                code: Some(0),
+                took_ms: ran.took_ms,
+                timed_out: ran.timed_out,
+                ended,
+                spawn_err: None,
+            };
+        }
+        let s = self.run(program, args);
+        let code = s.ok.then_some(0).or(Some(1));
+        factorium::host::SessionRan { said: s, code, ..Default::default() }
+    }
 }
 
 /// Whether the agent's file at `file` is a job of the Background session.

@@ -7,7 +7,7 @@
 use factorium_domain::issue::Author;
 use serde_json::{Value, json};
 
-use crate::fixture::{CLAUDE, Terminal, World, findings, keyed, refused, worker};
+use crate::fixture::{CLAUDE, Terminal, World, findings, id, keyed, refused, worker, worktree};
 
 fn handle(wk: &Value) -> &str {
     wk["terminal"].as_str().unwrap()
@@ -377,4 +377,66 @@ async fn sessions_that_record_no_backend_are_reached_through_factorium_orca() {
             assert!(ran.iter().any(|l| l.contains(&format!("terminal {verb}"))), "{of}: {verb}: {ran:?}");
         }
     }
+}
+
+#[tokio::test]
+async fn line_and_idle_jobs_run_through_backend_terminal_run_while_worker_and_program_commands_stay_local() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let toml = concat!(
+        "[gate]\nfast = \"echo fast-ok\"\nslow = \"echo slow-ok\"\n\n",
+        "[cut]\nsteps = [\"echo $FACTORIUM_VERSION > VERSION\"]\nformula = \"web\"\n\n",
+        "[idle]\nsteps = [\"echo idle-ok\"]\nevery = 3600\nlimit = 60\n",
+    );
+    w.push_by_hand("web", "proving", "factorium.toml", toml);
+    w.app.issue_add("web", "work", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let wk = worker(&w.app).await;
+    w.commit(&worktree(&wk), "a", "x");
+
+    // Local callers (`worker exclusive`, `worker gate`, `heavy run`) stay on local shell::run.
+    w.host.ran.lock().unwrap().clear();
+    assert_eq!(w.app.worker_exclusive(Some(id(&wk)), &worktree(&wk), "true").await.unwrap()["ok"], true);
+    assert_eq!(w.app.worker_gate(id(&wk)).await.unwrap()["green"], true);
+    assert_eq!(w.app.heavy_run(&w.dir, "true", false).await.unwrap()["ok"], true);
+    let local = w.host.ran.lock().unwrap().clone();
+    assert!(
+        !local.iter().any(|l| l.contains("terminal run")),
+        "worker exclusive / worker gate / heavy run must not call terminal run: {local:?}"
+    );
+
+    // Commit another file so the landing tree is fresh and runs the landing fast gate.
+    w.commit(&worktree(&wk), "b", "y");
+
+    // Landing fast gate, promotion slow gate, cut, and idle work all route through `<backend> terminal run`.
+    w.host.ran.lock().unwrap().clear();
+    w.app.worker_done(id(&wk), None).await.unwrap();
+    let t = w.tick().await;
+    assert_eq!(t.landed[0]["landed"], "web#1", "{t:?}");
+    assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
+    assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["failed"].is_null()), "{:?}", t.lines);
+
+    let has = |bin: &str, title: &str, extra: &str| {
+        w.host.ran.lock().unwrap().iter().any(|l| {
+            l.starts_with(&format!("{bin} terminal run --dir "))
+                && l.contains(&format!("--title {title}"))
+                && l.contains("--group factorium:web")
+                && l.contains("--timeout ")
+                && l.contains("--command ")
+                && l.contains(extra)
+        })
+    };
+    assert!(has("factorium-rex", "fast gate of web", ""), "landing fast gate");
+    assert!(has("factorium-rex", "slow gate of web", ""), "promotion slow gate");
+    assert!(has("factorium-rex", "cut of web", "FACTORIUM_VERSION="), "cut preserves env");
+    assert!(has("factorium-rex", "cut of web", "nice -n 10"), "cut preserves background priority");
+    assert!(has("factorium-rex", "idle work of web", "nice -n 10"), "idle work preserves background priority");
+
+    // Switching `backend` routes subsequent idle work to the newly configured backend.
+    w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
+    w.advance(61);
+    w.tick().await;
+    assert!(has("factorium-orca", "idle work of web", "nice -n 10"), "idle work follows backend setting");
 }

@@ -72,20 +72,6 @@ pub const PLACE: &str = "FACTORIUM_HEAVY_PLACE";
 /// How long an ended run's processes get to exit after TERM before KILL.
 const GRACE: Duration = Duration::from_secs(2);
 
-/// Resolves `<gitdir>/factorium-run.log` when `dir` is a git worktree or repo,
-/// so a backend status tab (such as `factorium-rex`) can `tail -F` live output
-/// without dirtying the working tree.
-fn worktree_log(dir: &Path) -> Option<std::path::PathBuf> {
-    let dot_git = dir.join(".git");
-    if dot_git.is_dir() {
-        return Some(dot_git.join("factorium-run.log"));
-    }
-    let text = std::fs::read_to_string(&dot_git).ok()?;
-    let rel = text.strip_prefix("gitdir:")?.trim();
-    let gitdir = if Path::new(rel).is_absolute() { std::path::PathBuf::from(rel) } else { dir.join(rel) };
-    gitdir.is_dir().then(|| gitdir.join("factorium-run.log"))
-}
-
 /// Runs `line` with `sh -c` in `dir` at `priority`, with `env` added, in a
 /// session of its own, ending it after `limit`. `started` is told the
 /// session as it starts; `stop` is asked every 20ms whether to end it
@@ -100,10 +86,7 @@ pub fn run(
     stop: &dyn Fn() -> bool,
 ) -> Ran {
     let at = Instant::now();
-    let (log, remove_log) = match worktree_log(dir) {
-        Some(path) => (path, false),
-        None => (std::env::temp_dir().join(format!("factorium-run-{}-{:?}", std::process::id(), at)), true),
-    };
+    let log = std::env::temp_dir().join(format!("factorium-run-{}-{:?}", std::process::id(), at));
     let file = match std::fs::File::create(&log) {
         Ok(f) => f,
         Err(e) => return Ran::failed(format!("cannot make {}: {e}", log.display())),
@@ -125,12 +108,32 @@ pub fn run(
     }
     let child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => return Ran::failed(format!("cannot start sh: {e}")),
+        Err(e) => {
+            let _ = std::fs::remove_file(&log);
+            return Ran::failed(format!("cannot start sh: {e}"));
+        }
     };
     started(child.id());
+    let (waited, timed_out, ended) = wait_session(child.id(), at, limit, stop);
+    let said = std::fs::read(&log).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let _ = std::fs::remove_file(&log);
+    let code = waited.and_then(|(status, _)| status.code());
+    let cpu_ms = waited.filter(|_| !ended).map(|(_, cpu_ms)| cpu_ms);
+    let took_ms = at.elapsed().as_millis() as u64;
+    Ran { ok: !ended && code == Some(0), code, tail: tail(&said), said, took_ms, cpu_ms, timed_out }
+}
+
+/// Polls session leader `pid` until it exits, ending its session at `limit`
+/// or when `stop` says so.
+fn wait_session(
+    pid: u32,
+    at: Instant,
+    limit: Duration,
+    stop: &dyn Fn() -> bool,
+) -> (Option<(ExitStatus, u64)>, bool, bool) {
     let (mut timed_out, mut ended) = (false, false);
     let waited = loop {
-        match reaped(child.id()) {
+        match reaped(pid) {
             Ok(Some(waited)) => break Some(waited),
             Ok(None) => {}
             Err(_) => break None,
@@ -138,21 +141,11 @@ pub fn run(
         if !ended && (at.elapsed() >= limit || stop()) {
             timed_out = at.elapsed() >= limit;
             ended = true;
-            end(child.id());
+            end(pid);
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    let mut said = String::new();
-    if let Ok(mut f) = std::fs::File::open(&log) {
-        let _ = f.read_to_string(&mut said);
-    }
-    if remove_log {
-        let _ = std::fs::remove_file(&log);
-    }
-    let code = waited.and_then(|(status, _)| status.code());
-    let cpu_ms = waited.filter(|_| !ended).map(|(_, cpu_ms)| cpu_ms);
-    let took_ms = at.elapsed().as_millis() as u64;
-    Ran { ok: !ended && code == Some(0), code, tail: tail(&said), said, took_ms, cpu_ms, timed_out }
+    (waited, timed_out, ended)
 }
 
 /// The child `pid`, if it ended: how, and the CPU time, ms, it and its
@@ -223,6 +216,17 @@ impl Said {
     }
 }
 
+/// How a program run in its own session ended ([`Programs::run_session`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SessionRan {
+    pub said: Said,
+    pub code: Option<i32>,
+    pub took_ms: u64,
+    pub timed_out: bool,
+    pub ended: bool,
+    pub spawn_err: Option<String>,
+}
+
 /// Running a program to its end and reading its answer: the one way the app
 /// reaches orca, brew and stablehand. A scenario stands in here with recorded
 /// answers, so what the app makes of them runs as it does for real.
@@ -242,6 +246,23 @@ pub trait Programs: Send + Sync {
     fn run_within(&self, program: &str, args: &[&str], limit: Duration) -> Option<Said> {
         let _ = limit;
         Some(self.run(program, args))
+    }
+
+    /// Runs `program` with `args` in a session of its own (never inheriting
+    /// [`PLACE`]), ending it after `limit` or when `stop` returns `true`.
+    /// `started` is told the session pid as it starts.
+    fn run_session(
+        &self,
+        program: &str,
+        args: &[&str],
+        limit: Duration,
+        started: &dyn Fn(u32),
+        stop: &dyn Fn() -> bool,
+    ) -> SessionRan {
+        let _ = (limit, started, stop);
+        let said = self.run(program, args);
+        let code = said.ok.then_some(0).or(Some(1));
+        SessionRan { said, code, ..SessionRan::default() }
     }
 
     /// Starts `program` to run on beside the app, its stdin held open, each line it prints
@@ -282,13 +303,10 @@ impl Programs for System {
     }
 
     fn run_within(&self, program: &str, args: &[&str], limit: Duration) -> Option<Said> {
-        let mut cmd = Command::new(program);
-        cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = match cmd.spawn() {
-            Ok(c) => c,
-            Err(e) => return Some(Said { ok: false, out: String::new(), err: format!("{program}: {e}") }),
+        let (mut child, out, err) = match spawn_piped(program, args, false) {
+            Ok(started) => started,
+            Err(e) => return Some(Said { ok: false, out: String::new(), err: e }),
         };
-        let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
         let at = Instant::now();
         let status = loop {
             match child.try_wait() {
@@ -302,9 +320,59 @@ impl Programs for System {
             let _ = child.wait();
             return None;
         };
-        let text = |t: std::thread::JoinHandle<String>| t.join().unwrap_or_default();
-        Some(Said { ok: status.success(), out: text(out), err: text(err) })
+        Some(collect(status.success(), out, err))
     }
+
+    fn run_session(
+        &self,
+        program: &str,
+        args: &[&str],
+        limit: Duration,
+        started: &dyn Fn(u32),
+        stop: &dyn Fn() -> bool,
+    ) -> SessionRan {
+        let at = Instant::now();
+        let (child, out, err) = match spawn_piped(program, args, true) {
+            Ok(started) => started,
+            Err(e) => {
+                let took_ms = at.elapsed().as_millis() as u64;
+                return SessionRan { spawn_err: Some(e), took_ms, ..SessionRan::default() };
+            }
+        };
+        started(child.id());
+        let (waited, timed_out, ended) = wait_session(child.id(), at, limit, stop);
+        let code = waited.and_then(|(status, _)| status.code());
+        let took_ms = at.elapsed().as_millis() as u64;
+        SessionRan {
+            said: collect(!ended && code == Some(0), out, err),
+            code,
+            took_ms,
+            timed_out,
+            ended,
+            spawn_err: None,
+        }
+    }
+}
+
+type Pipes = (std::process::Child, std::thread::JoinHandle<String>, std::thread::JoinHandle<String>);
+
+/// Spawns `program` with piped stdout/stderr and drain threads, optionally in a
+/// session of its own without inheriting [`PLACE`].
+fn spawn_piped(program: &str, args: &[&str], own_session: bool) -> Result<Pipes, String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if own_session {
+        cmd.env_remove(PLACE);
+        in_own_session(&mut cmd);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("{program}: {e}"))?;
+    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    Ok((child, out, err))
+}
+
+fn collect(ok: bool, out: std::thread::JoinHandle<String>, err: std::thread::JoinHandle<String>) -> Said {
+    let text = |t: std::thread::JoinHandle<String>| t.join().unwrap_or_default();
+    Said { ok, out: text(out), err: text(err) }
 }
 
 /// Reads `stream` to its end on a thread of its own, so a full pipe never
