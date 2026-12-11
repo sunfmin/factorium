@@ -106,9 +106,12 @@ impl Brew<'_> {
     }
 
     /// The keg Homebrew links `formula` to (its opt link, canonical) and that keg's version,
-    /// if it is installed.
+    /// if it is installed. The opt link of a tapped formula is named by its name alone. Read under
+    /// Homebrew's own prefix: `brew --prefix <formula>` loads the formula, 0.53 s against 0.045 s,
+    /// and a tick asks this.
     pub fn linked_keg(&self, formula: &str) -> Option<(PathBuf, String)> {
-        let keg = Path::new(self.brew(&["--prefix", formula]).ok()?.trim()).canonicalize().ok()?;
+        let opt = Path::new(self.brew(&["--prefix"]).ok()?.trim()).join("opt").join(formula.rsplit('/').next()?);
+        let keg = opt.canonicalize().ok()?;
         let version = keg.file_name()?.to_str()?.to_string();
         Some((keg, version))
     }

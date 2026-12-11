@@ -112,6 +112,7 @@ fn a_fetch_with_tags_refused_fetches_the_branch_without_them() {
     let origin = Git::new(&home, dir.join("origin"));
     origin.init("one").unwrap();
     let one = head(&origin);
+    origin.run(&["tag", "release"]).unwrap();
     origin.run(&["tag", "v1"]).unwrap();
     let clone = |name: &str| {
         let at: &Path = &dir;
@@ -122,9 +123,20 @@ fn a_fetch_with_tags_refused_fetches_the_branch_without_them() {
     let branch = origin.run(&["symbolic-ref", "--short", "HEAD"]).unwrap();
     // Origin moves its tag: fetching tags would clobber this one's.
     let two = commit(&origin, "f", "at two\n");
+    origin.run(&["tag", "--force", "release"]).unwrap();
     origin.run(&["tag", "--force", "v1"]).unwrap();
+    origin.run(&["tag", "v2"]).unwrap();
+    here.run(&["tag", "v9", &one]).unwrap();
     assert_eq!(here.fetch(&branch).unwrap(), two);
-    assert_eq!(here.sha("refs/tags/v1").unwrap(), one, "its tag left as it was");
+    assert_eq!(here.sha("refs/tags/release").unwrap(), one, "its tag left as it was");
+    assert_eq!(here.sha("refs/tags/v9").unwrap(), one, "a fetch drops no tag of this repo's");
+    // Its version tags made origin's as they are read, with no fetch: moved, fetched, and one origin lacks dropped.
+    let mut tags = Vec::new();
+    let read = ran(&home, || tags = here.version_tags().unwrap());
+    assert_eq!(tags, ["v2", "v1"]);
+    assert!(!read.iter().any(|c| c == "fetch"), "no fetch: {read:?}");
+    assert_eq!((here.sha("refs/tags/v1").unwrap(), here.sha("refs/tags/v2").unwrap()), (two.clone(), two));
+    assert!(here.sha("refs/tags/v9").is_err());
     let fetched = ran(&home, || assert!(here.fetch("none").is_err(), "origin has no such branch"));
     assert_eq!(fetched.iter().filter(|c| *c == "fetch").count(), 1, "not again without tags: {fetched:?}");
     std::fs::remove_dir_all(&dir).unwrap();

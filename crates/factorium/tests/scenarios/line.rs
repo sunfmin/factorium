@@ -1017,3 +1017,63 @@ fn a_base_moved_outside_with_nothing_landed_is_due_at_once_and_its_merge_owed_a_
     let idle = Look { now: 5, idle: true, asks: Vec::new(), bounds, by_hand: false };
     assert_eq!(l.due(Move::Cut, &idle, tips(false)), Ok(Ok(Due::Cut)));
 }
+
+/// Each fetch from origin of `checkout` and of the work dirs made from it, from now on, one line
+/// in the file answered: the refs it asked for (protocol v2's `ref-prefix`), told by origin's
+/// upload-pack's stand-in.
+fn fetches_told(w: &World, checkout: &std::path::Path) -> std::path::PathBuf {
+    let (log, stand_in) = (checkout.with_extension("fetches"), checkout.with_extension("upload-pack"));
+    let script = format!(
+        "#!/bin/sh\nasked=$(mktemp)\ntee \"$asked\" | git upload-pack \"$@\"\n\
+         echo $(grep -ao 'ref-prefix [^0]*' \"$asked\") >> '{}'\nrm -f \"$asked\"\n",
+        log.display()
+    );
+    std::fs::write(&stand_in, script).unwrap();
+    std::fs::set_permissions(&stand_in, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    w.git(checkout, &["config", "remote.origin.uploadpack", stand_in.to_str().unwrap()]).unwrap();
+    log
+}
+
+/// Seen 2026-12: each cut's start fetched origin's tags inside the tick, 5-11 s each on a busy
+/// host, one cut after another. Origin's version tags come only with the lines' fetch of its
+/// branches, and each cut is still one past origin's newest version tag, one pushed just before
+/// among them.
+#[tokio::test]
+async fn cuts_fetch_no_tags_of_their_own_and_cut_past_origins_newest_tag() {
+    let w = World::new();
+    let cuts = [("web", "v0.4.2", "v0.4.3"), ("lib", "v1.0.0", "v1.0.1")];
+    let mut checkouts = Vec::new();
+    for (name, ..) in cuts {
+        let checkout = w.checkout(name).await;
+        w.commit(&checkout, "factorium.toml", "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"true\"]\n");
+        for branch in ["main", "proving"] {
+            w.git(&checkout, &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")]).unwrap();
+            w.git(&checkout, &["fetch", "-q", "origin", branch]).unwrap();
+        }
+        checkouts.push(checkout);
+    }
+    w.kit().await;
+    w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
+    for (name, ..) in cuts {
+        w.app.issue_add(name, "a", "body", false, &[]).await.unwrap();
+        w.tick().await;
+    }
+    let logs: Vec<_> = checkouts.iter().map(|c| fetches_told(&w, c)).collect();
+    for ((name, before, _), checkout) in cuts.iter().zip(&checkouts) {
+        w.done(&w.worker_on(name, 1).await, "a", "x").await;
+        // Pushed to origin by another: the checkout has not seen it.
+        w.git(&w.dir.join(format!("remotes/{name}.git")), &["tag", before, "main"]).unwrap();
+        assert!(w.git(checkout, &["rev-parse", before]).is_err());
+    }
+    let t = w.tick().await;
+    let mut started: Vec<_> = t.lines.iter().filter_map(|l| l["cut"].as_str()).collect();
+    started.sort();
+    assert_eq!(started, ["lib", "web"], "one tick lands, promotes and cuts both: {:?}", t.lines);
+    for ((name, _, after), log) in cuts.iter().zip(&logs) {
+        let tagged = w.git(&w.dir.join(format!("remotes/{name}.git")), &["rev-parse", after]);
+        assert!(tagged.is_ok(), "{name} cut {after}, one past origin's newest: {:?}", t.lines);
+        let fetches = std::fs::read_to_string(log).unwrap();
+        let tags_alone = fetches.lines().filter(|f| f.contains("refs/tags/") && !f.contains("refs/heads/"));
+        assert_eq!(tags_alone.count(), 0, "{name}: a fetch of tags alone:\n{fetches}");
+    }
+}

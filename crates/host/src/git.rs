@@ -13,6 +13,11 @@ use crate::Clock;
 
 mod refs;
 
+/// Origin's version tags, as [`Git::fetch_all`] fetches them into [`ORIGIN_TAGS`]: there, and
+/// not over this repo's own tags, so a fetch never drops a tag a cut has made and not yet pushed.
+const VERSION_TAGS: &str = "refs/tags/v*";
+const ORIGIN_TAGS: &str = "refs/remotes/origin/tags/";
+
 /// The git program, found once: the binary in the exec path of the `git` on
 /// PATH. On macOS `/usr/bin/git` is a shim that looks Xcode's git up on every
 /// call, which more than doubled a call's time (6.7ms against 15.2ms,
@@ -177,11 +182,15 @@ impl Git {
 
     /// [`Git::fetch`] of each of `branches` at once, in one fetch; answers
     /// their tips, in order. Refused, nothing fetched, if origin lacks one.
+    /// Origin's version tags come with them, as origin has them, beside this
+    /// repo's own ([`Git::version_tags`] makes these origin's).
     pub fn fetch_all(&self, branches: &[&str]) -> Result<Vec<String>, String> {
-        let refspecs: Vec<String> =
-            branches.iter().map(|b| format!("+refs/heads/{b}:refs/remotes/origin/{b}")).collect();
+        let refspecs: Vec<String> = (branches.iter().map(|b| format!("+refs/heads/{b}:refs/remotes/origin/{b}")))
+            .chain([format!("+{VERSION_TAGS}:{ORIGIN_TAGS}v*")])
+            .collect();
+        // A tag of another kind that origin moved refuses `--tags`; the version tags are forced.
         let fetch = |tags: &[&str]| {
-            let args = ["fetch", "--quiet"].iter().chain(tags).copied().chain(["origin"]);
+            let args = ["fetch", "--quiet", "--prune"].iter().chain(tags).copied().chain(["origin"]);
             self.run(&args.chain(refspecs.iter().map(String::as_str)).collect::<Vec<_>>())
         };
         match fetch(&["--tags"]) {
@@ -466,12 +475,24 @@ impl Git {
         self.run(&["rev-list", "--count", &format!("{base}..{head}")])?.parse().map_err(|e| format!("{e}"))
     }
 
-    /// Origin's tags that look like versions, newest by version first: this
-    /// repo's version tags are made origin's first, a local one origin lacks
-    /// dropped and one origin moved moved, so a clone made from here holds
-    /// origin's alone.
+    /// Origin's tags that look like versions, newest by version first, as
+    /// the last [`Git::fetch_all`] fetched them. This repo's version tags are
+    /// made origin's first, a local one origin lacks dropped and one origin
+    /// moved moved, so a clone made from here holds origin's alone. Reads no
+    /// network.
     pub fn version_tags(&self) -> Result<Vec<String>, String> {
-        self.run(&["fetch", "--quiet", "--force", "--prune", "--no-tags", "origin", "+refs/tags/v*:refs/tags/v*"])?;
+        let refs = |pattern: &str, strip: usize| -> Result<Vec<(String, String)>, String> {
+            let format = format!("--format=%(refname:lstrip={strip}) %(objectname)");
+            let listed = self.run(&["for-each-ref", &format, pattern])?;
+            Ok(listed.lines().filter_map(|l| l.split_once(' ')).map(|(n, o)| (n.into(), o.into())).collect())
+        };
+        let origin = refs(&format!("{ORIGIN_TAGS}v*"), 4)?;
+        for (name, _) in refs(VERSION_TAGS, 2)?.iter().filter(|here| !origin.iter().any(|o| o.0 == here.0)) {
+            self.run(&["update-ref", "-d", &format!("refs/tags/{name}")])?;
+        }
+        for (name, object) in &origin {
+            self.run(&["update-ref", &format!("refs/tags/{name}"), object])?;
+        }
         let listed = self.run(&["tag", "--list", "v[0-9]*", "--sort=-version:refname"])?;
         Ok(listed.lines().map(str::to_string).collect())
     }
