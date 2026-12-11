@@ -431,6 +431,10 @@ async fn line_and_idle_jobs_run_through_backend_terminal_run_while_worker_and_pr
     assert!(has("factorium-rex", "slow gate of web", ""), "promotion slow gate");
     assert!(has("factorium-rex", "cut of web", "FACTORIUM_VERSION="), "cut preserves env");
     assert!(has("factorium-rex", "cut of web", "nice -n 10"), "cut preserves background priority");
+    assert!(
+        has("factorium-rex", "idle work of web", "--timeout 60 --command"),
+        "idle work passes remaining deadline timeout"
+    );
     assert!(has("factorium-rex", "idle work of web", "nice -n 10"), "idle work preserves background priority");
 
     // Switching `backend` routes subsequent idle work to the newly configured backend.

@@ -1,0 +1,29 @@
+{
+  "tip": "b89f948fb28da8326695c85e1707ee9d1a5657c7",
+  "from": "a4cfce51e4c766dd840775c8dd8aef6c6a9f3010",
+  "pool": 46,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/shell.rs:134:5: replace wait_session -> (Option<(ExitStatus, u64)>, bool, bool) with (Some((Default::default(), 0)), true, false)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:328:29: replace || with && in Backend<'a>::parse_terminal_run",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:685:44: replace && with || in App::run_steps",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:306:9: replace <impl Programs for System>::run_within -> Option<Said> with Some(Default::default())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:685:30: replace < with == in App::run_steps",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
