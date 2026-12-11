@@ -1,0 +1,49 @@
+{
+  "tip": "c6491c50604c8d88203321eceb04f0f3f420264b",
+  "from": "64e3962869e1e7d83994260d1720ad91f95321f7",
+  "pool": 29,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/stack.rs:360:5: replace merge_each -> Vec<Merge> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:208:9: replace App::tick -> Answer<Tick> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/git.rs:188:9: replace Git::fetch_all -> Result<Vec<String>, String> with Ok(vec![])",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:341:9: replace App::work_dir -> Answer<Git> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:165:9: replace Dirs::make -> Answer<Git> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:387:9: replace App::work_dir_ending -> Result<(), String> with Ok(())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:208:9: replace App::tick -> Answer<Tick> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:389:5: replace merge_onto -> Answer<Merge> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:360:5: replace merge_each -> Vec<Merge> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/git.rs:188:9: replace Git::fetch_all -> Result<Vec<String>, String> with Ok(vec![\"xyzzy\".into()])",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
