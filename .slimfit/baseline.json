@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 26970,
-      "test_lines": 28503,
-      "tests": 916,
+      "test_lines": 28493,
+      "tests": 915,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16736,
+      "covered_lines": 16734,
       "uncovered_lines": 107
     }
   },
@@ -974,6 +974,42 @@
       "test": "factorium::scenarios::urgent::an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_past_its_bound",
       "hash": "f843d685a1c47f19",
       "reason": "Pure unit test asserting exact urgent ordering behind overdue line moves and exact human-readable doctor why strings; one_order only checks pairwise order consistency on random queues."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::path::readying_an_issue_waiting_for_a_human_resumes_in_the_worktree_it_kept",
+      "hash": "8f7d6b46ce1a71f3",
+      "reason": "Checks resuming an issue waiting for a human in its kept worktree with committed and uncommitted files, resume brief contents, merging moved proving, and removing the worktree on land; the mutants test checks no worktree resume."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::path::a_landing_that_takes_provings_copy_of_a_regenerated_record_keeps_both_sides_kept_entries",
+      "hash": "5f2c001e521cc288",
+      "reason": "Checks merging kept entries from both proving and branch copies of a regenerated JSON record while keeping proving's measured field; work_dirs checks trash sweep on failed work-dir deletion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::path::an_issue_goes_from_ready_to_landed_promoted_and_cut",
+      "hash": "f26761069f14a182",
+      "reason": "Core end-to-end happy path checking worker start, brief, worker_gate caching, landing, worktree and branch cleanup, promotion, v0.1.0 cut, and exact Homebrew call sequence; terminals only checks terminal close."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::path::a_red_landing_tells_the_worker_why_and_the_second_red_goes_to_the_watch",
+      "hash": "a6b778b305a0f2a1",
+      "reason": "Checks first red fast gate returns worker to working with terminal message and proving unchanged, and second red moves worker to waiting with a red-twice doctor finding; queue checks hold-bound termination."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::path::starting_an_issue_waiting_for_a_human_over_discards_its_kept_worktree_and_keeps_its_branch",
+      "hash": "7b4a9027f99fce01",
+      "reason": "Checks live_worker refusal on start-over, uncommitted and committed files preserved on the abandoned branch, fresh web-1-2 start without old files, and non-resume brief carrying the abandon comment; kept checks unreachable origin."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::path::a_start_after_a_kept_worktree_was_removed_starts_fresh",
+      "hash": "c78be29a6e188b04",
+      "reason": "Checks starting fresh on web-1-2 with a non-resume brief after the kept worktree was externally removed by git worktree remove; kept checks issue_start_over with unreachable origin."
     }
   ],
   "kept_files": [
@@ -1085,8 +1121,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 337,
-      "test_seconds": 573.731
+      "uncovered_lines": 339,
+      "test_seconds": 576.827
     }
   }
 }
