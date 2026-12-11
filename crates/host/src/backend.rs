@@ -1,4 +1,4 @@
-//! Pluggable workspace and terminal backend CLI (ADR 0057): `factorium-orca`,
+//! Pluggable workspace and terminal backend CLI (ADR 0070): `factorium-orca`,
 //! `factorium-rex`, or any program on PATH implementing the backend contract.
 //! Setting the backend to `"orca"` falls back to calling `orca` directly.
 

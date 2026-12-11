@@ -74,5 +74,6 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0067-a-command-is-an-app-method-not-a-request.md" = "adr"
 "docs/adr/0068-one-change-is-one-issue.md" = "adr"
 "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md" = "adr"
+"docs/adr/0070-worktrees-and-terminals-belong-to-a-backend-cli.md" = "adr"
 "GLOSSARY.md" = "glossary"
 "skills/factorium/SKILL.md" = "skill"

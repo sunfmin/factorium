@@ -280,7 +280,7 @@ async fn an_issue_is_of_one_goal_or_none() {
     }
     let goal = |args: &[&str]| {
         let line = ["factorium", "goal"].iter().chain(args);
-        Cli::try_parse_from(line).unwrap().command.answer(&w.app, &factorium::Caller::Owner)
+        Box::pin(Cli::try_parse_from(line).unwrap().command.answer(&w.app, &factorium::Caller::Owner))
     };
     refused(goal(&["add", " ", "--words", WORDS]).await, "no_name");
     refused(goal(&["add", "登录页", "--words", ""]).await, "no_words");

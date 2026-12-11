@@ -5,7 +5,15 @@
 # dropped for zig's own `-target`.
 set -eu
 zig_pin=0.17.1
+zig_bin=zig
 have=$(zig version 2>/dev/null || true)
+if [ "$have" != "$zig_pin" ] && [ -x "${HOME:-}/.local/share/mise/shims/zig" ]; then
+    mise_have=$("$HOME/.local/share/mise/shims/zig" version 2>/dev/null || true)
+    if [ "$mise_have" = "$zig_pin" ]; then
+        zig_bin="$HOME/.local/share/mise/shims/zig"
+        have=$mise_have
+    fi
+fi
 if [ "$have" != "$zig_pin" ]; then
     echo "linux-cc.sh: zig $zig_pin is needed on the PATH, found ${have:-none}; install it with: mise use -g zig@$zig_pin" >&2
     exit 1
@@ -14,4 +22,4 @@ for a; do
     shift
     case "$a" in --target=*) ;; *) set -- "$@" "$a" ;; esac
 done
-exec zig cc -target x86_64-linux-gnu "$@"
+exec "$zig_bin" cc -target x86_64-linux-gnu "$@"
