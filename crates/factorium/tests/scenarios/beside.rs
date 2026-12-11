@@ -34,10 +34,21 @@ async fn lands_alone(w: &World) -> Tick {
 }
 
 /// The tick after a move's steps ended, which starts its finish beside the ticks (a push, a cut's
-/// tag and install), and the one after that ended, which records it: what they did, as one.
-async fn finished(w: &World) -> Tick {
+/// tag and install), and the one after that ended, which records it: what they did, as one. A
+/// next move that holds in `next` until let end is not waited for: it starts only once the
+/// tick recorded this one, which a loaded host's first tick may do as well.
+async fn finished(w: &World, next: Option<&Path>) -> Tick {
     let mut t = w.tick_alone().await;
-    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its finish ends");
+    let holds = async {
+        let Some(next) = next else { return std::future::pending().await };
+        while !next.join("started").exists() {
+            tokio::time::sleep(LOOK).await;
+        }
+    };
+    let ended = async {
+        tokio::select! { () = w.app.held_ended() => {}, () = holds => {} }
+    };
+    tokio::time::timeout(STUCK, ended).await.expect("its finish ends");
     t.then(w.tick_alone().await);
     t
 }
@@ -63,12 +74,12 @@ async fn starts_while_it_runs(w: &World, dir: &Path, kind: &str) {
 }
 
 /// The move's `{long}`, holding in `dir`, let end, and the ticks after, which record it, `kind`,
-/// once: what they said of the lines.
-async fn ends(w: &World, dir: &Path, kind: &str) -> Vec<Value> {
+/// once: what they said of the lines. A next move holding in `next` stays held.
+async fn ends(w: &World, dir: &Path, kind: &str, next: Option<&Path>) -> Vec<Value> {
     assert_eq!(w.recorded(kind), 0, "not before its steps end");
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
-    let t = finished(w).await;
+    let t = finished(w, next).await;
     assert_eq!(w.recorded(kind), 1, "the ticks after its steps ended record it: {:?}", t.lines);
     t.lines
 }
@@ -143,7 +154,7 @@ async fn while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_bas
     assert_eq!(w.remote_tip("web", "proving"), two);
     assert_eq!(w.remote_tip("web", "main"), main, "the base waits for the slow gate");
     assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "no second promotion of web starts beside it");
-    let lines = ends(&w, &dir, "Promoted").await;
+    let lines = ends(&w, &dir, "Promoted", Some(&g)).await;
     assert!(lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == read.as_str()), "{lines:?}");
     assert_eq!(w.remote_tip("web", "main"), read, "the base moves to the tip it read, not past it");
     std::fs::write(g.join("release"), "").unwrap();
@@ -183,7 +194,7 @@ async fn while_a_cut_runs_a_worker_starts_two_land_and_their_promotion_is_made_a
     ticks_until(&w, "both are promoted while the cut runs", || w.remote_tip("web", "main") == last).await;
     assert!(w.app.moves_run() && !dir.join("release").exists(), "the cut runs on");
     assert_eq!(queued_of_web(&w).await, ["cut of web"], "no second cut of web starts beside it");
-    let lines = ends(&w, &dir, "CutMade").await;
+    let lines = ends(&w, &dir, "CutMade", None).await;
     let cut = lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("the cut: {lines:?}"));
     assert_eq!((&cut["version"], &cut["commit"]), (&"v0.1.0".into(), &one.as_str().into()), "of the base it read");
     assert!(cut["failed"].is_null(), "{cut}");
@@ -402,7 +413,7 @@ async fn named_until_its_next_try_ends(toml: &str, kind: &str, recorded: &str) {
         w.tick_alone().await;
         assert!(named(&what().await), "its next try runs on: {:?}", what().await);
     }
-    ends(&w, &dir, recorded).await;
+    ends(&w, &dir, recorded, None).await;
     assert_eq!(what().await, None, "it ended");
 }
 
