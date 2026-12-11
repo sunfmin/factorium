@@ -42,7 +42,7 @@ impl Brew<'_> {
         let upgrade = || {
             let _ = self.brew(&["update", "--quiet"]);
             // The first cut installs it: `brew upgrade` refuses a formula not installed.
-            if self.brew(&["list", "--formula", formula]).is_err() {
+            if !self.installed(formula) {
                 return self.install("install", formula);
             }
             self.install("upgrade", formula)
@@ -76,14 +76,22 @@ impl Brew<'_> {
         }
     }
 
-    /// Upgrades `formula` to the newest version its tap has once `brew
-    /// update` sees it (factorium#269), or installs it, not installed (its
-    /// keg taken by another brew's cleanup): answers what brew printed, or
-    /// why it failed. A tap with nothing newer is no failure.
-    pub fn upgrade_newest(&self, formula: &str) -> Result<String, String> {
+    /// Whether Homebrew has `formula` installed.
+    pub fn installed(&self, formula: &str) -> bool {
+        self.brew(&["list", "--formula", formula]).is_ok()
+    }
+
+    /// Updates Homebrew's taps once, then upgrades each formula in `formulae`
+    /// to the newest version its tap has (factorium#269), or installs it,
+    /// not installed (its keg taken by another brew's cleanup): answers what
+    /// brew printed, or why it failed. A tap with nothing newer is no failure.
+    pub fn upgrade_newest(&self, formulae: &[&str]) -> Result<String, String> {
         self.brew(&["update", "--quiet"])?;
-        let installed = self.brew(&["list", "--formula", formula]).is_ok();
-        self.install(if installed { "upgrade" } else { "install" }, formula)
+        let mut said = Vec::with_capacity(formulae.len());
+        for formula in formulae {
+            said.push(self.install(if self.installed(formula) { "upgrade" } else { "install" }, formula)?);
+        }
+        Ok(said.join(""))
     }
 
     /// Whether `brew upgrade` of `formulae` would do nothing: each is
@@ -94,7 +102,7 @@ impl Brew<'_> {
         // It fails when one is outdated; one not installed is not.
         let outdated = [&["outdated", "--quiet"], formulae].concat();
         self.0.run_within("brew", &outdated, OUTDATED_LIMIT).is_some_and(|said| said.ok)
-            && formulae.iter().all(|f| self.brew(&["list", "--formula", f]).is_ok())
+            && formulae.iter().all(|f| self.installed(f))
     }
 
     /// `formula`'s keg of `version` (a tag such as `v0.1.1`), canonical, if

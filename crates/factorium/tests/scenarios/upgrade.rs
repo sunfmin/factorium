@@ -236,3 +236,159 @@ async fn an_installed_binary_taken_while_the_daemon_runs_is_installed_again_the_
     assert_eq!(w.tick().await.restart, None, "the version it runs: no swap");
     assert_eq!(w.tick().await.upgrade, None, "once there, nothing more");
 }
+
+fn brew_upgrades(w: &World, formula: &str) -> usize {
+    let want = format!("upgrade {formula}");
+    w.host.brewed().iter().filter(|b| *b == &want).count()
+}
+
+fn brew_updates(w: &World) -> usize {
+    w.host.brewed().iter().filter(|b| *b == "update --quiet").count()
+}
+
+async fn checkout_cutting(w: &World, name: &str, formula: &str) {
+    let dir = w.repo(name);
+    let toml = format!("[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"true\"]\nformula = \"{formula}\"\n");
+    w.commit(&dir, "factorium.toml", &toml);
+    w.git(&dir, &["push", "-q", "origin", "main"]).unwrap();
+    w.app.checkout_add(name, &dir, "main", "proving", None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_host_cutting_neither_formula_upgrades_factorium_and_its_homebrew_backend_in_one_pass() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.running_as(&w.app, "factorium");
+    {
+        let mut brew = w.host.brew.lock().unwrap();
+        brew.installed.insert("factorium-rex".into(), "0.1.0".into());
+        brew.tap.insert("factorium".into(), "0.1.0".into());
+        brew.tap.insert("factorium-rex".into(), "0.2.0".into());
+    }
+
+    let first = w.tick_alone().await;
+    let started = first.upgrade.expect("upgrade started");
+    assert_eq!(started["upgrading"], "factorium", "{started}");
+    assert_eq!(started["backend"], "factorium-rex", "{started}");
+
+    let u = upgraded(&w).await;
+    assert_eq!(u["upgraded"], true, "{u}");
+    assert_eq!(brew_updates(&w), 1, "one brew update per pass");
+    assert_eq!(brew_upgrades(&w, "factorium"), 1);
+    assert_eq!(brew_upgrades(&w, "factorium-rex"), 1);
+    {
+        let brew = w.host.brew.lock().unwrap();
+        assert_eq!(brew.installed["factorium"], "0.1.0");
+        assert_eq!(brew.installed["factorium-rex"], "0.2.0");
+    }
+    assert_eq!(w.finding("daemon:upgrade").await, None);
+
+    w.advance(59);
+    assert_eq!(w.tick().await.upgrade, None, "not due");
+    w.advance(1);
+    assert_eq!(upgraded(&w).await["upgraded"], true);
+    assert_eq!(brew_updates(&w), 2);
+    assert_eq!(brew_upgrades(&w, "factorium"), 2);
+    assert_eq!(brew_upgrades(&w, "factorium-rex"), 2);
+}
+
+#[tokio::test]
+async fn a_host_that_cuts_factorium_locally_still_upgrades_its_homebrew_backend_from_the_tap() {
+    let w = World::new();
+    checkout_cutting(&w, "factorium", "sunfmin/tap/factorium").await;
+    w.running_as(&w.app, "factorium");
+    {
+        let mut brew = w.host.brew.lock().unwrap();
+        brew.installed.insert("factorium-rex".into(), "0.1.0".into());
+        brew.tap.insert("factorium".into(), "0.1.0".into());
+        brew.tap.insert("factorium-rex".into(), "0.2.0".into());
+    }
+
+    let first = w.tick_alone().await;
+    let started = first.upgrade.expect("backend upgrade started");
+    assert_eq!(started["upgrading"], "factorium-rex", "{started}");
+
+    let u = upgraded(&w).await;
+    assert_eq!(u["upgraded"], true, "{u}");
+    assert_eq!(brew_updates(&w), 1);
+    assert_eq!(brew_upgrades(&w, "factorium"), 0, "local cut owns factorium");
+    assert_eq!(brew_upgrades(&w, "factorium-rex"), 1);
+    {
+        let brew = w.host.brew.lock().unwrap();
+        assert_eq!(brew.installed["factorium"], "0.0.9");
+        assert_eq!(brew.installed["factorium-rex"], "0.2.0");
+    }
+
+    // Switching to another Homebrew-installed backend upgrades that one on the next cadence.
+    w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    {
+        let mut brew = w.host.brew.lock().unwrap();
+        brew.installed.insert("factorium-orca".into(), "0.1.0".into());
+        brew.tap.insert("factorium-orca".into(), "0.3.0".into());
+    }
+    w.advance(59);
+    assert_eq!(w.tick().await.upgrade, None, "not due");
+    w.advance(1);
+    assert_eq!(upgraded(&w).await["upgraded"], true);
+    assert_eq!(brew_upgrades(&w, "factorium"), 0);
+    assert_eq!(brew_upgrades(&w, "factorium-orca"), 1);
+    assert_eq!(w.host.brew.lock().unwrap().installed["factorium-orca"], "0.3.0");
+}
+
+#[tokio::test]
+async fn a_host_that_cuts_the_backend_locally_does_not_tap_upgrade_it() {
+    let w = World::new();
+    checkout_cutting(&w, "rex", "sunfmin/tap/factorium-rex").await;
+    w.running_as(&w.app, "factorium");
+    {
+        let mut brew = w.host.brew.lock().unwrap();
+        brew.installed.insert("factorium-rex".into(), "0.1.0".into());
+        brew.tap.insert("factorium".into(), "0.1.0".into());
+        brew.tap.insert("factorium-rex".into(), "0.2.0".into());
+    }
+
+    let u = upgraded(&w).await;
+    assert_eq!(u["upgraded"], true, "{u}");
+    assert_eq!(brew_upgrades(&w, "factorium"), 1);
+    assert_eq!(brew_upgrades(&w, "factorium-rex"), 0, "local cut owns factorium-rex");
+    {
+        let brew = w.host.brew.lock().unwrap();
+        assert_eq!(brew.installed["factorium"], "0.1.0");
+        assert_eq!(brew.installed["factorium-rex"], "0.1.0");
+    }
+
+    // Cutting factorium locally as well leaves nothing for tap auto-upgrade.
+    checkout_cutting(&w, "factorium", "sunfmin/tap/factorium").await;
+    w.advance(60);
+    assert_eq!(w.tick().await.upgrade, None);
+    assert_eq!(brew_upgrades(&w, "factorium"), 1);
+    assert_eq!(brew_upgrades(&w, "factorium-rex"), 0);
+}
+
+#[tokio::test]
+async fn a_non_homebrew_backend_does_not_cause_upgrade_from_tap_to_fail() {
+    let w = World::new();
+    w.running_as(&w.app, "factorium");
+    w.app.settings_set_given(Some("backend"), Some("/usr/local/bin/custom-backend")).await.unwrap();
+    w.host.brew.lock().unwrap().tap.insert("factorium".into(), "0.1.0".into());
+
+    let u = upgraded(&w).await;
+    assert_eq!(u["upgraded"], true, "{u}");
+    assert!(u["failed"].is_null(), "{u}");
+    assert_eq!(w.finding("daemon:upgrade").await, None);
+    assert_eq!(w.host.brew.lock().unwrap().installed["factorium"], "0.1.0");
+    assert!(
+        !w.host
+            .brewed()
+            .iter()
+            .any(|b| b.contains("custom-backend") && (b.starts_with("upgrade") || b.starts_with("install"))),
+        "{:?}",
+        w.host.brewed()
+    );
+
+    // Cutting factorium locally with a non-Homebrew backend does nothing and records no failure.
+    checkout_cutting(&w, "factorium", "sunfmin/tap/factorium").await;
+    w.advance(60);
+    assert_eq!(w.tick().await.upgrade, None);
+    assert_eq!(w.finding("daemon:upgrade").await, None);
+}
