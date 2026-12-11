@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 26970,
-      "test_lines": 28539,
-      "tests": 920,
+      "test_lines": 28512,
+      "tests": 917,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16735,
+      "covered_lines": 16734,
       "uncovered_lines": 107
     }
   },
@@ -926,6 +926,24 @@
       "test": "factorium::scenarios::kept::a_discard_between_a_closed_start_s_record_and_its_last_look_leaves_the_worktree",
       "hash": "2b830b013e1db27e",
       "reason": "holds a discard between a closed start's record and its last look refused not_orphaned, the start then ending its worker; the other has the daemon die there"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::parked::a_worker_parked_behind_another_checkouts_issue_and_cut_goes_back_once_both_are_met",
+      "hash": "b8e44d4f8de619a4",
+      "reason": "Checks cross-checkout issue and @cut blockers progressively unblocking a parked worker only after cut; the mutants test checks no parked-worker behaviour."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::parked::a_worker_parked_behind_issues_of_its_checkout_goes_back_to_work_once_they_land",
+      "hash": "132f84e40e196bfc",
+      "reason": "Checks an escalated worker parked behind two same-checkout issues shrinking doctor waits_for progressively, naming both landings in one resume comment, and running no watch round."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::parked::a_worker_blocked_while_it_works_goes_back_when_it_waits_with_the_blocker_already_met",
+      "hash": "153a9218a72e6a5a",
+      "reason": "Checks a blocker landing while the worker is still working does not interrupt it and escalating afterwards resumes it on the next tick; doing only checks status shapes."
     }
   ],
   "kept_files": [
@@ -1037,8 +1055,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 338,
-      "test_seconds": 582.134
+      "uncovered_lines": 339,
+      "test_seconds": 567.963
     }
   }
 }

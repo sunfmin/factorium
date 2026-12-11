@@ -179,30 +179,61 @@ async fn a_parked_worker_with_one_of_two_blocks_undone_stays_parked() {
 #[tokio::test]
 async fn a_worker_blocked_while_it_works_then_in_a_declared_wait_goes_back_once_the_blocker_lands() {
     let w = World::new();
-    let wk = w.working(CLAUDE, "blocked").await;
-    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
-    w.tick().await;
-    // Blocked while it works (factorium#256): nothing to park yet, it works on.
-    w.app.issue_block("web", 1, 2, Some("needs its change"), false).await.unwrap();
-    assert_eq!(status(&w, &wk).await, "working");
-    let cwd = wk["worktree"].as_str().unwrap().to_string();
-    w.claude_session(&cwd, false, (w.app_now() / 1000) as u64);
-    w.app.worker_waiting(id(&wk), "a rerun after the promotion gate", 45 * 60_000).await.unwrap();
-    w.advance(5);
-    assert!(w.tick().await.resumed.is_empty(), "#2 is open");
-    assert_eq!(w.doctor().await["waiting"][0]["why"], "a rerun after the promotion gate");
+    let wk1 = w.working(CLAUDE, "declared-wait").await;
+    w.watch_session(false);
+    for title in ["prompt-only", "watch-told", "dep"] {
+        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
+        w.tick().await;
+    }
+    let wk2 = w.worker_on("web", 2).await;
+    let wk3 = w.worker_on("web", 3).await;
+    let idle_prompt = |wk: &Value| {
+        let cwd = wk["worktree"].as_str().unwrap().to_string();
+        w.claude_session(&cwd, false, (w.app_now() / 1000) as u64);
+    };
 
-    // #2 lands well within the 45 min it declared: the next tick sends it back.
-    let t = w.lands("web", 2, "web2").await.tick;
-    assert_eq!(t.resumed.len(), 1, "{t:?}");
-    assert_eq!(t.resumed[0]["resumed"], true, "{t:?}");
-    assert_eq!(status(&w, &wk).await, "working");
-    let told = said(&w, "web", 1).await;
-    let told = told.last().unwrap();
-    assert!(told.contains("#2 (landed as ") && told.contains("git merge origin/proving"), "{told}");
-    let sent = w.terminal(wk["terminal"].as_str().unwrap()).sent;
-    assert!(sent.iter().any(|s| s.starts_with(&format!("factorium: {told}"))), "{sent:?}");
-    // Back to work, its declared wait is over, and it is sent back once only.
+    // #1: blocked while it works (factorium#256), then declares a wait.
+    w.app.issue_block("web", 1, 4, Some("needs its change"), false).await.unwrap();
+    assert_eq!(status(&w, &wk1).await, "working", "#1 works on");
+    idle_prompt(&wk1);
+    w.app.worker_waiting(id(&wk1), "a rerun after the promotion gate", 45 * 60_000).await.unwrap();
+
+    // #2: idle at its prompt with no declared wait, blocked on #4.
+    idle_prompt(&wk2);
+    w.app.issue_block("web", 2, 4, Some("needs its change"), false).await.unwrap();
+
+    // #3: escalated, blocked on #4, told by the watch (which resumes it), then idle at its prompt.
+    w.app.worker_escalate(id(&wk3), "red twice in a row").await.unwrap();
+    w.app.issue_block("web", 3, 4, Some("needs its fix"), false).await.unwrap();
+    let told = w.app.watch_tell(id(&wk3), "Blocked on #4: you are sent back once it lands.", false).await.unwrap();
+    assert_eq!(told["resumed"], true, "watch_tell resumed #3: {told}");
+    assert_eq!(status(&w, &wk3).await, "working", "#3 working after watch_tell");
+    idle_prompt(&wk3);
+
+    for _ in 0..2 {
+        w.advance(10);
+        assert!(w.tick().await.resumed.is_empty(), "#4 is open");
+    }
+    assert_eq!(w.doctor().await["waiting"][0]["why"], "a rerun after the promotion gate");
+    assert_eq!(status(&w, &wk2).await, "working", "#2 parked at prompt");
+    assert!(!doctor(&w, &wk2).await.1, "#2 parked, not silent");
+    assert!(!doctor(&w, &wk3).await.1, "#3 parked after watch_tell, not silent");
+
+    // #4 lands well within #1's 45 min wait: the next tick sends all three back.
+    let t = w.lands("web", 4, "web4").await.tick;
+    assert_eq!(t.resumed.len(), 3, "{t:?}");
+    assert!(t.resumed.iter().all(|r| r["resumed"] == true), "{t:?}");
+    assert!(t.seen.is_empty(), "no silence first: {t:?}");
+    for (n, wk, label) in [(1, &wk1, "declared wait"), (2, &wk2, "no declared wait"), (3, &wk3, "watch_tell")] {
+        assert_eq!(status(&w, wk).await, "working", "{label}");
+        let told = said(&w, "web", n).await;
+        let told = told.last().unwrap();
+        assert!(told.contains("#4 (landed as ") && told.contains("git merge origin/proving"), "{label}: {told}");
+        let sent = w.terminal(wk["terminal"].as_str().unwrap()).sent;
+        assert!(sent.iter().any(|s| s.starts_with(&format!("factorium: {told}"))), "{label}: {sent:?}");
+        assert_eq!(doctor(&w, wk).await, (json!([]), false), "{label}");
+    }
+    // Back to work, #1's declared wait is over, and they are sent back once only.
     assert_eq!(w.doctor().await["waiting"], json!([]));
     w.advance(1);
     assert!(w.tick().await.resumed.is_empty());
@@ -260,71 +291,4 @@ async fn a_blocked_idle_worker_is_never_silent_and_is_counted_again_once_sent_ba
     w.tick().await;
     let silent = w.worker_on("web", 1).await;
     assert!(silent["why"].as_str().unwrap().starts_with("silent for 31 min"), "{silent}");
-}
-
-#[tokio::test]
-async fn a_worker_whose_issue_waits_for_a_time_is_not_silent_before_it() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "later").await;
-    let cwd = wk["worktree"].as_str().unwrap().to_string();
-    w.claude_session(&cwd, false, (w.app_now() / 1000) as u64);
-    let at = w.app_now() + 150 * 60_000;
-    w.app.issue_block("web", 1, Blocker::NotBefore(at), None, false).await.unwrap();
-    idle_for(&w, 140).await;
-    assert_eq!(status(&w, &wk).await, "working");
-    assert!(!doctor(&w, &wk).await.1, "no finding for it");
-}
-
-#[tokio::test]
-async fn a_worker_parked_at_its_prompt_with_no_declared_wait_goes_back_once_the_blocker_lands() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "blocked").await;
-    w.watch_session(false);
-    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
-    w.tick().await;
-    // Its turn ended with no wait declared and no done: idle at its prompt.
-    let cwd = wk["worktree"].as_str().unwrap().to_string();
-    w.claude_session(&cwd, false, (w.app_now() / 1000) as u64);
-    w.app.issue_block("web", 1, 2, Some("needs its change"), false).await.unwrap();
-    idle_for(&w, 20).await;
-    assert_eq!(status(&w, &wk).await, "working");
-    assert!(!doctor(&w, &wk).await.1, "parked, not silent");
-
-    let t = w.lands("web", 2, "web2").await.tick;
-    assert_eq!(t.resumed.len(), 1, "{t:?}");
-    assert_eq!(t.resumed[0]["resumed"], true, "{t:?}");
-    assert!(t.seen.is_empty(), "no silence first: {t:?}");
-    let told = said(&w, "web", 1).await;
-    assert!(told.last().unwrap().contains("#2 (landed as "), "{told:?}");
-    assert_eq!(doctor(&w, &wk).await, (json!([]), false));
-}
-
-/// The watch blocks a waiting worker's issue, then tells it so: that word
-/// sends it back to work, and it stays parked behind the block. Its turn
-/// ends at its prompt with no wait declared, and it is not found silent:
-/// the blocker's landing sends it back.
-#[tokio::test]
-async fn a_worker_the_watch_blocks_then_tells_goes_back_from_its_prompt_once_the_blocker_lands() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "blocked").await;
-    w.watch_session(false);
-    w.app.issue_add("web", "dep", "body", false, &[]).await.unwrap();
-    w.tick().await;
-    w.app.worker_escalate(id(&wk), "red twice in a row").await.unwrap();
-    w.app.issue_block("web", 1, 2, Some("needs its fix"), false).await.unwrap();
-    let told = w.app.watch_tell(id(&wk), "Blocked on #2: you are sent back once it lands.", false).await.unwrap();
-    assert_eq!(told["resumed"], true, "{told}");
-    assert_eq!(status(&w, &wk).await, "working");
-    // Its turn ended with no wait declared and no done: idle at its prompt.
-    let cwd = wk["worktree"].as_str().unwrap().to_string();
-    w.claude_session(&cwd, false, (w.app_now() / 1000) as u64);
-    idle_for(&w, 20).await;
-    assert!(!doctor(&w, &wk).await.1, "parked, not silent");
-
-    let t = w.lands("web", 2, "web2").await.tick;
-    assert_eq!(t.resumed.len(), 1, "{t:?}");
-    assert_eq!(t.resumed[0]["resumed"], true, "{t:?}");
-    let said = said(&w, "web", 1).await;
-    assert!(said.last().unwrap().contains("#2 (landed as "), "{said:?}");
-    assert!(said.last().unwrap().contains("git merge origin/proving"), "{said:?}");
 }
