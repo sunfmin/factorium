@@ -149,14 +149,14 @@ fn push_ends_within_its_tick(w: &World, gates: &Path) {
     hold_tick(w.host.clone(), held);
 }
 
-/// A `pre-receive` hook writing to `pid` the pid of the `git push` that updates main: the first
-/// of its ancestors whose command line pushes.
+/// A `pre-receive` hook writing to `pid` the pid of the `git push` that updates main: the one
+/// whose command line pushes the commit main is to take.
 fn push_of_main(pid: &Path) -> String {
     let pid = pid.display();
     format!(
-        "#!/bin/sh\nwhile read old new ref; do [ \"$ref\" = refs/heads/main ] || continue; p=$PPID; i=0; \
-         while [ $i -lt 8 ]; do case \"$(ps -o args= -p $p)\" in *' push '*) echo $p > {pid}.new; \
-         mv {pid}.new {pid}; break;; esac; p=$(ps -o ppid= -p $p | tr -d ' '); i=$((i+1)); done; done\n"
+        "#!/bin/sh\nnew=$(grep ' refs/heads/main$' | cut -d' ' -f2)\n[ -n \"$new\" ] || exit 0\n\
+         ps -axo pid=,args= | grep -F -- 'push --quiet' | grep -F \"$new:refs/heads/main\" | \
+         awk '{{print $1; exit}}' > {pid}.new\nmv {pid}.new {pid}\n"
     )
 }
 
