@@ -1,0 +1,40 @@
+{
+  "tree": "16188db64d31d5d907313eeaa4509f6021007461+d1fba762150c532c",
+  "picker": "codex:01a26569-65e6-7373-be79-a0ae137db6f3:default",
+  "author": "claude-code:43a90f23-62f9-5282-abd1-5cc3a410a68d:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:690:44: replace - with + in App::run_steps",
+        "why": "The routing scenario checks that `--timeout` is present, so adding the current time to the deadline could pass while sending a much larger timeout.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/backend.rs:337:45: replace && with || in Backend<'a>::parse_terminal_run",
+        "why": "A backend killed by a signal after writing a diagnostic can have no exit code, and the existing non-JSON error case uses an explicit exit code.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/backend.rs:338:27: delete ! in Backend<'a>::parse_terminal_run",
+        "why": "Both cancellation cases expect empty output, so reversing which stream is selected could pass while losing partial stdout from an interrupted backend.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/shell.rs:121:36: delete ! in run",
+        "why": "Inverting the filter discards CPU accounting for ordinary local runs, and the added local-run assertions check only success and output.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:347:34: replace && with || in <impl Programs for System>::run_session",
+        "why": "An uncancelled subprocess with a nonzero exit would set `Said.ok` to true, and the backend parser derives success without reading that flag.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 218
+}
