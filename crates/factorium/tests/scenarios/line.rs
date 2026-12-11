@@ -271,11 +271,7 @@ async fn a_cut_that_ended_after_its_version_commit_and_tag_leaves_the_next_one_i
     let failed = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
     assert_eq!(failed["version"], "v0.1.0", "{failed}");
     assert!(failed["failed"].is_string(), "{failed}");
-    assert!(w.git(&w.dir.join("remotes/web.git"), &["rev-parse", "v0.1.0"]).is_err(), "origin took its tag back");
-    // The checkout holds the tag origin no longer has, as it did before a fetch dropped it.
-    if w.git(&checkout, &["rev-parse", "v0.1.0"]).is_err() {
-        w.git(&checkout, &["tag", "v0.1.0", "HEAD"]).unwrap();
-    }
+    assert!(w.git(&checkout, &["rev-parse", "v0.1.0"]).is_ok(), "the checkout kept the tag origin no longer has");
     // The fix lands and is promoted: the next cut is v0.1.0 again, in its commit and its tag.
     w.push_by_hand("web", "proving", "factorium.toml", &toml(commit));
     w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();

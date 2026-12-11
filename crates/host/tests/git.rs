@@ -107,7 +107,7 @@ fn what_git_answers_of_fixed_commits_is_asked_once() {
 }
 
 #[test]
-fn a_fetch_with_tags_refused_fetches_the_branch_and_its_version_tags_without_them() {
+fn a_fetch_with_tags_refused_fetches_the_branch_without_them() {
     let (home, dir) = scratch("fetch");
     let origin = Git::new(&home, dir.join("origin"));
     origin.init("one").unwrap();
@@ -129,9 +129,14 @@ fn a_fetch_with_tags_refused_fetches_the_branch_and_its_version_tags_without_the
     here.run(&["tag", "v9", &one]).unwrap();
     assert_eq!(here.fetch(&branch).unwrap(), two);
     assert_eq!(here.sha("refs/tags/release").unwrap(), one, "its tag left as it was");
-    // Its version tags made origin's: moved, fetched, and one origin lacks dropped.
+    assert_eq!(here.sha("refs/tags/v9").unwrap(), one, "a fetch drops no tag of this repo's");
+    // Its version tags made origin's as they are read, with no fetch: moved, fetched, and one origin lacks dropped.
+    let mut tags = Vec::new();
+    let read = ran(&home, || tags = here.version_tags().unwrap());
+    assert_eq!(tags, ["v2", "v1"]);
+    assert!(!read.iter().any(|c| c == "fetch"), "no fetch: {read:?}");
     assert_eq!((here.sha("refs/tags/v1").unwrap(), here.sha("refs/tags/v2").unwrap()), (two.clone(), two));
-    assert_eq!(here.version_tags().unwrap(), ["v2", "v1"]);
+    assert!(here.sha("refs/tags/v9").is_err());
     let fetched = ran(&home, || assert!(here.fetch("none").is_err(), "origin has no such branch"));
     assert_eq!(fetched.iter().filter(|c| *c == "fetch").count(), 1, "not again without tags: {fetched:?}");
     std::fs::remove_dir_all(&dir).unwrap();
