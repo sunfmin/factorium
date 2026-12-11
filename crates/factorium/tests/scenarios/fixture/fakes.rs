@@ -183,8 +183,9 @@ fn error_saying(code: &str, message: &str) -> Said {
     said(false, json!({ "id": Uuid::now_v7().to_string(), "ok": false, "error": { "code": code, "message": message } }))
 }
 
-/// How many paths Orca tries for a worktree's name, `<name>` then `<name>-2` up, before it refuses.
-pub const ORCA_NAMES: u32 = 100;
+/// How many paths the stand-in Orca tries for a worktree's name, `<name>` then `<name>-2` up,
+/// before it refuses (kept small so `names_taken` does not spawn 100 `git check-ignore` calls per sweep).
+pub const ORCA_NAMES: u32 = 10;
 
 /// The value after `--name` in `args`.
 fn flag<'a>(args: &[&'a str], name: &str) -> &'a str {
@@ -437,13 +438,16 @@ impl FakeOrca {
                     .collect();
                 let free = |n: u32| {
                     let s = if n == 1 { String::new() } else { format!("-{n}") };
+                    if root.join("worktrees").join(format!("{slug}{s}")).exists() {
+                        return None;
+                    }
                     let taken = git_of(
                         root,
                         &repo,
                         &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}{s}", flag(args, "--branch"))],
                     )
                     .is_ok();
-                    (!root.join("worktrees").join(format!("{slug}{s}")).exists() && !taken).then_some(s)
+                    (!taken).then_some(s)
                 };
                 let Some(suffix) = (1..=ORCA_NAMES).find_map(free) else {
                     let message = format!(

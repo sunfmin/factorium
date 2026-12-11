@@ -69,7 +69,12 @@ async fn a_version_from_the_tap_that_fails_its_proof_leaves_the_old_one_running_
     w.next_binary("factorium", NEEDS_NEWER);
     w.host.brew.lock().unwrap().tap.insert("factorium".into(), "0.1.0".into());
     upgraded(&w).await;
-    assert_eq!(restart(&w).await, None, "the old one runs on");
+    let begun = std::time::Instant::now();
+    while w.finding("daemon:refused:0.1.0").await.is_none() {
+        assert!(begun.elapsed() < STUCK, "the refusal is recorded");
+        assert_eq!(w.tick().await.restart, None, "the old one runs on");
+        tokio::time::sleep(LOOK).await;
+    }
     let found = w.finding("daemon:refused:0.1.0").await.expect("the refusal is a finding");
     let what = found["what"].as_str().unwrap();
     assert!(what.contains("factorium 0.1.0") && what.contains("no such column: handed_back"), "{what}");
@@ -228,6 +233,6 @@ async fn an_installed_binary_taken_while_the_daemon_runs_is_installed_again_the_
     assert!(w.host.brewed().iter().any(|b| b == "install web"), "{:?}", w.host.brewed());
     assert!(link.is_file(), "{} is there again", link.display());
     assert!(w.dir.join("brew/bin/factorium").is_file(), "PATH finds it again");
-    assert_eq!(restart(&w).await, None, "the version it runs: no swap");
+    assert_eq!(w.tick().await.restart, None, "the version it runs: no swap");
     assert_eq!(w.tick().await.upgrade, None, "once there, nothing more");
 }
