@@ -1,0 +1,33 @@
+{
+  "tip": "16188db64d31d5d907313eeaa4509f6021007461",
+  "from": "eef696149c02b908d4bded24ef75d9b96ea69abe",
+  "pool": 46,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/shell.rs:134:5: replace wait_session -> (Option<(ExitStatus, u64)>, bool, bool) with (Some((Default::default(), 1)), false, false)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:675:9: replace App::run_steps -> Answer<Running> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/shell.rs:347:27: delete ! in <impl Programs for System>::run_session",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:306:9: replace <impl Programs for System>::run_within -> Option<Said> with Some(Default::default())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:262:9: replace Programs::run_session -> SessionRan with Default::default()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/shell.rs:134:5: replace wait_session -> (Option<(ExitStatus, u64)>, bool, bool) with (Some((Default::default(), 1)), true, true)",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
