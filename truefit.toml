@@ -2316,3 +2316,11 @@ name = "person-only-starts-no-round"
 says = "What only a person can clear starts no round."
 source = "docs/adr/0069-a-goal-is-kept-in-factorium-and-done-when-installed.md:31"
 check = ["test what_waits_for_the_owner_is_an_ask_of_the_goal_and_holds_what_waits_for_it"]
+
+[[promise]]
+name = "work-dir-set-aside-into-trash-free-at-once"
+says = "A job's end in a tick only sets its work dir aside: caches moved out, then renamed into the data directory's `trash` (same volume), its path free at once."
+source = "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:33"
+check = ["test a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_go_on, a_work_dir_whose_delete_fails_is_left_in_the_trash_and_the_sweep_deletes_it"]
+why = "setting aside runs synchronously inside one tick under the daemon's lock (atomic rename on the same volume), freeing the path before the tick spawns the beside-the-ticks removal or starts the next job"
+why_forever = true
