@@ -103,18 +103,18 @@ async fn done_while_it_runs(w: &World, first: u64, titles: &[&str]) {
 }
 
 /// Ticks, each a minute on, until `n` landings of web landed: what each landed, in order. Each
-/// landing's fast gate runs beside the ticks, and the next tick finishes it.
+/// landing's fast gate runs beside the ticks, and the next tick finishes it. Past [`STUCK`] it
+/// fails saying what each tick did and the events since.
 async fn land_while_it_runs(w: &World, n: usize) -> Vec<Value> {
-    let mut landed = Vec::new();
-    tokio::time::timeout(STUCK, async {
+    let (mut landed, said) = (Vec::new(), w.said());
+    w.bounded_said(&format!("{n} landings while the move runs"), &said, async {
         while landed.len() < n {
             w.advance(1);
-            landed.extend(w.tick_alone().await.landed.into_iter().filter(|l| l["landed"].is_string()));
+            landed.extend(w.tick_said(&said).await.landed.into_iter().filter(|l| l["landed"].is_string()));
             tokio::time::sleep(LOOK).await;
         }
     })
-    .await
-    .unwrap_or_else(|_| panic!("{n} land while the move runs: {landed:?}"));
+    .await;
     landed
 }
 
