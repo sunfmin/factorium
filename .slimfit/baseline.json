@@ -1150,6 +1150,14 @@
       "commits_90d": 41,
       "commits_total": 41,
       "reason": "Already deep: one aggregate (Lines/Line/LineEvent) with its 7 commands, its single due-check entry (Line::due, Line::landings, Line::owed), its own doctor stall findings (stalls, placed here by factorium#715 so each concept owns its findings), and pure queries (landings, next_version, look, why). Its 41 commits are new line rules landed in this one home (outside-moved base merge/cut, mutants listing failure, typed Phase/InFlight, goal cut-time fold); no pass-throughs, and no tests reach past the interface (crates/domain has test = false, ADR 0032). Splitting commands or stalls out would scatter one aggregate's state without deepening."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/worker.rs",
+      "prod_lines": 505,
+      "commits_90d": 40,
+      "commits_total": 40,
+      "reason": "Already deep: one aggregate (Workers/Worker/WorkerEvent) with WorkerEvent::standing as the single source of status transitions for both evolve and tracker rows, and concise on_worker! commands sharing live/landing/all_seen/only guards. Its 42 commits are worker lifecycle rules landed in their one home (backend field ADR 0070, owed comments on hand-in, NoteDoneRefused factorium#737, parked worker rules #661/#434, session home #545, and prior deepenings #297/#403/#443). No pass-throughs, no tests past the interface (crates/domain has test = false, ADR 0032); splitting commands or event variants would scatter one aggregate without hiding complexity."
     }
   ],
   "kept_mutants": [
