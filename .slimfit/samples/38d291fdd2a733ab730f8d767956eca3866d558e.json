@@ -1,0 +1,25 @@
+{
+  "tip": "38d291fdd2a733ab730f8d767956eca3866d558e",
+  "from": "43b88961085a98e94097c97db5e3f8f9f0ec615d",
+  "pool": 4,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/workdir.rs:165:9: replace Dirs::make -> Answer<Git> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:165:9: replace Dirs::make -> Answer<Git> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:165:9: replace Dirs::make -> Answer<Git> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:165:9: replace Dirs::make -> Answer<Git> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

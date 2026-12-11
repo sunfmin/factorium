@@ -1,0 +1,27 @@
+{
+  "tree": "38d291fdd2a733ab730f8d767956eca3866d558e+d1fba762150c532c",
+  "picker": "codex:01a26782-305d-7781-b925-0f7eeffb66dd:default",
+  "author": "claude-code:a5dd5f8d-fc84-5f7f-9fbe-56b2e5d41866:opus",
+  "none": "The only fully named candidate replaces a generic error conversion and misses the stale-branch cleanup added by this diff. The grouped candidate names were unavailable.",
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/admission.rs:266: orca_failing_to_answer_is_no_gone_terminal",
+      "crates/factorium/tests/scenarios/admission.rs:279: a_terminal_orca_no_longer_knows_is_gone",
+      "crates/factorium/tests/scenarios/daemon.rs:907: watching_ten_workers_whose_screens_orca_reads_slowly_takes_one_read_and_one_past_the_limit_has_no_verdict",
+      "crates/factorium/tests/scenarios/on.rs:500: a_role_change_under_seven_busy_workers_adds_no_orca_window_to_the_tick_and_each_is_typed_once",
+      "crates/factorium/tests/scenarios/on.rs:549: a_held_message_tried_again_adds_no_orca_window_to_watching_workers",
+      "crates/factorium/tests/scenarios/outbox.rs:91: told_now_while_idle_with_a_shell_in_the_background_the_message_is_submitted_though_orca_never_sees_it_idle",
+      "crates/factorium/tests/scenarios/outbox.rs:209: told_now_when_orca_refuses_once_the_key_went_whoever_asked_hears_the_turn_was_stopped_and_nothing_is_retyped",
+      "crates/factorium/tests/scenarios/path.rs:560: a_closed_issue_s_worktree_is_removed_through_orca_even_once_gone_from_disk",
+      "crates/factorium/tests/scenarios/path.rs:569: orca_refusing_to_remove_a_worktree_is_an_error_and_the_worktree_stays",
+      "crates/factorium/tests/scenarios/terminals.rs:176: a_close_orca_ignores_is_recorded_and_named_by_doctor",
+      "crates/factorium/tests/scenarios/terminals.rs:200: a_close_orca_refuses_is_recorded_and_named_by_doctor",
+      "crates/factorium/tests/scenarios/terminals.rs:266: a_worker_that_ends_leaves_no_tab_or_resume_record_in_its_worktree",
+      "crates/factorium/tests/scenarios/terminals.rs:276: a_terminal_lost_in_a_reboot_leaves_no_tab_beside_the_next_attempt",
+      "crates/factorium/tests/scenarios/terminals.rs:292: an_attempt_resuming_a_worktree_clears_the_tabs_an_earlier_one_left",
+      "crates/factorium/tests/scenarios/watch.rs:172: while_orca_gives_no_answer_the_watch_ends_no_worker_and_starts_no_second_session",
+      "crates/factorium/tests/scenarios/watch.rs:261: a_tell_orca_saw_no_turn_for_is_submitted_when_claude_code_s_session_took_it"
+    ]
+  },
+  "added_lines": 1
+}
