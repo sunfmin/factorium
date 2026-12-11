@@ -12,6 +12,7 @@
     "held": "an urgent issue",
     "moved": 1100,
     "awaited": { "number": 5, "at": 1200 },
-    "unlisted": { "from": "b1", "tip": "b2", "at": 1300, "fault": "turtles is needed, found none", "fix": "install turtles" }
+    "unlisted": { "from": "b1", "tip": "b2", "at": 1300, "fault": "turtles is needed, found none", "fix": "install turtles" },
+    "merging": "m1"
   }
 }
