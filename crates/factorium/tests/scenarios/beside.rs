@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use factorium::Tick;
 
-use crate::fixture::{LOOK, STUCK, World, link_bin, until_file, worker};
+use crate::fixture::{FakeHost, LOOK, STUCK, World, link_bin, until_file, worker};
 
 /// `web`, whose proving declares `toml` (`{long}` a command that holds until
 /// `dir/release`), and a kit; #1 done with a change. Answers #1's worker.
@@ -134,12 +134,87 @@ async fn queued_of_web(w: &World) -> Vec<String> {
     w.queued().await.into_iter().filter(|q| q.ends_with(" web")).collect()
 }
 
+/// Holds each tick that starts web's push of main until that push's `git` ended, as a loaded
+/// host's tick may run on that long: the same tick then finds it ended, records the promotion
+/// and starts the next (factorium#846). `gates`: where each promotion's slow gate wrote its work
+/// dir. That dir set aside, its push was started: the clock read after, on the tick's thread,
+/// waits for the push web's origin names ([`push_of_main`]) to be gone.
+fn push_ends_within_its_tick(w: &World, gates: &Path) {
+    let pid = w.dir.join("push-of-main");
+    let hook = w.dir.join("remotes/web.git/hooks/pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, push_of_main(&pid)).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let held = Held { thread: std::thread::current().id(), gates: gates.into(), pid, pushed: 0 };
+    hold_tick(w.host.clone(), held);
+}
+
+/// A `pre-receive` hook writing to `pid` the pid of the `git push` that updates main: the first
+/// of its ancestors whose command line pushes.
+fn push_of_main(pid: &Path) -> String {
+    let pid = pid.display();
+    format!(
+        "#!/bin/sh\nwhile read old new ref; do [ \"$ref\" = refs/heads/main ] || continue; p=$PPID; i=0; \
+         while [ $i -lt 8 ]; do case \"$(ps -o args= -p $p)\" in *' push '*) echo $p > {pid}.new; \
+         mv {pid}.new {pid}; break;; esac; p=$(ps -o ppid= -p $p | tr -d ' '); i=$((i+1)); done; done\n"
+    )
+}
+
+/// What [`hold_tick`] holds the tick's `thread` for: the promotions' work dirs listed in `gates`
+/// past the first `pushed`, whose pushes `pid` names in turn.
+struct Held {
+    thread: std::thread::ThreadId,
+    gates: std::path::PathBuf,
+    pid: std::path::PathBuf,
+    pushed: usize,
+}
+
+/// Armed on each clock read: on the tick's thread, once the next promotion's work dir is set
+/// aside, waits for its push to be named and then gone (reaped: its `git` answered).
+fn hold_tick(host: std::sync::Arc<FakeHost>, mut held: Held) {
+    let again = host.clone();
+    *host.while_submitting.lock().unwrap() = Some(Box::new(move || {
+        let gates = std::fs::read_to_string(&held.gates).unwrap_or_default();
+        let next = gates.lines().nth(held.pushed).filter(|d| !Path::new(d).exists());
+        if std::thread::current().id() == held.thread && next.is_some() {
+            let start = std::time::Instant::now();
+            let within = || assert!(start.elapsed() < STUCK, "the push of main is named and ends");
+            let push = loop {
+                match std::fs::read_to_string(&held.pid) {
+                    Ok(p) => break p.trim().to_string(),
+                    Err(_) => within(),
+                }
+            };
+            while std::process::Command::new("kill").args(["-0", &push]).status().unwrap().success() {
+                within();
+            }
+            std::fs::remove_file(&held.pid).unwrap();
+            held.pushed += 1;
+        }
+        hold_tick(again, held);
+    }));
+}
+
 #[tokio::test]
 async fn while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read() {
+    promotes_beside_the_ticks(false).await;
+}
+
+/// As a loaded host may: the tick that starts the promotion's push records it and starts the
+/// next one's.
+#[tokio::test]
+async fn while_a_promotions_slow_gate_runs_and_the_tick_that_pushes_it_records_it_the_base_moves_to_the_tip_it_read() {
+    promotes_beside_the_ticks(true).await;
+}
+
+/// A worker starts and lands while a promotion's slow gate runs, and the base moves to the tip
+/// it read; `pushed_within`: its push ends within the tick that starts it
+/// ([`push_ends_within_its_tick`]).
+async fn promotes_beside_the_ticks(pushed_within: bool) {
     let w = World::new();
-    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    let (dir, g, gates) = (w.dir.join("long"), w.dir.join("gate"), w.dir.join("gates"));
     // #2's promotion holds in its own `g`, so the ticks that record #1's cannot also end it.
-    let slow = format!("if test -e b; then {}; else {{long}}; fi", w.holds(&g));
+    let slow = format!("pwd >> {}; if test -e b; then {}; else {{long}}; fi", gates.display(), w.holds(&g));
     declares(&w, &dir, &format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n")).await;
     let main = w.remote_tip("web", "main");
     let t = lands_alone(&w).await;
@@ -154,6 +229,9 @@ async fn while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_bas
     assert_eq!(w.remote_tip("web", "proving"), two);
     assert_eq!(w.remote_tip("web", "main"), main, "the base waits for the slow gate");
     assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "no second promotion of web starts beside it");
+    if pushed_within {
+        push_ends_within_its_tick(&w, &gates);
+    }
     let lines = ends(&w, &dir, "Promoted", Some(&g)).await;
     assert!(lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == read.as_str()), "{lines:?}");
     assert_eq!(w.remote_tip("web", "main"), read, "the base moves to the tip it read, not past it");
