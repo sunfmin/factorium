@@ -344,7 +344,7 @@ impl App {
         let git = self.host.git(&c.path);
         // Past when it falls due, the move goes ahead of workers' waiting heavy entries.
         let bound_at = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
-        match l.due(mv, &look, || self.fetched(c, &git, &c.proving))? {
+        match l.due(mv, &look, || self.tips(c, &git))? {
             // A failed cut whose steps hold now is made, without a new cut.
             Err(NotDue::CutFailed { version, why, retry_at }) => {
                 let read = self.cut_read_back(c, &version).await?;
@@ -486,11 +486,11 @@ impl App {
         if !git.is_ancestor(&base, &tip) {
             let records = crate::declared_at(&here, &tip)?.gate.regenerated;
             let message = format!("Merge {} (moved outside factorium, {}) into {}", c.base, &base[..7], c.proving);
+            let commits = git.commits(&tip, &base).map_err(fail("git"))?;
+            let of = line::Merged { base: base.clone(), onto: tip.clone(), commits };
             match here.merge(&base, &message, &records) {
                 Ok((sha, regenerated)) => {
                     stack::keep_verdicts(&here, &base, &regenerated)?;
-                    let commits = git.commits(&tip, &base).map_err(fail("git"))?;
-                    let of = line::Merged { base: base.clone(), onto: tip.clone(), commits };
                     (rev, merged, gating) = (sha, Some(MergedBase { merged: of, regenerated, message }), Gating::Full);
                 }
                 Err(e) => {
@@ -500,7 +500,7 @@ impl App {
                         c.proving
                     );
                     let (checkout, gated, red) = (c.name.clone(), Gating::Full.said(), Some(why.clone()));
-                    let promotion = line::Promotion { checkout, tip, base, red, gated, by_hand, merged: None };
+                    let promotion = line::Promotion { checkout, tip, base, red, gated, by_hand, merged: Some(of) };
                     self.submit::<line::Promote>(promotion).await?;
                     return Ok(Ok(json!({ "promotion": c.name, "red": why })));
                 }

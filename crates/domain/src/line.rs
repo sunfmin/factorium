@@ -17,12 +17,17 @@ use crate::watch::Found;
 use crate::worker::Status;
 use crate::{command, line_id, no};
 
+/// A landing, or a base moved outside factorium that a promotion merged with nothing landed
+/// (number [`OUTSIDE`]): it is owed a cut as a landing promoted is.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Landing {
     pub number: u64,
     pub commit: String,
     pub at: i64,
 }
+
+/// The number of no issue: an uncut [`Landing`] that is a base moved outside factorium.
+pub const OUTSIDE: u64 = 0;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Line {
@@ -139,8 +144,12 @@ impl Line {
                 // of a base moved outside the line does not hold (a landing merged onto it
                 // already lands as it), up to the proving tip it was merged onto.
                 let held = |c: &str| s.unpromoted.iter().position(|l| l.commit == c);
-                let n = held(&tip).or_else(|| merged.and_then(|m| held(&m.onto)));
+                let n = held(&tip).or_else(|| merged.as_ref().and_then(|m| held(&m.onto)));
                 let n = n.map_or(s.unpromoted.len(), |i| i + 1);
+                // A merge that promotes no landing is owed its cut on its own.
+                if n == 0 && merged.is_some() {
+                    s.uncut.push(Landing { number: OUTSIDE, commit: tip.clone(), at });
+                }
                 s.uncut.extend(s.unpromoted.drain(..n));
                 // A newer commit on the base may hold the fix: its cut is owed again.
                 if s.cut_failed.as_ref().is_some_and(|f| f.commit.as_ref() != Some(&tip)) {
@@ -230,6 +239,14 @@ pub enum Phase {
     Pushing,
     /// A cut's tag, install and proof.
     Finishing,
+}
+
+/// The tips a promotion is judged on, as last fetched: proving's, and whether the base moved
+/// outside factorium (it is no ancestor of proving's).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tips {
+    pub proving: String,
+    pub base_moved: bool,
 }
 
 /// What is due: the move, and for a promotion the proving tip it was judged on.
@@ -351,19 +368,25 @@ impl Line {
         Some(Owed { since, bound, due_at, now })
     }
 
-    /// Whether `mv` is due now, or why not, in one call. `tip` reads the
-    /// proving tip: it is called only for a promotion due on everything
-    /// else, which is then judged on that tip, and its error is passed up
-    /// as it is.
+    /// Whether `mv` is due now, or why not, in one call. `tips` reads the
+    /// tips: it is called only for a promotion due on everything else, or
+    /// owing nothing landed, which is then judged on the proving tip, and
+    /// its error is passed up as it is. A base moved outside factorium is
+    /// something to promote on its own: with nothing landed, its promotion
+    /// is due at once, busy or not.
     pub fn due<E>(
         &self,
         mv: Move,
         look: &Look,
-        tip: impl FnOnce() -> Result<String, E>,
+        tips: impl FnOnce() -> Result<Tips, E>,
     ) -> Result<Result<Due, NotDue>, E> {
         match mv {
             Move::Promote => match self.promotable(look) {
-                Ok(()) => Ok(self.on_tip(look, tip()?)),
+                Ok(()) => Ok(self.on_tip(look, tips()?.proving)),
+                Err(NotDue::NothingToPromote) => match tips()? {
+                    Tips { proving, base_moved: true } => Ok(self.on_tip(look, proving)),
+                    _ => Ok(Err(NotDue::NothingToPromote)),
+                },
                 Err(why) => Ok(Err(why)),
             },
             Move::Cut => Ok(self.cut(look)),
@@ -537,14 +560,18 @@ pub struct Promotion {
     /// Asked for by hand.
     #[serde(default)]
     pub by_hand: bool,
-    /// The base moved outside factorium, merged onto the proving tip: `tip` is that merge.
+    /// The base moved outside factorium, merged onto the proving tip: `tip` is that merge; or,
+    /// red as it does not merge, the proving tip.
     #[serde(default)]
     pub merged: Option<Merged>,
 }
 
 command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s, p, now| {
-    if s.unpromoted.is_empty() {
-        return no("nothing_to_promote", "nothing landed since the last promotion");
+    if s.unpromoted.is_empty() && p.merged.is_none() {
+        return no(
+            "nothing_to_promote",
+            "nothing landed since the last promotion, and no base moved outside factorium",
+        );
     }
     Ok(vec![match p.red.clone() {
         // A merge's red is the proving tip's: it stays red until proving moves.

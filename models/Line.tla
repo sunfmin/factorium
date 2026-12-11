@@ -383,13 +383,14 @@ Refused(p) == IF p = CLI THEN UNCHANGED failing ELSE failing' = TRUE
 \* What a promotion's steps leave as it was.
 PromKeeps == UNCHANGED <<outside, status, asks, dones, closed, stack, push, cutting, told, ends>>
 
-\* Line::promotable, Line::on_tip: something landed since the last
-\* promotion, on a tip not red (by hand: whatever the tip); then the lock
-\* (`Running::take`: none while another runs), then the base fetched.
+\* Line::promotable, Line::due, Line::on_tip: something landed since the
+\* last promotion, or the base moved outside factorium (it is no ancestor of
+\* the proving tip), on a tip not red (by hand: whatever the tip); then the
+\* lock (`Running::take`: none while another runs), then the base fetched.
 PromRead(p) ==
     /\ p \in Daemons => ~InTick(p)
     /\ promotion[p].pc = "idle"
-    /\ unpromoted # <<>>
+    /\ unpromoted # <<>> \/ (~Ancestor(base, proving) /\ Bug # "outside_alone")
     /\ p # CLI => red # proving
     /\ lock = "" \/ Bug = "no_lock"
     /\ lock' = p
@@ -400,8 +401,10 @@ PromRead(p) ==
 
 \* The red of the proving tip it read, recorded (line.promote,
 \* PromotionRed), and the promotion ends: it stays red until proving moves.
+\* Refused with nothing landed, but of a base moved outside.
 PromRed(p) == /\ Release(p)
-              /\ IF unpromoted = <<>> THEN Refused(p) /\ UNCHANGED red
+              /\ IF unpromoted = <<>> /\ Ancestor(promotion[p].base, promotion[p].from)
+                 THEN Refused(p) /\ UNCHANGED red
                  ELSE red' = promotion[p].from /\ UNCHANGED failing
 
 \* App::merge_base: a base that is not an ancestor of the tip moved outside
@@ -468,7 +471,8 @@ PromPush(p) ==
 
 \* line.promote (Promoted): every landing up to the tip is promoted with
 \* it (a merge of a base moved outside the line does not hold: up to the
-\* tip it was merged onto); nothing landed since the last promotion is refused.
+\* tip it was merged onto); a merge that promotes no landing is owed a cut
+\* of its own; nothing landed since the last promotion, and no merge, is refused.
 PromRecord(p) ==
     LET r == promotion[p]
         Pos(c) == CHOOSE i \in DOMAIN unpromoted : unpromoted[i] = c
@@ -478,9 +482,9 @@ PromRecord(p) ==
     IN
     /\ r.pc = "pushed"
     /\ Release(p)
-    /\ IF unpromoted = <<>>
+    /\ IF unpromoted = <<>> /\ r.tip = r.from
        THEN Refused(p) /\ UNCHANGED <<unpromoted, uncut, promoted, red>>
-       ELSE /\ uncut' = uncut \o SubSeq(unpromoted, 1, n)
+       ELSE /\ uncut' = uncut \o SubSeq(unpromoted, 1, n) \o (IF n = 0 THEN <<r.tip>> ELSE <<>>)
             /\ unpromoted' = SubSeq(unpromoted, n + 1, Len(unpromoted))
             /\ promoted' = r.tip /\ red' = None
             /\ UNCHANGED failing
@@ -643,6 +647,15 @@ LandedCloses == \A w \in Workers : OnProving(w) ~> (w \in closed)
 PromotedCut == \A w \in Workers :
     (w \in Range(base)) ~> ((\E c \in cuts : w \in Range(c)) \/ red # None \/ failing)
 
+\* A base moved outside factorium is in a cut, or the proving tip is red, or
+\* the tick fails, whether or not anything landed since (ADR 0034). Not
+\* where a push's answer is lost or a process dies: a promotion whose proving
+\* push took the merge and whose base push then did not leaves nothing landed
+\* and the base behind proving, so its cut waits for the next landing's
+\* promotion.
+OutsideCut == <>(lost > 0 \/ deaths > 0) \/
+    ((outside # None) ~> ((\E c \in cuts : Ancestor(outside, c)) \/ red # None \/ failing))
+
 \* The broken variants, each of the code as it could break, and the
 \* property it breaks (`./models/line.sh broken`).
 BrokenVariants == [
@@ -659,6 +672,7 @@ BrokenVariants == [
     unswept        |-> "LandedCloses",       \* no tick closes an issue its landed worker holds
     cut_clears     |-> "PromotedCut",        \* a cut records every promotion cut, one made while it ran too
     no_base_lease  |-> "OutsideKept",        \* the base pushed requiring no tip: a move outside is lost
-    merge_ungated  |-> "ProvingOnlyGated"    \* a base merged onto the tip is pushed to proving, its fast gate unrecorded
+    merge_ungated  |-> "ProvingOnlyGated",   \* a base merged onto the tip is pushed to proving, its fast gate unrecorded
+    outside_alone  |-> "OutsideCut"          \* a base moved outside is promoted only once something lands
 ]
 =============================================================================

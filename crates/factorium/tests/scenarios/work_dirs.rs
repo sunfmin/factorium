@@ -296,7 +296,7 @@ async fn idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start()
     for c in ["api", "web"] {
         let path = w.checkout(c).await;
         let _ = std::fs::remove_dir_all(w.dir.join("by-hand"));
-        w.push_by_hand(c, "main", "factorium.toml", "[idle]\nsteps = [\"true\"]\nevery = 3600\nlimit = 60\n");
+        w.land_by_hand(c, "factorium.toml", "[idle]\nsteps = [\"true\"]\nevery = 3600\nlimit = 60\n");
         w.git(&path, &["fetch", "-q", "origin"]).unwrap();
     }
     w.names_taken("idle-api");

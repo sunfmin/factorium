@@ -22,7 +22,10 @@ fn pin(w: &World, app: &Path, url: &str, rev: &str) {
 /// Commits `file` on lib's base and pushes it, as a promotion would; answers the new tip.
 fn moves(w: &World, lib: &Path, file: &str) -> String {
     w.commit(lib, file, file);
-    w.git(lib, &["push", "-q", "origin", "HEAD:refs/heads/main"]).unwrap();
+    // As landed: proving holds it too, so no promotion merges it.
+    for branch in ["main", "proving"] {
+        w.git(lib, &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")]).unwrap();
+    }
     w.git(lib, &["fetch", "-q", "origin", "main"]).unwrap();
     w.remote_tip("lib", "main")
 }
