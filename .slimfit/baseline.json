@@ -1142,6 +1142,14 @@
       "commits_90d": 78,
       "commits_total": 78,
       "reason": "the effect side of doctor: one read of the store and host (seen) feeding the pure findings, and the owner's view of them; its churn follows each new finding's input, which belongs beside the read that gathers it"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/line.rs",
+      "prod_lines": 585,
+      "commits_90d": 41,
+      "commits_total": 41,
+      "reason": "Already deep: one aggregate (Lines/Line/LineEvent) with its 7 commands, its single due-check entry (Line::due, Line::landings, Line::owed), its own doctor stall findings (stalls, placed here by factorium#715 so each concept owns its findings), and pure queries (landings, next_version, look, why). Its 41 commits are new line rules landed in this one home (outside-moved base merge/cut, mutants listing failure, typed Phase/InFlight, goal cut-time fold); no pass-throughs, and no tests reach past the interface (crates/domain has test = false, ADR 0032). Splitting commands or stalls out would scatter one aggregate's state without deepening."
     }
   ],
   "kept_mutants": [
