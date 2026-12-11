@@ -489,3 +489,38 @@ async fn a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_w
     let t = w.tick_alone().await;
     assert!(!t.work_dirs.iter().any(|d| d["error"].is_string()), "nothing failed: {:?}", t.work_dirs);
 }
+
+/// Seen 2026-12-12: a landing's end deleted its slot's previous `target` (6.8 GB, 35k files) in
+/// place, 117 s of one tick. The tick deletes no cache: the slot's previous copy is renamed into
+/// the trash, the work dir's put at the slot, and the old one deleted beside the ticks. Here the
+/// old copy holds a dir nothing may delete from, so a delete in the tick would leave it at the slot.
+#[tokio::test]
+async fn a_slot_s_previous_cache_goes_to_the_trash_and_the_work_dir_s_takes_its_place() {
+    let w = World::new();
+    let dir = w.dir.join("long");
+    declares(&w, &dir, "[gate]\nfast = \"mkdir -p target && touch target/new && {long}\"\n").await;
+    one_done(&w).await;
+    w.tick_stacked().await;
+    until_file(&dir.join("started")).await;
+    // While the gate runs, its slot gets a copy again (another job's end).
+    let slot = w.data().cache(factorium::LineDir::Landing, "web", 0).join("target");
+    let locked = slot.join("locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::write(locked.join("old"), "x").unwrap();
+    let mode = |d: &Path, m| std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(m)).unwrap();
+    mode(&locked, 0o555);
+    std::fs::write(dir.join("release"), "").unwrap();
+    w.until_landed().await;
+    assert!(slot.join("new").exists() && !locked.exists(), "the work dir's copy is at the slot");
+    let old: Vec<_> = trash(&w).into_iter().filter(|t| t.join("locked/old").exists()).collect();
+    assert_eq!(old.len(), 1, "the old copy waits whole in the trash: {:?}", trash(&w));
+    mode(&old[0].join("locked"), 0o755);
+    bounded("the sweep deleting it", async {
+        while old[0].exists() {
+            w.app.beside_ended().await;
+            w.tick_alone().await;
+            w.app.beside_ended().await;
+        }
+    })
+    .await;
+}
