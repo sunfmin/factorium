@@ -371,15 +371,8 @@ impl App {
             self.close(&st.checkout, st.number, reason, true).await?;
         }
         self.unworked(path).await?;
-        let tree = git.at(path);
-        if tree.dirty().map_err(fail("git"))? {
-            tree.run(&["add", "-A"]).map_err(fail("git"))?;
-            let message = format!("Uncommitted work of {}, kept at {at}", st.branch);
-            tree.run(&["commit", "--quiet", "--no-verify", "-m", &message]).map_err(fail("git"))?;
-        }
-        let head = tree.sha("HEAD").map_err(fail("git"))?;
-        // Forced: an abandon the backend refused before made it, at an ancestor of HEAD.
-        git.run(&["branch", "--no-track", "--force", &kept, &head]).map_err(fail("git"))?;
+        let message = format!("Uncommitted work of {}, kept at {at}", st.branch);
+        git.keep_work(path, &kept, &message).map_err(fail("git"))?;
         self.unworked(path).await?;
         if self.started_in(path).await? != before {
             let why = format!("a worker started in {} since its abandon began: run it again", st.worktree);

@@ -512,6 +512,17 @@ impl Git {
         made
     }
 
+    /// Keep the worker's commits and uncommitted changes on `branch` before its removal (ADR 0021).
+    /// A previous removal may have failed after creating the branch at an earlier HEAD.
+    pub fn keep_work(&self, path: &Path, branch: &str, message: &str) -> Result<(), String> {
+        let tree = self.at(path);
+        if tree.dirty()? {
+            tree.run(&["add", "-A"])?;
+            tree.run(&["commit", "--quiet", "--no-verify", "-m", message])?;
+        }
+        self.run(&["branch", "--no-track", "--force", branch, &tree.sha("HEAD")?]).map(drop)
+    }
+
     /// The tip of `branch` on origin, without fetching it; `None`: origin has none.
     pub fn origin_tip(&self, branch: &str) -> Result<Option<String>, String> {
         let listed = self.run(&["ls-remote", "origin", &format!("refs/heads/{branch}")])?;

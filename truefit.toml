@@ -1153,6 +1153,7 @@ covers = [
   { action = "ShutStep", file = "crates/factorium/src/issues.rs", function = "App::close" },
   { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
   { action = "Abandon", file = "crates/factorium/src/kept.rs", function = "App::abandon, App::unworked, App::remove_worktree" },
+  { action = "Abandon", file = "crates/host/src/git.rs", function = "Git::keep_work" },
   { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::kept_findings, App::orphaned, App::worked_in" },
   { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::diagnose (kept_findings)" },
 ]
