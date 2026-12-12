@@ -52,12 +52,12 @@ impl World {
 
     /// Feeds `line` to the stand-in's listener of `key`; whether one ran to hear it.
     pub fn feed(&self, key: &str, line: &str) -> bool {
-        self.host.lark.lock().unwrap().listeners.lock().unwrap().feed(key, line)
+        self.host.programs.lark.lock().unwrap().listeners.lock().unwrap().feed(key, line)
     }
 
     /// Each card delivered, as it shows now, by message_id, oldest first.
     pub fn cards(&self) -> Vec<(String, Value)> {
-        let lark = self.host.lark.lock().unwrap();
+        let lark = self.host.programs.lark.lock().unwrap();
         let mut sent: Vec<_> = lark.cards.clone().into_iter().collect();
         sent.sort_by_key(|(id, _)| id.trim_start_matches("om_").parse::<u64>().unwrap_or_default());
         sent
@@ -72,7 +72,7 @@ impl World {
 
     /// The replies the bot sent, oldest first: the message replied to, and the text.
     pub fn replies(&self) -> Vec<(String, String)> {
-        self.host.lark.lock().unwrap().replies.clone()
+        self.host.programs.lark.lock().unwrap().replies.clone()
     }
 }
 

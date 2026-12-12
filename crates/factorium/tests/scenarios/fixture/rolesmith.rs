@@ -4,9 +4,12 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Mutex;
 
 use factorium::host::Said;
 use serde_json::{Value, json};
+
+use super::{During, FakeHost, StandIn};
 
 /// rolesmith as factorium runs it, `doctor --project <dir> --json` and
 /// `tool install --project <dir> --json`, answering as rolesmith does: a
@@ -14,6 +17,8 @@ use serde_json::{Value, json};
 /// lack, an install giving the programs it can.
 #[derive(Default)]
 pub struct FakeRolesmith {
+    /// Before the next doctor or install answers.
+    pub during: During,
     /// Each project's directory → what its roles lack, as `doctor` lists
     /// each under `error.missing` (`kind`, `name`, `reason`, `fix`).
     pub lacks: BTreeMap<String, Vec<Value>>,
@@ -96,5 +101,19 @@ impl FakeRolesmith {
                 ok(json!({ "host": null, "project": dir, "roles": [], "tools": tools }))
             }
         }
+    }
+}
+
+impl StandIn for Mutex<FakeRolesmith> {
+    fn set_fault(&self, name: &str, on: bool) {
+        self.lock().unwrap().fault(name, on);
+    }
+
+    fn run(&self, _: &FakeHost, args: &[&str], _: &[(&str, &str)]) -> Said {
+        let hook = self.lock().unwrap().during.take();
+        if let Some(run) = hook {
+            run();
+        }
+        self.lock().unwrap().answer(args)
     }
 }

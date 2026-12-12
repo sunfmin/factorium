@@ -29,16 +29,14 @@
 //!   `{sha}`, and removes its worktrees on `branch` and the branch.
 //!
 //! `TRUEFIT_FAULT`, if set, names a failure the fake answers throughout
-//! (`fakes::BACKEND_FAULTS`, `fakes::BREW_FAULTS`,
-//! `fakes::STABLEHAND_FAULTS`, `fakes::SLIMFIT_FAULTS`,
-//! `fakes::rolesmith::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`,
+//! (`fakes::backend::BACKEND_FAULTS`, `fakes::brew::BREW_FAULTS`,
+//! `fakes::stablehand::STABLEHAND_FAULTS`, `fakes::slimfit::SLIMFIT_FAULTS`,
+//! `fakes::rolesmith::ROLESMITH_FAULTS`, `fakes::launchd::LAUNCHCTL_FAULTS`, `fakes::lark::LARK_FAULTS`,
 //! `fakes::lightbox::LIGHTBOX_FAULTS`); `real` never reads it.
 
 #[allow(dead_code)]
 #[path = "../tests/scenarios/fixture/fakes.rs"]
 mod fakes;
-#[path = "../tests/scenarios/fixture/log.rs"]
-mod log;
 #[path = "standin/readers.rs"]
 mod readers;
 
@@ -100,13 +98,13 @@ fn set(fake: &FakeHost, to: &Value) {
         let pairs = v.as_object().into_iter().flatten();
         pairs.map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()
     };
-    fake.slimfit.lock().unwrap().extend(strings(&to["slimfit"]));
-    let mut brew = fake.brew.lock().unwrap();
+    fake.programs.slimfit.lock().unwrap().answers.extend(strings(&to["slimfit"]));
+    let mut brew = fake.programs.brew.lock().unwrap();
     brew.installed.extend(strings(&to["installed"]));
     brew.tap.extend(strings(&to["tap"]));
-    fake.lightbox.lock().unwrap().inbox.extend(to["inbox"].as_array().into_iter().flatten().cloned());
+    fake.programs.lightbox.lock().unwrap().inbox.extend(to["inbox"].as_array().into_iter().flatten().cloned());
     if let Some(handle) = to["busy"].as_str() {
-        let mut terminals = fake.backend.terminals.lock().unwrap();
+        let mut terminals = fake.programs.backend.terminals.lock().unwrap();
         let term = terminals.get_mut(handle).expect("a terminal to be busy");
         (term.busy, term.unobserved) = (true, to["unobserved"] == true);
     }
@@ -208,20 +206,28 @@ fn main() {
             let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
             let host = FakeHost::at(&dir, Arc::new(ManualClock::new(now)), reading);
             match std::env::var("TRUEFIT_FAULT") {
-                Ok(f) if fakes::BREW_FAULTS.contains(&f.as_str()) => host.brew.lock().unwrap().fault(&f, true),
-                Ok(f) if fakes::STABLEHAND_FAULTS.contains(&f.as_str()) => {
-                    host.stablehand.lock().unwrap().fault(&f, true)
+                Ok(f) if fakes::brew::BREW_FAULTS.contains(&f.as_str()) => {
+                    host.programs.brew.lock().unwrap().fault(&f, true)
+                }
+                Ok(f) if fakes::stablehand::STABLEHAND_FAULTS.contains(&f.as_str()) => {
+                    host.programs.stablehand.lock().unwrap().fault(&f, true)
                 }
                 Ok(f) if fakes::rolesmith::ROLESMITH_FAULTS.contains(&f.as_str()) => {
-                    host.rolesmith.lock().unwrap().fault(&f, true)
+                    host.programs.rolesmith.lock().unwrap().fault(&f, true)
                 }
-                Ok(f) if fakes::SLIMFIT_FAULTS.contains(&f.as_str()) => host.slimfit_fault(&f, true),
-                Ok(f) if fakes::LAUNCHCTL_FAULTS.contains(&f.as_str()) => host.launchctl_fault(&f, true),
-                Ok(f) if fakes::LARK_FAULTS.contains(&f.as_str()) => host.lark.lock().unwrap().fault(&f, true),
+                Ok(f) if fakes::slimfit::SLIMFIT_FAULTS.contains(&f.as_str()) => {
+                    host.programs.slimfit.lock().unwrap().fault(&f, true)
+                }
+                Ok(f) if fakes::launchd::LAUNCHCTL_FAULTS.contains(&f.as_str()) => {
+                    host.programs.launchd.lock().unwrap().fault(&f, true)
+                }
+                Ok(f) if fakes::lark::LARK_FAULTS.contains(&f.as_str()) => {
+                    host.programs.lark.lock().unwrap().fault(&f, true)
+                }
                 Ok(f) if fakes::lightbox::LIGHTBOX_FAULTS.contains(&f.as_str()) => {
-                    host.lightbox.lock().unwrap().fault(&f, true)
+                    host.programs.lightbox.lock().unwrap().fault(&f, true)
                 }
-                Ok(f) => host.backend.fault(&f, true),
+                Ok(f) => host.programs.backend.fault(&f, true),
                 Err(_) => {}
             }
             host

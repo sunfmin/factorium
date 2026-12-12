@@ -277,7 +277,7 @@ fn settings_help_names_the_fields_read_of_lightbox_inbox() {
         }
     }
     let w = crate::fixture::World::new();
-    w.host.lightbox.lock().unwrap().inbox = vec![row.clone()];
+    w.host.programs.lightbox.lock().unwrap().inbox = vec![row.clone()];
     let read = Lightbox(w.host.programs()).inbox().unwrap_or_default();
     let whole = json!([{
         "project": "example.com/web", "acted": 2, "changed": 3, "texts": 4,

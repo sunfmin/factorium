@@ -10,7 +10,7 @@ use std::sync::{Condvar, Mutex};
 use factorium::host::{Clock, Said};
 use serde_json::{Value, json};
 
-use super::{flag, git_of};
+use super::{FakeHost, StandIn, flag, git_of};
 
 /// A terminal the stand-in backend keeps: what started it, what was typed at it, and what it
 /// shows.
@@ -82,7 +82,16 @@ pub const UP: &str = "› Ask anything · ? for shortcuts · context: 0% (0/1M)"
 
 /// What runs while the backend is asked something, given the terminal's handle, the text
 /// typed, or the worktree's path.
-pub type Closing = Box<dyn FnMut(&str) + Send>;
+type Hook = Box<dyn FnMut(&str) + Send>;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BackendCall {
+    Close,
+    Open,
+    Send,
+    Remove,
+    Name,
+}
 
 /// The failures the stand-in backend answers when asked (truefit.toml's backend
 /// `faults`, named by `TRUEFIT_FAULT` to `standin fake`), each as the real one refuses:
@@ -120,21 +129,8 @@ pub struct FakeBackend {
     pub refuse_close: Mutex<bool>,
     /// While set, it answers a terminal's close, or a worktree's, and leaves it as it was.
     pub ignore_close: Mutex<bool>,
-    /// A real close takes seconds for an agent's terminal, which is listed until the close
-    /// returns. While set, this runs with the handle when one terminal's close is asked,
-    /// before it takes: what another process sees in that time.
-    pub while_closing: Mutex<Option<Closing>>,
-    /// While set, this runs with the directory when a terminal is asked to open there,
-    /// before it answers.
-    pub while_opening: Mutex<Option<Closing>>,
-    /// While set, this runs with the text when a line is typed at a terminal (sent with
-    /// Enter), before it is typed: what another process sees in that time.
-    pub while_sending: Mutex<Option<Closing>>,
-    /// While set, this runs with the path when a worktree is asked to be removed, before it is.
-    pub while_removing: Mutex<Option<Closing>>,
-    /// While set, this runs with the path when a worktree is asked to be shown as a name,
-    /// before it is: what a tick sees in that time.
-    pub while_naming: Mutex<Option<Closing>>,
+    /// One hook per operation. An open and the delivery it prompts can both be held.
+    during: Mutex<BTreeMap<BackendCall, Hook>>,
     /// While set, a delivery that starts no turn (to a busy agent, one the backend does not
     /// see, or one in a dialog) takes this many ms before it answers, as a real one watches its
     /// whole window for a turn that does not start; deliveries to other terminals are not
@@ -172,16 +168,25 @@ fn done() -> Said {
     said(true, json!({ "ok": true }))
 }
 
-/// Runs `hook` with `arg`, if one is set, and keeps it set.
-fn during(hook: &Mutex<Option<Closing>>, arg: &str) {
-    let taken = hook.lock().unwrap().take();
-    if let Some(mut f) = taken {
-        f(arg);
-        *hook.lock().unwrap() = Some(f);
-    }
-}
-
 impl FakeBackend {
+    /// Run before each call, with the handle (close), directory (open, remove, name)
+    /// or text (send or deliver). Take it out first so a nested call can run.
+    pub fn on(&self, call: BackendCall, hook: impl FnMut(&str) + Send + 'static) {
+        self.during.lock().unwrap().insert(call, Box::new(hook));
+    }
+
+    pub fn off(&self, call: BackendCall) {
+        self.during.lock().unwrap().remove(&call);
+    }
+
+    fn during(&self, call: BackendCall, arg: &str) {
+        let taken = self.during.lock().unwrap().remove(&call);
+        if let Some(mut run) = taken {
+            run(arg);
+            self.during.lock().unwrap().insert(call, run);
+        }
+    }
+
     /// Sets, or clears, the failure `name` (one of [`BACKEND_FAULTS`]).
     pub fn fault(&self, name: &str, on: bool) {
         let flag = match name {
@@ -227,7 +232,7 @@ impl FakeBackend {
             }
             ["worktree", "set"] => {
                 if args.contains(&"--name") {
-                    during(&self.while_naming, flag(args, "--path"));
+                    self.during(BackendCall::Name, flag(args, "--path"));
                 }
                 if let Some((name, comment)) = self.made.lock().unwrap().get_mut(&path()) {
                     if args.contains(&"--name") {
@@ -240,12 +245,12 @@ impl FakeBackend {
                 done()
             }
             ["worktree", "remove"] => {
-                during(&self.while_removing, flag(args, "--path"));
+                self.during(BackendCall::Remove, flag(args, "--path"));
                 self.remove(root, &path())
             }
             ["worktree", "clear"] => self.clear(&path()),
             ["terminal", "open"] => {
-                during(&self.while_opening, flag(args, "--dir"));
+                self.during(BackendCall::Open, flag(args, "--dir"));
                 if *self.refuse_open.lock().unwrap() {
                     return refused("terminal open refused");
                 }
@@ -268,7 +273,7 @@ impl FakeBackend {
                 _ => refused("terminal exited while waiting"),
             },
             ["terminal", "send"] => {
-                during(&self.while_sending, flag(args, "--text"));
+                self.during(BackendCall::Send, flag(args, "--text"));
                 self.typed(flag(args, "--handle"), flag(args, "--text"), true, clock.now())
                     .map_or_else(refused, |_| done())
             }
@@ -295,7 +300,7 @@ impl FakeBackend {
             }
             ["terminal", "close"] => {
                 let handle = flag(args, "--handle");
-                during(&self.while_closing, handle);
+                self.during(BackendCall::Close, handle);
                 if *self.refuse_close.lock().unwrap() {
                     return refused("terminal close refused");
                 }
@@ -398,7 +403,7 @@ impl FakeBackend {
         {
             return refused(e);
         }
-        during(&self.while_sending, text);
+        self.during(BackendCall::Send, text);
         // Outside every lock: one terminal's window holds no other's typing.
         let no_turn = self.terminals.lock().unwrap().get(handle).is_some_and(|t| t.busy || t.unobserved || t.dialog);
         if no_turn {
@@ -414,5 +419,62 @@ impl FakeBackend {
         }
         let delivery = if no_turn { "queued" } else { "submitted" };
         said(true, json!({ "delivery": delivery }))
+    }
+}
+
+impl StandIn for FakeBackend {
+    fn set_fault(&self, name: &str, on: bool) {
+        self.fault(name, on);
+    }
+
+    fn run(&self, host: &FakeHost, args: &[&str], _: &[(&str, &str)]) -> Said {
+        self.answer(&host.root, args, &*host.clock)
+    }
+
+    fn takes(&self, args: &[&str]) -> Option<std::time::Duration> {
+        self.read_takes(args)
+    }
+
+    fn session(
+        &self,
+        args: &[&str],
+        limit: std::time::Duration,
+        started: &dyn Fn(u32),
+        stop: &dyn Fn() -> bool,
+    ) -> Option<factorium::host::SessionRan> {
+        if args.get(..2) != Some(&["terminal", "run"]) {
+            return None;
+        }
+        if let Some(why) = self.down.lock().unwrap().clone() {
+            return Some(factorium::host::SessionRan {
+                said: said(false, json!({ "error": why })),
+                code: Some(1),
+                ..Default::default()
+            });
+        }
+        let dir = Path::new(flag(args, "--dir"));
+        let command = flag(args, "--command");
+        let run_limit = if limit == std::time::Duration::MAX {
+            std::time::Duration::MAX
+        } else if args.contains(&"--timeout") {
+            flag(args, "--timeout").parse::<u64>().map(std::time::Duration::from_secs).map_or(limit, |t| t.min(limit))
+        } else {
+            limit
+        };
+        let ran = factorium::host::run(dir, command, &[], run_limit, factorium::host::Priority::Normal, started, stop);
+        let ended = !ran.ok && !ran.timed_out && ran.code == Some(0);
+        let answer = json!({
+            "exit_code": ran.code,
+            "timed_out": ran.timed_out,
+            "output": ran.said,
+        });
+        Some(factorium::host::SessionRan {
+            said: said(true, answer),
+            code: Some(0),
+            took_ms: ran.took_ms,
+            timed_out: ran.timed_out,
+            ended,
+            spawn_err: None,
+        })
     }
 }

@@ -85,7 +85,7 @@ async fn a_role_with_all_it_needs_or_no_record_starts_and_one_lacking_a_program_
 
     // A program it lacks that rolesmith can install: installed, checked again, and it starts.
     let ios = role(&w, "ios", true);
-    w.host.rolesmith.lock().unwrap().lacks_program(&ios, "metal");
+    w.host.programs.rolesmith.lock().unwrap().lacks_program(&ios, "metal");
     w.app.issue_add_on("web", "Metal", "body", None, &[], on(&ios)).await.unwrap();
     let n = ran_so_far(&w);
     assert_eq!(started(&tick_checking(&w).await), None);
@@ -106,7 +106,7 @@ async fn no_rolesmith_runs_within_a_tick_and_a_role_is_checked_again_once_its_re
 
     // rolesmith held, as on a loaded host: the ticks go on past it, the issue waiting.
     let (hook, starts, end) = paused();
-    *w.host.while_rolesmith.lock().unwrap() = Some(hook);
+    w.host.programs.rolesmith.lock().unwrap().during = Some(hook);
     assert_eq!(started(&bounded("a tick, rolesmith held", w.tick_alone()).await), None);
     bounded("the role's check beside the tick", starts).await.unwrap();
     assert_eq!(started(&bounded("a tick, rolesmith still held", w.tick_alone()).await), None);
@@ -132,7 +132,7 @@ async fn a_role_lacking_what_cannot_be_installed_holds_its_issues_and_is_the_wat
     let ios = role(&w, "ios", true);
     w.app.checkout_edit("web", Some(Some(&ios)), None).await.unwrap();
     {
-        let mut rolesmith = w.host.rolesmith.lock().unwrap();
+        let mut rolesmith = w.host.programs.rolesmith.lock().unwrap();
         rolesmith.lacks_program(&ios, "swift");
         rolesmith.lacks_program(&ios, "metal");
         rolesmith.lacks_entry(&ios, "apple-id");
@@ -171,7 +171,7 @@ async fn a_role_lacking_what_cannot_be_installed_holds_its_issues_and_is_the_wat
 
     // The program installed by hand, only the entry lacking: the check after says so, and the
     // failed install no longer stands.
-    w.host.rolesmith.lock().unwrap().lacks.get_mut(&ios).unwrap().retain(|l| l["kind"] == "entry");
+    w.host.programs.rolesmith.lock().unwrap().lacks.get_mut(&ios).unwrap().retain(|l| l["kind"] == "entry");
     let n = ran_so_far(&w);
     assert_eq!(started(&tick_checking(&w).await), None);
     assert_eq!(started(&tick_checking(&w).await), None, "an entry still lacking holds it");
@@ -182,7 +182,7 @@ async fn a_role_lacking_what_cannot_be_installed_holds_its_issues_and_is_the_wat
 
     // Once all is there, the tick after the check that found it starts its oldest issue, and the
     // finding goes.
-    w.host.rolesmith.lock().unwrap().lacks.clear();
+    w.host.programs.rolesmith.lock().unwrap().lacks.clear();
     assert_eq!(started(&tick_checking(&w).await), None);
     assert_eq!(started(&w.tick().await), Some(json!("web#1")));
     assert_eq!(w.finding(&format!("role:{ios}")).await, None);
@@ -207,7 +207,7 @@ async fn an_install_that_gives_the_program_leaves_only_the_entry_lacking_and_no_
     w.kit().await;
     let ios = role(&w, "ios", true);
     {
-        let mut rolesmith = w.host.rolesmith.lock().unwrap();
+        let mut rolesmith = w.host.programs.rolesmith.lock().unwrap();
         rolesmith.lacks_program(&ios, "metal");
         rolesmith.lacks_entry(&ios, "apple-id");
     }

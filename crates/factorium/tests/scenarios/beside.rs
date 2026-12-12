@@ -326,7 +326,7 @@ fn links_tool(w: &World) {
     std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(bin.parent().unwrap(), &opt).unwrap();
     link_bin(&w.dir, "web");
-    w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
 }
 
 /// A gate step that, in a tree holding `b`, the first time holds (in `g`) until the cut's install
@@ -385,7 +385,7 @@ fn runs(g: &Path) -> usize {
 async fn installs_under(w: &World, dir: &Path, g: &Path) {
     let release = g.join("release");
     let touch = release.clone();
-    *w.host.while_upgrading.lock().unwrap() = Some(Box::new(move || std::fs::write(touch, "").unwrap()));
+    w.host.programs.brew.lock().unwrap().during = Some(Box::new(move || std::fs::write(touch, "").unwrap()));
     std::fs::write(dir.join("release"), "").unwrap();
     tick_until(w, &release).await;
 }

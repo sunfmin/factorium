@@ -11,7 +11,7 @@ use factum::Uuid;
 use serde_json::Value;
 
 use super::fakes::{FakeHost, git_of, make_home};
-use super::{LOOK, Terminal, bounded, worker};
+use super::{BackendCall, LOOK, Terminal, bounded, worker};
 
 pub const GIB: u64 = 1 << 30;
 
@@ -235,7 +235,7 @@ impl World {
     pub fn stablehand_commands(&self, commands: &[impl AsRef<str>]) -> Value {
         let mut args = vec!["command", "set"];
         args.extend(commands.iter().map(AsRef::as_ref));
-        let said = self.host.stablehand.lock().unwrap().answer(&args, 0);
+        let said = self.host.programs.stablehand.lock().unwrap().answer(&args, 0);
         assert!(said.ok, "stablehand keeps {args:?}: {}", said.out);
         serde_json::from_str(&said.out).unwrap()
     }
@@ -244,7 +244,7 @@ impl World {
     /// keeping an account of each engine it keeps none of yet: one named
     /// after its engine, bound here.
     pub fn stablehand_keeps(&self, ranks: &[&str]) {
-        let mut sh = self.host.stablehand.lock().unwrap();
+        let mut sh = self.host.programs.stablehand.lock().unwrap();
         sh.order(ranks);
         for engine in ranks.iter().map(|r| r.split('@').next().unwrap()) {
             if !sh.accounts.values().any(|a| a.engine == *engine) {
@@ -266,7 +266,7 @@ impl World {
 
     /// A kimi worker whose terminal opens at its shell's prompt.
     pub async fn at_shell(&self) -> Value {
-        *self.host.backend.opens_at_shell.lock().unwrap() = true;
+        *self.host.programs.backend.opens_at_shell.lock().unwrap() = true;
         self.working("kimi=kimi", "t").await
     }
 
@@ -356,7 +356,7 @@ impl World {
     }
 
     pub fn terminal(&self, handle: &str) -> Terminal {
-        self.host.backend.terminals.lock().unwrap()[handle].clone()
+        self.host.programs.backend.terminals.lock().unwrap()[handle].clone()
     }
 
     /// Runs doctor, as another process on its database, each time one
@@ -365,7 +365,7 @@ impl World {
     pub fn doctor_while_closing(&self) -> Arc<Mutex<Vec<Value>>> {
         let found = Arc::new(Mutex::new(Vec::new()));
         let (db, host, into) = (self.db.clone(), Arc::downgrade(&self.host), found.clone());
-        *self.host.backend.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| {
+        self.host.programs.backend.on(BackendCall::Close, move |_: &str| {
             let (db, host) = (db.clone(), host.upgrade().unwrap());
             let doctor = std::thread::spawn(move || {
                 let app = App::open(&db, "owner", host).unwrap();
@@ -373,29 +373,29 @@ impl World {
                 rt.block_on(app.doctor()).unwrap()
             });
             into.lock().unwrap().push(doctor.join().unwrap());
-        }));
+        });
         found
     }
 
     pub fn set_screen(&self, handle: &str, lines: &[&str]) {
-        let mut t = self.host.backend.terminals.lock().unwrap();
+        let mut t = self.host.programs.backend.terminals.lock().unwrap();
         t.get_mut(handle).unwrap().screen = lines.iter().map(|l| l.to_string()).collect();
     }
 
     /// Its harness opens a dialog of its own, showing `lines`.
     pub fn open_dialog(&self, handle: &str, lines: &[&str]) {
-        let mut t = self.host.backend.terminals.lock().unwrap();
+        let mut t = self.host.programs.backend.terminals.lock().unwrap();
         let term = t.get_mut(handle).unwrap();
         (term.dialog, term.screen) = (true, lines.iter().map(|l| l.to_string()).collect());
     }
 
     pub fn kill_terminal(&self, handle: &str) {
-        self.host.backend.terminals.lock().unwrap().get_mut(handle).unwrap().alive = false;
+        self.host.programs.backend.terminals.lock().unwrap().get_mut(handle).unwrap().alive = false;
     }
 
     /// The terminals the backend holds in `worktree`, not closed, their program running or not.
     pub fn terminals_in(&self, worktree: &Path) -> Vec<String> {
-        let t = self.host.backend.terminals.lock().unwrap();
+        let t = self.host.programs.backend.terminals.lock().unwrap();
         t.iter().filter(|(_, t)| t.worktree == worktree && !t.closed).map(|(h, _)| h.clone()).collect()
     }
 
@@ -527,8 +527,8 @@ impl World {
         let opt = self.dir.join("brew/opt").join(formula);
         std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(bin.parent().unwrap().parent().unwrap(), &opt).unwrap();
-        super::fakes::link_bin(&self.dir, formula);
-        self.host.brew.lock().unwrap().installed.insert(formula.into(), "0.0.9".into());
+        super::link_bin(&self.dir, formula);
+        self.host.programs.brew.lock().unwrap().installed.insert(formula.into(), "0.0.9".into());
         (bin.canonicalize().unwrap(), opt.join("bin/factorium"))
     }
 

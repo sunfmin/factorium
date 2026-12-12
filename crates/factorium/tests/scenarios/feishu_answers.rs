@@ -23,17 +23,17 @@ fn listed(id: &str, quoting: Option<&str>, text: &str, at: i64) -> Value {
 
 /// Ends the stand-in's listener of `key`: what is fed from now is lost.
 fn end(w: &World, key: &str) {
-    w.host.lark.lock().unwrap().listeners.lock().unwrap().end(key);
+    w.host.programs.lark.lock().unwrap().listeners.lock().unwrap().end(key);
 }
 
 /// The card of message `msg`, as the owner sees it now.
 fn card(w: &World, msg: &str) -> Value {
-    w.host.lark.lock().unwrap().cards[msg].clone()
+    w.host.programs.lark.lock().unwrap().cards[msg].clone()
 }
 
 /// The last tap answered through its token: the token and the card it shows.
 fn answered(w: &World) -> (String, String) {
-    let (token, card) = w.host.lark.lock().unwrap().answered.last().cloned().expect("a tap answered");
+    let (token, card) = w.host.programs.lark.lock().unwrap().answered.last().cloned().expect("a tap answered");
     (token, card.to_string())
 }
 
@@ -78,7 +78,7 @@ async fn the_asks_acts_tapped_run_the_owner_s_commands_and_answer_the_card_with_
     let (token, shown) = answered(&w);
     assert_eq!(token, "c-e4");
     assert!(shown.contains("已收到") && shown.contains("✓ 已处理 · web#4"), "the card shows it took: {shown}");
-    let first = w.host.lark.lock().unwrap().answered[0].1.to_string();
+    let first = w.host.programs.lark.lock().unwrap().answered[0].1.to_string();
     assert!(first.contains("✓ 已处理 · web#1：做"), "{first}");
     assert!(card(&w, &msgs[1]).to_string().contains("✓ 已处理 · web#2"), "settled by the replacement too");
 
@@ -164,10 +164,10 @@ async fn another_operator_a_repeated_event_an_unknown_act_and_a_stale_button_cha
 
     // The same event again: handled once.
     w.feed(TAPS, &tap("e2", &msgs[0], json!({"act": "close", "issue": "web#1"}), None));
-    let answers = w.host.lark.lock().unwrap().answered.len();
+    let answers = w.host.programs.lark.lock().unwrap().answered.len();
     let t = w.tick().await;
     assert!(t.heard.iter().any(|h| h["ignored"] == "handled already"), "{:?}", t.heard);
-    assert_eq!(w.host.lark.lock().unwrap().answered.len(), answers, "not answered again");
+    assert_eq!(w.host.programs.lark.lock().unwrap().answered.len(), answers, "not answered again");
 
     // A step that fails after another ran: what ran is said before why the rest did not.
     w.disk_refuses("IssueReadied", true);
@@ -188,7 +188,7 @@ async fn another_operator_a_repeated_event_an_unknown_act_and_a_stale_button_cha
 #[tokio::test]
 async fn a_listener_that_exits_is_started_again_and_one_down_past_the_bound_is_a_finding() {
     let (w, _) = World::asking(&[("Go", "Shall I go on?")], false).await;
-    let starts = || w.host.lark.lock().unwrap().listeners.lock().unwrap().of[TAPS].starts;
+    let starts = || w.host.programs.lark.lock().unwrap().listeners.lock().unwrap().of[TAPS].starts;
     assert_eq!(starts(), 1);
     end(&w, TAPS);
     let t = w.tick().await;
@@ -202,7 +202,7 @@ async fn a_listener_that_exits_is_started_again_and_one_down_past_the_bound_is_a
     assert!(w.findings().await.iter().all(|f| !f["key"].as_str().unwrap().starts_with("notice:listen:")));
 
     // One that never says it is ready, past `listen_bound`: the watch hears of it.
-    w.host.lark.lock().unwrap().listeners.lock().unwrap().unready.push(TAPS.into());
+    w.host.programs.lark.lock().unwrap().listeners.lock().unwrap().unready.push(TAPS.into());
     end(&w, TAPS);
     w.tick().await;
     w.advance(6);
@@ -210,7 +210,7 @@ async fn a_listener_that_exits_is_started_again_and_one_down_past_the_bound_is_a
     let found = w.findings().await;
     let f = found.iter().find(|f| f["key"] == format!("notice:listen:{TAPS}")).expect("a finding");
     assert!(f["what"].as_str().unwrap().contains("not heard"), "{f}");
-    w.host.lark.lock().unwrap().listeners.lock().unwrap().unready.clear();
+    w.host.programs.lark.lock().unwrap().listeners.lock().unwrap().unready.clear();
     end(&w, TAPS);
     w.tick().await;
     w.tick().await;
@@ -264,7 +264,7 @@ async fn a_message_sent_while_no_listener_ran_is_handled_once_after_the_next_sta
         ]] })
         .to_string()
     );
-    w.host.lark.lock().unwrap().messages.push(rich);
+    w.host.programs.lark.lock().unwrap().messages.push(rich);
     w.tick().await;
     assert_eq!(issue(&w, 1).await["status"], "waiting_for_human", "started again, not ready yet");
     w.tick().await;
@@ -272,7 +272,7 @@ async fn a_message_sent_while_no_listener_ran_is_handled_once_after_the_next_sta
 
     // Heard by the listener and listed too: handled once.
     w.feed(MESSAGES, &message("om_m2", OWNER, Some(&msgs[1]), "call it --fast", at + 2));
-    w.host.lark.lock().unwrap().messages.push(listed("om_m2", Some(&msgs[1]), "call it --fast", at + 2));
+    w.host.programs.lark.lock().unwrap().messages.push(listed("om_m2", Some(&msgs[1]), "call it --fast", at + 2));
     w.tick().await;
     w.advance(6);
     w.tick().await;
@@ -290,10 +290,10 @@ fn listings(w: &World) -> usize {
 async fn a_listing_feishu_holds_holds_no_tick_and_the_answer_it_lists_is_handled_once_it_answers() {
     let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
     let at = w.clock.now();
-    w.host.lark.lock().unwrap().messages.push(listed("om_m1", Some(&msgs[0]), "go on", at + 1));
+    w.host.programs.lark.lock().unwrap().messages.push(listed("om_m1", Some(&msgs[0]), "go on", at + 1));
     let (hold, starts, end) = paused();
     let clock = w.clock.clone();
-    *w.host.while_lark.lock().unwrap() = Some(Box::new(move || {
+    w.host.programs.lark.lock().unwrap().during = Some(Box::new(move || {
         hold();
         clock.advance(6_000);
     }));
@@ -322,9 +322,9 @@ async fn a_listing_feishu_holds_holds_no_tick_and_the_answer_it_lists_is_handled
 async fn a_listing_feishu_refuses_is_listed_again_at_the_next_tick_and_is_a_finding_until_one_answers() {
     let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
     let at = w.clock.now();
-    w.host.lark.lock().unwrap().messages.push(listed("om_m1", Some(&msgs[0]), "go on", at + 1));
+    w.host.programs.lark.lock().unwrap().messages.push(listed("om_m1", Some(&msgs[0]), "go on", at + 1));
     // The chat is read off the card: one Feishu does not hold refuses the listing.
-    let held = w.host.lark.lock().unwrap().cards.remove(&msgs[0]).unwrap();
+    let held = w.host.programs.lark.lock().unwrap().cards.remove(&msgs[0]).unwrap();
     let found = async || w.findings().await.into_iter().find(|f| f["key"] == "notice:listen:listing");
     w.advance(6);
     for again in ["the listing due", "no time later, though the next is due in 5 min"] {
@@ -339,7 +339,7 @@ async fn a_listing_feishu_refuses_is_listed_again_at_the_next_tick_and_is_a_find
     let f = found().await.expect("a finding past `listen_bound`");
     assert!(f["what"].as_str().unwrap().contains(&msgs[0]), "{f}");
 
-    w.host.lark.lock().unwrap().cards.insert(msgs[0].clone(), held);
+    w.host.programs.lark.lock().unwrap().cards.insert(msgs[0].clone(), held);
     w.tick().await;
     assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
     assert_eq!(found().await, None, "answered: cleared");
@@ -348,28 +348,28 @@ async fn a_listing_feishu_refuses_is_listed_again_at_the_next_tick_and_is_a_find
 #[tokio::test]
 async fn a_tap_applied_whose_answer_feishu_refuses_stands_and_is_not_applied_again() {
     let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
-    w.host.lark.lock().unwrap().fault("answer-refused", true);
+    w.host.programs.fault("answer-refused", true);
     w.feed(TAPS, &tap("e1", &msgs[0], json!({"act": "comment_ready", "issue": "web#1"}), Some("go on")));
     let t = w.tick().await;
     let heard = t.heard.iter().find(|h| h["tap"] == "e1").expect("the tap heard");
     assert!(heard["did"].is_string(), "{heard}");
     assert!(t.notices.iter().any(|h| h["failed"] == "ack:e1"), "its answer fails, kept to try again: {:?}", t.notices);
     assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
-    assert!(w.host.lark.lock().unwrap().answered.is_empty());
+    assert!(w.host.programs.lark.lock().unwrap().answered.is_empty());
 
     // Its tap again, once Feishu answers: handled already, the comment made once.
-    w.host.lark.lock().unwrap().fault("answer-refused", false);
+    w.host.programs.fault("answer-refused", false);
     w.feed(TAPS, &tap("e1", &msgs[0], json!({"act": "comment_ready", "issue": "web#1"}), Some("go on")));
     let t = w.tick().await;
     assert!(t.heard.iter().any(|h| h["tap"] == "e1" && h["ignored"] == "handled already"), "{:?}", t.heard);
     assert_eq!(comments(&w, 1).await, vec!["go on".to_string()]);
-    assert_eq!(w.host.lark.lock().unwrap().answered.len(), 1, "its answer sent once Feishu takes it");
+    assert_eq!(w.host.programs.lark.lock().unwrap().answered.len(), 1, "its answer sent once Feishu takes it");
 }
 
 #[tokio::test]
 async fn a_quoted_reply_applied_whose_reply_feishu_refuses_stands_and_is_not_applied_again() {
     let (w, msgs) = World::asking(&[("Go", "Shall I go on?")], false).await;
-    w.host.lark.lock().unwrap().fault("reply-refused", true);
+    w.host.programs.fault("reply-refused", true);
     w.feed(MESSAGES, &message("om_m1", OWNER, Some(&msgs[0]), "go on", 1));
     let t = w.tick().await;
     let heard = t.heard.iter().find(|h| h["message"] == "om_m1").expect("the reply heard");
@@ -382,7 +382,7 @@ async fn a_quoted_reply_applied_whose_reply_feishu_refuses_stands_and_is_not_app
     assert_eq!((issue(&w, 1).await["status"].clone(), comments(&w, 1).await), (json!("ready"), vec!["go on".into()]));
     assert!(w.replies().is_empty());
 
-    w.host.lark.lock().unwrap().fault("reply-refused", false);
+    w.host.programs.fault("reply-refused", false);
     w.feed(MESSAGES, &message("om_m1", OWNER, Some(&msgs[0]), "go on", 1));
     w.tick().await;
     assert_eq!(comments(&w, 1).await, vec!["go on".to_string()], "applied once");
@@ -403,7 +403,7 @@ async fn a_tap_heard_between_ticks_is_applied_and_answered_before_the_next_tick(
         assert!(w.feed(TAPS, &tap("e1", &msgs[0], json!({"act": "ready", "issue": "web#1"}), None)));
         // A slice of the wait on, far short of the next tick.
         w.clock.advance(100);
-        w.until(async || !w.host.lark.lock().unwrap().answered.is_empty()).await;
+        w.until(async || !w.host.programs.lark.lock().unwrap().answered.is_empty()).await;
         stop.store(true, Ordering::Relaxed);
         // Its card answered inside the hearing, it sleeps a slice before it reads the stop:
         // the clock moves once that sleep began, or the sleep starts past it and never ends.

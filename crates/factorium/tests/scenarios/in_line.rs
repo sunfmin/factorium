@@ -168,7 +168,7 @@ async fn a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_con
     assert!(motion().active());
     assert!(!w.app.landing_motion(Some("api")).active());
     assert!(bounded("their merges ending", motion().until_stacked()).await);
-    let made = w.host.backend.made.lock().unwrap().values().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+    let made = w.host.programs.backend.made.lock().unwrap().values().map(|(name, _)| name.clone()).collect::<Vec<_>>();
     assert!(!made.iter().any(|n| n.contains("web#2")), "#2's work dir ends with its merge: {made:?}");
     t.then(w.tick_alone().await);
     assert!(t.landed.is_empty(), "#1's gate runs beside, #2 merges onto the tip: {:?}", t.landed);

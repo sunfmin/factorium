@@ -25,12 +25,12 @@ fn project(name: &str, [acted, changed, text]: [u64; 3], awaited: Value) -> Valu
 }
 
 fn inbox(w: &World, rows: Vec<Value>) {
-    w.host.lightbox.lock().unwrap().inbox = rows;
+    w.host.programs.lightbox.lock().unwrap().inbox = rows;
 }
 
 /// Each card's header title and its text, oldest first.
 fn cards(w: &World) -> Vec<(String, String)> {
-    let lark = w.host.lark.lock().unwrap();
+    let lark = w.host.programs.lark.lock().unwrap();
     lark.shown
         .iter()
         .map(|(_, c)| (c["header"]["title"]["content"].as_str().unwrap_or_default().to_string(), c.to_string()))
@@ -171,7 +171,7 @@ async fn an_inbox_refused_once_the_digest_is_cut_loses_that_day_s_card_alone_and
     let now = w.clock.now();
     let awaited = json!([{ "review": 7, "batch": 9, "since": now / 1000 }]);
     inbox(&w, vec![project("github.com/sunfmin/rollmind", [4, 0, 0], awaited)]);
-    w.host.lightbox.lock().unwrap().fault("inbox-refused", true);
+    w.host.programs.fault("inbox-refused", true);
     let t = w.tick().await;
     assert!(t.notices.iter().any(|n| n["parts"] == 1), "the digest is cut: {:?}", t.notices);
     let sent = cards(&w);
@@ -184,7 +184,7 @@ async fn an_inbox_refused_once_the_digest_is_cut_loses_that_day_s_card_alone_and
     assert!(!doctor["findings"].to_string().contains("lightbox"), "no finding: {}", doctor["findings"]);
 
     // It answers again: the look goes at once, the day's card no more.
-    w.host.lightbox.lock().unwrap().fault("inbox-refused", false);
+    w.host.programs.fault("inbox-refused", false);
     w.advance(1);
     w.tick().await;
     let sent = cards(&w);

@@ -562,14 +562,14 @@ async fn a_closed_issue_s_worktree_is_removed_through_the_backend_even_once_gone
     let tree = worktree(&w.working(CLAUDE, "a").await);
     std::fs::remove_dir_all(&tree).unwrap();
     w.app.issue_close("web", 1, "not needed").await.unwrap();
-    assert!(w.host.backend.removed.lock().unwrap().contains(&tree), "the backend forgets it");
+    assert!(w.host.programs.backend.removed.lock().unwrap().contains(&tree), "the backend forgets it");
 }
 
 #[tokio::test]
 async fn the_backend_refusing_to_remove_a_worktree_is_an_error_and_the_worktree_stays() {
     let w = World::new();
     let tree = worktree(&w.working(CLAUDE, "a").await);
-    w.host.backend.fault("remove-refused", true);
+    w.host.programs.fault("remove-refused", true);
     let refused = w.app.issue_close("web", 1, "not needed").await.unwrap_err();
     assert!(refused.message.contains("worktree remove: remove "), "{refused:?}");
     assert!(tree.exists());
