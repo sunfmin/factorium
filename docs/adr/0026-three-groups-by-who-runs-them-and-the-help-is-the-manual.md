@@ -30,6 +30,11 @@ the code drifts from it.
   them, and a worker refused them rebuilt `spent` in a script and could
   not read `doctor` at all. They change nothing; a worker still writes
   only its own issue.
+- A worker runs `checkout list` too: a tool run in a worker (lightbox,
+  which counts a batch only once it has landed on its checkout's proving
+  branch) reads each checkout's path and proving branch from it, and
+  refused it, every such command of the tool failed. It changes nothing;
+  every other `checkout` command stays guarded.
 - The watch runs every owner command too but `stop`: it lives under the
   daemon, so the guard refuses `stop` to it, as to workers. It leaves an
   issue to a person with `issue wait-for-human` and releases a hold with
