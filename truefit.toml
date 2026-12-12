@@ -1190,7 +1190,7 @@ s = 'Recorded(r)'
 
 # The promises the README and the ADRs make, each tied to the check
 # that keeps it (`truefit promise`; the candidates' marks are in
-# .truefit/promises.json).
+# .truefit/marks/).
 [promises]
 sources = ["README.md", "docs/adr/*.md"]
 tests = "cargo test --workspace -- --list"
@@ -2301,3 +2301,23 @@ source = "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:33"
 check = ["test a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_go_on, a_work_dir_whose_delete_fails_is_left_in_the_trash_and_the_sweep_deletes_it"]
 why = "setting aside runs synchronously inside one tick under the daemon's lock (atomic rename on the same volume), freeing the path before the tick spawns the beside-the-ticks removal or starts the next job"
 why_forever = true
+
+[[promise]]
+name = "unrun-fit"
+says = "factorium finds a fit its gate never runs by the fit's call."
+source = "docs/adr/0072-truefit-s-check-is-truefit-check-and-its-contract-still-runs.md:7"
+check = ["test a_truefit_config_its_gate_never_runs_is_a_finding_naming_the_checkout_the_fit_and_the_file, a_fit_whose_check_a_script_the_gate_runs_calls_is_no_finding, checkout_add_warns_of_a_fit_its_gate_never_runs_as_doctor_finds_it"]
+
+[[promise]]
+name = "legacy-truefit-is-quiet"
+says = "A gate that makes only `truefit contract` runs truefit: `checkout show` gives `state: legacy` and what it `runs`, and doctor a quiet `legacy:` finding (shown, starting no round of the watch) that says what the contract leaves out and to replace it with `truefit check`."
+source = "docs/adr/0072-truefit-s-check-is-truefit-check-and-its-contract-still-runs.md:36"
+check = ["test a_gate_on_the_old_truefit_contract_runs_its_narrower_check_which_doctor_names_quietly"]
+why = "Each scan classifies the gate text at one revision and sets quiet on the resulting finding in the same call. The order in which other gates are scanned cannot change that classification."
+why_forever = true
+
+[[promise]]
+name = "truefit-command-only"
+says = "A truefit call counts only as a command of its own, outside a shell comment: not a longer word (`truefit checks`, `mytruefit check`), not `truefit next` or `truefit promise`, not a run with `--real`, which is a person's against the real system."
+source = "docs/adr/0072-truefit-s-check-is-truefit-check-and-its-contract-still-runs.md:43"
+check = ["test a_comment_a_like_command_a_real_run_next_or_a_promise_alone_runs_no_truefit_check, a_gate_running_both_truefit_checks_runs_the_whole_one_and_is_told_to_drop_the_old"]
