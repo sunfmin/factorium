@@ -350,13 +350,6 @@ impl App {
         Ok(t)
     }
 
-    /// The linked binary to exec once proven, unless what runs beside the ticks holds the
-    /// restart back after a `failed` tick, as each kind's registration says
-    /// ([`crate::beside::Restart`]); a good tick's is [`App::swap_now`].
-    fn swap_due(&self, failed: bool) -> Option<std::path::PathBuf> {
-        (!self.restart_held(failed)).then(|| self.swapped(false)).flatten()
-    }
-
     /// The binary to run in place of this one after a tick: a good tick's
     /// restart. After a failed one, the linked binary once proven, since an
     /// older daemon whose store cannot read an event a newer binary wrote
@@ -365,7 +358,8 @@ impl App {
     pub fn after(&self, ticked: &Answer<Tick>) -> Option<std::path::PathBuf> {
         match ticked {
             Ok(t) => t.restart.as_ref().map(Into::into),
-            Err(_) => self.swap_due(true).or_else(|| self.fallback()),
+            // Unless what must end first runs beside the ticks ([`crate::beside::Restart`]).
+            Err(_) => (!self.restart_held(true)).then(|| self.swapped(false)).flatten().or_else(|| self.fallback()),
         }
     }
 

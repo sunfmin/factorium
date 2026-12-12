@@ -332,15 +332,10 @@ command!(NoteSwap, "daemon.swap", Daemons, Swap, |_p| daemon_id(), |s, p, now| {
     crate::only(p.refused != s.refused && !put_back, DaemonEvent::SwapRefused(p.refused.clone()))
 });
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct SwapHolds {
-    /// The swap held back; `None`: none is due, or it is not held.
-    pub held: Option<HeldSwap>,
-}
-
-// Kept only when it changed: what holds it among it.
-command!(NoteSwapHeld, "daemon.swap_held", Daemons, SwapHolds, |_p| daemon_id(), |s, p, _now| {
-    crate::only(p.held != s.held, DaemonEvent::SwapHeld(p.held.clone()))
+// The swap held back, or `None`: none is due, or none holds it. Kept only when it changed,
+// what holds it among it.
+command!(NoteSwapHeld, "daemon.swap_held", Daemons, Option<HeldSwap>, |_p| daemon_id(), |s, p, _now| {
+    crate::only(*p != s.held, DaemonEvent::SwapHeld(p.clone()))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

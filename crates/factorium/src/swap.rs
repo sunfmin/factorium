@@ -5,9 +5,7 @@
 //! binary's ticks all fail (factorium#143).
 use std::path::{Path, PathBuf};
 
-use factorium_domain::daemon::{
-    HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, Refused, Rollback, RolledBack, Swap, SwapHolds,
-};
+use factorium_domain::daemon::{HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, Refused, Rollback, RolledBack, Swap};
 use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::tracker::TRACKER;
 use factum::codes;
@@ -102,7 +100,7 @@ impl crate::App {
         let by = self.restart_holders(false);
         let to = link.as_ref().filter(|_| !by.is_empty()).and_then(|l| l.canonicalize().ok());
         let now = self.now();
-        let (held, runs) = {
+        let held = {
             let mut m = self.memory.lock().unwrap();
             m.held_swap = match (to, m.held_swap.take()) {
                 (Some(to), Some((was, since))) if to == was => Some((to, since)),
@@ -110,13 +108,12 @@ impl crate::App {
                 (None, _) => None,
             };
             m.draining = m.held_swap.as_ref().is_some_and(|(_, since)| now - since >= settings.ms(Time::SwapHoldMax));
-            (m.held_swap.clone(), m.running.as_ref().map(|(me, _)| version_of(me)))
+            let runs = m.running.as_ref().map(|(me, _)| version_of(me)).unwrap_or_default();
+            m.held_swap.as_ref().map(|(to, since)| HeldSwap { runs, links: version_of(to), since: *since, by })
         };
-        let held =
-            held.map(|(to, since)| HeldSwap { runs: runs.unwrap_or_default(), links: version_of(&to), since, by });
-        let swaps = held.is_none();
-        self.submit::<NoteSwapHeld>(SwapHolds { held }).await?;
-        Ok(link.filter(|_| swaps))
+        let link = link.filter(|_| held.is_none());
+        self.submit::<NoteSwapHeld>(held).await?;
+        Ok(link)
     }
 
     /// Whether the daemon drains for a swap held past `swap_hold_max` ([`Self::swap_now`]): it
