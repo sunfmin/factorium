@@ -10,7 +10,8 @@
 use serde_json::Value;
 
 use crate::idle::Task;
-use crate::line::{Awaited, ListingFailed, Unlisted};
+use crate::issue::Open;
+use crate::line::{Awaited, Listing, ListingFailed, Unlisted};
 use crate::watch::Found;
 
 /// The task kind of a promotion's mutants issue: it starts ahead of the
@@ -31,6 +32,78 @@ pub fn held_at(slimfit_toml: &str) -> Option<String> {
     (!target.is_empty()).then(|| target.to_string())
 }
 
+/// A promotion's listing, or its fault and possible fix.
+pub type ListingAnswer = Result<Value, (String, Option<String>)>;
+
+/// What a promotion knows before its gate. An open issue carries whether a
+/// worker holds it or could start it. The memo covers a range while its gate queues.
+pub struct Look<'a> {
+    pub checkout: &'a str,
+    pub proving: &'a str,
+    pub base: &'a str,
+    pub tip: &'a str,
+    pub target: Option<String>,
+    pub open: Option<(Awaited, bool)>,
+    pub now: i64,
+    pub bound: i64,
+    pub by_hand: bool,
+    pub memo: Option<(String, String)>,
+    pub answer: Option<&'a ListingAnswer>,
+}
+
+/// The listing event and memo to keep, and what to do next.
+pub struct Plan {
+    pub record: Option<Listing>,
+    pub remember: Option<(String, String)>,
+    pub action: Next,
+}
+
+pub enum Next {
+    Go,
+    Wait { number: u64, until: i64 },
+    List(String),
+    File { issue: Box<Open>, from: String },
+}
+
+/// One issue at a time, within its bound. By hand the listing still counts
+/// for doctor, but nothing owed holds the promotion (ADR 0006).
+pub fn next(look: Look<'_>) -> Plan {
+    let Look { checkout, proving, base, tip, target, open, now, bound, by_hand, memo, answer } = look;
+    let mut plan = Plan { record: None, remember: None, action: Next::Go };
+    let record = |failed| Some(Listing { checkout: checkout.into(), failed });
+    let Some(target) = target else {
+        plan.record = record(None);
+        return plan;
+    };
+    if !by_hand && let Some((filed, startable)) = open {
+        if let Some(until) = waits(filed, startable, now, bound) {
+            plan.action = Next::Wait { number: filed.number, until };
+        }
+        return plan;
+    }
+    if memo.is_some_and(|(from, to)| from == base && to == tip) {
+        return plan;
+    }
+    let Some(answer) = answer else {
+        plan.action = Next::List(target);
+        return plan;
+    };
+    if let Ok(listing) = answer
+        && owes(listing)
+        && !by_hand
+    {
+        let from = listing["landing"]["from"].as_str().unwrap_or(&target).to_string();
+        let (title, body, task) = issue(proving, &target, &from, tip);
+        let issue = Open { checkout: checkout.into(), title, body, tasks: vec![task], ..Open::default() };
+        plan.action = Next::File { issue: Box::new(issue), from };
+    } else {
+        plan.remember = Some((base.into(), tip.into()));
+    }
+    let failed = answer.as_ref().err().cloned();
+    plan.record = record(failed.map(|(fault, fix)| ListingFailed { from: base.into(), tip: tip.into(), fault, fix }));
+    plan
+}
+
 /// Whether the range slimfit's `listing` (`check --mutants --target`) is of
 /// owes a record of its mutants: it adds source lines or removes tests, and
 /// holds no record yet. A record names a picker other than its author, or
@@ -44,7 +117,7 @@ pub fn owes(listing: &Value) -> bool {
 /// What slimfit's listing of a range answered, as it exited (`ok`) and printed (`out`, `err`):
 /// the listing, or what it said instead, its fault and its fix: each of its `error`s' where it
 /// refused, else the end of what it printed.
-pub fn listed(ok: bool, out: &str, err: &str) -> Result<Value, (String, Option<String>)> {
+pub fn listed(ok: bool, out: &str, err: &str) -> ListingAnswer {
     let said = serde_json::from_str::<Value>(out).ok();
     if let Some(listing) = said.clone().filter(|v| ok && v.get("error").is_none()) {
         return Ok(listing);
@@ -103,7 +176,7 @@ pub const SAMPLE: usize = 5;
 /// The mutants issue of the promotion of `proving` at `tip`, owing the
 /// record of the range `from..tip` against `target`: its title, body and
 /// task.
-pub fn issue(proving: &str, target: &str, from: &str, tip: &str) -> (String, String, Task) {
+fn issue(proving: &str, target: &str, from: &str, tip: &str) -> (String, String, Task) {
     let short = |sha: &str| sha.get(..10).unwrap_or(sha).to_string();
     let title = format!("Mutants of {}..{}", short(from), short(tip));
     let body = format!(

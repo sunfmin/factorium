@@ -1,0 +1,10 @@
+{
+  "tree": "0c3a4be3c109a64ea0581655632ae54593e2c1aa+eb68c602e2b6fd87",
+  "lines": 121,
+  "serves": "factorium#15",
+  "considered": "Deriving the wait on demand from snapshot fields, sharing transitions, flattening goal standing and retaining delivery in watch.rs",
+  "reviewer": "agy:1402c987-c50c-42d3-90a6-7de152845fc0:default",
+  "author": "codex:f1603941-98ea-5a77-90a9-6804ed97c9a7:default",
+  "cut": "crates/domain/src/worker.rs: keep the existing parked and declared fields with derived Serialize/Deserialize, compute pub fn wait(&self) -> Waiting from them, and move s.parked &= !on_limit into the event.standing() block in evolve to delete #[serde(remote = \"Self\")], the custom Serialize/Deserialize Snapshot impls, Waiting::behind/unparked/parked/declared, and the evolve rewrites; crates/factorium/src/goals.rs: keep the single match wk.status using wk.parked (or wk.wait.parked()) instead of nesting match wk.wait and duplicating At::Watch; crates/factorium/src/session/tell.rs, crates/factorium/src/session/mod.rs, crates/factorium/src/waiting.rs, and crates/factorium/src/lib.rs: keep the moved tell methods and waiting_findings in crates/factorium/src/watch.rs to drop the new-module mod/use/impl boilerplate.",
+  "answer": "Flattened goal standing to one exhaustive wait match and shared status and declaration transitions. The issue requires evolve to derive the sum, so the old parked bit and timestamp inference belong only in snapshot compatibility. The issue also requires telling beside the session outbox and watch.rs to hold only looks and rounds. The shared reading in waiting.rs avoids a second scan."
+}

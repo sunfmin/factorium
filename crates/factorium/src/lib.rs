@@ -39,6 +39,7 @@ mod spent;
 mod swap;
 mod told;
 mod upgrade;
+mod waiting;
 mod watch;
 mod work;
 mod workdir;
@@ -301,10 +302,10 @@ struct Memory {
     /// branch head then, not checked again until one of them moves (factorium#307). An entry
     /// is never wrong, so none is taken out: one per worker that waited, in this process.
     merges: std::collections::BTreeMap<Uuid, (String, String)>,
-    /// Each checkout's proving tip whose mutants' listing a promotion went on past: slimfit found
+    /// Each checkout's range whose mutants' listing a promotion went on past: slimfit found
     /// it owes no record, or its listing failed. A promotion waiting its turn does not list the
     /// same tip again.
-    listed: std::collections::BTreeMap<String, String>,
+    listed: std::collections::BTreeMap<String, (String, String)>,
     /// Each checkout whose fetch by the lines' pass failed, and why: its moves that read a tip
     /// are refused so.
     unfetched: std::collections::BTreeMap<String, String>,

@@ -11,6 +11,7 @@ mod hog;
 mod launch;
 mod outbox;
 mod shell;
+mod tell;
 
 use factorium_domain::health::Sight;
 use factorium_domain::tracker;

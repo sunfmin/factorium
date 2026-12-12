@@ -5,8 +5,6 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::Failed;
-use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Lines, next_version};
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
@@ -14,17 +12,16 @@ use serde_json::{Value, json};
 
 use factorium_host::{Git, Host, Ran};
 
-use super::{Did, Doing, Phase, Ticket, ran};
+use super::{Record, Stage};
 use crate::beside::Task;
-use crate::daemon::contained;
-use crate::heavy::{Job, OnEnded, Took, Turn};
+use crate::heavy::Job;
 use crate::{Answer, App, LineDir, fail};
 
 /// A cut whose steps passed, finished beside the daemon's ticks: its tag pushed, its formula
 /// installed, and the installed binary proven (factorium#141) or the kegs before it pruned. Each
 /// alone can pass half the hang bound: `brew upgrade` waits up to 90 s for a tap pushed seconds
 /// ago, a `doctor` of a slow binary has up to 120 s (factorium#242); a tick only records how it
-/// ended ([`App::cuts_finished`]). Its cut's lock is its [`Ticket`], held until it is recorded.
+/// ended.
 pub(crate) struct Finishing {
     /// As recorded failed: its commit the base.
     cut: line::Cut,
@@ -75,40 +72,27 @@ fn finish(
     Finished { made: made.map(|()| (tagged, Some(formula))), keg }
 }
 
-/// The cut of `version` of `checkout` from `base`, its `steps` run in the work dir `dir`: the same
-/// whether its steps are waited on (by hand) or run beside the daemon's ticks;
-/// [`App::cut_finish`] is its one end.
-#[derive(Clone)]
-pub(crate) struct Cutting {
-    pub(crate) checkout: String,
-    dir: std::path::PathBuf,
+/// A cut takes one turn for all its steps in the flight's work dir.
+pub(super) struct Cutting {
     version: String,
     base: String,
     steps: Vec<String>,
-    by_hand: bool,
+    limit: u64,
 }
 
-impl OnEnded for Cutting {
-    fn dir(&self) -> &std::path::Path {
-        &self.dir
+impl Cutting {
+    pub(super) fn job<'a>(&'a self, c: &Checkout, bound: Option<i64>, here: &'a Git) -> (Job<'a>, String) {
+        let job = Job::cut(&c.name, bound, &here.dir, &self.steps, &self.version, self.limit);
+        (job, format!("cut:{}:{}:{}", c.name, self.version, self.base))
     }
 }
 
 impl App {
-    /// Cuts a version of `c` from its base tip, if it declares a cut.
-    /// `bound_at`: when the cut falls due however busy. `ticket`: the cut's lock, held until the
-    /// cut is recorded: the daemon's is handed to the ticks while its steps run beside them.
-    pub(super) async fn cut_base(
-        &self,
-        c: &Checkout,
-        by_hand: bool,
-        bound_at: Option<i64>,
-        mut ticket: Ticket,
-    ) -> Answer<Did> {
+    pub(super) fn cut_base(&self, c: &Checkout) -> Answer<Option<(Git, Cutting)>> {
         let git = self.host.git(&c.path);
         let base = self.fetched(c, &git, &c.base)?;
         let declared = crate::declared_at(&git, &base)?;
-        let Some(cut) = declared.cut else { return Ok(Err("the repo declares no cut".into())) };
+        let Some(cut) = declared.cut else { return Ok(None) };
         // Origin's version tags as the lines' fetch left them: no network in the tick.
         let version = next_version(git.version_tags().map_err(fail("git"))?.first().map(String::as_str));
         let short = &base[..base.len().min(7)];
@@ -117,64 +101,13 @@ impl App {
             c.name
         );
         let here = self.work_dir(c, LineDir::Cut, 0, &format!("{} {version}", c.name), &about, &base)?;
-        // The steps share the work dir, so they take one turn of the queue.
-        let job = Job::cut(&c.name, bound_at, &here.dir, &cut.steps, &version, cut.limit);
-        let key = format!("cut:{}:{version}:{base}", c.name);
-        let (checkout, dir, steps) = (c.name.clone(), here.dir.clone(), cut.steps.clone());
-        let cutting = Cutting { checkout, dir, version, base, steps, by_hand };
-        let turn = if by_hand {
-            ticket.at(Phase::Gating, self.now());
-            Turn::Wait
-        } else {
-            Turn::Beside { key: Some(key), yields: false, of: Box::new(cutting.clone()) }
-        };
-        let took = self.heavy(job, turn).await?;
-        if let Took::Beside = took {
-            self.move_beside(ticket, Doing::gating());
-            return Ok(ran(took).map(|_| Value::Null));
-        }
-        match ran(took) {
-            Ok(done) => self.cut_finish(cutting, Ok(done.rans), Some(ticket), &mut |_| ()).await,
-            Err(why) => Ok(Err(why)),
-        }
+        Ok(Some((here, Cutting { version, base, steps: cut.steps, limit: cut.limit })))
     }
 
-    /// The one end of `cutting`, whose steps ran so or were ended before ([`App::cut_ran`]), its
-    /// `ticket` held until it is recorded. Its work dir goes either way ([`App::work_dir_ending`]),
-    /// each part told to `parts` as it ends.
-    pub(super) async fn cut_finish(
-        &self,
-        cutting: Cutting,
-        ended: Result<Vec<Ran>, Ends>,
-        ticket: Option<Ticket>,
-        parts: &mut (dyn FnMut(&str) + Send),
-    ) -> Answer<Did> {
-        let dir = cutting.dir.clone();
-        let checkout = cutting.checkout.clone();
-        let did = async {
-            let c = self.checkout(&checkout).await?;
-            let Ok(rans) = ended else {
-                return Ok(Err(format!("a move of {} ended while it ran: {}", c.name, ended.unwrap_err())));
-            };
-            let Some(ticket) = ticket else {
-                return Ok(Err(format!("a cut of {} lost its lock as its steps ran", c.name)));
-            };
-            self.cut_ran(&c, cutting, rans, ticket).await
-        }
-        .await;
-        parts("its cut's record");
-        let _ = self.work_dir_ending(LineDir::Cut, &checkout, &dir, parts);
-        did
-    }
-
-    /// Finishes `cutting` of `c`, whose steps ran so in its work dir: once they all passed, tagged
-    /// and installed ([`finish`]), recorded made or failed. The daemon's finish runs beside the
-    /// ticks ([`Finishing`]) holding its `ticket`, and a later tick records the cut once it ends
-    /// ([`App::cuts_finished`]); by hand, it is waited for.
-    async fn cut_ran(&self, c: &Checkout, cutting: Cutting, rans: Vec<Ran>, mut ticket: Ticket) -> Answer<Did> {
-        let Cutting { dir, version, base, steps, by_hand, .. } = cutting;
-        let here = self.host.git(&c.path).at(&dir);
-        let formula = crate::declared_at(&here, &base)?.cut.and_then(|cut| cut.formula);
+    /// Once the steps pass, tag and install. Every failure is recorded the same way.
+    pub(super) fn cut_ran(&self, c: &Checkout, here: &Git, cutting: Cutting, rans: Vec<Ran>) -> Answer<Stage> {
+        let Cutting { version, base, steps, .. } = cutting;
+        let formula = crate::declared_at(here, &base)?.cut.and_then(|cut| cut.formula);
         let in_step = rans.last().is_some_and(|r| !r.ok);
         let (checkout, commit) = (c.name.clone(), base.clone());
         let cut = line::Cut { checkout, version: version.clone(), commit, base: Some(base), failed: None, in_step };
@@ -182,44 +115,37 @@ impl App {
         // cut failed, and every way it fails is recorded the one way.
         if let Some(ran) = rans.last().filter(|r| !r.ok) {
             let why = format!("step `{}` failed:\n{}", steps[rans.len() - 1], ran.tail);
-            return self.cut_recorded(cut, Err(why)).await;
+            return Ok(Stage::Record(Record::Cut(cut, Err(why))));
         }
         let tagged = match here.sha("HEAD") {
             Ok(tagged) => tagged,
-            Err(e) => return self.cut_recorded(cut, Err(format!("tagging failed: {e}"))).await,
+            Err(e) => return Ok(Stage::Record(Record::Cut(cut, Err(format!("tagging failed: {e}"))))),
         };
         // A gate red as the install runs is judged by it from now on ([`App::spoilt`]).
         let install = formula.as_ref().map(|f| (f.clone(), self.install_started(f)));
         // The checkout's own git: the tag is its, and the work dir goes once this returns.
         let (host, git, prove) = (self.host.clone(), self.host.git(&c.path), self.prover());
         let end = Task::blocking(move || finish(host.as_ref(), &git, (&version, tagged), formula, prove));
-        let finishing = Finishing { cut, install, end };
-        if by_hand {
-            ticket.at(Phase::Finishing, self.now());
-            return self.cut_finished(finishing).await.map_err(|(e, _)| e);
-        }
-        self.move_beside(ticket, Doing::Finishing(finishing));
-        Ok(Err("its tag, install and proof run beside the ticks: the tick that finds them ended records it".into()))
+        Ok(Stage::Finishing(Finishing { cut, install, end }))
     }
 
-    /// Records `f`, its finish ended: what it did; or, its record failing, why, and `f` again,
-    /// ended as it did.
-    async fn cut_finished(&self, f: Finishing) -> Result<Did, (crate::Refusal, Box<Finishing>)> {
+    pub(super) async fn cut_finished(&self, f: Finishing) -> Record {
         let Finishing { cut, install, end } = f;
         let panicked = |e| Finished { made: Err(format!("its finish panicked: {e}")), keg: None };
         let finished = end.result().await.unwrap_or_else(panicked);
-        if let Some((formula, from)) = &install {
-            self.install_ended(formula, *from, finished.keg.as_deref());
+        if let Some((formula, from)) = install {
+            self.install_ended(&formula, from, finished.keg.as_deref());
         }
-        match self.cut_recorded(cut.clone(), finished.made.clone()).await {
-            Ok(did) => Ok(did),
-            Err(e) => Err((e, Box::new(Finishing { cut, install, end: Task::spawn(std::future::ready(finished)) }))),
-        }
+        Record::Cut(cut, finished.made)
     }
 
     /// Records `cut` made at the tagged commit, its formula installed (if it declares one), or
     /// failed why. Answers what it did, the failed try it retried, and when it tries once more.
-    async fn cut_recorded(&self, mut cut: line::Cut, made: Result<(String, Option<String>), String>) -> Answer<Did> {
+    pub(super) async fn cut_recorded(
+        &self,
+        mut cut: line::Cut,
+        made: Result<(String, Option<String>), String>,
+    ) -> Answer {
         let id = line_id(&cut.checkout);
         let line = self.state::<Lines>(id).await?;
         let retried = cut.base.as_deref().and_then(|b| line.retrying(b)).map(|f| json!(f.why));
@@ -238,28 +164,7 @@ impl App {
         let retries = self.state::<Lines>(id).await?.cut_failed.and_then(|f| f.retry_at(wait));
         did["retried"] = retried.into();
         did["retries_at"] = retries.map(factorium_domain::when::utc).into();
-        Ok(Ok(did))
-    }
-
-    /// Each cut whose finish ran beside the ticks and ended, recorded as it
-    /// ended: what each did, added to `did`. One whose record fails is kept for the next tick, and in `failed`.
-    pub(crate) async fn cuts_finished(&self, did: &mut Vec<Value>, failed: &mut Vec<Failed>) -> Answer<()> {
-        let mut ended = self.finishes_ended().into_iter();
-        while let Some((ticket, f)) = ended.next() {
-            match self.cut_finished(f).await {
-                Ok(d) => did.extend(d.ok()),
-                Err((e, f)) => {
-                    // Kept for the next tick, with how it ended; and, the store failing, those not yet recorded.
-                    let checkout = f.cut.checkout.clone();
-                    self.move_beside(ticket, Doing::Finishing(*f));
-                    if let Err(e) = contained::<()>(failed, LineDir::Cut, &checkout, Err(e)) {
-                        ended.for_each(|(t, f)| self.move_beside(t, Doing::Finishing(f)));
-                        return Err(e);
-                    }
-                }
-            }
-        }
-        Ok(())
+        Ok(did)
     }
 
     /// Its factorium runs in the daemon's place only once it opens this

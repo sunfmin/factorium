@@ -36,38 +36,25 @@ pub(crate) enum Want {
 pub(crate) struct Live {
     pub(crate) started: Started,
     pub(crate) session: Session,
-    pub(crate) waiting: bool,
-    /// The last limit its engine was seen at, and whether it waits on it.
+    pub(crate) wait: w::Waiting,
+    /// The last limit seen, kept even after the reset.
     pub(crate) limit: Option<w::Limit>,
-    pub(crate) on_limit: bool,
     /// When its status last changed, ms.
     pub(crate) since: i64,
-}
-
-impl Live {
-    /// Whether a comment on its issue goes to its watch episode, not its
-    /// session: it waits for the watch, not on its engine's limit (which
-    /// holds the comment in its outbox). Sent back, it is typed what it heard.
-    pub(crate) fn hears_through_watch(&self) -> bool {
-        self.waiting && !self.on_limit
-    }
 }
 
 impl App {
     /// Worker `worker`, live as `want` accepts it, with its session: one read.
     pub(crate) async fn live(&self, worker: Uuid, want: Want) -> Answer<Live> {
         let wk = self.state::<Workers>(worker).await?;
-        let on_limit = wk.waits_on_limit().is_some();
         let started = wk.started.ok_or_else(|| Refusal::new("no_worker", format!("no worker {worker}")))?;
-        let waiting = wk.status == Status::Waiting;
         match want {
             _ if wk.status == Status::Ended => Err(Refusal::new("ended", "this worker has ended")),
-            Want::Working if waiting => Err(Refusal::new("waiting", "this worker waits for the watch")),
+            Want::Working if wk.wait.suspended() => Err(Refusal::new("waiting", "this worker waits for the watch")),
             _ => Ok(Live {
                 session: self.worker_session(worker, &started)?,
                 started,
-                waiting,
-                on_limit,
+                wait: wk.wait,
                 since: wk.since,
                 limit: wk.limit,
             }),
@@ -105,7 +92,7 @@ impl App {
     pub async fn worker_done(&self, worker: Uuid, no_landing: Option<&str>) -> Answer {
         let live = self.live(worker, Want::Any).await?;
         // Waiting, it is refused, and the watch hears of it at its next look.
-        if live.waiting {
+        if live.wait.suspended() {
             self.submit::<w::NoteDoneRefused>(w::Of { worker }).await?;
             return Err(Refusal::new("waiting", w::DONE_WHILE_WAITING));
         }
@@ -231,7 +218,8 @@ impl App {
     pub async fn worker_waiting(&self, worker: Uuid, why: &str, for_ms: i64) -> Answer {
         let st = self.live(worker, Want::Working).await?.started;
         self.submit::<w::DeclareWait>(w::Declare { worker, why: why.into(), for_ms }).await?;
-        let d = self.state::<Workers>(worker).await?.declared.expect("a wait just declared");
+        let wk = self.state::<Workers>(worker).await?;
+        let d = wk.wait.declared().expect("a wait just declared");
         let mins = (d.until - d.at) / 60_000;
         let text = format!("waits {mins} min for: {why}");
         self.note(&st.checkout, st.number, Author::Worker(worker), &text).await?;

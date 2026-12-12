@@ -13,7 +13,7 @@ use factorium_domain::issue::{Filed, Issue, IssueRef, Issues, Status};
 use factorium_domain::line::{self, Landing, Line, LineEvent, Lines};
 use factorium_domain::notice::{Key, Notice, Notices};
 use factorium_domain::settings::{Settings, Time};
-use factorium_domain::worker::{self, Workers};
+use factorium_domain::worker::{Status as WorkerStatus, Waiting, Workers};
 use factorium_domain::{issue_id, line_id, tracker, watch};
 use factum::{Aggregate, StreamId};
 use serde_json::{Value, json};
@@ -152,13 +152,14 @@ impl App {
         let Some(w) = i.worker else { return Ok(Stand::Waits) };
         let wk = self.state::<Workers>(w).await?;
         let queued = |q: &Queue| q.entries.iter().any(|e| e.ask.asker.of() == Some(w) && e.started_at.is_none());
-        let at = match wk.status {
-            worker::Status::Ended => return Ok(Stand::Waits),
-            _ if wk.parked => return Ok(Stand::Waits),
-            worker::Status::Landing | worker::Status::Finishing => At::Landing,
-            worker::Status::Waiting => At::Watch,
-            worker::Status::Working if queued(queue) => At::Queued,
-            worker::Status::Working => At::Working,
+        let at = match wk.wait {
+            Waiting::Parked(_) | Waiting::Limited { .. } => return Ok(Stand::Waits),
+            Waiting::Watch => At::Watch,
+            Waiting::None if wk.status == WorkerStatus::Ended => return Ok(Stand::Waits),
+            Waiting::None if matches!(wk.status, WorkerStatus::Landing | WorkerStatus::Finishing) => At::Landing,
+            // A declared wait is still the worker's own work.
+            Waiting::None | Waiting::Declared(_) if queued(queue) => At::Queued,
+            Waiting::None | Waiting::Declared(_) => At::Working,
         };
         Ok(Stand::UnderWay { since: wk.started.map_or(wk.since, |s| s.at), at })
     }

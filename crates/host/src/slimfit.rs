@@ -8,9 +8,6 @@ use crate::Programs;
 
 pub struct Slimfit<'a>(pub &'a dyn Programs);
 
-/// A promotion's listing, or its fault and possible fix.
-pub type Promotion = Result<Value, (String, Option<String>)>;
-
 fn check<'a>(repo: &'a str, target: Option<&'a str>) -> Vec<&'a str> {
     let on = target.into_iter().flat_map(|t| ["--target", t]);
     ["check", "--repo", repo, "--mutants"].into_iter().chain(on).collect()
@@ -39,7 +36,7 @@ impl Slimfit<'_> {
         serde_json::from_str(&out).map_err(|e| format!("slimfit {}: {e}: {out}", args.join(" ")))
     }
 
-    pub fn promotion(&self, repo: &str, target: &str) -> Promotion {
+    pub fn promotion(&self, repo: &str, target: &str) -> mutants::ListingAnswer {
         let said = self.0.run("slimfit", &check(repo, Some(target)));
         mutants::listed(said.ok, &said.out, &said.err)
     }
@@ -47,10 +44,9 @@ impl Slimfit<'_> {
     /// slimfit prints refusals on stdout. Keep both streams on failure.
     fn output(&self, args: &[&str]) -> Result<String, String> {
         let said = self.0.run("slimfit", args);
-        if said.ok {
-            Ok(said.out)
-        } else {
-            Err(format!("slimfit {}: {} {}", args.join(" "), said.out.trim(), said.err.trim()))
+        if !said.ok {
+            return Err(format!("slimfit {}: {} {}", args.join(" "), said.out.trim(), said.err.trim()));
         }
+        Ok(said.out)
     }
 }

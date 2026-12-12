@@ -108,7 +108,7 @@ macro_rules! kinds {
 
         impl Work {
             /// Its task's end.
-            fn ended(&self) -> &watch::Receiver<()> {
+            fn ended(&self) -> Option<&watch::Receiver<()>> {
                 match self {
                     $(Work::$kind($k) => $task,)*
                 }
@@ -118,18 +118,18 @@ macro_rules! kinds {
 }
 
 kinds! {
-    Heavy(crate::heavy::Beside) => |b| &b.0.run.ended,
+    Heavy(crate::heavy::Beside) => |b| Some(&b.0.run.ended),
     // A checkout's promotion or cut in flight, whatever its phase: [`crate::line::Flight`].
-    Move(crate::line::Flight) => |f| f.ended(),
-    StackMerge(crate::line::Merging) => |m| &m.end.ended,
-    StackPush(crate::line::StackPush) => |p| &p.end.ended,
-    Typing(crate::session::Typing) => |t| &t.run.ended,
-    Upgrade(crate::upgrade::Upgrading) => |u| &u.0.ended,
-    Repair(crate::probe::Repairing) => |r| &r.1.ended,
-    RoleCheck(crate::needs::RoleCheck) => |c| &c.task.ended,
-    Sending(crate::notices::Sending) => |s| &s.run.ended,
-    Missed(crate::answers::Missing) => |m| &m.run.ended,
-    Removing(crate::workdir::Removing) => |r| &r.run.ended,
+    Move(Box<crate::line::Flight>) => |f| f.ended(),
+    StackMerge(crate::line::Merging) => |m| Some(&m.end.ended),
+    StackPush(crate::line::StackPush) => |p| Some(&p.end.ended),
+    Typing(crate::session::Typing) => |t| Some(&t.run.ended),
+    Upgrade(crate::upgrade::Upgrading) => |u| Some(&u.0.ended),
+    Repair(crate::probe::Repairing) => |r| Some(&r.1.ended),
+    RoleCheck(crate::needs::RoleCheck) => |c| Some(&c.task.ended),
+    Sending(crate::notices::Sending) => |s| Some(&s.run.ended),
+    Missed(crate::answers::Missing) => |m| Some(&m.run.ended),
+    Removing(crate::workdir::Removing) => |r| Some(&r.run.ended),
 }
 
 impl Work {
@@ -161,28 +161,21 @@ impl Work {
     fn moves_line(&self) -> bool {
         match self {
             Work::Heavy(b) => b.1.moves_line(),
-            Work::Move(_) | Work::StackMerge(_) | Work::StackPush(_) => true,
-            Work::Typing(_)
-            | Work::Upgrade(_)
-            | Work::Repair(_)
-            | Work::RoleCheck(_)
-            | Work::Sending(_)
-            | Work::Missed(_)
-            | Work::Removing(_) => false,
+            Work::StackMerge(_) | Work::StackPush(_) => true,
+            _ => Box::<crate::line::Flight>::peek(self).is_some(),
         }
     }
 
     fn is_ended(&self) -> bool {
-        self.ended().has_changed().is_err()
+        self.ended().is_none_or(|e| e.has_changed().is_err())
     }
 
     /// The work dir it runs in, which the sweep leaves.
     pub(crate) fn dir(&self) -> Option<&Path> {
         match self {
             Work::Heavy(b) => Some(b.1.dir()),
-            Work::Move(f) => f.dir(),
             Work::Removing(r) => r.dir.as_deref(),
-            _ => None,
+            _ => Box::<crate::line::Flight>::peek(self)?.dir(),
         }
     }
 }
@@ -244,7 +237,7 @@ impl App {
     pub(crate) async fn until_ended(&self, pick: impl Fn(&Work) -> bool) {
         let ended: Vec<_> = {
             let m = self.memory.lock().unwrap();
-            m.beside.iter().filter(|w| pick(w)).map(|w| w.ended().clone()).collect()
+            m.beside.iter().filter(|w| pick(w)).filter_map(|w| w.ended().cloned()).collect()
         };
         for mut ended in ended {
             // Nothing is sent on it: it answers once its sender is dropped.
