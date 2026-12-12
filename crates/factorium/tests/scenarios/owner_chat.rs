@@ -20,7 +20,7 @@ const ON: Harness = Harness::ClaudeCode;
 /// A world whose owner is set, whose kit's Claude Code is a stand-in program, and whose owner
 /// chat runs in a directory of its own; the listeners ready. Answers it and the dir.
 pub(crate) async fn chatting() -> (World, PathBuf) {
-    let w = World::new();
+    let w = World::tokyo();
     let claude = w.dir.join("claude");
     program(&claude, "#!/bin/sh\n");
     w.kit_of(&[format!("claude-code={}", claude.display())]).await;

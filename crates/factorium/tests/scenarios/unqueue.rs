@@ -4,6 +4,7 @@
 //! `unqueue`d mutation runs ran on, and their `cargo-mutants` had left the
 //! tree).
 
+use crate::fixture::WorkerCommands;
 use factorium_domain::heavy::Asker;
 
 use crate::fixture::{STUCK, World, entry, escaped, escaping};

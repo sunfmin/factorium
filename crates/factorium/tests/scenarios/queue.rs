@@ -2,6 +2,7 @@
 //! and cuts included, is held to the hold bound, and the daemon's tick asks
 //! the queue once and goes on rather than waiting on it.
 
+use crate::fixture::WorkerCommands;
 use std::path::Path;
 
 use factorium::host::Reading;

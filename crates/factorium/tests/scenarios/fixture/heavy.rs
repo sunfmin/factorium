@@ -12,6 +12,17 @@ use factum::Uuid;
 
 use super::World;
 
+/// The usual worker command in a scenario has no resources or priority overrides.
+pub(crate) trait WorkerCommands {
+    async fn worker_exclusive(&self, worker: Option<Uuid>, dir: &Path, cmd: &str) -> factorium::Answer;
+}
+
+impl WorkerCommands for factorium::App {
+    async fn worker_exclusive(&self, worker: Option<Uuid>, dir: &Path, cmd: &str) -> factorium::Answer {
+        self.worker_exclusive_as(worker, dir, cmd, Default::default()).await
+    }
+}
+
 /// A hang guard, not a timing bound: no scenario waits on real time (the
 /// app's clock is the scenario's), so what is left is the real work of git,
 /// sqlite and the fixtures' processes: the slowest scenario took 3.3s at

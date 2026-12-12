@@ -91,7 +91,7 @@ impl App {
             let (on, not_before) = (issue.on, issue.not_before);
             ready.push(start::Ready { row: r, on, claim, blockers, not_before, by_window });
         }
-        let window = settings.tasks_window(self.clock.offset_min(self.now()));
+        let window = settings.tasks_window(self.host.offset_min(self.now()));
         if window.is_some() && ready.iter().any(|r| r.by_window) {
             let held = self.by_window().await?;
             ready.iter_mut().for_each(|r| r.by_window &= held.contains(&(r.row.checkout.clone(), r.row.number)));

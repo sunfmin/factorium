@@ -437,7 +437,7 @@ async fn a_bound_claude_code_worker_is_read_where_its_session_runs_and_a_restart
 /// again on the account stablehand picks next.
 #[tokio::test]
 async fn claude_code_s_usage_limit_dialog_books_its_account_until_its_reset_and_its_issue_moves_on() {
-    let w = World::new();
+    let w = World::tokyo();
     for name in ["a-nate", "b-jp"] {
         w.host.stablehand.lock().unwrap().portable(name, "claude-code", &format!("sk-{name}"));
     }

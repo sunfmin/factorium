@@ -3,6 +3,7 @@
 //! they start by the queue's rule beside workers' and gates', at the
 //! priority they state, and the queue's depth reads as JSON.
 
+use crate::fixture::WorkerCommands;
 use factum::Uuid;
 
 use crate::fixture::{POLL, STUCK, World, nice_is, own_nice, until_file};
@@ -24,7 +25,8 @@ async fn a_programs_command_waits_its_turn_behind_a_workers_and_runs_at_its_stat
         let program = async {
             // Queued after the worker's, so it waits behind it.
             w.until_queued(&by_worker).await;
-            prog.heavy_run(&w.dir, &by_program, true).await
+            prog.heavy_run_as(&w.dir, &by_program, factorium::Exclusive { background: true, ..Default::default() })
+                .await
         };
         tokio::join!(worker, program)
     };
@@ -63,6 +65,6 @@ async fn a_programs_command_waits_its_turn_behind_a_workers_and_runs_at_its_stat
 async fn a_programs_command_stated_at_a_gates_priority_runs_at_it() {
     let w = World::new();
     let dir = w.dir.clone();
-    let ran = w.app.heavy_run(&dir, &nice_is("-eq", own_nice()), false).await.unwrap();
+    let ran = w.app.heavy_run_as(&dir, &nice_is("-eq", own_nice()), Default::default()).await.unwrap();
     assert_eq!(ran["ok"], true, "{ran}");
 }

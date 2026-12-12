@@ -42,6 +42,18 @@ trap abort INT TERM
         exit 1
     fi
     cargo fmt --all --check
+    # Where cargo-mutants is installed, flag exclusions left behind by a
+    # rename or deletion. List only, without excluding the rules we check.
+    if [ -f .cargo/mutants.toml ] && command -v cargo-mutants >/dev/null; then
+        cargo mutants --workspace --list --no-config >"$tmp/mutants"
+        sed -n "s/^[[:space:]]*'\(.*\)',[[:space:]]*$/\1/p" .cargo/mutants.toml |
+        while IFS= read -r pattern; do
+            if ! grep -Eq -- "$pattern" "$tmp/mutants"; then
+                echo "checks.sh: no mutant matches $pattern" >&2
+                exit 1
+            fi
+        done
+    fi
 ) >"$tmp/1.out" 2>"$tmp/1.err" &
 p1=$!; pids="$pids $p1"
 

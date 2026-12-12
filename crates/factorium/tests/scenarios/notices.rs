@@ -69,7 +69,7 @@ fn acts_named(card: &Value) {
 
 #[tokio::test]
 async fn with_no_owner_set_nothing_is_sent_and_doctor_says_why() {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     w.app.issue_add("web", "Pick one", "Which name?", true, &[]).await.unwrap();
     let t = w.tick().await;
@@ -81,7 +81,7 @@ async fn with_no_owner_set_nothing_is_sent_and_doctor_says_why() {
 
 #[tokio::test]
 async fn the_settings_take_an_open_id_and_a_time_of_day_and_refuse_others() {
-    let w = World::new();
+    let w = World::tokyo();
     refused(w.app.settings_set_given(Some("feishu_owner"), Some("felix")).await, "bad_value");
     refused(w.app.settings_set_given(Some("digest_at"), Some("25:00")).await, "bad_value");
     refused(w.app.settings_set_given(Some("tick_every"), Some("soon")).await, "bad_value");
@@ -100,7 +100,7 @@ async fn the_settings_take_an_open_id_and_a_time_of_day_and_refuse_others() {
 
 #[tokio::test]
 async fn an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time() {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     owner_set(&w).await;
     w.app.issue_add("web", "Name it", "Based on proving 1a2b.\n\nWhat do we call the flag?", true, &[]).await.unwrap();
@@ -134,7 +134,7 @@ async fn an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time() {
 /// The ask web#1, its send to Feishu taken and its answer held until the sender returned is
 /// sent; the call takes 6 s of the world's clock.
 async fn ask_held() -> (World, std::sync::mpsc::Sender<()>) {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     w.kit().await;
     owner_set(&w).await;
@@ -204,7 +204,7 @@ async fn a_daemon_that_restarts_between_a_send_and_its_record_sends_no_second_me
 
 #[tokio::test]
 async fn an_ask_s_card_is_replaced_as_it_settles_its_panel_collapsed_with_the_acts_of_now() {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     owner_set(&w).await;
     w.app.issue_add("web", "Pick", "Keep it? A) keep the flag  B) drop it", true, &[]).await.unwrap();
@@ -246,7 +246,7 @@ async fn an_ask_s_card_is_replaced_as_it_settles_its_panel_collapsed_with_the_ac
 
 #[tokio::test]
 async fn an_ask_that_waits_again_gets_a_card_of_its_own_and_the_first_says_so() {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     owner_set(&w).await;
     w.app.issue_add("web", "Pick", "Which?", true, &[]).await.unwrap();
@@ -265,7 +265,7 @@ async fn an_ask_that_waits_again_gets_a_card_of_its_own_and_the_first_says_so() 
 
 #[tokio::test]
 async fn the_digest_is_sent_once_a_day_holding_exactly_the_records_since_the_last() {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     let labeled = "Decided (worker, for Felix): KEEP only sampled\nOptions: A) every survivor  B) sampled only\n\
                    Chose: B, because the rest were never judged\nUndo: revert it";
@@ -312,7 +312,7 @@ async fn the_digest_is_sent_once_a_day_holding_exactly_the_records_since_the_las
 
 #[tokio::test]
 async fn a_big_digest_is_split_into_cards() {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     let body: String = (1..=20).map(|i| format!("Decided (worker, for Felix): choice {i}\nChose: it\n\n")).collect();
     w.app.issue_add("web", "Many", &body, false, &[]).await.unwrap();
@@ -325,7 +325,7 @@ async fn a_big_digest_is_split_into_cards() {
 
 #[tokio::test]
 async fn a_human_item_of_a_report_is_sent_once() {
-    let w = World::new();
+    let w = World::tokyo();
     let wk = w.working(CLAUDE, "t").await;
     w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
     w.app.worker_escalate(id(&wk), "which API version?").await.unwrap();
@@ -382,7 +382,7 @@ pub(crate) async fn fails_then_found(w: &World, finding: &str) {
 
 #[tokio::test]
 async fn a_send_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding() {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     w.app.settings_set_given(Some("feishu_owner"), Some("ou_nobody")).await.unwrap();
     w.app.issue_add("web", "Pick", "Which?", true, &[]).await.unwrap();
@@ -396,7 +396,7 @@ async fn a_send_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding() 
 
 #[tokio::test]
 async fn a_replacement_that_fails_is_tried_again() {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     owner_set(&w).await;
     w.app.issue_add("web", "Pick", "Which?", true, &[]).await.unwrap();
@@ -415,7 +415,7 @@ async fn a_replacement_that_fails_is_tried_again() {
 
 #[tokio::test]
 async fn a_digest_card_is_replaced_at_each_overrule_of_a_record_on_it() {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     let labeled = "Decided (worker, for Felix): KEEP only sampled\nOptions: A) every survivor  B) sampled only\n\
                    Chose: B, because the rest were never judged\nUndo: revert it";
@@ -451,7 +451,7 @@ async fn a_digest_card_is_replaced_at_each_overrule_of_a_record_on_it() {
 
 #[tokio::test]
 async fn an_overrule_comment_on_another_issue_overrules_the_record_neither_in_doctor_nor_on_the_digest() {
-    let w = World::new();
+    let w = World::tokyo();
     w.checkout("web").await;
     w.app
         .issue_add("web", "One", "Decided (worker, for Felix): kept v1\nChose: v1\nUndo: use v2", false, &[])

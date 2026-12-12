@@ -3,6 +3,7 @@
 //! heavy queue holds; they yield to what queues beside them, and a red run
 //! goes to the watch.
 
+use crate::fixture::WorkerCommands;
 use std::path::PathBuf;
 
 use factorium_domain::heavy::Asker;

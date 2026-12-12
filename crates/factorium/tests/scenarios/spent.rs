@@ -2,6 +2,7 @@
 //! each attempt's steps: the parts its time is cut into, the reds and the
 //! files that conflicted.
 
+use crate::fixture::WorkerCommands;
 use factorium::host::Host;
 use factorium_domain::settings::Resource;
 use factorium_domain::when::Since;

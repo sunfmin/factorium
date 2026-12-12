@@ -5,30 +5,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Reading {
-    /// Percent of the CPU busy, over [`WINDOW`] where its reader has read for that long.
-    pub cpu_busy: u64,
-    /// How long before it was read the window `cpu_busy` is over may have
-    /// begun, ms, [`WINDOW`] at least: a command started since is not yet
-    /// read as it will run.
-    pub cpu_over_ms: i64,
-    /// The host's cores.
-    pub cores: u64,
-    /// The load average of the last minute, in percent of the cores.
-    pub load: u64,
-    /// Percent of memory free.
-    pub memory_free: u64,
-    /// Memory used, MiB: all but the free pages, as top's `PhysMem used`
-    /// says it; unread, 0.
-    pub memory_used_mib: u64,
-    /// Bytes free on the disk factorium keeps its data on.
-    pub disk_free: u64,
-    /// Bytes on that disk.
-    pub disk_total: u64,
-}
+pub use factorium_domain::start::Reading;
 
 /// How long the CPU's busy share is read over, if its reader reads as often:
 /// docs/adr/0059-the-heavy-queue-starts-by-learned-cost.md has the measure.
@@ -41,13 +18,13 @@ pub struct Cpu {
 }
 
 pub fn read(cpu: &mut Cpu, data: &Path) -> Reading {
-    let (disk_free, disk_total) = disk(data).unwrap_or((0, 0));
+    let disk_free = disk(data).unwrap_or(0);
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as u64;
     let ((cpu_busy, over), load) = (cpu.busy(), load(cores).unwrap_or(0));
     let cpu_over_ms = over.max(WINDOW).as_millis() as i64;
     let (free, used) = memory();
     let (memory_free, memory_used_mib) = (free.unwrap_or(100), used.unwrap_or(0));
-    Reading { cpu_busy, cpu_over_ms, cores, load, memory_free, memory_used_mib, disk_free, disk_total }
+    Reading { cpu_busy, cpu_over_ms, cores, load, memory_free, memory_used_mib, disk_free }
 }
 
 /// The last minute's load average, in percent of `cores`; unread, none.
@@ -186,7 +163,7 @@ fn memory() -> (Option<u64>, Option<u64>) {
 }
 
 #[allow(unsafe_code)]
-fn disk(path: &Path) -> Option<(u64, u64)> {
+fn disk(path: &Path) -> Option<u64> {
     let mut at = path;
     while !at.exists() {
         at = at.parent()?;
@@ -198,5 +175,5 @@ fn disk(path: &Path) -> Option<(u64, u64)> {
         return None;
     }
     let block = s.f_frsize as u64;
-    Some((s.f_bavail as u64 * block, s.f_blocks as u64 * block))
+    Some(s.f_bavail as u64 * block)
 }

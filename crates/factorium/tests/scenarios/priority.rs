@@ -3,6 +3,7 @@
 //! other heavy work — a cut, idle work, `worker exclusive --background` —
 //! runs below it, its whole process tree.
 
+use crate::fixture::WorkerCommands;
 use serde_json::json;
 
 use crate::fixture::{World, id, nice_is, own_nice, worker, worktree};
@@ -44,6 +45,15 @@ async fn a_workers_heavy_command_runs_at_a_gates_priority() {
 async fn a_workers_background_command_runs_below_factoriums_priority() {
     let w = World::new();
     let dir = w.dir.clone();
-    let ran = w.app.worker_exclusive_background(None, &dir, &nice_is("-gt", own_nice())).await.unwrap();
+    let ran = w
+        .app
+        .worker_exclusive_as(
+            None,
+            &dir,
+            &nice_is("-gt", own_nice()),
+            factorium::Exclusive { background: true, ..Default::default() },
+        )
+        .await
+        .unwrap();
     assert_eq!(ran["ok"], true, "{ran}");
 }

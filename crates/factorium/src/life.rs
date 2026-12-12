@@ -328,7 +328,8 @@ impl App {
         // The tasks window's close, where it is open: one started outside it is given none.
         let mut closes = None;
         if idle::filed(issue) && !issue.urgent {
-            let (now, offset) = (self.now(), self.clock.offset_min(self.now()));
+            let now = self.now();
+            let offset = self.host.offset_min(now);
             let at = self.settings().await?.tasks_window(offset).and_then(|w| w.closes_at(now));
             closes = at.map(|at| when::local(at, i64::from(offset) * 60));
         }

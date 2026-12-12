@@ -177,7 +177,7 @@ impl App {
         let idle = load.queue.idle(&workers, &at).is_ok();
         // Overdue tasks run only while the tasks window is open: their issues start only then.
         let night =
-            (settings.tasks_window(self.clock.offset_min(self.now()))).is_none_or(|w| w.open_for(self.now()).is_some());
+            (settings.tasks_window(self.host.offset_min(self.now()))).is_none_or(|w| w.open_for(self.now()).is_some());
         // Due by what the base declared as last fetched: no fetch while none is due.
         let mut due = Vec::new();
         for c in checkouts.iter().filter(|c| !c.idle_off) {
