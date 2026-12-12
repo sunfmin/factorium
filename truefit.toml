@@ -1122,7 +1122,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "56729be1df6d7d7873be3d16667b14c917c69168"
+commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
@@ -1139,7 +1139,7 @@ covers = [
   { action = "Free", file = "crates/factorium/src/daemon/process.rs", function = "App::daemon_start" },
   { action = "Free", file = "crates/factorium/src/life.rs", function = "App::free_unstarted, App::stop_left" },
   { action = "Ends", file = "crates/factorium/src/issues.rs", function = "App::issue_wait_for_human, App::leave" },
-  { action = "Ends", file = "crates/factorium/src/watch.rs", function = "App::restart (its session gone)" },
+  { action = "Ends", file = "crates/factorium/src/session/tell.rs", function = "App::restart (its session gone)" },
   { action = "Hold", file = "crates/factorium/src/issues.rs", function = "App::issue_wait_for_human" },
   { action = "Ready", file = "crates/factorium/src/issues.rs", function = "App::issue_ready" },
   { action = "Land", file = "crates/factorium/src/line/stack.rs", function = "App::stack_landed" },
