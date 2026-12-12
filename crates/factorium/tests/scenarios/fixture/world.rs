@@ -412,6 +412,9 @@ impl World {
 
     /// Commits `file` with `text` in a worktree.
     pub fn commit(&self, dir: &Path, file: &str, text: &str) {
+        if let Some((parent, _)) = file.rsplit_once('/') {
+            std::fs::create_dir_all(dir.join(parent)).unwrap();
+        }
         std::fs::write(dir.join(file), text).unwrap();
         self.git(dir, &["add", "-A"]).unwrap();
         self.git(dir, &["commit", "--quiet", "-m", &format!("write {file}")]).unwrap();

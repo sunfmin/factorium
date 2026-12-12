@@ -5,6 +5,8 @@
 //! fit's older, narrower check runs it, and doctor names it quietly, without
 //! starting the watch (ADR 0072).
 
+use std::collections::{BTreeSet, VecDeque};
+
 use serde::{Deserialize, Serialize};
 
 use crate::declared::{self, Declared};
@@ -69,12 +71,14 @@ pub enum State {
     Unrun { add_to: String },
 }
 
-/// The files a gate command executes: each of its words that names a path
-/// (holds a `/` or a `.`), without a leading `./` or quotes.
-fn scripts(command: &str) -> impl Iterator<Item = &str> {
-    let words = command.split(|c: char| c.is_whitespace() || ";&|(){}".contains(c));
-    let paths = words.map(|w| w.trim_matches(['"', '\'']).trim_start_matches("./"));
-    paths.filter(|w| !w.is_empty() && !w.starts_with(['-', '$']) && w.contains(['/', '.']))
+/// Repo-relative paths in a gate command or script, outside shell comments.
+fn scripts(text: &str) -> impl Iterator<Item = &str> {
+    let words = text.lines().flat_map(|l| uncommented(l).split(|c: char| c.is_whitespace() || ";&|(){}".contains(c)));
+    words
+        .map(|w| w.trim_matches(['"', '\'']))
+        .filter(|w| w.contains(['/', '.']))
+        .map(|w| w.trim_start_matches("./"))
+        .filter(|w| !w.starts_with(['-', '$', '/']) && !w.split('/').any(|part| matches!(part, "" | "." | "..")))
 }
 
 /// Whether `text` calls `call` on a line that is not a shell comment.
@@ -109,18 +113,29 @@ fn runs(text: &str, call: &str) -> bool {
 
 /// Each fit whose config `read` finds at the repo root, and whether the gate
 /// `declared` holds calls it: its `fast` and `slow` commands, and the files
-/// they execute, one level (`read` answers a file of the repo by its path).
+/// they execute directly or through other scripts. Each path is read at most
+/// once, even when scripts call each other.
 pub fn of(declared: &Declared, read: impl Fn(&str) -> Option<String>) -> Vec<Fitted> {
     let gate = &declared.gate;
+    // Configs are read below, never as scripts.
+    let mut seen = BTreeSet::from(FITS.map(|f| f.config.to_owned()));
     let (mut texts, mut add_to) = (Vec::new(), None);
     for (fast, command) in std::iter::once((true, &gate.fast)).chain(gate.slow.iter().map(|s| (false, s))) {
-        texts.push((GATE, command.clone()));
-        for (script, text) in scripts(command).filter_map(|s| Some((s, read(s)?))) {
-            add_to = add_to.or(fast.then_some(script));
+        texts.push((GATE.to_owned(), command.clone()));
+        let mut pending: VecDeque<_> = scripts(command).map(str::to_owned).collect();
+        while let Some(script) = pending.pop_front() {
+            if !seen.insert(script.clone()) {
+                continue;
+            }
+            let Some(text) = read(&script) else { continue };
+            if fast {
+                add_to.get_or_insert_with(|| script.clone());
+            }
+            pending.extend(scripts(&text).map(str::to_owned));
             texts.push((script, text));
         }
     }
-    let add_to = add_to.unwrap_or(GATE);
+    let add_to = add_to.as_deref().unwrap_or(GATE);
     let configured = FITS.iter().filter(|f| read(f.config).is_some());
     configured
         .map(|f| {
