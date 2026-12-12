@@ -12,17 +12,6 @@ use crate::session::{Opened, Role};
 use crate::{Answer, App};
 
 impl App {
-    /// The look, if one is due: doctor's findings become episodes, and a new
-    /// round is sent to the watch's session. It is due every `look_every`,
-    /// the heartbeat for what nothing announces, and at once when a worker
-    /// has started waiting for the watch since the last look: however many
-    /// started, one look.
-    pub(crate) async fn look_if_due(&self, settings: &Settings) -> Answer<Option<Value>> {
-        let before = self.state::<Watches>(watch_id()).await?;
-        let early = self.now() - before.last_look < settings.ms(Time::LookEvery);
-        self.look_after(settings, early.then_some(before.last_look)).await
-    }
-
     /// Starts the watch's session if the kit has a harness and none runs:
     /// answers its terminal, or `None` when it cannot run.
     pub(crate) async fn ensure_watch(&self, before: &watch::Watch, backend: &str) -> Answer<Option<String>> {
@@ -61,12 +50,15 @@ impl App {
         Ok(Some(terminal))
     }
 
-    /// Looks now: findings to episodes, a round if none runs.
-    pub async fn look(&self, settings: &Settings) -> Answer {
-        Ok(self.look_after(settings, None).await?.expect("an unconditional look"))
-    }
-
-    async fn look_after(&self, settings: &Settings, since: Option<i64>) -> Answer<Option<Value>> {
+    /// The look, if one is due: doctor's findings become episodes, and a new
+    /// round is sent to the watch's session. It is due every `look_every`,
+    /// the heartbeat for what nothing announces, and at once when a worker
+    /// has started waiting for the watch since the last look: however many
+    /// started, one look.
+    pub(crate) async fn look_if_due(&self, settings: &Settings) -> Answer<Option<Value>> {
+        let before = self.state::<Watches>(watch_id()).await?;
+        let early = self.now() - before.last_look < settings.ms(Time::LookEvery);
+        let since = early.then_some(before.last_look);
         let mut found = Vec::new();
         let audience = Audience::Watch { settings, findings: &mut found };
         if self.diagnose_since(audience, since).await?.is_none() {
