@@ -360,7 +360,7 @@ impl Flight {
 pub(super) struct Flights {
     pub lines: Vec<Value>,
     pub failed: Vec<Failed>,
-    carried: Vec<(String, LineDir)>,
+    pub(super) carried: Vec<(String, LineDir)>,
 }
 
 impl Flights {
@@ -400,14 +400,15 @@ impl App {
         &self,
         live: &[WorkerRow],
         moves: &mut Steps,
+        pass: &mut Flights,
         settings: &Settings,
-    ) -> Answer<Flights> {
-        let mut pass = Flights::default();
+    ) -> Answer<()> {
         let mut flights = self.beside_take::<Box<Flight>>(|_| true).into_iter();
         while let Some(mut f) = flights.next() {
             let (checkout, kind) = (f.ticket.c.name.clone(), f.ticket.kind);
             let ready = match &mut f.stage {
                 Stage::Gating(run, _) => self.ready(run, false).await,
+                Stage::Listing { .. } | Stage::Record(Record::Mutants { .. }) if self.fetching(&checkout) => Ok(false),
                 _ => Ok(f.ended().is_none_or(|e| e.has_changed().is_err())),
             };
             let result = if matches!(ready, Ok(true)) {
@@ -431,7 +432,7 @@ impl App {
                 return Err(e);
             }
         }
-        Ok(pass)
+        Ok(())
     }
 
     pub(super) async fn carry_due(

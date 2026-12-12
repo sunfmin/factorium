@@ -257,7 +257,7 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     }
     let taken = w.names_taken("landing-web");
     // Both are merged beside the ticks; the next tick finds web's had no work dir.
-    w.tick_alone().await;
+    w.tick_fetched().await;
     assert!(w.app.landing_motion(None).until_stacked().await);
     w.app.issue_add("api", "b", "body", false, &[]).await.unwrap();
     let t = w.tick_alone().await;
@@ -285,7 +285,7 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     std::fs::rename(&remote, &away).unwrap();
     for _ in 0..2 {
         w.app.landing_motion(None).until_stacked().await;
-        w.tick_alone().await;
+        w.tick_fetched().await;
         let keys = w.finding_keys().await;
         assert!(["failing:api", "failing:web"].iter().all(|k| keys.iter().any(|f| f == k)), "{keys:?}");
     }
@@ -332,7 +332,7 @@ async fn a_tick_that_asks_for_several_work_dirs_lists_the_backend_s_worktrees_on
     }
     let lists = || w.host.programs.backend.lists.load(std::sync::atomic::Ordering::SeqCst);
     let before = lists();
-    let t = w.tick_alone().await;
+    let t = w.tick_fetched().await;
     let made = line_dirs(&w).len();
     assert_eq!(made, names.len(), "a promotion's work dir for each: {:?}", t.lines);
     // The sweep and the watch's first look read their own, after the lines asked.

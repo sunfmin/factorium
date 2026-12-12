@@ -49,7 +49,7 @@ async fn finished(w: &World, next: Option<&Path>) -> Tick {
         tokio::select! { () = w.app.held_ended() => {}, () = holds => {} }
     };
     tokio::time::timeout(STUCK, ended).await.expect("its finish ends");
-    t.then(w.tick_alone().await);
+    t.then(w.tick_fetched().await);
     t
 }
 

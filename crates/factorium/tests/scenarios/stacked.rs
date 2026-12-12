@@ -335,7 +335,7 @@ async fn a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
     std::fs::write(&hook, format!("#!/bin/sh\n{}\n", w.holds(&merge))).unwrap();
     std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    w.tick_alone().await;
+    w.tick_fetched().await;
     tokio::time::timeout(STUCK, async {
         while !merge.join("started").exists() {
             tokio::time::sleep(LOOK).await;
@@ -379,7 +379,7 @@ async fn a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps
             let _ = wait.recv();
         }
     });
-    w.tick_alone().await;
+    w.tick_fetched().await;
     tokio::time::timeout(STUCK, async {
         while at.try_recv().is_err() {
             tokio::time::sleep(LOOK).await;

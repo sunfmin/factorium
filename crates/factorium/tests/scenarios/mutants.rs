@@ -78,7 +78,7 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
         }
         bounded("its line move ending", w.app.held_ended()).await;
         before = listed(&w);
-        let n = w.tick_alone().await;
+        let n = w.tick_fetched().await;
         (t.lines, _) = (n.lines, t.landed.extend(n.landed));
     }
     assert_eq!((before, listed(&w)), (1, 1), "{:?}", t.lines);
@@ -162,7 +162,7 @@ async fn a_tick_goes_on_while_the_mutants_listing_runs() {
         if ran == 0 {
             bounded("its line move ending", w.app.held_ended()).await;
         }
-        let t = tokio::time::timeout(quick, w.tick_alone()).await.expect("a tick while the listing runs");
+        let t = tokio::time::timeout(quick, w.tick_fetched()).await.expect("a tick while the listing runs");
         lines.extend(t.lines);
         if ran == 1 {
             break;
