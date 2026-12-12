@@ -72,6 +72,37 @@ async fn a_quoted_reply_is_followed_to_its_worker_its_comment_and_its_landing_ea
 }
 
 #[tokio::test]
+async fn a_follow_kept_with_a_count_starts_after_exactly_those_events() {
+    let (w, card) = asked(true).await;
+    w.app.issue_ready("web", 1).await.unwrap();
+    let wk = taken(&w, 1).await;
+    w.app.worker_comment(id(&wk), "before the answer").await.unwrap();
+    w.feed(TAPS, &tap("e1", &card, json!({"act": "comment", "issue": "web#1"}), Some("what next?")));
+    w.tick().await;
+    assert!(replied_to(&w, &card)[0].contains("由 worker"));
+
+    // Same clock throughout. The old binary counted every event on web#1,
+    // including the owner's comment, before the next worker comment.
+    let db = rusqlite::Connection::open(&w.db).unwrap();
+    let after: String = db
+        .query_row("SELECT json_extract(data, '$.follow.after') FROM events WHERE kind = 'Followed'", [], |r| r.get(0))
+        .unwrap();
+    assert!(after.parse::<factum::Uuid>().is_ok(), "{after}");
+    w.migrate(
+        "UPDATE events SET data = json_remove(json_set(data, '$.follow.from',
+         (SELECT count(*) FROM events e WHERE e.stream LIKE 'issue/%' AND e.seq < events.seq)),
+         '$.follow.after') WHERE kind = 'Followed';
+         DELETE FROM snapshots;",
+    );
+    let again = w.run();
+    again.worker_comment(id(&wk), "after the answer").await.unwrap();
+    again.tick().await.unwrap();
+    again.held_ended().await;
+    let said = replied_to(&w, &card);
+    assert!(said.len() == 2 && said[1].contains("after the answer"), "{said:?}");
+}
+
+#[tokio::test]
 async fn notices_and_follows_kept_before_each_notice_was_are_read_as_they_were() {
     let (w, card) = asked(true).await;
     w.feed(MESSAGES, &message("om_m1", OWNER, Some(&card), "go on", 1));

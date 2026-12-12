@@ -1,9 +1,9 @@
-//! The repo's own gate on a crate's lines (docs/adr/0031): a
+//! The repo's gate on tests under src/ (docs/adr/0032) and on a crate's lines (docs/adr/0031): a
 //! target is a trend shown by `./gate.sh`, never a red, and a crate that
 //! keeps growing is a task its idle work files. Run on a copy of the repo's
 //! `gate.sh`, `checks.sh` and `lines.sh`, in a repo of one crate, with
 //! `cargo`, `slimfit`, `truefit`, `docfit`, the release scripts and
-//! `models/margin.sh` and its test stubbed green so only the lines are measured.
+//! `models/margin.sh` and its test stubbed green.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -74,6 +74,22 @@ fn tasks(dir: &Path, stubs: &Path) -> Vec<Value> {
     let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(answer["by"], "lines.sh", "{answer}");
     answer["tasks"].as_array().unwrap().clone()
+}
+
+#[test]
+fn checks_refuse_tests_in_any_crates_source_but_allow_its_tests_directory() {
+    let (dir, stubs) = repo();
+    let web = dir.join("crates/web");
+    std::fs::create_dir(web.join("tests")).unwrap();
+    std::fs::write(web.join("tests/edge.rs"), "#[test] fn edge() {}").unwrap();
+    sh(&dir, &stubs, "./checks.sh");
+    for source in ["#[cfg(test)] mod tests {}", "#[test] fn dead() {}"] {
+        std::fs::write(web.join("src/lib.rs"), source).unwrap();
+        let out = sh(&dir, &stubs, "./checks.sh; test $? -eq 1");
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(said.contains(&format!("crates/web/src/lib.rs:1:{source}")), "{said}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

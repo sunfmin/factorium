@@ -447,33 +447,3 @@ impl App {
         Data::of(&self.db)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use factorium_domain::checkout::Checkout;
-
-    fn stream() -> StreamId {
-        StreamId::new("checkout", Uuid::nil())
-    }
-
-    #[test]
-    fn a_state_of_no_events_yet_reads_as_its_default() {
-        assert_eq!(read_state::<Checkout>(&stream(), Value::Null), Ok(Checkout::default()));
-    }
-
-    #[test]
-    fn a_state_that_does_not_read_is_refused_naming_its_aggregate_stream_and_why() {
-        let refused = read_state::<Checkout>(&stream(), serde_json::json!({ "name": 5 })).unwrap_err();
-        assert_eq!(refused.code, "bad_state");
-        let m = &refused.message;
-        assert!(m.contains("checkout state") && m.contains(&stream().to_string()) && m.contains("integer `5`"), "{m}");
-    }
-
-    #[test]
-    fn a_state_that_reads_is_answered() {
-        let listed = Checkout { name: "web".into(), listed: true, ..Checkout::default() };
-        let state = serde_json::to_value(&listed).unwrap();
-        assert_eq!(read_state::<Checkout>(&stream(), state), Ok(listed));
-    }
-}

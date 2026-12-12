@@ -214,8 +214,8 @@ impl App {
     /// The card `sent` is as what it shows stands now.
     async fn card_now(&self, feishu: &Feishu<'_>, sent: &Sent) -> Answer<Value> {
         if let Notice::Ask(a) = &sent.notice {
-            let history = self.issue_history(&a.issue.checkout, a.issue.number).await?;
-            return Ok(feishu.ask_now(a, notice::outcome(history, a.since).as_ref()));
+            let history = self.history(&a.issue).await?;
+            return Ok(feishu.ask_now(a, history.outcome(a.since)));
         }
         if let Notice::Digest(d) = &sent.notice {
             return Ok(feishu.digest(d, &self.overruled_on(d).await?));

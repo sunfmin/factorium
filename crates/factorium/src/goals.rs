@@ -249,10 +249,9 @@ impl App {
                 let cut = self.landings_cut(checkout).await?.into_iter();
                 cut_at.insert(checkout, cut.filter_map(|(l, cut)| Some((l.number, cut?))).collect());
             }
-            let history = self.issue_history(checkout, n).await?;
-            from = history.first().map_or(from, |(_, at, _)| from.min(*at));
-            // A closed issue's last event is its close: it takes none after.
-            let closed = history.last().map(|(_, at, _)| *at);
+            let history = self.history(issue).await?;
+            from = from.min(history.filed_at);
+            let closed = history.closed_at();
             to = to.max(closed.max(cut_at[checkout].get(&n).copied()).unwrap_or_default());
         }
         Ok((to - from).max(0))

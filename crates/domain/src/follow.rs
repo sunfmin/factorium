@@ -7,7 +7,14 @@
 use factum_core::Uuid;
 use serde::{Deserialize, Serialize};
 
-use crate::issue::{IssueEvent, LANDED_AS};
+/// The last issue event covered by an answer. Older follows kept a count
+/// in `from` instead (ADR 0025). Both forms read in events and snapshots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Start {
+    Event(Uuid),
+    Count(usize),
+}
 
 /// An answer followed: the issue it acted on, from where its events stood after the answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,8 +22,8 @@ pub struct Follow {
     pub issue: crate::issue::IssueRef,
     /// The message the replies go in the thread of: the owner's message, or the tapped card's.
     pub message_id: String,
-    /// How many events the issue had once the answer was applied: what came after is followed.
-    pub from: usize,
+    #[serde(alias = "from")]
+    pub after: Start,
     /// When the answer was applied (ms).
     pub at: i64,
 }
@@ -54,42 +61,6 @@ pub struct Course {
     /// The first comment a worker wrote on it after the answer.
     pub answer: Option<String>,
     pub end: Option<End>,
-}
-
-/// The course of an issue whose events are `history`, the answer applied once `from` of them were.
-pub fn course(history: &[IssueEvent], from: usize) -> Course {
-    let mut held = None;
-    for e in history.iter().take(from) {
-        match e {
-            IssueEvent::IssueTaken { worker } => held = Some(*worker),
-            IssueEvent::IssueReleased | IssueEvent::IssueClosed { .. } => held = None,
-            _ => {}
-        }
-    }
-    let mut c = Course { taken: held, ..Course::default() };
-    for e in history.iter().skip(from) {
-        match e {
-            IssueEvent::IssueTaken { worker } => {
-                c.taken.get_or_insert(*worker);
-            }
-            IssueEvent::IssueCommented { text, by: crate::issue::Author::Worker(_), .. } => {
-                c.answer.get_or_insert_with(|| text.clone());
-            }
-            IssueEvent::IssueClosed { reason, .. } => {
-                c.end = Some(match reason.strip_prefix(LANDED_AS) {
-                    Some(commit) => End::Landed(commit.into()),
-                    None => End::Closed(reason.clone()),
-                });
-                break;
-            }
-            IssueEvent::IssueWaitingForHuman { .. } => {
-                c.end = Some(End::Asks);
-                break;
-            }
-            _ => {}
-        }
-    }
-    c
 }
 
 /// The replies of course `c` due, in the order they are sent, none of those `sent` already;

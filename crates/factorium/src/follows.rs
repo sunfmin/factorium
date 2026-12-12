@@ -14,6 +14,7 @@ use factorium_domain::{when, worker::Workers};
 use serde_json::{Value, json};
 
 use crate::feishu::Feishu;
+use crate::notices::{Histories, cached};
 use crate::{Answer, App};
 
 /// How much of a worker's comment a reply shows.
@@ -23,23 +24,27 @@ impl App {
     /// The owner's answer `answer`, replied to in message `message_id`'s thread, followed on
     /// issue `on` from its events now.
     pub(crate) async fn follow_from(&self, answer: &str, message_id: &str, on: &IssueRef) -> Answer<()> {
-        let from = self.issue_history(&on.checkout, on.number).await?.len();
-        let follow = Follow { issue: on.clone(), message_id: message_id.into(), from, at: self.now() };
+        let after = self.history(on).await?.through();
+        let follow = Follow { issue: on.clone(), message_id: message_id.into(), after, at: self.now() };
         self.submit::<notice::RecordFollow>(notice::StartFollow { answer: answer.into(), follow }).await
     }
 
     /// Each follow not ended, its replies due queued in order, each once: the sender sends them
     /// in order, and a follow's later replies wait for one that failed.
-    pub(crate) async fn follow_answers(&self, feishu: &Feishu<'_>, settings: &Settings, log: &Notices) -> Answer<()> {
+    pub(crate) async fn follow_answers(
+        &self,
+        feishu: &Feishu<'_>,
+        settings: &Settings,
+        log: &Notices,
+        histories: &mut Histories,
+    ) -> Answer<()> {
         let bound = settings.ms(Time::FollowBound);
         for (answer, f) in &log.follows {
             let sent = |p| log.followed(answer, p);
             if sent(Part::End) {
                 continue;
             }
-            let history: Vec<_> =
-                self.issue_history(&f.issue.checkout, f.issue.number).await?.into_iter().map(|(e, ..)| e).collect();
-            let course = follow::course(&history, f.from);
+            let course = cached(self, histories, &f.issue).await?.course(f.after).map_err(crate::fail("bad_event"))?;
             for part in follow::due(&course, sent, feishu.now - f.at >= bound) {
                 let text = self.follow_text(f, part, &course, bound).await?;
                 let key = Key::Follow { answer: answer.clone(), part };
