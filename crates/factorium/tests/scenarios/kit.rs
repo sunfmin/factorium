@@ -81,6 +81,9 @@ fn a_named_account_starts_unless_stablehand_passed_it_over() {
         k.choose_on("app", "x", "claude-code", None, &cs, &passed).unwrap_err(),
         "account x takes no session now: x: limit"
     );
+    let another = Picked::None { until: None, why: vec![unpicked("claude-code", Some("y"), "limit")] };
+    let c = k.choose_on("app", "x", "claude-code", Some("sonnet"), &cs, &another).unwrap();
+    assert_eq!((c.account.as_deref(), c.model.as_deref()), (Some("x"), Some("sonnet")), "another account passed over");
     assert!(k.choose_on("web", "x", "claude-code", None, &cs, &other).unwrap_err().contains("pinned to codex"));
     assert!(k.choose_on("app", "x", "vim", None, &cs, &other).unwrap_err().contains("no harness of"));
 }
