@@ -357,7 +357,7 @@ pub enum CheckoutCmd {
     /// An array, it answers no cursor: to follow on from it, take `changes --limit 0`'s `cursor` first, then list, then `changes --since` that cursor: a change may be seen twice, never missed.
     #[command(verbatim_doc_comment)]
     List,
-    /// Answers one checkout, and each fit configured at its base's root as last fetched (`slimfit.toml`, `truefit.toml`, `docfit.toml`): its `state` is `run` (`in`: the file of the gate that calls its check), `left_out` (`why`: the reason `[gate.left_out]` in its factorium.toml gives) or `unrun` (`add_to`: the file its check belongs in; doctor finds it). Refused `bad_declaration` where its factorium.toml does not read: fix what the message names.
+    /// Answers one checkout, and each fit configured at its base's root as last fetched (`slimfit.toml`, `truefit.toml`, `docfit.toml`): `call` its check (truefit's `truefit check`); its `state` is `run` (`in`: the file of the gate that calls its check; `also`: the file that makes the fit's older call too, doctor's quiet `twice:` finding), `legacy` (the gate makes only the older call: `runs` it, `truefit contract`, which checks the stand-ins' cases alone, `in` which file, doctor's quiet `legacy:` finding), `left_out` (`why`: the reason `[gate.left_out]` in its factorium.toml gives) or `unrun` (`add_to`: the file its check belongs in; doctor's `unrun:` finding). A call counts on a line that is not a shell comment; truefit's only as a command of its own: not a longer word (`truefit checks`), `next`, `promise`, or a run with `--real`. Refused `bad_declaration` where its factorium.toml does not read: fix what the message names.
     #[command(verbatim_doc_comment)]
     Show { name: String },
 }
@@ -824,7 +824,7 @@ pub enum WorkerCmd {
 
 #[derive(Subcommand)]
 pub enum HeavyCmd {
-    /// Runs a heavy command once the machine has room, by the queue's rule, beside workers' and gates' (a line move past its bound, and a landing's fast gate, go ahead of it, as of a worker's), at a gate's priority. Answers `ok`, `code`, `took_ms`, `tail` and `load`, as `worker exclusive` does, and exits with its exit code. With `--resource`, it holds those resources instead, all at once, as `worker exclusive --resource` does. Its limit is four hold bounds (`hold_bound`), a minute at least.
+    /// Runs a heavy command once the machine has room, through the configured backend's `terminal run`, by the queue's rule, beside workers' and gates' (a line move past its bound, and a landing's fast gate, go ahead of it, as of a worker's), at a gate's priority. Answers `ok`, `code`, `took_ms`, `tail` and `load`, as `worker exclusive` does, and exits with its exit code. With `--resource`, it holds those resources instead, all at once, as `worker exclusive --resource` does. Its limit is four hold bounds (`hold_bound`), a minute at least.
     ///
     /// From inside a `[cut]` step (or any other line move's step), name the resource alone, never `host` (named, or by naming none): `factorium heavy run --resource ios-simulator -- <command>`. The move already holds `host` and runs on, and a `--resource` run waits only for a free slot of what it names. Asking for `host`, the step would wait for host room beside its own move's cost, and a move holding `host` while anything waits in host's queue past the hold bound is ended, so the step waits on its own cut. Its limit stays four hold bounds, not the cut's `limit`.
     #[command(verbatim_doc_comment)]

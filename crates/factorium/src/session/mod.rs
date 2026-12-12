@@ -288,7 +288,7 @@ impl App {
     /// is not closed, if it is not.
     pub(crate) async fn close_worker_session(&self, worker: Uuid, st: &w::Started) -> Answer<Option<String>> {
         let closed = self.close_terminal_on(st.backend.as_deref(), &st.terminal);
-        let cleared = self.backend_of(st.backend.as_deref()).clear(std::path::Path::new(&st.worktree));
+        let cleared = self.backend_of(st.tree_backend()).clear(std::path::Path::new(&st.worktree));
         let failed = closed.and(cleared.map_err(|why| format!("its worktree's tabs stay: {why}"))).err();
         match self.submit::<w::NoteClosed>(w::Closed { worker, failed: failed.clone() }).await {
             Err(r) if r.code == "ended" || r.code == "no_worker" => Ok(failed),
@@ -308,7 +308,12 @@ impl App {
 
     /// Orphans come before worktrees in a round. Unrecorded sessions and failed
     /// closes come after them. One terminal listing judges both kinds of close.
-    pub(crate) async fn session_findings(&self, watch: &Watch, f: &mut Vec<Found>) -> Answer<Vec<Found>> {
+    pub(crate) async fn session_findings(
+        &self,
+        watch: &Watch,
+        backend: &str,
+        f: &mut Vec<Found>,
+    ) -> Answer<Vec<Found>> {
         let (mut opened, mut held) = (watch.opened.clone(), Vec::new());
         let mut failed: Vec<_> =
             watch.unclosed.iter().map(|(t, why)| (t.clone(), launch::WATCH_TITLE.to_string(), why.clone())).collect();
@@ -322,10 +327,9 @@ impl App {
             opened.push(r.terminal);
         }
         held.extend(watch.terminal.clone());
-        let backend = self.current_backend();
         // An unreadable list confirms no close and proves no orphan. Never
         // claim another database's terminal on the strength of its title.
-        if let Ok(listed) = self.terminals_on(&backend) {
+        if let Ok(listed) = self.terminals_on(backend) {
             failed.retain(|(h, _, _)| listed.iter().any(|(l, _)| l == h) && !held.contains(h));
             for (handle, title) in listed {
                 if opened.contains(&handle) && !held.contains(&handle) && !failed.iter().any(|(h, _, _)| *h == handle) {

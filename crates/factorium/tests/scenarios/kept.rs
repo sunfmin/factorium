@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
-use crate::fixture::{CLAUDE, KeptTrace, World, comments, findings, id, keyed, worker, worktree};
+use crate::fixture::{BackendCall, CLAUDE, KeptTrace, World, comments, findings, id, keyed, worker, worktree};
 
 /// The branch a comment of factorium's names, in backticks, which a git
 /// branch of `web` must be.
@@ -70,9 +70,9 @@ async fn a_start_that_failed_after_taking_the_issue_still_resumes_the_kept_workt
     let w = World::new();
     let tree = waiting_for_human(&w, true).await;
     w.app.issue_ready("web", 1).await.unwrap();
-    *w.host.backend.refuse_open.lock().unwrap() = true;
+    *w.host.programs.backend.refuse_open.lock().unwrap() = true;
     assert!(w.app.tick().await.is_err(), "the session does not open");
-    *w.host.backend.refuse_open.lock().unwrap() = false;
+    *w.host.programs.backend.refuse_open.lock().unwrap() = false;
     let again = w.tick().await.started.unwrap();
     assert_eq!(again["worktree"], json!(tree), "the attempt that never started kept nothing, the one before did");
 }
@@ -95,10 +95,10 @@ async fn left_by_a_close(w: &World) -> PathBuf {
     let tree = worktree(&w.working(CLAUDE, "t").await);
     w.commit(&tree, "kept.txt", "x");
     std::fs::write(tree.join("wip.txt"), "half done").unwrap();
-    w.host.backend.fault("remove-refused", true);
+    w.host.programs.fault("remove-refused", true);
     let refused = w.app.issue_close("web", 1, "not needed").await.unwrap_err();
     assert_eq!(refused.code, "backend", "{refused:?}");
-    w.host.backend.fault("remove-refused", false);
+    w.host.programs.fault("remove-refused", false);
     assert!(tree.exists());
     tree
 }
@@ -159,7 +159,10 @@ async fn doctor_finds_a_worktree_no_open_issue_owns_and_discard_fixes_it() {
     assert!(found["what"].as_str().unwrap().contains("web#1 is closed"), "{found}");
     assert!(found["fix"].as_str().unwrap().contains("factorium discard"), "{found}");
 
-    let done = w.app.discard_orphaned(&tree).await.unwrap();
+    w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
+    let done = w.run().discard_orphaned(&tree).await.unwrap();
+    assert!(w.host.ran.lock().unwrap().iter().any(|l| l.starts_with("factorium-rex worktree remove ")));
     assert_eq!(done["abandoned"], "factorium/web-1-1-abandoned");
     assert!(!tree.exists());
     let repo = w.dir.join("repos").join("web");
@@ -265,14 +268,14 @@ async fn a_start_undone_with_the_proving_tip_unread_leaves_its_worktree_to_docto
     // what its new worktree holds is unknown, so the undone start keeps it.
     let (at, away) = (w.dir.join("remotes").join("web.git"), w.dir.join("remotes").join("web.git.away"));
     let (from, to) = (at.clone(), away.clone());
-    *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
         if from.exists() {
             std::fs::rename(&from, &to).unwrap()
         }
-    }));
-    *w.host.backend.refuse_open.lock().unwrap() = true;
+    });
+    *w.host.programs.backend.refuse_open.lock().unwrap() = true;
     assert!(w.app.tick().await.is_err(), "the session does not open");
-    *w.host.backend.while_opening.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Open);
     std::fs::rename(&away, &at).unwrap();
     let tree = w.dir.join("worktrees").join("web-1-1");
     assert!(tree.exists(), "held");
@@ -361,13 +364,13 @@ async fn a_start_under_way_is_no_doctor_finding() {
     // doctor, as another process, while the start opens its session: its worktree is made, its worker not yet recorded.
     let found = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (db, host, into) = (w.db.clone(), std::sync::Arc::downgrade(&w.host), found.clone());
-    *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
         let doctor =
             crate::fixture::another(&db, &host.upgrade().unwrap(), |app| async move { app.doctor().await.unwrap() });
         into.lock().unwrap().push(doctor.unwrap());
-    }));
+    });
     w.tick().await.started.unwrap();
-    *w.host.backend.while_opening.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Open);
     let found = found.lock().unwrap();
     assert!(!found.is_empty(), "doctor ran during the start");
     for d in found.iter() {
@@ -387,17 +390,17 @@ async fn a_later_attempt_s_start_is_no_finding_while_under_way_and_one_once_undo
     let (db, host, into) = (w.db.clone(), std::sync::Arc::downgrade(&w.host), found.clone());
     let (at, away) = (w.dir.join("remotes").join("web.git"), w.dir.join("remotes").join("web.git.away"));
     let (from, to) = (at.clone(), away.clone());
-    *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
         let doctor =
             crate::fixture::another(&db, &host.upgrade().unwrap(), |app| async move { app.doctor().await.unwrap() });
         into.lock().unwrap().push(doctor.unwrap());
         if from.exists() {
             std::fs::rename(&from, &to).unwrap();
         }
-    }));
-    *w.host.backend.refuse_open.lock().unwrap() = true;
+    });
+    *w.host.programs.backend.refuse_open.lock().unwrap() = true;
     assert!(w.app.tick().await.is_err(), "the session does not open");
-    *w.host.backend.while_opening.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Open);
     std::fs::rename(&away, &at).unwrap();
     let second = w.dir.join("worktrees").join("web-1-2");
     assert!(second.exists(), "held");
@@ -417,10 +420,10 @@ async fn a_later_attempt_s_start_is_no_finding_while_under_way_and_one_once_undo
 /// hook panics as its terminal opens, `then` run first.
 fn a_daemon_dies_mid_start(w: &World, then: impl FnMut() + Send + 'static) {
     let mut then = then;
-    *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
         then();
         panic!("the daemon dies");
-    }));
+    });
     let (db, host) = (w.db.clone(), w.host.clone());
     let dying = std::thread::spawn(move || {
         let app = factorium::App::open(&db, "owner", host).unwrap();
@@ -428,7 +431,7 @@ fn a_daemon_dies_mid_start(w: &World, then: impl FnMut() + Send + 'static) {
         rt.block_on(app.tick())
     });
     assert!(dying.join().is_err(), "it died");
-    *w.host.backend.while_opening.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Open);
 }
 
 #[tokio::test]
@@ -488,13 +491,13 @@ async fn a_tick_during_a_start_over_starts_no_worker_in_the_worktree_it_removes(
     w.app.issue_ready("web", 1).await.unwrap();
     let during = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (db, host, into) = (w.db.clone(), w.host.clone(), during.clone());
-    *w.host.backend.while_removing.lock().unwrap() = Some(Box::new(move |_: &str| {
+    w.host.programs.backend.on(BackendCall::Remove, move |_: &str| {
         let started =
             crate::fixture::another(&db, &host, |app| async move { app.tick().await.map(|t| t.started) }).unwrap();
         into.lock().unwrap().push(started.map_err(|r| r.to_string()));
-    }));
+    });
     w.app.issue_start_over("web", 1, "wrong approach").await.unwrap();
-    *w.host.backend.while_removing.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Remove);
     let during = during.lock().unwrap().clone();
     assert!(!during.is_empty(), "a tick ran during the start-over");
     assert!(during.iter().all(|t| matches!(t, Ok(None))), "it started no worker: {during:?}");
@@ -521,7 +524,7 @@ async fn stopped_during_a_start(stop: &'static str) -> (World, serde_json::Value
     let during = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (db, host, into) = (w.db.clone(), w.host.clone(), during.clone());
     // Once: its worker's terminal, the first the start opens.
-    *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
         if !into.lock().unwrap().is_empty() {
             return;
         }
@@ -533,9 +536,9 @@ async fn stopped_during_a_start(stop: &'static str) -> (World, serde_json::Value
         })
         .unwrap();
         into.lock().unwrap().push(stopped.map_err(|r| (r.code, r.message)));
-    }));
+    });
     let started = w.tick().await.started.expect("the start goes on");
-    *w.host.backend.while_opening.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Open);
     let during = during.lock().unwrap().clone();
     assert_eq!(during.len(), 1, "a {stop} ran during the start");
     let answered = during[0].clone().expect("never refused for a start");
@@ -579,7 +582,7 @@ async fn a_discard_between_a_closed_start_s_record_and_its_last_look_leaves_the_
     let (db, host) = (w.db.clone(), w.host.clone());
     // Once: its worker's terminal, the first the start opens.
     let mut once = true;
-    *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
         if std::mem::take(&mut once) {
             // A comment after the start read the issue is owed to its worker, typed once it is
             // recorded started (pass_early): the discard runs as it is typed.
@@ -589,11 +592,11 @@ async fn a_discard_between_a_closed_start_s_record_and_its_last_look_leaves_the_
             });
             closed.unwrap().expect("never refused for a start");
         }
-    }));
+    });
     let discards = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (db, host, into) = (w.db.clone(), w.host.clone(), discards.clone());
     let at = w.dir.join("worktrees").join("web-1-1");
-    *w.host.backend.while_sending.lock().unwrap() = Some(Box::new(move |text: &str| {
+    w.host.programs.backend.on(BackendCall::Send, move |text: &str| {
         if !text.contains("mind the edge") || !into.lock().unwrap().is_empty() {
             return;
         }
@@ -601,10 +604,10 @@ async fn a_discard_between_a_closed_start_s_record_and_its_last_look_leaves_the_
         let discarded =
             crate::fixture::another(&db, &host, move |app| async move { app.discard_orphaned(&tree).await }).unwrap();
         into.lock().unwrap().push(discarded.map_err(|r| r.code));
-    }));
+    });
     let started = w.tick().await.started.expect("the start goes on");
-    *w.host.backend.while_opening.lock().unwrap() = None;
-    *w.host.backend.while_sending.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Open);
+    w.host.programs.backend.off(BackendCall::Send);
     let discards = discards.lock().unwrap().clone();
     assert_eq!(discards.len(), 1, "a discard ran between the record and the last look");
     assert_eq!(discards[0], Err("not_orphaned".to_string()), "a started worker works in it: {discards:?}");
@@ -628,7 +631,7 @@ async fn a_daemon_that_died_before_a_closed_start_s_last_look_ends_its_worker_wh
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let (db, host) = (w.db.clone(), w.host.clone());
     let mut once = true;
-    *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
         if std::mem::take(&mut once) {
             let closed = crate::fixture::another(&db, &host, |app| async move {
                 app.issue_comment("web", 1, "mind the edge").await?;
@@ -636,15 +639,15 @@ async fn a_daemon_that_died_before_a_closed_start_s_last_look_ends_its_worker_wh
             });
             closed.unwrap().expect("never refused for a start");
         }
-    }));
-    *w.host.backend.while_sending.lock().unwrap() = Some(Box::new(move |text: &str| {
+    });
+    w.host.programs.backend.on(BackendCall::Send, move |text: &str| {
         assert!(!text.contains("mind the edge"), "the daemon dies");
-    }));
+    });
     let (db, host) = (w.db.clone(), w.host.clone());
     let died = crate::fixture::another(&db, &host, |app| async move { app.tick().await });
     assert!(died.is_err(), "it died");
-    *w.host.backend.while_opening.lock().unwrap() = None;
-    *w.host.backend.while_sending.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Open);
+    w.host.programs.backend.off(BackendCall::Send);
     let tree = w.dir.join("worktrees").join("web-1-1");
     assert_eq!(w.app.workers(false).await.unwrap()["workers"].as_array().unwrap().len(), 1, "left at work");
     let named = |d: &serde_json::Value| findings(d).iter().any(|f| f["key"].as_str().unwrap().ends_with("web-1-1"));
@@ -666,7 +669,7 @@ async fn a_claim_whose_process_died_is_cleared_by_the_next_tick() {
     let w = World::new();
     let tree = waiting_for_human(&w, true).await;
     w.app.issue_ready("web", 1).await.unwrap();
-    *w.host.backend.while_removing.lock().unwrap() = Some(Box::new(|_: &str| panic!("the start-over's process dies")));
+    w.host.programs.backend.on(BackendCall::Remove, |_: &str| panic!("the start-over's process dies"));
     let (db, host) = (w.db.clone(), w.host.clone());
     let died = crate::fixture::another(&db, &host, |app| async move { app.issue_start_over("web", 1, "x").await });
     assert!(died.is_err(), "it died");

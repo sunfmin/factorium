@@ -54,7 +54,7 @@ async fn a_session_that_cannot_be_handed_its_brief_has_its_terminal_closed() {
     w.checkout("web").await;
     w.kit_of(&["codex=codex"]).await;
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
-    w.host.backend.fault("send-refused", true);
+    w.host.programs.fault("send-refused", true);
     assert!(w.app.tick().await.is_err());
     let rows = w.app.workers(true).await.unwrap()["workers"].take();
     let rows = rows.as_array().unwrap();
@@ -63,7 +63,7 @@ async fn a_session_that_cannot_be_handed_its_brief_has_its_terminal_closed() {
 
     // Its next start fails too, and the backend will not close that terminal: the
     // refusal names the terminal left open.
-    *w.host.backend.refuse_close.lock().unwrap() = true;
+    *w.host.programs.backend.refuse_close.lock().unwrap() = true;
     let refused = format!("{:?}", w.app.tick().await.unwrap_err());
     let rows = w.app.workers(true).await.unwrap()["workers"].take();
     let open = rows.as_array().unwrap().iter().find(|r| r["closed"] == false).expect("one left open");
@@ -84,7 +84,8 @@ async fn a_start_that_fails_after_its_session_opened_closes_it_and_frees_its_iss
         w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         w.disk_refuses(kind, true);
         assert!(w.app.tick().await.is_err(), "{kind}");
-        let opened: Vec<(String, Terminal)> = w.host.backend.terminals.lock().unwrap().clone().into_iter().collect();
+        let opened: Vec<(String, Terminal)> =
+            w.host.programs.backend.terminals.lock().unwrap().clone().into_iter().collect();
         let opened: Vec<_> = opened.into_iter().filter(|(_, t)| t.title == "web#1").collect();
         assert_eq!(opened.len(), 1, "{kind}: {opened:?}");
         assert!(opened[0].1.closed, "{kind}: what the start opened is closed");
@@ -118,7 +119,7 @@ async fn stop_closes_the_watch_s_terminal_and_the_next_tick_starts_a_new_session
 
 /// The backend's terminal `handle` open again, as when closing it did not take.
 fn reopen(w: &World, handle: &str) {
-    let mut t = w.host.backend.terminals.lock().unwrap();
+    let mut t = w.host.programs.backend.terminals.lock().unwrap();
     let term = t.get_mut(handle).unwrap();
     (term.alive, term.closed) = (true, false);
 }
@@ -137,7 +138,7 @@ async fn doctor_names_only_terminals_its_own_factorium_opened_that_nothing_holds
     let watch = w.app.doctor().await.unwrap()["watch"]["terminal"].as_str().unwrap().to_string();
     {
         // Another daemon's, on another database: titled as this one titles its own.
-        let mut t = w.host.backend.terminals.lock().unwrap();
+        let mut t = w.host.programs.backend.terminals.lock().unwrap();
         for (handle, title) in [("other-watch", "factorium watch"), ("other-web", "web#9"), ("notes", "notes")] {
             t.insert(handle.into(), Terminal { title: title.into(), alive: true, ..Default::default() });
         }
@@ -177,7 +178,7 @@ fn unclosed(found: &Value) -> Vec<(String, String)> {
 async fn a_close_the_backend_ignores_is_recorded_and_named_by_doctor() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
-    *w.host.backend.ignore_close.lock().unwrap() = true;
+    *w.host.programs.backend.ignore_close.lock().unwrap() = true;
     w.done(&wk, "a.txt", "a\n").await;
     assert!(!w.tick().await.landed.is_empty(), "it lands all the same");
     assert!(!closed(&w, &wk).await);
@@ -192,8 +193,8 @@ async fn a_close_the_backend_ignores_is_recorded_and_named_by_doctor() {
     assert_eq!(orphans(&found), Vec::<String>::new(), "named once, as unclosed");
 
     // Closed by hand: the backend no longer lists it, and doctor no longer names it.
-    *w.host.backend.ignore_close.lock().unwrap() = false;
-    w.host.backend.terminals.lock().unwrap().get_mut(handle(&wk)).unwrap().closed = true;
+    *w.host.programs.backend.ignore_close.lock().unwrap() = false;
+    w.host.programs.backend.terminals.lock().unwrap().get_mut(handle(&wk)).unwrap().closed = true;
     assert_eq!(unclosed(&w.app.doctor().await.unwrap()), Vec::new());
 }
 
@@ -201,7 +202,7 @@ async fn a_close_the_backend_ignores_is_recorded_and_named_by_doctor() {
 async fn a_close_the_backend_refuses_is_recorded_and_named_by_doctor() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
-    *w.host.backend.refuse_close.lock().unwrap() = true;
+    *w.host.programs.backend.refuse_close.lock().unwrap() = true;
     w.app.issue_close("web", 1, "not needed").await.unwrap();
     let row = w.app.workers(true).await.unwrap()["workers"][0].clone();
     assert_eq!(row["closed"], false);
@@ -215,7 +216,7 @@ async fn a_watch_terminal_left_open_by_stop_is_named_by_doctor() {
     let w = World::new();
     w.kit().await;
     let first = w.tick().await.watch.unwrap()["watch"].as_str().unwrap().to_string();
-    *w.host.backend.ignore_close.lock().unwrap() = true;
+    *w.host.programs.backend.ignore_close.lock().unwrap() = true;
     assert_eq!(w.app.stop().await.unwrap()["watch_closed"], first);
     let named = unclosed(&w.app.doctor().await.unwrap());
     assert_eq!(named.len(), 1, "{named:?}");
@@ -281,10 +282,56 @@ async fn an_attempt_resuming_a_worktree_clears_the_terminals_an_earlier_one_left
     // A terminal left in the worktree since: one the owner opened, or one an
     // older factorium ended without closing.
     let left = Terminal { worktree: tree.clone(), title: "left".into(), ..Default::default() };
-    w.host.backend.terminals.lock().unwrap().insert("left".into(), left);
+    w.host.programs.backend.terminals.lock().unwrap().insert("left".into(), left);
+    w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
     w.app.issue_ready("web", 1).await.unwrap();
     w.tick().await.started.unwrap();
     assert_eq!(w.terminals_in(&tree), vec![handle(&worker(&w.app).await).to_string()]);
+    assert!(ran_on(&w, "terminal open").iter().any(|l| l.starts_with("factorium-orca ")));
+    w.run().issue_close("web", 1, "done").await.unwrap();
+    for verb in ["worktree clear", "worktree remove"] {
+        let calls = ran_on(&w, verb);
+        assert!(!calls.is_empty() && calls.iter().all(|l| l.starts_with("factorium-rex ")), "{calls:?}");
+    }
+}
+
+#[tokio::test]
+async fn fresh_commands_use_the_configured_backend() {
+    // Orca alone would also pass for a discard treated as a legacy worker.
+    for backend in ["factorium-orca", "factorium-rex"] {
+        let w = World::new();
+        let repo = w.checkout("web").await;
+        let tip = w.remote_tip("web", "proving");
+        let tree = factorium_host::Backend::new(&*w.host, backend)
+            .worktree(&repo, "web-9-1", "factorium/web-9-1", &tip, "no issue here")
+            .unwrap();
+        w.app.settings_set_given(Some("backend"), Some(backend)).await.unwrap();
+        let check = |verb: &str| {
+            let calls = ran_on(&w, verb);
+            assert!(
+                !calls.is_empty() && calls.iter().all(|c| c.starts_with(&format!("{backend} "))),
+                "{verb}: {calls:?}"
+            );
+        };
+
+        w.host.ran.lock().unwrap().clear();
+        w.run().discard_orphaned(&tree).await.unwrap();
+        check("worktree remove");
+        assert!(!tree.exists());
+
+        let ran = w.run().heavy_run_as(&w.dir, "echo routed", Default::default()).await.unwrap();
+        assert_eq!(ran["ok"], true, "{ran}");
+        check("terminal run");
+
+        w.host.ran.lock().unwrap().clear();
+        w.run().doctor().await.unwrap();
+        check("terminal list");
+        check("worktree list");
+        let reset = w.app.settings_set_given(Some("backend"), Some("")).await.unwrap();
+        assert_eq!(reset["value"], "factorium-rex");
+        assert_eq!(reset["default"], reset["value"]);
+    }
 }
 
 #[tokio::test]
@@ -365,7 +412,7 @@ async fn sessions_that_record_no_backend_are_reached_through_the_backend_that_op
 }
 
 #[tokio::test]
-async fn line_and_idle_jobs_run_through_backend_terminal_run_while_worker_and_program_commands_stay_local() {
+async fn line_idle_and_program_jobs_run_through_the_backend_while_worker_commands_stay_local() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
@@ -380,16 +427,18 @@ async fn line_and_idle_jobs_run_through_backend_terminal_run_while_worker_and_pr
     let wk = worker(&w.app).await;
     w.commit(&worktree(&wk), "a", "x");
 
-    // Local callers (`worker exclusive`, `worker gate`, `heavy run`) stay on local shell::run.
+    // A worker already runs in its own terminal.
     w.host.ran.lock().unwrap().clear();
     assert_eq!(w.app.worker_exclusive(Some(id(&wk)), &worktree(&wk), "true").await.unwrap()["ok"], true);
     assert_eq!(w.app.worker_gate(id(&wk)).await.unwrap()["green"], true);
-    assert_eq!(w.app.heavy_run_as(&w.dir, "true", Default::default()).await.unwrap()["ok"], true);
     let local = w.host.ran.lock().unwrap().clone();
     assert!(
         !local.iter().any(|l| l.contains("terminal run")),
-        "worker exclusive / worker gate / heavy run must not call terminal run: {local:?}"
+        "worker exclusive / worker gate must not call terminal run: {local:?}"
     );
+
+    assert_eq!(w.app.heavy_run_as(&w.dir, "true", Default::default()).await.unwrap()["ok"], true);
+    assert!(ran_on(&w, "terminal run").iter().any(|l| l.starts_with("factorium-rex terminal run ")));
 
     // Commit another file so the landing tree is fresh and runs the landing fast gate.
     w.commit(&worktree(&wk), "b", "y");

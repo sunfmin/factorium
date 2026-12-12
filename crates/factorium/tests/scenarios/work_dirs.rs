@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use factorium_host::{Backend, DEFAULT_BACKEND};
 use serde_json::Value;
 
-use crate::fixture::{STUCK, World, bounded, until_file, worker};
+use crate::fixture::{BackendCall, STUCK, World, bounded, until_file, worker};
 
 /// How the comment of a work dir factorium made ends, before its maker's pid.
 const MARK: &str = "factorium removes it when this ends (pid ";
@@ -18,7 +18,7 @@ const MARK: &str = "factorium removes it when this ends (pid ";
 /// The line's work dirs the stand-in backend lists now (one set aside is gone from its path):
 /// path, name and comment.
 fn line_dirs(w: &World) -> Vec<(PathBuf, String, String)> {
-    let made = w.host.backend.made.lock().unwrap();
+    let made = w.host.programs.backend.made.lock().unwrap();
     let listed = made.iter().filter(|(p, _)| p.exists());
     let line = listed.filter(|(_, (_, c))| c.contains(MARK) || c.contains("factorium kept it"));
     line.map(|(p, (n, c))| (p.clone(), n.clone(), c.clone())).collect()
@@ -62,6 +62,10 @@ async fn runs_in_one(w: &World, dir: &Path, name: &str, about: &str) {
 /// The job holding at `dir` let end, and the tick that finishes it: no work
 /// dir of the line is left. Answers that tick's lines and landings.
 async fn ends_with_none(w: &World, dir: &Path) -> Vec<Value> {
+    // Change the backend mid-job. Its work dir still belongs to the original one.
+    let remove = format!("factorium-rex worktree remove --path {}", line_dirs(w)[0].0.display());
+    w.run().settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.beside_ended()).await.expect("its steps end");
     let mut t = w.tick_alone().await;
@@ -69,6 +73,7 @@ async fn ends_with_none(w: &World, dir: &Path) -> Vec<Value> {
     // Its finish (a push, a cut's tag and install) beside the ticks, then the tick that records it.
     tokio::time::timeout(STUCK, w.app.beside_ended()).await.expect("its finish ends");
     t.then(w.tick_alone().await);
+    assert!(w.host.ran.lock().unwrap().contains(&remove), "expected {remove}");
     t.lines.into_iter().chain(t.landed).chain(t.idle).collect()
 }
 
@@ -139,7 +144,8 @@ async fn a_workers_worktree_is_commented_with_its_issue() {
     w.app.issue_add("web", "a title", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     let path = crate::fixture::worktree(&worker(&w.app).await);
-    let (name, comment) = w.host.backend.made.lock().unwrap().get(&path).cloned().expect("the backend made it");
+    let (name, comment) =
+        w.host.programs.backend.made.lock().unwrap().get(&path).cloned().expect("the backend made it");
     assert_eq!(name, "web-1-1");
     assert!(comment.contains("worker on web#1 (a title)") && comment.contains("lands or closes"), "{comment}");
 }
@@ -202,7 +208,7 @@ async fn a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_one
     let mtime = |s: &str| s.parse::<f64>().unwrap();
     assert!(mtime(&second[1]) > mtime(&first[1]) + 1.0, "changed: new ({first:?} then {second:?})");
     // Both at one path, made as `landing web`, as a build cache holds absolute paths.
-    let removed = w.host.backend.removed.lock().unwrap().clone();
+    let removed = w.host.programs.backend.removed.lock().unwrap().clone();
     let landings: Vec<_> = removed.iter().filter(|p| p.ends_with("landing-web")).collect();
     assert_eq!(landings.len(), 2, "{removed:?}");
 }
@@ -252,7 +258,7 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     let taken = w.names_taken("landing-web");
     // Both are merged beside the ticks; the next tick finds web's had no work dir.
     w.tick_alone().await;
-    assert!(w.app.stackings_ended().await);
+    assert!(w.app.landing_motion(None).until_stacked().await);
     w.app.issue_add("api", "b", "body", false, &[]).await.unwrap();
     let t = w.tick_alone().await;
     let line = t.line().expect("logged");
@@ -278,7 +284,7 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     let (remote, away) = (w.dir.join("remotes/api.git"), w.dir.join("remotes/away.git"));
     std::fs::rename(&remote, &away).unwrap();
     for _ in 0..2 {
-        w.app.stackings_ended().await;
+        w.app.landing_motion(None).until_stacked().await;
         w.tick_alone().await;
         let keys = w.finding_keys().await;
         assert!(["failing:api", "failing:web"].iter().all(|k| keys.iter().any(|f| f == k)), "{keys:?}");
@@ -324,7 +330,7 @@ async fn a_tick_that_asks_for_several_work_dirs_lists_the_backend_s_worktrees_on
         w.push_by_hand(c, "main", "a.txt", "a");
         w.git(&path, &["fetch", "-q", "origin"]).unwrap();
     }
-    let lists = || w.host.backend.lists.load(std::sync::atomic::Ordering::SeqCst);
+    let lists = || w.host.programs.backend.lists.load(std::sync::atomic::Ordering::SeqCst);
     let before = lists();
     let t = w.tick_alone().await;
     let made = line_dirs(&w).len();
@@ -374,7 +380,7 @@ async fn landed_once(w: &World) -> PathBuf {
     w.tick().await;
     w.lands("web", 1, "a").await;
     let at = w.dir.join("worktrees/landing-web");
-    assert!(w.host.backend.removed.lock().unwrap().contains(&at) && !at.exists(), "removed once it landed");
+    assert!(w.host.programs.backend.removed.lock().unwrap().contains(&at) && !at.exists(), "removed once it landed");
     at
 }
 
@@ -435,12 +441,12 @@ fn removal_held(w: &World, named: &'static str) -> (std::sync::mpsc::Receiver<St
     let (started, starts) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let released = std::sync::Mutex::new(released);
-    *w.host.backend.while_removing.lock().unwrap() = Some(Box::new(move |sel: &str| {
+    w.host.programs.backend.on(BackendCall::Remove, move |sel: &str| {
         if sel.contains(named) {
             let _ = started.send(sel.to_string());
             let _ = released.lock().unwrap().recv();
         }
-    }));
+    });
     (starts, release)
 }
 
@@ -464,7 +470,7 @@ async fn a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_g
     let aside = trash(&w);
     assert_eq!(aside.len(), 1, "its files wait in the trash: {aside:?}");
     // Every removal from now on ends at once: a promotion's work dir may follow it.
-    *w.host.backend.while_removing.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Remove);
     release.send(()).unwrap();
     bounded("its removal ending", w.app.beside_ended()).await;
     let t = w.tick_alone().await;
@@ -534,7 +540,7 @@ async fn a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_w
     // The tick that landed it ended while its worktree's removal runs.
     starts.recv_timeout(STUCK).expect("its worktree's removal through the backend runs");
     assert!(!tree.exists(), "its path is free at once");
-    *w.host.backend.while_removing.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Remove);
     release.send(()).unwrap();
     bounded("its removal ending", w.app.beside_ended()).await;
     let repo = w.dir.join("repos").join("web");

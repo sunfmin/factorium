@@ -46,6 +46,12 @@ async fn an_issue_that_lands_while_waited_on_answers_exit_0_with_its_commit() {
     assert_eq!((one["number"].clone(), one["status"].clone()), (json!(1), json!("closed")));
     assert_eq!(one["commit"], commit.as_str());
     assert_eq!(one["outcome"], "landed");
+
+    // This answer has a code but no `ok`. The binary must still exit 0.
+    let args = ["--db", w.db.to_str().unwrap(), "issue", "wait", "web", "1", "--timeout", "0s"];
+    let (ok, printed) = crate::binary::run(&crate::binary::Dir::new(), &args);
+    assert!(ok, "{printed}");
+    assert_eq!(printed, answer);
 }
 
 #[tokio::test]

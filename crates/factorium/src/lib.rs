@@ -10,6 +10,7 @@ mod beside;
 mod changes;
 mod daemon;
 mod data;
+mod decided;
 mod doctor;
 mod duplicates;
 mod feishu;
@@ -66,6 +67,7 @@ pub use doctor::Audience;
 pub use duplicates::Distinct;
 pub use factorium_domain::goal::Part;
 pub use factorium_host as host;
+pub use feishu::Feishu;
 pub use goals::Share;
 pub use heavy::Exclusive;
 pub use session::{Caller, DB_ENV};
@@ -286,8 +288,6 @@ struct Memory {
     fallback: Option<PathBuf>,
     /// What runs beside the ticks, each item as the kind of work it is ([`beside`]).
     beside: Vec<beside::Work>,
-    /// Cached `backend` setting from the last `settings()` read.
-    backend: Option<String>,
     /// The work dirs this process made that a job asked for since the last sweep
     /// ([`workdir`]): the sweep leaves them.
     work_dirs: std::collections::BTreeSet<PathBuf>,
@@ -297,10 +297,6 @@ struct Memory {
     /// The backend's worktrees as this tick read them for the work dirs it asks for
     /// ([`workdir`]): read once a tick, at the first, cleared as the next starts.
     worktrees: Option<Vec<factorium_host::Listed>>,
-    /// Each landing waiting its turn that merged onto the proving tip: that tip and its
-    /// branch head then, not checked again until one of them moves (factorium#307). An entry
-    /// is never wrong, so none is taken out: one per worker that waited, in this process.
-    merges: std::collections::BTreeMap<Uuid, (String, String)>,
     /// Each checkout's range whose mutants' listing a promotion went on past: slimfit found
     /// it owes no record, or its listing failed. A promotion waiting its turn does not list the
     /// same tip again.
@@ -342,6 +338,7 @@ fn declared_at(git: &Git, rev: &str) -> Answer<Declared> {
 
 pub struct App {
     engine: Engine<SqliteStore>,
+    before_submit: Option<Box<dyn Fn() + Send + Sync>>,
     /// The host's clock, the app's one: events, waits, idle work's limit, commits.
     clock: Arc<dyn factorium_host::Clock>,
     host: Arc<dyn Host>,
@@ -350,6 +347,7 @@ pub struct App {
     db: PathBuf,
     by: By,
     memory: std::sync::Mutex<Memory>,
+    merge_checks: line::MergeChecks,
     proofs: Arc<factorium_host::proof::Proofs>,
     /// The heavy queue's rules it asks under: [`factorium_domain::heavy::RULES`], unless a
     /// scenario stands in for another version.
@@ -371,11 +369,13 @@ impl App {
         let engine = Engine::new(Arc::new(store), Arc::new(model()), Arc::new(HostClock(host.clone())), by);
         Ok(App {
             engine,
+            before_submit: None,
             clock: host.clock(),
             host,
             db,
             by: By::Principal(by.into()),
             memory: Default::default(),
+            merge_checks: Default::default(),
             proofs: Default::default(),
             rules: factorium_domain::heavy::RULES.into(),
         })
@@ -399,6 +399,12 @@ impl App {
         self.engine.now().0
     }
 
+    /// Runs just before each command reaches the engine, so a scenario can
+    /// interleave another writer between this app's read and its decision.
+    pub fn on_submit(&mut self, run: impl Fn() + Send + Sync + 'static) {
+        self.before_submit = Some(Box::new(run));
+    }
+
     async fn submit<C: Command>(&self, params: impl Serialize) -> Answer<()> {
         self.decide::<C>(params).await.map(drop)
     }
@@ -406,6 +412,9 @@ impl App {
     /// Submits command `C`; answers the events it recorded.
     async fn decide<C: Command>(&self, params: impl Serialize) -> Answer<Vec<factum::Event>> {
         let submission = Submission::new(C::NAME, params, Uuid::now_v7(), self.by.clone())?;
+        if let Some(run) = &self.before_submit {
+            run();
+        }
         Ok(self.engine.submit(submission).await?.events)
     }
 
@@ -427,22 +436,7 @@ impl App {
     }
 
     async fn settings(&self) -> Answer<Settings> {
-        let s = self.state::<HostSettings>(settings_id()).await?;
-        self.memory.lock().unwrap().backend = s.text(factorium_domain::settings::Text::Backend).map(str::to_string);
-        Ok(s)
-    }
-
-    pub(crate) fn current_backend(&self) -> String {
-        self.memory.lock().unwrap().backend.clone().unwrap_or_else(|| factorium_host::DEFAULT_BACKEND.to_string())
-    }
-
-    pub(crate) async fn refresh_backend(&self) -> String {
-        let _ = self.settings().await;
-        self.current_backend()
-    }
-
-    pub(crate) fn backend(&self) -> factorium_host::Backend<'_> {
-        self.host.backend(&self.current_backend())
+        self.state::<HostSettings>(settings_id()).await
     }
 
     pub(crate) fn backend_of(&self, recorded: Option<&str>) -> factorium_host::Backend<'_> {
@@ -462,35 +456,5 @@ impl App {
 
     fn data(&self) -> Data {
         Data::of(&self.db)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use factorium_domain::checkout::Checkout;
-
-    fn stream() -> StreamId {
-        StreamId::new("checkout", Uuid::nil())
-    }
-
-    #[test]
-    fn a_state_of_no_events_yet_reads_as_its_default() {
-        assert_eq!(read_state::<Checkout>(&stream(), Value::Null), Ok(Checkout::default()));
-    }
-
-    #[test]
-    fn a_state_that_does_not_read_is_refused_naming_its_aggregate_stream_and_why() {
-        let refused = read_state::<Checkout>(&stream(), serde_json::json!({ "name": 5 })).unwrap_err();
-        assert_eq!(refused.code, "bad_state");
-        let m = &refused.message;
-        assert!(m.contains("checkout state") && m.contains(&stream().to_string()) && m.contains("integer `5`"), "{m}");
-    }
-
-    #[test]
-    fn a_state_that_reads_is_answered() {
-        let listed = Checkout { name: "web".into(), listed: true, ..Checkout::default() };
-        let state = serde_json::to_value(&listed).unwrap();
-        assert_eq!(read_state::<Checkout>(&stream(), state), Ok(listed));
     }
 }

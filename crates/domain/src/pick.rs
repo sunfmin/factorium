@@ -145,7 +145,7 @@ pub fn unlisted(author: &str) -> (Value, String) {
 
 /// The candidates' names in slimfit's `listing` (`{"candidates": {suite:
 /// [{"name", …}]}}`).
-fn names(listing: &Value) -> Vec<&str> {
+pub fn names(listing: &Value) -> Vec<&str> {
     entries(listing, "candidates").filter_map(|c| c["name"].as_str()).collect()
 }
 

@@ -8,24 +8,20 @@
 //! blank ones skipped), and prints, a line each, what factorium reads of
 //! each answer:
 //!
-//! - `{"run": [program, args…], "read": …}`: runs the program as factorium
-//!   does. `read` is what is printed of the answer: `"ok"` (the default,
-//!   whether it succeeded), `"out"` (that and its stdout), or a list of
-//!   JSON pointers into its stdout, `*` standing for each item of an array
-//!   or object. Programs the scenarios stand in for (the backend, brew, stablehand,
-//!   slimfit, rolesmith, launchctl, lark-cli, lightbox) go to the fake; any other runs for real on
-//!   both sides (git, to make a case's repo).
-//! - `{"backend": method, "args": […]}`: calls the backend as factorium does
-//!   (host's `Backend`), the fake or the host's own (`$FACTORIUM_BACKEND`, else
-//!   `factorium-rex`), and prints what factorium reads of its answer.
+//! - `{"stablehand": "account", "args": ["night"]}` calls the named reader
+//!   method and prints its reading. The backend is the fake or the host's
+//!   own (`$FACTORIUM_BACKEND`, else `factorium-rex`).
+//! - `{"setup": [program, args…]}` seeds accounts, order or inbox. Setup
+//!   must succeed. `{"run": […]}` runs only non-faked programs such as git
+//!   on both sides, printing success and, with `"stdout": true`, stdout.
 //! - `{"wait_ms": n, "only": "real"}`: lets a real terminal settle.
 //! - `{"world": {…}}`: sets what a scenario sets of the fake's world
 //!   (`slimfit`, `installed`, `tap`, `inbox`, `busy` and `unobserved`);
 //!   `real` skips it.
 //! - `"only": "fake" | "real"` on any step runs it on that side alone,
 //!   unprinted: how each side is brought to the same state.
-//! - `"keep": {"name": pointer}` keeps a value of the answer (`""`: its
-//!   whole trimmed stdout) as `{name}` in later steps, beside `{dir}` (the
+//! - `"keep": {"name": pointer}` keeps a value of a reading
+//!   as `{name}` in later steps, beside `{dir}` (the
 //!   working directory), `{uid}`, `{nonce}` (unique to the run), `{machine}` (this one, as
 //!   `hostname -s` names it) and
 //!   `{scratch}`: the backend cases' one repo per host (truefit.toml).
@@ -33,16 +29,13 @@
 //!   `{sha}`, and removes its worktrees on `branch` and the branch.
 //!
 //! `TRUEFIT_FAULT`, if set, names a failure the fake answers throughout
-//! (`fakes::BACKEND_FAULTS`, `fakes::BREW_FAULTS`,
-//! `fakes::STABLEHAND_FAULTS`, `fakes::SLIMFIT_FAULTS`,
-//! `fakes::rolesmith::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`,
-//! `fakes::lightbox::LIGHTBOX_FAULTS`); `real` never reads it.
+//! from the same registry that routes its calls. `real` never reads it.
 
 #[allow(dead_code)]
 #[path = "../tests/scenarios/fixture/fakes.rs"]
 mod fakes;
-#[path = "../tests/scenarios/fixture/log.rs"]
-mod log;
+#[path = "standin/readers.rs"]
+mod readers;
 
 use std::collections::BTreeMap;
 use std::io::BufRead;
@@ -55,18 +48,9 @@ use factorium::host::{
 use fakes::FakeHost;
 use serde_json::{Value, json};
 
-/// What the scenarios stand in for: the rest is real on both sides.
-const FAKED: [&str; 9] = [
-    "factorium-rex",
-    "factorium-orca",
-    "brew",
-    "stablehand",
-    "slimfit",
-    "rolesmith",
-    "launchctl",
-    "lark-cli",
-    "lightbox",
-];
+fn names() -> impl Iterator<Item = &'static str> {
+    fakes::PROGRAMS.iter().flat_map(|p| p.names.iter().copied())
+}
 
 /// The programs a side runs: the fake's world, or the machine, where
 /// stablehand runs on books of the case's own (`{dir}/.stablehand`), never
@@ -85,14 +69,11 @@ impl Side {
 impl Programs for Side {
     fn run(&self, program: &str, args: &[&str]) -> Said {
         match &self.0 {
-            Some(fake) if FAKED.contains(&program) => fake.run(program, args),
+            Some(fake) if names().any(|name| name == program) => fake.run(program, args),
             None if program == "stablehand" => {
                 let path = format!("{}:{}", self.1.join("bin").display(), std::env::var("PATH").unwrap_or_default());
-                let mut command = std::process::Command::new(program);
-                command.args(args).env("STABLEHAND_CONFIG_DIR", self.1.join(".stablehand")).env("PATH", path);
-                let out = command.stdin(std::process::Stdio::null()).output().unwrap();
-                let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-                Said { ok: out.status.success(), out: text(&out.stdout), err: text(&out.stderr) }
+                let books = self.1.join(".stablehand");
+                System.run_env(program, args, &[("STABLEHAND_CONFIG_DIR", &books.to_string_lossy()), ("PATH", &path)])
             }
             _ => System.run(program, args),
         }
@@ -105,54 +86,22 @@ fn set(fake: &FakeHost, to: &Value) {
         let pairs = v.as_object().into_iter().flatten();
         pairs.map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()
     };
-    fake.slimfit.lock().unwrap().extend(strings(&to["slimfit"]));
-    let mut brew = fake.brew.lock().unwrap();
+    fake.programs.slimfit.lock().unwrap().answers.extend(strings(&to["slimfit"]));
+    let mut brew = fake.programs.brew.lock().unwrap();
     brew.installed.extend(strings(&to["installed"]));
     brew.tap.extend(strings(&to["tap"]));
-    fake.lightbox.lock().unwrap().inbox.extend(to["inbox"].as_array().into_iter().flatten().cloned());
+    fake.programs.lightbox.lock().unwrap().inbox.extend(to["inbox"].as_array().into_iter().flatten().cloned());
     if let Some(handle) = to["busy"].as_str() {
-        let mut terminals = fake.backend.terminals.lock().unwrap();
+        let mut terminals = fake.programs.backend.terminals.lock().unwrap();
         let term = terminals.get_mut(handle).expect("a terminal to be busy");
         (term.busy, term.unobserved) = (true, to["unobserved"] == true);
     }
 }
 
-/// The values at `pointer` in `v`, `*` standing for each item.
-fn at<'a>(v: &'a Value, pointer: &str) -> Vec<&'a Value> {
-    let mut here = vec![v];
-    for part in pointer.split('/').skip(1) {
-        here = here
-            .into_iter()
-            .flat_map(|v| match (part, v) {
-                ("*", Value::Array(a)) => a.iter().collect(),
-                ("*", Value::Object(o)) => o.values().collect(),
-                (p, v) => v.pointer(&format!("/{p}")).into_iter().collect::<Vec<_>>(),
-            })
-            .collect();
-    }
-    here
-}
-
-/// What factorium reads of an answer, as `read` names it.
-fn read(said: &Said, how: &Value) -> Value {
-    match how {
-        Value::Array(pointers) => {
-            let out: Value = serde_json::from_str(&said.out).unwrap_or(Value::Null);
-            let read = pointers.iter().filter_map(Value::as_str).map(|p| {
-                let found: Vec<&Value> = at(&out, p);
-                (p.to_string(), json!(found))
-            });
-            json!({ "ok": said.ok, "read": read.collect::<serde_json::Map<_, _>>() })
-        }
-        Value::String(s) if s == "out" => json!({ "ok": said.ok, "out": said.out }),
-        _ => json!({ "ok": said.ok }),
-    }
-}
-
 /// A call's result as printed: its value, or that it was refused (each backend words its
 /// refusals its own way; factorium only passes them on).
-fn made<T: Into<Value>>(r: Result<T, String>) -> Value {
-    r.map_or_else(|_| json!({ "err": "refused" }), |v| json!({ "ok": v.into() }))
+fn made<T: serde::Serialize>(r: Result<T, String>) -> Value {
+    r.map_or_else(|_| json!({ "err": "refused" }), |v| json!({ "ok": v }))
 }
 
 /// What factorium reads of the backend's answer to `method`.
@@ -244,22 +193,8 @@ fn main() {
             // Its clock reads the time a real program reads, so a time past for one is past for both.
             let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
             let host = FakeHost::at(&dir, Arc::new(ManualClock::new(now)), reading);
-            match std::env::var("TRUEFIT_FAULT") {
-                Ok(f) if fakes::BREW_FAULTS.contains(&f.as_str()) => host.brew.lock().unwrap().fault(&f, true),
-                Ok(f) if fakes::STABLEHAND_FAULTS.contains(&f.as_str()) => {
-                    host.stablehand.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) if fakes::rolesmith::ROLESMITH_FAULTS.contains(&f.as_str()) => {
-                    host.rolesmith.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) if fakes::SLIMFIT_FAULTS.contains(&f.as_str()) => host.slimfit_fault(&f, true),
-                Ok(f) if fakes::LAUNCHCTL_FAULTS.contains(&f.as_str()) => host.launchctl_fault(&f, true),
-                Ok(f) if fakes::LARK_FAULTS.contains(&f.as_str()) => host.lark.lock().unwrap().fault(&f, true),
-                Ok(f) if fakes::lightbox::LIGHTBOX_FAULTS.contains(&f.as_str()) => {
-                    host.lightbox.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) => host.backend.fault(&f, true),
-                Err(_) => {}
+            if let Ok(name) = std::env::var("TRUEFIT_FAULT") {
+                host.programs.fault(&name, true);
             }
             host
         }),
@@ -289,10 +224,8 @@ fn main() {
         if only.is_some_and(|o| o != if fake { "fake" } else { "real" }) {
             continue;
         }
-        let strings = |v: &Value| -> Vec<String> {
-            v.as_array().into_iter().flatten().map(|a| a.as_str().unwrap_or_default().to_string()).collect()
-        };
-        let (printed, answer, text) = if let Some(branch) = step["scratch"].as_str() {
+        let strings = |v: &Value| serde_json::from_value::<Vec<String>>(v.clone()).unwrap();
+        let printed = if let Some(branch) = step["scratch"].as_str() {
             let sha = scratch(&side, &kept["scratch"], branch);
             kept.insert("sha".into(), sha);
             continue;
@@ -304,21 +237,33 @@ fn main() {
                 set(fake, to);
             }
             continue;
-        } else if let Some(method) = step["backend"].as_str() {
-            let answer = backend(&side.backend(), method, &strings(&step["args"]));
-            (json!({ "backend": method, "made": answer }), answer, String::new())
-        } else {
-            let run = strings(&step["run"]);
-            let args: Vec<&str> = run[1..].iter().map(String::as_str).collect();
+        } else if let Some(setup) = step.get("setup") {
+            let setup = strings(setup);
+            let args: Vec<_> = setup.iter().map(String::as_str).collect();
+            match args.as_slice() {
+                ["stablehand", "account", "add", ..]
+                | ["stablehand", "order", "set", ..]
+                | ["lightbox", "add-text", ..] => {}
+                _ => panic!("unknown setup {args:?}"),
+            }
+            side.run(args[0], &args[1..]).result(args[0], &args[1..]).unwrap();
+            continue;
+        } else if let Some(run) = step.get("run") {
+            let run = strings(run);
+            assert!(!names().any(|name| name == run[0]), "use a reader for {}", run[0]);
+            let args: Vec<_> = run[1..].iter().map(String::as_str).collect();
             let said = side.run(&run[0], &args);
-            let out = serde_json::from_str(&said.out).unwrap_or(Value::Null);
-            (json!({ "run": run, "said": read(&said, &step["read"]) }), out, said.out.trim().to_string())
+            let mut answer = json!({ "ok": said.ok });
+            if step["stdout"] == true {
+                answer["out"] = json!(said.out);
+            }
+            json!({ "run": run, "said": answer })
+        } else {
+            let args = step.get("args").map(strings).unwrap_or_default();
+            readers::call(&side, &step, &args)
         };
-        // A pointer `""` keeps a program's whole trimmed stdout.
         for (name, pointer) in step["keep"].as_object().into_iter().flatten() {
-            let pointer = pointer.as_str().unwrap_or_default();
-            let v =
-                if pointer.is_empty() { Some(text.as_str()) } else { answer.pointer(pointer).and_then(Value::as_str) };
+            let v = printed["made"].pointer(pointer.as_str().unwrap()).and_then(Value::as_str);
             kept.insert(name.clone(), v.unwrap_or_default().to_string());
         }
         if only.is_none() {

@@ -9,7 +9,7 @@ use factorium::{Answer, App};
 use factorium_domain::issue::Author;
 use serde_json::Value;
 
-use crate::fixture::{CLAUDE, World, another, id, refused, worker, worktree};
+use crate::fixture::{BackendCall, CLAUDE, World, another, id, refused, worker, worktree};
 
 /// The worker on web#1, a comment queued behind its running turn; with
 /// `commits`, its work is committed.
@@ -97,7 +97,7 @@ async fn done_is_taken_past_comments_the_worker_read_or_wrote() {
 async fn done_shows_the_watch_s_word_and_what_never_reached_the_session() {
     let (w, wk) = queued(CLAUDE, true).await;
     w.app.watch_tell(id(&wk), "and log it", false).await.unwrap();
-    w.host.backend.fault("send-refused", true);
+    w.host.programs.fault("send-refused", true);
     w.app.issue_comment("web", 1, "in JSON").await.unwrap();
     let r = w.app.worker_done(id(&wk), None).await.unwrap_err();
     assert!(r.message.ends_with("use the v2 API\n\nand log it\n\nin JSON"), "{r}");
@@ -229,13 +229,16 @@ fn a_comment_and_a_done_at_once_never_both_pass() {
 /// comment is recorded all the same, for the next worker's brief.
 #[tokio::test]
 async fn a_comment_made_as_its_worker_leaves_is_recorded_for_the_next() {
-    let w = World::new();
+    let mut w = World::new();
     w.working(CLAUDE, "t").await;
     let (db, host) = (w.db.clone(), w.host.clone());
-    *w.host.while_submitting.lock().unwrap() = Some(Box::new(move || {
-        let left = another(&db, &host, async |app: App| app.issue_wait_for_human("web", 1, "a decision").await);
-        left.unwrap().unwrap();
-    }));
+    let once = std::sync::Once::new();
+    w.app.on_submit(move || {
+        once.call_once(|| {
+            let left = another(&db, &host, async |app: App| app.issue_wait_for_human("web", 1, "a decision").await);
+            left.unwrap().unwrap();
+        })
+    });
     let said = w.app.issue_comment("web", 1, "use v2").await.unwrap();
     assert_eq!((&said["status"], &said["delivery"]), (&"waiting_for_human".into(), &"none".into()));
     assert_eq!(w.comments("web", 1).await.len(), 1);
@@ -254,16 +257,16 @@ async fn a_comment_made_while_its_worker_starts_is_never_lost() {
     let (db, host) = (w.db.clone(), w.host.clone());
     // The worker's terminal alone: the watch's opens after it.
     let mut made = false;
-    *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
         if std::mem::replace(&mut made, true) {
             return;
         }
         let said =
             another(&db, &host, async |app: App| app.comment("web", 1, "a later review", true, Author::Owner).await);
         assert_eq!(said.unwrap().unwrap()["delivery"], "starting");
-    }));
+    });
     w.tick().await;
-    *w.host.backend.while_opening.lock().unwrap() = None;
+    w.host.programs.backend.off(BackendCall::Open);
     let wk = worker(&w.app).await;
     let sent = w.terminal(wk["terminal"].as_str().unwrap()).sent;
     assert_eq!(sent.iter().filter(|s| s.contains("a later review")).count(), 1, "{sent:?}");

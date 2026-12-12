@@ -55,14 +55,14 @@ impl App {
         // not read, which its gate and `checkout show` refuse.
         let base = self.checkout(name).await?.fetched_base();
         let fits = crate::declared_at(&git, &base).map(|d| self.fits(&git, &base, &d)).unwrap_or_default();
-        added["warnings"] = json!(fits::unrun(name, &fits).collect::<Vec<_>>());
+        added["warnings"] = json!(fits::findings(name, &fits).collect::<Vec<_>>());
         Ok(added)
     }
 
     /// `checkout show`: the checkout, and each fit configured at its base's
     /// root as last fetched, with whether its gate runs it (`run`, `in` which
-    /// file), leaves it out (`left_out`, `why`) or never runs it (`unrun`,
-    /// `add_to` which file).
+    /// file), runs only its older call (`legacy`), leaves it out (`left_out`,
+    /// `why`) or never runs it (`unrun`, `add_to` which file).
     pub async fn checkout_show(&self, name: &str) -> Answer {
         let c = self.checkout(name).await?;
         let (git, base) = (self.host.git(&c.path), c.fetched_base());

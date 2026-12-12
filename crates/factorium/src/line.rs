@@ -24,32 +24,28 @@ mod fetch;
 mod findings;
 mod moves;
 mod mutants;
-mod push;
 mod stack;
 
 pub(crate) use fetch::Fetched;
 pub(crate) use moves::{Flight, in_flight};
 use moves::{Progress, Record, Stage};
-pub(crate) use push::StackPush;
-pub(crate) use stack::Merging;
+pub(crate) use stack::{MergeChecks, Merging, StackPush};
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Failed, Step, Steps};
-use factorium_domain::declared::Gating;
+use factorium_domain::declared::{self, Gating};
+use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, Lines, Move};
 use factorium_domain::line_id;
-use factorium_domain::outbox::Sender;
-use factorium_domain::settings::Setting;
-use factorium_domain::stack::{Stacks, stack_id};
+use factorium_domain::settings::Settings;
 use factorium_domain::tracker::WorkerRow;
-use factorium_domain::worker::{self as w, Workers};
-use factorium_host::{Git, Lag, NoMerge};
-use factum::Uuid;
+use factorium_domain::worker as w;
+use factorium_host::{Git, Lag};
 use serde_json::{Value, json};
 
-use crate::daemon::contained;
+use crate::beside::Task;
 use crate::gate::Gated;
-use crate::{Answer, App, LineDir, Want, fail};
+use crate::{Answer, App, LineDir, fail};
 
 /// Fast-forwards the checkout's local base to `tip`, never further, where
 /// nothing of it is lost; answers what it did, if it moved or failed.
@@ -82,6 +78,14 @@ struct MergedBase {
     message: String,
 }
 
+/// The pushes of a green promotion running beside the ticks, its gate's `load` kept for what it
+/// answers; the flight holds the lock until it is recorded.
+struct PromotionPush {
+    promotion: line::Promotion,
+    load: Option<Loads>,
+    end: Task<Result<(), String>>,
+}
+
 /// What the tick's pass over the lines did ([`App::lines`]).
 pub(crate) struct Pass {
     /// What landed, or left the line.
@@ -98,108 +102,41 @@ pub(crate) struct Pass {
 
 impl App {
     /// Fetch once, advance existing flights, land, then carry what is due on the new tips.
-    pub(crate) async fn lines(&self, checkouts: &[Checkout], live: &mut Vec<WorkerRow>) -> Answer<Pass> {
+    pub(crate) async fn lines(
+        &self,
+        checkouts: &[Checkout],
+        live: &mut Vec<WorkerRow>,
+        settings: &Settings,
+    ) -> Answer<Pass> {
         let fetched = self.fetch_lines(checkouts, live).await?;
-        let (mut landed, mut moves) = (Vec::new(), Steps::at(self.now()));
-        let mut flights = Box::pin(self.advance_flights(live, &mut moves)).await?;
-        let failed = &mut flights.failed;
-        Box::pin(self.landing_gates(failed, &mut moves)).await?;
+        let mut moves = Steps::at(self.now());
+        let mut flights = Box::pin(self.advance_flights(live, &mut moves, settings)).await?;
+        let landed = Box::pin(self.landings(checkouts, live, &mut flights.failed, &mut moves, settings)).await?;
         for c in checkouts {
-            let did = self.landings(c, live, &mut landed).await;
-            contained(failed, LineDir::Landing, &c.name, did)?;
-            moves.ended(&format!("the landings of {}", c.name), self.now());
-        }
-        // Read again: the landings ended the workers that landed and sent back to work those
-        // red; the landings waiting their turn and a checkout's idleness are judged by what is left.
-        *live = self.live_workers().await?;
-        // Once proving moved: a landing not stacked that no longer merges onto the tip leaves the line.
-        for c in checkouts {
-            let did = self.check_waiting(c, live, &mut landed).await;
-            contained(failed, LineDir::Landing, &c.name, did)?;
-        }
-        moves.ended("the landings waiting their turn", self.now());
-        for c in checkouts {
-            self.carry_due(c, live, &mut flights, &mut moves).await?;
+            self.carry_due(c, live, &mut flights, &mut moves, settings).await?;
             flights.lines.extend(follow_base(c, &self.host.git(&c.path), &c.fetched_base()));
         }
         let moves = moves.all.into_iter().filter(|m| m.ms >= MOVE_KEPT_MS).collect();
         Ok(Pass { landed, lines: flights.lines, failed: flights.failed, fetched, moves })
     }
 
-    /// Checks each landing of `c` that waits its turn (asked, not in its stack)
-    /// for its merge onto its proving tip, unless its branch and the tip are as when
-    /// it last merged: red now, each that does not merge (factorium#307), added to `reds`. Those
-    /// asking among `live`.
-    async fn check_waiting(&self, c: &Checkout, live: &[WorkerRow], reds: &mut Vec<Value>) -> Answer<()> {
-        let asks = live.iter().filter(|w| w.checkout == c.name && w.state.status == w::Status::Landing);
-        let stack = self.state::<Stacks>(stack_id(&c.name)).await?;
-        // One being stacked beside the ticks is checked by its merge there.
-        let mut waiting = asks.filter(|a| stack.of(a.worker).is_none() && !self.merging(a.worker)).peekable();
-        if waiting.peek().is_none() {
-            return Ok(());
-        }
-        let git = self.host.git(&c.path);
-        // While a push of its stack runs beside the ticks, the tip it requires: the fetch, or
-        // the push itself, may show the tip it moved before a tick recorded what it landed,
-        // and a red against that would be told ahead of that landing.
-        let fetched = self.fetched(c, &git, &c.proving)?;
-        let tip = self.stack_pushing_from(&c.name).unwrap_or(fetched);
-        let records = crate::declared_at(&git, &tip)?.gate.regenerated;
-        for worker in waiting.map(|a| a.worker) {
-            let wk = self.state::<Workers>(worker).await?;
-            let Some(st) = wk.started.as_ref() else { continue };
-            let head = git.sha(&st.branch).map_err(fail("git"))?;
-            let at = (tip.clone(), head);
-            if self.memory.lock().unwrap().merges.get(&worker) == Some(&at) {
-                continue;
-            }
-            match git.merges(&tip, &st.branch, &records) {
-                Ok(()) => {
-                    self.submit::<w::NoteMergeChecked>(w::Checked { worker, tip: tip.clone() }).await?;
-                    self.memory.lock().unwrap().merges.insert(worker, at);
-                }
-                Err(e) => reds.push(self.not_merging(&git, worker, &wk, &tip, e).await?),
-            }
-        }
-        Ok(())
-    }
-
-    /// The red of `worker`, `wk`, whose branch does not merge onto the proving `tip` of the
-    /// checkout `git`, and `e` says why: told as for a first red when proving moved since the
-    /// last red's tip, which the branch now holds (factorium#171).
-    pub(super) async fn not_merging(
+    /// What `c`'s line holds and what the app sees of it, its workers among `live`, for the line
+    /// to judge, with each of them as seen.
+    async fn line_look(
         &self,
-        git: &Git,
-        worker: Uuid,
-        wk: &w::Worker,
-        tip: &str,
-        e: NoMerge,
-    ) -> Answer<Value> {
-        let branch = wk.started.as_ref().map(|st| st.branch.as_str()).unwrap_or_default();
-        let moved =
-            wk.red_tip.as_deref().filter(|p1| *p1 != tip && git.is_ancestor(p1, tip) && git.is_ancestor(p1, branch));
-        let since = match moved.map(|p1| (p1, git.landings(p1, tip))) {
-            Some((p1, Ok(landed))) => format!(" Proving moved since {p1}: {}.", landed.join("; ")),
-            _ => String::new(),
-        };
-        let why = format!(
-            "your branch does not merge onto the proving tip {tip}: {e}.{since} Merge or rebase onto it and resolve."
-        );
-        let moved_max = self.settings().await?.get(Setting::MovedRedsMax) as u32;
-        let (kind, files, tip, moved) = (w::RedKind::NoMerge, e.files, Some(tip.to_string()), moved.is_some());
-        self.red(w::Red { worker, why, kind, files, tip, moved, moved_max }).await
-    }
-
-    pub(super) async fn red(&self, red: w::Red) -> Answer<Value> {
-        let (worker, why) = (red.worker, red.why.clone());
-        self.submit::<w::RedLanding>(red).await?;
-        let wk = self.state::<Workers>(worker).await?;
-        // A red that does not reach it sends it to the watch at once, not after its silence.
-        if let Some(live) = self.live_or_none(worker, Want::Working).await? {
-            let text = format!("your landing was red. {why}\nFix it, commit, and run `factorium worker done` again.");
-            self.tell(&live.session, Sender::Factorium, &text, false).await?;
+        c: &Checkout,
+        by_hand: bool,
+        live: &[WorkerRow],
+        settings: &Settings,
+    ) -> Answer<(line::Line, line::Look, Vec<line::Seen>)> {
+        let l = self.state::<Lines>(line_id(&c.name)).await?;
+        let mut workers = Vec::new();
+        for w in live.iter().filter(|w| w.checkout == c.name) {
+            let urgent = w.state.status == w::Status::Landing && self.issue(&w.checkout, w.number).await?.urgent;
+            workers.push(line::Seen { worker: w.worker, number: w.number, status: w.state.status, urgent });
         }
-        Ok(json!({ "worker": worker, "red": why, "status": wk.status }))
+        let look = line::look(self.now(), settings, &workers, by_hand);
+        Ok((l, look, workers))
     }
 
     /// Promotes the proving `tip` of `c`: its gate, then the base fast-forwarded to it. The tip
@@ -226,7 +163,7 @@ impl App {
             promotion.merged = Some(line::Merged { base: base.clone(), onto: tip.clone(), commits });
             match here.merge(base, &message, &records) {
                 Ok((sha, regenerated)) => {
-                    stack::keep_verdicts(here, base, &regenerated)?;
+                    keep_verdicts(here, base, &regenerated)?;
                     (promotion.tip, merged, gating) = (sha, Some(MergedBase { regenerated, message }), Gating::Full);
                 }
                 Err(e) => {
@@ -246,13 +183,13 @@ impl App {
 
     /// The work dir of the promotion of `c`'s proving `tip`: its mutants' listing runs there, then
     /// its gate.
-    pub(super) fn promotion_dir(&self, c: &Checkout, tip: &str) -> Answer<Git> {
+    pub(super) fn promotion_dir(&self, c: &Checkout, tip: &str, backend: &str) -> Answer<Git> {
         let short = &tip[..tip.len().min(7)];
         let about = format!(
             "factorium's promotion of {}: its gate run on the proving tip {short}, the base {} moved to it once green.",
             c.name, c.base
         );
-        self.work_dir(c, LineDir::Promotion, 0, &format!("{} {short}", c.name), &about, tip)
+        self.work_dir(c, LineDir::Promotion, backend, &format!("{} {short}", c.name), &about, tip)
     }
 
     /// A merged base goes to proving first. Record the merge before pushing so it is
@@ -280,14 +217,35 @@ impl App {
             each.push((tip.clone(), c.proving.clone(), promotion.merged.as_ref().expect("merged base").onto.clone()));
         }
         each.push((tip.clone(), c.base.clone(), promotion.base.clone()));
-        Ok(Stage::Pushing(self.push_promotion(c, (promotion, load), each)))
+        let git = self.host.git(&c.path);
+        let end = Task::blocking(move || {
+            each.into_iter()
+                .try_for_each(|(sha, branch, requiring)| git.push_requiring(&sha, &branch, Some(&requiring)))
+        });
+        Ok(Stage::Pushing(PromotionPush { promotion, load, end }))
+    }
+
+    async fn promotion_pushed(&self, p: PromotionPush) -> Stage {
+        let PromotionPush { promotion, load, end } = p;
+        match end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
+            Err(e) => Stage::Done(json!({ "promotion": promotion.checkout, "retry": e })),
+            Ok(()) => Stage::Record(Record::Pushed(promotion, load)),
+        }
+    }
+
+    async fn record_push(&self, promotion: line::Promotion, load: Option<Loads>) -> Answer {
+        let c = self.checkout(&promotion.checkout).await?;
+        let (tip, gated, merged) = (promotion.tip.clone(), promotion.gated.clone(), promotion.merged.clone());
+        self.submit::<line::Promote>(promotion).await?;
+        let local = follow_base(&c, &self.host.git(&c.path), &tip);
+        Ok(json!({ "promoted": c.name, "tip": tip, "gated": gated, "merged": merged, "local": local, "load": load }))
     }
 
     async fn manual(&self, checkout: &str, mv: Move, key: &str) -> Answer {
         let c = self.checkout(checkout).await?;
         let live = self.live_workers().await?;
         self.fetch_now(std::slice::from_ref(&c));
-        match Box::pin(self.carry(&c, mv, true, &live)).await? {
+        match Box::pin(self.carry(&c, mv, true, &live, &self.settings().await?)).await? {
             Progress::Done(did) => Ok(did),
             Progress::Wait(why) => Ok(json!({ (key): null, "why": why })),
             Progress::Running => unreachable!("a manual move waits for every phase"),
@@ -303,4 +261,17 @@ impl App {
     pub async fn cut(&self, checkout: &str) -> Answer {
         self.manual(checkout, Move::Cut, "cut").await
     }
+}
+
+/// Each record of `regenerated` the merge in `here` took from the copy below keeps the verdicts
+/// of the merged `head` the gate does not rewrite ([`declared::with_kept`]).
+fn keep_verdicts(here: &Git, head: &str, regenerated: &[String]) -> Answer<()> {
+    for r in regenerated {
+        let path = here.dir.join(r);
+        let below = std::fs::read_to_string(&path).unwrap_or_default();
+        if let Some(kept) = here.shown(head, r).and_then(|branch| declared::with_kept(&below, &branch)) {
+            std::fs::write(&path, kept).map_err(|e| fail("write")(format!("{}: {e}", path.display())))?;
+        }
+    }
+    Ok(())
 }

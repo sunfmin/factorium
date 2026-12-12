@@ -1,0 +1,10 @@
+{
+  "tree": "a024d328d34fcaf1218ac4d6ebdabc3feec78c24+cece3705992b78e5",
+  "lines": 57,
+  "serves": "factorium#21",
+  "considered": "Reuse IssueEvent::standing, notice outcomes and follow courses. Share history across open cards and follows for one tick. Retain the old numeric cursor only for replay.",
+  "reviewer": "agy:a28f3c63-e9e7-460c-9f02-cb6e40e90d96:default",
+  "author": "codex:2f26ceae-0282-5753-a356-956e6124f3a0:default",
+  "cut": "crates/domain/src/issue/history.rs: delete the private Principal enum and impl From<By> for Principal and extract by and by_watch directly from e.meta.by in History::read; delete struct Moment and its per-event held/answer/end tracking in History::read by storing Vec<(Uuid, IssueEvent)> and computing Course directly in History::course (folding the LANDED_AS match into strip_prefix(LANDED_AS).map_or_else); crates/factorium/src/notices.rs: flatten the nested if-let/match and intermediate history/shown bindings in settle_asks, and drop the Histories newtype wrapper in favor of a BTreeMap alias or simpler lookup.",
+  "answer": "Inlined principal decoding and the landing prefix conversion, flattened settlement and the history lookup, and used a map alias. Kept the typed principal required for attribution. Moment stores only follow facts and the holder at each boundary so multiple follows share one standing pass and avoid keeping issue bodies or replaying prior events. The shown binding keeps the queued replacement readable."
+}

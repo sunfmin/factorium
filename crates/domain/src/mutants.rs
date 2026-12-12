@@ -32,6 +32,9 @@ pub fn held_at(slimfit_toml: &str) -> Option<String> {
     (!target.is_empty()).then(|| target.to_string())
 }
 
+/// A promotion's listing, or its fault and possible fix.
+pub type ListingAnswer = Result<Value, (String, Option<String>)>;
+
 /// What a promotion knows before its gate. An open issue carries whether a
 /// worker holds it or could start it. The memo covers a range while its gate queues.
 pub struct Look<'a> {
@@ -45,7 +48,7 @@ pub struct Look<'a> {
     pub bound: i64,
     pub by_hand: bool,
     pub memo: Option<(String, String)>,
-    pub answer: Option<Result<Value, (String, Option<String>)>>,
+    pub answer: Option<&'a ListingAnswer>,
 }
 
 /// The listing event and memo to keep, and what to do next.
@@ -85,7 +88,7 @@ pub fn next(look: Look<'_>) -> Plan {
         plan.action = Next::List(target);
         return plan;
     };
-    if let Ok(listing) = &answer
+    if let Ok(listing) = answer
         && owes(listing)
         && !by_hand
     {
@@ -96,8 +99,8 @@ pub fn next(look: Look<'_>) -> Plan {
     } else {
         plan.remember = Some((base.into(), tip.into()));
     }
-    plan.record =
-        record(answer.err().map(|(fault, fix)| ListingFailed { from: base.into(), tip: tip.into(), fault, fix }));
+    let failed = answer.as_ref().err().cloned();
+    plan.record = record(failed.map(|(fault, fix)| ListingFailed { from: base.into(), tip: tip.into(), fault, fix }));
     plan
 }
 
@@ -105,7 +108,7 @@ pub fn next(look: Look<'_>) -> Plan {
 /// owes a record of its mutants: it adds source lines or removes tests, and
 /// holds no record yet. A record names a picker other than its author, or
 /// `slimfit ratchet` would not have written it.
-fn owes(listing: &Value) -> bool {
+pub fn owes(listing: &Value) -> bool {
     let landing = &listing["landing"];
     let records = landing["records"].as_array().is_some_and(|r| !r.is_empty());
     crate::pick::due(landing) && !records
@@ -114,7 +117,7 @@ fn owes(listing: &Value) -> bool {
 /// What slimfit's listing of a range answered, as it exited (`ok`) and printed (`out`, `err`):
 /// the listing, or what it said instead, its fault and its fix: each of its `error`s' where it
 /// refused, else the end of what it printed.
-pub fn listed(ok: bool, out: &str, err: &str) -> Result<Value, (String, Option<String>)> {
+pub fn listed(ok: bool, out: &str, err: &str) -> ListingAnswer {
     let said = serde_json::from_str::<Value>(out).ok();
     if let Some(listing) = said.clone().filter(|v| ok && v.get("error").is_none()) {
         return Ok(listing);

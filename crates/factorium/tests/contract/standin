@@ -9,4 +9,8 @@ bin="$repo/target/debug/examples/standin"
 if [ "${FACTORIUM_STANDIN_PREBUILT:-}" != 1 ] || [ ! -x "$bin" ]; then
     (cd "$repo" && cargo build --quiet -p factorium --example standin)
 fi
+# Lightbox consults factorium to decide which pictures have landed.
+if [ "${2:-}" = lightbox ]; then
+    export PATH="$repo/crates/factorium/tests/contract/empty-checkouts:$PATH"
+fi
 exec "$bin" "$@"

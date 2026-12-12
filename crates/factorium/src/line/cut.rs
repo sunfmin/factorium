@@ -88,7 +88,7 @@ impl Cutting {
 }
 
 impl App {
-    pub(super) fn cut_base(&self, c: &Checkout) -> Answer<Option<(Git, Cutting)>> {
+    pub(super) fn cut_base(&self, c: &Checkout, backend: &str) -> Answer<Option<(Git, Cutting)>> {
         let git = self.host.git(&c.path);
         let base = self.fetched(c, &git, &c.base)?;
         let declared = crate::declared_at(&git, &base)?;
@@ -100,7 +100,7 @@ impl App {
             "factorium's cut of {} {version} from its base {short}: its steps, then the tag and the install.",
             c.name
         );
-        let here = self.work_dir(c, LineDir::Cut, 0, &format!("{} {version}", c.name), &about, &base)?;
+        let here = self.work_dir(c, LineDir::Cut, backend, &format!("{} {version}", c.name), &about, &base)?;
         Ok(Some((here, Cutting { version, base, steps: cut.steps, limit: cut.limit })))
     }
 

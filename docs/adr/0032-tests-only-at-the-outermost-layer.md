@@ -12,7 +12,7 @@ answers must.
 ## Decision
 
 - `App` is the program's one entry: every CLI command and the daemon's tick are each one method of it. Every scenario drives `App` as the CLI does and reads only what the CLI could print (`crates/factorium/tests/scenarios/fixture.rs`).
-- No crate has unit or doc tests (`[lib] test = false`; `checks.sh` fails one in `crates/domain`). The effect crates' tests (`crates/host/tests`, `crates/harness/tests`) hold only their edge: the real program, file or process.
+- No crate has unit or doc tests (`[lib] test = false`; `checks.sh` refuses tests in `crates/*/src`). The effect crates' tests (`crates/host/tests`, `crates/harness/tests`) hold only their edge: the real program, file or process.
 - Orca, Homebrew, stablehand, slimfit, rolesmith and launchd are stood in for at the one port the app runs programs through, with answers shaped as the real ones gave them. Each stand-in is held to its program by a truefit contract (`truefit.toml`): against the fakes in the fast gate, against the real program by hand (`truefit contract --real <name>`).
 - A harness's stand-in session writes its file from that harness's own module, so no second copy of a format exists. Host readings and the clock are in-process stand-ins the scenario moves; no test sleeps.
 - Git is real: a bare remote and clones, made once per run and copied, because landing's correctness is git's.

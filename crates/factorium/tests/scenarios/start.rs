@@ -8,7 +8,7 @@ use factorium::host::Host;
 use factorium_domain::issue::{Blocker, On, Wait};
 use serde_json::{Value, json};
 
-use crate::fixture::{CLAUDE, FakeHost, GIB, World, another, worktree};
+use crate::fixture::{BackendCall, CLAUDE, FakeHost, GIB, World, another, worktree};
 
 /// The tick does not start `issue`, and doctor's verdict on it names `kind`.
 async fn held_by(w: &World, issue: &str, kind: &str) {
@@ -79,7 +79,7 @@ async fn a_claim_and_a_lacking_role_each_hold_the_tick_and_doctor_names_them() {
     std::fs::create_dir_all(&role).unwrap();
     std::fs::write(role.join("rolesmith.toml"), "[[role]]\nname = \"coder\"\n").unwrap();
     let role = role.to_string_lossy().into_owned();
-    w.host.rolesmith.lock().unwrap().lacks_entry(&role, "apple-id");
+    w.host.programs.rolesmith.lock().unwrap().lacks_entry(&role, "apple-id");
     let on = On { role: Some(role), account: None, model: None };
     w.app.issue_add_on("web", "a", "body", None, &[], on).await.unwrap();
     // Its check runs beside the first tick; the next reads what it found.
@@ -112,7 +112,7 @@ fn claim(w: &World, n: u64) {
 }
 
 fn claim_on(db: &std::path::Path, host: &Arc<FakeHost>, n: u64) {
-    *host.backend.while_removing.lock().unwrap() = Some(Box::new(|_: &str| panic!("the start-over's process dies")));
+    host.programs.backend.on(BackendCall::Remove, |_: &str| panic!("the start-over's process dies"));
     let died = another(db, host, move |app| async move { app.issue_start_over("web", n, "x").await });
     assert!(died.is_err(), "it died");
 }
@@ -134,7 +134,7 @@ async fn a_held_finding_for_two_different_claimed_issues_has_one_key() {
         // The second pick of the tick is the start's own, after the verdicts read the kit.
         let picks = Arc::new(Mutex::new(0));
         let (db, host) = (w.db.clone(), w.host.clone());
-        *w.host.while_picking.lock().unwrap() = Some(Box::new(move || {
+        w.host.programs.stablehand.lock().unwrap().during = Some(Box::new(move || {
             let mut p = picks.lock().unwrap();
             *p += 1;
             if *p == 2 {
@@ -142,7 +142,7 @@ async fn a_held_finding_for_two_different_claimed_issues_has_one_key() {
             }
         }));
         let t = w.tick().await;
-        *w.host.while_picking.lock().unwrap() = None;
+        w.host.programs.stablehand.lock().unwrap().during = None;
         assert!(t.started.is_none(), "{t:?}");
         assert!(t.held.as_deref().unwrap().starts_with(&format!("claim: web#{n}: ")), "{t:?}");
     }

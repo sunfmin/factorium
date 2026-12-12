@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use factorium::Tick;
 
-use crate::fixture::{FakeHost, LOOK, STUCK, World, link_bin, until_file, worker};
+use crate::fixture::{LOOK, STUCK, World, link_bin, until_file, worker};
 
 /// `web`, whose proving declares `toml` (`{long}` a command that holds until
 /// `dir/release`), and a kit; #1 done with a change. Answers #1's worker.
@@ -138,16 +138,37 @@ async fn queued_of_web(w: &World) -> Vec<String> {
 /// host's tick may run on that long: the same tick then finds it ended, records the promotion
 /// and starts the next, as 3 of 26 whole runs, 2-3 at once, did. `gates`: where each
 /// promotion's slow gate wrote its work dir. That dir set aside, its push was started: the
-/// clock read after, on the tick's thread, waits for the push web's origin names
+/// next command submitted, on the tick's thread, waits for the push web's origin names
 /// ([`push_of_main`]) to be gone.
-fn push_ends_within_its_tick(w: &World, gates: &Path) {
+fn push_ends_within_its_tick(w: &mut World, gates: &Path) {
     let pid = w.dir.join("push-of-main");
     let hook = w.dir.join("remotes/web.git/hooks/pre-receive");
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
     std::fs::write(&hook, push_of_main(&pid)).unwrap();
     std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let held = Held { thread: std::thread::current().id(), gates: gates.into(), pid, pushed: 0 };
-    hold_tick(w.host.clone(), held);
+    let gates = gates.to_path_buf();
+    let pushed = std::sync::Mutex::new(0);
+    let tick = std::thread::current().id();
+    w.app.on_submit(move || {
+        let gates = std::fs::read_to_string(&gates).unwrap_or_default();
+        let mut pushed = pushed.lock().unwrap();
+        let next = gates.lines().nth(*pushed).filter(|d| !Path::new(d).exists());
+        if std::thread::current().id() == tick && next.is_some() {
+            let start = std::time::Instant::now();
+            let within = || assert!(start.elapsed() < STUCK, "the push of main is named and ends");
+            let push = loop {
+                match std::fs::read_to_string(&pid) {
+                    Ok(p) => break p.trim().to_string(),
+                    Err(_) => within(),
+                }
+            };
+            while std::process::Command::new("kill").args(["-0", &push]).status().unwrap().success() {
+                within();
+            }
+            std::fs::remove_file(&pid).unwrap();
+            *pushed += 1;
+        }
+    });
 }
 
 /// A `pre-receive` hook writing to `pid` the pid of the `git push` that updates main: the one
@@ -159,41 +180,6 @@ fn push_of_main(pid: &Path) -> String {
          ps -axo pid=,args= | grep -F -- 'push --quiet' | grep -F \"$new:refs/heads/main\" | \
          awk '{{print $1; exit}}' > {pid}.new\nmv {pid}.new {pid}\n"
     )
-}
-
-/// What [`hold_tick`] holds the tick's `thread` for: the promotions' work dirs listed in `gates`
-/// past the first `pushed`, whose pushes `pid` names in turn.
-struct Held {
-    thread: std::thread::ThreadId,
-    gates: std::path::PathBuf,
-    pid: std::path::PathBuf,
-    pushed: usize,
-}
-
-/// Armed on each clock read: on the tick's thread, once the next promotion's work dir is set
-/// aside, waits for its push to be named and then gone (reaped: its `git` answered).
-fn hold_tick(host: std::sync::Arc<FakeHost>, mut held: Held) {
-    let again = host.clone();
-    *host.while_submitting.lock().unwrap() = Some(Box::new(move || {
-        let gates = std::fs::read_to_string(&held.gates).unwrap_or_default();
-        let next = gates.lines().nth(held.pushed).filter(|d| !Path::new(d).exists());
-        if std::thread::current().id() == held.thread && next.is_some() {
-            let start = std::time::Instant::now();
-            let within = || assert!(start.elapsed() < STUCK, "the push of main is named and ends");
-            let push = loop {
-                match std::fs::read_to_string(&held.pid) {
-                    Ok(p) => break p.trim().to_string(),
-                    Err(_) => within(),
-                }
-            };
-            while std::process::Command::new("kill").args(["-0", &push]).status().unwrap().success() {
-                within();
-            }
-            std::fs::remove_file(&held.pid).unwrap();
-            held.pushed += 1;
-        }
-        hold_tick(again, held);
-    }));
 }
 
 #[tokio::test]
@@ -212,7 +198,7 @@ async fn while_a_promotions_slow_gate_runs_and_the_tick_that_pushes_it_records_i
 /// it read; `pushed_within`: its push ends within the tick that starts it
 /// ([`push_ends_within_its_tick`]).
 async fn promotes_beside_the_ticks(pushed_within: bool) {
-    let w = World::new();
+    let mut w = World::new();
     let (dir, g, gates) = (w.dir.join("long"), w.dir.join("gate"), w.dir.join("gates"));
     // #2's promotion holds in its own `g`, so the ticks that record #1's cannot also end it.
     let slow = format!("pwd >> {}; if test -e b; then {}; else {{long}}; fi", gates.display(), w.holds(&g));
@@ -231,7 +217,7 @@ async fn promotes_beside_the_ticks(pushed_within: bool) {
     assert_eq!(w.remote_tip("web", "main"), main, "the base waits for the slow gate");
     assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "no second promotion of web starts beside it");
     if pushed_within {
-        push_ends_within_its_tick(&w, &gates);
+        push_ends_within_its_tick(&mut w, &gates);
     }
     let lines = ends(&w, &dir, "Promoted", Some(&g)).await;
     assert!(lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == read.as_str()), "{lines:?}");
@@ -326,7 +312,7 @@ fn links_tool(w: &World) {
     std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(bin.parent().unwrap(), &opt).unwrap();
     link_bin(&w.dir, "web");
-    w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
 }
 
 /// A gate step that, in a tree holding `b`, the first time holds (in `g`) until the cut's install
@@ -385,7 +371,7 @@ fn runs(g: &Path) -> usize {
 async fn installs_under(w: &World, dir: &Path, g: &Path) {
     let release = g.join("release");
     let touch = release.clone();
-    *w.host.while_upgrading.lock().unwrap() = Some(Box::new(move || std::fs::write(touch, "").unwrap()));
+    w.host.programs.brew.lock().unwrap().during = Some(Box::new(move || std::fs::write(touch, "").unwrap()));
     std::fs::write(dir.join("release"), "").unwrap();
     tick_until(w, &release).await;
 }

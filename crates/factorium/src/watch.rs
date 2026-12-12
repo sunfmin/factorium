@@ -25,7 +25,7 @@ impl App {
 
     /// Starts the watch's session if the kit has a harness and none runs:
     /// answers its terminal, or `None` when it cannot run.
-    pub(crate) async fn ensure_watch(&self, before: &watch::Watch) -> Answer<Option<String>> {
+    pub(crate) async fn ensure_watch(&self, before: &watch::Watch, backend: &str) -> Answer<Option<String>> {
         if let Some(s) = self.watch_session(before) {
             match self.gone(&s) {
                 // Briefed with rules this binary does not hold: between
@@ -44,8 +44,7 @@ impl App {
             Err(r) if r.code == "no_harness" => return Ok(None),
             Err(r) => return Err(r),
         };
-        let _ = self.refresh_backend().await;
-        let Opened { terminal, backend, typed, rules, home, .. } = self.open_session(Role::Watch, &pick)?;
+        let Opened { terminal, backend, typed, rules, home, .. } = self.open_session(Role::Watch, &pick, backend)?;
         self.submit::<StartWatch>(watch::Started {
             terminal: terminal.clone(),
             harness: pick.harness.key().into(),
@@ -74,7 +73,7 @@ impl App {
             return Ok(None);
         }
         let before = self.state::<Watches>(watch_id()).await?;
-        let terminal = self.ensure_watch(&before).await?;
+        let terminal = self.ensure_watch(&before, settings.backend()).await?;
         let started = self.state::<Watches>(watch_id()).await?;
         let session = match (&terminal, self.watch_session(&started)) {
             (Some(_), Some(s)) => {

@@ -4,9 +4,12 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Mutex;
 
 use factorium::host::Said;
 use serde_json::{Value, json};
+
+use super::{During, FakeHost, StandIn};
 
 /// rolesmith as factorium runs it, `doctor --project <dir> --json` and
 /// `tool install --project <dir> --json`, answering as rolesmith does: a
@@ -14,6 +17,10 @@ use serde_json::{Value, json};
 /// lack, an install giving the programs it can.
 #[derive(Default)]
 pub struct FakeRolesmith {
+    /// Before the next doctor or install answers.
+    pub during: During,
+    /// A doctor that exits before printing JSON, with just this stderr.
+    pub doctor_error: Option<String>,
     /// Each project's directory → what its roles lack, as `doctor` lists
     /// each under `error.missing` (`kind`, `name`, `reason`, `fix`).
     pub lacks: BTreeMap<String, Vec<Value>>,
@@ -65,8 +72,16 @@ impl FakeRolesmith {
             ["tool", "install", "--project", dir, "--json"] => ("install", *dir),
             _ => return refused(format!("no stand-in for {args:?}"), None),
         };
+        if verb == "doctor"
+            && let Some(err) = &self.doctor_error
+        {
+            return Said { ok: false, out: String::new(), err: err.clone() };
+        }
         if !Path::new(dir).join("rolesmith.toml").is_file() {
-            return refused(format!("{dir} has no rolesmith.toml"), None);
+            let message = format!(
+                "{dir} has no rolesmith.toml: it records no roles; `rolesmith use <role> --into <target> --project {dir}` records one"
+            );
+            return refused(message, None);
         }
         let lacks = self.lacks.entry(dir.into()).or_default();
         let ok = |out: Value| Said { ok: true, out: out.to_string(), err: String::new() };
@@ -93,5 +108,19 @@ impl FakeRolesmith {
                 ok(json!({ "host": null, "project": dir, "roles": [], "tools": tools }))
             }
         }
+    }
+}
+
+impl StandIn for Mutex<FakeRolesmith> {
+    fn set_fault(&self, name: &str, on: bool) {
+        self.lock().unwrap().fault(name, on);
+    }
+
+    fn run(&self, _: &FakeHost, args: &[&str], _: &[(&str, &str)]) -> Said {
+        let hook = self.lock().unwrap().during.take();
+        if let Some(run) = hook {
+            run();
+        }
+        self.lock().unwrap().answer(args)
     }
 }
