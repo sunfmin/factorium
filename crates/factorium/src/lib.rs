@@ -10,6 +10,7 @@ mod beside;
 mod changes;
 mod daemon;
 mod data;
+mod decided;
 mod doctor;
 mod duplicates;
 mod feishu;
