@@ -990,10 +990,12 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "87f4a531f87a62200274794e761ce0a809da6a9d"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
   { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
+  { action = "PromotionMoves", file = "crates/factorium/src/line/findings.rs", function = "App::line_findings (open mutants wait)" },
+  { action = "LandingMoves", file = "crates/factorium/src/line/findings.rs", function = "App::line_findings (landing and green gate)" },
 ]
 
 # line's mapping: a scenario's run (.truefit/traces/line-live/) under
