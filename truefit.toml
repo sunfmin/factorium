@@ -2051,7 +2051,7 @@ check = ["test a_refused_version_is_linked_back_to_the_keg_before_as_brew_links,
 name = "owner-chat-answer-is-the-final-message-each-part-sent-once"
 says = "The turn's end and answer (the text of its final message, not the interim lines the session says while it works) are read from its session file; the answer is replied to the last message given, markdown, split below 30 KB, each part sent once and tried again as every notice is"
 source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:34"
-check = ["test a_chat_turn_replies_its_final_message_text_past_a_thinking_line, an_unquoted_message_is_typed_into_a_session_in_an_orca_terminal_and_its_answer_replied, messages_sent_while_a_turn_runs_are_given_together_to_the_next_turn, a_long_reply_is_sent_in_parts_each_within_what_a_feishu_post_holds, a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once"]
+check = ["test a_chat_turn_replies_its_final_message_text_past_a_thinking_line, an_unquoted_message_is_typed_into_a_session_in_a_backend_terminal_and_its_answer_replied, messages_sent_while_a_turn_runs_are_given_together_to_the_next_turn, a_long_reply_is_sent_in_parts_each_within_what_a_feishu_post_holds, a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once"]
 
 [[promise]]
 name = "owner-chat-turn-past-its-bound-interrupted"
