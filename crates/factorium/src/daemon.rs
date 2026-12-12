@@ -15,7 +15,7 @@ use factorium_domain::bump;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{self, Daemons, Failed, NoteTick, Step, Steps, Ticked};
 use factorium_domain::issue::{Author, Edit};
-use factorium_domain::line::{Lines, Move};
+use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use factorium_domain::tracker::{self, WorkerRow};
@@ -248,12 +248,7 @@ impl App {
     /// could not whose next try runs beside the ticks, its outcome not known yet.
     async fn failed_still(&self, now: &[Failed]) -> Vec<Failed> {
         let before = self.state::<Daemons>(daemon::daemon_id()).await.unwrap_or_default().failed;
-        let tried = |f: &Failed| match LineDir::ALL.into_iter().find(|k| k.name() == f.kind) {
-            Some(LineDir::Landing) => self.stacking(&f.checkout),
-            Some(LineDir::Promotion) => self.runs(&f.checkout, Move::Promote),
-            Some(LineDir::Cut) => self.runs(&f.checkout, Move::Cut),
-            Some(LineDir::Idle) | None => false,
-        };
+        let tried = |f: &Failed| LineDir::ALL.into_iter().any(|k| k.name() == f.kind && self.runs(&f.checkout, k));
         let same = |f: &Failed| now.iter().any(|n| (&n.checkout, &n.kind) == (&f.checkout, &f.kind));
         before.into_iter().filter(|f| !same(f) && tried(f)).chain(now.iter().cloned()).collect()
     }
