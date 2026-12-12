@@ -444,6 +444,13 @@ impl Down {
     pub fn repair_due(&self) -> bool {
         self.failed >= PROBES_BEFORE_REPAIR
     }
+
+    /// Whether it has been down `bound` ms or longer at `now` (`down_bound`): work that does not
+    /// ask for it through the heavy queue may need it, so it is repaired and named with nobody
+    /// asking.
+    pub fn overdue(&self, now: i64, bound: i64) -> bool {
+        now - self.since >= bound
+    }
 }
 
 /// A down resource's repair: when it started, and how it ended once it did.
@@ -614,6 +621,13 @@ impl Queue {
     /// one outside its window. A down one is repaired only for them.
     pub fn asking(&self, name: &str, now: i64) -> impl Iterator<Item = &Entry> {
         self.waiting().filter(move |e| e.asks_for(name) && !e.outside(now))
+    }
+
+    /// Whether the down resource `name`, `d`, is wanted back at `now`: an entry waiting asks for it
+    /// ([`Queue::asking`]), or it is [`Down::overdue`] past `bound` ms. Its repair runs only while
+    /// it is, and nothing holds it; doctor names it while it is, or it is held.
+    pub fn wanted(&self, name: &str, d: &Down, now: i64, bound: i64) -> bool {
+        self.asking(name, now).next().is_some() || d.overdue(now, bound)
     }
 
     /// Who holds resource `name`, each as [`Entry::named`].
