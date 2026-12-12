@@ -15,7 +15,7 @@ use factorium_domain::when;
 use factorium_harness::{Harness, Home};
 use serde_json::{Value, json};
 
-use crate::fixture::{OWNER, World};
+use crate::fixture::World;
 use crate::owner_chat::{answers, chat, chatting, replies, say_quoting as say, terminal};
 
 const ON: Harness = Harness::ClaudeCode;
@@ -199,7 +199,7 @@ async fn turns_written_before_the_first_read_and_an_interrupted_turn_send_nothin
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.canonicalize().unwrap();
     writes(&w, &dir, "old", &turn("before", "m1", "written before"));
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
     w.app.settings_set_given(Some("owner_chat_dir"), Some(&dir.to_string_lossy())).await.unwrap();
     w.tick().await;
     w.tick().await;

@@ -10,7 +10,18 @@ use factorium_domain::heavy::{Asker, Reading};
 use factorium_domain::start;
 use factum::Uuid;
 
-use super::World;
+use super::{CLAUDE, World, id};
+
+/// The usual worker command in a scenario has no resources or priority overrides.
+pub(crate) trait WorkerCommands {
+    async fn worker_exclusive(&self, worker: Option<Uuid>, dir: &Path, cmd: &str) -> factorium::Answer;
+}
+
+impl WorkerCommands for factorium::App {
+    async fn worker_exclusive(&self, worker: Option<Uuid>, dir: &Path, cmd: &str) -> factorium::Answer {
+        self.worker_exclusive_as(worker, dir, cmd, Default::default()).await
+    }
+}
 
 /// A hang guard, not a timing bound: no scenario waits on real time (the
 /// app's clock is the scenario's), so what is left is the real work of git,
@@ -129,6 +140,32 @@ impl World {
         let (held, t) = tokio::time::timeout(STUCK, both).await.expect("nothing waits on the busy queue");
         assert_eq!(held.unwrap()["ok"], true);
         t
+    }
+
+    /// Run web#1's gate after it waits behind another command for at least
+    /// the given number of minutes on the manual clock.
+    pub async fn gate_after_wait(&self, minutes: i64) {
+        let wk = Box::pin(self.working(CLAUDE, "a")).await;
+        let gate = async {
+            until_file(&self.dir.join("busy/started")).await;
+            Box::pin(self.app.worker_gate(id(&wk))).await
+        };
+        let busy = Box::pin(async {
+            self.while_busy(async {
+                self.until_queued("fast gate of web#1").await;
+                self.advance(minutes);
+            })
+            .await;
+            self.until(async || {
+                if self.clock.asleep() > 0 {
+                    self.clock.advance(POLL);
+                }
+                self.queued().await.is_empty()
+            })
+            .await;
+        });
+        let (ran, ()) = bounded("the gate", async { tokio::join!(gate, busy) }).await;
+        assert_eq!(ran.unwrap()["green"], true);
     }
 
     /// Stages a heavy command that started and whose asker went away: its

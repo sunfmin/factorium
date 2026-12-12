@@ -4,6 +4,7 @@
 //! asks for it (as on 2026-11-17, when 119 entries waited and none ran), and
 //! a worker hung in an open turn.
 
+use crate::fixture::WorkerCommands;
 use std::path::PathBuf;
 
 use factorium::host::Proc;

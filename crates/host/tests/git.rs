@@ -89,12 +89,17 @@ fn what_git_answers_of_fixed_commits_is_asked_once() {
     assert!(git.lag("kept", "refs/heads/none").is_err(), "no such tip");
     assert_eq!(git.shown(&branch, "f").as_deref(), Some("at two"));
     assert_eq!(git.shown(&one, "f"), None, "the file is not at one");
+    assert_eq!(git.file_at(&one, "f").unwrap(), None);
+    assert_eq!(git.file_at(&branch, "f").unwrap().as_deref(), Some("at two"));
+    assert!(git.file_at("refs/heads/none", "f").is_err());
+    assert!(git.file_at(&"0".repeat(40), "f").is_err());
     // Asked again, git is not, but for where the branch behind is checked
     // out, which may change.
     let again = ran(&home, || {
         assert_eq!(git.lag("kept", &branch).unwrap(), Lag::Behind(1));
         assert_eq!(git.shown(&two, "f").as_deref(), Some("at two"));
         assert_eq!(git.shown(&one, "f"), None);
+        assert_eq!(git.file_at(&one, "f").unwrap(), None);
     });
     assert_eq!(again, ["worktree"]);
     // A branch whose name is as long as an object id is still a branch: it moves.

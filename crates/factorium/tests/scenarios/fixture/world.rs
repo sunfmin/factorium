@@ -138,6 +138,13 @@ impl World {
         World::on("factorium.db")
     }
 
+    /// A scenario that interprets local times in Tokyo.
+    pub fn tokyo() -> World {
+        let w = World::new();
+        *w.host.utc_offset.lock().unwrap() = 9 * 3600;
+        w
+    }
+
     /// A world whose database is the file `name` in its data directory.
     pub fn on(name: &str) -> World {
         open_files_enough();
@@ -152,7 +159,6 @@ impl World {
             memory_free: 60,
             memory_used_mib: 0,
             disk_free: 500 * GIB,
-            disk_total: 1000 * GIB,
         };
         let host = Arc::new(FakeHost::at(&dir, clock.clone(), reading));
         let db = dir.join("data").join(name);

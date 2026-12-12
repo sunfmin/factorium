@@ -518,72 +518,77 @@ fn left_of(times: &[i64], elapsed: i64) -> Option<(i64, i64)> {
     (!rest.is_empty()).then(|| (quantile(&rest, LOW), quantile(&rest, HIGH)))
 }
 
+/// One traversal computes both the longest wait and its first blocker.
+/// A missing value marks an ancestor still on the current path.
+#[derive(Clone, Default)]
+struct Delay {
+    ahead: usize,
+    cause: Option<Cause>,
+}
+
 impl Facts {
-    /// What `s` waits for that is not met, as the start holds it: an issue
-    /// open, or, for its cut, landed and not in one.
-    fn unmet<'a>(&'a self, s: &'a Seen) -> impl Iterator<Item = (&'a Across, IssueRef, &'a Seen)> {
-        s.waits.iter().filter_map(|a| {
-            let on = IssueRef::new(&a.checkout, a.number);
-            let seen = self.issues.get(&on)?;
-            let met = match seen.stand {
-                Stand::Closed { .. } => true,
-                Stand::Uncut { .. } => !a.cut,
-                _ => false,
-            };
-            (!met).then_some((a, on, seen))
-        })
+    /// The waits still open, including landings that need an installed cut.
+    fn unmet(&self, s: &Seen) -> Vec<String> {
+        s.waits
+            .iter()
+            .filter_map(|a| match self.issues.get(&IssueRef::new(&a.checkout, a.number))?.stand {
+                Stand::Closed { .. } => None,
+                Stand::Uncut { .. } if !a.cut => None,
+                _ => Some(a.to_string()),
+            })
+            .collect()
     }
 
-    /// How many issues must land one after another before `issue` starts.
-    /// `path`: those that wait for it, so a circle ends.
-    fn ahead(&self, issue: &IssueRef, path: &mut Vec<IssueRef>) -> usize {
-        let Some(s) = self.issues.get(issue).filter(|s| matches!(s.stand, Stand::Waits)) else { return 0 };
-        path.push(issue.clone());
-        let open = self.unmet(s).filter(|(_, _, seen)| !matches!(seen.stand, Stand::Uncut { .. }));
-        let mut ahead = 0;
-        for (_, on, _) in open {
-            if !path.contains(&on) {
-                ahead = ahead.max(1 + self.ahead(&on, path));
-            }
+    /// Read each shared prerequisite once. A circle is named relative to
+    /// the part being reported, so the walk belongs to that part.
+    fn delay(&self, issue: &IssueRef, known: &mut BTreeMap<IssueRef, Option<Delay>>) -> Delay {
+        if let Some(Some(delay)) = known.get(issue) {
+            return delay.clone();
         }
-        path.pop();
-        ahead
-    }
-
-    /// Why `issue`, no worker on it, will not start as things are, if so: by
-    /// what it waits for, however far down the line. `path`: those that wait for it.
-    fn held(&self, issue: &IssueRef, path: &mut Vec<IssueRef>) -> Option<Cause> {
-        let s = self.issues.get(issue)?;
-        path.push(issue.clone());
-        let cause = s.waits.iter().find_map(|a| {
+        known.insert(issue.clone(), None);
+        let mut delay = Delay::default();
+        for a in &self.issues[issue].waits {
             let on = IssueRef::new(&a.checkout, a.number);
-            if path.contains(&on) {
-                return Some(Cause::Circle { on });
+            let Some(s) = self.issues.get(&on) else { continue };
+            if matches!(known.get(&on), Some(None)) {
+                delay.cause.get_or_insert(Cause::Circle { on });
+                continue;
             }
-            match &self.issues.get(&on)?.stand {
+            let cause = match &s.stand {
                 Stand::Closed { finished: false, reason } => Some(Cause::Unlanded { on, reason: reason.clone() }),
-                Stand::Asks(why) => Some(Cause::Person { on, why: why.clone() }),
                 Stand::Uncut { never: Some(why), .. } if a.cut => {
                     Some(Cause::Uncut { checkout: a.checkout.clone(), why: why.clone() })
                 }
-                // A circle that closes back at `issue` is named by the wait of it that leads round;
-                // one closed below `issue`, by the wait `issue` has into it.
-                Stand::Waits => match self.held(&on, path)? {
-                    Cause::Circle { on: back } if back == *issue => Some(Cause::Circle { on }),
-                    Cause::Circle { on: back } if !path.contains(&back) => Some(Cause::Circled { on, through: back }),
-                    cause => Some(cause),
-                },
-                _ => None,
-            }
-        });
-        path.pop();
-        cause
+                Stand::Closed { .. } | Stand::Uncut { .. } => None,
+                Stand::Waits => {
+                    let child = self.delay(&on, known);
+                    delay.ahead = delay.ahead.max(1 + child.ahead);
+                    match child.cause {
+                        Some(Cause::Circle { on: back }) if back == *issue => Some(Cause::Circle { on }),
+                        Some(Cause::Circle { on: back }) if !matches!(known.get(&back), Some(None)) => {
+                            Some(Cause::Circled { on, through: back })
+                        }
+                        cause => cause,
+                    }
+                }
+                Stand::Asks(why) => {
+                    delay.ahead = delay.ahead.max(1);
+                    Some(Cause::Person { on, why: why.clone() })
+                }
+                Stand::UnderWay { .. } => {
+                    delay.ahead = delay.ahead.max(1);
+                    None
+                }
+            };
+            delay.cause = delay.cause.or(cause);
+        }
+        known.insert(issue.clone(), Some(delay.clone()));
+        delay
     }
 
     /// Why `issue` does not move as things are, if it does not.
     fn stuck(&self, issue: &IssueRef, s: &Seen) -> Option<Cause> {
         match &s.stand {
-            Stand::Waits => self.held(issue, &mut Vec::new()),
             Stand::Uncut { never: Some(why), .. } => {
                 Some(Cause::Uncut { checkout: issue.checkout.clone(), why: why.clone() })
             }
@@ -680,7 +685,11 @@ impl Goal {
         for Part { issue, sees } in &self.parts {
             let Some(s) = facts.issues.get(issue) else { continue };
             let (issue, title, sees) = (issue.clone(), s.title.clone(), sees.clone());
-            if let Some(cause) = facts.stuck(&issue, s) {
+            let Delay { ahead, cause } = match s.stand {
+                Stand::Waits => facts.delay(&issue, &mut BTreeMap::new()),
+                _ => Delay { ahead: 0, cause: facts.stuck(&issue, s) },
+            };
+            if let Some(cause) = cause {
                 let why = cause.to_string();
                 g.stuck.push(Stuck { issue: issue.clone(), title: title.clone(), cause, why });
             }
@@ -696,13 +705,12 @@ impl Goal {
                     g.done.push(DonePart { issue, title, sees, finished: *finished, reason: reason.clone() })
                 }
                 Stand::Waits => {
-                    let mut on: Vec<String> = facts.unmet(s).map(|(a, ..)| a.to_string()).collect();
+                    let mut on = facts.unmet(s);
                     on.extend(
                         s.not_before
                             .filter(|at| *at > facts.now)
                             .map(|at| format!("not before {}", crate::when::utc(at))),
                     );
-                    let ahead = facts.ahead(&issue, &mut Vec::new());
                     g.waiting.push(Waiting { issue, title, sees, on, ahead });
                 }
             }

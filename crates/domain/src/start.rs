@@ -29,7 +29,7 @@ use crate::settings::{Setting, Settings};
 use crate::tracker::IssueRow;
 
 /// What the host read, as the rules see it (ADR 0058).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reading {
     pub cpu_busy: u64,
     /// How long before it was read the window `cpu_busy` is over may have begun, ms.
