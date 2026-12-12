@@ -1185,6 +1185,12 @@
       "metric": "uncovered_lines",
       "level": 365.0,
       "reason": "The rise from 327 to 364 came with work moved beside the ticks and contained per checkout: a cut's finish recorded by a later tick (its re-queue when the store refuses the record is kept as a span: no fixture fails a store write), a tick's failures still retried beside it (failed_still's promotion/cut arms), idle work's start refused its turn, the work dir sweep's leftovers and a failed remove, and the daily lightbox notice. Since, scenarios assert what four spans decide: issue block's --until/--undo as the command line reads it, --distinct-from's parsing, each cause a goal's card names (which found and fixed a circle named as waiting for itself), a base moved outside merged with a regenerated record amended, and help refusing words that name no command. What stays is 1-3 line branches for an OS call that fails or a record the store refuses; a test would only run them."
+    },
+    {
+      "suite": "rust",
+      "metric": "test_seconds",
+      "level": 593.082,
+      "reason": "The rise bought tests: 606 tests at the reference landings (2026-11-28) to 943 now, the rex backend's merge alone 771 to 907, with owner chat, Feishu answers and work dirs; the last landings already fell from 938 to 566, the measure is CPU under a host at load 100-160"
     }
   ],
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
