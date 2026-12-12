@@ -9,12 +9,12 @@ use factorium_domain::goal::{
     self, At, Facts, Goal, GoalEvent, GoalList, Goals, Pace, Part, Seen, Stand, Standing, State, goals_id,
 };
 use factorium_domain::heavy::{Heavy, Queue, queue_id};
-use factorium_domain::issue::{Filed, Issue, IssueRef, Status};
+use factorium_domain::issue::{Filed, Issue, IssueRef, Issues, Status};
 use factorium_domain::line::{self, Landing, Line, LineEvent, Lines};
 use factorium_domain::notice::{Key, Notice, Notices};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::worker::{self, Workers};
-use factorium_domain::{line_id, tracker, watch};
+use factorium_domain::{issue_id, line_id, tracker, watch};
 use factum::{Aggregate, StreamId};
 use serde_json::{Value, json};
 
@@ -176,11 +176,10 @@ impl App {
             if facts.issues.contains_key(&at) {
                 continue;
             }
-            let i = match self.issue(&at.checkout, at.number).await {
-                Ok(i) => i,
-                Err(e) if e.code == "no_issue" => continue,
-                Err(e) => return Err(e),
-            };
+            let i = self.state::<Issues>(issue_id(&at.checkout, at.number)).await?;
+            if !i.opened() {
+                continue;
+            }
             if !lines.contains_key(&at.checkout) {
                 lines.insert(at.checkout.clone(), self.cutting(&at.checkout).await?);
             }
