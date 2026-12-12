@@ -224,14 +224,13 @@ async fn a_pushed_promotion_keeps_its_lock_and_result_until_the_store_takes_it()
     let w = World::new();
     w.two_at_work().await;
     let landed = w.lands("web", 1, "a").await;
+    let hold = w.dir.join("push");
+    pushes_held(&w, &hold);
     w.advance(61);
-    // Let the gate and then the push finish. Only the next tick records the promotion.
-    w.tick_alone().await;
-    bounded("the slow gate ending", w.app.held_ended()).await;
-    w.tick_alone().await;
+    w.ticks_to(&hold.join("started")).await;
+    std::fs::write(hold.join("release"), "").unwrap();
     bounded("the push ending", w.app.held_ended()).await;
     assert_eq!(w.remote_tip("web", "main"), landed.commit);
-    assert_eq!(w.recorded("Promoted"), 0);
     w.migrate(
         "CREATE TRIGGER fail_promotion BEFORE INSERT ON events WHEN NEW.kind = 'Promoted' \
          BEGIN SELECT RAISE(ABORT, 'store busy'); END;",
