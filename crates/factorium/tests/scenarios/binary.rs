@@ -977,9 +977,26 @@ fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path(
     assert!(!agent.exists());
 }
 
+/// A host whose backend can run commands. Execute the supplied shell line
+/// so quoting, priority, exit codes and queue ordering cross the CLI boundary.
+fn program_dir() -> Dir {
+    let dir = Dir::new();
+    let _ = bin(&dir);
+    let script = r#"#!/usr/bin/env perl
+use JSON::PP;
+exit 1 unless shift eq 'terminal' && shift eq 'run';
+my %args = @ARGV;
+chdir $args{'--dir'} or die $!;
+my $out = qx($args{'--command'} 2>&1);
+print encode_json({exit_code => $? >> 8, timed_out => JSON::PP::false, output => $out});
+"#;
+    std::fs::write(dir.0.join("stubs/factorium-rex"), script).unwrap();
+    dir
+}
+
 #[test]
 fn a_program_runs_a_heavy_command_with_its_exit_code_and_reads_the_queues_depth() {
-    let dir = Dir::new();
+    let dir = program_dir();
     let out = bin(&dir).args(["heavy", "run", "--", "sh", "-c", "echo $1; exit 3", "-", "a b"]).output().unwrap();
     let ran: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(out.status.code(), Some(3), "{ran}");
@@ -1068,7 +1085,7 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
 /// bound takes back the place it had, ahead of one queued after its first ask.
 #[test]
 fn a_waiter_that_gave_up_and_asks_again_starts_before_one_queued_after_it() {
-    let dir = Dir::new();
+    let dir = program_dir();
     // No reading ever has room: one starts only when nothing runs, oldest first.
     assert!(run(&dir, &["settings", "memory_free_min", "100"]).0);
     sh(&dir.0, "mkfifo go");
