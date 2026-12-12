@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 27446,
-      "test_lines": 29536,
-      "tests": 941,
+      "prod_lines": 27536,
+      "test_lines": 29653,
+      "tests": 944,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17061,
+      "covered_lines": 17132,
       "uncovered_lines": 107
     }
   },
@@ -327,12 +327,6 @@
       "test": "factorium::scenarios::mutants::the_mutants_issue_starts_ahead_of_an_ordinary_one_filed_before_it",
       "hash": "9b76b4b1d20cff5e",
       "reason": "No assertion maps: the other asserts no tick runs while the listing runs beside it; this asserts start order, the mutants issue ahead of an ordinary one filed earlier, under memory admission."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::stacked::three_landings_gate_at_once_the_upper_green_first_wait_and_proving_moves_once_to_the_third_merge",
-      "hash": "586dd5a6b1148265",
-      "reason": "No assertion maps: the held-merge test asserts a tick is not held by a merge beside it; this asserts three gates run at once, each merged onto the one below, doctor's depth and gate states, and one push of all three."
     },
     {
       "suite": "rust",
@@ -930,12 +924,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::stacked::the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_without_it",
-      "hash": "84f8cf336b0b04bf",
-      "reason": "A red gate mid-stack is told only once the gates below are green, its worker goes back to work, and the landing above is merged again without it, gated again and its old gate ended; the urgent test has no red gate and no stack"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::stacked::a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order",
       "hash": "ad6444a77fef8519",
       "reason": "A tick's sweep run while a stacking is still naming its work dir leaves that dir alone and the second landing stays stacked on the first's merge; no other test runs a sweep inside that window"
@@ -1202,8 +1190,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 341,
-      "test_seconds": 637.07
+      "uncovered_lines": 346,
+      "test_seconds": 601.239
     }
   }
 }
