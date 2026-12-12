@@ -1209,6 +1209,36 @@
       "test": "factorium::scenarios::mutants::a_tick_awaits_the_mutants_listing_beside_it_and_ticks_none_while_it_runs",
       "hash": "239a7e21c78c7910",
       "reason": "The fixture tick must await a paused listing without polling and return the issue. Advancing the clock past the mutants bound requires a listing already collected."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::bump::a_pin_of_a_checkout_that_cuts_is_bumped_to_its_latest_cut_alone",
+      "hash": "91419f88f2715923",
+      "reason": "A dependent waits for a tag and an old open bump to close, then targets the cut commit and ignores later uncut promotions. Manual cuts check authorship without a dependent."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::bump::a_pass_reads_each_checkouts_origin_at_most_once_however_many_pin",
+      "hash": "9e1e7e9e4d4a8fe7",
+      "reason": "Four unrelated pins and a trace of one quiet pass bound origin reads by checkout count. A two-checkout bump cannot expose pairwise growth."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::bump::a_pin_behind_its_checkouts_base_gets_one_bump_issue",
+      "hash": "571b43f5d14cfe0b",
+      "reason": "The base ancestry test suppresses diverged pins and keeps one issue on further advances. Flux compares installed revisions and retargets the issue."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::bump::a_flux_pin_unlike_the_installed_toolchains_rev_gets_one_bump_retargeted_as_it_moves",
+      "hash": "eee7c95baabd85bb",
+      "reason": "Replacing the toolchain keg twice must retarget the same numbered issue exactly once per revision. Outside base promotion has no toolchain or pin."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::bump::a_toolchain_is_read_only_at_a_full_lowercase_commit",
+      "hash": "8909993dfc5b387f",
+      "reason": "The reader must reject short, uppercase and nonhex revisions. The tick scenario only installs full valid hashes and would hide parser rejection behind an empty bump list."
     }
   ],
   "kept_files": [
