@@ -1,7 +1,9 @@
 //! A fit configured at a repo's root and never run by the gate factorium
 //! runs for it checks nothing: doctor finds it, `checkout add` warns of it,
 //! and `checkout show` says, for each fit, where its gate runs it or why the
-//! repo leaves it out.
+//! repo leaves it out. truefit's check is `truefit check`; a gate still on
+//! `truefit contract` runs its older, narrower check, which doctor names
+//! without starting the watch.
 
 use serde_json::{Value, json};
 
@@ -37,8 +39,8 @@ async fn a_truefit_config_its_gate_never_runs_is_a_finding_naming_the_checkout_t
     web_holding(&w, &[("truefit.toml", "[contract]\n"), ("gate.sh", gate), ("factorium.toml", GATED_BY_SCRIPT)]).await;
     let found = w.finding("unrun:web:truefit").await.expect("a finding for truefit");
     let (what, fix) = (found["what"].as_str().unwrap(), found["fix"].as_str().unwrap());
-    assert!(what.contains("web") && what.contains("truefit.toml") && what.contains("`truefit contract`"), "{what}");
-    assert!(fix.contains("add `truefit contract` to gate.sh") && fix.contains("[gate.left_out]"), "{fix}");
+    assert!(what.contains("web") && what.contains("truefit.toml") && what.contains("`truefit check`"), "{what}");
+    assert!(fix.contains("add `truefit check` to gate.sh") && fix.contains("[gate.left_out]"), "{fix}");
     assert!(!w.finding_keys().await.iter().any(|k| k.starts_with("unrun:web:") && k != "unrun:web:truefit"));
     assert_eq!(shown(&w, "truefit").await["state"], "unrun");
 }
@@ -46,13 +48,13 @@ async fn a_truefit_config_its_gate_never_runs_is_a_finding_naming_the_checkout_t
 #[tokio::test]
 async fn a_fit_whose_check_a_script_the_gate_runs_calls_is_no_finding() {
     let w = World::new();
-    let gate = "#!/bin/sh\nset -eu\ncargo test\ntruefit contract\n";
+    let gate = "#!/bin/sh\nset -eu\ncargo test\ntruefit check\n";
     let toml = "[gate]\nfast = \"cargo fmt --check\"\nslow = \"sh ./gate.sh\"\n";
     web_holding(&w, &[("truefit.toml", "[contract]\n"), ("gate.sh", gate), ("factorium.toml", toml)]).await;
     assert_eq!(w.finding("unrun:web:truefit").await, None);
     assert_eq!(
         shown(&w, "truefit").await,
-        json!({ "fit": "truefit", "config": "truefit.toml", "call": "truefit contract", "state": "run", "in": "gate.sh" })
+        json!({ "fit": "truefit", "config": "truefit.toml", "call": "truefit check", "state": "run", "in": "gate.sh" })
     );
 }
 
@@ -89,4 +91,73 @@ async fn checkout_add_warns_of_a_fit_its_gate_never_runs_as_doctor_finds_it() {
     assert_eq!(warnings.len(), 1, "{added}");
     assert_eq!(warnings[0], json!(w.finding("unrun:web:docfit").await.unwrap()));
     assert!(warnings[0]["fix"].as_str().unwrap().contains("to factorium.toml's [gate]"), "{added}");
+}
+
+/// doctor's findings for `web`'s truefit, by key.
+async fn truefit_findings(w: &World) -> Vec<Value> {
+    let keys = ["unrun:web:truefit", "legacy:web:truefit", "twice:web:truefit"];
+    w.findings().await.into_iter().filter(|f| keys.contains(&f["key"].as_str().unwrap())).collect()
+}
+
+/// `web` on the list, its gate.sh `gate` and truefit.toml at its root.
+async fn truefit_gated_by(w: &World, gate: &str) {
+    web_holding(w, &[("truefit.toml", "[contract]\n"), ("gate.sh", gate), ("factorium.toml", GATED_BY_SCRIPT)]).await;
+}
+
+#[tokio::test]
+async fn a_gate_on_the_old_truefit_contract_runs_its_narrower_check_which_doctor_names_quietly() {
+    let w = World::new();
+    truefit_gated_by(&w, "#!/bin/sh\nset -eu\nFACTORIUM_STANDIN_PREBUILT=1 truefit contract >/dev/null\n").await;
+    assert_eq!(
+        shown(&w, "truefit").await,
+        json!({ "fit": "truefit", "config": "truefit.toml", "call": "truefit check", "state": "legacy", "in": "gate.sh", "runs": "truefit contract" })
+    );
+    let found = truefit_findings(&w).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    let (what, fix) = (found[0]["what"].as_str().unwrap(), found[0]["fix"].as_str().unwrap());
+    assert_eq!((found[0]["key"].clone(), found[0]["quiet"].clone()), (json!("legacy:web:truefit"), json!(true)));
+    assert!(what.contains("`truefit contract`") && what.contains("stand-ins"), "{what}");
+    assert!(fix.contains("replace `truefit contract` with `truefit check` in gate.sh"), "{fix}");
+}
+
+#[tokio::test]
+async fn a_gate_running_both_truefit_checks_runs_the_whole_one_and_is_told_to_drop_the_old() {
+    let w = World::new();
+    truefit_gated_by(&w, "#!/bin/sh\nset -eu\ntruefit contract\ntruefit check\n").await;
+    assert_eq!(shown(&w, "truefit").await["state"], "run");
+    let found = truefit_findings(&w).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0]["key"].clone(), found[0]["quiet"].clone()), (json!("twice:web:truefit"), json!(true)));
+    let fix = found[0]["fix"].as_str().unwrap();
+    assert!(fix.contains("drop `truefit contract` from gate.sh"), "{fix}");
+}
+
+#[tokio::test]
+async fn a_comment_a_like_command_a_real_run_next_or_a_promise_alone_runs_no_truefit_check() {
+    for line in [
+        "# truefit check",
+        "cargo test # then truefit check",
+        "truefit checks",
+        "truefit check-promises",
+        "mytruefit check",
+        "truefit contract --real orca",
+        "truefit check --real",
+        "truefit next --all",
+        "truefit promise",
+    ] {
+        let w = World::new();
+        truefit_gated_by(&w, &format!("#!/bin/sh\ncargo test\n{line}\n")).await;
+        assert_eq!(shown(&w, "truefit").await["state"], "unrun", "{line}");
+        assert_eq!(truefit_findings(&w).await.len(), 1, "{line}");
+    }
+}
+
+#[tokio::test]
+async fn a_truefit_left_out_with_its_reason_is_no_finding_whatever_its_gate_runs() {
+    let w = World::new();
+    let toml = format!("{GATED_BY_SCRIPT}\n[gate.left_out]\ntruefit = \"no real system to tie to yet\"\n");
+    let gate = "#!/bin/sh\ntruefit next --all\n";
+    web_holding(&w, &[("truefit.toml", "[contract]\n"), ("gate.sh", gate), ("factorium.toml", &toml)]).await;
+    assert_eq!(shown(&w, "truefit").await["state"], "left_out");
+    assert_eq!(truefit_findings(&w).await, Vec::<Value>::new());
 }

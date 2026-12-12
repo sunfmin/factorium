@@ -44,7 +44,7 @@ Each is read from the commit it is about: the gate from the tree it gates (so a 
 - `slow_limit` (seconds, {const:SLOW_LIMIT} by default): the limit of a promotion's gate when there is a `slow`, for `fast` and `slow` together when it runs both.
 - `regenerated` (a list of paths, none by default): the records the gate itself rewrites (a baseline, a generated file), each a git glob from the root: `*` stays within a directory, `**/` crosses them. It may match nothing yet. A landing whose only conflicts are in them is not red: it takes proving's copy of each, with the branch's entries in any top-level JSON array whose key starts with `kept` added, and lands them as its gate left them. Name no file written by hand: the branch's side of it would be lost.
 - `resources` (a list of names, none by default): the host's named resources each gate holds besides the host itself, such as a device one run uses at a time. Each is declared on the host first (`factorium settings --resource <name> --slots <n>`); a gate naming one the host lacks is red.
-- `left_out` (a table, `[gate.left_out]`, empty by default): each fit whose config is at the root and that the gate leaves out on purpose, `<fit> = "<why>"`, the fit one of {const:FITS}. A fit configured, not called by the gate and not here is a finding of `factorium doctor`.
+- `left_out` (a table, `[gate.left_out]`, empty by default): each fit whose config is at the root and that the gate leaves out on purpose, `<fit> = "<why>"`, the fit one of {const:FITS}. A fit configured, not called by the gate and not here is a finding of `factorium doctor`; a gate that makes truefit's older `truefit contract` and not `truefit check` calls it, and doctor names that quietly (`factorium checkout show --help`).
 
 ## `[cut]`
 
