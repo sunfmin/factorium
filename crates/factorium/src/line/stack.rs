@@ -84,6 +84,11 @@ impl LandingMotion {
         pending
     }
 
+    /// How many of its tasks have not ended: a scenario holding some gates waits for the others.
+    pub fn running(&self) -> usize {
+        self.merges.iter().chain(&self.other).filter(|e| e.has_changed().is_ok()).count()
+    }
+
     /// Wait for all current landing tasks, leaving their results for the next tick.
     pub async fn ended(self) {
         crate::beside::wait_for(self.merges.into_iter().chain(self.other)).await;
