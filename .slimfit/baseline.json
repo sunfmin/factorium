@@ -1157,6 +1157,14 @@
       "commits_90d": 37,
       "commits_total": 37,
       "reason": "Already deep: one place says who runs a command and what each caller may run (Caller, the guard) and how a session of a role opens (pick, credential, environment, rules), behind open_session and Caller; its churn is new harnesses, backends and environment names landing in their one home, not a shallow interface"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/settings.rs",
+      "prod_lines": 304,
+      "commits_90d": 56,
+      "commits_total": 56,
+      "reason": "Already deep: each setting's one home is one row of the settings! table (name, default, unit, what it bounds), from which the enums, listings and rows are made; its churn is new settings landing in that table, which is the design, not a shallow module"
     }
   ],
   "kept_spans": [
