@@ -1853,7 +1853,7 @@ check = ["test at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_
 name = "worktrees-made-in-orca-removed-when-done"
 says = "every worktree factorium makes is made in Orca, saying what it is and what it is for, and removed once its job is done."
 source = "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:7"
-check = ["test a_landing_runs_in_a_work_dir_named_for_its_issue_removed_once_it_lands, a_promotion_runs_in_a_work_dir_named_for_its_tip_removed_once_it_promotes, a_closed_issue_s_worktree_is_removed_through_orca_even_once_gone_from_disk"]
+check = ["test a_landing_runs_in_a_work_dir_named_for_its_issue_removed_once_it_lands, a_promotion_runs_in_a_work_dir_named_for_its_tip_removed_once_it_promotes, a_closed_issue_s_worktree_is_removed_through_the_backend_even_once_gone_from_disk"]
 
 [[promise]]
 name = "promotion-moves-base-to-the-tip-it-read"
