@@ -252,28 +252,17 @@ impl Verdicts {
         self.all.iter().find(|v| v.starts())
     }
 
-    /// What holds the host's start, while none starts: the first reason of
-    /// the host's ([`Kind::of_host`]) any issue is held by.
-    pub fn held(&self) -> Option<&Reason> {
-        self.of_host().next()
-    }
-
     /// Every reason of the host's that holds an issue, each once, while none
     /// starts; none while one does, or none is held but by its own waits.
     pub fn unstarted(&self) -> Vec<&Reason> {
+        let none = self.first_start().is_none();
         let mut why: Vec<&Reason> = Vec::new();
-        for r in self.of_host() {
+        for r in self.all.iter().filter(|_| none).flat_map(|v| &v.holds).filter(|r| r.kind.of_host()) {
             if !why.contains(&r) {
                 why.push(r);
             }
         }
         why
-    }
-
-    /// The reasons of the host's that hold issues, in their order, while none starts.
-    fn of_host(&self) -> impl Iterator<Item = &Reason> {
-        let none = self.first_start().is_none();
-        self.all.iter().filter(move |_| none).flat_map(|v| &v.holds).filter(|r| r.kind.of_host())
     }
 
     /// Each checkout at its cap that holds ready issues, by checkout.

@@ -85,6 +85,13 @@ async fn a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_
     assert_eq!((&g["under_way"][0]["issue"], &g["under_way"][0]["at"]), (&json!("web#1"), &json!("cut")), "{g}");
     let waits_for = |g: &Value| g["waiting"].as_array().unwrap().iter().map(|r| r["for"].clone()).collect::<Vec<_>>();
     assert_eq!(waits_for(&g), [json!(["web#1@cut"])], "landed, its cut not made: {g}");
+    // A wait for a cut its checkout cannot be read to make does not move.
+    let (repo, away) = (w.dir.join("repos/web"), w.dir.join("unavailable"));
+    std::fs::rename(&repo, &away).unwrap();
+    let unread = show(&w).await;
+    std::fs::rename(&away, &repo).unwrap();
+    let on_cut = unread["stuck"].as_array().unwrap().iter().find(|s| s["issue"] == "api#1").cloned();
+    assert!(on_cut.is_some_and(|s| s["why"].as_str().unwrap().contains("web makes no cut")), "{unread}");
     w.lands("web", 2, "b").await;
     w.run().promote("web").await.unwrap();
     w.run().cut("web").await.unwrap();

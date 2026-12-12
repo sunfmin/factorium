@@ -5,7 +5,7 @@
 //! binary's ticks all fail (factorium#143).
 use std::path::{Path, PathBuf};
 
-use factorium_domain::daemon::{HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, Refused, Rollback, RolledBack, Swap};
+use factorium_domain::daemon::{HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, Refused, RolledBack, Swap};
 use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::tracker::TRACKER;
 use factum::codes;
@@ -211,7 +211,7 @@ impl crate::App {
             // The kept binary runs only as a rollback execs it, handed the rollback to record.
             let rolled_back = self.is_kept(&me).then(|| self.handoff().map(|h| h.rolled_back)).flatten();
             let back = rolled_back.is_some();
-            let recorded = self.submit::<NoteRollback>(Rollback { rolled_back }).await;
+            let recorded = self.submit::<NoteRollback>(rolled_back).await;
             if recorded.inspect_err(|e| eprintln!("rollback: {e}")).is_ok() && back {
                 let _ = std::fs::remove_file(self.data().rollback());
             }

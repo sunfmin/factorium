@@ -72,6 +72,9 @@ async fn an_issue_not_before_a_time_starts_on_the_first_tick_at_it() {
         .await
         .unwrap();
     assert_eq!(shown["not_before"], json!({ "ms": at, "utc": when::utc(at) }));
+    w.app.goal_add("recount", "the count is right", &["web#1".parse().unwrap()]).await.unwrap();
+    let goal = w.run().goal_show(1).await.unwrap();
+    assert_eq!(goal["waiting"][0]["for"], json!([format!("not before {}", when::utc(at))]), "{goal}");
 
     assert!(w.tick().await.started.is_none(), "its time has not come");
     assert_eq!(timed(&w).await, json!([{ "issue": "web#1", "until": at, "utc": when::utc(at) }]));

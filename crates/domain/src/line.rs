@@ -302,10 +302,6 @@ pub enum Due {
 /// Why a move is not due now. [`why`] says it in the CLI's words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotDue {
-    /// Landings are held, and why.
-    Held(String),
-    /// Nothing asks to land.
-    NoAsk,
     NothingToPromote,
     /// Not idle, and the oldest landing waits within the promotion bound less the lead.
     Busy,
@@ -438,17 +434,11 @@ impl Line {
         }
     }
 
-    /// Those that ask to land, in the order they stack, if landings are due:
-    /// every one that asks, each stacked on the one before
-    /// (docs/adr/0019-stacked-landing-gates.md); or why not.
-    pub fn landings(&self, look: &Look) -> Result<Vec<Uuid>, NotDue> {
-        if let Some(why) = &self.held {
-            return Err(NotDue::Held(why.clone()));
-        }
-        if look.asks.is_empty() {
-            return Err(NotDue::NoAsk);
-        }
-        Ok(look.asks.clone())
+    /// Those that ask to land, in the order they stack: every one that asks,
+    /// each stacked on the one before (docs/adr/0019-stacked-landing-gates.md);
+    /// none while landings are held.
+    pub fn landings(&self, look: &Look) -> Vec<Uuid> {
+        if self.held.is_some() { Vec::new() } else { look.asks.clone() }
     }
 
     /// A promotion onto `tip`: not while it is the tip the slow gate found red.
@@ -536,8 +526,6 @@ pub fn bounds(settings: &Settings) -> Bounds {
 /// Why a move is not due, in the words the CLI answers.
 pub fn why(not: NotDue) -> String {
     match not {
-        NotDue::Held(why) => format!("landings are held: {why}"),
-        NotDue::NoAsk => "no worker asks to land".into(),
         NotDue::NothingToPromote => "nothing to promote".into(),
         NotDue::Busy => "the checkout is busy and its oldest landing waits within the promotion bound less the hold bound".into(),
         NotDue::Red { tip, why } => format!("the slow gate is red on the proving tip {tip}: {why}"),

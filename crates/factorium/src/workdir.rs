@@ -582,31 +582,6 @@ impl App {
         }
         did
     }
-
-    /// Once, as the daemon starts: the clones the line's jobs ran in before
-    /// they ran in work dirs, their `target` kept as the cache, the rest
-    /// removed (beside the ticks: they are large).
-    pub(crate) fn retire_clones(&self) -> Answer<()> {
-        let io = |e: std::io::Error| Refusal::new("io", e.to_string());
-        let trash = self.data().caches().join(".retired");
-        for kind in LineDir::ALL {
-            let Ok(dirs) = std::fs::read_dir(self.data().line(kind)) else { continue };
-            for d in dirs.flatten().filter(|d| d.path().join(".git").is_dir()) {
-                let checkout = d.file_name().to_string_lossy().into_owned();
-                let (target, cache) = (d.path().join("target"), self.data().cache(kind, &checkout, 0).join("target"));
-                std::fs::create_dir_all(cache.parent().unwrap_or(&cache)).map_err(io)?;
-                if target.is_dir() && !cache.exists() {
-                    std::fs::rename(&target, &cache).map_err(io)?;
-                }
-                std::fs::create_dir_all(&trash).map_err(io)?;
-                std::fs::rename(d.path(), trash.join(format!("{}-{checkout}", kind.name()))).map_err(io)?;
-            }
-        }
-        if trash.exists() {
-            std::thread::spawn(move || std::fs::remove_dir_all(trash));
-        }
-        Ok(())
-    }
 }
 
 /// Keeps in `cache` each file tracked in the work dir `here` as checked

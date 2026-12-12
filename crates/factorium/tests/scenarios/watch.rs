@@ -541,26 +541,6 @@ async fn a_waiting_worker_the_watch_s_tell_reaches_works_again_and_its_done_land
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
 }
 
-/// The round's action did not end what it found (here: the worker still
-/// waits, its key unchanged): `round_again` after the report, the next look
-/// starts another round, carrying that report.
-#[tokio::test]
-async fn a_finding_still_standing_after_its_round_gets_another_carrying_the_last_report() {
-    let w = World::new();
-    escalated(&w).await;
-    w.advance(5);
-    w.tick().await;
-    w.app.watch_report("Answered: v2.", None).await.unwrap();
-    w.advance(25);
-    w.tick().await;
-    assert_eq!(w.app.watch_next().await.unwrap()["round"], json!(null), "not before round_again");
-    w.advance(5);
-    w.tick().await;
-    assert_eq!(w.app.watch_next().await.unwrap()["round"]["n"], 2);
-    let round = w.terminal(&watch_terminal(&w)).sent.last().unwrap().clone();
-    assert!(round.contains("round 2") && round.contains("Answered: v2.") && round.contains("still there"), "{round}");
-}
-
 /// Past `rounds_max` rounds on one finding, no round starts; doctor shows
 /// it unresolved, with the last report.
 #[tokio::test]
@@ -568,9 +548,23 @@ async fn past_its_rounds_a_finding_gets_none_more_and_doctor_shows_it_unresolved
     let w = World::new();
     let wk = escalated(&w).await;
     for n in 1..=3 {
-        w.advance(30);
+        if n > 1 {
+            // The round's action did not end what it found: `round_again` after the report.
+            w.advance(25);
+            w.tick().await;
+            assert_eq!(w.app.watch_next().await.unwrap()["round"], json!(null), "not before round_again");
+        }
+        w.advance(if n > 1 { 5 } else { 30 });
         w.tick().await;
         assert_eq!(w.app.watch_next().await.unwrap()["round"]["n"], n);
+        if n > 1 {
+            let round = w.terminal(&watch_terminal(&w)).sent.last().unwrap().clone();
+            let last = format!("try {}", n - 1);
+            assert!(
+                round.contains(&format!("round {n}")) && round.contains(&last) && round.contains("still there"),
+                "{round}"
+            );
+        }
         assert_eq!(w.app.doctor().await.unwrap()["unresolved"], json!([]), "rounds left");
         w.app.watch_report(&format!("try {n}"), None).await.unwrap();
     }

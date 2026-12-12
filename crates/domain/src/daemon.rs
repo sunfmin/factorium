@@ -300,15 +300,10 @@ command!(NoteTick, "daemon.tick", Daemons, Ticked, |_p| daemon_id(), |s, p, now|
     Ok(events)
 });
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Rollback {
-    /// The rollback the kept binary ticked well after; `None`: a binary
-    /// Homebrew links ticked well, and the last rollback is over.
-    pub rolled_back: Option<RolledBack>,
-}
-
-command!(NoteRollback, "daemon.rollback", Daemons, Rollback, |_p| daemon_id(), |s, p, now| {
-    Ok(match (&p.rolled_back, &s.rolled_back) {
+// The rollback the kept binary ticked well after; `None`: a binary Homebrew links ticked well,
+// and the last rollback is over.
+command!(NoteRollback, "daemon.rollback", Daemons, Option<RolledBack>, |_p| daemon_id(), |s, p, now| {
+    Ok(match (p, &s.rolled_back) {
         (Some(r), _) => vec![DaemonEvent::RolledBack { at: now.0, rolled_back: r.clone() }],
         (None, Some(_)) => vec![DaemonEvent::RollbackOver],
         (None, None) => Vec::new(),
@@ -338,14 +333,9 @@ command!(NoteSwapHeld, "daemon.swap_held", Daemons, Option<HeldSwap>, |_p| daemo
     crate::only(*p != s.held, DaemonEvent::SwapHeld(p.clone()))
 });
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Upgraded {
-    /// Why the upgrade from the tap failed; `None`: brew upgraded, or had nothing newer.
-    pub failed: Option<String>,
-}
-
-command!(NoteUpgrade, "daemon.upgrade", Daemons, Upgraded, |_p| daemon_id(), |s, p, now| {
-    Ok(vec![DaemonEvent::UpgradeTried(Upgrade { at: now.0, failed: p.failed.clone() })])
+// Why the upgrade from the tap failed; `None`: brew upgraded, or had nothing newer.
+command!(NoteUpgrade, "daemon.upgrade", Daemons, Option<String>, |_p| daemon_id(), |s, p, now| {
+    Ok(vec![DaemonEvent::UpgradeTried(Upgrade { at: now.0, failed: p.clone() })])
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

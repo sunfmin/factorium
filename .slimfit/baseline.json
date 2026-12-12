@@ -789,6 +789,252 @@
       "test": "factorium::scenarios::finish::a_landing_whose_push_takes_ticks_lands_beside_them_once_it_answers",
       "hash": "43d8d892add2c8ad",
       "reason": "it checks a landing's held push keeps ticks quick and lands once origin answers; the cut test holds an install, another move with its own record"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_names_it",
+      "hash": "420bc70bd76ce1fb",
+      "reason": "One checkout's landing work dir that cannot be made lets another's land in the same tick, and doctor's failing finding names the backend error until web lands; the beside test never makes a work dir fail"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_ones_work_dir_a_changed_one_is_new",
+      "hash": "3e5b66b12942aa5c",
+      "reason": "A file unchanged between two landings keeps its mtime in the next work dir while a changed one is newer, both at one path; the cargo test checks only target/release survives, through a gate that would mix a build into the mtime probe"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_or_another_name_is_left",
+      "hash": "6b9cc8d69a0e3cf3",
+      "reason": "The sweep leaves a removed work dir's path that came back holding a file not ignored and names it by that file, and leaves a live worktree and other names; the terminals test only closes a landed worker's terminal"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_work_dir_made_and_ended_in_a_tick_leaves_the_one_a_later_job_takes_again",
+      "hash": "b1e03fe0795afd4c",
+      "reason": "One promotion ending its work dir drops no other entry of the tick's shared worktree listing, so a waiting promotion takes the same work dir again; the queue test is about promote-by-hand exclusion"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_work_dir_whose_delete_fails_is_left_in_the_trash_and_the_sweep_deletes_it",
+      "hash": "f7dd3ea436f67e02",
+      "reason": "A work dir whose delete fails is reported with its error, its files stay in the trash while the backend forgets it, and a later sweep deletes it; the queue test never fails a delete"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_slot_s_previous_cache_goes_to_the_trash_and_the_work_dir_s_takes_its_place",
+      "hash": "44737779861b7f79",
+      "reason": "At a landing's end the slot's previous cache is renamed whole into the trash, the work dir's target takes the slot, and the sweep later deletes the old copy; the queue test has no cache slot"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start",
+      "hash": "77c950decf011411",
+      "reason": "With two checkouts, one's idle work dir failing lets the other's idle work start in the same tick; the idle test has one checkout, so cannot show another is left free"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_go_on",
+      "hash": "b3c59d066de8aadb",
+      "reason": "A landing's work dir, its removal held, frees its path at once, waits as the only trash entry and is deleted and forgotten once released; holding the worker's worktree removal too would change the trash count it asserts"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_which_go_on",
+      "hash": "9977c5641f289f06",
+      "reason": "A landed worker's worktree, its removal held, frees its path while ticks go on, and once released its branch and git worktree registration are gone; the answers test only re-lands after a daemon restart"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_workers_worktree_is_commented_with_its_issue",
+      "hash": "343dbf9bcf9158bc",
+      "reason": "The backend makes a worker's worktree named web-1-1 with a comment naming the worker, its issue and that it lands or closes; no other test asserts that name or comment"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::while_a_cut_runs_a_worker_starts_two_land_and_their_promotion_is_made_and_is_cut_next",
+      "hash": "8651adab28c93135",
+      "reason": "Workers land and a promotion is made while a cut runs, cut and slow gate queue beside each other with no second cut, and the cut is v0.1.0 of the base it read with v0.1.1 owed next; the failed-cut test checks only the doctor finding and one CutMade"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::while_a_promotions_slow_gate_runs_and_the_tick_that_pushes_it_records_it_the_base_moves_to_the_tip_it_read",
+      "hash": "80f603fe3d7021a6",
+      "reason": "The true row of promotes_beside_the_ticks, already one table-driven body: it installs a pre-receive hook and an on_submit hold the false row must not have, so each row needs its own World and nothing would be shared"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_the_base_moves_to_the_tip_it_read",
+      "hash": "32e67693c088e12b",
+      "reason": "The false row of promotes_beside_the_ticks: a worker lands while a promotion's slow gate runs, the base waits then moves to exactly the tip it read, no second promotion starts; the queue test checks only that a long fast gate is no stall"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_cut_that_failed_is_named_until_its_next_try_running_beside_the_ticks_ends",
+      "hash": "8907a8a13fb2b348",
+      "reason": "Doctor names a cut whose work dir could not be made, keeps naming it while its next try runs beside the ticks, and clears it once that try is recorded; the base test checks only the local base after a promotion"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotion_that_failed_is_named_until_its_next_try_running_beside_the_ticks_ends",
+      "hash": "1c910b5e4839dada",
+      "reason": "Doctor names a promotion whose work dir could not be made until its next try, run beside the ticks, is recorded; the finish test checks a push held past its bound shows in flight, never a failed try"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::line_idle_and_program_jobs_run_through_the_backend_while_worker_commands_stay_local",
+      "hash": "5a33db18deec6396",
+      "reason": "Gates, cut, idle work and heavy program runs go through the backend's terminal run with title, group, timeout, env and nice, idle work follows a backend switch, and worker exclusive and gate stay local; the priority test checks only nice levels, under a conflicting toml"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::a_worker_s_terminal_is_never_an_orphan_while_it_closes",
+      "hash": "10255401bf5b42ba",
+      "reason": "A doctor run while each worker's terminal is closing (a landing, an issue close) names no orphan; the stall test never closes a terminal or reads orphans"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::sessions_that_record_no_backend_are_reached_through_the_backend_that_opened_everything_before",
+      "hash": "5002457b0879c9b3",
+      "reason": "Sessions recorded before backends were recorded are delivered, closed and have their worktree and watch closed only through factorium-orca whatever backend is set; the other test has no legacy sessions"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::a_close_the_backend_ignores_is_recorded_and_named_by_doctor",
+      "hash": "23f7905c0828edaa",
+      "reason": "A close the backend ignores leaves the row ended and not closed, named once by doctor as unclosed and not as an orphan, then cleared once closed by hand; the daemon test only times the close"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::a_landed_worker_whose_issue_close_the_store_refused_has_it_closed_on_the_next_tick",
+      "hash": "3c6508e7923f0376",
+      "reason": "With only IssueClosed refused, the issue stays held, the worker ends landed, a comment is refused as landing, and the next tick closes it once without landing again; the answers test refuses SessionClosed and checks a re-landing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::doctor_names_only_terminals_its_own_factorium_opened_that_nothing_holds",
+      "hash": "7d652d8b8e565f50",
+      "reason": "Doctor's orphans exclude another daemon's like-titled and held terminals, include its own ended worker's and stopped watch's reopened ones with a close fix; the refuses test checks only unclosed findings"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::switching_backend_routes_existing_and_new_sessions_to_their_own_backend",
+      "hash": "3f2623a2e30d11ee",
+      "reason": "After a backend switch a new worker opens through factorium-orca in its group while the live worker's screen read and close still go through factorium-rex; the goal test touches no backend routing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::an_attempt_resuming_a_worktree_clears_the_terminals_an_earlier_one_left",
+      "hash": "9abdc56deec8272a",
+      "reason": "Resuming a kept worktree leaves only the new worker's terminal open there, clearing a stray one, opening through the configured backend and clearing and removing through the worktree's own; the kept test checks only the refused start and the resume"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::stop_closes_the_watch_s_terminal_and_the_next_tick_starts_a_new_session",
+      "hash": "4d4a06df20a223de",
+      "reason": "Stop reports and closes the watch's terminal, doctor shows no watch session after, and the next tick's new session differs and is the one doctor shows; the doctor test reopens the watch terminal and never asserts these"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_gate_waiting_its_turn_keeps_its_place_while_the_landing_above_it_has_no_work_dir",
+      "hash": "e9da1a38391a7e0a",
+      "reason": "A gate waiting for a one-slot resource keeps its heavy entry and stack merge while the landing above it fails to get a work dir on every tick; the other test runs its gates at once with no resource and no failing work dir"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_without_it",
+      "hash": "84f8cf336b0b04bf",
+      "reason": "A red gate mid-stack is told only once the gates below are green, its worker goes back to work, and the landing above is merged again without it, gated again and its old gate ended; the urgent test has no red gate and no stack"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order",
+      "hash": "ad6444a77fef8519",
+      "reason": "A tick's sweep run while a stacking is still naming its work dir leaves that dir alone and the second landing stays stacked on the first's merge; no other test runs a sweep inside that window"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::an_escalation_makes_the_look_due_on_the_next_tick",
+      "hash": "f36cacde263c3ce1",
+      "reason": "Escalating makes a look due inside look_every, both episodes open that tick, two waits make one look and a third mid-round is queued; the other test only advances to its timed looks"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_watch_briefed_with_older_rules_gets_the_running_binary_s_before_its_next_round",
+      "hash": "e8cb46e788746521",
+      "reason": "A watch briefed with older rules is never restarted mid-round, and between rounds gets a fresh session with this binary's brief, not restarted again; the rounds-max test has no rules drift"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_tell_claude_code_takes_into_its_running_turn_is_submitted_and_one_another_prompt_took_is_missed",
+      "hash": "030b5be8e0401795",
+      "reason": "A tell absorbed mid-turn as a queued_command attachment in a session file under the role directory is submitted, and one another prompt took is told apart and missed; the other covers a row written after delivery"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_tell_its_session_takes_just_after_the_delivery_is_submitted_and_one_never_taken_is_missed",
+      "hash": "b09f7219a8d56a51",
+      "reason": "The delivery's timing: the file is read again 1000 ms after a row lands during the wait, and a tell never taken is missed after exactly the 10 s grace; the other writes the file first and asserts no timing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::past_its_rounds_a_finding_gets_none_more_and_doctor_shows_it_unresolved",
+      "hash": "1ecca5c20428a88b",
+      "reason": "rounds_max stops new rounds and doctor's unresolved lists the key, rounds and last report; the other covers only report refusals and the human part"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_round_past_its_bound_ends_and_the_next_episode_gets_one",
+      "hash": "43b4559b0beb5253",
+      "reason": "Only one round runs at a time across two episodes, and a round past its 60-minute bound ends so another episode gets round 2; the other re-rounds the same finding after a report"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_new_watch_session_gets_the_round_that_is_running",
+      "hash": "ce63e5723d98e58b",
+      "reason": "When the watch's session dies mid-round the new session gets the same round typed once and not again; the other test never kills a session"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_waiting_worker_s_done_is_refused_and_the_watch_s_next_look_rounds_it",
+      "hash": "31452781ea52e43c",
+      "reason": "A waiting worker's done is refused with its instructions, its done episode is rounded at once despite a recent round, and closes on restart; the backend-down test does none of this"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch",
+      "hash": "0779fb832a68d496",
+      "reason": "The first round as sent: brief path and FACTORIUM_WATCH on the line, the reason in its text, the episode naming the worker, and no second round for an episode already rounded; the other's done episode starts round 2 at once, which conflicts"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::no_round_is_typed_before_the_watch_s_session_is_up_and_idle",
+      "hash": "2cd64bde2f58bff2",
+      "reason": "No round is typed while the watch's session is not up or its turn is open, and round 1 comes once it is idle; the backend-down test never varies the session's state"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_restarted_worker_is_set_working_before_its_line_is_typed",
+      "hash": "ab0ccd7471164187",
+      "reason": "WorkerResumed is recorded before the restart line is sent, exactly once, with resumed true; the escalation test only sees the status after the fact"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::the_worker_and_the_watch_start_alike_each_as_its_role",
+      "hash": "eca0249c33981043",
+      "reason": "Each session's start line: database, PATH, the claude-code guard, the secret read from a self-deleting file and never inlined, the role-only env var, and the written rules; no other test asserts these"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::workers_answers_the_directory_the_watch_s_sessions_run_in",
+      "hash": "409da162ad5c55b6",
+      "reason": "workers reports the watch's directory before any watch exists, the same as the started terminal's worktree, in both modes; the overlap with the admission test is fixture code only"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::the_watch_looks_once_every_look_every",
+      "hash": "e07ecb5031101ef9",
+      "reason": "The look cadence: a look on the first tick, none at 4 of 5 minutes, one at 5; the overlap with down.rs is fixture code only"
     }
   ],
   "kept_files": [
@@ -903,6 +1149,50 @@
       "commits_90d": 37,
       "commits_total": 37,
       "reason": "Already deep: encapsulates every Claude Code quirk (flags, hooks/settings JSON, usage-limit dialog + wall-clock reset parser, headless -p JSON, JSONL turn/token/chat-turn readers, and stand-in writer) behind the narrow Harness/Kind interface. Shared harness plumbing already lives in session.rs, store.rs, turn.rs, ask.rs, and chat.rs; the 37 commits are Claude Code behaviour changes (usage-limit dialog, start-dir layout #617, unified turn reader #544, owner chat #530/#532) landing in this one home. Splitting it would only spread private JSONL helpers (tokens, taken, interrupted, stand_in_lines) across shallow files without narrowing any interface."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/session/launch.rs",
+      "prod_lines": 554,
+      "commits_90d": 37,
+      "commits_total": 37,
+      "reason": "Already deep: one place says who runs a command and what each caller may run (Caller, the guard) and how a session of a role opens (pick, credential, environment, rules), behind open_session and Caller; its churn is new harnesses, backends and environment names landing in their one home, not a shallow interface"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/settings.rs",
+      "prod_lines": 304,
+      "commits_90d": 56,
+      "commits_total": 56,
+      "reason": "Already deep: each setting's one home is one row of the settings! table (name, default, unit, what it bounds), from which the enums, listings and rows are made; its churn is new settings landing in that table, which is the design, not a shallow module"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/tracker.rs",
+      "prod_lines": 314,
+      "commits_90d": 43,
+      "commits_total": 43,
+      "reason": "Already deep: the tracker projection and every read-model row and query the CLI lists from, behind Rows<R>; its churn is a new query or column landing in its one home, and splitting it would spread one projection over several modules"
+    }
+  ],
+  "kept_spans": [
+    {
+      "suite": "rust",
+      "file": "crates/host/src/shell.rs",
+      "start": 246,
+      "end": 266,
+      "function": "Stale::run_within",
+      "hash": "841493ff65d57e29",
+      "reason": "Programs' default run_within and run_session answer at once by run: only stand-ins that hold no answer up use them (the host's System overrides both), so a test could reach them only through a stand-in in the host crate's tests, which hold only the real program's edge (ADR 0032)"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/host/src/lib.rs",
+      "start": 137,
+      "end": 139,
+      "function": "Machine::path",
+      "hash": "0a3efac67acf6511",
+      "reason": "Only the real host runs it, reading its own PATH; every scenario drives a stand-in host, so a fast test could only run it against the test process's PATH, not assert what it decides"
     }
   ],
   "kept_mutants": [
@@ -919,6 +1209,12 @@
       "metric": "uncovered_lines",
       "level": 365.0,
       "reason": "The rise from 327 to 364 came with work moved beside the ticks and contained per checkout: a cut's finish recorded by a later tick (its re-queue when the store refuses the record is kept as a span: no fixture fails a store write), a tick's failures still retried beside it (failed_still's promotion/cut arms), idle work's start refused its turn, the work dir sweep's leftovers and a failed remove, and the daily lightbox notice. Since, scenarios assert what four spans decide: issue block's --until/--undo as the command line reads it, --distinct-from's parsing, each cause a goal's card names (which found and fixed a circle named as waiting for itself), a base moved outside merged with a regenerated record amended, and help refusing words that name no command. What stays is 1-3 line branches for an OS call that fails or a record the store refuses; a test would only run them."
+    },
+    {
+      "suite": "rust",
+      "metric": "test_seconds",
+      "level": 593.082,
+      "reason": "The rise bought tests: 606 tests at the reference landings (2026-11-28) to 943 now, the rex backend's merge alone 771 to 907, with owner chat, Feishu answers and work dirs; the last landings already fell from 938 to 566, the measure is CPU under a host at load 100-160"
     }
   ],
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
