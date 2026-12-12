@@ -182,9 +182,10 @@ async fn three_landings_gate_at_once_the_upper_green_first_wait_and_proving_move
     })
     .await
     .expect("#2's and #3's gates end green");
+    // Each tick once #2's and #3's gate tasks ended, #1's held: the first reads them green.
+    until_running(&w, 1).await;
     for _ in 0..3 {
-        w.advance(1);
-        assert!(w.tick_alone().await.landed.is_empty(), "they wait for #1's gate");
+        assert!(settled_tick(&w, 1).await.landed.is_empty(), "they wait for #1's gate");
     }
     let doctor = w.doctor().await;
     let gates: Vec<_> = doctor["landing"].as_array().unwrap().iter().map(|l| l["stack"]["gate"].clone()).collect();
@@ -192,7 +193,19 @@ async fn three_landings_gate_at_once_the_upper_green_first_wait_and_proving_move
     assert_eq!(gates, [Value::from("its gate runs"), waits.clone(), waits], "{doctor}");
     hold(&dir, 1, false);
     tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("#1's gate ends");
-    let ticks = ticks_until(&w, 3).await;
+    until_running(&w, 0).await;
+    // Settled ticks, at most ten, until the three landed: what each tick landed.
+    let mut ticks: Vec<Vec<Value>> = Vec::new();
+    for _ in 0..10 {
+        let landed: Vec<Value> =
+            settled_tick(&w, 0).await.landed.into_iter().filter(|l| l["landed"].is_string()).collect();
+        if !landed.is_empty() {
+            ticks.push(landed);
+        }
+        if ticks.iter().map(Vec::len).sum::<usize>() >= 3 {
+            break;
+        }
+    }
     assert_eq!(ticks.len(), 1, "one tick, one push: they land with #1: {ticks:?}");
     let landed = &ticks[0];
     assert_eq!(issues(landed), ["web#1", "web#2", "web#3"]);
