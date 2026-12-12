@@ -549,7 +549,12 @@ impl World {
 
     /// Homebrew links `formula` 0.1.0, by hand, its binary `script`.
     pub fn links_newer(&self, formula: &str, script: &str) {
-        let keg = self.dir.join("brew/Cellar").join(formula).join("0.1.0");
+        self.links_version(formula, "0.1.0", script);
+    }
+
+    /// Homebrew links `version` of `formula`, a binary that is `script`.
+    pub fn links_version(&self, formula: &str, version: &str, script: &str) {
+        let keg = self.dir.join("brew/Cellar").join(formula).join(version);
         program(&keg.join("bin/factorium"), script);
         let opt = self.dir.join("brew/opt").join(formula);
         std::fs::remove_file(&opt).unwrap();

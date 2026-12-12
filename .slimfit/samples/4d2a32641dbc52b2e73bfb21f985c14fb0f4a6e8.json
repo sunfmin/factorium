@@ -1,0 +1,41 @@
+{
+  "tip": "4d2a32641dbc52b2e73bfb21f985c14fb0f4a6e8",
+  "from": "2cde43110bb616f19aa1a02caef097e86c74bef3",
+  "pool": 81,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/notices.rs:138:9: replace App::send_beside -> Answer<Vec<Value>> with Answer::from(vec![])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/answers.rs:273:9: replace App::list_beside -> Answer<()> with Answer::new(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/daemon.rs:533:32: replace < with > in Seen::findings",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:236:9: replace App::restart_holders -> Vec<String> with vec![String::new()]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:99:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::from_iter([None])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:231:9: delete ! in App::restart_held",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:209:39: delete ! in App::stack_pass",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:231:9: replace App::restart_held -> bool with true",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use factorium::Tick;
 use serde_json::Value;
 
-use crate::fixture::{CLAUDE, LOOK, NEEDS_NEWER, OPENS, STUCK, World, bounded, program, proved};
+use crate::fixture::{CLAUDE, LOOK, NEEDS_NEWER, OPENS, STUCK, World, bounded, proved};
 
 /// A binary whose `doctor` holds in `dir` ([`World::holds`]) until the scenario releases it, then
 /// runs `answers`: its proof is as slow as the scenario needs, however loaded the host. A tick
@@ -87,20 +87,11 @@ async fn a_proof_on_a_database_written_to_all_the_time_ends_within_its_bound() {
     writes.join().unwrap();
 }
 
-/// Homebrew links `version` of `formula`, a binary that is `script`.
-fn links(w: &World, formula: &str, version: &str, script: &str) {
-    let keg = w.dir.join("brew/Cellar").join(formula).join(version);
-    program(&keg.join("bin/factorium"), script);
-    let opt = w.dir.join("brew/opt").join(formula);
-    std::fs::remove_file(&opt).unwrap();
-    std::os::unix::fs::symlink(&keg, &opt).unwrap();
-}
-
 #[tokio::test]
 async fn a_binary_proven_failing_on_the_host_leaves_the_next_version_to_be_proven() {
     let w = World::new();
     w.running_as(&w.app, "web");
-    links(&w, "web", "0.1.0", NEEDS_NEWER);
+    w.links_version("web", "0.1.0", NEEDS_NEWER);
     // Its proof fails, kept on the host: no tick swaps to it.
     let kept = || {
         std::fs::read_dir(w.data().proofs())
@@ -118,7 +109,7 @@ async fn a_binary_proven_failing_on_the_host_leaves_the_next_version_to_be_prove
     assert_eq!(w.tick().await.restart, None, "not to a binary that cannot open the database");
     assert_eq!(proved(&w, "web", "0.1.0").len(), 1);
     // The next version is a binary of its own: proven, and swapped to.
-    links(&w, "web", "0.1.1", OPENS);
+    w.links_version("web", "0.1.1", OPENS);
     ticks_until_restart(&w).await;
     assert_eq!(proved(&w, "web", "0.1.1").len(), 1);
 }
