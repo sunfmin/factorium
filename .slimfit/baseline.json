@@ -933,6 +933,24 @@
       "test": "factorium::scenarios::terminals::stop_closes_the_watch_s_terminal_and_the_next_tick_starts_a_new_session",
       "hash": "4d4a06df20a223de",
       "reason": "Stop reports and closes the watch's terminal, doctor shows no watch session after, and the next tick's new session differs and is the one doctor shows; the doctor test reopens the watch terminal and never asserts these"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_gate_waiting_its_turn_keeps_its_place_while_the_landing_above_it_has_no_work_dir",
+      "hash": "e9da1a38391a7e0a",
+      "reason": "A gate waiting for a one-slot resource keeps its heavy entry and stack merge while the landing above it fails to get a work dir on every tick; the other test runs its gates at once with no resource and no failing work dir"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_without_it",
+      "hash": "84f8cf336b0b04bf",
+      "reason": "A red gate mid-stack is told only once the gates below are green, its worker goes back to work, and the landing above is merged again without it, gated again and its old gate ended; the urgent test has no red gate and no stack"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order",
+      "hash": "ad6444a77fef8519",
+      "reason": "A tick's sweep run while a stacking is still naming its work dir leaves that dir alone and the second landing stays stacked on the first's merge; no other test runs a sweep inside that window"
     }
   ],
   "kept_files": [
