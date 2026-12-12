@@ -93,9 +93,6 @@ pub struct FakeHost {
     pub missing: Mutex<Vec<String>>,
     /// Every program run, as `program args…`, oldest first.
     pub ran: Mutex<Vec<String>>,
-    /// Runs, once, as the next command is submitted, before it is decided:
-    /// what another process records between an app's read and its write.
-    pub while_submitting: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// While set, this process reads as gone too: what a later process sees
     /// of one of its runs that died.
     pub gone: Mutex<bool>,
@@ -119,7 +116,6 @@ impl FakeHost {
             reading_procs: Mutex::default(),
             missing: Mutex::default(),
             ran: Mutex::default(),
-            while_submitting: Mutex::default(),
             gone: Mutex::default(),
             utc_offset: Mutex::new(0),
             clock,
@@ -199,11 +195,7 @@ impl Host for FakeHost {
     fn home(&self) -> PathBuf {
         home(&self.root)
     }
-    /// Each command submitted asks for it first.
     fn clock(&self) -> Arc<dyn Clock> {
-        // Taken first: what it runs submits commands of its own.
-        let during = self.while_submitting.lock().unwrap().take();
-        during.into_iter().for_each(|d| d());
         self.clock.clone()
     }
     fn utc_offset(&self, _at: i64) -> i64 {

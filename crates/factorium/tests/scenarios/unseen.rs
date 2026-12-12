@@ -229,13 +229,16 @@ fn a_comment_and_a_done_at_once_never_both_pass() {
 /// comment is recorded all the same, for the next worker's brief.
 #[tokio::test]
 async fn a_comment_made_as_its_worker_leaves_is_recorded_for_the_next() {
-    let w = World::new();
+    let mut w = World::new();
     w.working(CLAUDE, "t").await;
     let (db, host) = (w.db.clone(), w.host.clone());
-    *w.host.while_submitting.lock().unwrap() = Some(Box::new(move || {
-        let left = another(&db, &host, async |app: App| app.issue_wait_for_human("web", 1, "a decision").await);
-        left.unwrap().unwrap();
-    }));
+    let once = std::sync::Once::new();
+    w.app.on_submit(move || {
+        once.call_once(|| {
+            let left = another(&db, &host, async |app: App| app.issue_wait_for_human("web", 1, "a decision").await);
+            left.unwrap().unwrap();
+        })
+    });
     let said = w.app.issue_comment("web", 1, "use v2").await.unwrap();
     assert_eq!((&said["status"], &said["delivery"]), (&"waiting_for_human".into(), &"none".into()));
     assert_eq!(w.comments("web", 1).await.len(), 1);
