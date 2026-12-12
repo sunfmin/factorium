@@ -1293,6 +1293,36 @@
       "test": "factorium::scenarios::fits::a_gate_on_the_old_truefit_contract_runs_its_narrower_check_which_doctor_names_quietly",
       "hash": "d5b73864164ccee0",
       "reason": "A redirected contract with an environment prefix must give the exact legacy object, quiet key and replacement advice absent from wrapper location checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_slow_fetch_leaves_other_lines_moving_and_its_result_is_collected_once",
+      "hash": "b4b44fac9b617217",
+      "reason": "A blocked upload-pack lets api land during web's single outstanding fetch. It checks one logged failure and recovery starting a merge on collection. A missing remote fails immediately."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_cut_whose_install_takes_ticks_finishes_beside_them_and_is_made_once_it_answers",
+      "hash": "ce45464c8f67a026",
+      "reason": "Two concurrent finishes must both survive a rejected CutMade and record once on retry. Move timing has no store fault or blocked tag."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_cut_finishing_past_its_bound_is_in_flight_for_doctor_and_no_uncut_finding",
+      "hash": "23ff4d29a486ac0f",
+      "reason": "An overdue install must suppress uncut and disappear on the first collecting tick. The two-finish store refusal requires that same tick to fail."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_pushed_promotion_keeps_its_lock_and_result_until_the_store_takes_it",
+      "hash": "1e556b283e8ab8e3",
+      "reason": "The remote already moved when the store rejects Promoted. The lock must persist until retry records that exact tip once. The normal push case requires immediate collection."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_promotion_listing_its_mutants_past_its_bound_is_in_flight_for_doctor_and_no_unpromoted_finding",
+      "hash": "24e87dc09eccb985",
+      "reason": "A paused listing past the bound suppresses unpromoted, then files an issue and clears moving. A red slow gate instead tests output retention."
     }
   ],
   "kept_files": [
