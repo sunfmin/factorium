@@ -136,12 +136,12 @@ impl<'a> Job<'a> {
 pub(crate) enum Turn {
     /// Waits for it: a CLI command.
     Wait,
-    /// Asks once and, let start, runs beside the daemon's ticks ([`App::beside`]), kept with what
-    /// it is `for` as one: the daemon's one way, so no tick waits for a run (factorium#231). With
+    /// Asks once and, let start, runs beside the daemon's ticks ([`App::beside`]), returning the
+    /// running turn to its owner. With
     /// a `key`, it keeps its place under it until a tick's [`App::asking_once`] does not ask
     /// again: a line's move. Without one, refused, it leaves the queue: idle work. One that
     /// `yields` gives way.
-    Beside { key: Option<String>, yields: bool, of: Box<dyn OnEnded> },
+    Beside { key: Option<String>, yields: bool },
 }
 
 /// What a turn answers: the job's steps ran, as a waited turn always answers; or, beside the
@@ -149,7 +149,7 @@ pub(crate) enum Turn {
 pub(crate) enum Took<T> {
     Ran(T),
     Waits,
-    Beside,
+    Beside(Box<Running>),
 }
 
 impl<T> Took<T> {
@@ -157,7 +157,7 @@ impl<T> Took<T> {
     pub(crate) fn waited(self) -> T {
         match self {
             Took::Ran(t) => t,
-            Took::Waits | Took::Beside => panic!("a waited turn runs"),
+            Took::Waits | Took::Beside(_) => panic!("a waited turn runs"),
         }
     }
 }
@@ -175,7 +175,7 @@ pub(crate) trait OnEnded: std::any::Any + Send {
 
 /// A job's steps as they ran, up to the first that failed, the host's readings at its start
 /// and its end, and when it started, on the app's clock.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Done {
     pub rans: Vec<Ran>,
     pub load: Loads,
@@ -324,8 +324,7 @@ impl App {
     }
 
     /// Runs `job` when its turn comes: how each step ran, up to the first that failed. A
-    /// [`Turn::Beside`] answers no runs: a tick's [`App::beside`] answers how it ran, with what it
-    /// is for.
+    /// [`Turn::Beside`] hands the run to its caller for a later tick to collect.
     pub(crate) async fn heavy(&self, job: Job<'_>, turn: Turn, settings: &Settings) -> Answer<Took<Done>> {
         // A waiter's own binary, noted before it waits: refused as stale, it finds what to exec (factorium#193).
         let _ = matches!(turn, Turn::Wait).then(|| self.exe());
@@ -369,7 +368,7 @@ impl App {
                 }
             }
         }
-        if let Turn::Beside { yields, of, .. } = turn {
+        if let Turn::Beside { yields, .. } = turn {
             let mut run = self.run_steps(id, &job, yields, settings);
             // Started, it is the tick's [`App::beside`]'s: no tick's asks end it.
             self.memory.lock().unwrap().queued.remove(&id);
@@ -377,8 +376,7 @@ impl App {
             if let Some(session) = run.sessions.recv().await {
                 self.submit::<NoteRun>(Runs { id, session }).await?;
             }
-            self.beside_add(Work::Heavy(Beside(run, of)));
-            return Ok(Took::Beside);
+            return Ok(Took::Beside(Box::new(run)));
         }
         if job.asker.hold_for().is_some() {
             // Granted: it is held until released, or its worker ends.
@@ -438,9 +436,29 @@ impl App {
         pick: impl Fn(&F) -> bool,
         busy: bool,
     ) -> Answer<Vec<(F, Result<Done, Ends>)>> {
-        let ended = self.beside_where(|b| b.of::<F>().is_some_and(&pick), busy, false).await?;
-        let any = |of: Box<dyn OnEnded>| -> Box<dyn std::any::Any> { of };
-        Ok(ended.into_iter().filter_map(|(of, e)| any(of).downcast::<F>().ok().map(|f| (*f, e))).collect())
+        let picked = self.beside_take::<Beside>(|b| b.of::<F>().is_some_and(&pick));
+        let (mut ended, mut picked) = (Vec::new(), picked.into_iter());
+        while let Some(mut b) = picked.next() {
+            let ready = self.ready(&mut b.0, busy).await;
+            if !matches!(ready, Ok(true)) {
+                self.beside_add(Work::Heavy(b));
+                if let Err(e) = ready {
+                    picked.for_each(|b| self.beside_add(Work::Heavy(b)));
+                    return Err(e);
+                }
+                continue;
+            }
+            let Beside(run, of) = b;
+            let any: Box<dyn std::any::Any + Send> = of;
+            match self.collect_turn(run).await {
+                Ok(done) => ended.push((*any.downcast::<F>().expect("picked by type"), done)),
+                Err(e) => {
+                    picked.for_each(|b| self.beside_add(Work::Heavy(b)));
+                    return Err(e);
+                }
+            }
+        }
+        Ok(ended)
     }
 
     /// Whether a job beside the ticks for an `F` that `pick` picks is kept, ended or not.
@@ -448,44 +466,35 @@ impl App {
         self.beside_any::<Beside>(|b| b.of::<F>().is_some_and(&pick))
     }
 
-    /// [`App::beside`] of what `pick` picks; `end`: the daemon stops or is replaced, and none may
-    /// outlive it.
-    pub(crate) async fn beside_where(
-        &self,
-        pick: impl Fn(&Beside) -> bool,
-        busy: bool,
-        end: bool,
-    ) -> Answer<Vec<(Box<dyn OnEnded>, Result<Done, Ends>)>> {
-        let picked = self.beside_take::<Beside>(pick);
-        let (mut ended, mut failed, mut picked) = (Vec::new(), None, picked.into_iter());
-        while let Some(mut b) = picked.next() {
-            let looked = self.look_at(&mut b.0, busy || end).await;
-            b.0.stop.fetch_or(end, Ordering::Relaxed);
-            if !end && (looked.is_err() || (b.0.why.is_none() && !b.0.run.is_ended())) {
-                self.beside_add(Work::Heavy(b));
-                failed = failed.or(looked.err());
-                continue;
-            }
-            let Beside(r, of) = b;
-            let (id, why, rans) = (r.id, r.why, self.ran(r).await);
-            // Failing, those not yet looked at are kept for the next tick.
-            let done = match self.ended(id, rans).await {
-                Ok(done) => done,
-                Err(e) => {
-                    picked.for_each(|b| self.beside_add(Work::Heavy(b)));
-                    return Err(e);
-                }
-            };
-            ended.push((
-                of,
-                match why {
-                    Some(w @ (Ends::Unqueued | Ends::Halted)) => Err(w),
-                    Some(w @ Ends::GaveWay) if done.rans.iter().any(|r| !r.ok) => Err(w),
-                    _ => Ok(done),
-                },
-            ));
+    /// A tick checks even a turn that still runs, to note sessions and end it when unqueued.
+    pub(crate) async fn ready(&self, r: &mut Running, busy: bool) -> Answer<bool> {
+        self.look_at(r, busy).await?;
+        Ok(r.why.is_some() || r.run.is_ended())
+    }
+
+    /// Takes a completed or interrupted turn off the queue.
+    pub(crate) async fn collect_turn(&self, r: Running) -> Answer<Result<Done, Ends>> {
+        let (id, why, rans) = (r.id, r.why, self.ran(r).await);
+        let done = self.ended(id, rans).await?;
+        Ok(match why {
+            Some(w @ (Ends::Unqueued | Ends::Halted)) => Err(w),
+            Some(w @ Ends::GaveWay) if done.rans.iter().any(|r| !r.ok) => Err(w),
+            _ => Ok(done),
+        })
+    }
+
+    pub(crate) async fn stop_turn(&self, mut r: Running) {
+        let _ = self.look_at(&mut r, true).await;
+        r.stop.store(true, Ordering::Relaxed);
+        let _ = self.collect_turn(r).await;
+    }
+
+    /// Before shutdown or exec, stop every heavy turn, including those owned by flights.
+    pub(crate) async fn stop_turns(&self) {
+        for Beside(run, _) in self.beside_take::<Beside>(|_| true) {
+            self.stop_turn(run).await;
         }
-        failed.map_or(Ok(ended), Err)
+        self.stop_flights().await;
     }
 
     /// Takes the jobs beside the ticks for an `F` that `pick` picks off the queue, as an unqueue

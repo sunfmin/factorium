@@ -62,6 +62,10 @@ async fn runs_in_one(w: &World, dir: &Path, name: &str, about: &str) {
 /// The job holding at `dir` let end, and the tick that finishes it: no work
 /// dir of the line is left. Answers that tick's lines and landings.
 async fn ends_with_none(w: &World, dir: &Path) -> Vec<Value> {
+    // Change the backend mid-job. Its work dir still belongs to the original one.
+    let remove = format!("factorium-rex worktree remove --path {}", line_dirs(w)[0].0.display());
+    w.run().settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.beside_ended()).await.expect("its steps end");
     let mut t = w.tick_alone().await;
@@ -69,6 +73,7 @@ async fn ends_with_none(w: &World, dir: &Path) -> Vec<Value> {
     // Its finish (a push, a cut's tag and install) beside the ticks, then the tick that records it.
     tokio::time::timeout(STUCK, w.app.beside_ended()).await.expect("its finish ends");
     t.then(w.tick_alone().await);
+    assert!(w.host.ran.lock().unwrap().contains(&remove), "expected {remove}");
     t.lines.into_iter().chain(t.landed).chain(t.idle).collect()
 }
 
@@ -127,10 +132,7 @@ async fn idle_work_runs_in_a_work_dir_named_for_its_checkout_removed_once_it_end
     let t = w.tick_alone().await;
     assert!(t.idle.iter().any(|v| v["idle"] == "web" && v["started"] == true), "{:?}", t.idle);
     runs_in_one(&w, &dir, "idle web", "idle work of web").await;
-    w.run().settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
-    w.host.ran.lock().unwrap().clear();
     let did = ends_with_none(&w, &dir).await;
-    assert!(w.host.ran.lock().unwrap().iter().any(|l| l.starts_with("factorium-rex worktree remove ")));
     assert!(did.iter().any(|d| d["idle"] == "web" && d["green"] == true), "{did:?}");
 }
 

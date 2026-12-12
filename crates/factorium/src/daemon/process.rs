@@ -141,7 +141,7 @@ impl App {
         if let Some(why) = gone {
             return Ok(json!({ "stopped": true, "ticks": ticks, "why": why }));
         }
-        let _ = self.beside_where(|_| true, false, true).await;
+        self.stop_turns().await;
         self.until_ended(|w| w.restart() == crate::beside::Restart::Ended).await;
         let _ = std::fs::remove_file(self.data().ticked());
         let _ = std::fs::remove_file(&pid);
@@ -224,7 +224,7 @@ impl App {
             Ok(fd) => fd,
             Err(e) => return eprintln!("restart as {}: its lock would not stay held: {e}", binary.display()),
         };
-        let _ = self.beside_where(|_| true, false, true).await;
+        self.stop_turns().await;
         let e = crate::host::procs::exec(binary, std::env::args_os().skip(1), (LOCK_FD, &fd.to_string()));
         let _ = crate::host::procs::kept_across_exec(held, false);
         eprintln!("restart as {}: {e}", binary.display());

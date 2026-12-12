@@ -33,6 +33,11 @@ impl App {
     /// Only the operator sees `daemon:none` (first) or an outage (alone).
     /// The daemon runs the watch's look and handles a failed look outside the store.
     pub async fn diagnose(&self, audience: Audience<'_>) -> Answer {
+        Ok(self.diagnose_since(audience, None).await?.expect("an unconditional diagnosis"))
+    }
+
+    /// Before the next scheduled look, stop if no wait has changed since the last one.
+    pub(crate) async fn diagnose_since(&self, audience: Audience<'_>, since: Option<i64>) -> Answer<Option<Value>> {
         let operator = !matches!(audience, Audience::Watch { .. });
         let read = async {
             let mut view = operator.then(|| json!({}));
@@ -48,11 +53,13 @@ impl App {
                     (&settings, &mut own)
                 }
             };
+            if !self.waiting_findings(f, view.as_mut(), since).await? {
+                return Ok(None);
+            }
             let load = self.load().await?;
             let checkouts = self.listed().await?;
             let w = self.state::<watch::Watches>(watch::watch_id()).await?;
 
-            self.waiting_findings(f, view.as_mut()).await?;
             let stalls = self.line_findings(&checkouts, &load.queue, s, f, view.as_mut()).await?;
             let goals = Box::pin(self.goal_findings(s, f)).await?;
             let resources = self.heavy_findings(&load, s, f).await?;
@@ -70,7 +77,7 @@ impl App {
             f.extend(sessions);
             self.memguard_findings(&load.queue, f);
 
-            let Some(mut view) = view else { return Ok(Value::Null) };
+            let Some(mut view) = view else { return Ok(Some(Value::Null)) };
             let inbox = self.inbox();
             view["goals"] = Value::Array(App::goals_view(&goals));
             view["notices"] = self.notices_view(s, &notices, &inbox);
@@ -78,13 +85,13 @@ impl App {
             view["owner_chat"] = self.chat_view(s, &chat);
             view["slow_tick"] = json!(slow);
             view["findings"] = json!(f);
-            self.operator_view(view, &load, s, &w).await
+            self.operator_view(view, &load, s, &w).await.map(Some)
         };
         // A scenario polls doctor beside a gate on one thread's stack.
         match Box::pin(read).await {
             Err(r) if operator && r.code == "store" => {
                 let found = outage::finding(&r.message, &self.data().root().display().to_string());
-                Ok(json!({ "findings": [found], "unreadable": r.to_string() }))
+                Ok(Some(json!({ "findings": [found], "unreadable": r.to_string() })))
             }
             other => other,
         }
@@ -174,7 +181,7 @@ impl App {
         let mut declared = Vec::new();
         for w in self.rows(tracker::workers(Some(worker::Status::Working), false)).await? {
             let wk = self.state::<worker::Workers>(w.worker).await?;
-            if let Some(d) = wk.declared.filter(|d| d.until >= self.now()) {
+            if let Some(d) = wk.wait.declared().filter(|d| d.until >= self.now()) {
                 let issue = format!("{}#{}", w.checkout, w.number);
                 declared.push(json!({ "worker": w.worker, "issue": issue, "why": d.why, "until": d.until }));
             }

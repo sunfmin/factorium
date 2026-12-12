@@ -15,11 +15,11 @@ use factorium_domain::bump;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{self, Daemons, Failed, NoteTick, Step, Steps, Ticked};
 use factorium_domain::issue::{Author, Edit};
-use factorium_domain::line::{Lines, Move};
+use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use factorium_domain::tracker::{self, WorkerRow};
-use factorium_domain::worker::{Of, Status as WorkerStatus, Unpark, Workers};
+use factorium_domain::worker::{Behind, Of, Status as WorkerStatus, Unpark, Waiting, Workers};
 use factum::Value;
 use serde::Serialize;
 use serde_json::json;
@@ -248,12 +248,7 @@ impl App {
     /// could not whose next try runs beside the ticks, its outcome not known yet.
     async fn failed_still(&self, now: &[Failed]) -> Vec<Failed> {
         let before = self.state::<Daemons>(daemon::daemon_id()).await.unwrap_or_default().failed;
-        let tried = |f: &Failed| match LineDir::ALL.into_iter().find(|k| k.name() == f.kind) {
-            Some(LineDir::Landing) => self.stacking(&f.checkout),
-            Some(LineDir::Promotion) => self.runs(&f.checkout, Move::Promote),
-            Some(LineDir::Cut) => self.runs(&f.checkout, Move::Cut),
-            Some(LineDir::Idle) | None => false,
-        };
+        let tried = |f: &Failed| LineDir::ALL.into_iter().any(|k| k.name() == f.kind && self.runs(&f.checkout, k));
         let same = |f: &Failed| now.iter().any(|n| (&n.checkout, &n.kind) == (&f.checkout, &f.kind));
         before.into_iter().filter(|f| !same(f) && tried(f)).chain(now.iter().cloned()).collect()
     }
@@ -448,22 +443,18 @@ impl App {
         let mut resumed = Vec::new();
         for w in live {
             let wk = self.state::<Workers>(w.worker).await?;
-            let idle = match wk.status {
-                WorkerStatus::Waiting => true,
-                WorkerStatus::Working => wk.declared.is_some() || (wk.parked && self.at_prompt(w.worker).await?),
-                _ => false,
-            };
-            if !idle {
-                continue;
-            }
-            let text = match wk.waits_on_limit() {
+            let text = match wk.wait {
                 // Its engine's limit reset: what was held for it is typed first.
-                Some(limit) if limit.until <= self.now() => {
+                Waiting::Limited { until } if until <= self.now() => {
                     "Your engine's limit reset. Pick up your issue where you left it.".to_string()
                 }
-                Some(_) => continue,
-                None if !wk.parked => continue,
-                None => {
+                Waiting::Limited { .. } | Waiting::None | Waiting::Watch | Waiting::Declared(_) => continue,
+                Waiting::Parked(Behind::Active)
+                    if wk.status != WorkerStatus::Working || !self.at_prompt(w.worker).await? =>
+                {
+                    continue;
+                }
+                Waiting::Parked(_) => {
                     let met: Option<Vec<String>> = (self.blockers(&self.issue(&w.checkout, w.number).await?).await?)
                         .into_iter()
                         .map(|w| Some(format!("{} ({})", w.on, w.met?)))

@@ -11,6 +11,7 @@
 //! red as today when it does not.
 
 use factorium_domain::checkout::Checkout;
+use factorium_domain::daemon::{Failed, Steps};
 use factorium_domain::declared::{self, Gating};
 use factorium_domain::line::{self, Lines};
 use factorium_domain::line_id;
@@ -25,11 +26,23 @@ use factorium_host::{Git, NoMerge};
 use factum::Uuid;
 use serde_json::{Value, json};
 
-use super::{Moving, Then};
 use crate::beside::{Task, Work};
-use crate::gate::Gated;
+use crate::daemon::contained;
+use crate::gate::{At, Gated};
+use crate::heavy::{Beside, OnEnded, Took};
 use crate::workdir::Dirs;
 use crate::{Answer, App, LineDir, fail};
+
+struct Landing {
+    checkout: String,
+    layer: Layer,
+}
+
+impl OnEnded for Landing {
+    fn dir(&self) -> &std::path::Path {
+        std::path::Path::new(&self.layer.dir)
+    }
+}
 
 impl App {
     /// The tick's pass over `c`'s landing stack, carried out as the stack decides it from a look
@@ -141,7 +154,7 @@ impl App {
 
     /// Whether the gate of `layer` of `checkout` runs beside the ticks.
     fn gate_runs(&self, checkout: &str, layer: &Layer) -> bool {
-        self.beside_runs::<Moving>(|m| of_layer(m, checkout, layer))
+        self.beside_runs::<Landing>(|m| of_layer(m, checkout, layer))
     }
 
     /// Starts stacking each of `stack`, a worker and the cache slot its gate takes, on top of `c`'s
@@ -223,12 +236,47 @@ impl App {
     /// the queue gives it room. One whose tree is green already is green now.
     async fn ask_gate(&self, c: &Checkout, layer: Layer, settings: &Settings) -> Answer<()> {
         let dir = std::path::PathBuf::from(&layer.dir);
-        let backend = factorium_host::opened_on(layer.backend.as_deref()).into();
         self.work_dir_asked(&dir);
-        let (checkout, rev, gating, then) = (c.name.clone(), layer.merged.clone(), Gating::Fast, Then::Land { layer });
-        self.gate_move(c, Moving { checkout, dir, backend, rev, gating, then }, (None, false), None, settings)
-            .await
-            .map(|_| ())
+        let here = self.host.git(&c.path).at(&dir);
+        let at = At::Beside { rev: &layer.merged, bound_at: None, lands: Some(layer.worker) };
+        match self.gate(&c.name, &here, at, Gating::Fast, settings).await? {
+            Took::Beside(run) => {
+                let landing = Landing { checkout: c.name.clone(), layer };
+                self.beside_add(Work::Heavy(Beside(*run, Box::new(landing))));
+            }
+            Took::Ran(gated) => {
+                let did = self.layer_gated(c, &here, &layer, gated).await;
+                let backend = factorium_host::opened_on(layer.backend.as_deref());
+                let _ = self.work_dir_done(backend, LineDir::Landing, &c.name, &dir);
+                did?;
+            }
+            Took::Waits => {}
+        }
+        Ok(())
+    }
+
+    /// Collect gates before deciding which layers can land.
+    pub(super) async fn landing_gates(&self, failed: &mut Vec<Failed>, moves: &mut Steps) -> Answer<()> {
+        for (Landing { checkout, layer }, ended) in self.beside::<Landing>(|_| true, false).await? {
+            let dir = std::path::PathBuf::from(&layer.dir);
+            let did = async {
+                let Ok(done) = ended else { return Ok(()) };
+                if self.spoilt(&dir, &done).is_some() {
+                    return Ok(());
+                }
+                let c = self.checkout(&checkout).await?;
+                let here = self.host.git(&c.path).at(&dir);
+                let gated = self.gate_ran(&checkout, &here, &layer.merged, false, declared::Kind::Fast, done).await?;
+                self.layer_gated(&c, &here, &layer, gated).await
+            }
+            .await;
+            let mut part = |p: &str| moves.ended(&format!("finishing the landing of {checkout}: {p}"), self.now());
+            part("its gate's record");
+            let backend = factorium_host::opened_on(layer.backend.as_deref());
+            let _ = self.work_dir_ending(backend, LineDir::Landing, &checkout, &dir, &mut part);
+            contained(failed, LineDir::Landing, &checkout, did)?;
+        }
+        Ok(())
     }
 
     /// Records how the gate of `layer`, in the work dir `here`, ended: green, the layer is
@@ -237,14 +285,7 @@ impl App {
     /// ran ([`App::spoilt`]), nothing is recorded: its work dir goes, and the next pass's decision
     /// lets it leave the stack, to be stacked and gated again. A layer that left the
     /// stack while its gate ran is let be ([`GreenLayer`], [`RedLayer`]).
-    pub(super) async fn layer_gated(
-        &self,
-        c: &Checkout,
-        here: &Git,
-        layer: Layer,
-        gated: Result<Gated, String>,
-    ) -> Answer<()> {
-        let Ok(gated) = gated else { return Ok(()) };
+    async fn layer_gated(&self, c: &Checkout, here: &Git, layer: &Layer, gated: Gated) -> Answer<()> {
         let (checkout, worker, merged) = (c.name.clone(), layer.worker, layer.merged.clone());
         if !gated.green {
             let why = format!("the fast gate is red on your branch merged onto the proving tip:\n{}", gated.why());
@@ -256,7 +297,7 @@ impl App {
             return self.submit::<RedLayer>(Red { checkout, worker, merged, why, kind }).await;
         }
         let commit = if layer.regenerated.is_empty() {
-            layer.merged
+            layer.merged.clone()
         } else {
             let message = format!(
                 "{}\n\nRegenerated by the fast gate on the merge, from the copy below it: {}",
@@ -297,7 +338,7 @@ impl App {
         .await?;
         for layer in leaving.layers.iter().filter(|l| !l.gated()) {
             if self.gate_runs(checkout, layer) {
-                self.unqueue_beside::<Moving>(|m| of_layer(m, checkout, layer)).await?;
+                self.unqueue_beside::<Landing>(|m| of_layer(m, checkout, layer)).await?;
             } else {
                 let backend = factorium_host::opened_on(layer.backend.as_deref());
                 let _ = self.work_dir_done(backend, LineDir::Landing, checkout, std::path::Path::new(&layer.dir));
@@ -464,9 +505,8 @@ fn merge_onto(
 }
 
 /// Whether `m` is the gate of `layer` of `checkout`.
-fn of_layer(m: &Moving, checkout: &str, layer: &Layer) -> bool {
-    m.checkout == checkout
-        && matches!(&m.then, Then::Land { layer: l } if l.worker == layer.worker && l.merged == layer.merged)
+fn of_layer(m: &Landing, checkout: &str, layer: &Layer) -> bool {
+    m.checkout == checkout && m.layer.worker == layer.worker && m.layer.merged == layer.merged
 }
 
 /// Each record of `regenerated` the merge in `here` took from the copy below keeps the verdicts

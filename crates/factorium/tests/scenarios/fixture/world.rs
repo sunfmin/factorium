@@ -345,6 +345,12 @@ impl World {
         t
     }
 
+    /// Move past each blocking wait as it begins, even when the app
+    /// holds the scenario's own thread.
+    pub fn pass_waits(&self) {
+        self.clock.on_wait(|clock, until| clock.advance(until - clock.now()));
+    }
+
     pub fn advance(&self, minutes: i64) {
         self.clock.advance(minutes * 60_000);
     }

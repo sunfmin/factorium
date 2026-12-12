@@ -184,6 +184,8 @@ fn install_bootstraps_once_launchd_has_dropped_the_agent_it_booted_out() {
     w.app.service_install().unwrap();
     // launchd still finds the booted-out agent for three prints.
     *w.host.lingers.lock().unwrap() = 3;
+    w.pass_waits();
+    let start = w.app_now();
     w.host.ran.lock().unwrap().clear();
     w.app.service_install().unwrap();
     assert!(w.host.loaded(), "loaded again");
@@ -195,7 +197,7 @@ fn install_bootstraps_once_launchd_has_dropped_the_agent_it_booted_out() {
     let after = &ran[at("launchctl bootout")..at("launchctl bootstrap")];
     let prints = after.iter().filter(|r| **r == format!("launchctl print {user}")).count();
     assert_eq!(prints, 4, "three that find it, one that does not: {ran:?}");
-    assert!(after.iter().any(|r| r.starts_with("sleep")), "it waits between prints: {ran:?}");
+    assert_eq!(w.app_now() - start, 300, "three tenths before launchd drops it");
 }
 
 #[test]
@@ -203,6 +205,8 @@ fn install_fails_naming_the_agent_launchd_never_drops_and_does_not_bootstrap() {
     let w = World::new();
     w.app.service_install().unwrap();
     *w.host.lingers.lock().unwrap() = usize::MAX;
+    w.pass_waits();
+    let start = w.app_now();
     w.host.ran.lock().unwrap().clear();
     let e = w.app.service_install().unwrap_err();
     let user = w.host.service_target("user");
@@ -211,8 +215,7 @@ fn install_fails_naming_the_agent_launchd_never_drops_and_does_not_bootstrap() {
     assert!(e.message.contains(" 10 s "), "names the bound: {e}");
     let ran = w.host.ran.lock().unwrap().clone();
     assert!(!ran.iter().any(|r| r.starts_with("launchctl bootstrap")), "{ran:?}");
-    let sleeps = ran.iter().filter(|r| r.starts_with("sleep")).count();
-    assert_eq!(sleeps, 100, "within the bound: 10 s of tenths");
+    assert_eq!(w.app_now() - start, 10_000, "within the bound");
 }
 
 #[test]

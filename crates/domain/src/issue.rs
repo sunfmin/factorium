@@ -46,7 +46,7 @@ impl Doing {
             (Status::Ready, None) => Doing::Ready,
             (Status::Ready, Some(w)) => match w.status {
                 W::Ended => Doing::Ready,
-                _ if w.parked => Doing::Parked,
+                _ if w.wait.parked() => Doing::Parked,
                 W::Landing | W::Finishing => Doing::Landing,
                 W::Working | W::Waiting => Doing::Working,
             },

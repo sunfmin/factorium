@@ -13,7 +13,7 @@ use factum::Uuid;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::heavy::{Done, Job, OnEnded, Took, Turn};
+use crate::heavy::{Done, Job, Took, Turn};
 use crate::{Answer, App, fail};
 
 /// What a gate is run on.
@@ -21,10 +21,10 @@ pub(crate) enum At<'a> {
     /// A commit of the line's clone, gated by hand: it waits its turn. `bound_at`: when the move
     /// it is for falls due however busy.
     Commit { rev: &'a str, bound_at: Option<i64> },
-    /// A commit of the line's clone the daemon gates beside its ticks, for what it is `of`, the
+    /// A commit of the line's clone the daemon gates beside its ticks, for the
     /// landing of `lands` if it is one: it asks once per tick, and the tick that finds it ended
     /// records how it ran ([`App::gate_ran`]).
-    Beside { rev: &'a str, bound_at: Option<i64>, lands: Option<Uuid>, of: Box<dyn OnEnded> },
+    Beside { rev: &'a str, bound_at: Option<i64>, lands: Option<Uuid> },
     /// A worker's worktree as it stands, waiting its turn. A dirty one is
     /// run but not recorded: its tree is no commit's.
     Worktree { worker: Uuid, number: u64 },
@@ -97,8 +97,8 @@ impl App {
         let line = |bound_at| heavy::Asker::Line { checkout: checkout_.clone(), job: gate, bound_at };
         let (job, turn) = match at {
             At::Commit { bound_at, .. } => (job(line(bound_at), gate.label(checkout)), Turn::Wait),
-            At::Beside { bound_at, lands, of, .. } => {
-                let turn = Turn::Beside { key: Some(record_key(checkout, &tree, kind)), yields: false, of };
+            At::Beside { bound_at, lands, .. } => {
+                let turn = Turn::Beside { key: Some(record_key(checkout, &tree, kind)), yields: false };
                 let asker = match lands {
                     Some(worker) => heavy::Asker::Landing { checkout: checkout_.clone(), worker, bound_at },
                     None => line(bound_at),
@@ -114,7 +114,7 @@ impl App {
         let done = match self.heavy(job, turn, settings).await? {
             Took::Ran(done) => done,
             Took::Waits => return Ok(Took::Waits),
-            Took::Beside => return Ok(Took::Beside),
+            Took::Beside(run) => return Ok(Took::Beside(run)),
         };
         self.gate_ran(checkout, here, rev, dirty, kind, done).await.map(Took::Ran)
     }

@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use factorium::LineDir;
-use factorium::host::Host;
+use factorium::host::{Clock, Host, Proc};
 use factorium_domain::line::{self, Bounds, Due, Line, LineEvent, Look, Move, NotDue};
 
 use crate::fixture::{CLAUDE, NEEDS_NEWER, World, findings, id, proved, worker, worktree};
@@ -429,11 +429,18 @@ async fn a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one
     assert_eq!(proved(&w, "web", "0.1.0").len(), 1, "not proven again");
 }
 
-/// The `sleep`s run since the cut's first `brew update`: its waits for the tap.
-fn brew_waits(w: &World) -> Vec<String> {
-    let ran = w.host.ran.lock().unwrap();
-    let from = ran.iter().position(|r| r.starts_with("brew update")).unwrap_or(ran.len());
-    ran[from..].iter().filter(|r| r.starts_with("sleep ")).cloned().collect()
+/// Pass the cut's waits for the tap, checking the backoff in seconds.
+async fn cut_after(w: &World, seconds: &[i64]) -> factorium::Tick {
+    let waits = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = waits.clone();
+    w.clock.on_wait(move |clock, until| {
+        let ms = until - clock.now();
+        record.lock().unwrap().push(ms);
+        clock.advance(ms);
+    });
+    let t = cut_one(w).await;
+    assert_eq!(*waits.lock().unwrap(), seconds.iter().map(|s| s * 1000).collect::<Vec<_>>());
+    t
 }
 
 #[tokio::test]
@@ -442,7 +449,7 @@ async fn a_cut_homebrew_does_not_link_fails_and_says_so() {
     // Homebrew's upgrade succeeds yet it stays on the old version.
     w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
     w.host.brew.lock().unwrap().stuck = true;
-    let t = cut_one(&w).await;
+    let t = cut_after(&w, &[2, 4, 8, 16, 30, 30]).await;
     let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
     let why = cut["failed"].as_str().expect("the cut fails");
     assert!(why.contains("web 0.0.9") && why.contains("not 0.1.0"), "{why}");
@@ -450,8 +457,6 @@ async fn a_cut_homebrew_does_not_link_fails_and_says_so() {
     assert!(why.contains("for 90s"), "it names the bound waited: {why}");
     let upgrades = w.host.brewed().iter().filter(|b| *b == "upgrade web").count();
     assert_eq!(upgrades, 7, "an installed formula is upgraded, with backoff, before it fails");
-    let slept = brew_waits(&w);
-    assert_eq!(slept, ["sleep 2", "sleep 4", "sleep 8", "sleep 16", "sleep 30", "sleep 30"]);
     let finding = w.findings().await[0]["what"].as_str().unwrap().to_string();
     assert!(finding.contains("cutting v0.1.0 failed") && finding.contains("not 0.1.0"), "{finding}");
     assert_eq!(t.restart, None, "the daemon does not restart onto a version it lacks");
@@ -463,12 +468,10 @@ async fn a_cut_installs_once_brew_update_sees_its_version() {
     w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
     // The tap is seconds behind: only the 3rd `brew update` sees the new formula.
     w.host.brew.lock().unwrap().behind = 2;
-    let t = cut_one(&w).await;
+    let t = cut_after(&w, &[2, 4]).await;
     assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["installed"] == "web"), "{:?}", t.lines);
     assert_eq!(w.host.brew.lock().unwrap().installed["web"], "0.1.0");
     assert_eq!(w.host.brewed().iter().filter(|b| b.starts_with("update")).count(), 3);
-    let slept = brew_waits(&w);
-    assert_eq!(slept, ["sleep 2", "sleep 4"], "it backs off between tries");
     assert!(t.lines.iter().all(|l| l["failed"].is_null()), "no CutFailed: {:?}", t.lines);
     let doctor = w.app.doctor().await.unwrap();
     assert!(!doctor.to_string().contains("cutting v0.1.0 failed"), "no CutFailed: {doctor}");
@@ -481,11 +484,10 @@ async fn a_cut_waits_for_a_homebrew_lock_another_brew_holds() {
     let w = World::new();
     w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
     w.host.brew.lock().unwrap().locked = 1;
-    let t = cut_one(&w).await;
+    let t = cut_after(&w, &[2]).await;
     assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["installed"] == "web"), "{:?}", t.lines);
     assert_eq!(w.host.brew.lock().unwrap().installed["web"], "0.1.0");
     assert_eq!(w.host.brewed().iter().filter(|b| *b == "upgrade web").count(), 2, "tried again once freed");
-    assert_eq!(brew_waits(&w), ["sleep 2"], "it backs off before trying again");
     assert!(t.lines.iter().all(|l| l["failed"].is_null()), "no CutFailed: {:?}", t.lines);
 }
 
@@ -497,11 +499,10 @@ async fn a_cut_whose_version_the_lock_holder_installs_is_made() {
         let mut brew = w.host.brew.lock().unwrap();
         (brew.locked, brew.holder_installs) = (1, true);
     }
-    let t = cut_one(&w).await;
+    let t = cut_after(&w, &[]).await;
     assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["installed"] == "web"), "{:?}", t.lines);
     assert_eq!(w.host.brew.lock().unwrap().installed["web"], "0.1.0");
     assert_eq!(w.host.brewed().iter().filter(|b| *b == "upgrade web").count(), 1, "the holder installed it");
-    assert!(brew_waits(&w).is_empty(), "nothing left to wait for");
     assert!(t.lines.iter().all(|l| l["failed"].is_null()), "no CutFailed: {:?}", t.lines);
 }
 
@@ -514,12 +515,11 @@ async fn a_cut_whose_install_brew_refuses_after_its_tag_fails_at_once_keeps_the_
     let w = World::new();
     w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
     w.host.brew.lock().unwrap().fault("upgrade-refused", true);
-    let t = cut_one(&w).await;
+    let t = cut_after(&w, &[]).await;
     let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
     let why = cut["failed"].as_str().expect("the cut fails");
     assert!(why.contains("installing web failed") && why.contains("curl"), "{why}");
     assert_eq!(w.host.brewed().iter().filter(|b| *b == "upgrade web").count(), 1, "not waited for as a lock");
-    assert!(brew_waits(&w).is_empty(), "no backoff: {:?}", brew_waits(&w));
     let tag = w.remote_tip("web", "v0.1.0^{commit}");
     assert!(w.finding("cut:web:v0.1.0").await.is_some(), "{:?}", w.findings().await);
     assert_eq!(w.host.brew.lock().unwrap().installed["web"], "0.0.9");
@@ -539,12 +539,17 @@ async fn a_cut_whose_install_brew_refuses_after_its_tag_fails_at_once_keeps_the_
 async fn a_cut_still_locked_past_the_bound_fails_naming_the_holder_and_is_cleared_once_installed_anyway() {
     let w = World::new();
     w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
-    {
-        let mut brew = w.host.brew.lock().unwrap();
-        brew.locked = u32::MAX;
-        brew.ps = "  101 /usr/sbin/sshd\n 4242 /h/homebrew/Library/Homebrew/vendor/ruby/bin/ruby brew.rb upgrade sunfmin/tap/web\n 300 vim web\n 301 /h/homebrew/bin/brew upgrade api\n".into();
-    }
-    let t = cut_one(&w).await;
+    w.host.brew.lock().unwrap().locked = u32::MAX;
+    *w.host.procs.lock().unwrap() = [
+        (101, "/usr/sbin/sshd"),
+        (4242, "/h/homebrew/Library/Homebrew/vendor/ruby/bin/ruby brew.rb upgrade sunfmin/tap/web"),
+        (300, "vim web"),
+        (301, "/h/homebrew/bin/brew upgrade api"),
+    ]
+    .into_iter()
+    .map(|(pid, command)| Proc { pid, command: command.into(), ..Proc::default() })
+    .collect();
+    let t = cut_after(&w, &[2, 4, 8, 16, 30, 30]).await;
     let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
     let why = cut["failed"].as_str().expect("the cut fails");
     assert!(why.contains("has already locked") && why.contains("still locked after 90s"), "{why}");
