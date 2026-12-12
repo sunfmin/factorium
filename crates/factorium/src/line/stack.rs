@@ -237,7 +237,7 @@ impl App {
             });
         }
         let (l, look, workers) = self.line_look(c, false, live, settings).await?;
-        let asks = l.landings(&look).unwrap_or_default();
+        let asks = l.landings(&look);
         let urgent = workers.into_iter().filter(|w| w.urgent && asks.contains(&w.worker)).map(|w| w.worker).collect();
         Ok(Seen { layers, held: l.held.is_some(), asks, urgent })
     }

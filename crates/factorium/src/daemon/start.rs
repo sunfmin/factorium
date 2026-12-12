@@ -29,7 +29,7 @@ impl App {
         let verdicts = self.verdicts(live, settings, &load.reading(), Until::Start).await?;
         let mut started = None;
         let held = match verdicts.first_start() {
-            None => verdicts.held().cloned(),
+            None => verdicts.unstarted().first().map(|r| (*r).clone()),
             Some(v) => {
                 let (checkout, number, urgent) = (&v.ready.row.checkout, v.ready.row.number, v.ready.row.urgent);
                 match self.start_worker(checkout, number, settings).await {

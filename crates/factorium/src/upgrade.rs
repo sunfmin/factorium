@@ -8,7 +8,7 @@
 //! another brew's cleanup), is installed again the next tick, on any host.
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::{self, NoteUpgrade, Upgraded};
+use factorium_domain::daemon::{self, NoteUpgrade};
 use factorium_domain::settings::{Settings, Time};
 use serde_json::{Value, json};
 
@@ -26,7 +26,7 @@ impl App {
         if let Some(Upgrading(ended)) = self.beside_collect::<Upgrading>(|_| true).pop() {
             let said = ended.result().await.unwrap_or_else(|e| Err(format!("brew panicked: {e}")));
             let failed = said.err();
-            self.submit::<NoteUpgrade>(Upgraded { failed: failed.clone() }).await?;
+            self.submit::<NoteUpgrade>(failed.clone()).await?;
             return Ok(Some(json!({ "upgraded": failed.is_none(), "failed": failed })));
         }
         if self.beside_any::<Upgrading>(|_| true) || self.draining() {
@@ -83,7 +83,7 @@ impl App {
     /// Clears a recorded upgrade failure when upgrading from the tap no longer applies.
     async fn clear_upgrade_failure(&self, stale: bool) -> Answer<Option<Value>> {
         if stale {
-            self.submit::<NoteUpgrade>(Upgraded { failed: None }).await?;
+            self.submit::<NoteUpgrade>(None::<String>).await?;
         }
         Ok(None)
     }
