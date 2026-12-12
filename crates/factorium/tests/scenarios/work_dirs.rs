@@ -257,7 +257,7 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     let taken = w.names_taken("landing-web");
     // Both are merged beside the ticks; the next tick finds web's had no work dir.
     w.tick_alone().await;
-    assert!(w.app.stackings_ended().await);
+    assert!(w.app.landing_motion(None).until_stacked().await);
     w.app.issue_add("api", "b", "body", false, &[]).await.unwrap();
     let t = w.tick_alone().await;
     let line = t.line().expect("logged");
@@ -283,7 +283,7 @@ async fn a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_name
     let (remote, away) = (w.dir.join("remotes/api.git"), w.dir.join("remotes/away.git"));
     std::fs::rename(&remote, &away).unwrap();
     for _ in 0..2 {
-        w.app.stackings_ended().await;
+        w.app.landing_motion(None).until_stacked().await;
         w.tick_alone().await;
         let keys = w.finding_keys().await;
         assert!(["failing:api", "failing:web"].iter().all(|k| keys.iter().any(|f| f == k)), "{keys:?}");

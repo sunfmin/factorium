@@ -12,10 +12,10 @@
 use factorium_domain::inbox::{self, Waiting};
 use factorium_domain::issue::IssueRef;
 use factorium_domain::issue::{self, IssueEvent, Issues};
-use factorium_domain::notice::{self, Ask, Cut, Digest, Entry, Human, Key, Notice, NoticeLog, Notices, Shown};
+use factorium_domain::notice::{self, Ask, Cut, Digest, Human, Key, Notice, NoticeLog, Notices, Shown};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when::{self, DAY};
-use factorium_domain::{decided, issue_id, tracker, watch};
+use factorium_domain::{issue_id, tracker, watch};
 use factorium_host::lightbox::{Lightbox, Unread};
 use factum::{Aggregate, By, StreamId};
 use serde_json::{Value, json};
@@ -93,17 +93,25 @@ impl App {
         }
         let slot = digest_slot(settings, now, offset);
         let cut = log.digest_due(slot).then_some(slot);
+        let mut packed = None;
         if cut.is_some() {
             let from = log.digest.map_or(slot - DAY, |c| c.until);
-            let parts = feishu::pack(self.digested(from, now).await?).len();
-            self.submit::<notice::CutDigest>(Cut { from, until: now, parts }).await?;
+            let cards = feishu::pack(self.digested(from, now).await?);
+            let parts = cards.len();
+            let digest = Cut { from, until: now, parts };
+            packed = Some((digest, cards));
+            self.submit::<notice::CutDigest>(digest).await?;
             log = self.state::<NoticeLog>(notice::notices_id()).await?;
             did.push(json!({ "digest": when::utc(now), "from": when::utc(from), "parts": parts }));
         }
         if let (Some(cut), unsent) = (log.digest, log.digest_unsent())
             && !unsent.is_empty()
         {
-            let parts = feishu::pack(self.digested(cut.from, cut.until).await?);
+            // Reuse the cards just counted if this cut won.
+            let parts = match packed {
+                Some((ours, cards)) if ours == cut => cards,
+                _ => feishu::pack(self.digested(cut.from, cut.until).await?),
+            };
             for part in unsent {
                 let entries = parts.get(part).cloned().unwrap_or_default();
                 let d = Digest { until: cut.until, part, of: cut.parts, entries };
@@ -117,13 +125,6 @@ impl App {
         self.mark_digests(&log).await?;
         self.follow_answers(feishu, settings, &log).await?;
         Ok(did)
-    }
-
-    /// The Decided records made after `from` up to `until`, as the digest lists them.
-    async fn digested(&self, from: i64, until: i64) -> Answer<Vec<Entry>> {
-        self.number_decided().await?;
-        let found = self.records().await?.into_iter().filter(|f| f.at.is_some_and(|at| at > from && at <= until));
-        Ok(found.filter_map(|f| Some(Entry::of(&f.record, f.id?, &f.checkout, f.number))).collect())
     }
 
     /// Notices, each under its key, queued for the sender beside the ticks: each sent once.
@@ -267,18 +268,6 @@ impl App {
             self.submit::<notice::QueueReplace>(notice::Show { key: key.clone(), shown }).await?;
         }
         Ok(())
-    }
-
-    /// The records of digest part `d` overruled, as [`App::overrules`] answers each.
-    pub(crate) async fn overruled_on(&self, d: &Digest) -> Answer<Vec<String>> {
-        let mut overruled = Vec::new();
-        for e in &d.entries {
-            let Some(n) = decided::parse(&e.id) else { continue };
-            if !self.overrules(n, &e.issue).await?.is_empty() {
-                overruled.push(e.id.clone());
-            }
-        }
-        Ok(overruled)
     }
 
     /// Doctor's reading of the notices: to whom, or why none is sent; how

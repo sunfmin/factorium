@@ -164,12 +164,16 @@ async fn a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_con
     let tip = w.remote_tip("web", "proving");
     // The tick that merges both beside the ticks, then the one that stacks #1 and asks its gate.
     let mut t = w.tick_alone().await;
-    assert!(bounded("their merges ending", w.app.stackings_ended()).await);
+    let motion = || w.app.landing_motion(Some("web"));
+    assert!(motion().active());
+    assert!(!w.app.landing_motion(Some("api")).active());
+    assert!(bounded("their merges ending", motion().until_stacked()).await);
     let made = w.host.backend.made.lock().unwrap().values().map(|(name, _)| name.clone()).collect::<Vec<_>>();
     assert!(!made.iter().any(|n| n.contains("web#2")), "#2's work dir ends with its merge: {made:?}");
     t.then(w.tick_alone().await);
     assert!(t.landed.is_empty(), "#1's gate runs beside, #2 merges onto the tip: {:?}", t.landed);
-    bounded("#1's gate ending", w.app.held_ended()).await;
+    assert!(motion().active());
+    bounded("#1's gate ending", motion().ended()).await;
     let t = w.tick_alone().await;
     assert!(t.landed.is_empty(), "#1's push starts: {:?}", t.landed);
     until_file(&hold.join("started")).await;
@@ -180,11 +184,13 @@ async fn a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_con
     assert_eq!(w.worker_on("web", 2).await["status"], "landing");
 
     std::fs::write(hold.join("release"), "").unwrap();
-    bounded("#1's push ending", w.app.held_ended()).await;
+    assert!(motion().active());
+    bounded("#1's push ending", motion().ended()).await;
     let t = w.tick_alone().await;
     let landed = t.landed.iter().position(|l| l["landed"] == "web#1").unwrap_or_else(|| panic!("{:?}", t.landed));
     let wk = w.worker_on("web", 2).await;
     let red = t.landed.iter().position(|l| l["worker"] == wk["worker"]).unwrap_or_else(|| panic!("{:?}", t.landed));
+    assert!(!motion().active());
     assert!(landed < red, "#1 lands, then #2 is told: {:?}", t.landed);
     assert!(t.landed[red]["red"].as_str().unwrap().contains("conflicts in: README"), "{:?}", t.landed);
 }

@@ -548,7 +548,8 @@ impl App {
                 None => true, // kept: the owner's now
                 Some(pid) if pid == me => {
                     // A stacking beside the ticks makes its landings' work dirs before a tick asks for them.
-                    used.contains(&m.path) || (m.kind == LineDir::Landing && self.stacking(&m.checkout))
+                    used.contains(&m.path)
+                        || (m.kind == LineDir::Landing && self.landing_motion(Some(&m.checkout)).active())
                 }
                 Some(pid) => self.host.alive(pid),
             };

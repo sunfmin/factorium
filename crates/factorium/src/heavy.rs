@@ -187,7 +187,7 @@ pub(crate) struct Beside(pub(crate) Running, pub(crate) Box<dyn OnEnded>);
 
 impl Beside {
     /// What it is for, if it is an `F`.
-    fn of<F: OnEnded>(&self) -> Option<&F> {
+    pub(crate) fn of<F: OnEnded>(&self) -> Option<&F> {
         (&*self.1 as &dyn std::any::Any).downcast_ref()
     }
 }

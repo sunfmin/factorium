@@ -1,0 +1,10 @@
+{
+  "tree": "0c3a4be3c109a64ea0581655632ae54593e2c1aa+05c372e06e5767dd",
+  "lines": 58,
+  "serves": "factorium#16",
+  "considered": "Use the existing issue events and sequence for all reads. Reuse the record a tap already fetched and the cards counted for a new digest. Keep issue refreshes local to numbering races.",
+  "reviewer": "agy:88928614-a0a7-41bd-be52-b05c9d02900c:default",
+  "author": "codex:ec72437f-632b-5c17-bce6-6aab14fa6afe:default",
+  "cut": "crates/factorium/src/decided.rs: in number_decided, drop optimistic f.id writes, decide::<NumberDecided> event decoding (and the IssueEvent import), raced tracking, and the now.placed slice check, and instead submit NumberDecided/PlaceNumbers and unconditionally refresh placed.keys() via collect_decided since placed is only non-empty on sweeps or repairs; fold scan_decided into records (calling self.records() in sweep_decided); inline decided_window into decided and digested; and merge the two impl App blocks.",
+  "answer": "Folded scan_decided into records and merged the App blocks. Retained the shared window to keep time boundaries and handling of undated records in one place. Refreshing every placement could parse every issue and read its history twice on the first lookup. Filling IDs in place and checking for competing writes avoids that second pass and preserves the winning numbers."
+}

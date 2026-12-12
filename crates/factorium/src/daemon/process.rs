@@ -54,6 +54,7 @@ impl App {
         let stopped = self.stop_left().await?;
         self.retire_clones()?;
         let retried = self.retry_dead_letters().await?;
+        self.sweep_decided().await?;
         Ok(
             json!({ "path": path, "missing": missing, "freed": freed, "stopped": stopped, "moved": moved, "retried": retried }),
         )

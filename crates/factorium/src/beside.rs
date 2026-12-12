@@ -239,13 +239,18 @@ impl App {
             let m = self.memory.lock().unwrap();
             m.beside.iter().filter(|w| pick(w)).filter_map(|w| w.ended().cloned()).collect()
         };
-        for mut ended in ended {
-            // Nothing is sent on it: it answers once its sender is dropped.
-            let _ = ended.changed().await;
-        }
+        wait_for(ended).await;
     }
 
     fn take_where<K: Kind>(&self, pick: impl Fn(&Work) -> bool) -> Vec<K> {
         self.memory.lock().unwrap().beside.extract_if(.., |w| pick(w)).filter_map(K::of).collect()
+    }
+}
+
+/// Wait for the tasks in one snapshot without holding the app lock.
+pub(crate) async fn wait_for(ended: impl IntoIterator<Item = watch::Receiver<()>>) {
+    for mut ended in ended {
+        // Nothing is sent on it: it answers once its sender is dropped.
+        let _ = ended.changed().await;
     }
 }

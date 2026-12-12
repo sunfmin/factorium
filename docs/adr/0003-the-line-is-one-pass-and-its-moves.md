@@ -31,7 +31,9 @@ callers needed, and two of its concepts leaked out:
 - The owner's interface is unchanged: `App::promote` and `App::cut` carry
   one move now, whatever the bound says; doctor asks `stuck_base`.
 - `line/cut.rs` holds the cut: a cut's change touches that file alone.
-  `line.rs` keeps the dispatch, landing and promotion.
+  Since ADR 0019, `crates/factorium/src/line/stack.rs` owns the landing,
+  from the waiting merge check through the gates, push and landing record.
+  `line.rs` keeps the dispatch, promotion and following the base.
 
 No test changes: the scenarios drive the tick, `promote` and `cut` as
 before, so each step is tested as it lands. The crate stays within its

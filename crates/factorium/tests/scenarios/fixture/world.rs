@@ -294,14 +294,14 @@ impl World {
     pub async fn gated(&self) {
         let t = self.tick_stacked().await;
         assert!(t.landed.is_empty(), "the landing's gate runs beside the ticks: {t:?}");
-        bounded("its gate ending", self.app.held_ended()).await;
+        bounded("its gate ending", self.app.landing_motion(None).ended()).await;
     }
 
     /// The tick that starts a landing's stacking (its merge) beside the ticks, and once that
     /// ended, the one that stacks it and asks for its gate: what they did, as one.
     pub async fn tick_stacked(&self) -> Tick {
         let mut t = self.tick_alone().await;
-        while bounded("its merge ending", self.app.stackings_ended()).await {
+        while bounded("its merge ending", self.app.landing_motion(None).until_stacked()).await {
             t.then(self.tick_alone().await);
         }
         t

@@ -546,3 +546,58 @@ async fn a_sweep_that_faults_on_an_open_issue_places_nothing() {
     let all = w.app.decided_view(false, None).await.unwrap()["decided"].clone();
     assert_eq!(all[0]["id"], "D2", "numbered once the disk takes it: {all}");
 }
+
+/// The daemon gives old records their numbers before any reader asks.
+#[tokio::test]
+async fn daemon_start_sweeps_decided_once() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.app.issue_add("web", "One", "Decided (a): first", false, &[]).await.unwrap();
+    w.app.issue_comment("web", 1, "Decided (b): second").await.unwrap();
+    w.records_as_code_before_243_wrote_them();
+    w.app.daemon_start().await.unwrap();
+    let shown = w.app.issue_show("web", 1).await.unwrap();
+    assert_eq!(shown["decided"], json!(["D1"]));
+    assert_eq!(shown["comments"][0]["decided"], "D2");
+    w.app.daemon_start().await.unwrap();
+    assert_eq!(w.recorded("NumbersGiven"), 1);
+    assert_eq!(w.recorded("DecidedNumbered"), 1);
+}
+
+/// The sequence recorded the sweep, but the issue never got its number.
+/// A restart skips the sweep and the first lookup repairs the record in place.
+#[tokio::test]
+async fn a_named_read_repairs_a_number_missed_at_start() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.app.issue_add("web", "One", "Decided (a): first", false, &[]).await.unwrap();
+    w.records_as_code_before_243_wrote_them();
+    w.disk_refuses("DecidedNumbered", true);
+    w.app.daemon_start().await.expect_err("the disk refused the number");
+    w.disk_refuses("DecidedNumbered", false);
+    w.app.daemon_start().await.unwrap();
+    assert_eq!(w.recorded("NumbersGiven"), 1);
+    w.app.issue_close("web", 1, "done").await.unwrap();
+    let one = w.app.decided_view(false, Some("D2")).await.unwrap();
+    assert_eq!(one["what"], "first");
+    assert_eq!(w.app.issue_show("web", 1).await.unwrap()["decided"], json!(["D2"]));
+    assert_eq!(w.recorded("NumbersPlaced"), 1);
+}
+
+/// Readers racing to number old records must answer with the numbers that stuck.
+#[tokio::test]
+async fn competing_decided_reads_agree_on_open_and_closed_records() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.app.issue_add("web", "Open", "Decided (a): first", false, &[]).await.unwrap();
+    w.app.issue_add("web", "Closed", "Decided (b): second", false, &[]).await.unwrap();
+    w.app.issue_close("web", 2, "done").await.unwrap();
+    w.records_as_code_before_243_wrote_them();
+    let readers = [w.run(), w.run()];
+    let answers = crate::fixture::each(readers, |app| async move { app.decided_view(false, None).await.unwrap() });
+    let settled = w.app.decided_view(false, None).await.unwrap();
+    assert_eq!(settled["decided"].as_array().unwrap().len(), 2);
+    for answer in answers {
+        assert_eq!(answer, settled);
+    }
+}
