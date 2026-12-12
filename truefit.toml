@@ -1997,7 +1997,7 @@ kept_until = "2027-01-31"
 name = "owner-chat-in-its-own-orca-terminal"
 says = "Each chat runs in an interactive Claude Code session in an Orca terminal of its own in that directory, titled `飞书 · <dir name>`, on the account stablehand picks (ADR 0009), with every setting source, as his own sessions there run."
 source = "docs/adr/0042-the-owner-s-unquoted-messages-are-answered-by-a-session-in-his-control-center.md:23"
-check = ["test an_unquoted_message_is_typed_into_a_session_in_an_orca_terminal_and_its_answer_replied"]
+check = ["test an_unquoted_message_is_typed_into_a_session_in_a_backend_terminal_and_its_answer_replied"]
 
 [[promise]]
 name = "owner-chat-prompt-waits-for-the-turn-s-end"
