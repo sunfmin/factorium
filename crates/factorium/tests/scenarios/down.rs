@@ -250,7 +250,7 @@ async fn a_gate_asking_for_a_resource_down_waits_while_its_repair_runs_and_lands
     w.kit().await;
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
     let toml = format!("[gate]\nfast = \"{gate}\"\nresources = [\"docker\"]\n");
-    w.push_by_hand("web", "proving", "factorium.toml", &toml);
+    w.land_by_hand("web", "factorium.toml", &toml);
     w.app.issue_add("web", "t1", "body", false, &[]).await.unwrap();
     // Docker is down before any gate asks for it, and nothing repairs it.
     let probed = w.tick_alone().await.probed;

@@ -16,7 +16,7 @@ async fn gates_run_at_factoriums_priority_and_a_cut_below_it() {
     let n = own_nice();
     let (gate, below) = (nice_is("-eq", n), nice_is("-gt", n));
     let toml = format!("[gate]\nfast = {gate:?}\nslow = {gate:?}\n\n[cut]\nsteps = [{below:?}]\nformula = \"web\"\n");
-    w.push_by_hand("web", "proving", "factorium.toml", &toml);
+    w.land_by_hand("web", "factorium.toml", &toml);
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;

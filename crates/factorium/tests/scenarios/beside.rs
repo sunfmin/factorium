@@ -18,7 +18,7 @@ use crate::fixture::{LOOK, STUCK, World, link_bin, until_file, worker};
 async fn declares(w: &World, dir: &Path, toml: &str) -> Value {
     w.checkout("web").await;
     w.kit().await;
-    w.push_by_hand("web", "proving", "factorium.toml", &toml.replace("{long}", &w.holds(dir)));
+    w.land_by_hand("web", "factorium.toml", &toml.replace("{long}", &w.holds(dir)));
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     let one = worker(&w.app).await;

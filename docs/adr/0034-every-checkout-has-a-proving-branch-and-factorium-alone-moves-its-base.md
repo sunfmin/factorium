@@ -27,16 +27,17 @@ else moves is a base no gate has passed.
   Only a merge that conflicts (outside `[gate] regenerated`, taken from
   proving's copy as a landing's are) or whose gate is red turns promotion
   red, nothing pushed, and stays red until proving moves.
-- A moved base is something to promote on its own: with nothing landed on
-  proving since the last promotion, it is merged, gated and promoted all the
-  same, due at once, busy or not, and its merge is owed a cut as a landing
-  promoted is. The daemon fetches a checkout with nothing else to do once a
-  minute, so it sees the move without anyone running `promote`.
-- The promotion records its merge on the line before it pushes proving to
-  it. Proving holding that merge, until a promotion is recorded, is a base
-  moved still: a promotion whose proving push took the merge and whose base
-  push did not (the network, a lost answer, a process dead) is promoted
-  again, and its merge is owed its cut, with nothing landed since.
+- With no local landing, a moved base or proving ahead of the base is due
+  at once, even when busy. This includes direct pushes to proving and a
+  checkout moved from another host. The daemon fetches quiet checkouts
+  once a minute and checks [mutants](0006-mutants-are-owed-at-promotion.md)
+  before gating. Both the daemon and `factorium promote` run the fast gate
+  then the slow steps on a tip without a green landing. A red tip waits for
+  proving to move or a retry by hand.
+- Either promotion owes a cut. Before pushing, the line records the outside
+  tip or merge. If proving holds it but the promotion went unrecorded,
+  promotion stays due even with both branches level. A lost reply to either
+  push cannot lose the cut. Later landings wait for their own promotion.
 
 ## Consequences
 
@@ -44,7 +45,5 @@ else moves is a base no gate has passed.
 - The outside commits stay in the base's history, and reach it only through
   the gates; before, each outside move cost a merge issue and a worker's attempt.
 - Model: `MoveOutside`, `PromMerge`, `PromMerging` and `PromProving` in `models/Line.tla`, held by `OutsideKept`, `BaseBehindProving` and `OutsideCut`.
-- Scenarios: `a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted`,
-  `a_base_moved_outside_that_does_not_merge_into_proving_turns_promotion_red_and_stays` and
-  `a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red`, and the
-  `a_base_moved_outside_with_nothing_landed_*` ones, in `crates/factorium/tests/scenarios/line.rs`.
+- The `a_base_moved_outside_*` and `proving_ahead_*` scenarios in
+  `crates/factorium/tests/scenarios/line.rs` cover both branches.

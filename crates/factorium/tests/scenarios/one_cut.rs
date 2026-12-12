@@ -28,7 +28,7 @@ async fn cut_by_hand_while_the_daemons_cut_runs_is_refused_and_one_version_commi
     let dir = w.dir.join("long");
     w.checkout("web").await;
     w.kit().await;
-    w.push_by_hand("web", "proving", "factorium.toml", &holding_cut(&w, &dir));
+    w.land_by_hand("web", "factorium.toml", &holding_cut(&w, &dir));
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     w.done(&worker(&w.app).await, "a", "x").await;

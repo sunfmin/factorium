@@ -421,7 +421,7 @@ async fn line_idle_and_program_jobs_run_through_the_backend_while_worker_command
         "[cut]\nsteps = [\"echo $FACTORIUM_VERSION > VERSION\"]\nformula = \"web\"\n\n",
         "[idle]\nsteps = [\"echo idle-ok\"]\nevery = 3600\nlimit = 60\n",
     );
-    w.push_by_hand("web", "proving", "factorium.toml", toml);
+    w.land_by_hand("web", "factorium.toml", toml);
     w.app.issue_add("web", "work", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = worker(&w.app).await;

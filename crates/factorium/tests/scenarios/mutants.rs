@@ -39,6 +39,24 @@ async fn shown(w: &World, n: u64) -> Value {
     w.app.issue_show("web", n).await.unwrap()
 }
 
+#[tokio::test]
+async fn proving_ahead_with_nothing_landed_waits_for_its_mutants_before_gating() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let main = w.remote_tip("web", "main");
+    w.push_by_hand("web", "proving", "slimfit.toml", HELD);
+    let tip = w.remote_tip("web", "proving");
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&main, 3, &[]));
+    let t = w.tick().await;
+    let filed = t.lines.iter().find(|l| l["mutants"] == "web#1").unwrap_or_else(|| panic!("{:?}", t.lines));
+    assert_eq!(filed["range"], format!("{main}..{tip}"));
+    assert_eq!(shown(&w, 1).await["tasks"][0]["kind"], "promotion-mutants");
+    assert!(w.host.ran.lock().unwrap().iter().any(|r| r.contains("--mutants --target origin/main")));
+    assert_eq!(w.remote_tip("web", "main"), main);
+    assert!(!w.data().gate_outputs("web").exists());
+}
+
 /// By hand the promotion waits for the listing, then goes on even when the range owes a record.
 #[tokio::test]
 async fn promote_by_hand_lists_the_range_and_goes_on_past_what_it_owes() {
