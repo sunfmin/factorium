@@ -22,7 +22,7 @@ const ON: Harness = Harness::ClaudeCode;
 
 /// Each card delivered, oldest first, as its message_id and its JSON.
 fn cards(w: &World) -> Vec<(String, String)> {
-    let shown = w.host.lark.lock().unwrap().shown.clone();
+    let shown = w.host.programs.lark.lock().unwrap().shown.clone();
     shown.into_iter().map(|(id, c)| (id, c.to_string())).collect()
 }
 

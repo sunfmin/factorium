@@ -16,7 +16,6 @@ mod heavy;
 mod hosts;
 mod kept_trace;
 mod line_trace;
-mod log;
 mod read;
 mod said;
 mod sessions;
@@ -24,7 +23,7 @@ mod steps;
 mod trace;
 mod world;
 
-pub use fakes::*;
+pub use fakes::{FakeHost, backend::*, brew::link_bin, lark::OWNER};
 pub use feishu::*;
 pub use heavy::*;
 pub use kept_trace::*;

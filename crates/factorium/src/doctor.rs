@@ -98,7 +98,7 @@ impl App {
     /// the question its body asks, why, when it started waiting and who left
     /// it so.
     async fn asks(&self) -> Answer<Vec<Value>> {
-        let asks = self.ask_notices().await?.into_iter().map(|a| {
+        let asks = self.ask_notices(&mut Default::default()).await?.into_iter().map(|a| {
             json!({
                 "issue": a.issue,
                 "title": a.title,

@@ -23,7 +23,7 @@ pub(crate) fn this_machine() -> String {
 fn bound(w: &World, name: &str) -> std::path::PathBuf {
     let home = w.host.home().join("logins").join(name);
     std::fs::create_dir_all(&home).unwrap();
-    w.host.stablehand.lock().unwrap().bound(name, "codex", &this_machine(), &home);
+    w.host.programs.stablehand.lock().unwrap().bound(name, "codex", &this_machine(), &home);
     home
 }
 
@@ -40,16 +40,16 @@ async fn a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_an
     let w = World::on("it's a dir $HOME/factorium.db");
     // A secret a shell would split, expand or end a quote in: one value all the same.
     let secret = "sk-ant-it's $HOME `x` \"very\" secret";
-    w.host.stablehand.lock().unwrap().portable("team", "claude-code", secret);
+    w.host.programs.stablehand.lock().unwrap().portable("team", "claude-code", secret);
     w.checkout("web").await;
     w.kit().await;
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let secrets = w.data().secrets();
-    *w.host.backend.refuse_open.lock().unwrap() = true;
+    *w.host.programs.backend.refuse_open.lock().unwrap() = true;
     let refused = w.app.tick().await.unwrap_err();
     assert!(refused.message.contains("terminal open: terminal open refused"), "not the kit's: {refused:?}");
     assert_eq!(std::fs::read_dir(&secrets).unwrap().count(), 0, "a terminal that never opened leaves no secret");
-    *w.host.backend.refuse_open.lock().unwrap() = false;
+    *w.host.programs.backend.refuse_open.lock().unwrap() = false;
     w.tick().await;
     let wk = worker(&w.app).await;
     assert_eq!(wk["account"], "team");
@@ -82,7 +82,7 @@ async fn a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_an
 async fn stablehand_is_told_the_sessions_factorium_runs_on_each_account_and_a_full_one_takes_no_more() {
     let w = World::new();
     {
-        let mut books = w.host.stablehand.lock().unwrap();
+        let mut books = w.host.programs.stablehand.lock().unwrap();
         books.portable("team", "claude-code", "sk-1");
         books.accounts.get_mut("team").unwrap().sessions = Some(1);
     }
@@ -152,7 +152,7 @@ async fn a_worker_s_turn_is_read_where_its_session_started_though_stablehand_fai
     let brief = w.data().brief("web-1-1");
     assert_eq!(w.recorded_home(Harness::Codex, &brief.to_string_lossy()), home, "its start recorded its home");
 
-    w.host.stablehand.lock().unwrap().fault = Some("its books are of a schema it cannot read".into());
+    w.host.programs.stablehand.lock().unwrap().fault = Some("its books are of a schema it cannot read".into());
     let cwd = wk["worktree"].as_str().unwrap();
     write_session(&w, Harness::Codex, cwd, true, (w.app_now() / 1000) as u64);
     let asked_before = asked(&w).len();
@@ -187,7 +187,7 @@ async fn a_used_up_account_is_told_to_stablehand_and_no_worker_starts_on_it_unti
     w.advance(120);
     assert!(w.tick().await.started.is_none(), "still at its limit");
     assert_eq!(w.app.accounts().await.unwrap()[0]["pace"], "used_up");
-    w.host.stablehand.lock().unwrap().read("night");
+    w.host.programs.stablehand.lock().unwrap().read("night");
     assert!(w.tick().await.started.is_some(), "read again, it takes a session");
     let issue = w.app.issue_show("web", 1).await.unwrap();
     assert_ne!(issue["worker"], wk["worker"], "its issue starts again, on a new worker");
@@ -198,7 +198,7 @@ async fn an_engine_s_limit_with_its_reset_is_told_to_stablehand_with_that_time()
     let w = World::new();
     let home = w.host.home().join("logins/sky");
     std::fs::create_dir_all(&home).unwrap();
-    w.host.stablehand.lock().unwrap().bound("sky", "agy", &this_machine(), &home);
+    w.host.programs.stablehand.lock().unwrap().bound("sky", "agy", &this_machine(), &home);
     let wk = w.working("agy=agy", "t").await;
     assert_eq!(wk["account"], "sky");
     w.set_screen(
@@ -210,7 +210,7 @@ async fn an_engine_s_limit_with_its_reset_is_told_to_stablehand_with_that_time()
     assert_eq!(t.seen[0]["limited"], until, "{t:?}");
     let at = factorium_domain::when::utc(until + 999);
     assert!(asked(&w).contains(&format!("limit sky --resets-at {at}")), "{:?}", asked(&w));
-    assert_eq!(w.host.stablehand.lock().unwrap().limits["sky"], Some(until / 1000 * 1000));
+    assert_eq!(w.host.programs.stablehand.lock().unwrap().limits["sky"], Some(until / 1000 * 1000));
 }
 
 /// agy 1.5.17's quota of its Claude-and-GPT group, as a horizon-labs
@@ -222,7 +222,7 @@ async fn agy_s_third_party_quota_books_its_account_s_claude_and_gpt_window_and_i
     let w = World::new();
     let home = w.host.home().join("logins/sky");
     std::fs::create_dir_all(&home).unwrap();
-    w.host.stablehand.lock().unwrap().bound("sky", "agy", &this_machine(), &home);
+    w.host.programs.stablehand.lock().unwrap().bound("sky", "agy", &this_machine(), &home);
     let wk = w.working("agy=agy", "t").await;
     w.set_screen(
         wk["terminal"].as_str().unwrap(),
@@ -253,7 +253,7 @@ async fn a_limit_stablehand_cannot_take_is_said_and_the_worker_still_ends() {
     let w = World::new();
     bound(&w, "night");
     let wk = w.working("codex=codex", "t").await;
-    w.host.stablehand.lock().unwrap().accounts.remove("night");
+    w.host.programs.stablehand.lock().unwrap().accounts.remove("night");
     w.set_screen(
         wk["terminal"].as_str().unwrap(),
         &["■ You've hit your usage limit reached.", "Increase your limits to continue using Codex."],
@@ -272,7 +272,7 @@ async fn a_limit_stablehand_refuses_to_book_is_said_the_worker_ends_and_its_issu
     let w = World::new();
     bound(&w, "night");
     let wk = w.working("codex=codex", "t").await;
-    w.host.stablehand.lock().unwrap().fault("limit-refused", true);
+    w.host.programs.fault("limit-refused", true);
     w.set_screen(
         wk["terminal"].as_str().unwrap(),
         &["■ You've hit your usage limit reached.", "Increase your limits to continue using Codex."],
@@ -283,7 +283,7 @@ async fn a_limit_stablehand_refuses_to_book_is_said_the_worker_ends_and_its_issu
     assert!(unbooked.contains("stablehand limit night") && unbooked.contains("Permission denied"), "{t:?}");
     assert!(unbooked.ends_with("(fault)"), "{t:?}");
     assert!(crate::fixture::closed(&w.app, wk["terminal"].as_str().unwrap()).await, "its terminal is closed");
-    assert!(w.host.stablehand.lock().unwrap().limits.is_empty(), "no limit booked");
+    assert!(w.host.programs.stablehand.lock().unwrap().limits.is_empty(), "no limit booked");
     // Unlike a limit booked (no start until stablehand lifts it), the same
     // tick starts the issue again on the account it was never told of.
     assert!(t.started.is_some() && t.held.is_none(), "the account is picked again: {t:?}");
@@ -298,7 +298,7 @@ async fn an_account_stablehand_does_not_keep_or_no_session_may_start_on_here_is_
     w.checkout("web").await;
     w.kit().await;
     {
-        let mut books = w.host.stablehand.lock().unwrap();
+        let mut books = w.host.programs.stablehand.lock().unwrap();
         books.bound("away", "codex", "some-other-mac", std::path::Path::new("/nowhere"));
         books.portable("out", "claude-code", "sk-1");
         books.accounts.get_mut("out").unwrap().logged_in = false;
@@ -319,7 +319,7 @@ async fn without_stablehand_a_worker_starts_on_claude_code_alone_on_the_host_s_o
     // Not found, and found but answering a fault: the same fallback.
     for broken in ["missing", "fault"] {
         let w = World::new();
-        w.host.stablehand.lock().unwrap().portable("team", "claude-code", "sk-1");
+        w.host.programs.stablehand.lock().unwrap().portable("team", "claude-code", "sk-1");
         w.checkout("web").await;
         // codex first: without stablehand no account of it, nor its windows, is known.
         w.kit_of(&["codex=codex", CLAUDE]).await;
@@ -327,7 +327,10 @@ async fn without_stablehand_a_worker_starts_on_claude_code_alone_on_the_host_s_o
         w.stablehand_commands(&["claude-code=claude --kept"]);
         match broken {
             "missing" => w.host.missing.lock().unwrap().push("stablehand".into()),
-            _ => w.host.stablehand.lock().unwrap().fault = Some("its books are of a schema it cannot read".into()),
+            _ => {
+                w.host.programs.stablehand.lock().unwrap().fault =
+                    Some("its books are of a schema it cannot read".into())
+            }
         }
         w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
         let found = w.finding("stablehand").await.unwrap_or_else(|| panic!("{broken}: a finding"));
@@ -348,7 +351,7 @@ async fn without_stablehand_a_worker_starts_on_claude_code_alone_on_the_host_s_o
 
         // stablehand answers again: starts go through it, and the finding is gone.
         w.host.missing.lock().unwrap().clear();
-        w.host.stablehand.lock().unwrap().fault = None;
+        w.host.programs.stablehand.lock().unwrap().fault = None;
         assert!(w.finding("stablehand").await.is_none(), "{broken}");
         w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
         assert!(w.tick().await.started.is_some());
@@ -361,7 +364,7 @@ async fn without_stablehand_a_worker_starts_on_claude_code_alone_on_the_host_s_o
 #[tokio::test]
 async fn factorium_accounts_answers_stablehand_s_status() {
     let w = World::new();
-    w.host.stablehand.lock().unwrap().portable("team", "claude-code", "sk-ant-very-secret");
+    w.host.programs.stablehand.lock().unwrap().portable("team", "claude-code", "sk-ant-very-secret");
     bound(&w, "night");
     let accounts = w.app.accounts().await.unwrap();
     let names: Vec<_> = accounts.as_array().unwrap().iter().map(|a| a["name"].clone()).collect();
@@ -373,12 +376,12 @@ async fn factorium_accounts_answers_stablehand_s_status() {
 #[tokio::test]
 async fn the_watch_starts_on_its_account_s_secret() {
     let w = World::new();
-    w.host.stablehand.lock().unwrap().portable("team", "claude-code", "sk-ant-very-secret");
+    w.host.programs.stablehand.lock().unwrap().portable("team", "claude-code", "sk-ant-very-secret");
     let wk = w.working(CLAUDE, "t").await;
     w.app.worker_escalate(crate::fixture::id(&wk), "which API version?").await.unwrap();
     w.advance(5);
     w.tick().await;
-    let t = w.host.backend.terminals.lock().unwrap();
+    let t = w.host.programs.backend.terminals.lock().unwrap();
     let watch = t.values().find(|t| t.title == "factorium watch").expect("the watch's terminal");
     let reads = watch.line.starts_with(". ") && watch.line.contains(&format!("{}/", w.data().secrets().display()));
     assert!(reads && !watch.line.contains("sk-ant"), "it reads its secret from a file first");
@@ -393,7 +396,7 @@ async fn an_account_s_login_file_takes_the_place_of_the_host_user_s_link_that_wo
     std::fs::create_dir_all(&own).unwrap();
     let account = w.host.home().join("logins/moon");
     std::fs::create_dir_all(&account).unwrap();
-    w.host.stablehand.lock().unwrap().bound("moon", "kimi", &this_machine(), &account);
+    w.host.programs.stablehand.lock().unwrap().bound("moon", "kimi", &this_machine(), &account);
     let wk = w.working("kimi=kimi", "t").await;
     assert_eq!(wk["account"], "moon");
     let home = w.data().kept_on("kimi", "moon");
@@ -415,7 +418,7 @@ async fn an_account_s_login_file_takes_the_place_of_the_host_user_s_link_that_wo
 async fn a_bound_claude_code_worker_is_read_where_its_session_runs_and_a_restart_the_backend_did_not_see_resumes_it() {
     let w = World::new();
     let home = w.host.home().join(".claude");
-    w.host.stablehand.lock().unwrap().bound("claude-code-2", "claude-code", &this_machine(), &home);
+    w.host.programs.stablehand.lock().unwrap().bound("claude-code-2", "claude-code", &this_machine(), &home);
     let wk = w.working(CLAUDE, "t").await;
     assert_eq!(wk["account"], "claude-code-2");
     w.app.worker_escalate(crate::fixture::id(&wk), "stuck").await.unwrap();
@@ -443,7 +446,7 @@ async fn a_bound_claude_code_worker_is_read_where_its_session_runs_and_a_restart
 async fn claude_code_s_usage_limit_dialog_books_its_account_until_its_reset_and_its_issue_moves_on() {
     let w = World::tokyo();
     for name in ["a-nate", "b-jp"] {
-        w.host.stablehand.lock().unwrap().portable(name, "claude-code", &format!("sk-{name}"));
+        w.host.programs.stablehand.lock().unwrap().portable(name, "claude-code", &format!("sk-{name}"));
     }
     let wk = w.working(CLAUDE, "t").await;
     assert_eq!(wk["account"], "a-nate");
@@ -465,7 +468,7 @@ async fn claude_code_s_usage_limit_dialog_books_its_account_until_its_reset_and_
     assert!(crate::fixture::closed(&w.app, terminal).await, "its terminal is closed");
     // The world's clock reads 2027-01-15T17:00+09:00: the reset is the next morning's.
     assert!(asked(&w).contains(&"limit a-nate --resets-at 2027-01-15T21:00:00Z".to_string()), "{:?}", asked(&w));
-    assert_eq!(w.host.stablehand.lock().unwrap().limits["a-nate"], Some(1_800_046_800_000));
+    assert_eq!(w.host.programs.stablehand.lock().unwrap().limits["a-nate"], Some(1_800_046_800_000));
     assert!(t.started.is_some(), "{t:?}");
     let next = worker(&w.app).await;
     assert_eq!(next["account"], "b-jp", "the limited account takes no session: {next}");

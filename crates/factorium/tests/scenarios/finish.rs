@@ -39,7 +39,7 @@ async fn a_cut_whose_install_takes_ticks_finishes_beside_them_and_is_made_once_i
     w.installed("web");
     // `brew upgrade` runs until the scenario lets it end.
     let (hook, mut starts, end) = paused();
-    *w.host.while_upgrading.lock().unwrap() = Some(hook);
+    w.host.programs.brew.lock().unwrap().during = Some(hook);
     let wk = w.working(CLAUDE, "a").await;
     w.done(&wk, "a", "x").await;
     let cut = |t: &Tick, name: &str| t.lines.iter().find(|l| l["cut"] == name).cloned();
@@ -182,10 +182,10 @@ async fn a_promotion_listing_its_mutants_past_its_bound_is_in_flight_for_doctor_
     let main = w.remote_tip("web", "main");
     let landing = serde_json::json!({ "target": "origin/main", "from": main, "lines": 3, "records": [] });
     let listing = serde_json::json!({ "landing": landing, "candidates": { "rust": [] }, "next": "" });
-    w.host.slimfit.lock().unwrap().insert("check".into(), listing.to_string());
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing.to_string());
     // slimfit's listing runs until the scenario lets it end.
     let (hook, mut starts, end) = paused();
-    *w.host.while_listing.lock().unwrap() = Some(hook);
+    w.host.programs.slimfit.lock().unwrap().during = Some(hook);
     let held = "[[suite]]\nname = \"rust\"\npreset = \"rust\"\n\n[check]\nmutants_target = \"origin/main\"\n";
     w.done(&wk, "slimfit.toml", held).await;
     ticks_until(&w, "its listing starting", |_| starts.try_recv().is_ok()).await;
@@ -205,7 +205,7 @@ async fn a_cut_finishing_past_its_bound_is_in_flight_for_doctor_and_no_uncut_fin
     let w = World::new();
     w.installed("web");
     let (hook, mut starts, end) = paused();
-    *w.host.while_upgrading.lock().unwrap() = Some(hook);
+    w.host.programs.brew.lock().unwrap().during = Some(hook);
     let wk = w.working(CLAUDE, "a").await;
     w.done(&wk, "a", "x").await;
     ticks_until(&w, "the cut's install starting", |_| starts.try_recv().is_ok()).await;

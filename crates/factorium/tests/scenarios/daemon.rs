@@ -10,7 +10,7 @@ use factorium::{Answer, Tick};
 use factorium_domain::daemon::{Daemon, DaemonEvent, Daemons, Probe, Refused, SlowTick, Step, Steps, down, slow};
 use factum::Aggregate;
 
-use crate::fixture::{CLAUDE, LOOK, NEEDS_NEWER, OPENS, OPENS_ONCE, World, bounded, program};
+use crate::fixture::{BackendCall, CLAUDE, LOOK, NEEDS_NEWER, OPENS, OPENS_ONCE, World, bounded, program};
 
 #[tokio::test]
 async fn ticks_failing_in_a_row_past_the_bound_are_a_finding_and_a_round() {
@@ -99,10 +99,10 @@ async fn the_service_is_installed_for_launchd_and_stop_unloads_it() {
     // Installed again: the loaded one is replaced, and one a desktop login
     // loaded into the GUI domain goes.
     let gui = w.host.service_target("gui");
-    w.host.service.lock().unwrap().push(gui.clone());
+    w.host.programs.launchd.lock().unwrap().service.push(gui.clone());
     w.app.service_install().unwrap();
     assert!(w.host.loaded());
-    assert!(!w.host.service.lock().unwrap().contains(&gui), "no second daemon in gui/<uid>");
+    assert!(!w.host.programs.launchd.lock().unwrap().service.contains(&gui), "no second daemon in gui/<uid>");
 
     let stopped = w.app.stop().await.unwrap();
     assert_eq!(stopped["service"], "com.github.sunfmin.factorium", "{stopped}");
@@ -132,7 +132,7 @@ async fn a_command_loads_the_installed_service_launchd_lost_unless_it_was_stoppe
     w.app.service_install().unwrap();
     assert_eq!(w.app.service_revive().unwrap(), None, "loaded: nothing to load");
 
-    w.host.service.lock().unwrap().clear(); // the machine rebooted
+    w.host.programs.launchd.lock().unwrap().service.clear(); // the machine rebooted
     let user = w.host.service_target("user");
     assert_eq!(w.app.service_revive().unwrap(), Some(user.clone()));
     assert!(w.host.loaded(), "loaded again");
@@ -140,14 +140,14 @@ async fn a_command_loads_the_installed_service_launchd_lost_unless_it_was_stoppe
     w.app.stop().await.unwrap();
     assert_eq!(w.app.service_revive().unwrap(), None, "stopped on purpose");
     assert!(!w.host.loaded());
-    w.host.service.lock().unwrap().clear();
+    w.host.programs.launchd.lock().unwrap().service.clear();
     assert_eq!(w.app.service_revive().unwrap(), None, "stopped, and rebooted since");
 
     w.app.service_install().unwrap();
-    w.host.service.lock().unwrap().clear();
+    w.host.programs.launchd.lock().unwrap().service.clear();
     assert_eq!(w.app.service_revive().unwrap(), Some(user), "install undid the stop");
 
-    w.host.service.lock().unwrap().clear();
+    w.host.programs.launchd.lock().unwrap().service.clear();
     w.host.missing.lock().unwrap().push("launchctl".into());
     let e = w.app.service_revive().unwrap_err();
     assert_eq!(e.code, "launchctl", "{e}");
@@ -164,7 +164,7 @@ fn an_install_whose_bootstrap_launchd_refuses_keeps_the_new_file_and_a_command_l
     let file = w.dir.join("home/Library/LaunchAgents/com.github.sunfmin.factorium.plist");
     std::fs::write(&file, "an older definition").unwrap();
 
-    w.host.launchctl_fault("bootstrap-refused", true);
+    w.host.programs.fault("bootstrap-refused", true);
     let e = w.app.service_install().unwrap_err();
     assert_eq!(e.code, "launchctl", "{e}");
     assert!(e.message.contains("Input/output error"), "launchctl's words: {e}");
@@ -173,7 +173,7 @@ fn an_install_whose_bootstrap_launchd_refuses_keeps_the_new_file_and_a_command_l
     assert!(plist.contains(&format!("<string>{}</string>", w.db.display())), "the new definition: {plist}");
     assert!(w.app.service_revive().is_err(), "launchd still refuses it");
 
-    w.host.launchctl_fault("bootstrap-refused", false);
+    w.host.programs.fault("bootstrap-refused", false);
     assert_eq!(w.app.service_revive().unwrap(), Some(w.host.service_target("user")));
     assert!(w.host.loaded(), "loaded from the file the install wrote");
 }
@@ -183,7 +183,7 @@ fn install_bootstraps_once_launchd_has_dropped_the_agent_it_booted_out() {
     let w = World::new();
     w.app.service_install().unwrap();
     // launchd still finds the booted-out agent for three prints.
-    *w.host.lingers.lock().unwrap() = 3;
+    w.host.programs.launchd.lock().unwrap().lingers = 3;
     w.pass_waits();
     let start = w.app_now();
     w.host.ran.lock().unwrap().clear();
@@ -204,7 +204,7 @@ fn install_bootstraps_once_launchd_has_dropped_the_agent_it_booted_out() {
 fn install_fails_naming_the_agent_launchd_never_drops_and_does_not_bootstrap() {
     let w = World::new();
     w.app.service_install().unwrap();
-    *w.host.lingers.lock().unwrap() = usize::MAX;
+    w.host.programs.launchd.lock().unwrap().lingers = usize::MAX;
     w.pass_waits();
     let start = w.app_now();
     w.host.ran.lock().unwrap().clear();
@@ -684,7 +684,7 @@ async fn a_tick_names_each_fetch_of_a_line_with_work_and_each_slow_move() {
     assert!(t.fetched.is_empty() && t.moves.is_empty(), "no line has work: {:?} {:?}", t.fetched, t.moves);
     // The landing's tick ends the worker: its terminal's close takes 2 s.
     let clock = w.clock.clone();
-    *w.host.backend.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| clock.advance(2_000)));
+    w.host.programs.backend.on(BackendCall::Close, move |_: &str| clock.advance(2_000));
     w.done(&wk, "a.txt", "a\n").await;
     let t = w.tick().await;
     assert!(!t.landed.is_empty(), "{t:?}");
@@ -708,11 +708,11 @@ async fn a_tick_past_half_the_hang_bound_is_a_finding_naming_its_longest_step() 
         async move {
             // The landing's tick ends the worker: its terminal's close takes 70 s.
             let clock = w.clock.clone();
-            *w.host.backend.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| clock.advance(70_000)));
+            w.host.programs.backend.on(BackendCall::Close, move |_: &str| clock.advance(70_000));
             w.done(&wk, file, "a\n").await;
             let t = w.tick().await;
             assert!(!t.landed.is_empty(), "{t:?}");
-            *w.host.backend.while_closing.lock().unwrap() = None;
+            w.host.programs.backend.off(BackendCall::Close);
         }
     };
     slow_tick(wk, "a.txt").await;
@@ -765,7 +765,7 @@ async fn a_slow_tick_whose_pass_fails_names_the_step_it_failed_in_and_its_error(
     // The landing's tick ends the worker: its terminal's close takes 70 s, and then
     // the disk refuses to record it landed.
     let clock = w.clock.clone();
-    *w.host.backend.while_closing.lock().unwrap() = Some(Box::new(move |_: &str| clock.advance(70_000)));
+    w.host.programs.backend.on(BackendCall::Close, move |_: &str| clock.advance(70_000));
     w.disk_refuses("WorkerLanded", true);
     let failed = w.app.tick().await.expect_err("the landing cannot be recorded");
     assert!(failed.to_string().contains("disk I/O error"), "{failed}");
@@ -928,7 +928,7 @@ async fn watching_ten_workers_whose_screens_the_backend_reads_slowly_takes_one_r
         // Its harness went back to the shell, long enough ago to be a verdict.
         w.set_screen(&handle, &[SHELL]);
         let read = if n == 10 { READ_WAIT * 4 } else { Duration::from_secs(1) };
-        w.host.backend.terminals.lock().unwrap().get_mut(&handle).unwrap().reads_take = Some(read);
+        w.host.programs.backend.terminals.lock().unwrap().get_mut(&handle).unwrap().reads_take = Some(read);
         workers.push((id(&wk), handle));
     }
     w.advance(6);
@@ -946,7 +946,7 @@ async fn watching_ten_workers_whose_screens_the_backend_reads_slowly_takes_one_r
     assert!(seen.iter().all(|s| s["waits"].as_str().unwrap().contains("not up 6 min")), "{seen:?}");
 
     // Read in time again, it is judged as the others were.
-    w.host.backend.terminals.lock().unwrap().get_mut(&workers[9].1).unwrap().reads_take = None;
+    w.host.programs.backend.terminals.lock().unwrap().get_mut(&workers[9].1).unwrap().reads_take = None;
     let seen = w.tick_alone().await.seen;
     assert_eq!(seen.iter().map(|s| s["worker"].clone()).collect::<Vec<_>>(), vec![json!(workers[9].0.to_string())]);
 }

@@ -85,7 +85,7 @@ async fn a_worker_s_mutants_are_picked_by_a_fresh_session_on_the_kit_s_other_har
         // Its picker runs on the account stablehand picks, its secret by a file.
         let (account, token) = if first.is_some() { ("claude-code", "sk-own") } else { ("team", "sk-it's") };
         if first.is_none() {
-            let mut books = w.host.stablehand.lock().unwrap();
+            let mut books = w.host.programs.stablehand.lock().unwrap();
             books.accounts.get_mut("claude-code").unwrap().off = true;
             books.portable("team", "claude-code", "sk-it's");
         }
@@ -268,7 +268,7 @@ async fn a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_refused
     ];
     crate::fixture::each(&cases, |(then, text, code)| async move {
         let (w, wk, _) = changed(None, then, text).await;
-        w.host.stablehand.lock().unwrap().portable("team", "claude-code", "sk-1");
+        w.host.programs.stablehand.lock().unwrap().portable("team", "claude-code", "sk-1");
         // Only the one that is to pass its bound has one a loaded host's shell could pass too.
         if *code == "picker_timed_out" {
             w.app.settings_set(Some("pick_bound"), Some(1)).await.unwrap();
@@ -298,10 +298,10 @@ async fn on_a_grouped_listing_a_pick_slimfit_lists_only_under_its_function_is_ta
         let (grouped, full, text) = (grouped.to_string(), full.to_string(), pick(name));
         async move {
             let (w, wk, picker) = changed(None, "", &text).await;
-            w.host.stablehand.lock().unwrap().portable("team", "claude-code", "sk-1");
+            w.host.programs.stablehand.lock().unwrap().portable("team", "claude-code", "sk-1");
             let dir = worktree(&wk).display().to_string();
             {
-                let mut said = w.host.slimfit.lock().unwrap();
+                let said = &mut w.host.programs.slimfit.lock().unwrap().answers;
                 said.insert("check".into(), grouped.clone());
                 // Only the function the pick's file holds is asked for.
                 said.insert(format!("check --repo {dir} --mutants --function src/a.rs: a"), full);
@@ -333,7 +333,7 @@ async fn a_diff_past_what_a_question_holds_leaves_out_its_largest_files_those_wi
         let (w, wk, agent) = changed(None, "", if *role == "picker" { &none } else { AS_IS }).await;
         let listing = json!({"candidates": {"rust": [{"name": KILLS, "file": "big.rs"}]}}).to_string();
         w.slimfit(GOAL, &listing);
-        w.host.slimfit.lock().unwrap().insert("help reviewer".into(), REVIEW_GOAL.into());
+        w.host.programs.slimfit.lock().unwrap().answers.insert("help reviewer".into(), REVIEW_GOAL.into());
         let tree = worktree(&wk);
         w.commit(&tree, "big.rs", &lines("// source", 250_000));
         w.commit(&tree, "corpus.json", &lines("recorded", 2_000_000));
@@ -388,7 +388,7 @@ async fn beside(
     w.checkout("web").await;
     w.slimfit(GOAL, LISTING);
     let claude = w.picker(Harness::ClaudeCode, "", &answered(claude_says));
-    w.host.slimfit.lock().unwrap().insert("help reviewer".into(), REVIEW_GOAL.into());
+    w.host.programs.slimfit.lock().unwrap().answers.insert("help reviewer".into(), REVIEW_GOAL.into());
     let theirs =
         Asked { session: "t-1".into(), model: model.into(), text: picks.into(), tokens_in: 900, tokens_out: 40 };
     let picker = w.picker(other, then, &theirs);
@@ -476,12 +476,12 @@ async fn a_picker_on_another_harness_that_fails_hands_the_pick_to_claude_code_an
 #[tokio::test]
 async fn a_picker_stablehand_picks_none_of_the_other_harnesses_for_runs_on_the_worker_s_own() {
     let (w, wk, _) = beside(Harness::Codex, "gpt-6.2-sol", "", PICKS, PICKS).await;
-    w.host.stablehand.lock().unwrap().accounts.get_mut("codex").unwrap().off = true;
+    w.host.programs.stablehand.lock().unwrap().accounts.get_mut("codex").unwrap().off = true;
     let answer = w.app.worker_pick_mutants(id(&wk), None).await.unwrap();
     assert_eq!(answer["picker"], "claude-code:s-1:claude-opus-5-5", "{answer}");
     assert!(answer["fell_back"].as_array().is_none_or(|f| f.is_empty()), "none failed: {answer}");
 
-    w.host.stablehand.lock().unwrap().accounts.get_mut("claude-code").unwrap().off = true;
+    w.host.programs.stablehand.lock().unwrap().accounts.get_mut("claude-code").unwrap().off = true;
     let none = w.app.worker_pick_mutants(id(&wk), None).await.unwrap_err();
     let why = none.message.as_str();
     assert!(why.starts_with("no harness that can pick mutants: stablehand picks none"), "{why}");
@@ -658,8 +658,8 @@ async fn a_function_listing_slimfit_refuses_after_the_pick_is_refused_with_its_w
     });
     let pick = format!(r#"{{"picks": [{{"name": "{ALSO}", "why": "w"}}]}}"#);
     let (w, wk, grok) = beside(Harness::Grok, "grok-4.7-build", "", &pick, &pick).await;
-    w.host.slimfit.lock().unwrap().insert("check".into(), grouped.to_string());
-    w.host.slimfit_fault("function-refused", true);
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), grouped.to_string());
+    w.host.programs.fault("function-refused", true);
 
     let why = w.app.worker_pick_mutants(id(&wk), None).await.unwrap_err();
     assert_eq!(why.code, "picker_answer", "{why}");

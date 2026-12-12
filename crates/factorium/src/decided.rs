@@ -2,10 +2,9 @@
 //! and fills any missing numbers before a caller selects a window or a name.
 
 use factorium_domain::decided::Given;
-use factorium_domain::issue::{Author, Filed, IssueEvent, IssueRef, Issues, NumberDecided, Place, Status};
+use factorium_domain::issue::{Author, Filed, IssueEvent, IssueRef, NumberDecided, Place, Status};
 use factorium_domain::notice::{Digest, Entry};
-use factorium_domain::{decided, issue_id, tracker, watch, when};
-use factum::Aggregate;
+use factorium_domain::{decided, tracker, watch, when};
 use serde_json::{Value, json};
 
 use crate::{Answer, App, Refusal};
@@ -65,10 +64,7 @@ impl App {
         let issue = self.issue(&at.checkout, at.number).await?.numbered(given);
         let records = issue.records();
         let filed = match records.first() {
-            Some((Place::Body, ..)) => {
-                let stream = factum::StreamId::new(Issues::NAME, issue_id(&at.checkout, at.number));
-                Some(self.engine.history(&stream).await?.first().map_or(0, |e| e.meta.now.0))
-            }
+            Some((Place::Body, ..)) => Some(self.history(at).await?.filed_at),
             _ => None,
         };
         for (place, id, record) in records {

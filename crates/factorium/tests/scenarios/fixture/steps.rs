@@ -151,7 +151,7 @@ impl World {
     /// slimfit as the scenario has it: `goal` its `help picker`, `listing`
     /// its `check --mutants`.
     pub fn slimfit(&self, goal: &str, listing: &str) {
-        let mut said = self.host.slimfit.lock().unwrap();
+        let said = &mut self.host.programs.slimfit.lock().unwrap().answers;
         said.insert("help picker".into(), goal.into());
         said.insert("check".into(), listing.into());
     }

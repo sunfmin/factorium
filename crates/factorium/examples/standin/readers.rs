@@ -23,7 +23,7 @@ pub fn call(side: &Side, step: &Value, args: &[String]) -> Value {
     let arg = |i: usize| args[i].as_str();
     let optional = |i: usize| args.get(i).map(String::as_str);
     let (reader, method) = std::iter::once("backend")
-        .chain(super::FAKED)
+        .chain(super::names())
         .find_map(|r| Some((r, step[r].as_str()?)))
         .unwrap_or_else(|| panic!("no reader in {step}"));
     let answer = match reader {
