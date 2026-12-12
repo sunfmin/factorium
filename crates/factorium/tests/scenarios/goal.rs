@@ -83,10 +83,14 @@ async fn a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_
     w.lands("web", 1, "a").await;
     let g = show(&w).await;
     assert_eq!((&g["under_way"][0]["issue"], &g["under_way"][0]["at"]), (&json!("web#1"), &json!("cut")), "{g}");
+    let waits_for = |g: &Value| g["waiting"].as_array().unwrap().iter().map(|r| r["for"].clone()).collect::<Vec<_>>();
+    assert_eq!(waits_for(&g), [json!(["web#1@cut"])], "landed, its cut not made: {g}");
     w.lands("web", 2, "b").await;
     w.run().promote("web").await.unwrap();
     w.run().cut("web").await.unwrap();
-    assert_eq!(issues(&show(&w).await["done"]), ["web#1", "web#2"]);
+    let g = show(&w).await;
+    assert_eq!(issues(&g["done"]), ["web#1", "web#2"]);
+    assert_eq!(waits_for(&g), [json!([])], "a closed issue meets every wait: {g}");
     w.tick().await;
     file(&w, "api", "busy too", &[]).await;
     w.tick().await;
