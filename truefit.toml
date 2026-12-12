@@ -732,12 +732,12 @@ name = "heavy-calm"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyCalm.cfg"
 limit = 120
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
 covers = [
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy)" },
   { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
   { action = "Calm", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
-  { action = "Calm", file = "crates/domain/src/admission.rs", function = "over_memory" },
+  { action = "Calm", file = "crates/domain/src/start.rs", function = "Reading::over_memory" },
   { action = "Calm", file = "crates/domain/src/heavy.rs", function = "Reading::calm, StartHeavy" },
   { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
   { action = "OutWaited", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
