@@ -2,7 +2,9 @@
 //! who asked last (factorium#304: once a never-built unit test of
 //! `issue.rs`; its block cases `tracker.rs` holds through `App`).
 
-use factorium_domain::issue::{Asker, Author, IssueEvent, On, asked, question};
+use factorium_domain::issue::history::History;
+use factorium_domain::issue::{Asker, Author, IssueEvent, On, question};
+use factum::{By, Uuid};
 
 #[test]
 fn the_question_is_the_first_line_after_any_based_on_line() {
@@ -13,7 +15,11 @@ fn the_question_is_the_first_line_after_any_based_on_line() {
 
 #[test]
 fn the_last_wait_for_a_person_names_when_and_who() {
-    let (watch, owner) = (true, false);
+    fn asked<const N: usize>(events: [(IssueEvent, i64, &str); N]) -> Option<(i64, Asker)> {
+        let events = events.into_iter().map(|(e, at, by)| Ok((Uuid::now_v7(), e, at, By::Principal(by.into()))));
+        History::read(events).unwrap().asked()
+    }
+    let (watch, owner) = ("watch", "owner");
     let opened = |waiting_for_human| IssueEvent::IssueOpened {
         checkout: "web".into(),
         number: 1,
@@ -33,6 +39,18 @@ fn the_last_wait_for_a_person_names_when_and_who() {
     assert_eq!(asked([(opened(false), 5, owner), (wait(), 7, watch)]), Some((7, Asker::Watch)));
     let again = [(opened(true), 1, owner), (IssueEvent::IssueReadied, 2, owner), (wait(), 3, owner)];
     assert_eq!(asked(again), Some((3, Asker::Session)));
+
+    // A factum action named "watch" is not the watch principal.
+    let events = [
+        Ok((Uuid::now_v7(), opened(false), 5, By::Principal(owner.into()))),
+        Ok((Uuid::now_v7(), wait(), 7, By::Action(watch.into()))),
+    ];
+    let history = History::read(events.into_iter()).unwrap();
+    assert_eq!(history.asked(), Some((7, Asker::Session)));
+    assert_eq!(history.outcome(7), None);
+    assert_eq!(history.filed_at, 5);
+    assert_eq!(history.closed_at(), None);
+
     let commented = IssueEvent::IssueCommented { text: "x".into(), by: Author::Owner, at: None, decided: None };
     assert_eq!(asked([(opened(true), 1, owner), (commented, 2, watch)]), Some((1, Asker::Added)));
     assert_eq!(asked([(opened(true), 1, owner), (IssueEvent::IssueReadied, 2, owner)]), None);

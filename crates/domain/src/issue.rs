@@ -3,6 +3,8 @@
 //! names another by checkout and number ([`IssueRef`], `checkout#n`), and
 //! keeps what it was filed from ([`Filed`]) as data.
 
+pub mod history;
+
 use factum_core::{Aggregate, Rejection, Upcast, Uuid};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1045,22 +1047,6 @@ pub enum Asker {
     Watch,
     Session,
     Added,
-}
-
-/// When (ms) an issue last started waiting for a person, and who left it
-/// so, from its events, each with when it was decided and whether the
-/// watch submitted it; none if it does not wait for one now.
-pub fn asked(history: impl IntoIterator<Item = (IssueEvent, i64, bool)>) -> Option<(i64, Asker)> {
-    let mut last = None;
-    for (event, at, by_watch) in history {
-        let Some(standing) = event.standing() else { continue };
-        last = (standing.status == Status::WaitingForHuman).then_some(match (event, by_watch) {
-            (IssueEvent::IssueOpened { .. }, _) => (at, Asker::Added),
-            (_, true) => (at, Asker::Watch),
-            _ => (at, Asker::Session),
-        });
-    }
-    last
 }
 
 /// The question an issue left to a person asks: the first line of its body

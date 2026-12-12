@@ -13,7 +13,7 @@ use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::command;
-use crate::issue::{Asker, IssueEvent, IssueRef, Status};
+use crate::issue::{Asker, IssueRef, Status};
 use crate::watch::Found;
 
 /// An issue waiting for the owner, as it was when it started to.
@@ -259,18 +259,6 @@ pub struct Outcome {
     pub by: String,
     pub at: i64,
     pub reason: Option<String>,
-}
-
-/// What became of the ask that started waiting at `since`, from its issue's
-/// events, each with when it was decided and who decided it: the last that
-/// set its standing; none while that is still the wait that began at `since`.
-pub fn outcome(history: impl IntoIterator<Item = (IssueEvent, i64, String)>, since: i64) -> Option<Outcome> {
-    let mut last = None;
-    for (event, at, by) in history {
-        let Some(s) = event.standing() else { continue };
-        last = Some(Outcome { status: s.status, by, at, reason: s.reason });
-    }
-    last.filter(|o| !(o.status == Status::WaitingForHuman && o.at == since))
 }
 
 /// A notice sent: when, the message it is (none for a tap's answer), the notice itself, and
