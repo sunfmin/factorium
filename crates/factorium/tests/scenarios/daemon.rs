@@ -54,7 +54,7 @@ async fn a_landing_that_cannot_fetch_is_its_checkouts_finding_and_the_tick_does_
     std::fs::rename(&remote, &away).unwrap();
     for _ in 1..=4 {
         w.advance(5);
-        w.tick_alone().await;
+        w.tick_fetched().await;
         let found = w.finding("failing:web").await.expect("doctor names web");
         let what = found["what"].as_str().unwrap();
         assert!(what.contains("landing: git: git fetch") && what.contains("web.git"), "{what}");
@@ -675,8 +675,7 @@ async fn stop_leaves_the_file_of_a_daemon_that_holds_its_lock_and_has_not_writte
     drop(held);
 }
 
-/// The lines' pass fetches the origin of each checkout whose line has work, all
-/// at once, before its moves: a tick names each fetch, and each move that took 100 ms or more.
+/// A tick names each completed fetch and each move that took 100 ms or more.
 #[tokio::test]
 async fn a_tick_names_each_fetch_of_a_line_with_work_and_each_slow_move() {
     let w = World::new();
@@ -950,4 +949,35 @@ async fn watching_ten_workers_whose_screens_the_backend_reads_slowly_takes_one_r
     w.host.backend.terminals.lock().unwrap().get_mut(&workers[9].1).unwrap().reads_take = None;
     let seen = w.tick_alone().await.seen;
     assert_eq!(seen.iter().map(|s| s["worker"].clone()).collect::<Vec<_>>(), vec![json!(workers[9].0.to_string())]);
+}
+
+/// An unrelated success must not clear a quiet line's failure. Its minute starts
+/// when the result is collected, even when the fetch itself took a minute.
+#[tokio::test]
+async fn a_quiet_line_keeps_its_fetch_error_until_its_own_next_fetch() {
+    let w = World::new();
+    w.checkout("web").await;
+    let remote = w.dir.join("remotes/web.git");
+    let away = w.dir.join("away.git");
+    std::fs::rename(&remote, &away).unwrap();
+    w.tick_alone().await;
+    bounded("web's fetch", w.app.beside_ended()).await;
+    w.advance(1);
+    let failed = w.tick_alone().await;
+    assert!(failed.fetched[0].error.is_some());
+    std::fs::rename(&away, &remote).unwrap();
+    w.checkout("api").await;
+    let other = w.tick_fetched().await;
+    assert_eq!(other.fetched.len(), 1);
+    assert_eq!(other.fetched[0].checkout, "api");
+    assert!(other.fetched[0].error.is_none());
+    w.clock.advance(59_999);
+    let quiet = w.tick_alone().await;
+    assert!(quiet.failed.iter().any(|f| f.checkout == "web" && f.error.contains("git fetch")));
+    w.app.beside_ended().await;
+    assert!(w.tick_alone().await.fetched.is_empty());
+    w.clock.advance(1);
+    let retry = w.tick_fetched().await;
+    assert!(retry.fetched.iter().any(|f| f.checkout == "web" && f.error.is_none()));
+    assert!(retry.failed.is_empty(), "{retry:?}");
 }

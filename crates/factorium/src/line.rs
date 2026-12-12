@@ -26,7 +26,7 @@ mod moves;
 mod mutants;
 mod stack;
 
-pub(crate) use fetch::Fetched;
+pub(crate) use fetch::{Fetched, Fetching};
 pub(crate) use moves::{Flight, in_flight};
 use moves::{Progress, Record, Stage};
 pub(crate) use stack::{MergeChecks, Merging, StackPush};
@@ -100,13 +100,14 @@ pub(crate) struct Pass {
 }
 
 impl App {
-    /// Fetch once, advance existing flights, land, then carry what is due on the new tips.
+    /// Collect and start fetches, advance existing flights, land, then carry what is due on the new tips.
     pub(crate) async fn lines(&self, checkouts: &[Checkout], live: &mut Vec<WorkerRow>) -> Answer<Pass> {
-        let fetched = self.fetch_lines(checkouts, live).await?;
+        let mut flights = moves::Flights::default();
+        let fetched = self.fetch_lines(checkouts, live, &mut flights).await?;
         let mut moves = Steps::at(self.now());
-        let mut flights = Box::pin(self.advance_flights(live, &mut moves)).await?;
+        Box::pin(self.advance_flights(live, &mut moves, &mut flights)).await?;
         let landed = Box::pin(self.landings(checkouts, live, &mut flights.failed, &mut moves)).await?;
-        for c in checkouts {
+        for c in checkouts.iter().filter(|c| !self.fetching(&c.name)) {
             self.carry_due(c, live, &mut flights, &mut moves).await?;
             flights.lines.extend(follow_base(c, &self.host.git(&c.path), &c.fetched_base()));
         }
@@ -238,7 +239,7 @@ impl App {
     async fn manual(&self, checkout: &str, mv: Move, key: &str) -> Answer {
         let c = self.checkout(checkout).await?;
         let live = self.live_workers().await?;
-        self.fetch_now(std::slice::from_ref(&c));
+        self.fetch_now(&c);
         match Box::pin(self.carry(&c, mv, true, &live)).await? {
             Progress::Done(did) => Ok(did),
             Progress::Wait(why) => Ok(json!({ (key): null, "why": why })),

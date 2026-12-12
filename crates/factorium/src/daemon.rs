@@ -150,7 +150,7 @@ tick! {
     /// How long the tick took, ms on the app's clock.
     took_ms: i64 => kept quiet,
     /// Each checkout's fetch by the lines' pass, with its ms.
-    fetched: Vec<crate::line::Fetched> => merged quiet,
+    fetched: Vec<crate::line::Fetched> => merged logged,
     /// Each line move that took 100 ms or more, with its ms, in order.
     moves: Vec<Step> => merged quiet,
     /// Each step it ended and its ms, in order.
@@ -250,7 +250,11 @@ impl App {
         let before = self.state::<Daemons>(daemon::daemon_id()).await.unwrap_or_default().failed;
         let tried = |f: &Failed| LineDir::ALL.into_iter().any(|k| k.name() == f.kind && self.runs(&f.checkout, k));
         let same = |f: &Failed| now.iter().any(|n| (&n.checkout, &n.kind) == (&f.checkout, &f.kind));
-        before.into_iter().filter(|f| !same(f) && tried(f)).chain(now.iter().cloned()).collect()
+        before
+            .into_iter()
+            .filter(|f| !same(f) && (tried(f) || self.fetching(&f.checkout)))
+            .chain(now.iter().cloned())
+            .collect()
     }
 
     async fn pass(&self, steps: &mut Steps) -> Answer<Tick> {

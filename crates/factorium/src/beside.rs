@@ -121,6 +121,7 @@ kinds! {
     Heavy(crate::heavy::Beside) => |b| Some(&b.0.run.ended),
     // A checkout's promotion or cut in flight, whatever its phase: [`crate::line::Flight`].
     Move(Box<crate::line::Flight>) => |f| f.ended(),
+    Fetch(crate::line::Fetching) => |f| Some(&f.end.ended),
     StackMerge(crate::line::Merging) => |m| Some(&m.end.ended),
     StackPush(crate::line::StackPush) => |p| Some(&p.end.ended),
     Typing(crate::session::Typing) => |t| Some(&t.run.ended),
@@ -151,6 +152,7 @@ impl Work {
             Work::Missed(_) => Restart::Collected,
             // A move of a line ([`Work::moves_line`]): what it did moves the line once a tick reads it.
             _ if self.moves_line() => Restart::Collected,
+            // Origin fetches can start afresh after a restart.
             // Idle work and a role's check give way to anything: the next daemon runs it again once due.
             // A work dir's removal too: the next daemon's sweep removes what it left.
             _ => Restart::Ends,

@@ -1,12 +1,5 @@
-//! The lines' fetch: once a pass, before any move, the base and proving of each checkout
-//! whose line has work (a landing asked or stacked, a commit unpromoted or uncut), and of each
-//! other once [`QUIET_EVERY_MS`] passed since its last, so a base moved outside factorium is
-//! seen and promoted, fetched from origin in one fetch each, [`AT_ONCE`] checkouts at a time,
-//! each timed. The moves then
-//! read those tips as this fetch left them ([`App::fetched`]), so a pass waits on the network
-//! about as long as its slowest fetch, not as long as every fetch of every move one after
-//! another; a checkout whose fetch failed refuses each move that reads a tip, as that move's own
-//! fetch did.
+//! One origin fetch per due checkout beside the ticks. Until a tick collects it, moves
+//! that need its tips wait. A failed fetch refuses those reads until a good one replaces it.
 
 use std::time::Instant;
 
@@ -19,10 +12,8 @@ use factorium_domain::worker as w;
 use factorium_host::Git;
 use serde::Serialize;
 
-use crate::{Answer, App, Refusal, fail};
-
-/// How many checkouts' origins are fetched at once.
-const AT_ONCE: usize = 8;
+use crate::beside::{Task, Work};
+use crate::{Answer, App, LineDir, Refusal, fail};
 
 /// How often a checkout whose line has no work is fetched, ms.
 const QUIET_EVERY_MS: i64 = 60_000;
@@ -36,49 +27,89 @@ pub struct Fetched {
     pub error: Option<String>,
 }
 
+pub(crate) struct Fetching {
+    checkout: String,
+    // The tags may predate this cut's push. A subsequent cut needs another fetch.
+    cutting: bool,
+    pub end: Task<Fetched>,
+}
+
+fn fetch(c: &Checkout, git: &Git) -> Fetched {
+    let start = Instant::now();
+    let error = git.fetch_all(&[&c.base, &c.proving]).err();
+    Fetched { checkout: c.name.clone(), ms: start.elapsed().as_millis() as u64, error }
+}
+
 impl App {
-    /// Fetches each of `checkouts` whose line has work, or that was last fetched
-    /// [`QUIET_EVERY_MS`] ago, at once; answers each fetch. `live`: the live workers, of whom
-    /// those asking to land give their checkout work.
-    pub(super) async fn fetch_lines(&self, checkouts: &[Checkout], live: &[WorkerRow]) -> Answer<Vec<Fetched>> {
-        let landing: Vec<&str> =
-            live.iter().filter(|w| w.state.status == w::Status::Landing).map(|w| w.checkout.as_str()).collect();
-        let mut due = Vec::new();
-        for c in checkouts {
-            let l = self.state::<Lines>(line_id(&c.name)).await?;
-            let stacked = !self.state::<Stacks>(stack_id(&c.name)).await?.layers.is_empty();
-            let work = stacked || landing.contains(&c.name.as_str()) || !l.unpromoted.is_empty() || !l.uncut.is_empty();
-            let mut memory = self.memory.lock().unwrap();
-            let last = memory.quiet_fetched.get(&c.name).copied();
-            let quiet_due = last.is_none_or(|at| self.now() - at >= QUIET_EVERY_MS);
-            if work || quiet_due {
-                memory.quiet_fetched.insert(c.name.clone(), self.now());
-                due.push(c.clone());
-            }
-        }
-        Ok(self.fetch_now(&due))
+    pub(crate) fn fetching(&self, name: &str) -> bool {
+        self.beside_any::<Fetching>(|f| f.checkout == name)
     }
 
-    /// Fetches the base and proving of each of `checkouts`, [`AT_ONCE`] at a time; answers
-    /// each, in their order, and keeps which failed for [`App::fetched`].
-    pub(super) fn fetch_now(&self, checkouts: &[Checkout]) -> Vec<Fetched> {
-        let host = &*self.host;
-        let fetch = move |c: &Checkout| {
-            let start = Instant::now();
-            let error = host.git(&c.path).fetch_all(&[&c.base, &c.proving]).err();
-            Fetched { checkout: c.name.clone(), ms: start.elapsed().as_millis() as u64, error }
-        };
-        let fetched: Vec<Fetched> = (checkouts.chunks(AT_ONCE))
-            .flat_map(|at_once| {
-                std::thread::scope(|s| {
-                    let each: Vec<_> = at_once.iter().map(|c| s.spawn(move || fetch(c))).collect();
-                    each.into_iter().map(|f| f.join().expect("a fetch does not panic")).collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        self.memory.lock().unwrap().unfetched =
-            fetched.iter().filter_map(|f| Some((f.checkout.clone(), f.error.clone()?))).collect();
-        fetched
+    /// A scenario can put all due fetches in the ended state before a particular tick,
+    /// without also advancing the workers, gates or idle jobs that tick will observe.
+    pub async fn fetch_before_tick(&self) -> Answer<()> {
+        self.start_fetches(&self.listed().await?, &self.live_workers().await?, &[]).await?;
+        self.until_ended(|w| matches!(w, Work::Fetch(_))).await;
+        Ok(())
+    }
+
+    /// Collect before starting more. A checkout that just answered spends this pass on
+    /// those refs, even if its line still has work.
+    pub(super) async fn fetch_lines(
+        &self,
+        checkouts: &[Checkout],
+        live: &[WorkerRow],
+        pass: &mut super::moves::Flights,
+    ) -> Answer<Vec<Fetched>> {
+        let mut fetched = Vec::new();
+        for Fetching { checkout, cutting, end } in self.beside_collect::<Fetching>(|_| true) {
+            let f = end.result().await.unwrap_or_else(|e| Fetched {
+                checkout,
+                ms: 0,
+                error: Some(format!("its fetch panicked: {e}")),
+            });
+            if cutting {
+                pass.carried.push((f.checkout.clone(), LineDir::Cut));
+            }
+            self.note_fetch(&f);
+            fetched.push(f);
+        }
+        self.start_fetches(checkouts, live, &fetched).await?;
+        Ok(fetched)
+    }
+
+    async fn start_fetches(&self, checkouts: &[Checkout], live: &[WorkerRow], fetched: &[Fetched]) -> Answer<()> {
+        for c in checkouts {
+            if self.fetching(&c.name) || fetched.iter().any(|f| f.checkout == c.name) {
+                continue;
+            }
+            let last = self.memory.lock().unwrap().last_fetch.get(&c.name).map(|(at, _)| *at);
+            if last.is_some_and(|at| self.now() - at < QUIET_EVERY_MS) {
+                let l = self.state::<Lines>(line_id(&c.name)).await?;
+                let landing = live.iter().any(|w| w.checkout == c.name && w.state.status == w::Status::Landing);
+                if !landing
+                    && l.unpromoted.is_empty()
+                    && l.uncut.is_empty()
+                    && self.state::<Stacks>(stack_id(&c.name)).await?.layers.is_empty()
+                {
+                    continue;
+                }
+            }
+            let (checkout, git, c) = (c.name.clone(), self.host.git(&c.path), c.clone());
+            let cutting = self.making(&checkout, LineDir::Cut);
+            let end = Task::blocking(move || fetch(&c, &git));
+            self.beside_add(Work::Fetch(Fetching { checkout, cutting, end }));
+        }
+        Ok(())
+    }
+
+    fn note_fetch(&self, f: &Fetched) {
+        self.memory.lock().unwrap().last_fetch.insert(f.checkout.clone(), (self.now(), f.error.clone()));
+    }
+
+    /// A manual move always waits for its own fresh fetch.
+    pub(super) fn fetch_now(&self, c: &Checkout) {
+        self.note_fetch(&fetch(c, &self.host.git(&c.path)));
     }
 
     /// The tips a promotion of `c` is judged on, in its `git`, as origin had them at the lines'
@@ -93,7 +124,7 @@ impl App {
     /// `branch` of `c`, in its `git`, as origin had it at the lines' fetch; refused as that
     /// fetch was, if it failed.
     pub(crate) fn fetched(&self, c: &Checkout, git: &Git, branch: &str) -> Answer<String> {
-        if let Some(e) = self.memory.lock().unwrap().unfetched.get(&c.name) {
+        if let Some((_, Some(e))) = self.memory.lock().unwrap().last_fetch.get(&c.name) {
             return Err(Refusal::new("git", e.clone()));
         }
         git.sha(&format!("refs/remotes/origin/{branch}")).map_err(fail("git"))
