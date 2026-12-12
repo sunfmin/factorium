@@ -181,6 +181,29 @@ async fn what_waits_for_the_owner_is_an_ask_of_the_goal_and_holds_what_waits_for
     assert_eq!(found["quiet"], true, "the owner's to answer, no round of the watch: {found}");
 }
 
+/// Shared waits form a graph with exponentially many paths. The second
+/// goal shares its prerequisites with the first without sharing its parts.
+#[tokio::test]
+async fn shared_waits_keep_the_longest_chain_and_the_first_blocker() {
+    let w = World::new();
+    w.checkout("web").await;
+    file(&w, "web", "first", &[]).await;
+    file(&w, "web", "second", &[wait("1")]).await;
+    for n in 3..=40 {
+        file(&w, "web", &format!("part {n}"), &[wait(&(n - 1).to_string()), wait(&(n - 2).to_string())]).await;
+    }
+    w.app.goal_add("last", WORDS, &[part("web#40")]).await.unwrap();
+    w.app.goal_add("previous", WORDS, &[part("web#39")]).await.unwrap();
+    let goal = show(&w).await;
+    assert_eq!(goal["waiting"][0]["ahead"], 39);
+    assert_eq!(goal["stuck"], json!([]));
+    w.app.issue_wait_for_human("web", 1, "which font").await.unwrap();
+    let listed = w.run().goal_list(false).await.unwrap();
+    assert_eq!(listed[0]["stuck"], json!(["web#40"]));
+    assert_eq!(listed[1]["stuck"], json!(["web#39"]));
+    assert!(show(&w).await["stuck"][0]["why"].as_str().unwrap().contains("web#1"));
+}
+
 /// The card of a goal that does not move names each issue's cause: one
 /// waiting for what waits for the owner, and two waiting for each other.
 #[tokio::test]

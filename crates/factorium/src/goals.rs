@@ -94,11 +94,11 @@ impl App {
 
     /// Every open goal as it stands; with `all`, each done or dropped too.
     pub(crate) async fn standings(&self, all: bool) -> Answer<Vec<Standing>> {
-        let mut read = Vec::new();
-        for (n, g) in self.goals().await?.all.iter().filter(|(_, g)| all || g.kept.dropped.is_none()) {
-            read.extend(Some(self.standing(*n, g).await?).filter(|g| all || g.state == State::Open));
-        }
-        Ok(read)
+        let goals = self.goals().await?;
+        let listed = goals.all.iter().filter(|(_, g)| all || g.kept.dropped.is_none());
+        let roots = listed.clone().flat_map(|(_, g)| g.parts.iter().map(|p| p.issue.clone())).collect();
+        let facts = self.goal_facts(roots).await?;
+        Ok(listed.map(|(n, g)| g.read(*n, &facts)).filter(|g| all || g.state == State::Open).collect())
     }
 
     /// A line for each of `goals`, for `goal list` and doctor's `goals`.
@@ -159,15 +159,28 @@ impl App {
 
     /// Goal `n` as it stands now, read from its issues and every one they wait for.
     async fn standing(&self, n: u64, g: &Goal) -> Answer<Standing> {
-        let queue = self.state::<Heavy>(queue_id()).await?;
+        let facts = self.goal_facts(g.parts.iter().map(|p| p.issue.clone()).collect()).await?;
+        Ok(g.read(n, &facts))
+    }
+
+    /// One snapshot for this read. Goals on the same checkout share its line,
+    /// recent landing history and any issues they both wait for.
+    async fn goal_facts(&self, mut unread: Vec<IssueRef>) -> Answer<Facts> {
         let mut facts = Facts { now: self.now(), ..Facts::default() };
+        if unread.is_empty() {
+            return Ok(facts);
+        }
+        let queue = self.state::<Heavy>(queue_id()).await?;
         let mut lines = BTreeMap::<String, Cutting>::new();
-        let mut unread: Vec<IssueRef> = g.parts.iter().map(|p| p.issue.clone()).collect();
         while let Some(at) = unread.pop() {
             if facts.issues.contains_key(&at) {
                 continue;
             }
-            let Ok(i) = self.issue(&at.checkout, at.number).await else { continue };
+            let i = match self.issue(&at.checkout, at.number).await {
+                Ok(i) => i,
+                Err(e) if e.code == "no_issue" => continue,
+                Err(e) => return Err(e),
+            };
             if !lines.contains_key(&at.checkout) {
                 lines.insert(at.checkout.clone(), self.cutting(&at.checkout).await?);
             }
@@ -182,7 +195,7 @@ impl App {
             facts.issues.insert(at, Seen { title: i.title, stand, waits: i.waits, not_before: i.not_before });
         }
         facts.cuts = lines.into_iter().filter(|(_, c)| c.cuts).map(|(name, _)| name).collect();
-        Ok(g.read(n, &facts))
+        Ok(facts)
     }
 
     /// An outstanding landing stays outstanding until the base is known
@@ -289,22 +302,21 @@ impl App {
         let mut due = Vec::new();
         for (n, g) in self.goals().await?.all.iter().filter(|(_, g)| g.kept.dropped.is_none() && !g.parts.is_empty()) {
             let done = Key::GoalDone { goal: *n, puts: g.puts };
-            if !log.knows(&done) && self.all_closed(g).await? {
-                let goal = self.standing(*n, g).await?;
-                if goal.state == State::Done {
-                    let took = self.goal_took(g).await?;
-                    due.push((done, Notice::Goal(goal.told_done(took))));
-                    continue;
-                }
+            let check_done = !log.knows(&done) && self.all_closed(g).await?;
+            let stuck = goal::uncleared(w, *n, settings, self.now())
+                .map(|since| (Key::GoalStuck { goal: *n, since }, since))
+                .filter(|(key, _)| !log.knows(key));
+            if !check_done && stuck.is_none() {
+                continue;
             }
-            let Some(since) = goal::uncleared(w, *n, settings, self.now()) else { continue };
-            let stuck = Key::GoalStuck { goal: *n, since };
-            if !log.knows(&stuck) {
-                // Its episode stands until the next look: one that moves again by now is not told.
-                let goal = self.standing(*n, g).await?;
-                if !goal.stuck.is_empty() {
-                    due.push((stuck, Notice::Goal(goal.told_stuck(since))));
-                }
+            let goal = self.standing(*n, g).await?;
+            if check_done && goal.state == State::Done {
+                let took = self.goal_took(g).await?;
+                due.push((done, Notice::Goal(goal.told_done(took))));
+            } else if let Some((key, since)) = stuck
+                && !goal.stuck.is_empty()
+            {
+                due.push((key, Notice::Goal(goal.told_stuck(since))));
             }
         }
         self.queue(due).await
