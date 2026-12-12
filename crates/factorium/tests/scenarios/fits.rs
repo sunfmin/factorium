@@ -124,6 +124,49 @@ async fn a_cycle_between_gate_scripts_still_finds_the_checks_in_each_file() {
 }
 
 #[tokio::test]
+async fn a_chain_of_wrappers_by_shell_dot_and_path_still_finds_the_check() {
+    let w = World::new();
+    let toml = "[gate]\nfast = \"CI=1 sh -eu scripts/fast\"\n";
+    web_holding(
+        &w,
+        &[
+            ("factorium.toml", toml),
+            ("scripts/fast", "#!/bin/sh\n. ./scripts/lib.sh\nif true; then exec bash gate.sh; fi\n"),
+            ("scripts/lib.sh", "x=1\n"),
+            ("gate.sh", "cargo test && FLAG=1 ./checks/truefit\n"),
+            ("checks/truefit", "#!/bin/sh\ntruefit check\n"),
+            ("truefit.toml", "[contract]\n"),
+        ],
+    )
+    .await;
+    let f = shown(&w, "truefit").await;
+    assert_eq!((f["state"].clone(), f["in"].clone()), (json!("run"), json!("checks/truefit")), "{f}");
+}
+
+#[tokio::test]
+async fn an_assignment_an_argument_or_a_redirection_naming_a_file_is_never_read_as_a_script() {
+    let w = World::new();
+    let gate = "#!/bin/sh\nVAR=$x/y cargo test --manifest-path Cargo.toml > out/x.json\njq . data.json < in/a.json\n";
+    let check = "slimfit check\n";
+    web_holding(
+        &w,
+        &[
+            ("factorium.toml", GATED_BY_SCRIPT),
+            ("gate.sh", gate),
+            ("VAR=$x/y", check),
+            ("Cargo.toml", check),
+            ("out/x.json", check),
+            ("data.json", check),
+            ("in/a.json", check),
+            ("slimfit.toml", "[check]\n"),
+        ],
+    )
+    .await;
+    let f = shown(&w, "slimfit").await;
+    assert_eq!((f["state"].clone(), f["add_to"].clone()), (json!("unrun"), json!("gate.sh")), "{f}");
+}
+
+#[tokio::test]
 async fn a_fit_left_out_with_its_reason_is_no_finding_and_checkout_show_gives_the_reason() {
     let w = World::new();
     let toml = format!("{GATED_BY_SCRIPT}\n[gate.left_out]\nslimfit = \"the suite runs on the build host\"\n");
