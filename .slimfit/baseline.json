@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 27524,
-      "test_lines": 29697,
-      "tests": 946,
+      "test_lines": 29704,
+      "tests": 945,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17150,
+      "covered_lines": 17148,
       "uncovered_lines": 107
     }
   },
@@ -1239,6 +1239,60 @@
       "test": "factorium::scenarios::bump::a_toolchain_is_read_only_at_a_full_lowercase_commit",
       "hash": "8909993dfc5b387f",
       "reason": "The reader must reject short, uppercase and nonhex revisions. The tick scenario only installs full valid hashes and would hide parser rejection behind an empty bump list."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_comment_a_like_command_a_real_run_next_or_a_promise_alone_runs_no_truefit_check",
+      "hash": "eb1183891be752d2",
+      "reason": "Each isolated comment, lookalike, real run or unrelated subcommand must yield unrun and one finding. A commented wrapper tests following paths instead."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_wrapper_runs_the_checks_in_the_gate_script_it_calls",
+      "hash": "3d8393616b17b485",
+      "reason": "A wrapper must attribute all three fits to its callee, including legacy truefit. Adding check to that script would erase legacy status."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_chain_of_wrappers_by_shell_dot_and_path_still_finds_the_check",
+      "hash": "83de8a62b516d408",
+      "reason": "Shell flags, sourcing, exec and an environment assignment lead to a nested checks/truefit path. Direct duplicate calls lack this chain."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_cycle_between_gate_scripts_still_finds_the_checks_in_each_file",
+      "hash": "be96c87390b04403",
+      "reason": "Only a cycle tests termination while retaining both locations and preferring the full check after revisiting a script."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_wrapper_that_comments_out_the_gate_still_needs_the_check",
+      "hash": "bb2a3edc445b3cee",
+      "reason": "A wrapper with only commented invocations must point the fix at scripts/fast even though gate.sh holds the check. Direct scripts name gate.sh."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_truefit_config_its_gate_never_runs_is_a_finding_naming_the_checkout_the_fit_and_the_file",
+      "hash": "cc70803aaaa29a2c",
+      "reason": "The sole configured fit has to name the checkout, config, check and both remedies. A left_out declaration suppresses that finding."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_gate_running_both_truefit_checks_runs_the_whole_one_and_is_told_to_drop_the_old",
+      "hash": "3ae9c35331195634",
+      "reason": "Simultaneous contract and check calls must select run with one quiet twice finding and a drop instruction. Contract alone requires replacement."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_fit_whose_check_a_script_the_gate_runs_calls_is_no_finding",
+      "hash": "46549f0585c31bad",
+      "reason": "The full check reached only via the slow shell gate must yield the exact run object. Adding a legacy call changes that object."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_gate_on_the_old_truefit_contract_runs_its_narrower_check_which_doctor_names_quietly",
+      "hash": "d5b73864164ccee0",
+      "reason": "A redirected contract with an environment prefix must give the exact legacy object, quiet key and replacement advice absent from wrapper location checks."
     }
   ],
   "kept_files": [
@@ -1424,8 +1478,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 317,
-      "test_seconds": 608.455
+      "uncovered_lines": 319,
+      "test_seconds": 606.45
     }
   }
 }
