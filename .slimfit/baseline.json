@@ -1165,6 +1165,14 @@
       "commits_90d": 56,
       "commits_total": 56,
       "reason": "Already deep: each setting's one home is one row of the settings! table (name, default, unit, what it bounds), from which the enums, listings and rows are made; its churn is new settings landing in that table, which is the design, not a shallow module"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/tracker.rs",
+      "prod_lines": 314,
+      "commits_90d": 43,
+      "commits_total": 43,
+      "reason": "Already deep: the tracker projection and every read-model row and query the CLI lists from, behind Rows<R>; its churn is a new query or column landing in its one home, and splitting it would spread one projection over several modules"
     }
   ],
   "kept_spans": [
