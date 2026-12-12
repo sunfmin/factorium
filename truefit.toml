@@ -833,14 +833,14 @@ name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyEnds.cfg"
 limit = 120
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "f4ec2ea68a67af3667d8e809c1d4db43b2461a04"
 covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
-  { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::look_at (NoteRun)" },
+  { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::heavy (first session), App::run_held, App::look_at (NoteRun)" },
   { action = "Look", file = "crates/factorium/src/heavy.rs", function = "App::look_at" },
   { action = "Look", file = "crates/domain/src/heavy.rs", function = "Queue::ends, Queue::overheld" },
   { action = "Look", file = "crates/domain/src/heavy/queue.rs", function = "overheld" },
-  { action = "Done", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::heavy (EndHeavy), App::beside" },
+  { action = "Done", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::heavy (EndHeavy), App::beside, App::ready, App::collect_turn, App::ended" },
   { action = "Unqueue", file = "crates/factorium/src/owner.rs", function = "App::unqueue" },
   { action = "Unqueue", file = "crates/domain/src/heavy.rs", function = "EndHeavy" },
   { action = "NotCutShort", file = "crates/domain/src/heavy.rs", function = "Queue::ends" },
