@@ -93,8 +93,7 @@ pub fn next(look: Look<'_>) -> Plan {
         && !by_hand
     {
         let from = listing["landing"]["from"].as_str().unwrap_or(&target).to_string();
-        let (title, body, task) = issue(proving, &target, &from, tip);
-        let issue = Open { checkout: checkout.into(), title, body, tasks: vec![task], ..Open::default() };
+        let issue = issue(checkout, proving, &target, &from, tip);
         plan.action = Next::File { issue: Box::new(issue), from };
     } else {
         plan.remember = Some((base.into(), tip.into()));
@@ -118,10 +117,10 @@ pub fn owes(listing: &Value) -> bool {
 /// the listing, or what it said instead, its fault and its fix: each of its `error`s' where it
 /// refused, else the end of what it printed.
 pub fn listed(ok: bool, out: &str, err: &str) -> ListingAnswer {
-    let said = serde_json::from_str::<Value>(out).ok();
-    if let Some(listing) = said.clone().filter(|v| ok && v.get("error").is_none()) {
-        return Ok(listing);
-    }
+    let said = match serde_json::from_str::<Value>(out).ok() {
+        Some(listing) if ok && listing.get("error").is_none() => return Ok(listing),
+        other => other,
+    };
     let errors = said.as_ref().and_then(|v| v["error"].as_array()).filter(|e| !e.is_empty());
     if let Some(errors) = errors {
         let all = |key: &str| errors.iter().filter_map(|e| e[key].as_str()).collect::<Vec<_>>().join("; ");
@@ -176,7 +175,7 @@ pub const SAMPLE: usize = 5;
 /// The mutants issue of the promotion of `proving` at `tip`, owing the
 /// record of the range `from..tip` against `target`: its title, body and
 /// task.
-fn issue(proving: &str, target: &str, from: &str, tip: &str) -> (String, String, Task) {
+fn issue(checkout: &str, proving: &str, target: &str, from: &str, tip: &str) -> Open {
     let short = |sha: &str| sha.get(..10).unwrap_or(sha).to_string();
     let title = format!("Mutants of {}..{}", short(from), short(tip));
     let body = format!(
@@ -204,5 +203,6 @@ fn issue(proving: &str, target: &str, from: &str, tip: &str) -> (String, String,
          4. Commit the tests and `.slimfit/` (its `samples/` too), and land them with `factorium worker done`, \
          as any change (its fast gate).\n"
     );
-    (title, body, Task { kind: KIND.into(), ..Task::default() })
+    let task = Task { kind: KIND.into(), ..Task::default() };
+    Open { checkout: checkout.into(), title, body, tasks: vec![task], ..Open::default() }
 }

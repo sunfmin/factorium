@@ -10,11 +10,6 @@ use crate::notice::Outcome;
 /// The watch's recorded principal, shared by the writer and the reader.
 pub const WATCH: &str = "watch";
 
-enum Principal {
-    Watch,
-    Session,
-}
-
 pub struct History {
     pub filed_at: i64,
     last: Outcome,
@@ -40,17 +35,14 @@ impl History {
             let mut answer = None;
             let mut end = None;
             if let Some(s) = event.standing() {
-                let (principal, by) = match by {
-                    By::Principal(name) => match name.as_str() {
-                        WATCH => (Principal::Watch, name),
-                        _ => (Principal::Session, name),
-                    },
-                    system => (Principal::Session, format!("{system:?}")),
-                };
-                asker = match (&event, principal) {
+                asker = match (&event, &by) {
                     (IssueEvent::IssueOpened { .. }, _) => Asker::Added,
-                    (_, Principal::Watch) => Asker::Watch,
-                    (_, Principal::Session) => Asker::Session,
+                    (_, By::Principal(name)) if name == WATCH => Asker::Watch,
+                    _ => Asker::Session,
+                };
+                let by = match by {
+                    By::Principal(name) => name,
+                    system => format!("{system:?}"),
                 };
                 last = Outcome { status: s.status, by, at, reason: s.reason };
                 end = match last.status {

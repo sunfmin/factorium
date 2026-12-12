@@ -241,25 +241,17 @@ impl Waiting {
     }
 
     fn changed(&self, status: Status, declared: Option<Declared>) -> Self {
-        match self {
-            Self::Parked(_) => Self::behind(status, declared),
-            _ => Self::unparked(status, declared),
-        }
+        Self::at(status, declared, matches!(self, Self::Parked(_)))
     }
 
-    fn behind(status: Status, declared: Option<Declared>) -> Self {
-        Self::Parked(match declared {
-            Some(d) => Behind::Declared(d),
-            None if status == Status::Waiting => Behind::Watch,
-            None => Behind::Active,
-        })
-    }
-
-    fn unparked(status: Status, declared: Option<Declared>) -> Self {
-        match declared {
-            Some(d) => Self::Declared(d),
-            None if status == Status::Waiting => Self::Watch,
-            None => Self::None,
+    fn at(status: Status, declared: Option<Declared>, parked: bool) -> Self {
+        match (parked, declared, status) {
+            (true, Some(d), _) => Self::Parked(Behind::Declared(d)),
+            (false, Some(d), _) => Self::Declared(d),
+            (true, None, Status::Waiting) => Self::Parked(Behind::Watch),
+            (false, None, Status::Waiting) => Self::Watch,
+            (true, None, _) => Self::Parked(Behind::Active),
+            (false, None, _) => Self::None,
         }
     }
 }
@@ -278,9 +270,8 @@ impl<'de> Deserialize<'de> for Worker {
         }
         let Snapshot { mut worker, parked, declared } = Snapshot::deserialize(d)?;
         worker.wait = match (&worker.limit, worker.status) {
-            _ if !parked => Waiting::unparked(worker.status, declared),
-            (Some(l), Status::Waiting) if l.at == worker.since => Waiting::Limited { until: l.until },
-            _ => Waiting::behind(worker.status, declared),
+            (Some(l), Status::Waiting) if parked && l.at == worker.since => Waiting::Limited { until: l.until },
+            _ => Waiting::at(worker.status, declared, parked),
         };
         Ok(worker)
     }
@@ -524,9 +515,9 @@ impl Aggregate for Workers {
             WorkerEvent::WorkerWaits { .. } => (s.over_since, s.quiet) = (None, None),
             WorkerEvent::WorkerResumed { .. } => (s.reds, s.red_tip, s.moved_reds, s.quiet) = (0, None, 0, None),
             WorkerEvent::WorkerParked | WorkerEvent::ParkedBehind { .. } => {
-                s.wait = Waiting::behind(s.status, s.wait.declared().cloned());
+                s.wait = Waiting::at(s.status, s.wait.declared().cloned(), true);
             }
-            WorkerEvent::WorkerUnparked => s.wait = Waiting::unparked(s.status, s.wait.declared().cloned()),
+            WorkerEvent::WorkerUnparked => s.wait = Waiting::at(s.status, s.wait.declared().cloned(), false),
             WorkerEvent::WentQuiet { screen, at } => s.quiet = Some((screen, at)),
             WorkerEvent::Stirred => s.quiet = None,
             WorkerEvent::WentOver { at } => s.over_since = Some(at),

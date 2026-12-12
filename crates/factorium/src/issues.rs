@@ -4,7 +4,6 @@
 use factorium_domain::checkout::Checkouts;
 use factorium_domain::decided;
 use factorium_domain::goal::Goals;
-use factorium_domain::issue::history::History;
 use factorium_domain::issue::*;
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;

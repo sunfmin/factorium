@@ -3,7 +3,8 @@
 //! names another by checkout and number ([`IssueRef`], `checkout#n`), and
 //! keeps what it was filed from ([`Filed`]) as data.
 
-pub mod history;
+mod history;
+pub use history::{History, WATCH};
 
 use factum_core::{Aggregate, Rejection, Upcast, Uuid};
 use serde::{Deserialize, Serialize};

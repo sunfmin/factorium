@@ -20,10 +20,10 @@ pub struct Fit {
     pub call: &'static str,
     /// An older call that checks less, still taken for a run until its
     /// gates move to `call`, and what it leaves out.
-    pub legacy: Option<(&'static str, &'static str)>,
+    legacy: Option<(&'static str, &'static str)>,
     /// Whether its calls count only as commands of their own (see [`runs`]);
     /// otherwise any uncommented line holding a call's text counts.
-    pub strict: bool,
+    strict: bool,
 }
 
 /// Every fit factorium looks for.
@@ -71,6 +71,15 @@ pub enum State {
     Unrun { add_to: String },
 }
 
+/// Script discovery and strict checks see the same commands and quoted words.
+fn commands(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().flat_map(|l| uncommented(l).split(|c: char| ";&|(){}`".contains(c)))
+}
+
+fn words(command: &str) -> impl Iterator<Item = &str> {
+    command.split_whitespace().map(|w| w.trim_matches(['"', '\'']))
+}
+
 /// The files of `tree` a gate command or script runs, outside comments: a
 /// command's program given as a path, or the script it hands a shell (`sh x`,
 /// `. x`), past `VAR=value` and keywords; never an argument or a redirection.
@@ -78,9 +87,8 @@ fn scripts<'a>(text: &'a str, tree: &'a BTreeSet<String>) -> impl Iterator<Item 
     const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", ".", "source"];
     const PREFIXES: [&str; 11] = ["if", "then", "else", "elif", "do", "while", "until", "!", "exec", "env", "time"];
     let assigns = |w: &str| w.split_once('=').is_some_and(|(name, _)| !name.is_empty() && !name.contains(['/', '$']));
-    let commands = text.lines().flat_map(|l| uncommented(l).split(|c: char| ";&|(){}`".contains(c)));
-    commands.filter_map(move |command| {
-        let mut words = command.split_whitespace().map(|w| w.trim_matches(['"', '\'']));
+    commands(text).filter_map(move |command| {
+        let mut words = words(command);
         let program = words.by_ref().find(|w| !PREFIXES.contains(w) && !assigns(w))?;
         let shell = SHELLS.contains(&program.rsplit('/').next().unwrap_or(program));
         let path =
@@ -107,9 +115,8 @@ fn uncommented(line: &str) -> &str {
 /// system is a person's, not the gate's).
 fn runs(text: &str, call: &str) -> bool {
     let want: Vec<&str> = call.split_whitespace().collect();
-    let mut commands = text.lines().flat_map(|l| uncommented(l).split(|c: char| ";&|(){}`".contains(c)));
-    commands.any(|command| {
-        let words: Vec<&str> = command.split_whitespace().map(|w| w.trim_matches(['"', '\''])).collect();
+    commands(text).any(|command| {
+        let words: Vec<&str> = words(command).collect();
         (0..words.len().saturating_sub(want.len() - 1)).any(|i| {
             let (at, rest) = (&words[i..i + want.len()], &words[i + want.len()..]);
             let program = at[0].rsplit('/').next() == Some(want[0]);
