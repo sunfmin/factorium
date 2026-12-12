@@ -487,9 +487,22 @@ async fn a_lost_word_whose_wait_the_disk_refuses_fails_and_is_not_dropped() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
     w.open_dialog(wk["terminal"].as_str().unwrap(), &["Try the new thing?", "› Yes", "Enter to confirm"]);
+    w.pass_waits();
     w.disk_refuses("WorkerWaits", true);
     let refused = w.app.watch_tell(id(&wk), "look at the FIFO", false).await.unwrap_err();
     assert!(refused.to_string().contains("disk I/O error"), "{refused}");
+}
+
+/// Every busy terminal is watched for the same two seconds. Once they
+/// are all being watched, one advance must finish all the typing.
+const WINDOW_MS: u64 = 2000;
+
+async fn finish_typing(w: &World, terminals: usize) {
+    w.until(async || w.clock.asleep() == terminals).await;
+    w.clock.advance(WINDOW_MS as i64 - 1);
+    assert_eq!(w.clock.asleep(), terminals, "all still waiting just before the window ends");
+    w.clock.advance(1);
+    crate::fixture::bounded("typing in one window", w.app.held_ended()).await;
 }
 
 /// factorium#311: a rolesmith sync that rewrote skills every live worker shares held two ticks
@@ -515,26 +528,16 @@ async fn a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_ti
         w.set_busy(&handle, true, false);
         handles.push(handle);
     }
-    let window = std::time::Duration::from_secs(3);
-    *w.host.backend.window.lock().unwrap() = Some(window);
+    *w.host.backend.window_ms.lock().unwrap() = Some(WINDOW_MS);
 
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
-    let started = std::time::Instant::now();
     let told = w.tick_alone().await.roles;
-    let took = started.elapsed();
-    eprintln!("the tick that told 7 busy workers their role changed took {} ms", took.as_millis());
-    assert!(took < window, "the tick waited on the backend's window: {took:?}");
     let words: Vec<_> = told.iter().map(|t| t["delivery"].clone()).collect();
     assert_eq!(words, vec![json!("queued"); 7], "each is queued while it is typed: {told:?}");
 
     // The next tick, while they are typed still, types none of them again, and waits on none.
-    let started = std::time::Instant::now();
     w.tick_alone().await;
-    assert!(started.elapsed() < window, "{:?}", started.elapsed());
-    let started = std::time::Instant::now();
-    w.app.held_ended().await;
-    let typed = started.elapsed();
-    assert!(typed < window * 2, "all seven at once, one window: {typed:?}");
+    finish_typing(&w, 7).await;
     for (n, handle) in (1..=7).zip(&handles) {
         assert_eq!(role_outcomes(&w, n).await, vec![json!("queued")], "worker {n}: told once, its delivery recorded");
         assert_eq!(w.terminal(handle).sent.iter().filter(|s| s.contains("your role changed")).count(), 1);
@@ -594,11 +597,7 @@ async fn no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks() {
     w.running_as(&w.app, "factorium");
     w.tick().await;
     w.links_newer("factorium", OPENS);
-    let proven = std::time::Instant::now();
-    while w.tick().await.restart.is_none() {
-        assert!(proven.elapsed() < crate::fixture::STUCK, "the proof ends");
-        tokio::time::sleep(crate::fixture::LOOK).await;
-    }
+    w.until(async || w.tick().await.restart.is_some()).await;
 
     let handle = w.worker_on("web", 1).await["terminal"].as_str().unwrap().to_string();
     w.set_busy(&handle, true, false);
@@ -637,29 +636,20 @@ async fn a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is
         }
         handles.push(handle);
     }
-    let window = std::time::Duration::from_secs(2);
-    *w.host.backend.window.lock().unwrap() = Some(window);
-    *w.host.sleeps_take.lock().unwrap() = true;
-    let bound = window + std::time::Duration::from_secs(2);
+    *w.host.backend.window_ms.lock().unwrap() = Some(WINDOW_MS);
 
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
-    let started = std::time::Instant::now();
-    assert_eq!(w.tick().await.roles.len(), 5);
-    let took = started.elapsed();
-    eprintln!("the tick that told 5 workers, 2 missing, and their typing took {} ms", took.as_millis());
+    assert_eq!(w.tick_alone().await.roles.len(), 5);
+    finish_typing(&w, 5).await;
     let mut words = Vec::new();
     for n in 1..=5 {
         words.extend(role_outcomes(&w, n).await);
     }
     assert_eq!(words, [json!("queued"), json!("queued"), json!("queued"), json!("missed"), json!("missed")]);
-    assert!(took < bound, "a miss held the typing past one window: {took:?}");
 
     // The next look types the two again, still in their dialogs, in one window.
-    let started = std::time::Instant::now();
-    w.tick().await;
-    let took = started.elapsed();
-    eprintln!("the tick that retried 2 missed took {} ms", took.as_millis());
-    assert!(took < bound, "a retry held the tick past one window: {took:?}");
+    w.tick_alone().await;
+    finish_typing(&w, 2).await;
     for (n, handle) in (1..=5).zip(&handles) {
         let typed = w.terminal(handle).sent.iter().filter(|s| s.contains("your role changed")).count();
         assert_eq!((n, typed), (n, if n <= 3 { 1 } else { 2 }));

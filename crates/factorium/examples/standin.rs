@@ -13,11 +13,12 @@
 //!   whether it succeeded), `"out"` (that and its stdout), or a list of
 //!   JSON pointers into its stdout, `*` standing for each item of an array
 //!   or object. Programs the scenarios stand in for (the backend, brew, stablehand,
-//!   slimfit, rolesmith, launchctl, sleep, lark-cli, lightbox) go to the fake; any other runs for real on
+//!   slimfit, rolesmith, launchctl, lark-cli, lightbox) go to the fake; any other runs for real on
 //!   both sides (git, to make a case's repo).
 //! - `{"backend": method, "args": […]}`: calls the backend as factorium does
 //!   (host's `Backend`), the fake or the host's own (`$FACTORIUM_BACKEND`, else
 //!   `factorium-rex`), and prints what factorium reads of its answer.
+//! - `{"wait_ms": n, "only": "real"}`: lets a real terminal settle.
 //! - `{"world": {…}}`: sets what a scenario sets of the fake's world
 //!   (`slimfit`, `installed`, `tap`, `inbox`, `busy` and `unobserved`);
 //!   `real` skips it.
@@ -48,12 +49,14 @@ use std::io::BufRead;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use factorium::host::{Backend, DEFAULT_BACKEND, ManualClock, Programs, Reading, Said, System, Term};
+use factorium::host::{
+    Backend, Clock, DEFAULT_BACKEND, ManualClock, Programs, Reading, Said, System, SystemClock, Term,
+};
 use fakes::FakeHost;
 use serde_json::{Value, json};
 
 /// What the scenarios stand in for: the rest is real on both sides.
-const FAKED: [&str; 10] = [
+const FAKED: [&str; 9] = [
     "factorium-rex",
     "factorium-orca",
     "brew",
@@ -61,7 +64,6 @@ const FAKED: [&str; 10] = [
     "slimfit",
     "rolesmith",
     "launchctl",
-    "sleep",
     "lark-cli",
     "lightbox",
 ];
@@ -293,6 +295,9 @@ fn main() {
         let (printed, answer, text) = if let Some(branch) = step["scratch"].as_str() {
             let sha = scratch(&side, &kept["scratch"], branch);
             kept.insert("sha".into(), sha);
+            continue;
+        } else if let Some(ms) = step["wait_ms"].as_u64() {
+            SystemClock.wait(ms);
             continue;
         } else if let Some(to) = step.get("world") {
             if let Some(fake) = &side.0 {

@@ -125,6 +125,7 @@ async fn a_message_an_unknown_dialog_takes_is_missed_and_its_worker_goes_to_the_
         let handle = wk["terminal"].as_str().unwrap();
         kind.prepare(&w, &wk).await;
         w.open_dialog(handle, &["Try the new thing?", "› Yes", "Enter to confirm"]);
+        w.pass_waits();
         let said = kind.say(&w, &wk, false).await.unwrap();
         assert!(!w.terminal(handle).sent.contains(&ESCAPE.to_string()), "{kind:?}: no key is guessed");
         let m = last(&w, &wk).await;
@@ -265,6 +266,7 @@ async fn a_round_the_watch_s_session_missed_is_passed_again_on_the_next_look() {
     w.app.worker_escalate(id(&wk), "which API version?").await.unwrap();
     w.watch_session(false);
     let watch = w.app.outbox_of(None).await.unwrap()["terminal"].as_str().unwrap().to_string();
+    w.pass_waits();
     w.open_dialog(&watch, &["Try the new thing?", "› Yes", "Enter to confirm"]);
     w.advance(5);
     assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 1);
