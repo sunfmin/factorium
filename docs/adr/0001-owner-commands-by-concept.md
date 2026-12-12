@@ -29,9 +29,12 @@ command, then ended that worker with their own words: one step written twice.
   It does not move into `factorium-domain`: `Model` belongs to factum's
   engine crate, and the domain stays on `factum-core` alone (no engine, no
   IO). One list in the binary is the price of that.
-- `doctor.rs` holds what doctor reads (`seen`) and `doctor`: the one
-  place that knows how doctor's inputs are gathered, for the owner and the
-  watch alike.
+- Each concept gathers and judges its own doctor findings. `doctor.rs`
+  holds their order, the audiences that see them and the operator's view.
+  The source of this amendment is the Antigravity tech lead's Decided
+  record for Felix, “Each concept makes its own doctor findings; `Seen` is
+  removed and ADR 0001 is amended.” It chose option C, “every concept
+  supplies findings through one call, doctor holds order and audiences.”
 - `issues.rs` is the tracker: every `issue …` command and the issue helpers
   other modules call (`issue`, `note`). An issue that leaves its worker
   (`close`, `wait-for-human`) does so through one private step that ends the

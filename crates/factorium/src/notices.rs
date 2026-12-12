@@ -310,15 +310,22 @@ impl App {
         })
     }
 
-    /// What fails to reach the owner, for doctor's findings: none while nothing is sent.
-    pub(crate) async fn notices_failing(
+    /// What fails to reach the owner. Only the operator needs the log while sending is off.
+    pub(crate) async fn notice_findings(
         &self,
-        settings: &Settings,
-    ) -> Answer<std::collections::BTreeMap<Key, notice::Failing>> {
-        if settings.text(Text::FeishuOwner).is_none() {
-            return Ok(Default::default());
+        s: &Settings,
+        operator: bool,
+        f: &mut Vec<watch::Found>,
+    ) -> Answer<Notices> {
+        let sending = s.text(Text::FeishuOwner).is_some();
+        if !sending && !operator {
+            return Ok(Notices::default());
         }
-        Ok(self.state::<NoticeLog>(notice::notices_id()).await?.failing)
+        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+        if sending {
+            notice::findings(&log.failing, s, self.now(), f);
+        }
+        Ok(log)
     }
 
     /// When the next digest is due (ms): now, if the last slot's is not cut yet.

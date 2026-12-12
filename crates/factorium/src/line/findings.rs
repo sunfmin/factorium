@@ -1,0 +1,181 @@
+//! One pass over listed lines for doctor. Each line judges its own work
+//! and uses the same mutants wait for its stall and the operator's view.
+
+use std::collections::BTreeMap;
+
+use factorium_domain::checkout::Checkout;
+use factorium_domain::heavy::Queue;
+use factorium_domain::idle::{Idle, Idles, Run, idle_id};
+use factorium_domain::issue::{self, IssueRef, Status};
+use factorium_domain::line::{self, Line, Lines, Stalls};
+use factorium_domain::settings::{Settings, Time};
+use factorium_domain::stack::{Stack, Stacks, stack_id};
+use factorium_domain::watch::Found;
+use factorium_domain::{fits, line_id, mutants, tracker, when, worker};
+use factorium_host::{Git, Lag};
+use factum::Uuid;
+use serde_json::{Value, json};
+
+use crate::{Answer, App};
+
+/// The checkout's local base, where it cannot follow origin's as last fetched.
+fn stuck_base(c: &Checkout, git: &Git) -> Option<Found> {
+    let (behind, why) = match git.lag(&c.base, &c.fetched_base()).ok()? {
+        Lag::Diverged { behind, ours } => (behind, format!("it has {ours} commits of its own")),
+        Lag::Dirty { behind } => (behind, "it is checked out over changes not committed".into()),
+        Lag::Even | Lag::Behind(_) => return None,
+    };
+    let (checkout, base, path) = (&c.name, &c.base, &c.path);
+    Some(Found::new(
+        format!("base:{checkout}"),
+        format!("{checkout}: local {base} in {path} is {behind} commits behind origin/{base}, and {why}"),
+        "commit or put aside the changes, or merge or rebase its own commits onto origin's; the next tick \
+         fast-forwards it. factorium never resets it",
+    ))
+}
+
+/// Where the landing of `worker` (as doctor names it) is in its checkout's stack, if it is:
+/// its depth, what it merged onto, its merge, and its gate's state, as the queue holds it.
+fn stacked(stack: &Stack, worker: Uuid, queue: &Queue) -> Value {
+    let Some(at) = stack.layers.iter().position(|l| l.worker == worker) else { return Value::Null };
+    let layer = &stack.layers[at];
+    let entry = queue.entries.iter().find(|e| e.ask.asker.lands() && e.ask.asker.of() == Some(layer.worker));
+    let gate = match (&layer.green, &layer.red, entry) {
+        (Some(_), _, _) if at == 0 => "green".to_string(),
+        (Some(_), _, _) => "green, waits for the gates below it".into(),
+        (_, Some(_), _) => "red, told once the gates below it are green".into(),
+        (None, None, Some(e)) if e.started_at.is_some() => "its gate runs".into(),
+        (None, None, Some(e)) if let Some(r) = queue.full_for(e) => format!("its gate waits for {r}"),
+        (None, None, _) => "its gate waits its turn in the heavy queue".into(),
+    };
+    json!({ "depth": at + 1, "on": layer.on, "merge": layer.merged, "gate": gate })
+}
+
+/// The line's last failures, until cleared, retried or disabled here.
+fn failures(c: &Checkout, line: &Line, work: &Idle, s: &Settings, f: &mut Vec<Found>) {
+    let checkout = &c.name;
+    f.extend(line.unlisted.as_ref().map(|u| mutants::unlisted(checkout, u)));
+    if let Some((tip, why)) = &line.red {
+        f.push(Found::new(
+            format!("promotion:{checkout}:{tip}"),
+            format!("{checkout}: the slow gate is red on proving tip {tip}: {why}"),
+            "find the landing that broke it; open an issue to fix it, or hold landings with `factorium hold`",
+        ));
+    }
+    if let Some(Run { tip, tail, .. }) = work.red().filter(|_| !c.idle_off) {
+        f.push(Found::new(
+            format!("idle:{checkout}:{tip}"),
+            format!("{checkout}: its idle work is red on base tip {tip}: {tail}"),
+            "find what on the base broke it; open an issue to fix it. The next idle run, once `every` has \
+             passed, tries again",
+        ));
+    }
+    if let Some(c @ line::CutFailure { version, why, .. }) = &line.cut_failed
+        && c.retry_at(s.ms(Time::CutRetry)).is_none()
+    {
+        let first = c.earlier.as_ref().map_or(String::new(), |e| format!(" twice: first: {e}; then"));
+        f.push(Found::new(
+            format!("cut:{checkout}:{version}"),
+            format!("{checkout}: cutting {version} failed{first}: {why}"),
+            "fix the step that failed (an issue if it is the repo's); each tick reads it back and clears this once it \
+             holds; the next promotion of a newer commit owes the cut again, or a cut by hand tries it now",
+        ));
+    }
+}
+
+impl App {
+    /// In checkout order, then stalls in queue, landing and move order.
+    pub(crate) async fn line_findings(
+        &self,
+        checkouts: &[Checkout],
+        queue: &Queue,
+        s: &Settings,
+        f: &mut Vec<Found>,
+        view: Option<&mut Value>,
+    ) -> Answer<Vec<Found>> {
+        let now = self.now();
+        let stalls = Stalls { queue, settings: s, now };
+        let mut moves = Vec::new();
+        let mut lines = BTreeMap::new();
+        let (mut idle, mut promoted, mut holds, mut mutants, mut moving) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for c in checkouts {
+            let checkout = &c.name;
+            let line = self.state::<Lines>(line_id(checkout)).await?;
+            let stack = self.state::<Stacks>(stack_id(checkout)).await?;
+            // What the base declares, as last fetched: doctor fetches nothing.
+            let git = self.host.git(&c.path);
+            let declared = crate::declared_at(&git, &c.fetched_base());
+            let cuts = declared.as_ref().is_ok_and(|d| d.cut.is_some());
+            if let Ok(d) = declared {
+                f.extend(fits::unrun(checkout, &self.fits(&git, &c.fetched_base(), &d)));
+            }
+            f.extend(stuck_base(c, &git));
+            let work = self.state::<Idles>(idle_id(checkout)).await?;
+            failures(c, &line, &work, s, f);
+            // Doctor reports the open issue's time window. Only a promotion
+            // asks stablehand whether it can start a worker in that window.
+            let wait = match line.awaited {
+                Some(a) if self.issue(checkout, a.number).await?.status != Status::Closed => {
+                    mutants::waits(a, true, now, s.ms(Time::MutantsBound)).map(|until| (a.number, until))
+                }
+                _ => None,
+            };
+            let flight = super::in_flight(&self.data(), checkout);
+            stalls.moves(checkout, &line, cuts, wait.is_some(), &flight, &mut moves);
+            if view.is_some() {
+                idle.push(json!({ "checkout": checkout, "last": work.last }));
+                if let Some(why) = &line.held {
+                    holds.push((checkout, why.clone()));
+                }
+                if line.promoted.is_some() {
+                    promoted.push(json!({ "checkout": checkout, "tip": line.promoted, "gated": line.gated }));
+                }
+                if let Some((number, until)) = wait {
+                    let (issue, utc) = (format!("{checkout}#{number}"), when::utc(until));
+                    mutants.push(json!({ "checkout": checkout, "issue": issue, "until": until, "utc": utc, "left_s": (until - now) / 1000 }));
+                }
+                for m in flight {
+                    let (since, utc) = (m.since, when::utc(m.since));
+                    moving.push(json!({ "checkout": checkout, "move": m.mv, "phase": m.phase, "since": since, "utc": utc, "holder": m.holder }));
+                }
+            }
+            lines.insert(checkout, (line, stack));
+        }
+
+        let mut asks = Vec::new();
+        for w in self.rows(tracker::workers(Some(worker::Status::Landing), false)).await? {
+            let urgent = self.issue(&w.checkout, w.number).await?.urgent;
+            asks.push((w, urgent));
+        }
+        issue::urgent_first(&mut asks, |(_, urgent)| *urgent);
+        let mut found: Vec<_> = stalls.queue().into_iter().collect();
+        let mut landing = Vec::new();
+        for (w, urgent) in &asks {
+            let issue = IssueRef::new(&w.checkout, w.number);
+            let current = lines.get(&w.checkout);
+            let line = current.map(|(line, _)| line);
+            let green = current.and_then(|(_, stack)| stack.green_at());
+            found.extend(stalls.landing(&w.worker.to_string(), &issue, w.state.since, line, green));
+            if view.is_some() {
+                let same = asks.iter().filter(|(o, _)| o.checkout == w.checkout);
+                let place = same.clone().position(|(o, _)| o.worker == w.worker).map_or(0, |i| i + 1);
+                let stack = match current {
+                    Some((_, stack)) => stacked(stack, w.worker, queue),
+                    None => stacked(&self.state::<Stacks>(stack_id(&w.checkout)).await?, w.worker, queue),
+                };
+                landing.push(json!({ "worker": w.worker, "issue": issue, "place": place, "of": same.count(), "urgent": urgent, "stack": stack }));
+            }
+        }
+        if let Some(v) = view {
+            v["idle"] = Value::Array(idle);
+            v["promoted"] = Value::Array(promoted);
+            v["holds"] = json!(holds);
+            v["mutants"] = Value::Array(mutants);
+            v["moving"] = Value::Array(moving);
+            v["landing"] = Value::Array(landing);
+        }
+        found.extend(moves);
+        Ok(found)
+    }
+}

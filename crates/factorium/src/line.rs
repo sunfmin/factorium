@@ -21,6 +21,7 @@
 //! (factorium#307).
 mod cut;
 mod fetch;
+mod findings;
 mod moves;
 mod mutants;
 mod push;
@@ -37,7 +38,6 @@ pub(crate) use stack::Merging;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Failed, Step, Steps};
 use factorium_domain::declared::Gating;
-use factorium_domain::doctor::Stuck;
 use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Due, Lines, Move, NotDue};
 use factorium_domain::line_id;
@@ -63,16 +63,6 @@ fn follow_base(c: &Checkout, git: &Git, tip: &str) -> Option<Value> {
         Ok(_) => None,
         Err(e) => Some(json!({ "base": c.name, "error": e })),
     }
-}
-
-/// The checkout's local base, where it cannot follow origin's as last fetched.
-pub(crate) fn stuck_base(c: &Checkout, git: &Git) -> Option<Stuck> {
-    let (behind, ours, dirty) = match git.lag(&c.base, &c.fetched_base()).ok()? {
-        Lag::Diverged { behind, ours } => (behind, ours, false),
-        Lag::Dirty { behind } => (behind, 0, true),
-        Lag::Even | Lag::Behind(_) => return None,
-    };
-    Some(Stuck { base: c.base.clone(), path: c.path.clone(), behind, ours, dirty })
 }
 
 /// A move that took this long, ms, or longer is named in the tick's `moves`: a slow tick names

@@ -10,8 +10,8 @@ use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::declared::Kind;
-use crate::doctor::{LandingSeen, LineSeen};
 use crate::heavy::{Entry, LineJob, Queue};
+use crate::issue::IssueRef;
 use crate::settings::{Settings, Time};
 use crate::watch::Found;
 use crate::worker::Status;
@@ -708,30 +708,33 @@ pub fn next_version(last: Option<&str>) -> String {
     }
 }
 
-/// Doctor's stall findings: what the line owes and has not done within its
-/// bound. A heavy queue that starts nothing, a landing of `landing` no fast
-/// gate runs or waits for on a line that does not move (a gate's start and its
-/// green end move it), a promotion or a cut past its
-/// bound with none of `lines`' moves in flight running it.
-pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settings, now: i64, f: &mut Vec<Found>) {
-    let stall = s.ms(Time::StallBound);
-    let min = |ms: i64| ms / 60_000;
-    // What waits first in the queue, named so the watch can take it off.
-    let oldest = q.oldest(now);
-    let head = oldest.map_or(String::new(), |e| {
-        let ago = min(now - e.queued_at);
-        format!("; the heavy queue's oldest waiting is {}, queued {ago} min ago", e.named())
-    });
-    let unqueue = "if an entry of the heavy queue (doctor's `heavy`) does not move — its owner no longer asks for it, \
+/// A single clock and queue reading for all the line's stall bounds.
+pub struct Stalls<'a> {
+    pub queue: &'a Queue,
+    pub settings: &'a Settings,
+    pub now: i64,
+}
+
+fn min(ms: i64) -> i64 {
+    ms / 60_000
+}
+
+const UNQUEUE: &str = "if an entry of the heavy queue (doctor's `heavy`) does not move — its owner no longer asks for it, \
                    or it runs past the hold bound — take it off with `factorium unqueue <entry>`; an owner still \
                    alive queues again behind the rest";
-    if let Some(e) = oldest {
+
+impl Stalls<'_> {
+    /// The heavy queue starts nothing, or its oldest entry waited past the hold bound too.
+    pub fn queue(&self) -> Option<Found> {
+        let (q, s, now) = (self.queue, self.settings, self.now);
+        let stall = s.ms(Time::StallBound);
+        let e = q.oldest(now)?;
         let waited = now - e.queued_at;
         let idle = q.running().next().is_none();
         if (idle && waited > stall) || waited > s.ms(Time::HoldBound) + stall {
             let running: Vec<String> = q.running().map(Entry::named).collect();
             let running = if idle { "nothing runs".into() } else { format!("running: {}", running.join(", ")) };
-            f.push(Found::new(
+            return Some(Found::new(
                 format!("queue:{}", e.ask.id),
                 format!(
                     "the heavy queue has started nothing for {} min: {} waiting and {running}; its oldest, {}, \
@@ -740,25 +743,34 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
                     q.waiting().count(),
                     e.named()
                 ),
-                unqueue,
+                UNQUEUE,
             ));
         }
+
+        None
     }
-    let line_of = |c: &str| lines.iter().find(|l| l.checkout == c);
-    // An urgent issue's halt holds no line move: a landing that does not move is a stall during it too.
-    for LandingSeen { worker: id, checkout, number, since, .. } in landing {
-        let seen = line_of(checkout);
-        let line = seen.map(|l| &l.line);
+
+    /// A landing without a fast gate on a line that stopped moving.
+    pub fn landing(
+        &self,
+        id: &str,
+        issue: &IssueRef,
+        since: i64,
+        line: Option<&Line>,
+        green: Option<i64>,
+    ) -> Option<Found> {
+        let (q, now) = (self.queue, self.now);
+        let stall = self.settings.ms(Time::StallBound);
+        let IssueRef { checkout, number } = issue;
         let held = line.is_some_and(|l| l.held.is_some());
         // Behind others on a line that moves (a landing, promotion, cut, job start or landing
         // gate's green end, which the next tick lands) it waits its turn.
-        let green = seen.and_then(|l| l.green_at);
-        let moved = line.and_then(|l| l.moved).max(q.started(checkout)).max(green).unwrap_or(*since).max(*since);
+        let moved = line.and_then(|l| l.moved).max(q.started(checkout)).max(green).unwrap_or(since).max(since);
         // Its gate waiting in the queue, whether the queue moves is the `queue:` finding's to say.
         if held || now - moved <= stall || q.asked(checkout, LineJob::Gate(Kind::Fast)) {
-            continue;
+            return None;
         }
-        f.push(Found::new(
+        Some(Found::new(
             format!("landing:{id}"),
             format!(
                 "{checkout}#{number} has waited {} min to land, no fast gate of {checkout} runs or waits in the heavy \
@@ -768,16 +780,33 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
             ),
             "a tick asks for the landing's gate: read in daemon.log whether the daemon ticks and what its ticks say \
              of this checkout, and fix what stops them; the next tick gates the landing",
-        ));
+        ))
     }
-    for LineSeen { checkout, line, cuts, mutants, moving, .. } in lines {
+
+    /// An overdue promotion or cut with no move in flight to make it.
+    pub fn moves(
+        &self,
+        checkout: &str,
+        line: &Line,
+        cuts: bool,
+        waiting: bool,
+        moving: &[InFlight],
+        f: &mut Vec<Found>,
+    ) {
+        let (q, s, now) = (self.queue, self.settings, self.now);
+        // What waits first in the queue, named so the watch can take it off.
+        let oldest = q.oldest(now);
+        let head = oldest.map_or(String::new(), |e| {
+            let ago = min(now - e.queued_at);
+            format!("; the heavy queue's oldest waiting is {}, queued {ago} min ago", e.named())
+        });
         let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
         if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &bounds(s)))
             && owed.overdue()
             && line.red.is_none()
             && !runs(Move::Promote)
             // Its open mutants issue, within its bound, holds the promotion back on purpose.
-            && !mutants.is_some_and(|(_, until)| now < until)
+            && !waiting
         {
             f.push(Found::new(
                 format!("unpromoted:{checkout}"),
@@ -788,12 +817,12 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
                     min(now - owed.since),
                     min(owed.bound)
                 ),
-                format!("{unqueue}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
+                format!("{UNQUEUE}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
             ));
         }
         if let Some(owed) = line.owed(Move::Cut, now, &bounds(s))
             && owed.overdue()
-            && *cuts
+            && cuts
             && line.cut_failed.is_none()
             && !runs(Move::Cut)
         {
@@ -805,7 +834,7 @@ pub fn stalls(lines: &[LineSeen], landing: &[LandingSeen], q: &Queue, s: &Settin
                     min(now - owed.since),
                     min(owed.bound)
                 ),
-                format!("{unqueue}; then the next tick cuts, or `factorium cut {checkout}` cuts now"),
+                format!("{UNQUEUE}; then the next tick cuts, or `factorium cut {checkout}` cuts now"),
             ));
         }
     }

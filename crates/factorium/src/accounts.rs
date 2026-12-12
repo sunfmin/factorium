@@ -8,7 +8,7 @@
 //! account of its own.
 
 use factorium_domain::kit::{Ask, Kits, MoveCommands, Moved, Picked, Refused, Unpicked, kit_id};
-use factorium_domain::watch::{Watches, watch_id};
+use factorium_domain::watch::{Found, Watches, watch_id};
 use factorium_domain::worker::Workers;
 use factorium_harness::Harness;
 use factorium_host::stablehand::{self, Pick};
@@ -130,25 +130,43 @@ impl App {
 }
 
 impl App {
-    /// Why stablehand cannot say what a session starts on, if it cannot:
-    /// not on the PATH, or its commands or its pick refused or failed, as a
-    /// start would ask it.
-    pub(crate) async fn stablehand_seen(&self) -> Answer<Option<factorium_domain::doctor::StablehandSeen>> {
-        use factorium_domain::doctor::StablehandSeen;
-        if !self.host.programs().found("stablehand") {
-            return Ok(Some(StablehandSeen { found: false, why: "`stablehand` is not on the PATH".into() }));
+    /// Stablehand as a start asks it, then kit commands it refused and still lacks.
+    pub(crate) async fn account_findings(&self) -> Answer<Vec<Found>> {
+        let mut f = Vec::new();
+        let found = self.host.programs().found("stablehand");
+        let failure = if found {
+            let running = self.running().await?;
+            let kept = self.kept_commands().map_err(|r| r.message);
+            kept.and_then(|_| self.picked(&Ask::default(), &running)).err()
+        } else {
+            Some("`stablehand` is not on the PATH".into())
+        };
+        if let Some(why) = failure {
+            let fix = match found {
+                false => "install it: `brew install sunfmin/tap/stablehand`; the next tick asks it again".to_string(),
+                true => format!("do what its answer says ({why}); the next tick asks it again"),
+            };
+            f.push(Found::new(
+                "stablehand".into(),
+                format!(
+                    "stablehand cannot say which account a session starts on, so no worker of the kit starts: {why}"
+                ),
+                &fix,
+            ));
         }
-        let running = self.running().await?;
-        let kept = self.kept_commands().map_err(|r| r.message);
-        let why = kept.and_then(|_| self.picked(&Ask::default(), &running)).err();
-        Ok(why.map(|why| StablehandSeen { found: true, why }))
-    }
-
-    /// The kit's commands stablehand refused when they moved to it, of the
-    /// engines it keeps no command for now (all of them, if it cannot say).
-    pub(crate) fn unmoved(&self, kit: &factorium_domain::kit::Kit) -> Vec<(String, factorium_domain::kit::Refused)> {
+        let kit = self.state::<Kits>(kit_id()).await?;
         let kept = self.kept_commands().unwrap_or_default();
-        kit.refused.iter().filter(|(e, _)| !kept.contains_key(*e)).map(|(e, r)| (e.clone(), r.clone())).collect()
+        for (engine, Refused { command, why }) in kit.refused.iter().filter(|(e, _)| !kept.contains_key(*e)) {
+            f.push(Found::new(
+                format!("kit:unmoved:{engine}"),
+                format!(
+                    "the kit's command for {engine}, `{command}`, was not moved to stablehand, which refused it: {why}; \
+                     {engine} starts on its bare program"
+                ),
+                format!("keep a command for it that stablehand takes: `stablehand command set '{engine}=<command>'`"),
+            ));
+        }
+        Ok(f)
     }
 
     /// Moves the kit's commands to stablehand, once (factorium#306): each

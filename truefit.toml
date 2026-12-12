@@ -986,8 +986,8 @@ config = "models/LineLive.cfg"
 limit = 60
 commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "stalls (landing)" },
-  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "stalls (unpromoted)" },
+  { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
+  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
 ]
 
 # line's mapping: a scenario's run (.truefit/traces/line-live/) under
@@ -1146,8 +1146,8 @@ covers = [
   { action = "ShutStep", file = "crates/factorium/src/issues.rs", function = "App::close" },
   { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
   { action = "Abandon", file = "crates/factorium/src/kept.rs", function = "App::abandon, App::unworked, App::remove_worktree" },
-  { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::orphaned, App::worked_in" },
-  { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::seen (orphaned)" },
+  { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::kept_findings, App::orphaned, App::worked_in" },
+  { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::diagnose (kept_findings)" },
 ]
 
 # worktrees-run's records under this model's two attempts

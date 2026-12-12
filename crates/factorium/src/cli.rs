@@ -999,7 +999,7 @@ impl Top {
             },
             Top::Workers { all } => app.read_whole(app.workers(all.all)).await,
             Top::Outbox { worker } => app.outbox_of(worker).await,
-            Top::Doctor => app.read_whole(app.doctor_here()).await,
+            Top::Doctor => app.read_whole(app.diagnose(factorium::Audience::Operator { probe_daemon: true })).await,
             Top::Changes { since, kind, limit, follow: false } => {
                 app.changes(since.as_deref(), kind.as_deref(), limit).await
             }
