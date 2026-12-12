@@ -571,3 +571,49 @@ async fn a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_o
     assert_eq!(w.recorded("Promoted"), 1, "the promotion ended and was recorded before the swap");
     assert!(!g.join("started").exists(), "no landing started meanwhile");
 }
+
+/// A landing holds the swap through two versions of the link. Each proven version gets
+/// its own time before draining, and twice that time before a watch round.
+#[tokio::test]
+async fn a_swap_held_by_a_landing_starts_its_clock_again_when_the_link_changes() {
+    let w = World::new();
+    w.running_as(&w.app, "factorium");
+    w.app.settings_set(Some("swap_hold_max"), Some(60)).await.unwrap();
+    let dir = w.dir.join("gate");
+    declares(&w, &dir, "[gate]\nfast = \"{long}\"\n").await;
+    w.tick_stacked().await;
+    until_file(&dir.join("started")).await;
+
+    // Prove each link before its first good tick. A tick with a proof still pending
+    // would clear the old hold even if the daemon never compared the two versions.
+    let link = async |version: &str| {
+        w.links_version("factorium", version, crate::fixture::OPENS);
+        let failed = Err(factorium::Refusal::new("internal", "a failed tick"));
+        crate::fixture::bounded("the linked binary proves", async {
+            while w.app.after(&failed).is_none() {
+                tokio::time::sleep(LOOK).await;
+            }
+        })
+        .await;
+        assert_eq!(w.tick_alone().await.restart, None, "the landing still runs");
+    };
+    link("0.1.0").await;
+    w.clock.advance(119_999);
+    let first = "daemon:swap-held:0.1.0";
+    assert_eq!(w.finding(first).await.unwrap()["quiet"], true);
+    w.clock.advance(1);
+    assert_eq!(w.tick_alone().await.restart, None);
+    assert!(w.finding(first).await.unwrap().get("quiet").is_none(), "twice the bound");
+
+    link("0.1.1").await;
+    assert!(w.finding(first).await.is_none());
+    done_while_it_runs(&w, 2, &["b"]).await;
+    w.tick_stacked().await;
+    let held = w.finding("daemon:swap-held:0.1.1").await.unwrap();
+    assert_eq!(held["quiet"], true, "the new link has its full bound");
+    let what = held["what"].as_str().unwrap();
+    assert!(what.contains("the landing gate of web#1"), "{what}");
+    assert!(what.contains("the landing gate of web#2"), "another landing starts before the bound: {what}");
+    std::fs::write(dir.join("release"), "").unwrap();
+    crate::fixture::bounded("both gates end", w.app.held_ended()).await;
+}

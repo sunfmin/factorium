@@ -1,0 +1,40 @@
+{
+  "tree": "4d2a32641dbc52b2e73bfb21f985c14fb0f4a6e8+bf7f4c4547255bc2",
+  "picker": "agy:b209b783-0368-403a-bea9-907e383e424f:default",
+  "author": "codex:677650fd-625e-5f09-889f-ccff3a826ac8:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/daemon.rs:533:36: replace * with + in Seen::findings",
+        "why": "The test only checks quiet == true right after the swap is held and never checks quiet between swap_hold_max and 2 * swap_hold_max or past twice the bound.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:110:76: replace - with + in crate::App::swap_now",
+        "why": "Using now + since starts draining immediately on the first held tick, and the test only tries to start new work after advancing past swap_hold_max.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:106:51: replace match guard to == was with true in crate::App::swap_now",
+        "why": "Keeping the old hold timestamp when Homebrew links a different newer binary is untested because the scenario only links one newer version.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:32:51: replace || with && in App::upgrade_from_tap",
+        "why": "Draining is only tested against line moves and stacking, so replacing || with && lets tap upgrades start while draining when none is already running.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:66:9: replace <impl OnEnded for Landing>::what -> String with \"xyzzy\".into()",
+        "why": "The held-swap scenario only holds the swap with a promotion Flight, never with a running Landing gate, leaving Landing::what unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 111
+}

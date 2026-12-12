@@ -183,6 +183,7 @@ async fn a_restart_due_while_the_upgrade_from_the_tap_runs_waits_until_a_tick_re
     let t = w.tick_alone().await;
     assert_eq!(t.upgrade.as_ref().map(|u| u["upgrading"].clone()), Some("factorium".into()), "{t:?}");
     bounded("the upgrade starting", starts).await.unwrap();
+    assert_eq!(w.tick_alone().await.upgrade, None, "no second upgrade while the first runs");
 
     // A newer binary is linked by hand meanwhile: once proven, the restart after a failed tick is due.
     w.links_newer("factorium", OPENS);
