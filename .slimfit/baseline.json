@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 26760,
-      "test_lines": 28697,
-      "tests": 920,
+      "prod_lines": 27078,
+      "test_lines": 28971,
+      "tests": 933,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16594,
+      "covered_lines": 16840,
       "uncovered_lines": 107
     }
   },
@@ -90,27 +90,9 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_still_locked_past_the_bound_fails_naming_the_holder_and_is_cleared_once_installed_anyway",
-      "hash": "f23cad60ae055834",
-      "reason": "the upgrade-refused test fails at once; this asserts the lock bound, the holder named from ps, 7 tries, and read back once the holder installs: brew setups conflict (locked forever vs refused)"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::line::a_cut_whose_path_link_relinking_does_not_fix_fails_naming_the_link",
       "hash": "433650822338b30b",
       "reason": "the slow-proof failure test fails in the proof; this asserts the stale link named after a relink and no read back while stale: different brew fault"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_whose_install_brew_refuses_after_its_tag_fails_at_once_keeps_the_tag_and_is_read_back",
-      "hash": "3ea6f06ef3fc5717",
-      "reason": "the unlinked-brew test retries with backoff; this asserts upgrade-refused fails at once, no backoff, keeps the tag and is read back: brew faults conflict"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_homebrew_does_not_link_fails_and_says_so",
-      "hash": "bcb441b8d3972f31",
-      "reason": "the brew-update test installs; this asserts a stuck brew fails naming the version and bound, 7 upgrades and the full backoff: brew setups conflict (stuck vs behind)"
     },
     {
       "suite": "rust",
@@ -123,24 +105,6 @@
       "test": "factorium::scenarios::line::a_cut_whose_path_link_is_left_on_a_removed_keg_relinks_it",
       "hash": "dbd5134d4ce5d650",
       "reason": "the slow-proof test has a sound link; this asserts a stale PATH link is relinked once and points at the new keg"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_installs_once_brew_update_sees_its_version",
-      "hash": "4c645b25887b6fe3",
-      "reason": "the base test asserts the local base catches up; this asserts a lagging tap is updated 3 times with backoff and installs with no CutFailed"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_waits_for_a_homebrew_lock_another_brew_holds",
-      "hash": "f338dd02c594bfd4",
-      "reason": "held_landings checks holds; this asserts a brew lock freed is retried once after one backoff and installs"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_cut_whose_version_the_lock_holder_installs_is_made",
-      "hash": "634ab060079378a6",
-      "reason": "the lock-wait test retries the upgrade; this asserts a holder that installs the version means one upgrade and no wait: holder_installs changes what the other checks"
     },
     {
       "suite": "rust",
@@ -381,12 +345,6 @@
       "test": "factorium::scenarios::beside::while_a_landing_runs_beside_the_ticks_the_next_of_its_checkout_stacks_on_it_and_another_checkouts_lands",
       "hash": "0e633077d06e2c85",
       "reason": "Asserts that while web's fast gate holds, web's next landing stacks on it with its own gate asked and api's lands, then web's two land in order; queue's long-gate test asserts only a lone landing's missing stall finding, with one checkout and no second landing."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::mutants::past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_and_the_issue_stays_open",
-      "hash": "197a5be93570d6de",
-      "reason": "No assertion maps: daemon's fetch test asserts a tick's fetch and slow-move timings; this asserts mutants_bound (29 then 30 min), a promotion going on with no worker to start the mutants issue, the issue left open, and no second mutants issue for the next range. The overlap is the tick and landing machinery both run."
     },
     {
       "suite": "rust",
@@ -780,12 +738,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::outbox::a_message_an_unknown_dialog_takes_is_missed_and_its_worker_goes_to_the_watch_at_once",
-      "hash": "6bb78528ec6bbb5b",
-      "reason": "holds a message an unknown dialog takes marked missed with no key guessed and its worker waiting at once, the why naming sender and dialog"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::outbox::a_queued_message_the_session_took_since_is_submitted_and_one_taken_before_it_is_typed_again",
       "hash": "feb42546fef3074b",
       "reason": "holds a queued message taken since submitted without retyping and one matching words taken before typed again; the other lets one pass its bound"
@@ -1122,8 +1074,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 314,
-      "test_seconds": 568.32
+      "uncovered_lines": 321,
+      "test_seconds": 819.678
     }
   }
 }

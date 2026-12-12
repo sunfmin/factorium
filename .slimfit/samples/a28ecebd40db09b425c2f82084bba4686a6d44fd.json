@@ -1,0 +1,41 @@
+{
+  "tip": "a28ecebd40db09b425c2f82084bba4686a6d44fd",
+  "from": "ed7ab7ec14e568e1d151591d92ff7c11545580c5",
+  "pool": 986,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/worker.rs:244:21: replace match guard status == Status::Waiting with true in Waiting::behind",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:179:9: replace Flight::dir -> Option<&Path> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:105:9: replace App::lines -> Answer<Pass> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/decided.rs:181:9: replace App::decided_view -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:101:39: replace match guard matches(&p.checkout) with true in App::landing_motion",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:173:9: replace App::idle_start -> Answer<Option<Value>> with Answer::new(None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/waiting.rs:52:38: delete ! in App::waiting_findings",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:249:13: delete match arm Stage::Promote(p) in Ticket::step",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
