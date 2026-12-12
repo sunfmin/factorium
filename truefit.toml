@@ -4,7 +4,7 @@
 # process (crates/factorium/tests/scenarios/fixture/fakes.rs); `standin`
 # (crates/factorium/examples/standin.rs) runs those very fakes, or the real
 # programs, through one driver, and prints what factorium reads of each
-# answer. `./gate.sh` runs `truefit contract`; a real run is
+# answer. `./gate.sh` runs `truefit check`. A real run is
 # `truefit contract --real <name>`.
 #
 # A real run touches nothing of the host's own: each case runs in a scratch

@@ -31,13 +31,18 @@ abort() {
 trap cleanup EXIT
 trap abort INT TERM
 
-# Checks (lines, fmt, host + Linux clippy), then build `standin` once and run
-# each stand-in of the scenario world against its contract's cases
-# (truefit.toml): the stand-ins alone, never the real programs.
+# Check the code, then build the stand-in once for the contract cases.
+# truefit checks those cases and the promises against the test list.
 (
     ./checks.sh
     cargo build --quiet -p factorium --example standin
-    FACTORIUM_STANDIN_PREBUILT=1 truefit contract
+    truefit_said=$(truefit --version 2>&1) || truefit_said="no truefit: $truefit_said"
+    truefit_has=$(printf '%s\n' "$truefit_said" | sed -n 's/^truefit \([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p')
+    if [ "$(printf '%s\n' 0.1.44 "$truefit_has" | sort -t. -k1,1n -k2,2n -k3,3n | sed -n 1p)" != 0.1.44 ]; then
+        echo "gate: \`truefit check\` needs truefit 0.1.44 or newer, and this is: $truefit_said. Upgrade it: brew upgrade sunfmin/tap/truefit (or brew install sunfmin/tap/truefit); a CI that installs it from a pinned tap commit (TAP_REV in .github/workflows/gate.yml) moves that commit to one that has it." >&2
+        exit 1
+    fi
+    FACTORIUM_STANDIN_PREBUILT=1 truefit check
 ) >"$tmp/1.out" 2>"$tmp/1.err" &
 p1=$!; pids="$pids $p1"
 

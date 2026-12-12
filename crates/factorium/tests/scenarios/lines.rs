@@ -26,7 +26,6 @@ fn repo() -> (PathBuf, PathBuf) {
     for stub in [
         "stubs/cargo",
         "stubs/slimfit",
-        "stubs/truefit",
         "stubs/docfit",
         "packaging/release.sh",
         "packaging/release-test.sh",
@@ -35,6 +34,18 @@ fn repo() -> (PathBuf, PathBuf) {
     ] {
         std::fs::write(dir.join(stub), "#!/bin/sh\nexit 0\n").unwrap();
     }
+    std::fs::write(
+        stubs.join("truefit"),
+        r#"#!/bin/sh
+echo "$*" >> truefit.calls
+case "$*" in
+    --version) echo "truefit 0.1.44" ;;
+    check) exit 0 ;;
+    *) exit 1 ;;
+esac
+"#,
+    )
+    .unwrap();
     // The copy's `targets` hold this repo's one crate instead of the repo's.
     let lines = std::fs::read_to_string(dir.join("lines.sh")).unwrap();
     let (head, rest) = lines.split_once("cat <<'EOF'\n").expect("lines.sh's targets");
@@ -97,6 +108,7 @@ fn a_crate_over_its_target_leaves_the_gate_green_and_shows_by_how_much() {
     let (dir, stubs) = repo();
     land(&dir, &stubs, &[("a.rs", 8), ("b.rs", 6)]);
     let out = sh(&dir, &stubs, "./gate.sh");
+    assert_eq!(std::fs::read_to_string(dir.join("truefit.calls")).unwrap(), "--version\ncheck\n");
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(said.contains("web") && said.contains("14 /    10 lines  over by 4"), "{said}");
 
