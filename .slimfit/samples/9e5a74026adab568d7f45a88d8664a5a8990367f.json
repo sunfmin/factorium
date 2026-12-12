@@ -1,0 +1,54 @@
+{
+  "tip": "9e5a74026adab568d7f45a88d8664a5a8990367f",
+  "from": "e19b196ea4df2ef791bc60058091ea8cc5d3b941",
+  "pool": 34,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/workdir.rs:155:9: replace Dirs::placement -> Answer<File> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:319:78: replace == with != in Dirs::aside",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:562:9: replace App::sweep_work_dirs -> Vec<Value> with vec![Default::default()]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:180:5: replace contained -> Answer<Option<T>> with Answer::from_iter([Some(Default::default())])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:180:5: replace contained -> Answer<Option<T>> with Answer::new(None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:192:9: replace Dirs::make -> Answer<Git> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:183:26: replace == with != in contained",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:155:9: replace Dirs::placement -> Answer<File> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:192:9: replace Dirs::make -> Answer<Git> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:180:5: replace contained -> Answer<Option<T>> with Answer::new()",
+        "outcome": "unviable"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

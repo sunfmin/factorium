@@ -1,0 +1,22 @@
+{
+  "tree": "9e5a74026adab568d7f45a88d8664a5a8990367f+cb91fe44a1241f40",
+  "picker": "agy:155d11d2-97f9-4464-8a55-2ff6cdd9c6d5:default",
+  "author": "codex:59f09a9a-c08a-58c7-8d5f-1243e5992813:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/workdir.rs:162:31: replace || with && in Dirs::placement",
+        "why": "Turns blocking lock() into non-blocking try_lock() for Landing during ticks and non-Landing outside ticks, neither of which the new idle-in-tick contention test exercises.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:183:19: replace match guard e.code == \"work_dir_busy\" with true in contained",
+        "why": "Swallows all errors in contained (including store errors and checkout failures) as Ok(None) while still passing the new test's work_dir_busy case.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 51
+}

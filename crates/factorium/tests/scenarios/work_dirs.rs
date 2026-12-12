@@ -450,6 +450,32 @@ fn removal_held(w: &World, named: &'static str) -> (std::sync::mpsc::Receiver<St
     (starts, release)
 }
 
+/// Unlike an idle job started by a tick, a landing merges on its own thread.
+/// It must wait for the path there, without a tick having to retry the merge.
+#[tokio::test]
+async fn a_landing_waits_for_its_work_dir_while_ticks_go_on() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    one_done(&w).await;
+    // Hold the shared lock of a previous landing's backend removal.
+    let kind = factorium::LineDir::Landing;
+    std::fs::create_dir_all(w.data().line(kind)).unwrap();
+    let removal = std::fs::File::create_new(w.data().made_in(kind, "web")).unwrap();
+    removal.lock_shared().unwrap();
+    w.tick_fetched().await;
+    let merge = w.app.landing_motion(Some("web"));
+    w.tick_fetched().await;
+    assert_eq!(merge.running(), 1, "the original merge is still waiting");
+    assert!(line_dirs(&w).is_empty());
+    drop(removal);
+    // No further tick: that same merge must now have the worker's change.
+    assert!(bounded("the waiting merge", merge.until_stacked()).await);
+    let dirs = line_dirs(&w);
+    assert_eq!(dirs.len(), 1, "{dirs:?}");
+    assert_eq!(std::fs::read_to_string(dirs[0].0.join("a")).unwrap(), "x");
+}
+
 /// The backend removes whatever is at the path when it gets there. An idle run has
 /// set its work dir aside, and the daemon wants the same path before that removal ends.
 #[tokio::test]
