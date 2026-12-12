@@ -58,6 +58,71 @@ async fn a_fit_whose_check_a_script_the_gate_runs_calls_is_no_finding() {
     );
 }
 
+const WRAPPED: &str = "[gate]\nfast = \"./scripts/fast\"\n";
+
+#[tokio::test]
+async fn a_wrapper_runs_the_checks_in_the_gate_script_it_calls() {
+    let w = World::new();
+    web_holding(
+        &w,
+        &[
+            ("factorium.toml", WRAPPED),
+            ("scripts/fast", "#!/bin/sh\nset -eu\n./gate.sh\n"),
+            ("gate.sh", "slimfit check\ntruefit contract\ndocfit check\n"),
+            ("slimfit.toml", "[check]\n"),
+            ("truefit.toml", "[contract]\n"),
+            ("docfit.toml", "[budget]\n"),
+        ],
+    )
+    .await;
+    assert!(!w.finding_keys().await.iter().any(|k| k.starts_with("unrun:web:")));
+    for (fit, state) in [("slimfit", "run"), ("truefit", "legacy"), ("docfit", "run")] {
+        let f = shown(&w, fit).await;
+        assert_eq!(f["state"], state, "{f}");
+        assert_eq!(f["in"], "gate.sh", "{f}");
+    }
+}
+
+#[tokio::test]
+async fn a_wrapper_that_comments_out_the_gate_still_needs_the_check() {
+    let w = World::new();
+    let wrapper = "  # ./gate.sh\ntest -f truefit.toml # ./gate.sh\n";
+    let config = "note = \"truefit check\"\n";
+    web_holding(
+        &w,
+        &[
+            ("factorium.toml", WRAPPED),
+            ("scripts/fast", wrapper),
+            ("gate.sh", "truefit check\n"),
+            ("truefit.toml", config),
+        ],
+    )
+    .await;
+    assert!(w.finding("unrun:web:truefit").await.is_some());
+    assert_eq!(shown(&w, "truefit").await["add_to"], "scripts/fast");
+}
+
+#[tokio::test]
+async fn a_cycle_between_gate_scripts_still_finds_the_checks_in_each_file() {
+    let w = World::new();
+    let toml = "[gate]\nfast = \"cargo test\"\nslow = \"./a.sh\"\n";
+    web_holding(
+        &w,
+        &[
+            ("factorium.toml", toml),
+            ("a.sh", "truefit contract\n./b.sh\n"),
+            ("b.sh", "./a.sh\n./gate.sh\n"),
+            ("gate.sh", "truefit check\n"),
+            ("truefit.toml", ""),
+        ],
+    )
+    .await;
+    let f = shown(&w, "truefit").await;
+    assert_eq!(f["state"], "run", "{f}");
+    assert_eq!(f["in"], "gate.sh", "{f}");
+    assert_eq!(f["also"], "a.sh", "{f}");
+}
+
 #[tokio::test]
 async fn a_fit_left_out_with_its_reason_is_no_finding_and_checkout_show_gives_the_reason() {
     let w = World::new();
