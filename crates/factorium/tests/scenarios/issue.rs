@@ -2,8 +2,7 @@
 //! who asked last (factorium#304: once a never-built unit test of
 //! `issue.rs`; its block cases `tracker.rs` holds through `App`).
 
-use factorium_domain::issue::history::History;
-use factorium_domain::issue::{Asker, Author, IssueEvent, On, question};
+use factorium_domain::issue::{Asker, Author, History, IssueEvent, On, question};
 use factum::{By, Uuid};
 
 #[test]

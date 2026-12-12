@@ -199,10 +199,7 @@ impl App {
         // A nested worktree holding work holds this one, as its own work does: doctor names it.
         let Ok(free) = free_nested(&git, &c, path) else { return Ok(()) };
         drop_nested(&git, free)?;
-        // Beside the ticks: a landed worker's `target` may hold 100k files.
-        let ending = self.dirs(factorium_host::opened_on(st.tree_backend())).aside(path, None);
-        let (at, branch) = (path.to_path_buf(), st.branch.clone());
-        self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("backend"))
+        self.release_tree(git, st)
     }
 
     /// The worktree `issue`'s last attempt kept, holding work that is
@@ -371,15 +368,8 @@ impl App {
             self.close(&st.checkout, st.number, reason, true).await?;
         }
         self.unworked(path).await?;
-        let tree = git.at(path);
-        if tree.dirty().map_err(fail("git"))? {
-            tree.run(&["add", "-A"]).map_err(fail("git"))?;
-            let message = format!("Uncommitted work of {}, kept at {at}", st.branch);
-            tree.run(&["commit", "--quiet", "--no-verify", "-m", &message]).map_err(fail("git"))?;
-        }
-        let head = tree.sha("HEAD").map_err(fail("git"))?;
-        // Forced: an abandon the backend refused before made it, at an ancestor of HEAD.
-        git.run(&["branch", "--no-track", "--force", &kept, &head]).map_err(fail("git"))?;
+        let message = format!("Uncommitted work of {}, kept at {at}", st.branch);
+        git.keep_work(path, &kept, &message).map_err(fail("git"))?;
         self.unworked(path).await?;
         if self.started_in(path).await? != before {
             let why = format!("a worker started in {} since its abandon began: run it again", st.worktree);

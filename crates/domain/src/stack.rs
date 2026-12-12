@@ -137,10 +137,18 @@ impl Stack {
         let from = |i: usize, j: usize, why: Leave| Leaving { why, layers: ls[i..j].iter().rev().cloned().collect() };
         let lands = landable.min(cut);
         let push = (lands > 0).then(|| {
-            let pushed = ls[lands - 1].green.as_deref();
-            let then =
-                (lands < cut && Some(ls[lands].on.as_str()) != pushed).then(|| from(lands, cut, Leave::NotOnPushed));
-            Push { layers: ls[..lands].to_vec(), refused: from(0, cut, Leave::TipMoved), then }
+            let top = &ls[lands - 1];
+            let pushed = top.green.as_ref().expect("landable");
+            let then = (lands < cut && &ls[lands].on != pushed).then(|| from(lands, cut, Leave::NotOnPushed));
+            // Only the top amendment is pushed. Its ancestors are the original merges.
+            let landed = ls[..lands]
+                .iter()
+                .map(|l| {
+                    let commit = if l.worker == top.worker { pushed } else { &l.merged };
+                    Pushed { worker: l.worker, number: l.number, commit: commit.clone() }
+                })
+                .collect();
+            Push { on: ls[0].on.clone(), landed, refused: from(0, cut, Leave::TipMoved), then }
         });
         // What is left once the decision is carried out, the push gone through: layers [lands, kept).
         let kept = if push.as_ref().is_some_and(|p| p.then.is_some()) { lands } else { cut };
@@ -216,13 +224,25 @@ pub struct Leaving {
 
 /// What lands: proving pushed, in one push requiring the tip the bottom merged onto.
 pub struct Push {
-    /// Bottom first: each lands; proving moves to the top one's green commit, requiring the
-    /// tip the bottom one merged onto.
-    pub layers: Vec<Layer>,
+    pub on: String,
+    /// Bottom first, ending at the commit proving moves to.
+    pub landed: Vec<Pushed>,
     /// What leaves if the push is refused: every layer.
     pub refused: Leaving,
     /// What leaves once it is pushed, if any.
     pub then: Option<Leaving>,
+}
+
+pub struct Pushed {
+    pub worker: Uuid,
+    pub number: u64,
+    pub commit: String,
+}
+
+impl Push {
+    pub fn top(&self) -> &Pushed {
+        self.landed.last().expect("a push lands at least one layer")
+    }
 }
 
 /// A pass over a checkout's stack ([`Stack::decide`]), carried out in this order: what leaves,

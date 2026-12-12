@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 27536,
-      "test_lines": 29674,
+      "prod_lines": 27524,
+      "test_lines": 29704,
       "tests": 945,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17133,
+      "covered_lines": 17148,
       "uncovered_lines": 107
     }
   },
@@ -1005,6 +1005,324 @@
       "test": "factorium::scenarios::watch::the_watch_looks_once_every_look_every",
       "hash": "e07ecb5031101ef9",
       "reason": "The look cadence: a look on the first tick, none at 4 of 5 minutes, one at 5; the overlap with down.rs is fixture code only"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_failed_cut_is_a_finding_and_waits_for_a_new_promotion",
+      "hash": "cd62b0de4c184c41",
+      "reason": "Two step failures must leave no tag, name both attempts and wait for a new promotion. The transient failure installs on retry."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::cuts_fetch_no_tags_of_their_own_and_cut_past_origins_newest_tag",
+      "hash": "bc64ac2b0193bc14",
+      "reason": "Two checkouts acquire unseen tags together. The upload-pack trace excludes tag-only fetches, which the held single cut cannot show."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_that_ended_after_its_version_commit_and_tag_leaves_the_next_one_its_number",
+      "hash": "8ff9e761833d936d",
+      "reason": "Origin drops the failed version tag while the checkout retains it. A successful concurrent cut cannot check reuse of that number and commit."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_gate_reading_tags_sees_origins_tags_in_the_line_s_work_dirs",
+      "hash": "badff6d9d70f6ffa",
+      "reason": "The second gate requires git describe on a newly pushed annotated tag. The mtime gate only stats two files and must change the same file."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_finding",
+      "hash": "00735be7153dd948",
+      "reason": "Only a step that recovers checks the 14/15 second boundary, installation on retry and absence of a finding before and after."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::proving_ahead_with_nothing_landed_is_gated_promoted_and_cut_by_hand_or_on_a_quiet_fetch",
+      "hash": "fc3150bc2773ae20",
+      "reason": "Proving alone advances. Both manual and quiet fetch paths must run both gates and cut once without a rejected push or merge."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_still_locked_past_the_bound_fails_naming_the_holder_and_is_cleared_once_installed_anyway",
+      "hash": "7a9eabfb31bbfea4",
+      "reason": "A persistent lock requires the exact backoff, holder filtering and read-back without another upgrade. Curl refusal must fail immediately."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_promotion_of_a_tip_no_green_landing_pushed_runs_the_fast_gate_then_the_slow_steps",
+      "hash": "64cfd7bc41b88188",
+      "reason": "After a green landing a manual push invalidates its evidence. The gate log must show fast again before slow, unlike a local fast-forward of that landing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_whose_install_brew_refuses_after_its_tag_fails_at_once_keeps_the_tag_and_is_read_back",
+      "hash": "3eee6c2b8752b87e",
+      "reason": "A curl refusal after tagging must fail on attempt one, retain the tag and read back its commit. An ignored terminal close has no install failure."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_homebrew_does_not_link_fails_and_says_so",
+      "hash": "f18d32994c1c08c9",
+      "reason": "A permanently stale linked version exhausts seven upgrades and reports both versions without restarting. A delayed update succeeds."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_whose_path_link_relinking_does_not_fix_fails_naming_the_link",
+      "hash": "33b3c947d28afb8a",
+      "reason": "Deliberately broken relinking must name the stale path and target and prevent read-back. Normal base synchronization has no broken link."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_installs_once_brew_update_sees_its_version",
+      "hash": "4a695a147ecc1429",
+      "reason": "Two stale updates require three update calls and a successful install with no doctor finding. An ordinary promotion cannot exercise that delay."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_whose_path_link_is_left_on_a_removed_keg_relinks_it",
+      "hash": "a3f4e8c5bba702c3",
+      "reason": "The daemon starts with a removed keg on PATH. It must relink once to the new binary and restart, independent of lock contention."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_whose_version_the_lock_holder_installs_is_made",
+      "hash": "aa4740c4dbaf186b",
+      "reason": "The lock holder installs the requested version itself. One upgrade and zero waits distinguish that outcome from an ordinary timed move."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_waits_for_a_homebrew_lock_another_brew_holds",
+      "hash": "27dfcc36636e5d1d",
+      "reason": "A released lock without installation requires exactly one wait and two upgrade attempts. Tick timing does not exercise lock recovery."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_gate_step_reading_the_tracker_answers_the_same_under_worker_gate_as_in_the_landing",
+      "hash": "f43bee60a1ad3c6f",
+      "reason": "The gate reads the tracker under two worker environments and compares both titles. A permission fault on deletion would obscure this comparison."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_with_nothing_landed_whose_base_push_fails_is_promoted_again_and_cut",
+      "hash": "c4d70af1dad6d404",
+      "reason": "A hook rejects main alone after proving took the merge. Retry must reuse that merge and cut exactly once."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_with_nothing_landed_is_promoted_by_the_next_tick_and_cut",
+      "hash": "3112cdf96878dde1",
+      "reason": "Automatic discovery must report the merge parents, commits and full gate, then cut and go quiet. Manual promotion bypasses scheduling."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::proving_ahead_with_nothing_landed_stays_red_until_proving_moves",
+      "hash": "ff84c723e0599c95",
+      "reason": "A red proving-only tip leaves main untouched through a quiet fetch and recovers on a new tip. A failed merge involves a moved base instead."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::proving_ahead_with_nothing_landed_still_owes_a_cut_after_a_lost_base_push_answer",
+      "hash": "85d3e40a6098ee6e",
+      "reason": "The base push succeeds but loses its reply. Equal refs must still allow retry and a cut, unlike a fresh manual merge."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_base_moved_outside_with_nothing_landed_is_due_at_once_and_its_merge_owed_a_cut",
+      "hash": "8d8ca813bf50d34d",
+      "reason": "A busy empty line distinguishes equal and moved tips immediately, then owes OUTSIDE for the merge. A red proving tip cannot produce that debt."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_failed_in_a_step_is_due_once_its_retry_passes_and_never_at_a_retry_of_0",
+      "hash": "40cdfbdb67d123e6",
+      "reason": "Checks exact due time and disabled retry even far past the bound. The scenario uses the default delay and never disables it."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_landing_during_an_outside_tips_gate_waits_for_its_own_promotion",
+      "hash": "44f8e819277d2f3c",
+      "reason": "A landing after the outside gate started must remain unpromoted with an OUTSIDE cut owed. A failed cut starts with a promoted landing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_promoted_merge_of_the_base_promotes_up_to_what_it_merged_onto_or_itself",
+      "hash": "3e960e741dd55b15",
+      "reason": "Two merge histories distinguish landing on the merge from landing as the merge and check the precise cut prefix. Failed cuts have no merge."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_failed_cut_waits_for_a_newer_promotion",
+      "hash": "956fe3cc8fdac86f",
+      "reason": "Re-promoting the same commit must preserve failure and only a newer promotion clears it and makes cutting due. Pin updates require a successful cut."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_and_the_issue_stays_open",
+      "hash": "6c3fbb3a4b25f90c",
+      "reason": "Both waits begin with a successful listing and an open issue. Expiry and absent workers leave different statuses but no duplicate issue. A refused listing never files."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_listing_succeeds",
+      "hash": "21dc5257d661e389",
+      "reason": "Repeated refusal must extend the range across promotions and survive restart until a successful listing. Removing the policy prevents that recovery path."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_failed_listing_is_no_finding_once_slimfit_holds_no_record_at_the_base",
+      "hash": "ffced848a0696d50",
+      "reason": "Only removing mutants_target after a refusal clears a finding without a good listing. A failed terminal close exercises a different doctor key."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes_a_tip_that_holds_the_record",
+      "hash": "6d592fdc8c35bd37",
+      "reason": "Filing with the pinned range, waiting through escalation and closing on the record landing require a successful listing and active worker, absent in legacy backend routing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_waits_its_turn",
+      "hash": "194b1d60eafe8820",
+      "reason": "A persistently refused listing must be reused through four busy ticks and leave a finding. The ordinary early gate expects no findings."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_of_an_old_tip_cannot_file_for_the_new_one",
+      "hash": "2d256fcf0f028800",
+      "reason": "Changing proving before collection requires two listings and no stale issue. An unconfigured checkout must list zero times."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::promote_by_hand_lists_the_range_and_goes_on_past_what_it_owes",
+      "hash": "7518162f27cc9871",
+      "reason": "Manual promotion pauses in listing with main unmoved, then advances without filing despite debt. A local fast-forward alone cannot show this override."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_tick_goes_on_while_the_mutants_listing_runs",
+      "hash": "586ea7523f8f1ec3",
+      "reason": "Explicit ticks must return during a blocked listing without filing early and eventually file once. The waiting fixture deliberately avoids another tick."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_tick_awaits_the_mutants_listing_beside_it_and_ticks_none_while_it_runs",
+      "hash": "239a7e21c78c7910",
+      "reason": "The fixture tick must await a paused listing without polling and return the issue. Advancing the clock past the mutants bound requires a listing already collected."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::bump::a_pin_of_a_checkout_that_cuts_is_bumped_to_its_latest_cut_alone",
+      "hash": "91419f88f2715923",
+      "reason": "A dependent waits for a tag and an old open bump to close, then targets the cut commit and ignores later uncut promotions. Manual cuts check authorship without a dependent."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::bump::a_pass_reads_each_checkouts_origin_at_most_once_however_many_pin",
+      "hash": "9e1e7e9e4d4a8fe7",
+      "reason": "Four unrelated pins and a trace of one quiet pass bound origin reads by checkout count. A two-checkout bump cannot expose pairwise growth."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::bump::a_pin_behind_its_checkouts_base_gets_one_bump_issue",
+      "hash": "571b43f5d14cfe0b",
+      "reason": "The base ancestry test suppresses diverged pins and keeps one issue on further advances. Flux compares installed revisions and retargets the issue."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::bump::a_flux_pin_unlike_the_installed_toolchains_rev_gets_one_bump_retargeted_as_it_moves",
+      "hash": "eee7c95baabd85bb",
+      "reason": "Replacing the toolchain keg twice must retarget the same numbered issue exactly once per revision. Outside base promotion has no toolchain or pin."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::bump::a_toolchain_is_read_only_at_a_full_lowercase_commit",
+      "hash": "8909993dfc5b387f",
+      "reason": "The reader must reject short, uppercase and nonhex revisions. The tick scenario only installs full valid hashes and would hide parser rejection behind an empty bump list."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_comment_a_like_command_a_real_run_next_or_a_promise_alone_runs_no_truefit_check",
+      "hash": "eb1183891be752d2",
+      "reason": "Each isolated comment, lookalike, real run or unrelated subcommand must yield unrun and one finding. A commented wrapper tests following paths instead."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_wrapper_runs_the_checks_in_the_gate_script_it_calls",
+      "hash": "3d8393616b17b485",
+      "reason": "A wrapper must attribute all three fits to its callee, including legacy truefit. Adding check to that script would erase legacy status."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_chain_of_wrappers_by_shell_dot_and_path_still_finds_the_check",
+      "hash": "83de8a62b516d408",
+      "reason": "Shell flags, sourcing, exec and an environment assignment lead to a nested checks/truefit path. Direct duplicate calls lack this chain."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_cycle_between_gate_scripts_still_finds_the_checks_in_each_file",
+      "hash": "be96c87390b04403",
+      "reason": "Only a cycle tests termination while retaining both locations and preferring the full check after revisiting a script."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_wrapper_that_comments_out_the_gate_still_needs_the_check",
+      "hash": "bb2a3edc445b3cee",
+      "reason": "A wrapper with only commented invocations must point the fix at scripts/fast even though gate.sh holds the check. Direct scripts name gate.sh."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_truefit_config_its_gate_never_runs_is_a_finding_naming_the_checkout_the_fit_and_the_file",
+      "hash": "cc70803aaaa29a2c",
+      "reason": "The sole configured fit has to name the checkout, config, check and both remedies. A left_out declaration suppresses that finding."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_gate_running_both_truefit_checks_runs_the_whole_one_and_is_told_to_drop_the_old",
+      "hash": "3ae9c35331195634",
+      "reason": "Simultaneous contract and check calls must select run with one quiet twice finding and a drop instruction. Contract alone requires replacement."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_fit_whose_check_a_script_the_gate_runs_calls_is_no_finding",
+      "hash": "46549f0585c31bad",
+      "reason": "The full check reached only via the slow shell gate must yield the exact run object. Adding a legacy call changes that object."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::fits::a_gate_on_the_old_truefit_contract_runs_its_narrower_check_which_doctor_names_quietly",
+      "hash": "d5b73864164ccee0",
+      "reason": "A redirected contract with an environment prefix must give the exact legacy object, quiet key and replacement advice absent from wrapper location checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_slow_fetch_leaves_other_lines_moving_and_its_result_is_collected_once",
+      "hash": "b4b44fac9b617217",
+      "reason": "A blocked upload-pack lets api land during web's single outstanding fetch. It checks one logged failure and recovery starting a merge on collection. A missing remote fails immediately."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_cut_whose_install_takes_ticks_finishes_beside_them_and_is_made_once_it_answers",
+      "hash": "ce45464c8f67a026",
+      "reason": "Two concurrent finishes must both survive a rejected CutMade and record once on retry. Move timing has no store fault or blocked tag."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_cut_finishing_past_its_bound_is_in_flight_for_doctor_and_no_uncut_finding",
+      "hash": "23ff4d29a486ac0f",
+      "reason": "An overdue install must suppress uncut and disappear on the first collecting tick. The two-finish store refusal requires that same tick to fail."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_pushed_promotion_keeps_its_lock_and_result_until_the_store_takes_it",
+      "hash": "1e556b283e8ab8e3",
+      "reason": "The remote already moved when the store rejects Promoted. The lock must persist until retry records that exact tip once. The normal push case requires immediate collection."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::finish::a_promotion_listing_its_mutants_past_its_bound_is_in_flight_for_doctor_and_no_unpromoted_finding",
+      "hash": "24e87dc09eccb985",
+      "reason": "A paused listing past the bound suppresses unpromoted, then files an issue and clears moving. A red slow gate instead tests output retention."
     }
   ],
   "kept_files": [
@@ -1143,18 +1461,17 @@
       "commits_90d": 43,
       "commits_total": 43,
       "reason": "Already deep: the tracker projection and every read-model row and query the CLI lists from, behind Rows<R>; its churn is a new query or column landing in its one home, and splitting it would spread one projection over several modules"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/stack.rs",
+      "prod_lines": 575,
+      "commits_90d": 33,
+      "commits_total": 33,
+      "reason": "The tick calls landings once. It owns merge collection, gate scheduling, push recovery and waiting conflicts in order around Stack::decide. LandingMotion lets callers observe work without exposing the queue or layers. Splitting these phases would move the ordering into callers."
     }
   ],
   "kept_spans": [
-    {
-      "suite": "rust",
-      "file": "crates/host/src/shell.rs",
-      "start": 246,
-      "end": 266,
-      "function": "Stale::run_within",
-      "hash": "841493ff65d57e29",
-      "reason": "Programs' default run_within and run_session answer at once by run: only stand-ins that hold no answer up use them (the host's System overrides both), so a test could reach them only through a stand-in in the host crate's tests, which hold only the real program's edge (ADR 0032)"
-    },
     {
       "suite": "rust",
       "file": "crates/host/src/lib.rs",
@@ -1163,6 +1480,15 @@
       "function": "Machine::path",
       "hash": "0a3efac67acf6511",
       "reason": "Only the real host runs it, reading its own PATH; every scenario drives a stand-in host, so a fast test could only run it against the test process's PATH, not assert what it decides"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/fetch.rs",
+      "start": 67,
+      "end": 70,
+      "function": "App::fetch_lines (closure)",
+      "hash": "e11345bf66838768",
+      "reason": "A tick reports a panicked blocking fetch to refuse stale tips. Git runs as a real child and even a crash returns a fetch error, not a task panic. No fast App input can force the join failure."
     }
   ],
   "kept_mutants": [
@@ -1190,8 +1516,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 345,
-      "test_seconds": 628.234
+      "uncovered_lines": 319,
+      "test_seconds": 606.45
     }
   }
 }

@@ -102,3 +102,29 @@ printf '{"exit_code":%s,"timed_out":false,"output":"%s"}\n' "$code" "$out_esc"
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+struct Reply<'a>(&'a str, &'a str);
+
+impl factorium_host::Programs for Reply<'_> {
+    fn run(&self, _: &str, _: &[&str]) -> factorium_host::Said {
+        factorium_host::Said { ok: false, out: self.0.into(), err: self.1.into() }
+    }
+}
+
+#[test]
+fn terminal_run_reports_the_backend_error_then_stderr_then_stdout() {
+    for (out, err, detail) in [
+        (r#"{"error":"no terminal"}"#, "noise", "no terminal"),
+        ("usage", " unknown command\n", "unknown command"),
+        (" crash\n", " ", "crash"),
+        (" ", "", "unreadable answer"),
+    ] {
+        let ran = Backend::new(&Reply(out, err), "rex").terminal_run(
+            spec(Path::new("."), "gate", &[], Priority::Normal),
+            &|_| {},
+            &|| false,
+        );
+        assert!(!ran.ok && !ran.timed_out && ran.code == Some(1));
+        assert_eq!(ran.said, format!("rex terminal run: {detail}"));
+    }
+}

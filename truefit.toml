@@ -4,7 +4,7 @@
 # process (crates/factorium/tests/scenarios/fixture/fakes.rs); `standin`
 # (crates/factorium/examples/standin.rs) runs those very fakes, or the real
 # programs, through one driver, and prints what factorium reads of each
-# answer. `./gate.sh` runs `truefit contract`; a real run is
+# answer. `./gate.sh` runs `truefit check`. A real run is
 # `truefit contract --real <name>`.
 #
 # A real run touches nothing of the host's own: each case runs in a scratch
@@ -798,7 +798,7 @@ name = "heavy-resources"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyResources.cfg"
 limit = 120
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "0385b3dc161599b03914ccb13331e89643e3e1e2"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
@@ -833,14 +833,14 @@ name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyEnds.cfg"
 limit = 120
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "f4ec2ea68a67af3667d8e809c1d4db43b2461a04"
 covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
-  { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::look_at (NoteRun)" },
+  { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::heavy (first session), App::run_held, App::look_at (NoteRun)" },
   { action = "Look", file = "crates/factorium/src/heavy.rs", function = "App::look_at" },
   { action = "Look", file = "crates/domain/src/heavy.rs", function = "Queue::ends, Queue::overheld" },
   { action = "Look", file = "crates/domain/src/heavy/queue.rs", function = "overheld" },
-  { action = "Done", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::heavy (EndHeavy), App::beside" },
+  { action = "Done", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::heavy (EndHeavy), App::beside, App::ready, App::collect_turn, App::ended" },
   { action = "Unqueue", file = "crates/factorium/src/owner.rs", function = "App::unqueue" },
   { action = "Unqueue", file = "crates/domain/src/heavy.rs", function = "EndHeavy" },
   { action = "NotCutShort", file = "crates/domain/src/heavy.rs", function = "Queue::ends" },
@@ -866,7 +866,7 @@ name = "heavy-rules"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRules.cfg"
 limit = 60
-commit = "f459d1c4d70dba25809859f4a54ff6d79f44e194"
+commit = "7c6761d6068e5d6b23cb4b7fa61304cb2a2f7392"
 covers = [
   { action = "NoteRules", file = "crates/domain/src/heavy.rs", function = "NoteRules" },
   { action = "NoteRules", file = "crates/factorium/src/heavy.rs", function = "App::note_rules" },
@@ -934,7 +934,7 @@ covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::landing_gates" },
   { action = "StackGate", file = "crates/domain/src/stack.rs", function = "GreenLayer, RedLayer" },
   { action = "StackPush", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack, App::stack_pushed (push_requiring, unstack)" },
-  { action = "StackPush", file = "crates/domain/src/stack.rs", function = "Stack::landable, Unstack" },
+  { action = "StackPush", file = "crates/domain/src/stack.rs", function = "Stack::landable, Stack::decide, Push::top, Unstack" },
   { action = "StackPush", file = "crates/host/src/git.rs", function = "Git::push_requiring" },
   { action = "LandRecord", file = "crates/domain/src/line.rs", function = "RecordLanding" },
   { action = "LandEnd", file = "crates/factorium/src/life.rs", function = "App::end_worker, App::finish (GreenLanding)" },
@@ -990,10 +990,12 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "87f4a531f87a62200274794e761ce0a809da6a9d"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
   { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
+  { action = "PromotionMoves", file = "crates/factorium/src/line/findings.rs", function = "App::line_findings (open mutants wait)" },
+  { action = "LandingMoves", file = "crates/factorium/src/line/findings.rs", function = "App::line_findings (landing and green gate)" },
 ]
 
 # line's mapping: a scenario's run (.truefit/traces/line-live/) under
@@ -1016,7 +1018,7 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "b475eb272644f68804fc5937f886027c70f778a6"
+commit = "6187571bbc0aebdf1efff611672927225535a0a4"
 covers = [
   { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
@@ -1058,7 +1060,7 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "8ad4f728e0750b5862e5921e2b68c72ae4817792"
+commit = "85c86756672356a30c98f2419135378561af3660"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
   { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion (Git::merge of the base)" },
@@ -1067,10 +1069,12 @@ covers = [
   { action = "PromMerging", file = "crates/factorium/src/line.rs", function = "App::promote_gated (RecordMerge before the pushes)" },
   { action = "PromMerging", file = "crates/domain/src/line.rs", function = "RecordMerge, Line::apply (Merging)" },
   { action = "PromProving", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring proving)" },
-  { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote, Line::apply (Promoted, merged)" },
+  { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote, Line::apply (Promoted, merged, landed)" },
+  { action = "PromRecord", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion (landed prefix), App::promotion_pushed, App::record_push" },
+  { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated (base lease), App::promotion_pushed" },
   { action = "OutsideKept", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring base)" },
   { action = "PromRead", file = "crates/domain/src/line.rs", function = "Line::due (Tips, base_moved, proving_ahead)" },
-  { action = "PromRead", file = "crates/factorium/src/line/fetch.rs", function = "App::tips (merging held by proving), App::fetch_lines (QUIET_EVERY_MS)" },
+  { action = "PromRead", file = "crates/factorium/src/line/fetch.rs", function = "App::tips (merging held by proving), App::fetch_lines, App::start_fetches (QUIET_EVERY_MS)" },
   { action = "OutsideCut", file = "crates/domain/src/line.rs", function = "Promote, Line::apply (Promoted, nothing landed: OUTSIDE)" },
 ]
 
@@ -1122,7 +1126,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
+commit = "16cfd73736b5ba875bd0b7353b18dcedf47acf2d"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
@@ -1136,6 +1140,7 @@ covers = [
   { action = "Unopened", file = "crates/factorium/src/life.rs", function = "App::start_worker (ReleaseIssue)" },
   { action = "Undo", file = "crates/factorium/src/life.rs", function = "App::undo_start, App::finish" },
   { action = "Undo", file = "crates/factorium/src/kept.rs", function = "App::release_worker, tip, holds_own" },
+  { action = "Undo", file = "crates/factorium/src/workdir.rs", function = "App::release_tree" },
   { action = "Free", file = "crates/factorium/src/daemon/process.rs", function = "App::daemon_start" },
   { action = "Free", file = "crates/factorium/src/life.rs", function = "App::free_unstarted, App::stop_left" },
   { action = "Ends", file = "crates/factorium/src/issues.rs", function = "App::issue_wait_for_human, App::leave" },
@@ -1146,6 +1151,7 @@ covers = [
   { action = "Unland", file = "crates/factorium/src/life.rs", function = "App::finish_unlanded" },
   { action = "Release", file = "crates/factorium/src/life.rs", function = "App::finish, App::leave_issue" },
   { action = "Release", file = "crates/factorium/src/kept.rs", function = "App::release_worker" },
+  { action = "Release", file = "crates/factorium/src/workdir.rs", function = "App::release_tree" },
   { action = "Over", file = "crates/factorium/src/issues.rs", function = "App::issue_start_over" },
   { action = "Over", file = "crates/factorium/src/kept.rs", function = "App::kept_now" },
   { action = "Close", file = "crates/factorium/src/issues.rs", function = "App::issue_close, App::claimed_close" },
@@ -1153,6 +1159,7 @@ covers = [
   { action = "ShutStep", file = "crates/factorium/src/issues.rs", function = "App::close" },
   { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
   { action = "Abandon", file = "crates/factorium/src/kept.rs", function = "App::abandon, App::unworked, App::remove_worktree" },
+  { action = "Abandon", file = "crates/host/src/git.rs", function = "Git::keep_work" },
   { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::kept_findings, App::orphaned, App::worked_in" },
   { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::diagnose (kept_findings)" },
 ]
@@ -1183,7 +1190,7 @@ s = 'Recorded(r)'
 
 # The promises the README and the ADRs make, each tied to the check
 # that keeps it (`truefit promise`; the candidates' marks are in
-# .truefit/promises.json).
+# .truefit/marks/).
 [promises]
 sources = ["README.md", "docs/adr/*.md"]
 tests = "cargo test --workspace -- --list"
@@ -2294,3 +2301,23 @@ source = "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:33"
 check = ["test a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_go_on, a_work_dir_whose_delete_fails_is_left_in_the_trash_and_the_sweep_deletes_it"]
 why = "setting aside runs synchronously inside one tick under the daemon's lock (atomic rename on the same volume), freeing the path before the tick spawns the beside-the-ticks removal or starts the next job"
 why_forever = true
+
+[[promise]]
+name = "unrun-fit"
+says = "factorium finds a fit its gate never runs by the fit's call."
+source = "docs/adr/0072-truefit-s-check-is-truefit-check-and-its-contract-still-runs.md:7"
+check = ["test a_truefit_config_its_gate_never_runs_is_a_finding_naming_the_checkout_the_fit_and_the_file, a_fit_whose_check_a_script_the_gate_runs_calls_is_no_finding, checkout_add_warns_of_a_fit_its_gate_never_runs_as_doctor_finds_it"]
+
+[[promise]]
+name = "legacy-truefit-is-quiet"
+says = "A gate that makes only `truefit contract` runs truefit: `checkout show` gives `state: legacy` and what it `runs`, and doctor a quiet `legacy:` finding (shown, starting no round of the watch) that says what the contract leaves out and to replace it with `truefit check`."
+source = "docs/adr/0072-truefit-s-check-is-truefit-check-and-its-contract-still-runs.md:36"
+check = ["test a_gate_on_the_old_truefit_contract_runs_its_narrower_check_which_doctor_names_quietly"]
+why = "Each scan classifies the gate text at one revision and sets quiet on the resulting finding in the same call. The order in which other gates are scanned cannot change that classification."
+why_forever = true
+
+[[promise]]
+name = "truefit-command-only"
+says = "A truefit call counts only as a command of its own, outside a shell comment: not a longer word (`truefit checks`, `mytruefit check`), not `truefit next` or `truefit promise`, not a run with `--real`, which is a person's against the real system."
+source = "docs/adr/0072-truefit-s-check-is-truefit-check-and-its-contract-still-runs.md:43"
+check = ["test a_comment_a_like_command_a_real_run_next_or_a_promise_alone_runs_no_truefit_check, a_gate_running_both_truefit_checks_runs_the_whole_one_and_is_told_to_drop_the_old"]

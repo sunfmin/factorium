@@ -167,16 +167,32 @@ async fn an_assignment_an_argument_or_a_redirection_naming_a_file_is_never_read_
 }
 
 #[tokio::test]
-async fn a_fit_left_out_with_its_reason_is_no_finding_and_checkout_show_gives_the_reason() {
+async fn left_out_fits_show_their_own_reasons_without_findings() {
     let w = World::new();
-    let toml = format!("{GATED_BY_SCRIPT}\n[gate.left_out]\nslimfit = \"the suite runs on the build host\"\n");
-    web_holding(&w, &[("slimfit.toml", "[check]\n"), ("gate.sh", "cargo test\n"), ("factorium.toml", &toml)]).await;
-    assert_eq!(w.finding("unrun:web:slimfit").await, None);
-    let slimfit = shown(&w, "slimfit").await;
-    assert_eq!(
-        (slimfit["state"].clone(), slimfit["why"].clone()),
-        (json!("left_out"), json!("the suite runs on the build host"))
+    let toml = format!(
+        r#"{GATED_BY_SCRIPT}
+[gate.left_out]
+slimfit = "the suite runs on the build host"
+truefit = "no real system to tie to yet"
+"#
     );
+    web_holding(
+        &w,
+        &[
+            ("slimfit.toml", "[check]\n"),
+            ("truefit.toml", "[contract]\n"),
+            ("gate.sh", "#!/bin/sh\ncargo test\ntruefit next --all\n"),
+            ("factorium.toml", &toml),
+        ],
+    )
+    .await;
+    for (fit, why) in [("slimfit", "the suite runs on the build host"), ("truefit", "no real system to tie to yet")] {
+        let f = shown(&w, fit).await;
+        assert_eq!(f["state"], "left_out", "{fit} state: {f}");
+        assert_eq!(f["why"], why, "{fit} reason: {f}");
+    }
+    assert_eq!(w.finding("unrun:web:slimfit").await, None, "slimfit is left out");
+    assert_eq!(truefit_findings(&w).await, Vec::<Value>::new(), "truefit is left out");
 }
 
 #[tokio::test]
@@ -258,14 +274,4 @@ async fn a_comment_a_like_command_a_real_run_next_or_a_promise_alone_runs_no_tru
         assert_eq!(shown(&w, "truefit").await["state"], "unrun", "{line}");
         assert_eq!(truefit_findings(&w).await.len(), 1, "{line}");
     }
-}
-
-#[tokio::test]
-async fn a_truefit_left_out_with_its_reason_is_no_finding_whatever_its_gate_runs() {
-    let w = World::new();
-    let toml = format!("{GATED_BY_SCRIPT}\n[gate.left_out]\ntruefit = \"no real system to tie to yet\"\n");
-    let gate = "#!/bin/sh\ntruefit next --all\n";
-    web_holding(&w, &[("truefit.toml", "[contract]\n"), ("gate.sh", gate), ("factorium.toml", &toml)]).await;
-    assert_eq!(shown(&w, "truefit").await["state"], "left_out");
-    assert_eq!(truefit_findings(&w).await, Vec::<Value>::new());
 }

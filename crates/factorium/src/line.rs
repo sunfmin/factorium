@@ -23,7 +23,6 @@ mod cut;
 mod fetch;
 mod findings;
 mod moves;
-mod mutants;
 mod stack;
 
 pub(crate) use fetch::{Fetched, Fetching};

@@ -10,8 +10,7 @@
 //! How a notice looks and goes is [`crate::feishu`]'s.
 
 use factorium_domain::inbox::{self, Waiting};
-use factorium_domain::issue::history::History;
-use factorium_domain::issue::{self, IssueRef, Status};
+use factorium_domain::issue::{self, History, IssueRef, Status};
 use factorium_domain::notice::{self, Ask, Cut, Digest, Human, Key, Notice, NoticeLog, Notices, Shown};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when::{self, DAY};
