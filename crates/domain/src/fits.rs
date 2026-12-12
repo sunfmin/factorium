@@ -50,25 +50,19 @@ pub struct Fitted {
     pub state: State,
 }
 
-/// A call a gate makes, and the file it is in (or [`GATE`]).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Ran {
-    pub runs: String,
-    pub r#in: String,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum State {
-    /// The gate calls it, in this file (or [`GATE`]); `also` the older call,
-    /// which it runs itself, where the gate makes that one too.
+    /// The gate calls it, in this file (or [`GATE`]); `also` the file that
+    /// makes its older call too, which it runs itself.
     Run {
         r#in: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        also: Option<Ran>,
+        also: Option<String>,
     },
-    /// The gate makes only the fit's older call, which checks less.
-    Legacy(Ran),
+    /// The gate makes only the fit's older call, which checks less: `runs` it
+    /// in this file.
+    Legacy { runs: String, r#in: String },
     /// The repo leaves it out of its gate, for this reason.
     LeftOut { why: String },
     /// Nothing the gate runs calls it: it belongs in this file.
@@ -90,14 +84,9 @@ fn calls(text: &str, call: &str) -> bool {
 
 /// `line` short of its shell comment: from a `#` that starts a word.
 fn uncommented(line: &str) -> &str {
-    let mut prev = ' ';
-    for (i, c) in line.char_indices() {
-        if c == '#' && prev.is_whitespace() {
-            return &line[..i];
-        }
-        prev = c;
-    }
-    line
+    let hash =
+        line.char_indices().find(|&(i, c)| c == '#' && line[..i].chars().next_back().is_none_or(char::is_whitespace));
+    &line[..hash.map_or(line.len(), |(i, _)| i)]
 }
 
 /// Whether `text` runs `call` as a command of its own: its words, whole and
@@ -118,12 +107,6 @@ fn runs(text: &str, call: &str) -> bool {
     })
 }
 
-impl Fit {
-    fn finds(&self, text: &str, call: &str) -> bool {
-        if self.strict { runs(text, call) } else { calls(text, call) }
-    }
-}
-
 /// Each fit whose config `read` finds at the repo root, and whether the gate
 /// `declared` holds calls it: its `fast` and `slow` commands, and the files
 /// they execute, one level (`read` answers a file of the repo by its path).
@@ -141,14 +124,12 @@ pub fn of(declared: &Declared, read: impl Fn(&str) -> Option<String>) -> Vec<Fit
     let configured = FITS.iter().filter(|f| read(f.config).is_some());
     configured
         .map(|f| {
-            let ran = |call: &str| {
-                let (file, _) = texts.iter().find(|(_, t)| f.finds(t, call))?;
-                Some(Ran { runs: call.into(), r#in: file.to_string() })
-            };
-            let legacy = f.legacy.and_then(|(call, _)| ran(call));
+            let finds = |t: &str, call| if f.strict { runs(t, call) } else { calls(t, call) };
+            let ran = |call| texts.iter().find(|(_, t)| finds(t, call)).map(|(file, _)| file.to_string());
+            let legacy = f.legacy.and_then(|(call, _)| Some((call, ran(call)?)));
             let state = match (ran(f.call), legacy, gate.left_out.get(f.name)) {
-                (Some(Ran { r#in, .. }), also, _) => State::Run { r#in, also },
-                (None, Some(legacy), _) => State::Legacy(legacy),
+                (Some(r#in), also, _) => State::Run { r#in, also: also.map(|(_, file)| file) },
+                (None, Some((runs, r#in)), _) => State::Legacy { runs: runs.into(), r#in },
                 (None, None, Some(why)) => State::LeftOut { why: why.clone() },
                 (None, None, None) => State::Unrun { add_to: add_to.into() },
             };
@@ -164,6 +145,7 @@ pub fn findings<'a>(checkout: &'a str, fits: &'a [Fitted]) -> impl Iterator<Item
     fits.iter().filter_map(move |f| {
         let (fit, config, call) = (&f.fit, &f.config, &f.call);
         let quiet = |found: Found| Found { quiet: true, ..found };
+        let (runs, covers) = FITS.iter().find(|x| x.name == fit).and_then(|x| x.legacy).unwrap_or_default();
         match &f.state {
             State::Unrun { add_to } => Some(Found::new(
                 format!("unrun:{checkout}:{fit}"),
@@ -174,15 +156,12 @@ pub fn findings<'a>(checkout: &'a str, fits: &'a [Fitted]) -> impl Iterator<Item
                     declared::FILE
                 ),
             )),
-            State::Legacy(Ran { runs, r#in }) => {
-                let covers = FITS.iter().find(|x| x.name == fit).and_then(|x| x.legacy).map_or("less", |(_, c)| c);
-                Some(quiet(Found::new(
-                    format!("legacy:{checkout}:{fit}"),
-                    format!("{checkout}: its gate runs `{runs}` (in {}), {fit}'s older check: {covers}", r#in),
-                    format!("replace `{runs}` with `{call}` in {} in {checkout}: `{call}` runs it too", r#in),
-                )))
-            }
-            State::Run { r#in, also: Some(Ran { runs, r#in: also_in }) } => Some(quiet(Found::new(
+            State::Legacy { r#in, .. } => Some(quiet(Found::new(
+                format!("legacy:{checkout}:{fit}"),
+                format!("{checkout}: its gate runs `{runs}` (in {}), {fit}'s older check: {covers}", r#in),
+                format!("replace `{runs}` with `{call}` in {} in {checkout}: `{call}` runs it too", r#in),
+            ))),
+            State::Run { r#in, also: Some(also_in) } => Some(quiet(Found::new(
                 format!("twice:{checkout}:{fit}"),
                 format!("{checkout}: its gate runs both `{call}` (in {}) and `{runs}` (in {also_in}), which `{call}` runs itself", r#in),
                 format!("drop `{runs}` from {also_in} in {checkout}"),
