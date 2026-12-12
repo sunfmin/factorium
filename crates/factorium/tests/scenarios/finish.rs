@@ -195,7 +195,7 @@ async fn a_promotion_listing_its_mutants_past_its_bound_is_in_flight_for_doctor_
     assert!(!keys.contains(&"unpromoted:web".to_string()), "its promotion lists its mutants: {keys:?}");
     end.send(()).unwrap();
     bounded("its listing ending", w.app.held_ended()).await;
-    let t = tick_quick(&w).await;
+    let t = w.tick_fetched().await;
     assert!(t.lines.iter().any(|l| l["mutants"] == "web#2"), "its listing read, the issue filed: {:?}", t.lines);
     assert_eq!(moving(&w).await, []);
 }
@@ -244,4 +244,76 @@ async fn a_pushed_promotion_keeps_its_lock_and_result_until_the_store_takes_it()
     assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == landed.commit), "{:?}", t.lines);
     assert_eq!(w.recorded("Promoted"), 1);
     assert!(moving(&w).await.is_empty());
+}
+
+/// Hold a real fetch at origin, first through another checkout's landing, then through
+/// a retry. Even though the old refs are readable, web needs a good fetch to stack.
+#[tokio::test]
+async fn a_slow_fetch_leaves_other_lines_moving_and_its_result_is_collected_once() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let w = World::new();
+    let web = w.working(CLAUDE, "a").await;
+    w.checkout("api").await;
+    w.app.issue_add("api", "b", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    w.done(&web, "a", "x").await;
+    w.done(&w.worker_on("api", 1).await, "b", "y").await;
+
+    let hold = w.dir.join("fetch");
+    let upload = w.dir.join("upload-pack");
+    let script = format!(
+        "#!/bin/sh\necho fetch >> {0}/calls\n({1}) || exit 1\n[ -e {0}/ok ] || exit 1\nexec git upload-pack \"$@\"\n",
+        hold.display(),
+        w.holds(&hold)
+    );
+    fs::write(&upload, script).unwrap();
+    fs::set_permissions(&upload, fs::Permissions::from_mode(0o755)).unwrap();
+    w.git(&w.dir.join("repos/web"), &["config", "remote.origin.uploadpack", upload.to_str().unwrap()]).unwrap();
+
+    let before = Instant::now();
+    let first = tick_quick(&w).await;
+    let elapsed = before.elapsed();
+    assert!(first.fetched.is_empty());
+    crate::fixture::until_file(&hold.join("started")).await;
+    ticks_until(&w, "api landing while web waits", |t| {
+        assert!(!w.app.landing_motion(Some("web")).active());
+        assert!(t.fetched.iter().all(|f| f.checkout != "web"));
+        t.landed.iter().any(|l| l["landed"] == "api#1")
+    })
+    .await;
+    assert_eq!(fs::read_to_string(hold.join("calls")).unwrap(), "fetch\n");
+    fs::write(hold.join("release"), "").unwrap();
+    bounded("the failed fetch ending", w.app.beside_ended()).await;
+    let failed = tick_quick(&w).await;
+    let entry = |t: &Tick| {
+        let log: serde_json::Value = serde_json::from_str(&t.line().expect("fetch logged")).unwrap();
+        let mut web = log["fetched"].as_array().unwrap().iter().filter(|f| f["checkout"] == "web");
+        let f = web.next().unwrap().clone();
+        assert!(web.next().is_none());
+        f
+    };
+    let bad = entry(&failed);
+    eprintln!("first tick {elapsed:?}, held fetch {} ms", bad["ms"]);
+    assert!(bad["ms"].as_u64().unwrap() > 0);
+    let error = bad["error"].as_str().unwrap();
+    assert!(failed.failed.iter().any(|f| f.checkout == "web" && f.kind == "landing" && f.error.contains(error)));
+    assert!(!w.app.landing_motion(Some("web")).active());
+
+    fs::remove_file(hold.join("release")).unwrap();
+    fs::remove_file(hold.join("started")).unwrap();
+    fs::write(hold.join("ok"), "").unwrap();
+    tick_quick(&w).await;
+    crate::fixture::until_file(&hold.join("started")).await;
+    tick_quick(&w).await;
+    assert!(w.finding("failing:web").await.is_some());
+    assert!(!w.app.landing_motion(Some("web")).active());
+    fs::write(hold.join("release"), "").unwrap();
+    bounded("the good fetch ending", w.app.beside_ended()).await;
+    let good = entry(&tick_quick(&w).await);
+    assert!(good["ms"].is_u64() && good["error"].is_null(), "{good}");
+    assert!(w.app.landing_motion(Some("web")).active(), "the collecting tick starts the merge");
+    assert!(w.tick().await.landed.iter().any(|l| l["landed"] == "web#1"));
+    assert!(w.finding("failing:web").await.is_none());
 }

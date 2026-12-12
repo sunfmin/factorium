@@ -1,0 +1,40 @@
+{
+  "tree": "a28ecebd40db09b425c2f82084bba4686a6d44fd+d1fba762150c532c",
+  "picker": "codex:01a26a03-9e48-7ea0-a0fb-17d98af6a8ff:default",
+  "author": "claude-code:337a9d8f-8fa6-53c8-aa31-80592d30717d:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/host/src/clock.rs:36:9: replace <impl Clock for SystemClock>::wait with ()",
+        "why": "The changed timing scenarios use ManualClock, so they can pass even if production service and Homebrew retries stop waiting.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/decided.rs:193:29: replace * with + in App::decided_view",
+        "why": "The numbering scenarios read fresh records and may miss the weekly view dropping records that are two to seven days old.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:380:9: replace App::stop_flights with ()",
+        "why": "The flight scenarios exercise completion and record retries, so they may miss shutdown leaving a promotion or cut's heavy turn running.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:42:67: replace && with || in stacked",
+        "why": "Doctor can show another worker's gate status when several landings share the queue, which checking stack depth alone would miss.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/worker.rs:515:13: delete match arm WorkerEvent::WorkerWaits{..} in <impl Aggregate for Workers>::evolve",
+        "why": "The wait snapshot scenario can pass while entering a watch wait leaves stale quiet and over-limit observations on the worker.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 2386
+}

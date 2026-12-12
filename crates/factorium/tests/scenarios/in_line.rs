@@ -163,7 +163,7 @@ async fn a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_con
     std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let tip = w.remote_tip("web", "proving");
     // The tick that merges both beside the ticks, then the one that stacks #1 and asks its gate.
-    let mut t = w.tick_alone().await;
+    let mut t = w.tick_fetched().await;
     let motion = || w.app.landing_motion(Some("web"));
     assert!(motion().active());
     assert!(!w.app.landing_motion(Some("api")).active());
@@ -186,7 +186,7 @@ async fn a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_con
     std::fs::write(hold.join("release"), "").unwrap();
     assert!(motion().active());
     bounded("#1's push ending", motion().ended()).await;
-    let t = w.tick_alone().await;
+    let t = w.tick_fetched().await;
     let landed = t.landed.iter().position(|l| l["landed"] == "web#1").unwrap_or_else(|| panic!("{:?}", t.landed));
     let wk = w.worker_on("web", 2).await;
     let red = t.landed.iter().position(|l| l["worker"] == wk["worker"]).unwrap_or_else(|| panic!("{:?}", t.landed));

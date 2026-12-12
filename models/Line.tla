@@ -608,6 +608,15 @@ Fairness == /\ \A d \in Daemons : WF_vars(Daemon(d))
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
+\* With two interchangeable workers, call the first to ask worker 1.
+\* The counts never decrease, so every order after the first Done remains.
+\* Fairness concerns the daemon and CLI only, and Done is neither's step.
+FirstWorker == dones[2] = 0 \/ dones[1] > 0
+
+\* LineOutside.cfg: exercise a lost push answer or a death (including a
+\* failed tick) anywhere in the outside move, one fault per run.
+OneFault == deaths + lost <= 1
+
 -----------------------------------------------------------------------------
 (* The properties, in ADR 0012's and ADR 0019's words.                     *)
 

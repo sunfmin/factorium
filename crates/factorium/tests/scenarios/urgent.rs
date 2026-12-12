@@ -138,7 +138,7 @@ async fn an_urgent_landing_lands_next_after_the_gate_already_running_before_the_
     // No room beside a gate that runs: the others' wait for #1's.
     w.host.reading.lock().unwrap().cpu_busy = 99;
     // #1's gate starts beside the ticks and ends green; then #4, urgent, asks to land.
-    let t = w.tick_alone().await;
+    let t = w.tick_fetched().await;
     assert!(t.landed.is_empty() && w.app.moves_run(), "#1's gate runs beside the ticks: {t:?}");
     w.mark_urgent("web", 4, true).await.unwrap();
     let four = w.worker_on("web", 4).await;

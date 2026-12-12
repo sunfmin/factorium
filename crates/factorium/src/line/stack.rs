@@ -129,7 +129,7 @@ impl App {
         *live = self.live_workers().await?;
         let before = landed.len();
         // Once proving moved: a landing not stacked that no longer merges onto the tip leaves the line.
-        for c in checkouts {
+        for c in checkouts.iter().filter(|c| !self.fetching(&c.name)) {
             let did = self.check_waiting(c, live, &mut landed).await;
             contained(failed, LineDir::Landing, &c.name, did)?;
         }
@@ -202,7 +202,7 @@ impl App {
             if pushing {
                 break;
             }
-            if !d.stack.is_empty() {
+            if !d.stack.is_empty() && !self.fetching(&c.name) {
                 self.stack_start(c, git, d.below, d.stack, settings.backend()).await?;
             }
             if !asked {

@@ -275,14 +275,20 @@ impl World {
         self.clock.now()
     }
 
+    /// A tick with the lines' fetches ready to collect.
+    pub async fn tick_fetched(&self) -> Tick {
+        bounded("fetches ending", self.app.fetch_before_tick()).await.unwrap();
+        self.tick_alone().await
+    }
+
     /// A tick, and while what it started beside the ticks holds a restart back, once that
     /// ended, the tick that collects it: what they did, as one. Each tick's work beside the
     /// ticks is waited out: how each message typed went is then in its outbox.
     pub async fn tick(&self) -> Tick {
-        let mut t = self.tick_alone().await;
+        let mut t = self.tick_fetched().await;
         bounded("what runs beside the ticks ending", self.app.held_ended()).await;
         while self.app.restart_held(false) {
-            let n = self.tick_alone().await;
+            let n = self.tick_fetched().await;
             bounded("what runs beside the ticks ending", self.app.held_ended()).await;
             t.then(n);
         }
@@ -300,9 +306,9 @@ impl World {
     /// The tick that starts a landing's stacking (its merge) beside the ticks, and once that
     /// ended, the one that stacks it and asks for its gate: what they did, as one.
     pub async fn tick_stacked(&self) -> Tick {
-        let mut t = self.tick_alone().await;
+        let mut t = self.tick_fetched().await;
         while bounded("its merge ending", self.app.landing_motion(None).until_stacked()).await {
-            t.then(self.tick_alone().await);
+            t.then(self.tick_fetched().await);
         }
         t
     }
@@ -311,11 +317,11 @@ impl World {
     /// by the next tick, and its stack's push, beside the ticks, recorded by a later one. What
     /// they did, as one.
     pub async fn until_landed(&self) -> Tick {
-        let mut t = self.tick_alone().await;
+        let mut t = self.tick_fetched().await;
         bounded("a landing", async {
             while t.landed.is_empty() {
                 tokio::time::sleep(LOOK).await;
-                t.then(self.tick_alone().await);
+                t.then(self.tick_fetched().await);
             }
         })
         .await;
@@ -406,6 +412,9 @@ impl World {
 
     /// Commits `file` with `text` in a worktree.
     pub fn commit(&self, dir: &Path, file: &str, text: &str) {
+        if let Some((parent, _)) = file.rsplit_once('/') {
+            std::fs::create_dir_all(dir.join(parent)).unwrap();
+        }
         std::fs::write(dir.join(file), text).unwrap();
         self.git(dir, &["add", "-A"]).unwrap();
         self.git(dir, &["commit", "--quiet", "-m", &format!("write {file}")]).unwrap();
