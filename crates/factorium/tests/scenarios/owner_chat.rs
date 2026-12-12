@@ -27,7 +27,7 @@ pub(crate) async fn chatting() -> (World, PathBuf) {
     let dir = w.dir.join("control");
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.canonicalize().unwrap();
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
     w.app.settings_set_given(Some("owner_chat_dir"), Some(&dir.to_string_lossy())).await.unwrap();
     w.tick().await;
     let t = w.tick().await;

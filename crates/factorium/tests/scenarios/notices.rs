@@ -10,15 +10,6 @@ use crate::fixture::{CLAUDE, OWNER, World, bounded, id, paused, refused};
 /// Every act a card may carry.
 const ACTS: [&str; 7] = ["ready", "close", "comment_ready", "comment", "refile", "overrule", "choose"];
 
-async fn owner_set(w: &World) {
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
-}
-
-/// Each card delivered, as it shows now, by message_id.
-fn cards(w: &World) -> Vec<(String, Value)> {
-    w.host.lark.lock().unwrap().cards.clone().into_iter().collect()
-}
-
 /// The `lark-cli` commands run that send or replace a card, oldest first: not the listeners
 /// nor their listings of the owner's chat.
 fn lark_runs(w: &World) -> Vec<String> {
@@ -89,7 +80,7 @@ async fn the_settings_take_an_open_id_and_a_time_of_day_and_refuse_others() {
     assert_eq!((at["value"].clone(), at["unit"].clone()), (json!("08:30"), json!("text")), "its default");
     let set = w.app.settings_set_given(Some("digest_at"), Some("07:15")).await.unwrap();
     assert_eq!(set["value"], "07:15");
-    owner_set(&w).await;
+    w.owner_set().await;
     let all = w.app.settings_set_given(None, None).await.unwrap();
     assert!(all.as_array().unwrap().iter().any(|s| s["name"] == "feishu_owner" && s["value"] == OWNER), "{all}");
     let unset = w.app.settings_set_given(Some("feishu_owner"), Some("")).await.unwrap();
@@ -102,12 +93,12 @@ async fn the_settings_take_an_open_id_and_a_time_of_day_and_refuse_others() {
 async fn an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_time() {
     let w = World::tokyo();
     w.checkout("web").await;
-    owner_set(&w).await;
+    w.owner_set().await;
     w.app.issue_add("web", "Name it", "Based on proving 1a2b.\n\nWhat do we call the flag?", true, &[]).await.unwrap();
     let t = w.tick().await;
     let sent: Vec<_> = t.notices.iter().filter(|n| n["sent"].is_string()).collect();
     assert_eq!(sent.len(), 1, "{:?}", t.notices);
-    let cards = cards(&w);
+    let cards = w.cards();
     let (id, card) = &cards[0];
     assert_eq!(sent[0]["message_id"], id.as_str());
     assert_eq!(card["config"]["update_multi"], true);
@@ -137,7 +128,7 @@ async fn ask_held() -> (World, std::sync::mpsc::Sender<()>) {
     let w = World::tokyo();
     w.checkout("web").await;
     w.kit().await;
-    owner_set(&w).await;
+    w.owner_set().await;
     let (hold, starts, end) = paused();
     let clock = w.clock.clone();
     *w.host.while_lark.lock().unwrap() = Some(Box::new(move || {
@@ -148,7 +139,7 @@ async fn ask_held() -> (World, std::sync::mpsc::Sender<()>) {
     let t = bounded("a tick", w.tick_alone()).await;
     assert!(!t.notices.iter().any(|n| n["sent"].is_string()), "the tick sends nothing itself: {:?}", t.notices);
     bounded("the send beside the ticks", starts).await.unwrap();
-    assert_eq!(cards(&w).len(), 1, "Feishu took it");
+    assert_eq!(w.cards().len(), 1, "Feishu took it");
     assert_eq!(w.doctor().await["notices"]["sent"], 0, "its answer not come");
     (w, end)
 }
@@ -176,7 +167,7 @@ async fn a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_on
     assert!(ask(&slow["slow"]) && slow["ms"] == 6_000, "{slow}");
     assert_eq!(w.doctor().await["notices"]["sent"], 1);
     w.tick().await;
-    assert_eq!((cards(&w).len(), lark_runs(&w).len()), (1, 1), "sent once: {:?}", lark_runs(&w));
+    assert_eq!((w.cards().len(), lark_runs(&w).len()), (1, 1), "sent once: {:?}", lark_runs(&w));
 }
 
 #[tokio::test]
@@ -190,7 +181,7 @@ async fn a_daemon_that_restarts_between_a_send_and_its_record_sends_no_second_me
     assert_eq!(runs.len(), 2, "sent again, its answer unrecorded: {runs:?}");
     let key = |r: &str| r.split("--idempotency-key ").nth(1).map(str::to_string);
     assert_eq!(key(&runs[0]), key(&runs[1]), "under the same key: {runs:?}");
-    assert_eq!(cards(&w).len(), 1, "no second message");
+    assert_eq!(w.cards().len(), 1, "no second message");
     assert_eq!(w.doctor().await["notices"]["sent"], 1);
 
     // The first's answer, late: it records nothing more, and nothing is sent again.
@@ -198,7 +189,7 @@ async fn a_daemon_that_restarts_between_a_send_and_its_record_sends_no_second_me
     bounded("the first daemon's sender", w.app.held_ended()).await;
     again.tick().await.unwrap();
     bounded("the next daemon's sender", again.held_ended()).await;
-    assert_eq!((cards(&w).len(), lark_runs(&w).len()), (1, 2), "{:?}", lark_runs(&w));
+    assert_eq!((w.cards().len(), lark_runs(&w).len()), (1, 2), "{:?}", lark_runs(&w));
     assert_eq!(w.doctor().await["notices"]["sent"], 1);
 }
 
@@ -206,10 +197,10 @@ async fn a_daemon_that_restarts_between_a_send_and_its_record_sends_no_second_me
 async fn an_ask_s_card_is_replaced_as_it_settles_its_panel_collapsed_with_the_acts_of_now() {
     let w = World::tokyo();
     w.checkout("web").await;
-    owner_set(&w).await;
+    w.owner_set().await;
     w.app.issue_add("web", "Pick", "Keep it? A) keep the flag  B) drop it", true, &[]).await.unwrap();
     w.tick().await;
-    let (msg, card) = cards(&w)[0].clone();
+    let (msg, card) = w.cards()[0].clone();
     let choices: Vec<Value> = acts(&card).into_iter().filter(|v| v["act"] == "choose").collect();
     assert_eq!(
         choices,
@@ -248,14 +239,14 @@ async fn an_ask_s_card_is_replaced_as_it_settles_its_panel_collapsed_with_the_ac
 async fn an_ask_that_waits_again_gets_a_card_of_its_own_and_the_first_says_so() {
     let w = World::tokyo();
     w.checkout("web").await;
-    owner_set(&w).await;
+    w.owner_set().await;
     w.app.issue_add("web", "Pick", "Which?", true, &[]).await.unwrap();
     w.tick().await;
     w.app.issue_ready("web", 1).await.unwrap();
     w.advance(1);
     w.app.issue_wait_for_human("web", 1, "still unsure").await.unwrap();
     w.tick().await;
-    let cards = cards(&w);
+    let cards = w.cards();
     assert_eq!(cards.len(), 2, "a new card for the new wait");
     let first = &cards[0].1;
     assert!(first["header"]["title"]["content"].as_str().unwrap().contains("又在等你"), "{first}");
@@ -272,11 +263,11 @@ async fn the_digest_is_sent_once_a_day_holding_exactly_the_records_since_the_las
     let bare = "Decided (watch, for Felix): parked it\nOptions: wait, or not\nChose: wait\nUndo: unpark";
     w.app.issue_add("web", "One", labeled, false, &[]).await.unwrap();
     w.app.issue_add("web", "Two", bare, false, &[]).await.unwrap();
-    owner_set(&w).await;
+    w.owner_set().await;
     // The clock reads 17:00 at +09:00: today's 08:30 passed, so the first digest goes now.
     let t = w.tick().await;
     assert!(t.notices.iter().any(|n| n["parts"] == 1), "{:?}", t.notices);
-    let cards = cards(&w);
+    let cards = w.cards();
     assert_eq!(cards.len(), 1);
     let digest = &cards[0].1;
     assert!(digest["header"]["title"]["content"].as_str().unwrap().contains("(1/1)"), "{digest}");
@@ -293,15 +284,15 @@ async fn the_digest_is_sent_once_a_day_holding_exactly_the_records_since_the_las
 
     w.advance(60);
     w.tick().await;
-    assert_eq!(self::cards(&w).len(), 1, "once a day");
+    assert_eq!(w.cards().len(), 1, "once a day");
     w.app.issue_add("web", "Three", "Decided (worker, for Felix): third\nChose: it", false, &[]).await.unwrap();
     // To 08:30 the next day, local: 15.5 h on.
     w.advance(14 * 60 + 29);
     w.tick().await;
-    assert_eq!(self::cards(&w).len(), 1, "not before its time");
+    assert_eq!(w.cards().len(), 1, "not before its time");
     w.advance(1);
     w.tick().await;
-    let cards = self::cards(&w);
+    let cards = w.cards();
     assert_eq!(cards.len(), 2);
     let next = text(&cards[1].1);
     assert!(next.contains("D3") && !next.contains("D1") && !next.contains("D2"), "only those since: {next}");
@@ -316,9 +307,9 @@ async fn a_big_digest_is_split_into_cards() {
     w.checkout("web").await;
     let body: String = (1..=20).map(|i| format!("Decided (worker, for Felix): choice {i}\nChose: it\n\n")).collect();
     w.app.issue_add("web", "Many", &body, false, &[]).await.unwrap();
-    owner_set(&w).await;
+    w.owner_set().await;
     w.tick().await;
-    let cards = cards(&w);
+    let cards = w.cards();
     assert_eq!(cards.len(), 2, "15 a card");
     assert!(cards[1].1["header"]["title"]["content"].as_str().unwrap().contains("(2/2)"));
 }
@@ -333,20 +324,20 @@ async fn a_human_item_of_a_report_is_sent_once() {
     w.advance(5);
     w.tick().await;
     w.app.watch_report("The account ran out.", Some("buy more Codex credit")).await.unwrap();
-    owner_set(&w).await;
+    w.owner_set().await;
     let t = w.tick().await;
     assert!(t.notices.iter().any(|n| n["sent"].as_str().is_some_and(|k| k.starts_with("human:"))), "{:?}", t.notices);
-    let human: Vec<_> = cards(&w).into_iter().filter(|(_, c)| text(c).contains("buy more Codex credit")).collect();
+    let human: Vec<_> = w.cards().into_iter().filter(|(_, c)| text(c).contains("buy more Codex credit")).collect();
     assert_eq!(human.len(), 1);
     assert!(acts(&human[0].1).is_empty(), "it names no issue: no act");
     w.tick().await;
-    assert_eq!(cards(&w).iter().filter(|(_, c)| text(c).contains("buy more Codex credit")).count(), 1);
+    assert_eq!(w.cards().iter().filter(|(_, c)| text(c).contains("buy more Codex credit")).count(), 1);
 
     // As a binary before each notice was kept (docs/adr/0025): its send by its key alone, never
     // queued. It is read as a human item's card still, and not sent again.
     w.human_notices_kept_before_each_notice_was();
     w.tick().await;
-    assert_eq!(cards(&w).iter().filter(|(_, c)| text(c).contains("buy more Codex credit")).count(), 1);
+    assert_eq!(w.cards().iter().filter(|(_, c)| text(c).contains("buy more Codex credit")).count(), 1);
     assert_eq!(w.doctor().await["notices"]["sent"], json!(1), "a card, as it was");
 }
 
@@ -389,7 +380,7 @@ async fn a_send_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding() 
     fails_then_found(&w, "notice:ask:web#1@").await;
     assert_eq!(lark_runs(&w).len(), 3, "once a tick");
     assert!(found(&w, "notice:ask:").await[0]["what"].as_str().unwrap().contains("99992351"), "lark-cli's answer");
-    owner_set(&w).await;
+    w.owner_set().await;
     w.tick().await;
     assert!(w.findings().await.iter().all(|f| !f["key"].as_str().unwrap().starts_with("notice:")), "sent: cleared");
 }
@@ -398,11 +389,11 @@ async fn a_send_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding() 
 async fn a_replacement_that_fails_is_tried_again() {
     let w = World::tokyo();
     w.checkout("web").await;
-    owner_set(&w).await;
+    w.owner_set().await;
     w.app.issue_add("web", "Pick", "Which?", true, &[]).await.unwrap();
     w.tick().await;
     // The card is gone from Feishu: its replacement is refused.
-    let msg = cards(&w)[0].0.clone();
+    let msg = w.cards()[0].0.clone();
     let card = w.host.lark.lock().unwrap().cards.remove(&msg).unwrap();
     w.app.issue_ready("web", 1).await.unwrap();
     let t = w.tick().await;
@@ -424,9 +415,9 @@ async fn a_digest_card_is_replaced_at_each_overrule_of_a_record_on_it() {
         .issue_add("web", "Two", "Decided (watch, for Felix): parked it\nChose: wait\nUndo: unpark", false, &[])
         .await
         .unwrap();
-    owner_set(&w).await;
+    w.owner_set().await;
     w.tick().await;
-    let (msg, _) = cards(&w)[0].clone();
+    let (msg, _) = w.cards()[0].clone();
     let shown = || w.host.lark.lock().unwrap().cards[&msg].clone();
 
     w.app.decided_overrule("D1", "every survivor, after all").await.unwrap();
@@ -458,9 +449,9 @@ async fn an_overrule_comment_on_another_issue_overrules_the_record_neither_in_do
         .await
         .unwrap();
     w.app.issue_add("web", "Two", "body", false, &[]).await.unwrap();
-    owner_set(&w).await;
+    w.owner_set().await;
     w.tick().await;
-    let (msg, _) = cards(&w)[0].clone();
+    let (msg, _) = w.cards()[0].clone();
 
     // Written by hand on web#2, not D1's issue nor a follow-up filed for it.
     w.app.issue_comment("web", 2, "Felix overrules D1: use v2").await.unwrap();

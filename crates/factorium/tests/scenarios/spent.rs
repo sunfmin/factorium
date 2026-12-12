@@ -8,7 +8,7 @@ use factorium_domain::settings::Resource;
 use factorium_domain::when::Since;
 use serde_json::{Value, json};
 
-use crate::fixture::{CLAUDE, LOOK, POLL, STUCK, World, id, until_file};
+use crate::fixture::{CLAUDE, LOOK, STUCK, World, id};
 
 const MIN: i64 = 60_000;
 
@@ -94,27 +94,7 @@ async fn two_issues_one_green_after_a_wait_one_red_twice_on_a_conflict_answer_ea
 #[tokio::test]
 async fn a_worker_gate_queued_behind_another_run_is_a_gate_s_wait() {
     let w = World::new();
-    let wk = w.working(CLAUDE, "a").await;
-    let gated = async {
-        until_file(&w.dir.join("busy/started")).await;
-        w.app.worker_gate(id(&wk)).await
-    };
-    let busy = async {
-        w.while_busy(async {
-            w.until_queued("fast gate of web#1").await;
-            w.advance(5);
-        })
-        .await;
-        w.until(async || {
-            if w.clock.asleep() > 0 {
-                w.clock.advance(POLL);
-            }
-            w.queued().await.is_empty()
-        })
-        .await;
-    };
-    let (gated, ()) = tokio::time::timeout(STUCK, async { tokio::join!(gated, busy) }).await.expect("the gate runs");
-    assert_eq!(gated.unwrap()["green"], true);
+    w.gate_after_wait(5).await;
 
     let queued = w.app.spent_of(Some("web"), Some((1, 1)), None).await.unwrap()["split"]["heavy_queued"].clone();
     let by = queued["by"].as_object().unwrap();

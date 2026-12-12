@@ -6,7 +6,7 @@ use factorium::{Filing, Part, Share};
 use factorium_domain::issue::{Blocker, Open, Wait};
 use serde_json::{Value, json};
 
-use crate::fixture::{OWNER, World, id, refused};
+use crate::fixture::{World, id, refused};
 
 const WORDS: &str = "把登录页改得一眼就懂";
 
@@ -42,7 +42,7 @@ async fn two_checkouts(w: &World) {
     w.checkout("web").await;
     w.checkout("api").await;
     w.kit().await;
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
 }
 
 #[tokio::test]
@@ -126,7 +126,7 @@ async fn a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_
 async fn an_issue_closed_without_landing_holds_no_goal_and_one_waiting_for_it_does_not_move() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
     file(&w, "web", "the old form", &[]).await;
     file(&w, "web", "its errors", &[wait("1")]).await;
     file(&w, "web", "its help", &[wait("2")]).await;
@@ -210,7 +210,7 @@ async fn shared_waits_keep_the_longest_chain_and_the_first_blocker() {
 async fn a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_each_other() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
     file(&w, "web", "pay for the font", &[]).await;
     w.app.issue_wait_for_human("web", 1, "which font").await.unwrap();
     file(&w, "web", "the title in it", &[wait("1")]).await;
@@ -238,7 +238,7 @@ async fn a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_
 async fn a_goal_s_card_names_an_issue_waiting_for_a_circle_by_the_wait_it_has() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
     file(&w, "web", "its size", &[]).await;
     file(&w, "web", "its weight", &[wait("1")]).await;
     w.app.issue_block("web", 1, "2".parse::<Blocker>().unwrap(), Some("needs its weight"), false).await.unwrap();
@@ -398,7 +398,7 @@ async fn a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace() {
     assert!(g["when"]["from"].is_null(), "{g}");
 
     // Past the watch's time, the owner's card says how long, against the longest landing.
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
     w.tick().await;
     for _ in 0..4 {
         w.advance(61);

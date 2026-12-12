@@ -6,7 +6,7 @@
 use factorium::host::Clock;
 use serde_json::{Value, json};
 
-use crate::fixture::{OWNER, World};
+use crate::fixture::World;
 
 const HOUR: i64 = 3_600_000;
 
@@ -37,15 +37,11 @@ fn cards(w: &World) -> Vec<(String, String)> {
         .collect()
 }
 
-async fn owner_set(w: &World) {
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
-}
-
 #[tokio::test]
 async fn the_inbox_card_goes_with_the_digest_a_line_for_each_project_with_something_new_each_part_only_when_there_is_some()
  {
     let w = World::tokyo();
-    owner_set(&w).await;
+    w.owner_set().await;
     let rows = [
         ("example.com/all", [3, 2, 1], "你提的意见改好了 3 处 · 已对齐的画面变了 2 处 · 1 条文字等你选"),
         ("example.com/acted", [4, 0, 0], "你提的意见改好了 4 处"),
@@ -80,7 +76,7 @@ async fn the_inbox_card_goes_with_the_digest_a_line_for_each_project_with_someth
 #[tokio::test]
 async fn with_nothing_new_no_inbox_card_goes_however_many_pictures_were_never_looked_at() {
     let w = World::tokyo();
-    owner_set(&w).await;
+    w.owner_set().await;
     inbox(&w, vec![project("github.com/sunfmin/chessmirror", [0, 0, 0], json!([]))]);
     w.tick().await;
     assert!(cards(&w).is_empty(), "{:?}", cards(&w));
@@ -95,7 +91,7 @@ async fn with_nothing_new_no_inbox_card_goes_however_many_pictures_were_never_lo
 #[tokio::test]
 async fn a_look_says_what_is_new_in_its_project_and_nothing_of_it_when_nothing_is() {
     let w = World::tokyo();
-    owner_set(&w).await;
+    w.owner_set().await;
     let awaited = |review: u64| json!([{ "review": review, "batch": 4, "since": (w.clock.now() - 48 * HOUR) / 1000 }]);
     let some = project("github.com/sunfmin/lightbox", [1, 0, 2], awaited(3));
     inbox(&w, vec![some, project("github.com/sunfmin/rollmind", [0, 0, 0], awaited(5))]);
@@ -130,7 +126,7 @@ fn an_inbox_card_and_a_look_kept_before_their_counts_changed_still_read() {
 #[tokio::test]
 async fn a_review_an_agent_waits_on_is_sent_at_once_and_once() {
     let w = World::tokyo();
-    owner_set(&w).await;
+    w.owner_set().await;
     w.tick().await;
     assert!(cards(&w).is_empty(), "nothing waits, nothing sent");
     let now = w.clock.now();
@@ -152,7 +148,7 @@ async fn a_review_an_agent_waits_on_is_sent_at_once_and_once() {
 #[tokio::test]
 async fn with_lightbox_missing_no_inbox_card_goes_and_doctor_says_why() {
     let w = World::tokyo();
-    owner_set(&w).await;
+    w.owner_set().await;
     let now = w.clock.now();
     let awaited = json!([{ "review": 1, "batch": 1, "since": now / 1000 }]);
     inbox(&w, vec![project("github.com/sunfmin/rollmind", [4, 0, 0], awaited)]);
@@ -171,7 +167,7 @@ async fn an_inbox_refused_once_the_digest_is_cut_loses_that_day_s_card_alone_and
     let w = World::tokyo();
     w.checkout("web").await;
     w.app.issue_add("web", "One", "Decided (worker, for Felix): first\nChose: it", false, &[]).await.unwrap();
-    owner_set(&w).await;
+    w.owner_set().await;
     let now = w.clock.now();
     let awaited = json!([{ "review": 7, "batch": 9, "since": now / 1000 }]);
     inbox(&w, vec![project("github.com/sunfmin/rollmind", [4, 0, 0], awaited)]);
