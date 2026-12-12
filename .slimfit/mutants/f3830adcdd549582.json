@@ -1,0 +1,30 @@
+{
+  "tree": "b0dd32c268f01e42c4e208c7a79b565dd8f37660+d1fba762150c532c",
+  "picker": "codex:01a26b0e-3e5a-7940-a405-2a653d4061c3:default",
+  "author": "claude-code:0dc26784-5a85-5104-b06c-043497d8c8f2:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/beside.rs:173:9: replace Work::what -> String with String::new()",
+        "why": "The merged terminal test still checks closure and orphan handling, which can both pass with blank descriptions of background work.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:238:5: replace used -> Option<Used> with None",
+        "why": "The retained landing and terminal assertions can pass even when completed heavy jobs lose their resource-usage records.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/line.rs:589: the_clones_the_line_ran_in_before_are_retired_as_the_daemon_starts_their_builds_kept_as_its_caches",
+      "crates/factorium/tests/scenarios/terminals.rs:22: a_landed_worker_s_terminal_is_closed",
+      "crates/factorium/tests/scenarios/terminals.rs:268: a_worker_that_ends_leaves_no_terminal_in_its_worktree",
+      "crates/factorium/tests/scenarios/watch.rs:548: a_finding_still_standing_after_its_round_gets_another_carrying_the_last_report"
+    ]
+  },
+  "added_lines": 15
+}

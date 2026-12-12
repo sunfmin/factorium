@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 27492,
-      "test_lines": 29560,
-      "tests": 945,
+      "prod_lines": 27446,
+      "test_lines": 29536,
+      "tests": 941,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17085,
+      "covered_lines": 17059,
       "uncovered_lines": 107
     }
   },
@@ -888,12 +888,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::terminals::a_worker_s_terminal_is_never_an_orphan_while_it_closes",
-      "hash": "10255401bf5b42ba",
-      "reason": "A doctor run while each worker's terminal is closing (a landing, an issue close) names no orphan; the stall test never closes a terminal or reads orphans"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::terminals::sessions_that_record_no_backend_are_reached_through_the_backend_that_opened_everything_before",
       "hash": "5002457b0879c9b3",
       "reason": "Sessions recorded before backends were recorded are delivered, closed and have their worktree and watch closed only through factorium-orca whatever backend is set; the other test has no legacy sessions"
@@ -921,12 +915,6 @@
       "test": "factorium::scenarios::terminals::switching_backend_routes_existing_and_new_sessions_to_their_own_backend",
       "hash": "3f2623a2e30d11ee",
       "reason": "After a backend switch a new worker opens through factorium-orca in its group while the live worker's screen read and close still go through factorium-rex; the goal test touches no backend routing"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::terminals::an_attempt_resuming_a_worktree_clears_the_terminals_an_earlier_one_left",
-      "hash": "9abdc56deec8272a",
-      "reason": "Resuming a kept worktree leaves only the new worker's terminal open there, clearing a stray one, opening through the configured backend and clearing and removing through the worktree's own; the kept test checks only the refused start and the resume"
     },
     {
       "suite": "rust",
@@ -975,12 +963,6 @@
       "test": "factorium::scenarios::watch::a_tell_its_session_takes_just_after_the_delivery_is_submitted_and_one_never_taken_is_missed",
       "hash": "b09f7219a8d56a51",
       "reason": "The delivery's timing: the file is read again 1000 ms after a row lands during the wait, and a tell never taken is missed after exactly the 10 s grace; the other writes the file first and asserts no timing"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::past_its_rounds_a_finding_gets_none_more_and_doctor_shows_it_unresolved",
-      "hash": "1ecca5c20428a88b",
-      "reason": "rounds_max stops new rounds and doctor's unresolved lists the key, rounds and last report; the other covers only report refusals and the human part"
     },
     {
       "suite": "rust",
@@ -1220,8 +1202,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 351,
-      "test_seconds": 672.882
+      "uncovered_lines": 343,
+      "test_seconds": 782.286
     }
   }
 }

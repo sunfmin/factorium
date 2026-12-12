@@ -1,0 +1,49 @@
+{
+  "tip": "b0dd32c268f01e42c4e208c7a79b565dd8f37660",
+  "from": "60402e3b9d606e939bab7a88636bf4609d170ab9",
+  "pool": 44,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/upgrade.rs:26:9: replace App::upgrade_from_tap -> Answer<Option<Value>> with Answer::new(Some(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/line.rs:441:9: replace Line::landings -> Vec<Uuid> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:229:9: replace App::stack_seen -> Answer<Seen> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:85:9: replace App::clear_upgrade_failure -> Answer<Option<Value>> with Answer::new(None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon/start.rs:29:9: replace App::start_one -> Answer<(Option<Value>, Option<String>)> with Answer::from((None, Some(String::new())))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/line.rs:528:5: replace why -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/upgrade.rs:85:9: replace App::clear_upgrade_failure -> Answer<Option<Value>> with Answer::from_iter([Some(Default::default())])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon/start.rs:29:9: replace App::start_one -> Answer<(Option<Value>, Option<String>)> with Answer::from_iter([(Some(Default::default()), Some(\"xyzzy\".into()))])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon/start.rs:29:9: replace App::start_one -> Answer<(Option<Value>, Option<String>)> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/daemon/start.rs:29:9: replace App::start_one -> Answer<(Option<Value>, Option<String>)> with Answer::from_iter([(None, Some(\"xyzzy\".into()))])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
