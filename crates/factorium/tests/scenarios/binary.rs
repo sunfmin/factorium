@@ -996,6 +996,35 @@ fn a_program_runs_a_heavy_command_with_its_exit_code_and_reads_the_queues_depth(
 }
 
 #[test]
+fn a_command_ended_by_a_signal_exits_one() {
+    let dir = Dir::new();
+    let out = bin(&dir).args(["heavy", "run", "--", "exec", "sh", "-c", "kill -TERM $$"]).output().unwrap();
+    let ran: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!((&ran["ok"], &ran["code"]), (&json!(false), &Value::Null), "{ran}");
+    assert_eq!(out.status.code(), Some(1), "{ran}");
+}
+
+#[tokio::test]
+async fn a_command_cut_short_exits_one_even_when_it_catches_term_and_exits_zero() {
+    let dir = Dir::new();
+    assert!(run(&dir, &["settings", "memory_free_min", "100"]).0);
+    assert!(run(&dir, &["settings", "hold_bound", "0"]).0);
+    // Once the trap is installed, queue a waiter that cannot run beside it.
+    let line = r#"$SIG{TERM} = sub { exit 0 }; alarm 60; open my $f, ">", "ready" or die; sleep"#;
+    let held = bin(&dir)
+        .args(["worker", "exclusive", "--", "exec", "perl", "-e", line])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    crate::fixture::until_file(&dir.0.join("ready")).await;
+    assert!(run(&dir, &["worker", "exclusive", "--", "true"]).0);
+    let out = held.wait_with_output().unwrap();
+    let ran: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!((&ran["ok"], &ran["code"]), (&json!(false), &json!(0)), "{ran}");
+    assert_eq!(out.status.code(), Some(1), "{ran}");
+}
+
+#[test]
 fn exclusive_runs_its_words_as_given() {
     let dir = Dir::new();
     let (ok, ran) = run(&dir, &["worker", "exclusive", "--", "printf", "%s|", "", "a b", "it's", "x=1"]);

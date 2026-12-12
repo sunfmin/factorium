@@ -154,18 +154,3 @@ fn exit_status(answer: &serde_json::Value) -> u8 {
         (_, Some(code)) => code.clamp(0, 255) as u8,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::exit_status;
-    use serde_json::json;
-
-    #[test]
-    fn a_run_not_ok_never_exits_0() {
-        assert_eq!(exit_status(&json!({ "ok": true, "code": 0 })), 0, "finished");
-        assert_eq!(exit_status(&json!({ "ok": false, "code": 3 })), 3, "its own failure");
-        assert_eq!(exit_status(&json!({ "ok": false, "code": null })), 1, "ended by a signal");
-        assert_eq!(exit_status(&json!({ "ok": false, "code": 0 })), 1, "cut short, it caught TERM and exited 0");
-        assert_eq!(exit_status(&json!({ "code": 0 })), 0, "issue wait answers no ok");
-    }
-}
