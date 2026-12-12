@@ -57,6 +57,9 @@ impl OnEnded for Running {
     fn dir(&self) -> &std::path::Path {
         &self.dir
     }
+    fn what(&self) -> String {
+        "idle work".into()
+    }
     /// Idle work gives way to anything: the next daemon runs it again once due.
     fn moves_line(&self) -> bool {
         false

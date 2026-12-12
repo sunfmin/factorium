@@ -62,6 +62,23 @@ impl OnEnded for Landing {
     fn dir(&self) -> &std::path::Path {
         std::path::Path::new(&self.layer.dir)
     }
+    fn what(&self) -> String {
+        format!("the landing gate of {}#{}", self.checkout, self.layer.number)
+    }
+}
+
+impl StackPush {
+    /// What it is, as doctor names what holds a swap.
+    pub(crate) fn what(&self) -> String {
+        format!("the push of {}'s landings", self.checkout)
+    }
+}
+
+impl Merging {
+    /// What it is, as doctor names what holds a swap.
+    pub(crate) fn what(&self) -> String {
+        format!("the stacking of {}'s landings", self.checkout)
+    }
 }
 
 /// Tasks still owned by a landing, including results a tick has yet to collect.
@@ -202,7 +219,8 @@ impl App {
             if pushing {
                 break;
             }
-            if !d.stack.is_empty() && !self.fetching(&c.name) {
+            // Draining for a swap: what is stacked lands; no more stack.
+            if !d.stack.is_empty() && !self.fetching(&c.name) && !self.draining() {
                 self.stack_start(c, git, d.below, d.stack, settings.backend()).await?;
             }
             if !asked {

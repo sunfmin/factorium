@@ -29,7 +29,7 @@ impl App {
             self.submit::<NoteUpgrade>(Upgraded { failed: failed.clone() }).await?;
             return Ok(Some(json!({ "upgraded": failed.is_none(), "failed": failed })));
         }
-        if self.beside_any::<Upgrading>(|_| true) {
+        if self.beside_any::<Upgrading>(|_| true) || self.draining() {
             return Ok(None);
         }
         let last = self.state::<daemon::Daemons>(daemon::daemon_id()).await?.upgrade;

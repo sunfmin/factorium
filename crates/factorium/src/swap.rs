@@ -5,8 +5,10 @@
 //! binary's ticks all fail (factorium#143).
 use std::path::{Path, PathBuf};
 
-use factorium_domain::daemon::{NoteRollback, NoteSwap, Refused, Rollback, RolledBack, Swap};
-use factorium_domain::settings::{Setting, Settings};
+use factorium_domain::daemon::{
+    HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, Refused, Rollback, RolledBack, Swap, SwapHolds,
+};
+use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::tracker::TRACKER;
 use factum::codes;
 use serde::{Deserialize, Serialize};
@@ -89,6 +91,39 @@ impl crate::App {
             self.memory.lock().unwrap().refusal = Some(Swap { refused, links });
         }
         proven?.ok().filter(|()| !same).map(|()| link)
+    }
+
+    /// A good tick's swap: the linked binary to exec now, once proven and nothing beside the
+    /// ticks holds the restart back. One held is recorded, with since when and what holds it
+    /// (doctor's held swap); held past `swap_hold_max`, the daemon drains ([`Self::draining`]),
+    /// so what holds it ends and a later tick swaps. Nothing running is ended.
+    pub(crate) async fn swap_now(&self, settings: &Settings) -> crate::Answer<Option<PathBuf>> {
+        let link = self.swapped(false);
+        let by = self.restart_holders(false);
+        let to = link.as_ref().filter(|_| !by.is_empty()).and_then(|l| l.canonicalize().ok());
+        let now = self.now();
+        let (held, runs) = {
+            let mut m = self.memory.lock().unwrap();
+            m.held_swap = match (to, m.held_swap.take()) {
+                (Some(to), Some((was, since))) if to == was => Some((to, since)),
+                (Some(to), _) => Some((to, now)),
+                (None, _) => None,
+            };
+            m.draining = m.held_swap.as_ref().is_some_and(|(_, since)| now - since >= settings.ms(Time::SwapHoldMax));
+            (m.held_swap.clone(), m.running.as_ref().map(|(me, _)| version_of(me)))
+        };
+        let held =
+            held.map(|(to, since)| HeldSwap { runs: runs.unwrap_or_default(), links: version_of(&to), since, by });
+        let swaps = held.is_none();
+        self.submit::<NoteSwapHeld>(SwapHolds { held }).await?;
+        Ok(link.filter(|_| swaps))
+    }
+
+    /// Whether the daemon drains for a swap held past `swap_hold_max` ([`Self::swap_now`]): it
+    /// starts no new work a restart waits for (a line move, the upgrade, a send, a listing of
+    /// the owner's chat), and lets what runs end.
+    pub(crate) fn draining(&self) -> bool {
+        self.memory.lock().unwrap().draining
     }
 
     /// Catches the tracker up with the log, for the daemon. One a newer
