@@ -1773,7 +1773,7 @@ why = "factorium has no `truefit sim`, and no model has the outboxes; the tick h
 name = "typing-beside-ends-before-retry-or-swap"
 says = "A session typed at beside the ticks is not tried again by a look until that ended; the daemon lets it end before it stops, and swaps to a new binary only once none runs"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:30"
-check = ["test a_role_change_under_seven_busy_workers_adds_no_orca_window_to_the_tick_and_each_is_typed_once, no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks"]
+check = ["test a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once, no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks"]
 why = "factorium has no `truefit sim`, and no model has the outboxes; on.rs ticks again while seven are typed (none typed twice) and holds the restart until the typing's outcome is recorded"
 
 [[promise]]
