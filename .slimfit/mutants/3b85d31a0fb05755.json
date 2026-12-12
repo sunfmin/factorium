@@ -1,0 +1,16 @@
+{
+  "tree": "f99ddffb4e186121a92eeb34d1f81a7f2fb4831b+d1fba762150c532c",
+  "picker": "codex:01a26a98-237b-7220-9435-665ee08995f4:default",
+  "author": "claude-code:37d77c03-a948-5afa-8a06-2c485a0ced08:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:452:13: replace - with + in Down::overdue",
+        "why": "The idle boundary scenarios begin at the first failed probe, so a zero start time could hide the addition error. The holder scenario releases only after the bound.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 25
+}

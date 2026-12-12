@@ -1,0 +1,37 @@
+{
+  "tip": "f99ddffb4e186121a92eeb34d1f81a7f2fb4831b",
+  "from": "929e9750c5560c36902322f2f5aa6a75c5e320be",
+  "pool": 25,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/probe.rs:55:9: replace App::probe_resources -> Answer<Vec<Value>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/probe.rs:55:9: replace App::probe_resources -> Answer<Vec<Value>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/probe.rs:93:75: replace && with || in App::probe_resources",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy/seen.rs:51:9: replace Seen<'_>::resources with ()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:452:9: replace Down::overdue -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy/seen.rs:80:25: delete ! in Seen<'_>::resources",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/mutants.rs:180:5: replace issue -> (String, String, Task) with (String::new(), \"xyzzy\".into(), Default::default())",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
