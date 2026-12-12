@@ -135,14 +135,8 @@ pub struct FakeBackend {
     /// While set, this runs with the path when a worktree is asked to be shown as a name,
     /// before it is: what a tick sees in that time.
     pub while_naming: Mutex<Option<Closing>>,
-    /// While set, a delivery that starts no turn (to a busy agent, one the backend does not
-    /// see, or one in a dialog) takes this long before it answers, as a real one watches its
-    /// whole window for a turn that does not start; deliveries to other terminals are not
-    /// held up by it.
-    pub window: Mutex<Option<std::time::Duration>>,
-    /// While set, such a delivery waits until it is cleared ([`FakeBackend::hold_typing`]):
-    /// the window held open for as long as a test needs, however slow the host.
-    typing_held: Mutex<bool>,
+    /// While held, the number of deliveries waiting for their window to close.
+    typing_held: Mutex<Option<usize>>,
     typing_released: Condvar,
     /// How many times it was asked to list its worktrees (`worktree list`).
     pub lists: std::sync::atomic::AtomicUsize,
@@ -151,9 +145,16 @@ pub struct FakeBackend {
 /// Typing held by [`FakeBackend::hold_typing`], until this is dropped.
 pub struct TypingHeld<'a>(&'a FakeBackend);
 
+impl TypingHeld<'_> {
+    /// Deliveries that reached the backend before any of them could return.
+    pub fn waiting(&self) -> usize {
+        self.0.typing_held.lock().unwrap().unwrap()
+    }
+}
+
 impl Drop for TypingHeld<'_> {
     fn drop(&mut self) {
-        *self.0.typing_held.lock().unwrap() = false;
+        *self.0.typing_held.lock().unwrap() = None;
         self.0.typing_released.notify_all();
     }
 }
@@ -196,7 +197,7 @@ impl FakeBackend {
     /// Holds every delivery that starts no turn until the guard it answers is dropped: a test
     /// that fails while it holds releases it as it unwinds, and ends rather than hangs.
     pub fn hold_typing(&self) -> TypingHeld<'_> {
-        *self.typing_held.lock().unwrap() = true;
+        *self.typing_held.lock().unwrap() = Some(0);
         TypingHeld(self)
     }
 
@@ -401,12 +402,11 @@ impl FakeBackend {
         // Outside every lock: one terminal's window holds no other's typing.
         let no_turn = self.terminals.lock().unwrap().get(handle).is_some_and(|t| t.busy || t.unobserved || t.dialog);
         if no_turn {
-            let window = *self.window.lock().unwrap();
-            if let Some(takes) = window {
-                std::thread::sleep(takes);
+            let mut held = self.typing_held.lock().unwrap();
+            if let Some(waiting) = held.as_mut() {
+                *waiting += 1;
+                drop(self.typing_released.wait_while(held, |n| n.is_some()).unwrap());
             }
-            let held = self.typing_held.lock().unwrap();
-            drop(self.typing_released.wait_while(held, |held| *held).unwrap());
         }
         if let Err(e) = self.typed(handle, text, true, now_ms) {
             return refused(e);

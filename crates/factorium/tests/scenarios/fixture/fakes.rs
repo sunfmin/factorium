@@ -965,8 +965,6 @@ pub struct FakeHost {
     /// Runs, once, as the next command is submitted, before it is decided:
     /// what another process records between an app's read and its write.
     pub while_submitting: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    /// While set, `sleep` takes the seconds it is given; otherwise none.
-    pub sleeps_take: Mutex<bool>,
     /// While set, this process reads as gone too: what a later process sees
     /// of one of its runs that died.
     pub gone: Mutex<bool>,
@@ -991,7 +989,7 @@ impl FakeHost {
         make_home(root);
         let (backend, brew, procs, reading_procs) = Default::default();
         let (stablehand, slimfit, missing, service, ran, while_sleeping, gone) = Default::default();
-        let (sleeps_take, while_listing, while_submitting) = Default::default();
+        let (while_listing, while_submitting) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
         let (bootstrap_refused, lark, while_upgrading, while_rolesmith) = Default::default();
         let (lightbox, log, log_refused, while_lark, while_picking) = Default::default();
@@ -1020,7 +1018,6 @@ impl FakeHost {
             ran,
             while_sleeping,
             while_submitting,
-            sleeps_take,
             gone,
             lark,
             while_lark,
@@ -1139,10 +1136,6 @@ impl Programs for FakeHost {
             "sleep" => {
                 if let Some(then) = self.while_sleeping.lock().unwrap().take() {
                     then();
-                }
-                if *self.sleeps_take.lock().unwrap() {
-                    let secs = args.first().and_then(|a| a.parse().ok()).unwrap_or(0);
-                    std::thread::sleep(std::time::Duration::from_secs(secs));
                 }
                 Said { ok: true, ..Default::default() }
             }
