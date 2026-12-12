@@ -14,7 +14,7 @@ use factorium_domain::issue::{Author, On};
 use factorium_domain::kit::{Ask, Choice, Kit, Kits, Picked, kit_id};
 use factorium_domain::outbox::Sender;
 use factorium_domain::tracker::WorkerRow;
-use factorium_domain::worker::{NoteRoleTold, RoleRead, TellRole, Workers};
+use factorium_domain::worker::{NoteRoleTold, RoleRead, Route, TellRole, Workers};
 use factorium_harness::{Call, Harness, Kept, RULES, Start};
 use factum::{Uuid, Value};
 use serde_json::json;
@@ -524,7 +524,7 @@ impl App {
                 continue;
             }
             let Some(live) = self.live_or_none(row.worker, Want::Any).await? else { continue };
-            if live.waiting && !live.on_limit {
+            if live.wait.route(Sender::Role) == Route::Watch {
                 continue;
             }
             let changed = now.changed_from(&known.files);

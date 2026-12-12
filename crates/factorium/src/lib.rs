@@ -39,6 +39,7 @@ mod spent;
 mod swap;
 mod told;
 mod upgrade;
+mod waiting;
 mod watch;
 mod work;
 mod workdir;
