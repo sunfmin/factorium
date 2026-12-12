@@ -29,10 +29,7 @@
 //!   `{sha}`, and removes its worktrees on `branch` and the branch.
 //!
 //! `TRUEFIT_FAULT`, if set, names a failure the fake answers throughout
-//! (`fakes::backend::BACKEND_FAULTS`, `fakes::brew::BREW_FAULTS`,
-//! `fakes::stablehand::STABLEHAND_FAULTS`, `fakes::slimfit::SLIMFIT_FAULTS`,
-//! `fakes::rolesmith::ROLESMITH_FAULTS`, `fakes::launchd::LAUNCHCTL_FAULTS`, `fakes::lark::LARK_FAULTS`,
-//! `fakes::lightbox::LIGHTBOX_FAULTS`); `real` never reads it.
+//! from the same registry that routes its calls. `real` never reads it.
 
 #[allow(dead_code)]
 #[path = "../tests/scenarios/fixture/fakes.rs"]
@@ -51,18 +48,9 @@ use factorium::host::{
 use fakes::FakeHost;
 use serde_json::{Value, json};
 
-/// What the scenarios stand in for: the rest is real on both sides.
-const FAKED: [&str; 9] = [
-    "factorium-rex",
-    "factorium-orca",
-    "brew",
-    "stablehand",
-    "slimfit",
-    "rolesmith",
-    "launchctl",
-    "lark-cli",
-    "lightbox",
-];
+fn names() -> impl Iterator<Item = &'static str> {
+    fakes::PROGRAMS.iter().flat_map(|p| p.names.iter().copied())
+}
 
 /// The programs a side runs: the fake's world, or the machine, where
 /// stablehand runs on books of the case's own (`{dir}/.stablehand`), never
@@ -81,7 +69,7 @@ impl Side {
 impl Programs for Side {
     fn run(&self, program: &str, args: &[&str]) -> Said {
         match &self.0 {
-            Some(fake) if FAKED.contains(&program) => fake.run(program, args),
+            Some(fake) if names().any(|name| name == program) => fake.run(program, args),
             None if program == "stablehand" => {
                 let path = format!("{}:{}", self.1.join("bin").display(), std::env::var("PATH").unwrap_or_default());
                 let books = self.1.join(".stablehand");
@@ -205,30 +193,8 @@ fn main() {
             // Its clock reads the time a real program reads, so a time past for one is past for both.
             let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
             let host = FakeHost::at(&dir, Arc::new(ManualClock::new(now)), reading);
-            match std::env::var("TRUEFIT_FAULT") {
-                Ok(f) if fakes::brew::BREW_FAULTS.contains(&f.as_str()) => {
-                    host.programs.brew.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) if fakes::stablehand::STABLEHAND_FAULTS.contains(&f.as_str()) => {
-                    host.programs.stablehand.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) if fakes::rolesmith::ROLESMITH_FAULTS.contains(&f.as_str()) => {
-                    host.programs.rolesmith.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) if fakes::slimfit::SLIMFIT_FAULTS.contains(&f.as_str()) => {
-                    host.programs.slimfit.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) if fakes::launchd::LAUNCHCTL_FAULTS.contains(&f.as_str()) => {
-                    host.programs.launchd.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) if fakes::lark::LARK_FAULTS.contains(&f.as_str()) => {
-                    host.programs.lark.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) if fakes::lightbox::LIGHTBOX_FAULTS.contains(&f.as_str()) => {
-                    host.programs.lightbox.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) => host.programs.backend.fault(&f, true),
-                Err(_) => {}
+            if let Ok(name) = std::env::var("TRUEFIT_FAULT") {
+                host.programs.fault(&name, true);
             }
             host
         }),
@@ -284,7 +250,7 @@ fn main() {
             continue;
         } else if let Some(run) = step.get("run") {
             let run = strings(run);
-            assert!(!FAKED.contains(&run[0].as_str()), "use a reader for {}", run[0]);
+            assert!(!names().any(|name| name == run[0]), "use a reader for {}", run[0]);
             let args: Vec<_> = run[1..].iter().map(String::as_str).collect();
             let said = side.run(&run[0], &args);
             let mut answer = json!({ "ok": said.ok });

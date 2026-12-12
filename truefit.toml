@@ -47,7 +47,7 @@ normalise = [
   # Where a case's scratch repo and worktree are, in the git steps run there.
   { pattern = '"/[^"]*(/truefit-[a-z-]+|/factorium-truefit)', replace = '"<path>$1' },
 ]
-# What factorium handles after a step took effect (fakes::BACKEND_FAULTS): a
+# What factorium handles after a step took effect (fixture/backend.rs): a
 # message given to a session's outbox that the backend will not type (it
 # stays not typed, and whoever said it hears so); a worktree it will not
 # remove after an abandon forced its branch (the remove is refused, the
@@ -183,7 +183,7 @@ normalise = [
   { pattern = '"ok":"[^"]*/truefit-[a-z-]+"', replace = '"ok":"<worktree>"' },
   { pattern = '"ok":"(term-|block:)[^"]*"', replace = '"ok":"<terminal>"' },
 ]
-# What factorium handles after a step took effect (fakes::BACKEND_FAULTS): a
+# What factorium handles after a step took effect (fixture/backend.rs): a
 # tell sent now whose interrupt key went, so the agent's turn is stopped,
 # and the backend then refuses the text (the message is not typed, and
 # whoever said it hears why). The rest of the backend's refusals are the
@@ -242,7 +242,7 @@ real = ["crates/factorium/tests/contract/standin", "real"]
 needs = "Homebrew, with factorium installed from it"
 ready = ["brew", "list", "--versions", "factorium"]
 version = ["brew", "--version"]
-# What factorium handles after a step took effect (fakes::BREW_FAULTS): an
+# What factorium handles after a step took effect (fixture/brew.rs): an
 # install or upgrade brew refuses once `brew update` took effect, and, in a
 # cut, once its tag was pushed (the cut is recorded failed with brew's
 # words, the tag stays, and a later install is read back; the daemon's own
@@ -295,7 +295,7 @@ needs = "stablehand on PATH"
 version = ["stablehand", "--version"]
 # The two books record their limits at different instants.
 normalise = [{ pattern = '"at":"[^"]+"', replace = '"at":"<time>"' }]
-# What factorium handles after a step took effect (fakes::STABLEHAND_FAULTS):
+# What factorium handles after a step took effect (fixture/stablehand.rs):
 # a limit stablehand will not book once a session on the account met it
 # (the worker ends all the same, its issue free again, and the tick says
 # stablehand's words as `unbooked`). Its other calls come before any step
@@ -401,7 +401,7 @@ run = ["crates/factorium/tests/contract/standin", "fake"]
 real = ["crates/factorium/tests/contract/standin", "real"]
 needs = "slimfit on PATH, and cargo-mutants (its mutants list)"
 version = ["slimfit", "--version"]
-# What factorium handles after a step took effect (fakes::SLIMFIT_FAULTS):
+# What factorium handles after a step took effect (fixture/slimfit.rs):
 # a `--function` listing slimfit refuses once a picker was asked (the pick
 # is not taken; with nothing to take it against, no harness's is, and
 # nothing is kept). Its other calls come before any step of factorium's
@@ -496,7 +496,7 @@ normalise = [
   { pattern = '[0-9]+-[0-9]{13}', replace = "<nonce>" },
 ]
 version = ["sw_vers", "-productVersion"]
-# What factorium handles after a step took effect (fakes::LAUNCHCTL_FAULTS):
+# What factorium handles after a step took effect (fixture/launchd.rs):
 # a bootstrap refused once `service install` wrote the agent's file and
 # booted out the one loaded: the install is refused with launchctl's
 # words, the file stays, and the next command loads it (`service_revive`).
@@ -547,7 +547,7 @@ normalise = [{ pattern = '[0-9]+-[0-9]{13}', replace = "<nonce>" }]
 # delivered to the owner, or replaced on his chat, is a message he sees: no
 # case sends one; the scenarios stand in for both (crates/factorium/tests/scenarios/notices.rs).
 
-# What factorium handles after a step took effect (fakes::LARK_FAULTS): a
+# What factorium handles after a step took effect (fixture/lark.rs): a
 # tap applied, its card's answer through the token refused (the tap is not
 # applied again); a reply to the owner refused after his quoted reply was
 # applied, or after his chat's turn ended (the turn ends failed); a reaction
