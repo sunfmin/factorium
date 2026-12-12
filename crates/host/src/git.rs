@@ -6,7 +6,6 @@
 //! read, a file at a rev, a tag) is a method here, not git arguments there.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, OnceLock};
@@ -136,7 +135,7 @@ impl Git {
             let mut stdin = child.stdin.take().expect("piped");
             // Fed beside the read, so a full stdout never stalls the feed.
             std::thread::scope(|s| {
-                let fed = s.spawn(move || stdin.write_all(input));
+                let fed = s.spawn(move || std::io::Write::write_all(&mut stdin, input));
                 let out = child.wait_with_output();
                 fed.join().expect("a write does not panic").and(out)
             })
@@ -190,26 +189,20 @@ impl Git {
 
     /// Every file the tree of `rev` holds, by its path.
     pub fn files(&self, rev: &str) -> Result<BTreeSet<String>, String> {
-        let listed = self.output(&["ls-tree", "-r", "-z", "--name-only", rev], &[], None)?;
-        if !listed.status.success() {
-            return Err(format!("git ls-tree {rev}: {}", String::from_utf8_lossy(&listed.stderr).trim()));
-        }
-        let names = listed.stdout.split(|&b| b == 0).filter(|n| !n.is_empty());
-        Ok(names.map(|n| String::from_utf8_lossy(n).into_owned()).collect())
+        let listed = self.run(&["ls-tree", "-r", "-z", "--name-only", rev])?;
+        Ok(listed.split('\0').filter(|n| !n.is_empty()).map(str::to_owned).collect())
     }
 
     /// The texts of `files` at `rev`, all read by one git (`cat-file
-    /// --batch`); a file it cannot read is left out.
+    /// --batch`, one name a line: none may hold a newline); a file it cannot
+    /// read is left out.
     pub fn texts(&self, rev: &str, files: &[String]) -> BTreeMap<String, String> {
-        // One name a line: a name with a newline in it cannot be asked for.
-        let asked: Vec<&String> = files.iter().filter(|f| !f.contains('\n')).collect();
-        let input: String = asked.iter().map(|f| format!("{rev}:{f}\n")).collect();
-        let Ok(out) = self.output(&["cat-file", "--batch"], &[], Some(input.as_bytes())) else {
-            return BTreeMap::new();
-        };
-        let (mut texts, mut rest) = (BTreeMap::new(), out.stdout.as_slice());
+        let input: String = files.iter().map(|f| format!("{rev}:{f}\n")).collect();
+        let out =
+            self.output(&["cat-file", "--batch"], &[], Some(input.as_bytes())).map(|o| o.stdout).unwrap_or_default();
+        let (mut texts, mut rest) = (BTreeMap::new(), out.as_slice());
         // Each answer: `<id> <type> <size>\n<size bytes>\n`, or `<name> missing\n`.
-        for file in asked {
+        for file in files {
             let Some(end) = rest.iter().position(|&b| b == b'\n') else { break };
             let head = String::from_utf8_lossy(&rest[..end]).into_owned();
             rest = &rest[end + 1..];
@@ -303,7 +296,7 @@ impl Git {
     /// the id git gives its content. One changed or deleted since is left out.
     pub fn contents(&self) -> Result<Vec<(String, String)>, String> {
         let changed = self.run(&["diff", "--name-only", "-z"])?;
-        let changed: BTreeSet<&str> = changed.split('\0').collect();
+        let changed: std::collections::BTreeSet<&str> = changed.split('\0').collect();
         // `<mode> <id> <stage>\t<path>`, each ended by NUL.
         let staged = self.run(&["ls-files", "-s", "-z"])?;
         let entry = |e: &str| {
@@ -473,7 +466,7 @@ impl Git {
             args.extend(paths.iter().map(String::as_str));
             // 1: none of them is ignored.
             let (_, said) = self.run_coded(&args, &[], Some(1))?;
-            let ignored: BTreeSet<&str> = said.lines().collect();
+            let ignored: std::collections::BTreeSet<&str> = said.lines().collect();
             for p in paths.iter().filter(|p| !ignored.contains(p.as_str())) {
                 if !p.ends_with('/') {
                     return Ok(Some(p["./".len()..].to_string()));
