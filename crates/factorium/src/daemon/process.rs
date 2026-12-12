@@ -6,8 +6,8 @@
 //! run next ([`App::after`]).
 
 use factorium_domain::daemon::{self, Start, StartDaemon};
-use factorium_domain::doctor;
 use factorium_domain::settings::{Settings, Time};
+use factorium_domain::watch::Found;
 use serde_json::{Value, json};
 
 use crate::lock::{self, Taken};
@@ -173,28 +173,48 @@ impl App {
     /// Why no daemon runs on this database, if none does: its pid file names
     /// no live process holding its lock, or that one has not ticked lately.
     pub async fn daemon_down(&self) -> Option<String> {
+        self.down_with(&self.settings().await.unwrap_or_default())
+    }
+
+    fn down_with(&self, s: &Settings) -> Option<String> {
         let pid = self.daemon_pid();
         // The lock is tried only on a live pid: a daemon starting takes it
         // before it writes its own, and is never refused for this look.
         let locked = pid.is_some() && lock::held(&self.data().pid());
         let ticked = std::fs::read_to_string(self.data().ticked()).ok().and_then(|t| t.trim().parse().ok());
-        let every = self.settings().await.unwrap_or_default().ms(Time::TickEvery);
+        let every = s.ms(Time::TickEvery);
         daemon::down(&daemon::Probe { pid, locked, ticked }, every, self.now())
     }
 
-    /// `factorium doctor` as the owner runs it: [`Self::doctor`], with no
-    /// daemon running as its first finding, unless the store cannot be read
-    /// (that is its one finding). The watch's look leaves it out: the daemon runs it.
-    pub async fn doctor_here(&self) -> Answer {
-        let mut answer = self.doctor().await?;
-        if let (None, Some(why)) = (answer.get("unreadable"), self.daemon_down().await) {
-            let log = self.data().log().display().to_string();
-            let found = doctor::no_daemon(&why, self.service_loaded().as_deref(), &log);
-            if let Some(f) = answer["findings"].as_array_mut() {
-                f.insert(0, json!(found));
-            }
-        }
-        Ok(answer)
+    pub(crate) fn daemon_absent(&self, s: &Settings) -> Option<Found> {
+        let why = self.down_with(s)?;
+        let log = self.data().log().display().to_string();
+        Some(daemon::no_daemon(&why, self.service_loaded().as_deref(), &log))
+    }
+
+    pub(crate) async fn daemon_findings(
+        &self,
+        load: &crate::load::Load,
+        s: &Settings,
+        f: &mut Vec<Found>,
+    ) -> Answer<Option<daemon::SlowTick>> {
+        let kept = self.state::<daemon::Daemons>(daemon::daemon_id()).await?;
+        let zombies = self.daemon_pid().map_or(0, |pid| load.zombies_of(pid));
+        let seen = daemon::Seen { kept, zombies };
+        seen.findings(s, self.now(), f);
+        Ok(seen.kept.slow)
+    }
+
+    pub(crate) async fn dead_letters_finding(&self) -> Answer<Option<Found>> {
+        let p = factorium_domain::tracker::TRACKER;
+        let n = self.engine.dead_letters(p).await?.len();
+        Ok((n > 0).then(|| {
+            Found::new(
+                format!("dead:{p}"),
+                format!("projection {p} has {n} dead letters"),
+                "a code fix; the daemon retries them at its next start or swap",
+            )
+        }))
     }
 
     /// Runs `binary` in place of this one, between ticks, as the same pid:

@@ -237,11 +237,23 @@ impl App {
 
     /// The owner chat as doctor reads it: its directory, each chat's session and the terminal
     /// it runs in, messages waiting and turn running, and what the turns of the last day took.
-    pub(crate) async fn chat_view(&self, settings: &Settings) -> Answer<Value> {
+    pub(crate) async fn chat_findings(
+        &self,
+        settings: &Settings,
+        f: &mut Vec<factorium_domain::watch::Found>,
+    ) -> Answer<Chats> {
+        if settings.text(Text::OwnerChatDir).is_none() {
+            return Ok(Chats::default());
+        }
+        let c = self.state::<OwnerChat>(owner_chat::owner_chat_id()).await?;
+        f.extend(c.failed.as_ref().map(|failed| owner_chat::finding(failed, self.now())));
+        Ok(c)
+    }
+
+    pub(crate) fn chat_view(&self, settings: &Settings, c: &Chats) -> Value {
         let Some(dir) = settings.text(Text::OwnerChatDir) else {
-            return Ok(json!({ "off": "owner_chat_dir is unset: a message quoting no card gets the bot's reply" }));
+            return json!({ "off": "owner_chat_dir is unset: a message quoting no card gets the bot's reply" });
         };
-        let c: Chats = self.state::<OwnerChat>(owner_chat::owner_chat_id()).await?;
         let chats: serde_json::Map<String, Value> = c
             .chats
             .iter()
@@ -251,15 +263,7 @@ impl App {
                 (id.clone(), view)
             })
             .collect();
-        Ok(json!({ "dir": dir, "chats": chats, "last_day": c.since(self.now() - 86_400_000), "failed": c.failed }))
-    }
-
-    /// The owner chat's last turn's failure, for doctor's findings: none while it is off.
-    pub(crate) async fn chat_failed(&self, settings: &Settings) -> Answer<Option<owner_chat::Failed>> {
-        if settings.text(Text::OwnerChatDir).is_none() {
-            return Ok(None);
-        }
-        Ok(self.state::<OwnerChat>(owner_chat::owner_chat_id()).await?.failed)
+        json!({ "dir": dir, "chats": chats, "last_day": c.since(self.now() - 86_400_000), "failed": c.failed })
     }
 }
 

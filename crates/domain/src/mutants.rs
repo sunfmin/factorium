@@ -73,8 +73,7 @@ pub fn next(look: Look<'_>) -> Plan {
         return plan;
     };
     if !by_hand && let Some((filed, startable)) = open {
-        let until = filed.at + bound;
-        if startable && now < until {
+        if let Some(until) = waits(filed, startable, now, bound) {
             plan.action = Next::Wait { number: filed.number, until };
         }
         return plan;
@@ -157,6 +156,14 @@ pub fn unlisted(checkout: &str, u: &Unlisted) -> Found {
             short(tip)
         ),
     )
+}
+
+/// Until when (ms) a promotion waits at `now` for its open mutants issue
+/// `filed`: within `bound` of its filing, while a worker holds it or can
+/// start it; `None`, it goes on without it, the issue staying open.
+pub fn waits(filed: Awaited, startable: bool, now: i64, bound: i64) -> Option<i64> {
+    let until = filed.at + bound;
+    (startable && now < until).then_some(until)
 }
 
 /// How many mutants of a promotion's range its mutants issue samples,

@@ -36,7 +36,7 @@ use std::sync::Mutex;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared;
-use factorium_domain::doctor::LeftDir;
+use factorium_domain::watch::Found;
 use factorium_host::{Git, Listed};
 use serde_json::{Value, json};
 
@@ -420,18 +420,6 @@ impl App {
         Ok(self.backend().worktrees()?.iter().filter_map(Made::of).collect())
     }
 
-    /// The work dirs the sweep kept, as doctor names them: each with the
-    /// commits it holds found nowhere else.
-    pub(crate) fn work_dirs_kept(&self) -> Vec<factorium_domain::doctor::KeptDir> {
-        let dirs = self.work_dirs().unwrap_or_default().into_iter().filter(|m| m.pid.is_none());
-        let kept = |m: Made| factorium_domain::doctor::KeptDir {
-            commits: self.work_dir_holds(&m),
-            name: m.name,
-            path: m.path.display().to_string(),
-        };
-        dirs.map(kept).collect()
-    }
-
     /// The commits of the work dir `m` found nowhere else: other than a
     /// landing's merge, none a job makes. Unread, none.
     pub(crate) fn work_dir_holds(&self, m: &Made) -> Vec<String> {
@@ -480,16 +468,43 @@ impl App {
         left
     }
 
-    /// The leftovers the sweep does not remove, as doctor names them, each with why.
-    pub(crate) fn work_dirs_left(&self, checkouts: &[Checkout]) -> Vec<LeftDir> {
-        let named = |l: Leftover| {
-            let why = match l.holds {
-                Ok(holds) => format!("git does not ignore {}, which it holds", holds?),
+    /// Work dirs kept for their commits, then leftovers the sweep cannot remove.
+    pub(crate) fn work_dir_findings(&self, checkouts: &[Checkout]) -> Vec<Found> {
+        let backend = self.current_backend();
+        let mut found = Vec::new();
+        for m in self.work_dirs().unwrap_or_default().into_iter().filter(|m| m.pid.is_none()) {
+            let (name, path, commits) = (&m.name, m.path.display(), self.work_dir_holds(&m));
+            found.push(Found::new(
+                format!("work_dir:{path}"),
+                format!(
+                    "work dir {path} ({name}) is the line's, its job is gone, and it holds commits found nowhere else: {}",
+                    commits.join("; ")
+                ),
+                format!(
+                    "keep what you need of it on a branch (`git -C {path} branch <name> HEAD`), then remove it: \
+                     `{} worktree remove --path {path}`",
+                    backend
+                ),
+            ));
+        }
+        for Leftover { checkout, path, holds } in self.leftovers(checkouts) {
+            let path = path.display();
+            let why = match holds {
+                Ok(Some(holds)) => format!("git does not ignore {}, which it holds", holds),
+                Ok(None) => continue,
                 Err(e) => format!("what it holds cannot be judged: {e}"),
             };
-            Some(LeftDir { checkout: l.checkout, path: l.path.display().to_string(), why })
-        };
-        self.leftovers(checkouts).into_iter().filter_map(named).collect()
+            found.push(Found::new(
+                format!("work_dir:{path}"),
+                format!(
+                    "{path} is named as a work dir of {checkout} and is no worktree: something wrote there after its job \
+                     ended. The sweep leaves it, as {why}"
+                ),
+                "keep what you need of it and remove it; find what writes there once the job is over (a process its gate \
+                 left running). The backend makes no work dir once every path it tries is taken",
+            ));
+        }
+        found
     }
 
     /// The daemon's sweep, once a tick: each work dir factorium made whose

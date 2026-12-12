@@ -2,7 +2,6 @@
 //! halt, and each named resource whose holding stands wrong.
 
 use factum_core::Uuid;
-use serde::{Deserialize, Serialize};
 
 use super::{GivenBack, HOST, PROBES_BEFORE_REPAIR, Queue, Repair};
 use crate::settings::Settings;
@@ -12,10 +11,8 @@ use crate::watch::Found;
 pub const GIVEN_BACK_SHOWN: i64 = 3_600_000;
 
 /// The queue, and what the host and the workers say of its holders.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Seen {
-    pub queue: Queue,
+pub struct Seen<'a> {
+    pub queue: &'a Queue,
     /// The running entries holding a named resource whose holder is gone,
     /// and why: a command's waiter died, or its worker ended.
     pub holders_gone: Vec<(Uuid, String)>,
@@ -24,7 +21,7 @@ pub struct Seen {
     pub given_back_ended: Vec<Uuid>,
 }
 
-impl Seen {
+impl Seen<'_> {
     /// The urgent issues' halt, while one stands: nothing to fix, said so.
     pub fn halt(&self, f: &mut Vec<Found>) {
         let halt = &self.queue.halt;
@@ -51,7 +48,7 @@ impl Seen {
     /// an hour, while its worker lives and has not run on it again (the queue
     /// keeps a give-back only until then).
     pub fn resources(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
-        let q = &self.queue;
+        let q = self.queue;
         let min = |ms: i64| ms / 60_000;
         let unqueue = "read its worker's terminal and issue; if it no longer holds it for anyone, take it off with \
                        `factorium unqueue <entry>`: the resource goes to the next waiting for it";

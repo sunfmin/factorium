@@ -15,8 +15,8 @@ use factorium_domain::heavy::{
     NoteRules, NoteRun, Outcome, Queue, Reading, Rules, Runs, StartHeavy, Used, Window, cost, queue_id, short,
 };
 use factorium_domain::settings::{Settings, Time};
-use factorium_domain::tracker;
 use factorium_domain::worker::{Status, Workers};
+use factorium_domain::{memguard, tracker, watch::Found};
 use factorium_host::{PLACE, Priority, Ran, TerminalRun, run};
 use factum::Uuid;
 
@@ -746,5 +746,34 @@ impl App {
             }
         }
         Ok(rans)
+    }
+}
+
+impl App {
+    /// The halt comes first. Resource findings follow stalls in the watch's order.
+    pub(crate) async fn heavy_findings(
+        &self,
+        load: &crate::load::Load,
+        s: &Settings,
+        f: &mut Vec<Found>,
+    ) -> Answer<Vec<Found>> {
+        let queue = &load.queue;
+        let gone = self.gone_holders(queue, |pid| load.alive(pid)).await?;
+        let holders_gone = gone.into_iter().map(|(id, why)| (id, why.into())).collect();
+        let given_back_ended = self.ended_of(queue.given_back.iter().filter_map(|g| g.worker)).await?;
+        let seen = factorium_domain::heavy::Seen { queue, holders_gone, given_back_ended };
+        seen.halt(f);
+        let mut resources = Vec::new();
+        seen.resources(s, self.now(), &mut resources);
+        Ok(resources)
+    }
+
+    /// A process the guard names stays one finding however often (ADR 0065).
+    pub(crate) fn memguard_findings(&self, queue: &Queue, f: &mut Vec<Found>) {
+        let now = self.now();
+        match self.host.memguard().kills(now - memguard::KILL_SHOWN, now, self.host.offset_min(now)) {
+            Ok(kills) => memguard::findings(&kills, None, queue, f),
+            Err(why) => memguard::findings(&[], Some(&why), queue, f),
+        }
     }
 }

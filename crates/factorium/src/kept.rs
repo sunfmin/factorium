@@ -10,15 +10,31 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::doctor::Orphaned;
 use factorium_domain::issue::{Author, Claimant, Issue, Issues, Status};
 use factorium_domain::tracker;
+use factorium_domain::watch::Found;
 use factorium_domain::worker::{Started, Workers};
 use factorium_domain::{issue_id, worker_id};
 use factorium_host::Git;
 use serde_json::json;
 
 use crate::{Answer, App, Refusal, fail};
+
+/// A worker's worktree that no open issue's attempt owns, and why.
+struct Orphaned {
+    checkout: String,
+    /// Its issue's number and its attempt, as its branch names them.
+    number: u64,
+    attempt: u32,
+    path: String,
+    branch: String,
+    /// The branch removing it keeps what it holds on.
+    kept: String,
+    why: String,
+    /// The git worktrees nested in it that discard cannot remove, each as
+    /// `<path>: <why>`: they hold work, which is kept where it is.
+    nested: Vec<String>,
+}
 
 /// A worker's branch, `factorium/<checkout>-<number>-<attempt>`.
 pub(crate) struct WorkerBranch {
@@ -220,9 +236,9 @@ impl App {
     /// of an issue that is closed or this database does not hold, or not its
     /// last started attempt's (which may resume an older attempt's branch);
     /// none a worker not ended works in ([`App::worked_in`]).
-    pub(crate) async fn orphaned(&self) -> Answer<Vec<Orphaned>> {
+    async fn orphaned(&self, checkouts: &[Checkout]) -> Answer<Vec<Orphaned>> {
         let mut found = Vec::new();
-        for c in self.rows(tracker::listed()).await? {
+        for c in checkouts {
             let Ok(trees) = self.host.git(&c.path).worktrees() else { continue };
             for (path, branch) in trees {
                 let Some(w) = branch.as_deref().and_then(|b| WorkerBranch::parse(&c.name, b)) else { continue };
@@ -251,11 +267,33 @@ impl App {
                 };
                 let (checkout, path, branch) = (c.name.clone(), path.display().to_string(), branch.unwrap_or_default());
                 let kept = abandoned(&branch);
-                let nested = held(&nested(&self.host.git(&c.path), &c, Path::new(&path)));
+                let nested = held(&nested(&self.host.git(&c.path), c, Path::new(&path)));
                 found.push(Orphaned { checkout, number, attempt, path, branch, kept, why, nested });
             }
         }
         Ok(found)
+    }
+
+    pub(crate) async fn kept_findings(&self, checkouts: &[Checkout]) -> Answer<Vec<Found>> {
+        let mut f = Vec::new();
+        for Orphaned { path, branch, kept, why, nested, .. } in self.orphaned(checkouts).await? {
+            let (held, first) = match nested.is_empty() {
+                true => (String::new(), ""),
+                false => (
+                    format!("; a worktree nested in it holds work: {}", nested.join("; ")),
+                    "first move or remove that, then ",
+                ),
+            };
+            f.push(Found::new(
+                format!("worktree:{path}"),
+                format!("worktree {path} ({branch}) is a worker's, but no open issue's attempt owns it: {why}{held}"),
+                format!(
+                    "{first}remove it: `factorium discard {path}`. What it holds that is nowhere else is kept on \
+                     `{kept}`"
+                ),
+            ));
+        }
+        Ok(f)
     }
 
     /// `discard`: abandons a worktree doctor finds that no open issue's
@@ -275,7 +313,11 @@ impl App {
     async fn found_orphan(&self, worktree: &Path) -> Answer<Orphaned> {
         let at = worktree.display().to_string();
         let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-        let found = self.orphaned().await?.into_iter().find(|o| real(Path::new(&o.path)) == real(worktree));
+        let found = self
+            .orphaned(&self.listed().await?)
+            .await?
+            .into_iter()
+            .find(|o| real(Path::new(&o.path)) == real(worktree));
         found.ok_or_else(|| {
             let why = format!("{at} is no worker's worktree that no open issue owns: doctor names those");
             Refusal::new("not_orphaned", why)
