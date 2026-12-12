@@ -905,6 +905,17 @@
       "reason": "Already deep: encapsulates every Claude Code quirk (flags, hooks/settings JSON, usage-limit dialog + wall-clock reset parser, headless -p JSON, JSONL turn/token/chat-turn readers, and stand-in writer) behind the narrow Harness/Kind interface. Shared harness plumbing already lives in session.rs, store.rs, turn.rs, ask.rs, and chat.rs; the 37 commits are Claude Code behaviour changes (usage-limit dialog, start-dir layout #617, unified turn reader #544, owner chat #530/#532) landing in this one home. Splitting it would only spread private JSONL helpers (tokens, taken, interrupted, stand_in_lines) across shallow files without narrowing any interface."
     }
   ],
+  "kept_spans": [
+    {
+      "suite": "rust",
+      "file": "crates/host/src/shell.rs",
+      "start": 246,
+      "end": 266,
+      "function": "Stale::run_within",
+      "hash": "841493ff65d57e29",
+      "reason": "Programs' default run_within and run_session answer at once by run: only stand-ins that hold no answer up use them (the host's System overrides both), so a test could reach them only through a stand-in in the host crate's tests, which hold only the real program's edge (ADR 0032)"
+    }
+  ],
   "kept_mutants": [
     {
       "suite": "rust",
