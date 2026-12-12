@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 use factorium_domain::settings::Resource;
 use serde_json::{Value, json};
 
-use crate::fixture::{BackendCall, LOOK, STUCK, World};
+use factorium::Tick;
+
+use crate::fixture::{BackendCall, LOOK, STUCK, World, bounded};
 
 /// `web`, whose proving declares a fast gate that logs `start <files>` and `end <files>` (the
 /// `f<n>` files of the tree it runs on) to `dir/log`; on a tree of `k` such files (the `k`th of a
@@ -109,6 +111,52 @@ async fn until_started(w: &World, log: &Path, n: usize) {
     .unwrap_or_else(|_| panic!("{n} gates start: {:?}", logged(log)));
 }
 
+/// Until at most `n` of web's landing tasks run, the `n` gates held: every other one ended, its
+/// result left for the next tick to read.
+async fn until_running(w: &World, n: usize) {
+    w.until(async || w.app.landing_motion(Some("web")).running() <= n).await
+}
+
+/// A tick, a minute on, and until no more than `held` of web's landing tasks run
+/// ([`until_running`]): what it started ended, and the next tick reads it.
+async fn settled_tick(w: &World, held: usize) -> Tick {
+    w.advance(1);
+    let t = w.tick_alone().await;
+    until_running(w, held).await;
+    t
+}
+
+/// Settled ticks ([`settled_tick`]), `held` gates held, until what they landed or told is
+/// `enough`: at most `n`, for the state is reached by ticks, not within a window of time.
+async fn settled_until(w: &World, held: usize, n: usize, what: &str, enough: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+    let mut landed = Vec::new();
+    for _ in 0..n {
+        landed.extend(settled_tick(w, held).await.landed);
+        if enough(&landed) {
+            return landed;
+        }
+    }
+    panic!("{what} in {n} settled ticks: {landed:?}")
+}
+
+/// Ticks, a minute on, each once its merges ended, until web's stack holds `n` layers, each
+/// gate started (or ended): at most ten. Then until the gates logged `n` starts.
+async fn stacked_and_started(w: &World, log: &Path, n: usize) {
+    let gated = |l: &Value| l["stack"]["gate"].as_str().is_some_and(|g| !g.starts_with("its gate waits"));
+    let mut doctor = Value::Null;
+    for _ in 0..10 {
+        w.advance(1);
+        w.tick_stacked().await;
+        doctor = w.doctor().await;
+        if doctor["landing"].as_array().unwrap().iter().filter(|l| gated(l)).count() == n {
+            break;
+        }
+    }
+    let landing = doctor["landing"].as_array().unwrap();
+    assert_eq!(landing.iter().filter(|l| gated(l)).count(), n, "{n} stacked and gated in ten ticks: {doctor}");
+    until_started(w, log, n).await;
+}
+
 /// Three landings gate at once; the upper two, let go first, end green and wait for #1's gate;
 /// once it ends, proving moves in one push to the third merge.
 #[tokio::test]
@@ -164,11 +212,12 @@ async fn the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_wi
     hold(&dir, 1, true);
     hold(&dir, 3, true);
     let log = all_done(&w, &dir, &[None, Some("RED"), None]).await;
-    until_started(&w, &log, 3).await;
+    stacked_and_started(&w, &log, 3).await;
     // #2's gate is red at once; #3's, stacked on it, still runs: neither is told while #1's runs.
+    // Each tick once #2's gate ended, #1's and #3's held: the first reads it red.
+    until_running(&w, 2).await;
     for _ in 0..3 {
-        w.advance(1);
-        assert!(w.tick_alone().await.landed.is_empty(), "nothing is told before #1's gate ends");
+        assert!(settled_tick(&w, 2).await.landed.is_empty(), "nothing is told before #1's gate ends");
     }
     let doctor = w.doctor().await;
     let gates: Vec<_> = doctor["landing"].as_array().unwrap().iter().map(|l| l["stack"]["gate"].clone()).collect();
@@ -176,26 +225,21 @@ async fn the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_wi
     let runs = Value::from("its gate runs");
     assert_eq!(gates, [runs.clone(), red, runs], "{doctor}");
     hold(&dir, 1, false);
+    until_running(&w, 1).await;
     // #1 lands; #2 is told red; #3, red only on #2, leaves the stack, its gate that runs ended,
-    // and is stacked again.
-    let (mut red, mut one) = (Vec::new(), false);
-    tokio::time::timeout(STUCK, async {
-        while red.is_empty() || !one {
-            w.advance(1);
-            let t = w.tick_alone().await.landed;
-            one |= t.iter().any(|l| l["landed"] == "web#1");
-            red.extend(t.into_iter().filter(|l| l["red"].is_string()));
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await
-    .expect("#1 lands and #2 is red");
+    // and is stacked again. The first tick reads #1's gate green and tells #2 red; #3's gate,
+    // taken off the queue, is ended by the next tick's look: it alone may run on.
+    let mut told = settled_tick(&w, 1).await.landed;
+    told.extend(settled_until(&w, 0, 10, "#1 lands and #2 is red", |t| t.iter().any(|l| l["landed"] == "web#1")).await);
+    let red: Vec<_> = told.iter().filter(|l| l["red"].is_string()).collect();
     assert!(red[0]["red"].as_str().unwrap().contains("fast gate is red"), "{red:?}");
     assert_eq!(w.worker_on("web", 2).await["status"], "working", "#2 is told, back to work");
     assert_eq!(w.worker_on("web", 3).await["status"], "landing", "#3 is not told");
     let one = w.app.issue_show("web", 1).await.unwrap();
     assert_eq!(one["status"], "closed", "#1 landed: {one}");
-    let landed: Vec<Value> = ticks_until(&w, 1).await.concat();
+    let lands = |t: &[Value]| t.iter().any(|l| l["landed"].is_string());
+    let landed: Vec<Value> =
+        settled_until(&w, 0, 10, "#3 lands", lands).await.into_iter().filter(|l| l["landed"].is_string()).collect();
     assert_eq!(issues(&landed), ["web#3"]);
     let (one, three) = (
         w.git(&w.dir.join("remotes/web.git"), &["rev-parse", "proving^1"]).unwrap(),
@@ -205,7 +249,11 @@ async fn the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_wi
     assert!(files(&w, &one).contains("f1"), "{}", files(&w, &one));
     assert!(!files(&w, three).contains("RED") && !files(&w, three).contains("f2"), "{}", files(&w, three));
     assert!(logged(&log).contains(&"start f1 f3 ".to_string()), "gated again on T+A+C: {:?}", logged(&log));
-    // Held still, #3's first gate ran on only were it not ended as #3 left the stack.
+    // Held still, #3's first gate ran on only were it not ended as #3 left the stack: once
+    // every landing task ended, the next tick reads it, and none is left beside the ticks.
+    bounded("web's landing tasks ending", w.app.landing_motion(Some("web")).ended()).await;
+    w.advance(1);
+    w.tick_alone().await;
     assert!(!w.app.moves_run(), "#3's first gate is ended with its layer");
     assert!(!logged(&log).contains(&"end f1 f2 f3 ".to_string()), "{:?}", logged(&log));
 }
