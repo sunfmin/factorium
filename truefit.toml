@@ -1766,7 +1766,7 @@ check = ["test a_branch_that_merged_the_red_tip_and_conflicts_on_a_newer_one_is_
 name = "no-tick-waits-for-typing"
 says = "And no tick waits for its typing at all"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:29"
-check = ["test a_role_change_under_seven_busy_workers_adds_no_orca_window_to_the_tick_and_each_is_typed_once, a_held_message_tried_again_adds_no_orca_window_to_watching_workers"]
+check = ["test a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once, a_held_message_tried_again_adds_no_backend_window_to_watching_workers"]
 why = "factorium has no `truefit sim`, and no model has the outboxes; the tick hands each note to an outbox and returns, and on.rs times ticks telling seven busy workers under a 3 s Orca window (under 1 s, each typed once), a retry of two missed in one window, and a tick that tries three missed again under one window (the retry typed beside it)"
 
 [[promise]]
