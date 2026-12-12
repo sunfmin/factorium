@@ -789,6 +789,66 @@
       "test": "factorium::scenarios::finish::a_landing_whose_push_takes_ticks_lands_beside_them_once_it_answers",
       "hash": "43d8d892add2c8ad",
       "reason": "it checks a landing's held push keeps ticks quick and lands once origin answers; the cut test holds an install, another move with its own record"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_checkout_whose_work_dir_cannot_be_made_stops_no_other_and_doctor_names_it",
+      "hash": "420bc70bd76ce1fb",
+      "reason": "One checkout's landing work dir that cannot be made lets another's land in the same tick, and doctor's failing finding names the backend error until web lands; the beside test never makes a work dir fail"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_ones_work_dir_a_changed_one_is_new",
+      "hash": "3e5b66b12942aa5c",
+      "reason": "A file unchanged between two landings keeps its mtime in the next work dir while a changed one is newer, both at one path; the cargo test checks only target/release survives, through a gate that would mix a build into the mtime probe"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_leftover_that_holds_a_file_not_ignored_is_named_and_a_live_worktree_or_another_name_is_left",
+      "hash": "6b9cc8d69a0e3cf3",
+      "reason": "The sweep leaves a removed work dir's path that came back holding a file not ignored and names it by that file, and leaves a live worktree and other names; the terminals test only closes a landed worker's terminal"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_work_dir_made_and_ended_in_a_tick_leaves_the_one_a_later_job_takes_again",
+      "hash": "b1e03fe0795afd4c",
+      "reason": "One promotion ending its work dir drops no other entry of the tick's shared worktree listing, so a waiting promotion takes the same work dir again; the queue test is about promote-by-hand exclusion"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_work_dir_whose_delete_fails_is_left_in_the_trash_and_the_sweep_deletes_it",
+      "hash": "f7dd3ea436f67e02",
+      "reason": "A work dir whose delete fails is reported with its error, its files stay in the trash while the backend forgets it, and a later sweep deletes it; the queue test never fails a delete"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_slot_s_previous_cache_goes_to_the_trash_and_the_work_dir_s_takes_its_place",
+      "hash": "44737779861b7f79",
+      "reason": "At a landing's end the slot's previous cache is renamed whole into the trash, the work dir's target takes the slot, and the sweep later deletes the old copy; the queue test has no cache slot"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start",
+      "hash": "77c950decf011411",
+      "reason": "With two checkouts, one's idle work dir failing lets the other's idle work start in the same tick; the idle test has one checkout, so cannot show another is left free"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_go_on",
+      "hash": "b3c59d066de8aadb",
+      "reason": "A landing's work dir, its removal held, frees its path at once, waits as the only trash entry and is deleted and forgotten once released; holding the worker's worktree removal too would change the trash count it asserts"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_which_go_on",
+      "hash": "9977c5641f289f06",
+      "reason": "A landed worker's worktree, its removal held, frees its path while ticks go on, and once released its branch and git worktree registration are gone; the answers test only re-lands after a daemon restart"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_workers_worktree_is_commented_with_its_issue",
+      "hash": "343dbf9bcf9158bc",
+      "reason": "The backend makes a worker's worktree named web-1-1 with a comment naming the worker, its issue and that it lands or closes; no other test asserts that name or comment"
     }
   ],
   "kept_files": [
