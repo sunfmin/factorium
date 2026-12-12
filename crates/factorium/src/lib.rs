@@ -298,10 +298,6 @@ struct Memory {
     /// The backend's worktrees as this tick read them for the work dirs it asks for
     /// ([`workdir`]): read once a tick, at the first, cleared as the next starts.
     worktrees: Option<Vec<factorium_host::Listed>>,
-    /// Each landing waiting its turn that merged onto the proving tip: that tip and its
-    /// branch head then, not checked again until one of them moves (factorium#307). An entry
-    /// is never wrong, so none is taken out: one per worker that waited, in this process.
-    merges: std::collections::BTreeMap<Uuid, (String, String)>,
     /// Each checkout's range whose mutants' listing a promotion went on past: slimfit found
     /// it owes no record, or its listing failed. A promotion waiting its turn does not list the
     /// same tip again.
@@ -351,6 +347,7 @@ pub struct App {
     db: PathBuf,
     by: By,
     memory: std::sync::Mutex<Memory>,
+    merge_checks: line::MergeChecks,
     proofs: Arc<factorium_host::proof::Proofs>,
     /// The heavy queue's rules it asks under: [`factorium_domain::heavy::RULES`], unless a
     /// scenario stands in for another version.
@@ -377,6 +374,7 @@ impl App {
             db,
             by: By::Principal(by.into()),
             memory: Default::default(),
+            merge_checks: Default::default(),
             proofs: Default::default(),
             rules: factorium_domain::heavy::RULES.into(),
         })
