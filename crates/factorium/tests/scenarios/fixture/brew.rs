@@ -81,7 +81,8 @@ impl FakeBrew {
             },
             // Fails naming each outdated; one no tap has, it cannot answer; one not installed is not outdated.
             ["outdated", "--quiet", named @ ..] => {
-                let known = |f: &&str| self.tap.contains_key(*f) || self.installed.contains_key(*f);
+                // A keg alone cannot establish that the tap has no newer version.
+                let known = |f: &&str| self.tap.contains_key(*f);
                 let newer = |f: &&&str| {
                     self.installed.get(**f).is_some_and(|v| self.tap.get(**f).is_some_and(|tapped| tapped != v))
                 };

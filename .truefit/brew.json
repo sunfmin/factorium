@@ -1,4 +1,16 @@
 {
+  "by": "truefit 0.1.48",
+  "cases": {
+    "installed": "agree",
+    "no-such-formula": "agree",
+    "upgrade-refused": "agree"
+  },
   "date": "2026-12-12",
-  "version": "Homebrew 7.0.21-29-gb9021a4"
+  "digest": "8687b12a2a25a22361f7bca9cce1808dbefded76217970b9fe6f8d60afac30e1",
+  "inputs": {
+    "crates/factorium/tests/contract/standin": "3d36eac30005a63c11782e34216a3839e1add83096519efa6d7d1bdf15e89642",
+    "truefit.toml [[standin]]": "1ae41a6dd30aea71f30d6477a23063b084ffc7a5c2c15a94579d9bca6a393440"
+  },
+  "target": null,
+  "version": "Homebrew 7.0.21-36-g9e3fd98"
 }

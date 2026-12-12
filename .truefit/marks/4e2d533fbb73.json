@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A truefit call counts only as a command of its own, outside a shell comment: not a longer word (`truefit checks`, `mytruefit check`), not `truefit next` or `truefit promise`, not a run with `--real`, which is a person's against the real system.",
+  "source": "docs/adr/0072-truefit-s-check-is-truefit-check-and-its-contract-still-runs.md:43"
+}

@@ -83,13 +83,13 @@ const LANDING: &str = "Land ";
 
 /// A work dir factorium made, as the backend lists it.
 #[derive(Clone, Debug)]
-pub(crate) struct Made {
-    pub(crate) kind: LineDir,
-    pub(crate) checkout: String,
-    pub(crate) name: String,
+struct Made {
+    kind: LineDir,
+    checkout: String,
+    name: String,
     /// The process that made it, for its job; none once the sweep kept it.
-    pub(crate) pid: Option<u32>,
-    pub(crate) path: PathBuf,
+    pid: Option<u32>,
+    path: PathBuf,
     comment: String,
 }
 
@@ -257,13 +257,7 @@ impl Dirs {
     /// which takes as long as its files are many: its worktree removed through the backend and its
     /// files deleted ([`Ending::finish`]). One that cannot be renamed (another volume) is
     /// removed through the backend where it is, by the rest.
-    pub(crate) fn set_aside(
-        &self,
-        kind: LineDir,
-        checkout: &str,
-        dir: &Path,
-        parts: &mut (dyn FnMut(&str) + Send),
-    ) -> Ending {
+    fn set_aside(&self, kind: LineDir, checkout: &str, dir: &Path, parts: &mut (dyn FnMut(&str) + Send)) -> Ending {
         HELD.lock().unwrap().remove(dir);
         let cache = CACHES.lock().unwrap().remove(dir).unwrap_or_else(|| self.data.cache(kind, checkout, 0));
         if dir.is_dir() {
@@ -304,7 +298,7 @@ impl Dirs {
     /// directory's trash if the backend lists it and the rename can be made, else removed
     /// through the backend now. A work dir's `placement` stays locked for a removal by path
     /// until the backend returns ([`Ending::finish`]).
-    pub(crate) fn aside(&self, dir: &Path, placement: Option<File>) -> Ending {
+    fn aside(&self, dir: &Path, placement: Option<File>) -> Ending {
         let backend = self.host.backend(&self.backend);
         let listed = backend.worktrees().map(|l| l.into_iter().find(|l| l.path == dir));
         let identity = listed.ok().flatten().map(|l| l.identity).filter(|i| !i.is_empty());
@@ -335,7 +329,7 @@ fn trash_name(dir: &Path) -> String {
 }
 
 /// What is left of a work dir's end once it is set aside ([`Dirs::set_aside`]).
-pub(crate) enum Ending {
+enum Ending {
     /// Nothing: it ended so, removed or not.
     Ended(Result<(), String>),
     /// Renamed to `trash`, its files there; the backend lists it at its path, as `identity`, until it
@@ -345,7 +339,7 @@ pub(crate) enum Ending {
 
 impl Ending {
     /// Removes the worktree set aside through its backend, by its identity, and deletes its files.
-    pub(crate) fn finish(self, host: &std::sync::Arc<dyn factorium_host::Host>) -> Result<(), String> {
+    fn finish(self, host: &std::sync::Arc<dyn factorium_host::Host>) -> Result<(), String> {
         match self {
             Ending::Ended(ended) => ended,
             Ending::Aside { backend, identity, placement, trash } => {
@@ -440,10 +434,19 @@ impl App {
         self.tree_ending(Some(dir), ending, || ())
     }
 
+    /// Release a worker's worktree beside the ticks. Forget its branch only
+    /// after removal succeeds through the backend that opened it.
+    pub(crate) fn release_tree(&self, git: Git, st: &factorium_domain::worker::Started) -> Answer<()> {
+        let path = Path::new(&st.worktree);
+        let ending = self.dirs(factorium_host::opened_on(st.tree_backend())).aside(path, None);
+        let (at, branch) = (path.to_path_buf(), st.branch.clone());
+        self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("backend"))
+    }
+
     /// Ends the tree that was at `dir`, set aside as `ending`, beside the ticks ([`Removing`]):
     /// removed through the backend, its files deleted, then `after`, once it is removed. One removed
     /// already, or not, is answered now, `after` run if it is.
-    pub(crate) fn tree_ending(
+    fn tree_ending(
         &self,
         dir: Option<&Path>,
         ending: Ending,
@@ -458,13 +461,13 @@ impl App {
     }
 
     /// The work dirs factorium made, as the backend lists them now.
-    pub(crate) fn work_dirs(&self, backend: &str) -> Result<Vec<Made>, String> {
+    fn work_dirs(&self, backend: &str) -> Result<Vec<Made>, String> {
         Ok(self.host.backend(backend).worktrees()?.iter().filter_map(Made::of).collect())
     }
 
     /// The commits of the work dir `m` found nowhere else: other than a
     /// landing's merge, none a job makes. Unread, none.
-    pub(crate) fn work_dir_holds(&self, m: &Made) -> Vec<String> {
+    fn work_dir_holds(&self, m: &Made) -> Vec<String> {
         let own = self.host.git(&m.path).own_commits().unwrap_or_default();
         own.into_iter().filter(|c| !c.split_once(' ').is_some_and(|(_, s)| s.starts_with(LANDING))).collect()
     }

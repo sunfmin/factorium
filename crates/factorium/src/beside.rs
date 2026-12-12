@@ -162,7 +162,7 @@ impl Work {
     /// Whether it is a move of a line: its steps, a cut's finish, a move's push, or a promotion's mutants listed.
     fn moves_line(&self) -> bool {
         match self {
-            Work::Heavy(b) => b.1.moves_line(),
+            Work::Heavy(b) => b.1.landing().is_some(),
             Work::StackMerge(_) | Work::StackPush(_) => true,
             _ => Box::<crate::line::Flight>::peek(self).is_some(),
         }
@@ -171,7 +171,7 @@ impl Work {
     /// What it is, as doctor names what holds a swap.
     fn what(&self) -> String {
         match self {
-            Work::Heavy(b) => b.1.what(),
+            Work::Heavy(b) => b.1.landing().map(|(c, n)| format!("the landing gate of {c}#{n}")).unwrap_or_default(),
             Work::Move(f) => f.what(),
             Work::StackMerge(m) => format!("the stacking of {}'s landings", m.checkout),
             Work::StackPush(p) => format!("the push of {}'s landings", p.checkout),

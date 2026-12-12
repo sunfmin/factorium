@@ -17,7 +17,7 @@ use factorium_domain::line::{self, RecordLanding};
 use factorium_domain::outbox::Sender;
 use factorium_domain::settings::{Setting, Settings};
 use factorium_domain::stack::{
-    Green, GreenLayer, LandStack, Layer, LayerSeen, Leave, Leaving, OfLayer, Push, Red, RedLayer, Seen, Stack,
+    Green, GreenLayer, LandStack, Layer, LayerSeen, Leave, Leaving, OfLayer, Push, Pushed, Red, RedLayer, Seen, Stack,
     StackLanding, Stacking, Stacks, Unstack, stack_id,
 };
 use factorium_domain::tracker::WorkerRow;
@@ -62,8 +62,8 @@ impl OnEnded for Landing {
     fn dir(&self) -> &std::path::Path {
         std::path::Path::new(&self.layer.dir)
     }
-    fn what(&self) -> String {
-        format!("the landing gate of {}#{}", self.checkout, self.layer.number)
+    fn landing(&self) -> Option<(&str, u64)> {
+        Some((&self.checkout, self.layer.number))
     }
 }
 
@@ -400,8 +400,7 @@ impl App {
     /// Starts `push` of `c`'s stack beside the ticks: proving pushed, in one push requiring the
     /// tip the stack's bottom merged onto, to the deepest landable layer's commit.
     fn push_stack(&self, c: &Checkout, git: &Git, push: Push) {
-        let (first, last) = (&push.layers[0], push.layers.last().expect("a layer lands"));
-        let (sha, proving, on) = (last.green.clone().expect("landable"), c.proving.clone(), first.on.clone());
+        let (sha, proving, on) = (push.top().commit.clone(), c.proving.clone(), push.on.clone());
         let git = git.clone();
         let end = Task::blocking(move || git.push_requiring(&sha, &proving, Some(&on)));
         self.beside_add(Work::StackPush(StackPush { checkout: c.name.clone(), push, end }));
@@ -432,21 +431,19 @@ impl App {
     /// The tip a push of `checkout`'s stack that runs beside the ticks requires, while one runs:
     /// the last proving tip a tick recorded.
     fn stack_pushing_from(&self, checkout: &str) -> Option<String> {
-        self.beside_find::<StackPush, _>(|p| (p.checkout == checkout).then(|| p.push.layers[0].on.clone())).pop()
+        self.beside_find::<StackPush, _>(|p| (p.checkout == checkout).then(|| p.push.on.clone())).pop()
     }
 
     /// Records `push` of `c`'s stack pushed: each of its layers landed and its worker ended. One
     /// whose worker ended already, recorded by a try whose record failed after, is let be: the
     /// tick's close of a landed worker's issue closes its issue.
     async fn stack_landed(&self, c: &Checkout, push: &Push) -> Answer<Vec<Value>> {
-        let last = push.layers.last().expect("a layer lands");
-        let pushed = last.green.clone().expect("landable");
         let mut did = Vec::new();
-        for layer in &push.layers {
+        for layer in &push.landed {
             if self.state::<Workers>(layer.worker).await?.status == w::Status::Ended {
                 continue;
             }
-            let commit = if layer.worker == last.worker { pushed.clone() } else { layer.merged.clone() };
+            let commit = &layer.commit;
             let urgent = self.went_ahead(c, layer).await?;
             let (checkout, number) = (c.name.clone(), layer.number);
             self.submit::<RecordLanding>(line::Landed { checkout, number, commit: commit.clone() }).await?;
@@ -457,7 +454,7 @@ impl App {
             }
             did.push(landed);
         }
-        self.submit::<LandStack>(OfLayer { checkout: c.name.clone(), worker: last.worker }).await?;
+        self.submit::<LandStack>(OfLayer { checkout: c.name.clone(), worker: push.top().worker }).await?;
         if let Some(then) = &push.then {
             self.unstack(&c.name, then).await?;
         }
@@ -466,7 +463,7 @@ impl App {
 
     /// What the urgent `layer` of `c` went ahead of, if it did: each landing not urgent that
     /// asked before it and has not landed.
-    async fn went_ahead(&self, c: &Checkout, layer: &Layer) -> Answer<Option<Value>> {
+    async fn went_ahead(&self, c: &Checkout, layer: &Pushed) -> Answer<Option<Value>> {
         if !self.issue(&c.name, layer.number).await?.urgent {
             return Ok(None);
         }

@@ -537,6 +537,7 @@ async fn a_brew_upgrade_with_nothing_to_upgrade_never_enters_the_queue() {
             brew.tap.insert(formula.into(), tap.into());
         }
         brew.tap.insert("absent".into(), "1".into());
+        brew.installed.insert("keg-only".into(), "1".into());
     }
     for line in ["brew upgrade a/tap/new", "brew upgrade a/tap/new b"] {
         let cli = w.run();
@@ -554,6 +555,7 @@ async fn a_brew_upgrade_with_nothing_to_upgrade_never_enters_the_queue() {
         "brew upgrade absent",
         // The question fails.
         "brew upgrade unknown",
+        "brew upgrade keg-only",
         "brew upgrade --fetch-HEAD b",
         "brew upgrade b; make",
         "brew install b",

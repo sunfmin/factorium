@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "No crate has unit or doc tests (`[lib] test = false`; `checks.sh` refuses tests in `crates/*/src`). The effect crates' tests (`crates/host/tests`, `crates/harness/tests`) hold only their edge: the real program, file or process.",
+  "source": "docs/adr/0032-tests-only-at-the-outermost-layer.md:15",
+  "why": "Describes the repository test layout and the scope of edge tests. A run of factorium cannot change that layout."
+}

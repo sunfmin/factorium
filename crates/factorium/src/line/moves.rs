@@ -8,12 +8,14 @@ use std::path::{Path, PathBuf};
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Failed, Steps};
 use factorium_domain::heavy::Loads;
-use factorium_domain::line::{self, Due, InFlight, Move, NotDue, Phase};
+use factorium_domain::issue::Status;
+use factorium_domain::line::{self, Due, InFlight, Lines, Move, NotDue, Phase};
+use factorium_domain::line_id;
 use factorium_domain::mutants::{self, ListingAnswer, Next};
-use factorium_domain::settings::Settings;
+use factorium_domain::settings::{Settings, Time};
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::when::utc;
-use factorium_host::Git;
+use factorium_host::{Git, Slimfit};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -208,8 +210,38 @@ impl Ticket {
         settings: &Settings,
     ) -> Answer<Stage> {
         let c = &self.c;
-        let action = app.mutants_next(c, &base, &tip, self.waited, answer, settings).await?;
-        match action {
+        let git = app.host.git(&c.path);
+        let target = git.shown(&tip, "slimfit.toml").and_then(|t| mutants::held_at(&t));
+        let mut open = None;
+        if target.is_some()
+            && let Some(filed) = app.state::<Lines>(line_id(&c.name)).await?.awaited
+        {
+            let i = app.issue(&c.name, filed.number).await?;
+            if i.status != Status::Closed {
+                open = Some((filed, i.worker.is_some() || app.choice(&c.name, &i.on).await.is_ok()));
+            }
+        }
+        let memo = app.memory.lock().unwrap().listed.get(&c.name).cloned();
+        let plan = mutants::next(mutants::Look {
+            checkout: &c.name,
+            proving: &c.proving,
+            base: &base,
+            tip: &tip,
+            target,
+            open,
+            memo,
+            now: app.now(),
+            bound: settings.ms(Time::MutantsBound),
+            by_hand: self.waited,
+            answer,
+        });
+        if let Some(record) = plan.record {
+            app.submit::<line::RecordListing>(record).await?;
+        }
+        if let Some(range) = plan.remember {
+            app.memory.lock().unwrap().listed.insert(c.name.clone(), range);
+        }
+        match plan.action {
             Next::Wait { number, until } => Ok(Stage::Wait(format!(
                 "waits for its mutants issue {}#{number}, at most until {}",
                 c.name,
@@ -224,8 +256,10 @@ impl Ticket {
             Next::List(target) => {
                 self.here = Some(app.promotion_dir(c, &tip, &self.backend)?);
                 self.at(Phase::Listing, app.now());
-                let here = self.here.as_ref().unwrap();
-                Ok(Stage::Listing { tip, base, task: app.list_mutants(here, target) })
+                let host = app.host.clone();
+                let at = self.here.as_ref().unwrap().dir.to_string_lossy().into_owned();
+                let task = Task::blocking(move || Slimfit(host.programs()).promotion(&at, &target));
+                Ok(Stage::Listing { tip, base, task })
             }
             Next::Go => {
                 if self.here.is_none() {

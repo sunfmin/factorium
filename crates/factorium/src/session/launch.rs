@@ -74,7 +74,7 @@ impl Caller {
         match self {
             Caller::Owner => "owner",
             Caller::Worker(_) => "worker",
-            Caller::Watch => factorium_domain::issue::history::WATCH,
+            Caller::Watch => factorium_domain::issue::WATCH,
         }
     }
 
