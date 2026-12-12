@@ -93,8 +93,8 @@ pub(crate) fn tap(line: &str) -> Option<Tap> {
 }
 
 /// A message to the bot: from the event stream, or from the owner's chat as listed.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Message {
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct Message {
     pub id: String,
     /// The chat it is in.
     pub chat: String,
@@ -152,7 +152,7 @@ pub(crate) fn ready(line: &str) -> bool {
 
 /// The owner on Feishu, reached through `programs`; times shown on a clock
 /// `offset` seconds ahead of UTC, the host's.
-pub(crate) struct Feishu<'a> {
+pub struct Feishu<'a> {
     pub programs: &'a dyn Programs,
     pub owner: &'a str,
     pub offset: i64,
@@ -235,7 +235,7 @@ impl Feishu<'_> {
         outcome.map_or_else(|| self.ask(a), |o| self.settled(a, o))
     }
 
-    fn patch(&self, id: &str, card: &Value) -> Result<(), String> {
+    pub fn patch(&self, id: &str, card: &Value) -> Result<(), String> {
         let data = json!({ "content": card.to_string() }).to_string();
         let path = format!("/open-apis/im/v1/messages/{id}");
         self.call(&["api", "PATCH", &path, "--as", "bot", "--data", &data]).map(drop)

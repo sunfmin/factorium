@@ -9,10 +9,10 @@ use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Failed, Steps};
 use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, Due, InFlight, Move, NotDue, Phase};
-use factorium_domain::mutants::Next;
+use factorium_domain::mutants::{self, ListingAnswer, Next};
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::when::utc;
-use factorium_host::{Git, Said};
+use factorium_host::Git;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -102,7 +102,7 @@ pub(super) enum Progress {
 
 /// Inputs to a write. A store failure keeps these without repeating the external task.
 pub(super) enum Record {
-    Mutants { tip: String, base: String, said: Option<Said> },
+    Mutants { tip: String, base: String, answer: Option<ListingAnswer> },
     Gate(Box<Promoting>, Done),
     Red(line::Promotion, Value),
     Pushed(line::Promotion, Option<Loads>),
@@ -113,11 +113,11 @@ pub(super) enum Record {
 impl Record {
     async fn write(&self, app: &App, ticket: &mut Ticket, live: &[WorkerRow]) -> Answer<Stage> {
         let did = match self {
-            Self::Mutants { tip, base, said } => {
-                if said.is_some() && !ticket.current(app, live, tip, base).await? {
+            Self::Mutants { tip, base, answer } => {
+                if answer.is_some() && !ticket.current(app, live, tip, base).await? {
                     return Ok(Stage::Wait("the listed range is no longer due".into()));
                 }
-                return ticket.decide(app, tip.clone(), base.clone(), said.as_ref()).await;
+                return ticket.decide(app, tip.clone(), base.clone(), answer.as_ref()).await;
             }
             Self::Gate(p, done) => {
                 let here = ticket.here.as_ref().expect("a gate has a work dir");
@@ -146,7 +146,7 @@ pub(super) enum After {
 }
 
 pub(super) enum Stage {
-    Listing { tip: String, base: String, task: Task<Said> },
+    Listing { tip: String, base: String, task: Task<ListingAnswer> },
     Promote(Promoting),
     Cut,
     Queued,
@@ -196,9 +196,9 @@ impl Ticket {
         Ok(matches!(due, Ok(Due::Promote(t)) if t == tip) && app.fetched(c, &git, &c.base)? == base)
     }
 
-    async fn decide(&mut self, app: &App, tip: String, base: String, said: Option<&Said>) -> Answer<Stage> {
+    async fn decide(&mut self, app: &App, tip: String, base: String, answer: Option<&ListingAnswer>) -> Answer<Stage> {
         let c = &self.c;
-        let action = app.mutants_next(c, &base, &tip, self.waited, said).await?;
+        let action = app.mutants_next(c, &base, &tip, self.waited, answer).await?;
         match action {
             Next::Wait { number, until } => Ok(Stage::Wait(format!(
                 "waits for its mutants issue {}#{number}, at most until {}",
@@ -243,8 +243,8 @@ impl Ticket {
         let (c, bound_at) = (&self.c, self.bound);
         match stage {
             Stage::Listing { tip, base, task } => {
-                let said = Some(task.result().await.unwrap_or_default());
-                Ok(Stage::Record(Record::Mutants { tip, base, said }))
+                let answer = Some(task.result().await.unwrap_or_else(|_| mutants::listed(false, "", "")));
+                Ok(Stage::Record(Record::Mutants { tip, base, answer }))
             }
             Stage::Promote(p) => {
                 let here = self.here.as_ref().expect("prepared promotion");
@@ -472,7 +472,7 @@ impl App {
             }
             Ok(Due::Promote(tip)) => {
                 ticket.holder = format!("{who} of {tip}, pid {pid}");
-                Stage::Record(Record::Mutants { tip, base: self.fetched(c, &git, &c.base)?, said: None })
+                Stage::Record(Record::Mutants { tip, base: self.fetched(c, &git, &c.base)?, answer: None })
             }
             Ok(Due::Cut) => Stage::Cut,
         };

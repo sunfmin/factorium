@@ -3,9 +3,9 @@ use factorium_domain::checkout::Checkout;
 use factorium_domain::issue::Status;
 use factorium_domain::line::{self, Lines};
 use factorium_domain::line_id;
-use factorium_domain::mutants::{self, Next};
+use factorium_domain::mutants::{self, ListingAnswer, Next};
 use factorium_domain::settings::Time;
-use factorium_host::{Git, Said};
+use factorium_host::{Git, Slimfit};
 
 use crate::beside::Task;
 use crate::{Answer, App};
@@ -17,7 +17,7 @@ impl App {
         base: &str,
         tip: &str,
         waited: bool,
-        said: Option<&Said>,
+        answer: Option<&ListingAnswer>,
     ) -> Answer<Next> {
         let git = self.host.git(&c.path);
         let target = git.shown(tip, "slimfit.toml").and_then(|t| mutants::held_at(&t));
@@ -42,7 +42,7 @@ impl App {
             now: self.now(),
             bound: self.settings().await?.ms(Time::MutantsBound),
             by_hand: waited,
-            answer: said.map(|s| mutants::listed(s.ok, &s.out, &s.err)),
+            answer,
         });
         if let Some(record) = plan.record {
             self.submit::<line::RecordListing>(record).await?;
@@ -53,10 +53,8 @@ impl App {
         Ok(plan.action)
     }
 
-    pub(super) fn list_mutants(&self, here: &Git, target: String) -> Task<Said> {
+    pub(super) fn list_mutants(&self, here: &Git, target: String) -> Task<ListingAnswer> {
         let (host, at) = (self.host.clone(), here.dir.to_string_lossy().into_owned());
-        Task::blocking(move || {
-            host.programs().run("slimfit", &["check", "--repo", &at, "--mutants", "--target", &target])
-        })
+        Task::blocking(move || Slimfit(host.programs()).promotion(&at, &target))
     }
 }

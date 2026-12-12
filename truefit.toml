@@ -1,5 +1,6 @@
 # factorium's ties to the programs it drives (truefit ADR 0001). The
-# scenarios stand in for the backend, Homebrew, stablehand, slimfit, rolesmith and launchd in
+# scenarios stand in for the backend, Homebrew, stablehand, slimfit, rolesmith,
+# launchd, lark-cli and lightbox in
 # process (crates/factorium/tests/scenarios/fixture/fakes.rs); `standin`
 # (crates/factorium/examples/standin.rs) runs those very fakes, or the real
 # programs, through one driver, and prints what factorium reads of each
@@ -116,7 +117,7 @@ stdin = """
 {"backend": "worktree", "args": ["{scratch}", "truefit-moved-worktree", "truefit-moved-worktree", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
 {"backend": "remove_moved", "args": ["{worktree}", "{dir}/truefit-moved-away"]}
 {"backend": "listed_worktree", "args": ["{worktree}"]}
-{"run": ["sh", "-c", "git -C \"$0\" worktree list --porcelain | grep -c truefit-moved-worktree", "{scratch}"], "read": "out"}
+{"run": ["sh", "-c", "git -C \\"$0\\" worktree list --porcelain | grep -c truefit-moved-worktree", "{scratch}"], "stdout": true}
 {"scratch": "truefit-moved-worktree"}
 """
 
@@ -145,7 +146,7 @@ name = "nested-worktree"
 stdin = """
 {"scratch": "truefit-nested-worktree"}
 {"backend": "worktree", "args": ["{scratch}", "truefit-nested-worktree", "truefit-nested-worktree", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
-{"run": ["git", "-C", "{worktree}", "worktree", "add", "--quiet", "--detach", "{worktree}/.slimfit/out/before", "HEAD"], "read": "ok"}
+{"run": ["git", "-C", "{worktree}", "worktree", "add", "--quiet", "--detach", "{worktree}/.slimfit/out/before", "HEAD"]}
 {"backend": "remove", "args": ["{worktree}"]}
 {"backend": "listed_worktree", "args": ["{worktree}"]}
 {"scratch": "truefit-nested-worktree"}
@@ -159,7 +160,7 @@ fault = "remove-refused"
 stdin = """
 {"scratch": "truefit-remove-refused"}
 {"backend": "worktree", "args": ["{scratch}", "truefit-remove-refused", "truefit-remove-refused", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
-{"run": ["sh", "-c", "mkdir -p '{worktree}/locked' && touch '{worktree}/locked/f' && chmod 555 '{worktree}/locked'"], "read": "ok", "only": "real"}
+{"run": ["sh", "-c", "mkdir -p '{worktree}/locked' && touch '{worktree}/locked/f' && chmod 555 '{worktree}/locked'"], "only": "real"}
 {"backend": "remove", "args": ["{worktree}"]}
 {"backend": "listed_worktree", "args": ["{worktree}"]}
 {"run": ["chmod", "755", "{worktree}/locked"], "only": "real"}
@@ -241,10 +242,6 @@ real = ["crates/factorium/tests/contract/standin", "real"]
 needs = "Homebrew, with factorium installed from it"
 ready = ["brew", "list", "--versions", "factorium"]
 version = ["brew", "--version"]
-normalise = [
-  { pattern = '"out":"[^"]*/opt/', replace = '"out":"<prefix>/opt/' },
-  { pattern = 'factorium [0-9][^\\"]*', replace = "factorium <version>" },
-]
 # What factorium handles after a step took effect (fakes::BREW_FAULTS): an
 # install or upgrade brew refuses once `brew update` took effect, and, in a
 # cut, once its tag was pushed (the cut is recorded failed with brew's
@@ -258,23 +255,23 @@ faults = ["upgrade-refused"]
 name = "no-such-formula"
 env = { HOMEBREW_NO_AUTO_UPDATE = "1", HOMEBREW_NO_ENV_HINTS = "1" }
 stdin = """
-{"run": ["brew", "list", "--formula", "factorium-truefit-none"]}
-{"run": ["brew", "list", "--versions", "factorium-truefit-none"], "read": "out"}
-{"run": ["brew", "outdated", "--quiet", "factorium-truefit-none"], "read": "out"}
-{"run": ["brew", "upgrade", "factorium-truefit-none"]}
-{"run": ["brew", "install", "factorium-truefit-none"]}
+{"brew": "installed", "args": ["factorium-truefit-none"]}
+{"brew": "has", "args": ["factorium-truefit-none", "0.1.0"]}
+{"brew": "newest", "args": ["factorium-truefit-none"]}
+{"brew": "upgrade", "args": ["factorium-truefit-none"]}
+{"brew": "install", "args": ["factorium-truefit-none"]}
 """
 
-# factorium as Homebrew installed it: what `Brew::upgrade` and `Brew::bin` read.
+# The installed formula's opt link resolves to a version Homebrew lists.
 [[standin.case]]
 name = "installed"
 env = { HOMEBREW_NO_AUTO_UPDATE = "1", HOMEBREW_NO_ENV_HINTS = "1" }
 stdin = """
 {"world": {"installed": {"factorium": "0.1.0"}}}
-{"run": ["brew", "list", "--formula", "factorium"]}
-{"run": ["brew", "list", "--versions", "factorium"], "read": "out"}
-{"run": ["brew", "--prefix", "factorium"], "read": "out"}
-{"run": ["brew", "outdated", "--quiet", "factorium"], "read": "out"}
+{"brew": "installed", "args": ["factorium"]}
+{"run": ["sh", "-c", "mkdir -p brew/Cellar/factorium/0.1.0 brew/opt && ln -s ../Cellar/factorium/0.1.0 brew/opt/factorium"], "only": "fake"}
+{"brew": "linked_keg", "args": ["factorium"]}
+{"brew": "newest", "args": ["factorium"]}
 """
 
 # An install and an upgrade brew refuses, though its tap has the formula:
@@ -285,9 +282,9 @@ fault = "upgrade-refused"
 env = { HOMEBREW_NO_AUTO_UPDATE = "1", HOMEBREW_NO_ENV_HINTS = "1" }
 stdin = """
 {"world": {"tap": {"factorium-truefit-none": "0.1.0"}}}
-{"run": ["brew", "install", "factorium-truefit-none"]}
+{"brew": "install", "args": ["factorium-truefit-none"]}
 {"world": {"installed": {"factorium-truefit-none": "0.0.9"}}}
-{"run": ["brew", "upgrade", "factorium-truefit-none"], "read": "out"}
+{"brew": "upgrade", "args": ["factorium-truefit-none"]}
 """
 
 [[standin]]
@@ -296,6 +293,8 @@ run = ["crates/factorium/tests/contract/standin", "fake"]
 real = ["crates/factorium/tests/contract/standin", "real"]
 needs = "stablehand on PATH"
 version = ["stablehand", "--version"]
+# The two books record their limits at different instants.
+normalise = [{ pattern = '"at":"[^"]+"', replace = '"at":"<time>"' }]
 # What factorium handles after a step took effect (fakes::STABLEHAND_FAULTS):
 # a limit stablehand will not book once a session on the account met it
 # (the worker ends all the same, its issue free again, and the tick says
@@ -317,23 +316,23 @@ faults = ["limit-refused"]
 [[standin.case]]
 name = "bound"
 stdin = """
-{"run": ["mkdir", "-p", "home/night", "home/later"], "read": "ok"}
-{"run": ["stablehand", "account", "add", "night", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home/night"], "read": ["/account/name", "/account/login", "/account/home"]}
-{"run": ["stablehand", "account", "add", "later", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home/later"], "read": ["/account/name"]}
-{"run": ["stablehand", "account", "add", "away", "--engine", "codex", "--machine", "truefit-elsewhere", "--home", "/nowhere"], "read": ["/account/machine"]}
-{"run": ["stablehand", "account", "show", "night"], "read": ["/account/engine", "/account/login", "/account/home", "/account/machine", "/account/off", "/logged_in"]}
-{"run": ["stablehand", "pick", "--engine", "codex", "--machine", "{machine}"], "read": ["/account", "/none", "/until", "/why/*/account", "/why/*/reason", "/why/*/until"]}
-{"run": ["stablehand", "credential", "night", "--json"], "read": ["/files", "/code"]}
-{"run": ["touch", "home/night/auth.json", "home/later/auth.json"], "read": "ok"}
-{"run": ["stablehand", "account", "show", "night"], "read": ["/logged_in"]}
-{"run": ["stablehand", "pick", "--engine", "codex", "--machine", "{machine}"], "read": ["/account"]}
-{"run": ["stablehand", "credential", "night", "--json"], "read": ["/login", "/files/*/as", "/files/*/path", "/env"]}
-{"run": ["stablehand", "pick", "--engine", "codex", "--machine", "{machine}", "--running", "night=3,later=1"], "read": ["/account"]}
-{"run": ["stablehand", "limit", "night"], "read": ["/limit/account", "/limit/resets_at", "/limit/window"]}
-{"run": ["stablehand", "limit", "later", "--resets-at", "2030-01-01T00:00:00Z"], "read": ["/limit/account", "/limit/resets_at"]}
-{"run": ["stablehand", "pick", "--engine", "codex", "--machine", "{machine}"], "read": ["/account", "/none", "/until", "/why/*/account", "/why/*/reason", "/why/*/until"]}
-{"run": ["stablehand", "status"], "read": ["/accounts/*/name", "/accounts/*/engine", "/accounts/*/pace", "/accounts/*/limit/resets_at"]}
-{"run": ["stablehand", "pick", "--engine", "kimi", "--machine", "{machine}"], "read": ["/account", "/none", "/until", "/why"]}
+{"run": ["mkdir", "-p", "home/night", "home/later"]}
+{"setup": ["stablehand", "account", "add", "night", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home/night"]}
+{"setup": ["stablehand", "account", "add", "later", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home/later"]}
+{"setup": ["stablehand", "account", "add", "away", "--engine", "codex", "--machine", "truefit-elsewhere", "--home", "/nowhere"]}
+{"stablehand": "account", "args": ["night"]}
+{"stablehand": "pick", "args": ["{machine}", "codex"]}
+{"stablehand": "credential", "args": ["night"]}
+{"run": ["touch", "home/night/auth.json", "home/later/auth.json"]}
+{"stablehand": "account", "args": ["night"]}
+{"stablehand": "pick", "args": ["{machine}", "codex"]}
+{"stablehand": "credential", "args": ["night"]}
+{"stablehand": "pick", "args": ["{machine}", "codex"], "running": {"night": 3, "later": 1}}
+{"stablehand": "limit", "args": ["night"]}
+{"stablehand": "limit", "args": ["later", "2030-01-01T00:00:00Z"]}
+{"stablehand": "pick", "args": ["{machine}", "codex"]}
+{"stablehand": "status"}
+{"stablehand": "pick", "args": ["{machine}", "kimi"]}
 """
 
 # What a start reads of a pick that walks the order (factorium#291): none
@@ -343,30 +342,31 @@ stdin = """
 [[standin.case]]
 name = "order"
 stdin = """
-{"run": ["mkdir", "-p", "home/a"], "read": "ok"}
-{"run": ["stablehand", "account", "add", "a", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home/a"], "read": ["/account/name"]}
-{"run": ["touch", "home/a/auth.json"], "read": "ok"}
-{"run": ["stablehand", "pick", "--machine", "{machine}"], "read": ["/code"]}
-{"run": ["stablehand", "order", "set", "claude-code@opus", "codex"], "read": ["/order/*/engine", "/order/*/models"]}
-{"run": ["stablehand", "pick", "--machine", "{machine}"], "read": ["/engine", "/model", "/account", "/none", "/why/*/engine", "/why/*/model", "/why/*/account", "/why/*/reason"]}
-{"run": ["stablehand", "pick", "--machine", "{machine}", "--engine", "claude-code"], "read": ["/account", "/none", "/until", "/why/*/engine", "/why/*/model", "/why/*/reason", "/why/*/why"]}
-{"run": ["stablehand", "pick", "--machine", "{machine}", "--engine", "codex", "--model", "o9"], "read": ["/engine", "/model", "/account"]}
+{"run": ["mkdir", "-p", "home/a"]}
+{"setup": ["stablehand", "account", "add", "a", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home/a"]}
+{"run": ["touch", "home/a/auth.json"]}
+{"stablehand": "pick", "args": ["{machine}"]}
+{"setup": ["stablehand", "order", "set", "claude-code@opus", "codex"]}
+{"stablehand": "pick", "args": ["{machine}"]}
+{"stablehand": "pick", "args": ["{machine}", "claude-code"]}
+{"stablehand": "pick", "args": ["{machine}", "codex"], "model": "o9"}
 """
 
 # What a start reads of the engines' commands (factorium#306): none on a
 # fresh store; those set, as `command show` answers them; the refusals a
-# move of the kit's commands meets (no `=`, an engine it does not know, a
+# move of the kit's commands meets (an engine it does not know, a
 # command naming a model), each writing nothing; and one dropped.
 [[standin.case]]
 name = "commands"
 stdin = """
-{"run": ["stablehand", "command", "show"], "read": ["/commands"]}
-{"run": ["stablehand", "command", "set", "claude-code=claude --x", "grok=grok --always-approve"], "read": ["/commands/claude-code", "/commands/grok"]}
-{"run": ["stablehand", "command", "set", "codex"], "read": ["/code"]}
-{"run": ["stablehand", "command", "set", "vim=vim"], "read": ["/code"]}
-{"run": ["stablehand", "command", "set", "codex=codex --model o3"], "read": ["/code"]}
-{"run": ["stablehand", "command", "set", "grok="], "read": ["/commands"]}
-{"run": ["stablehand", "command", "show"], "read": ["/commands"]}
+{"stablehand": "commands"}
+{"stablehand": "set_command", "args": ["claude-code", "claude --x"]}
+{"stablehand": "set_command", "args": ["grok", "grok --always-approve"]}
+{"stablehand": "commands"}
+{"stablehand": "set_command", "args": ["vim", "vim"]}
+{"stablehand": "set_command", "args": ["codex", "codex --model o3"]}
+{"stablehand": "set_command", "args": ["grok", ""]}
+{"stablehand": "commands"}
 """
 
 # What it refuses factorium: an account it does not keep, by every
@@ -374,12 +374,12 @@ stdin = """
 [[standin.case]]
 name = "no-account"
 stdin = """
-{"run": ["stablehand", "account", "add", "night", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home"], "read": "ok"}
-{"run": ["stablehand", "account", "show", "ghost"], "read": ["/code"]}
-{"run": ["stablehand", "credential", "ghost", "--json"], "read": ["/code"]}
-{"run": ["stablehand", "limit", "ghost"], "read": ["/code"]}
-{"run": ["stablehand", "pick", "--engine", "codex", "--machine", "{machine}", "--running", "ghost=1"], "read": ["/code"]}
-{"run": ["stablehand", "limit", "night", "--resets-at", "2001-01-01T00:00:00Z"], "read": ["/code"]}
+{"setup": ["stablehand", "account", "add", "night", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home"]}
+{"stablehand": "account", "args": ["ghost"]}
+{"stablehand": "credential", "args": ["ghost"]}
+{"stablehand": "limit", "args": ["ghost"]}
+{"stablehand": "pick", "args": ["{machine}", "codex"], "running": {"ghost": 1}}
+{"stablehand": "limit", "args": ["night", "2001-01-01T00:00:00Z"]}
 """
 
 # A limit it will not book, of an account it keeps: the real one's books
@@ -388,10 +388,10 @@ stdin = """
 name = "limit-refused"
 fault = "limit-refused"
 stdin = """
-{"run": ["stablehand", "account", "add", "night", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home"], "read": "ok"}
+{"setup": ["stablehand", "account", "add", "night", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home"]}
 {"run": ["chmod", "-R", "a-w", "{dir}/.stablehand"], "only": "real"}
-{"run": ["stablehand", "limit", "night"], "read": ["/code", "/limit"]}
-{"run": ["stablehand", "limit", "night", "--resets-at", "2030-01-01T00:00:00Z"], "read": ["/code", "/limit"]}
+{"stablehand": "limit", "args": ["night"]}
+{"stablehand": "limit", "args": ["night", "2030-01-01T00:00:00Z"]}
 {"run": ["chmod", "-R", "u+w", "{dir}/.stablehand"], "only": "real"}
 """
 
@@ -411,21 +411,23 @@ faults = ["function-refused"]
 
 # `worker pick-mutants` and `review-growth`: the picker's and the
 # reviewer's goals, and a change's candidates, of which factorium reads
-# the names.
+# the names. The promotion checks whether the same range owes a record.
 [[standin.case]]
 name = "pick"
 dir = "crates/factorium/tests/contract/slimfit-change"
 stdin = """
-{"world": {"slimfit": {"help picker": "The goal.", "help reviewer": "The reviewer's goal.", "check": "{\\"candidates\\": {\\"rust\\": [{\\"name\\": \\"src/lib.rs:4:27: replace a -> bool with true\\"}, {\\"name\\": \\"src/lib.rs:4:27: replace a -> bool with false\\"}, {\\"name\\": \\"src/lib.rs:4:29: replace == with != in a\\"}]}}"}}}
-{"run": ["git", "init", "-q", "-b", "main"], "read": "ok"}
-{"run": ["git", "add", "-A"], "read": "ok"}
-{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"], "read": "ok"}
-{"run": ["git", "checkout", "-q", "-b", "change"], "read": "ok"}
-{"run": ["sh", "-c", "echo 'pub fn a(x: u8) -> bool { x == 1 }' >> src/lib.rs"], "read": "ok"}
-{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "change"], "read": "ok"}
-{"run": ["slimfit", "help", "picker"]}
-{"run": ["slimfit", "help", "reviewer"]}
-{"run": ["slimfit", "check", "--repo", "{dir}", "--mutants"], "read": ["/candidates/*/*/name"]}
+{"world": {"slimfit": {"help picker": "The goal.", "help reviewer": "The reviewer's goal.", "check": {"candidates": {"rust": [{"name": "src/lib.rs:4:27: replace a -> bool with true"}, {"name": "src/lib.rs:4:27: replace a -> bool with false"}, {"name": "src/lib.rs:4:29: replace == with != in a"}]}, "landing": {"lines": 1, "records": []}}}}}
+{"run": ["git", "init", "-q", "-b", "main"]}
+{"run": ["git", "add", "-A"]}
+{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"]}
+{"run": ["git", "checkout", "-q", "-b", "change"]}
+{"run": ["sh", "-c", "echo 'pub fn a(x: u8) -> bool { x == 1 }' >> src/lib.rs"]}
+{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "change"]}
+{"slimfit": "help", "args": ["picker"]}
+{"slimfit": "help", "args": ["reviewer"]}
+{"slimfit": "listing", "args": ["{dir}"]}
+{"slimfit": "functions", "args": ["{dir}", "src/lib.rs: a"]}
+{"slimfit": "promotion", "args": ["{dir}", "main"]}
 """
 
 # A function's listing slimfit refuses, after the change's was listed: the
@@ -435,16 +437,16 @@ name = "function-refused"
 fault = "function-refused"
 dir = "crates/factorium/tests/contract/slimfit-change"
 stdin = """
-{"world": {"slimfit": {"check": "{\\"candidates\\": {\\"rust\\": [{\\"name\\": \\"src/lib.rs:4:27: replace a -> bool with true\\"}, {\\"name\\": \\"src/lib.rs:4:27: replace a -> bool with false\\"}, {\\"name\\": \\"src/lib.rs:4:29: replace == with != in a\\"}]}}"}}}
-{"run": ["git", "init", "-q", "-b", "main"], "read": "ok"}
-{"run": ["git", "add", "-A"], "read": "ok"}
-{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"], "read": "ok"}
-{"run": ["git", "checkout", "-q", "-b", "change"], "read": "ok"}
-{"run": ["sh", "-c", "echo 'pub fn a(x: u8) -> bool { x == 1 }' >> src/lib.rs"], "read": "ok"}
-{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "change"], "read": "ok"}
-{"run": ["slimfit", "check", "--repo", "{dir}", "--mutants"], "read": ["/candidates/*/*/name"]}
+{"world": {"slimfit": {"check": {"candidates": {"rust": [{"name": "src/lib.rs:4:27: replace a -> bool with true"}, {"name": "src/lib.rs:4:27: replace a -> bool with false"}, {"name": "src/lib.rs:4:29: replace == with != in a"}]}, "landing": {"lines": 1, "records": []}}}}}
+{"run": ["git", "init", "-q", "-b", "main"]}
+{"run": ["git", "add", "-A"]}
+{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"]}
+{"run": ["git", "checkout", "-q", "-b", "change"]}
+{"run": ["sh", "-c", "echo 'pub fn a(x: u8) -> bool { x == 1 }' >> src/lib.rs"]}
+{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "change"]}
+{"slimfit": "listing", "args": ["{dir}"]}
 {"run": ["sh", "-c", "echo 'pub fn b( {' >> src/lib.rs"], "only": "real"}
-{"run": ["slimfit", "check", "--repo", "{dir}", "--mutants", "--function", "src/lib.rs: a"], "read": ["/candidates", "/next"]}
+{"slimfit": "functions", "args": ["{dir}", "src/lib.rs: a"]}
 """
 
 [[standin]]
@@ -469,8 +471,8 @@ faults = ["install-refused"]
 name = "doctor"
 dir = "crates/factorium/tests/contract/rolesmith-project"
 stdin = """
-{"run": ["rolesmith", "doctor", "--project", "{dir}/no-record", "--json"], "read": ["/error/kind", "/error/missing"]}
-{"run": ["rolesmith", "doctor", "--project", "{dir}", "--json"], "read": ["/programs", "/entries", "/error/kind"]}
+{"rolesmith": "doctor", "args": ["{dir}/no-record"]}
+{"rolesmith": "doctor", "args": ["{dir}"]}
 """
 
 # An install refused: the real one for a record naming a role its library
@@ -480,7 +482,7 @@ name = "install-refused"
 fault = "install-refused"
 dir = "crates/factorium/tests/contract/rolesmith-project"
 stdin = """
-{"run": ["rolesmith", "tool", "install", "--project", "{dir}/no-role", "--json"], "read": ["/error/kind", "/tools"]}
+{"rolesmith": "install", "args": ["{dir}/no-role"]}
 """
 
 [[standin]]
@@ -508,14 +510,14 @@ faults = ["bootstrap-refused"]
 name = "agent"
 dir = "crates/factorium/tests/contract/launchd-agent"
 stdin = """
-{"run": ["sed", "-i", "", "s/{label}/com.github.sunfmin.factorium.truefit-{nonce}/", "agent.plist"], "read": "ok"}
-{"run": ["launchctl", "print", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
-{"run": ["launchctl", "bootstrap", "user/{uid}", "{dir}/agent.plist"]}
-{"run": ["launchctl", "bootstrap", "user/{uid}", "{dir}/agent.plist"]}
-{"run": ["launchctl", "print", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
-{"run": ["launchctl", "bootout", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
-{"run": ["launchctl", "print", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
-{"run": ["launchctl", "bootout", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+{"run": ["sed", "-i", "", "s/{label}/com.github.sunfmin.factorium.truefit-{nonce}/", "agent.plist"]}
+{"launchctl": "loaded", "args": ["user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+{"launchctl": "bootstrap", "args": ["user/{uid}", "{dir}/agent.plist"]}
+{"launchctl": "bootstrap", "args": ["user/{uid}", "{dir}/agent.plist"]}
+{"launchctl": "loaded", "args": ["user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+{"launchctl": "bootout", "args": ["user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+{"launchctl": "loaded", "args": ["user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
+{"launchctl": "bootout", "args": ["user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"]}
 """
 
 # A bootstrap refused: the real one of a label launchd already holds, as
@@ -525,10 +527,10 @@ name = "bootstrap-refused"
 fault = "bootstrap-refused"
 dir = "crates/factorium/tests/contract/launchd-agent"
 stdin = """
-{"run": ["sed", "-i", "", "s/{label}/com.github.sunfmin.factorium.truefit-{nonce}/", "agent.plist"], "read": "ok"}
-{"run": ["launchctl", "bootstrap", "user/{uid}", "{dir}/agent.plist"], "only": "real"}
-{"run": ["launchctl", "bootstrap", "user/{uid}", "{dir}/agent.plist"]}
-{"run": ["launchctl", "bootout", "user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"], "only": "real"}
+{"run": ["sed", "-i", "", "s/{label}/com.github.sunfmin.factorium.truefit-{nonce}/", "agent.plist"]}
+{"launchctl": "bootstrap", "args": ["user/{uid}", "{dir}/agent.plist"], "only": "real"}
+{"launchctl": "bootstrap", "args": ["user/{uid}", "{dir}/agent.plist"]}
+{"launchctl": "bootout", "args": ["user/{uid}/com.github.sunfmin.factorium.truefit-{nonce}"], "only": "real"}
 """
 
 [[standin]]
@@ -553,35 +555,34 @@ normalise = [{ pattern = '[0-9]+-[0-9]{13}', replace = "<nonce>" }]
 faults = ["answer-refused", "reply-refused", "react-refused"]
 
 # A card to an open_id Feishu does not know, and a replacement of a message
-# that does not exist: refused, exit 1, nothing on stdout (Feishu's code is
-# on stderr, which `standin` does not read; the scenarios hold its shape).
+# that does not exist. Feishu reads the refusal from stderr.
 [[standin.case]]
 name = "refused"
 stdin = """
-{"run": ["lark-cli", "im", "+messages-send", "--as", "bot", "--user-id", "ou_truefit_nobody", "--msg-type", "interactive", "--content", "{\\"schema\\":\\"2.0\\",\\"body\\":{\\"elements\\":[]}}", "--idempotency-key", "truefit-refused-{nonce}"], "read": "out"}
-{"run": ["lark-cli", "api", "PATCH", "/open-apis/im/v1/messages/om_truefit_no_such_message", "--as", "bot", "--data", "{\\"content\\":\\"{}\\"}"], "read": "out"}
+{"lark-cli": "send", "args": ["truefit-refused-{nonce}"]}
+{"lark-cli": "patch", "args": ["om_truefit_no_such_message"]}
 """
 
 # A tap answered through a token Feishu did not give, and the chat of a message
-# that does not exist: refused, exit 1, nothing on stdout. No case lists the
+# that does not exist: both refused. No case lists the
 # owner's chat or runs a listener, which would take his taps: the scenarios
 # stand in for both (crates/factorium/tests/scenarios/feishu_answers.rs).
 [[standin.case]]
 name = "answers-refused"
 stdin = """
-{"run": ["lark-cli", "api", "POST", "/open-apis/interactive/v1/card/update", "--as", "bot", "--data", "{\\"token\\":\\"truefit-bogus\\",\\"card\\":{}}"], "read": "out"}
-{"run": ["lark-cli", "api", "GET", "/open-apis/im/v1/messages/om_truefit_no_such_message", "--as", "bot"], "read": "out"}
+{"lark-cli": "tap", "args": ["truefit-bogus"]}
+{"lark-cli": "since", "args": ["om_truefit_no_such_message"]}
 """
 
 # The owner chat's reaction on a message, and its markdown reply to one, when
-# the message does not exist: refused, exit 1, nothing on stdout. No case puts
+# the message does not exist: both refused. No case puts
 # either on a real message of the owner's: the scenarios stand in for both
 # (crates/factorium/tests/scenarios/owner_chat.rs).
 [[standin.case]]
 name = "chat-refused"
 stdin = """
-{"run": ["lark-cli", "im", "reactions", "create", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--data", "{\\"reaction_type\\":{\\"emoji_type\\":\\"OnIt\\"}}"], "read": "out"}
-{"run": ["lark-cli", "im", "+messages-reply", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--markdown", "truefit", "--idempotency-key", "truefit-chat-{nonce}"], "read": "out"}
+{"lark-cli": "react", "args": ["om_truefit_no_such_message", "OnIt"]}
+{"lark-cli": "reply", "args": ["om_truefit_no_such_message", "truefit-chat-{nonce}"], "markdown": true}
 """
 
 # A tap's answer refused: the real token one Feishu never gave, as no token
@@ -590,7 +591,7 @@ stdin = """
 name = "answer-refused"
 fault = "answer-refused"
 stdin = """
-{"run": ["lark-cli", "api", "POST", "/open-apis/interactive/v1/card/update", "--as", "bot", "--data", "{\\"token\\":\\"c-truefit\\",\\"card\\":{}}"], "read": "out"}
+{"lark-cli": "tap", "args": ["c-truefit"]}
 """
 
 # A reply refused: the real one to a message that does not exist, as no
@@ -599,7 +600,7 @@ stdin = """
 name = "reply-refused"
 fault = "reply-refused"
 stdin = """
-{"run": ["lark-cli", "im", "+messages-reply", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--text", "truefit", "--idempotency-key", "truefit-reply-{nonce}"], "read": "out"}
+{"lark-cli": "reply", "args": ["om_truefit_no_such_message", "truefit-reply-{nonce}"]}
 """
 
 # A reaction refused: the real one on a message that does not exist, as no
@@ -608,13 +609,15 @@ stdin = """
 name = "react-refused"
 fault = "react-refused"
 stdin = """
-{"run": ["lark-cli", "im", "reactions", "create", "--as", "bot", "--message-id", "om_truefit_no_such_message", "--data", "{\\"reaction_type\\":{\\"emoji_type\\":\\"OnIt\\"}}"], "read": "out"}
+{"lark-cli": "react", "args": ["om_truefit_no_such_message", "OnIt"]}
 """
 
 [[standin]]
 name = "lightbox"
 run = ["crates/factorium/tests/contract/standin", "fake"]
-real = ["crates/factorium/tests/contract/standin", "real"]
+# Give the scratch store an empty checkout list. Lightbox consults it even
+# for an empty inbox. No case needs the host's checkouts or landed pictures.
+real = ["crates/factorium/tests/contract/standin", "real", "lightbox"]
 needs = "lightbox on PATH"
 ready = ["lightbox", "--version"]
 version = ["lightbox", "--version"]
@@ -635,8 +638,8 @@ faults = ["inbox-refused"]
 [[standin.case]]
 name = "inbox"
 stdin = """
-{"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": "out"}
-{"run": ["lightbox", "inbox", "--db", "/dev/null/lightbox.db"], "read": ["/faults/*/code"]}
+{"lightbox": "inbox", "args": ["{dir}/lightbox.db"]}
+{"lightbox": "inbox", "args": ["/dev/null/lightbox.db"]}
 """
 
 [[standin.case]]
@@ -645,9 +648,9 @@ stdin = """
 {"run": ["git", "init", "-q", "{dir}/web"]}
 {"run": ["git", "-C", "{dir}/web", "remote", "add", "origin", "https://example.com/truefit/web.git"]}
 {"run": ["git", "-C", "{dir}/web", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"]}
-{"run": ["lightbox", "add-text", "--title", "One", "--dir", "{dir}/web", "--db", "{dir}/lightbox.db"], "only": "real"}
+{"setup": ["lightbox", "add-text", "--title", "One", "--dir", "{dir}/web", "--db", "{dir}/lightbox.db"], "only": "real"}
 {"world": {"inbox": [{"project": "example.com/truefit/web", "pending": {"text": 1}, "alignment": {"acted": 0, "changed": 0}, "awaited": []}]}}
-{"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": ["/inbox/*/project", "/inbox/*/pending/text", "/inbox/*/alignment/acted", "/inbox/*/alignment/changed", "/inbox/*/awaited"]}
+{"lightbox": "inbox", "args": ["{dir}/lightbox.db"]}
 """
 
 # An inbox refused: the real one of a store that is no database, made in the
@@ -657,7 +660,7 @@ name = "inbox-refused"
 fault = "inbox-refused"
 stdin = """
 {"run": ["sh", "-c", "echo this file is no database of lightbox > '{dir}/lightbox.db'"]}
-{"run": ["lightbox", "inbox", "--db", "{dir}/lightbox.db"], "read": ["/error", "/faults"]}
+{"lightbox": "inbox", "args": ["{dir}/lightbox.db"]}
 """
 
 # The heavy queue's design (docs/adr/0010-admission-and-the-heavy-queue.md), model-checked by TLC

@@ -66,7 +66,10 @@ impl FakeRolesmith {
             _ => return refused(format!("no stand-in for {args:?}"), None),
         };
         if !Path::new(dir).join("rolesmith.toml").is_file() {
-            return refused(format!("{dir} has no rolesmith.toml"), None);
+            let message = format!(
+                "{dir} has no rolesmith.toml: it records no roles; `rolesmith use <role> --into <target> --project {dir}` records one"
+            );
+            return refused(message, None);
         }
         let lacks = self.lacks.entry(dir.into()).or_default();
         let ok = |out: Value| Said { ok: true, out: out.to_string(), err: String::new() };
