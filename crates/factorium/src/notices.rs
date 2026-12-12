@@ -139,7 +139,7 @@ impl App {
             Some(s) => s.run.result().await.unwrap_or_else(|e| Err(Refusal::new("panicked", e.to_string())))?,
             None => Called::default(),
         };
-        if self.beside_any::<Sending>(|_| true) {
+        if self.beside_any::<Sending>(|_| true) || self.draining() {
             return Ok(sent.did);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;

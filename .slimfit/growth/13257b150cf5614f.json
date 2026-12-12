@@ -1,0 +1,10 @@
+{
+  "tree": "8e17b2036a732b1b8b74d03d243d9741d2806718+049d2febdad8bcb9",
+  "lines": 95,
+  "serves": "factorium#860",
+  "considered": "Reusing restart_held and swapped as they are (restart_held now derives from restart_holders); one drain flag read by the six starters instead of refusing in beside_add, which runs after the work is spawned; the existing NoteSwap/refusal record for the held swap, rejected as it is submitted only when a proof ended and stood for a refused link",
+  "reviewer": "codex:01a26a97-cec6-72b1-8436-00799f7e8d64:default",
+  "author": "claude-code:c4bc1bfc-f7a1-55c2-9440-a9feb1e27b23:opus",
+  "cut": "In crates/domain/src/daemon.rs and crates/factorium/src/swap.rs, pass Option<HeldSwap> directly to NoteSwapHeld and delete the single-field SwapHolds wrapper. In crates/factorium/src/swap.rs, build the HeldSwap while the memory lock is held and remove the cloned held_swap, intermediate runs value, and swaps flag. In crates/factorium/src/daemon.rs, inline swap_due at the failed-tick call site, keeping the restart-holder check before the proof lookup.",
+  "answer": "Made all three: NoteSwapHeld takes Option<HeldSwap>, SwapHolds deleted; HeldSwap built under the lock, no clone, runs or swaps flag; swap_due inlined into after(), restart_held(true) checked before swapped(). Also cut before the review: stack kinds named in Work::what from pub(crate) fields (two impls deleted), the never-holding kinds share one arm."
+}

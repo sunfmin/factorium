@@ -1,0 +1,34 @@
+{
+  "tree": "f99ddffb4e186121a92eeb34d1f81a7f2fb4831b+d1fba762150c532c",
+  "picker": "agy:8e8caee6-b7dd-401a-b599-4e61f86a322a:default",
+  "author": "codex:099907cf-2dd0-5132-879b-df666e4f5059:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:452:13: replace - with + in Down::overdue",
+        "why": "now + self.since >= bound matches now - self.since >= bound whenever self.since is zero, so tests that never advance the clock before the first down probe may miss it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:630:49: replace || with && in Queue::wanted",
+        "why": "Turning asking || overdue into && checks that asking within down_bound and being overdue with nobody asking each independently make a down resource wanted.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy/seen.rs:80:22: replace && with || in Seen<'_>::resources",
+        "why": "Replacing && with || in !held && !q.wanted(...) suppresses doctor findings unless a down resource is both held and wanted, testing both overdue-unheld and held-unwanted paths.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/probe.rs:93:75: replace && with || in App::probe_resources",
+        "why": "Replacing && with || in q.wanted(...) && holders.is_none() checks that repair neither runs while held past down_bound nor runs unheld while within down_bound.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 25
+}

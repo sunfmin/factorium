@@ -270,6 +270,9 @@ impl App {
     /// The listing of the owner's chat for his messages no listener heard, since the last
     /// handled, started beside the ticks: none before a card is sent and a message is handled.
     async fn list_beside(&self, feishu: &Feishu<'_>) -> Answer<()> {
+        if self.draining() {
+            return Ok(());
+        }
         let log: Notices = self.state::<NoticeLog>(notice::notices_id()).await?;
         let (Some(from), Some(card)) = (log.heard_until, log.cards().max_by_key(|s| s.at)) else {
             return Ok(());

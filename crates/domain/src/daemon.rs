@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::needs::Lacking;
-use crate::settings::{Setting, Settings};
+use crate::settings::{Setting, Settings, Time};
 use crate::watch::Found;
 use crate::{command, id};
 
@@ -43,6 +43,21 @@ pub struct Refused {
     /// place; `None`: the link was not put back.
     #[serde(default)]
     pub back: Option<String>,
+}
+
+/// A swap the daemon holds back: Homebrew links a version proven on this host, and what runs
+/// beside the ticks keeps the daemon on the version it runs. Its findings are that version's
+/// meanwhile, and may be stale.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HeldSwap {
+    /// The version the daemon runs.
+    pub runs: String,
+    /// The version Homebrew links, proven.
+    pub links: String,
+    /// Since when the swap was due and held (ms).
+    pub since: i64,
+    /// What holds it, as the last tick saw it.
+    pub by: Vec<String>,
 }
 
 /// The daemon's last try to install the newest version of its own formula
@@ -161,6 +176,9 @@ pub struct Daemon {
     pub slow: Option<SlowTick>,
     /// The linked binary it does not swap to, until a link names another.
     pub refused: Option<Refused>,
+    /// The swap it holds back, until it swaps or the link names no other version.
+    #[serde(default)]
+    pub held: Option<HeldSwap>,
     /// Its last upgrade from the tap.
     pub upgrade: Option<Upgrade>,
     /// Each role directory whose last check before a start found it lacking
@@ -194,6 +212,8 @@ pub enum DaemonEvent {
     /// A tick under half the hang bound, after a slow one that still stands.
     TickQuick,
     SwapRefused(Option<Refused>),
+    /// The swap held back, or none, as it changed.
+    SwapHeld(Option<HeldSwap>),
     UpgradeTried(Upgrade),
     /// A role directory was checked.
     RoleChecked(RoleChecked),
@@ -224,6 +244,7 @@ impl Aggregate for Daemons {
             DaemonEvent::TickSlow(slow) => s.slow = Some(slow),
             DaemonEvent::TickQuick => s.slow.iter_mut().for_each(|t| t.quick_since += 1),
             DaemonEvent::SwapRefused(r) => s.refused = r,
+            DaemonEvent::SwapHeld(h) => s.held = h,
             DaemonEvent::UpgradeTried(u) => s.upgrade = Some(u),
             DaemonEvent::RoleChecked(RoleChecked { dir, lacking: Some(l) }) => _ = s.roles.insert(dir, l),
             DaemonEvent::RoleChecked(RoleChecked { dir, lacking: None }) => _ = s.roles.remove(&dir),
@@ -309,6 +330,12 @@ command!(NoteSwap, "daemon.swap", Daemons, Swap, |_p| daemon_id(), |s, p, now| {
     let back = s.refused.as_ref().and_then(|r| r.back.as_ref());
     let put_back = p.refused.is_none() && back.is_some_and(|b| *b == p.links);
     crate::only(p.refused != s.refused && !put_back, DaemonEvent::SwapRefused(p.refused.clone()))
+});
+
+// The swap held back, or `None`: none is due, or none holds it. Kept only when it changed,
+// what holds it among it.
+command!(NoteSwapHeld, "daemon.swap_held", Daemons, Option<HeldSwap>, |_p| daemon_id(), |s, p, _now| {
+    crate::only(*p != s.held, DaemonEvent::SwapHeld(p.clone()))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -480,6 +507,31 @@ impl Seen {
                     r.version
                 ),
             ));
+        }
+        if let Some(h) = &d.held {
+            let bound = s.ms(Time::SwapHoldMax);
+            let held = now - h.since;
+            let mut found = Found::new(
+                format!("daemon:swap-held:{}", h.links),
+                format!(
+                    "the daemon runs factorium {} while Homebrew links {}, proven here, {} min since: its swap waits \
+                     for {}; its findings are {}'s meanwhile, and may be stale",
+                    h.runs,
+                    h.links,
+                    held / 60_000,
+                    h.by.join(", "),
+                    h.runs
+                ),
+                format!(
+                    "held past `swap_hold_max` ({} s), the daemon starts no new line move, upgrade, notice or chat \
+                     listing until what holds it ended, and swaps; none running is ended. Held past twice that, find \
+                     why what it names does not end (its gate's log, doctor's heavy queue)",
+                    bound / 1000
+                ),
+            );
+            // A watch round only once draining did not end it: a busy host holds every swap a while.
+            found.quiet = held < 2 * bound;
+            f.push(found);
         }
         if self.zombies > ZOMBIES_MAX {
             f.push(Found::new(

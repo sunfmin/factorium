@@ -345,16 +345,9 @@ impl App {
         steps.begin("upgrading from the tap", self.now());
         t.upgrade = self.upgrade_from_tap(&checkouts, &settings).await?;
         steps.begin(PROVING, self.now());
-        t.restart = self.swap_due(false).map(|b| b.to_string_lossy().into_owned());
+        t.restart = self.swap_now(&settings).await?.map(|b| b.to_string_lossy().into_owned());
         self.note_refusal().await?;
         Ok(t)
-    }
-
-    /// The linked binary to exec once proven, unless what runs beside the ticks holds the
-    /// restart back after a `failed` tick or a good one, as each kind's registration says
-    /// ([`crate::beside::Restart`]).
-    fn swap_due(&self, failed: bool) -> Option<std::path::PathBuf> {
-        (!self.restart_held(failed)).then(|| self.swapped(false)).flatten()
     }
 
     /// The binary to run in place of this one after a tick: a good tick's
@@ -365,7 +358,8 @@ impl App {
     pub fn after(&self, ticked: &Answer<Tick>) -> Option<std::path::PathBuf> {
         match ticked {
             Ok(t) => t.restart.as_ref().map(Into::into),
-            Err(_) => self.swap_due(true).or_else(|| self.fallback()),
+            // Unless what must end first runs beside the ticks ([`crate::beside::Restart`]).
+            Err(_) => (!self.restart_held(true)).then(|| self.swapped(false)).flatten().or_else(|| self.fallback()),
         }
     }
 

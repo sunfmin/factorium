@@ -167,6 +167,8 @@ impl<T> Took<T> {
 pub(crate) trait OnEnded: std::any::Any + Send {
     /// The work dir it runs in.
     fn dir(&self) -> &Path;
+    /// What it is, as doctor names what holds a swap.
+    fn what(&self) -> String;
     /// Whether it moves a line: a restart waits until a tick collected it ([`crate::beside`]).
     fn moves_line(&self) -> bool {
         true

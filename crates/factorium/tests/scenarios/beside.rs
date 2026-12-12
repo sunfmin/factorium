@@ -510,3 +510,64 @@ async fn a_cut_that_failed_is_named_until_its_next_try_running_beside_the_ticks_
     let toml = "[gate]\nfast = \"true\"\nslow = \"true\"\n\n[cut]\nsteps = [\"{long}\"]\n";
     named_until_its_next_try_ends(toml, "cut", "CutMade").await;
 }
+
+/// A swap to a newer binary Homebrew links, held by a line move beside the ticks, is bounded:
+/// doctor names it held, with both versions and what holds it; held past
+/// `swap_hold_max`, no new move starts (a landing that asks meanwhile is not stacked), the
+/// running promotion ends and is recorded, and the next ticks swap.
+#[tokio::test]
+async fn a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_once_the_running_ones_end() {
+    let w = World::new();
+    let link = w.running_as(&w.app, "factorium");
+    w.app.settings_set(Some("swap_hold_max"), Some(60)).await.unwrap();
+    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    // #2's landing gate holds in `g`: stacked, it would hold the swap on.
+    let fast = format!("if test -e b; then {}; fi", w.holds(&g));
+    declares(&w, &dir, &format!("[gate]\nfast = \"{fast}\"\nslow = \"{{long}}\"\n")).await;
+    lands_alone(&w).await;
+    until_file(&dir.join("started")).await;
+    w.links_newer("factorium", crate::fixture::OPENS);
+    let held = tokio::time::timeout(STUCK, async {
+        loop {
+            assert_eq!(w.tick_alone().await.restart, None, "the promotion runs: the swap waits");
+            if let Some(f) = w.finding("daemon:swap-held:0.1.0").await {
+                return f;
+            }
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await
+    .expect("the proof ends, and doctor names the swap held");
+    let what = held["what"].as_str().unwrap();
+    assert!(what.contains("runs factorium 0.0.9 while Homebrew links 0.1.0"), "{what}");
+    assert!(what.contains("waits for the promotion of web"), "{what}");
+    assert_eq!(held["quiet"], true, "under twice the bound, no watch round: {held}");
+    // Past the bound: the daemon drains.
+    w.advance(2);
+    assert_eq!(w.tick_alone().await.restart, None);
+    w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
+    assert!(w.tick_alone().await.started.is_some(), "a worker still starts");
+    w.done(&w.worker_on("web", 2).await, "b", "x").await;
+    for _ in 0..3 {
+        w.advance(1);
+        assert_eq!(w.tick_alone().await.restart, None, "the promotion runs on");
+    }
+    assert!(!g.join("started").exists(), "#2's landing is not stacked while the swap drains");
+    assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "no move starts beside the promotion");
+    assert_eq!(w.recorded("Promoted"), 0, "the promotion is not cut off");
+    std::fs::write(dir.join("release"), "").unwrap();
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its steps end");
+    let swapped = tokio::time::timeout(STUCK, async {
+        loop {
+            if let Some(restart) = w.tick_alone().await.restart {
+                return restart;
+            }
+            tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its finish ends");
+        }
+    })
+    .await
+    .expect("once the promotion ended, the daemon swaps");
+    assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
+    assert_eq!(w.recorded("Promoted"), 1, "the promotion ended and was recorded before the swap");
+    assert!(!g.join("started").exists(), "no landing started meanwhile");
+}
