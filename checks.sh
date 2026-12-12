@@ -31,14 +31,12 @@ trap abort INT TERM
 
 # Each crate's source lines against its target: a trend and a source of
 # idle tasks, never a gate (docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md).
-# The domain is tested only from the outermost layer (docs/adr/0032; its
-# `[lib] test = false`): a test there is never built, yet reads as one that
-# holds the code. Its rules are tested as scenarios, like
-# crates/factorium/tests/scenarios/order.rs.
+# No crate builds unit tests (docs/adr/0032). Scenarios and the effect
+# crates' edge tests live in tests/ beside src/.
 (
     ./lines.sh
-    if grep -rnE '#\[(cfg\(test\)|test)\]' crates/domain; then
-        echo "checks.sh: a test in crates/domain never runs; move it to crates/factorium/tests/scenarios" >&2
+    if grep -rnE '#\[(cfg\(test\)|test)\]' crates/*/src; then
+        echo "checks.sh: tests under src/ never run. Move them to crates/factorium/tests/scenarios or the effect crate's tests/" >&2
         exit 1
     fi
     cargo fmt --all --check
