@@ -4,7 +4,7 @@
 use factum_core::Uuid;
 
 use super::{GivenBack, HOST, PROBES_BEFORE_REPAIR, Queue, Repair};
-use crate::settings::Settings;
+use crate::settings::{Settings, Time};
 use crate::watch::Found;
 
 /// How long a resource given back because its holder died stays a finding, ms.
@@ -43,8 +43,8 @@ impl Seen<'_> {
     }
 
     /// A named resource whose holder is gone, whose worker ended, or that it
-    /// holds past the time it declared; one down that an entry asks for
-    /// ([`Queue::asking`]) or holds; one factorium gave back, for
+    /// holds past the time it declared; one down that is wanted back
+    /// ([`Queue::wanted`]: an entry asks for it, or it is down past `down_bound`) or held; one factorium gave back, for
     /// an hour, while its worker lives and has not run on it again (the queue
     /// keeps a give-back only until then).
     pub fn resources(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
@@ -74,9 +74,10 @@ impl Seen<'_> {
                 ));
             }
         }
+        let bound = s.ms(Time::DownBound);
         for (name, d) in &q.down {
             let (waiting, held) = (q.asking(name, now).count(), q.holders(name).next().is_some());
-            if waiting == 0 && !held {
+            if !held && !q.wanted(name, d, now, bound) {
                 continue;
             }
             let declared = s.resources.get(name);
@@ -104,7 +105,7 @@ impl Seen<'_> {
                 ),
                 "nothing that asks for it starts until a tick's probe finds it up. While its repair runs, or waits for \
                  failed probes, wait for it: each tick probes it once. Held: the next tick after its holder ends \
-                 repairs it if an entry waits for it, or take the holder off (`factorium unqueue <entry>`). Repaired and still down, or no repair: bring it back by hand (its repair: `factorium \
+                 repairs it if an entry waits for it or it is down past `down_bound`, or take the holder off (`factorium unqueue <entry>`). Repaired and still down, or no repair: bring it back by hand (its repair: `factorium \
                  settings --resource <name>` shows it), read why it died, and tell the owner",
             ));
         }

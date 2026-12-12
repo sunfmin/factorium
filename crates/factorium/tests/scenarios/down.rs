@@ -3,8 +3,10 @@
 //! first sign. A resource declares a probe and a repair; each tick probes it, one down holds
 //! what asks for it, and its repair runs once three probes in a row have failed (one past its
 //! limit may be a busy host, seen 2026-12-07) while something waiting asks for it and nothing
-//! holds it. Held, doctor leaves it to the watch; with nobody asking, it stays down quietly, so
-//! the owner can turn it off.
+//! holds it. Held, doctor leaves it to the watch; with nobody asking, it stays down quietly
+//! within `down_bound`, so the owner can turn it off a while. Past the bound it is repaired and
+//! named with nobody asking: seen 2026-12-12, Docker down 17 h while idle runs and a worker's
+//! own tests, which never ask, ran against it.
 
 use std::future::Future;
 use std::path::Path;
@@ -249,6 +251,8 @@ async fn a_gate_asking_for_a_resource_down_waits_while_its_repair_runs_and_lands
     w.checkout("web").await;
     w.kit().await;
     w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
+    // Only the gate's asking repairs it here, however long the worker takes to start.
+    w.app.settings_set(Some("down_bound"), Some(1_000_000)).await.unwrap();
     let toml = format!("[gate]\nfast = \"{gate}\"\nresources = [\"docker\"]\n");
     w.land_by_hand("web", "factorium.toml", &toml);
     w.app.issue_add("web", "t1", "body", false, &[]).await.unwrap();
@@ -360,4 +364,92 @@ async fn a_resource_its_repair_leaves_down_or_that_declares_none_is_named_so_and
         std::fs::remove_file(&up).unwrap();
         std::fs::remove_file(dir.join("ran")).unwrap();
     }
+}
+
+/// Ticks a minute apart, `n` of them, none starting a repair nor making doctor name docker.
+async fn quiet_ticks(w: &World, n: usize, why: &str) {
+    for _ in 0..n {
+        assert!(!repairs(w, &w.app).await, "{why}: no repair");
+        assert!(finding(w, "resource:docker:down").await.is_none(), "{why}: no finding");
+    }
+}
+
+#[tokio::test]
+async fn a_resource_down_past_the_down_bound_with_nobody_asking_is_named_and_repaired_once() {
+    let w = World::new();
+    let dir = w.dir.join("docker");
+    declare(&w, &dir).await;
+    w.app.settings_set(Some("down_bound"), Some(600)).await.unwrap();
+    assert!(has(&w.tick_alone().await.probed, "down"));
+    quiet_ticks(&w, 9, "nobody asks, within the bound").await;
+    // Ten minutes down: doctor names it before the tick that repairs it.
+    w.advance(1);
+    let what = finding(&w, "resource:docker:down").await.expect("down past the bound: the watch's");
+    assert!(what.contains("Cannot connect to the Docker daemon"), "{what}");
+    assert!(what.contains("its repair starts at the next tick; 0 waiting for it"), "{what}");
+    assert!(has(&w.tick_alone().await.probed, "repairing"), "past the bound, nobody asking: repaired");
+    let what = finding(&w, "resource:docker:down").await.expect("still down while its repair runs");
+    assert!(what.contains("its repair runs"), "{what}");
+    std::fs::write(dir.join("go/release"), "").unwrap();
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("the repair ends");
+    let probed = ticks_until(&w, "up").await;
+    assert!(probed.iter().filter(|p| p["repairing"] == "docker").count() == 0, "once: {probed:?}");
+    assert!(finding(&w, "resource:docker:down").await.is_none());
+}
+
+#[tokio::test]
+async fn a_repair_past_the_down_bound_that_leaves_it_down_runs_once_in_the_episode() {
+    let w = World::new();
+    let dir = w.dir.join("docker");
+    std::fs::create_dir_all(&dir).unwrap();
+    let repairs_log = dir.join("repairs");
+    let repair = format!("echo ran >> {}; echo 'colima: no such VM'; exit 1", repairs_log.display());
+    let probe = format!("test -e {}/up", dir.display());
+    let docker = Resource { slots: 4, probe: Some(probe), repair: Some(repair), ..Resource::default() };
+    w.app.resource_declare("docker", Some(docker), false).await.unwrap();
+    w.app.settings_set(Some("down_bound"), Some(600)).await.unwrap();
+    assert!(has(&w.tick_alone().await.probed, "down"));
+    quiet_ticks(&w, 9, "within the bound").await;
+    assert!(repairs(&w, &w.app).await, "past the bound: repaired");
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("the repair ends");
+    for _ in 0..5 {
+        assert!(!repairs(&w, &w.app).await, "one repair in an episode");
+    }
+    let ran = std::fs::read_to_string(&repairs_log).unwrap().lines().count();
+    assert_eq!(ran, 1);
+    let what = finding(&w, "resource:docker:down").await.expect("repaired and still down: the watch's");
+    assert!(what.contains("and failed, exit 1: colima: no such VM, and it is still down"), "{what}");
+}
+
+#[tokio::test]
+async fn a_resource_down_past_the_down_bound_under_a_holder_is_not_repaired_until_it_ends() {
+    let w = World::new();
+    let dir = w.dir.join("docker");
+    declare(&w, &dir).await;
+    w.app.settings_set(Some("down_bound"), Some(600)).await.unwrap();
+    std::fs::write(dir.join("up"), "").unwrap();
+    std::fs::write(dir.join("go/release"), "").unwrap();
+    let held = w.dir.join("held");
+    let line = w.holds(&held);
+    let how = Exclusive { resources: vec!["docker".into()], ..Exclusive::default() };
+    let cli = w.run();
+    let holder = Box::pin(cli.worker_exclusive_as(None, &w.dir, &line, how));
+    let looks = async {
+        until_file(&held.join("started")).await;
+        std::fs::remove_file(dir.join("up")).unwrap();
+        assert!(has(&w.tick_alone().await.probed, "down"));
+        for _ in 0..15 {
+            assert!(!repairs(&w, &w.app).await, "held: no repair, past the bound too");
+        }
+        let what = finding(&w, "resource:docker:down").await.expect("held: the watch's");
+        assert!(what.contains("its repair waits, as `") && what.contains("0 waiting for it"), "{what}");
+        std::fs::write(held.join("release"), "").unwrap();
+        w.gone(&line).await;
+        assert!(repairs(&w, &w.app).await, "its holder gone, past the bound: repaired with nobody asking");
+        tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("the repair ends");
+        ticks_until(&w, "up").await;
+    };
+    let (ran, ()) = tokio::time::timeout(STUCK, async { tokio::join!(holder, looks) }).await.expect("it runs");
+    assert_eq!(ran.unwrap()["ok"], true);
+    assert!(dir.join("repaired").exists());
 }
