@@ -16,7 +16,7 @@ use factorium_domain::line_id;
 use factorium_domain::mutants;
 use factorium_domain::settings::Time;
 use factorium_domain::when::utc;
-use factorium_host::{Git, Said};
+use factorium_host::{Git, Slimfit, slimfit::Promotion};
 use serde_json::json;
 
 use super::{Did, Doing, Ticket};
@@ -28,7 +28,7 @@ use crate::{Answer, App, LineDir};
 pub(crate) struct Listing {
     pub(super) tip: String,
     pub(crate) dir: PathBuf,
-    pub(crate) said: Task<Said>,
+    pub(crate) said: Task<Promotion>,
 }
 
 impl App {
@@ -73,14 +73,11 @@ impl App {
         let Some(Listing { said, dir, .. }) = listed else {
             let here = self.promotion_dir(c, tip)?;
             let (host, at, target) = (self.host.clone(), here.dir.to_string_lossy().into_owned(), target.clone());
-            let said = Task::blocking(move || {
-                host.programs().run("slimfit", &["check", "--repo", &at, "--mutants", "--target", &target])
-            });
+            let said = Task::blocking(move || Slimfit(host.programs()).promotion(&at, &target));
             self.move_beside(ticket, Doing::Listing(Listing { tip: tip.into(), dir: here.dir, said }));
             return Ok(Err(Err("lists its mutants beside the ticks".into())));
         };
-        let said = said.result().await.unwrap_or_default();
-        let listed = mutants::listed(said.ok, &said.out, &said.err);
+        let listed = said.result().await.unwrap_or_else(|_| mutants::listed(false, "", ""));
         let failed = match &listed {
             Ok(_) => None,
             Err((fault, fix)) => {
