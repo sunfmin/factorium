@@ -922,7 +922,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "cef32da27182f5e457be3e6f239699596afa0c0d"
+commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -947,17 +947,21 @@ covers = [
   { action = "StackRed", file = "crates/factorium/src/line/stack.rs", function = "App::stack_pass, App::unstack" },
   { action = "StackRed", file = "crates/domain/src/stack.rs", function = "Stack::red, Unstack" },
   { action = "TellRed", file = "crates/factorium/src/line/stack.rs", function = "App::red" },
-  { action = "PromRead", file = "crates/factorium/src/line.rs", function = "App::carry, App::promote_tip (Running::take, fetch base), App::promote" },
+  { action = "PromRead", file = "crates/factorium/src/line.rs", function = "App::promote" },
+  { action = "PromRead", file = "crates/factorium/src/line/moves.rs", function = "App::carry (fetched base), Ticket::current" },
   { action = "PromRead", file = "crates/domain/src/line.rs", function = "Line::due, Line::on_tip" },
-  { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::promote_tip, App::gate_move, App::gate_finish (slow gate, red)" },
+  { action = "PromGate", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion, App::promote_gated (slow gate, red)" },
+  { action = "PromGate", file = "crates/factorium/src/line/moves.rs", function = "Ticket::step (Stage::Promote, Stage::Gating)" },
   { action = "PromPush", file = "crates/factorium/src/line.rs", function = "App::promote_gated (push_requiring), App::promotion_pushed" },
   { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Line::apply (Promoted)" },
-  { action = "CutRead", file = "crates/factorium/src/line.rs", function = "App::lines, App::runs" },
+  { action = "CutRead", file = "crates/factorium/src/line.rs", function = "App::lines" },
+  { action = "CutRead", file = "crates/factorium/src/line/moves.rs", function = "App::runs, App::carry" },
   { action = "CutRead", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base (fetch base)" },
   { action = "CutRead", file = "crates/domain/src/line.rs", function = "Line::cut" },
-  { action = "CutMake", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base, App::cut_finish" },
+  { action = "CutMake", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base, App::cut_ran, App::cut_finished, App::cut_recorded" },
+  { action = "CutMake", file = "crates/factorium/src/line/moves.rs", function = "Ticket::step (Stage::Cut, Stage::Gating, Stage::Finishing), Flight::drive (a record kept on a store failure)" },
   { action = "CutMake", file = "crates/domain/src/line.rs", function = "RecordCut" },
   { action = "Die", file = "crates/factorium/src/daemon/process.rs", function = "App::run, App::daemon_start (clear_stacks)" },
   { action = "Die", file = "crates/factorium/src/line/stack.rs", function = "App::clear_stacks" },
