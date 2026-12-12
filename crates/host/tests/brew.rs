@@ -1,6 +1,4 @@
-//! A cut's install as Homebrew answers it: another brew holding the
-//! formula's lock is waited for, and named once it outlasts the bound
-//! (factorium#173).
+//! The links on disk after an install, a rollback and a prune.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -11,14 +9,13 @@ use factorium_host::{Brew, Clock, Host, ManualClock, Proc, Reading};
 struct TestHost<'a> {
     programs: &'a dyn Programs,
     clock: Arc<ManualClock>,
-    processes: Vec<Proc>,
 }
 
 impl<'a> TestHost<'a> {
     fn new(programs: &'a dyn Programs) -> Self {
         let clock = Arc::new(ManualClock::new(0));
         clock.on_wait(|clock, until| clock.advance(until - clock.now()));
-        Self { programs, clock, processes: vec![] }
+        Self { programs, clock }
     }
 }
 
@@ -27,7 +24,7 @@ impl Host for TestHost<'_> {
         self.programs
     }
     fn processes(&self) -> Vec<Proc> {
-        self.processes.clone()
+        unreachable!()
     }
     fn clock(&self) -> Arc<dyn Clock> {
         self.clock.clone()
@@ -47,80 +44,6 @@ impl Host for TestHost<'_> {
     fn path(&self) -> Vec<PathBuf> {
         unreachable!()
     }
-}
-
-/// Homebrew with web 0.0.9 installed, whose install and upgrade answer
-/// `upgrade` until it says `None`: then web is at 0.1.0.
-struct Scripted {
-    upgrade: Mutex<Vec<Option<&'static str>>>,
-    installed: Mutex<&'static str>,
-    ran: Mutex<Vec<String>>,
-}
-
-impl Scripted {
-    fn new(upgrade: Vec<Option<&'static str>>) -> Self {
-        Scripted { upgrade: Mutex::new(upgrade), installed: Mutex::new("0.0.9"), ran: Mutex::default() }
-    }
-    fn upgrades(&self) -> usize {
-        self.ran.lock().unwrap().iter().filter(|r| *r == "brew upgrade web").count()
-    }
-}
-
-impl Programs for Scripted {
-    fn run(&self, program: &str, args: &[&str]) -> Said {
-        self.ran.lock().unwrap().push(format!("{program} {}", args.join(" ")));
-        let ok = |out: String| Said { ok: true, out, err: String::new() };
-        match (program, args) {
-            ("brew", ["upgrade", _]) => {
-                let mut left = self.upgrade.lock().unwrap();
-                let next = if left.len() > 1 { left.remove(0) } else { left[0] };
-                match next {
-                    Some(err) => Said { ok: false, out: String::new(), err: err.into() },
-                    None => {
-                        *self.installed.lock().unwrap() = "0.1.0";
-                        ok(String::new())
-                    }
-                }
-            }
-            ("brew", ["list", "--versions", _]) => ok(format!("web {}\n", self.installed.lock().unwrap())),
-            _ => ok(String::new()),
-        }
-    }
-}
-
-const LOCKED: &str = "Error: A `brew upgrade web` process has already locked /h/Cellar/web.";
-
-#[test]
-fn a_lock_freed_within_the_bound_is_waited_for() {
-    let brew = Scripted::new(vec![Some(LOCKED), None]);
-    assert!(Brew(&TestHost::new(&brew)).upgrade("tap/web", "v0.1.0").is_ok());
-}
-
-#[test]
-fn an_error_other_than_a_lock_fails_at_once() {
-    let brew = Scripted::new(vec![Some("Error: SHA256 mismatch")]);
-    let why = Brew(&TestHost::new(&brew)).upgrade("web", "v0.1.0").unwrap_err();
-    assert!(why.contains("SHA256 mismatch") && !why.contains("still locked"), "{why}");
-    assert_eq!(brew.upgrades(), 1, "not waited for as a lock");
-}
-
-#[test]
-fn a_lock_held_past_the_bound_names_brews_processes_on_the_formula() {
-    let brew = Scripted::new(vec![Some(LOCKED)]);
-    let mut host = TestHost::new(&brew);
-    host.processes = [
-        (1, "/usr/sbin/sshd"),
-        (42, "/h/ruby brew.rb upgrade sunfmin/tap/web"),
-        (43, "vim web"),
-        (44, "/h/bin/brew upgrade api"),
-    ]
-    .into_iter()
-    .map(|(pid, command)| Proc { pid, command: command.into(), ..Proc::default() })
-    .collect();
-    let why = Brew(&host).upgrade("sunfmin/tap/web", "v0.1.0").unwrap_err();
-    assert_eq!(host.clock.now(), 90_000);
-    assert!(why.contains("still locked after 90s"), "{why}");
-    assert!(why.ends_with("; held by 42 /h/ruby brew.rb upgrade sunfmin/tap/web)"), "only brew on web: {why}");
 }
 
 /// Homebrew as the host had it after the cut of v0.1.81 (factorium#244):

@@ -19,6 +19,8 @@ use super::{During, FakeHost, StandIn};
 pub struct FakeRolesmith {
     /// Before the next doctor or install answers.
     pub during: During,
+    /// A doctor that exits before printing JSON, with just this stderr.
+    pub doctor_error: Option<String>,
     /// Each project's directory → what its roles lack, as `doctor` lists
     /// each under `error.missing` (`kind`, `name`, `reason`, `fix`).
     pub lacks: BTreeMap<String, Vec<Value>>,
@@ -70,6 +72,11 @@ impl FakeRolesmith {
             ["tool", "install", "--project", dir, "--json"] => ("install", *dir),
             _ => return refused(format!("no stand-in for {args:?}"), None),
         };
+        if verb == "doctor"
+            && let Some(err) = &self.doctor_error
+        {
+            return Said { ok: false, out: String::new(), err: err.clone() };
+        }
         if !Path::new(dir).join("rolesmith.toml").is_file() {
             let message = format!(
                 "{dir} has no rolesmith.toml: it records no roles; `rolesmith use <role> --into <target> --project {dir}` records one"

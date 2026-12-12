@@ -6,10 +6,11 @@ use factorium_host::reading::Ticks;
 
 #[test]
 fn no_tick_between_two_samples_is_not_read_as_idle() {
-    let at = |busy, total| Ticks { busy, total };
-    assert_eq!(at(70, 100).busy_since(at(70, 100)), None, "no tick between them");
-    assert_eq!(at(70, 110).busy_since(at(70, 100)), Some(0), "10 ticks, every one idle");
-    assert_eq!(at(79, 112).busy_since(at(70, 100)), Some(75), "9 of 12 ticks busy");
+    let at = Ticks::read().expect("the host's ticks");
+    assert_eq!(at.busy_since(at), None, "no tick between them");
+    let later = |busy, total| Ticks { busy: at.busy + busy, total: at.total + total };
+    assert_eq!(later(0, 10).busy_since(at), Some(0), "10 ticks, every one idle");
+    assert_eq!(later(9, 12).busy_since(at), Some(75), "9 of 12 ticks busy");
 }
 
 /// A fresh process (`doctor`) reads over 300 ms: the host's ticks must move

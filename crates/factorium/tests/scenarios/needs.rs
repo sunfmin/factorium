@@ -219,3 +219,26 @@ async fn an_install_that_gives_the_program_leaves_only_the_entry_lacking_and_no_
     let what = found["what"].as_str().unwrap();
     assert!(what.ends_with("so no worker starts with it: entry `apple-id` (no optokens Secret)"), "{what}");
 }
+
+/// When rolesmith cannot even list what is missing, the watch still sees
+/// why the worker could not start.
+#[tokio::test]
+async fn a_role_check_that_exits_without_json_reports_its_error_or_its_silence() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let dir = role(&w, "ios", true);
+    let on = On { role: Some(dir.clone()), account: None, model: None };
+    w.app.issue_add_on("web", "One", "body", None, &[], on).await.unwrap();
+    let finding = format!("role:{dir}");
+    for (err, why) in [
+        ("rolesmith: No such file or directory\n", "rolesmith: No such file or directory"),
+        (" ", "rolesmith: it failed and said nothing"),
+    ] {
+        w.host.programs.rolesmith.lock().unwrap().doctor_error = Some(err.into());
+        assert_eq!(started(&tick_checking(&w).await), None);
+        assert_eq!(started(&tick_checking(&w).await), None);
+        let found = w.finding(&finding).await.unwrap();
+        assert!(found["what"].as_str().unwrap().ends_with(why), "{found}");
+    }
+}
