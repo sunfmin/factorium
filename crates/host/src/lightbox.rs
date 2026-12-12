@@ -21,6 +21,7 @@ const LIMIT: Duration = Duration::from_secs(10);
 pub struct Lightbox<'a>(pub &'a dyn Programs);
 
 /// Why lightbox gave no answer.
+#[derive(serde::Serialize)]
 pub enum Unread {
     /// It is not on PATH.
     Missing,

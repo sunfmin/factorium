@@ -22,15 +22,30 @@ const KEEP_KEG: [(&str, &str); 1] = [("HOMEBREW_NO_INSTALL_CLEANUP", "1")];
 /// Homebrew, reached through the programs the host runs.
 pub struct Brew<'a>(pub &'a dyn Host);
 
+/// One install step, after the taps have been updated.
+pub enum Action {
+    Install,
+    Upgrade,
+}
+
 impl Brew<'_> {
     fn brew(&self, args: &[&str]) -> Result<String, String> {
         self.0.programs().run("brew", args).result("brew", args)
     }
 
     /// `brew <verb> <formula>`, an install or upgrade, keeping the keg before.
-    fn install(&self, verb: &str, formula: &str) -> Result<String, String> {
+    pub fn install(&self, action: Action, formula: &str) -> Result<String, String> {
+        let verb = match action {
+            Action::Install => "install",
+            Action::Upgrade => "upgrade",
+        };
         let args = [verb, formula];
         self.0.programs().run_env("brew", &args, &KEEP_KEG).result("brew", &args)
+    }
+
+    // The first cut installs it: `brew upgrade` refuses a formula not installed.
+    fn install_newest(&self, formula: &str) -> Result<String, String> {
+        self.install(if self.installed(formula) { Action::Upgrade } else { Action::Install }, formula)
     }
 
     /// Installs or upgrades `formula` to `version` (a tag such as `v0.1.1`);
@@ -41,11 +56,7 @@ impl Brew<'_> {
     pub fn upgrade(&self, formula: &str, version: &str) -> Result<String, String> {
         let upgrade = || {
             let _ = self.brew(&["update", "--quiet"]);
-            // The first cut installs it: `brew upgrade` refuses a formula not installed.
-            if !self.installed(formula) {
-                return self.install("install", formula);
-            }
-            self.install("upgrade", formula)
+            self.install_newest(formula)
         };
         // `brew update` may see the tap seconds before its new formula; then
         // the upgrade has nothing to do and succeeds. Wait, backing off, up
@@ -89,7 +100,7 @@ impl Brew<'_> {
         self.brew(&["update", "--quiet"])?;
         let mut said = Vec::with_capacity(formulae.len());
         for formula in formulae {
-            said.push(self.install(if self.installed(formula) { "upgrade" } else { "install" }, formula)?);
+            said.push(self.install_newest(formula)?);
         }
         Ok(said.join(""))
     }

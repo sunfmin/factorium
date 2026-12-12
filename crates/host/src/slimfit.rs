@@ -12,11 +12,8 @@ pub struct Slimfit<'a>(pub &'a dyn Programs);
 pub type Promotion = Result<Value, (String, Option<String>)>;
 
 fn check<'a>(repo: &'a str, target: Option<&'a str>) -> Vec<&'a str> {
-    let mut args = vec!["check", "--repo", repo, "--mutants"];
-    if let Some(t) = target {
-        args.extend(["--target", t]);
-    }
-    args
+    let on = target.into_iter().flat_map(|t| ["--target", t]);
+    ["check", "--repo", repo, "--mutants"].into_iter().chain(on).collect()
 }
 
 impl Slimfit<'_> {

@@ -218,6 +218,8 @@ pub struct FakeStablehand {
     /// Each account a session met the limit of → until when (ms); `None`:
     /// until its next reading.
     pub limits: BTreeMap<String, Option<i64>>,
+    /// The time and window of each limit reported by a session.
+    reported: BTreeMap<String, (String, Option<String>)>,
     /// A fault every command answers, as stablehand does one it cannot read
     /// its books through (`fault`, exit 1).
     pub fault: Option<String>,
@@ -452,6 +454,7 @@ impl FakeStablehand {
                 self.limits.insert(name.to_string(), resets);
                 let at = factorium_domain::when::utc(now);
                 let window = flag("--window");
+                self.reported.insert(name.to_string(), (at.clone(), window.map(String::from)));
                 ok(
                     json!({ "limit": { "account": name, "at": at, "window": window, "resets_at": resets.map(factorium_domain::when::utc) } }),
                 )
@@ -496,11 +499,19 @@ impl FakeStablehand {
                     .filter(|(n, _)| only.is_none_or(|o| o == n))
                     .map(|(n, a)| {
                         let limit = self.limits.get(n).filter(|l| l.is_none_or(|t| t > now));
-                        let limit = limit.map(|l| json!({ "resets_at": l.map(factorium_domain::when::utc), "window": null }));
+                        let limit = limit.map(|l| {
+                            let (at, window) = self.reported.get(n).cloned().unwrap_or_default();
+                            json!({ "at": at, "resets_at": l.map(factorium_domain::when::utc), "window": window })
+                        });
                         // Stablehand: used up under a limit, else unknown with no fresh reading,
                         // and the stand-in keeps none.
                         let pace = if limit.is_some() { "used_up" } else { "unknown" };
-                        json!({ "name": n, "engine": a.engine, "off": a.off, "pace": pace, "limit": limit, "windows": [], "balances": [] })
+                        json!({
+                            "name": n, "engine": a.engine, "off": a.off, "pace": pace, "limit": limit,
+                            "windows": [], "balances": [], "copy_of": null, "failed": null, "reading": "none",
+                            "read_age": null, "read_at": null, "read_by": null, "read_next": null,
+                            "refused": false, "tried_at": null
+                        })
                     })
                     .collect();
                 ok(json!({ "accounts": accounts }))
@@ -616,7 +627,18 @@ impl FakeStablehand {
                     return Said { ok: true, out: out.to_string(), err: String::new() };
                 };
                 let until = until.map(factorium_domain::when::utc);
-                why.push(json!({ "engine": engine, "model": model, "account": name, "reason": reason, "why": format!("{name}: {reason}"), "until": until }));
+                let message = match (reason, &a.home) {
+                    ("elsewhere", _) => format!("its login is bound to {}, not {machine}", a.machine.as_ref().unwrap()),
+                    ("not_logged_in", Some(home)) if engine == "codex" => {
+                        format!("not logged in: log it in with `CODEX_HOME={home} codex login` on {machine}")
+                    }
+                    ("limit", _) => format!(
+                        "a session met the account's limit: it lifts at {}",
+                        until.as_deref().unwrap_or("its next reading")
+                    ),
+                    _ => format!("{name}: {reason}"),
+                };
+                why.push(json!({ "engine": engine, "model": model, "account": name, "reason": reason, "why": message, "until": until }));
             }
         }
         let until = why.iter().filter_map(|u| u["until"].as_str().map(String::from)).min();
