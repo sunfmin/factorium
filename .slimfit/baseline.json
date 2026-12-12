@@ -914,6 +914,15 @@
       "function": "Stale::run_within",
       "hash": "841493ff65d57e29",
       "reason": "Programs' default run_within and run_session answer at once by run: only stand-ins that hold no answer up use them (the host's System overrides both), so a test could reach them only through a stand-in in the host crate's tests, which hold only the real program's edge (ADR 0032)"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/host/src/lib.rs",
+      "start": 137,
+      "end": 139,
+      "function": "Machine::path",
+      "hash": "0a3efac67acf6511",
+      "reason": "Only the real host runs it, reading its own PATH; every scenario drives a stand-in host, so a fast test could only run it against the test process's PATH, not assert what it decides"
     }
   ],
   "kept_mutants": [
