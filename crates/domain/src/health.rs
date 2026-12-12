@@ -11,7 +11,7 @@ use factum_core::{Event, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{Setting, Settings, Time};
-use crate::worker::{Limit, Status, Worker, WorkerEvent, Workers};
+use crate::worker::{Behind, Limit, Status, Waiting, Worker, WorkerEvent, Workers};
 use crate::{command, no};
 
 /// What one session's processes held at one reading.
@@ -112,11 +112,11 @@ command!(Observe, "worker.observe", Workers, Observation, |p| p.worker, |s, p, n
     if s.started.is_none() {
         return no("no_worker", "no such worker");
     }
-    Ok(match s.status {
-        Status::Ended => Vec::new(),
-        Status::Waiting if s.parked => Vec::new(),
-        Status::Waiting => spent(s, &p.sight, now.0).unwrap_or_default(),
-        _ => judge(s, p, now.0),
+    Ok(match s.wait {
+        _ if s.status == Status::Ended => Vec::new(),
+        Waiting::Parked(Behind::Watch) | Waiting::Limited { .. } => Vec::new(),
+        Waiting::Watch => spent(s, &p.sight, now.0).unwrap_or_default(),
+        Waiting::None | Waiting::Declared(_) | Waiting::Parked(_) => judge(s, p, now.0),
     })
 });
 
@@ -217,7 +217,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
     {
         let idle_since = at.map_or(w.since, |t| t.max(w.since));
         let idle_since = freed_at.map_or(idle_since, |t| t.max(idle_since));
-        let declared = w.declared.as_ref();
+        let declared = w.wait.declared();
         if w.status == Status::Working
             && now - idle_since > s.ms(Time::SilentBound)
             && declared.is_none_or(|d| now > d.until)

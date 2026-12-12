@@ -40,7 +40,7 @@ impl App {
         // What PATH finds, the workers' and the hooks' alike, is this link: gone, it is due now.
         let gone = !link.exists();
         let waiting = self.moves_run() || last.is_some_and(|u| self.now() - u.at < settings.ms(Time::UpgradeEvery));
-        if !gone && waiting && !stale {
+        if !gone && !stale && waiting {
             return Ok(None);
         }
         let own_due = gone || !self.cuts(checkouts, &formula);

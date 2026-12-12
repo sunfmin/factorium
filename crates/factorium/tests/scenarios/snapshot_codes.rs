@@ -127,3 +127,32 @@ fn each_aggregate_s_snapshot_code_changes_with_its_state_s_shape() {
     let misfits: Vec<String> = checked.into_iter().filter_map(|(_, m)| m).collect();
     assert!(misfits.is_empty(), "\n{}\n", misfits.join("\n"));
 }
+
+/// Old worker snapshots spell both parks as `parked`. The last limit
+/// remains after its reset, including through later waits for the watch.
+#[test]
+fn worker_snapshots_keep_the_wait_and_where_a_comment_goes() {
+    use outbox::Sender;
+    use worker::{Behind, Declared, Limit, Route, Waiting, Worker, WorkerEvent::*, Workers};
+
+    let mut w = Worker::default();
+    let d = Declared { why: "download".into(), at: 1, until: 100 };
+    let l = Limit { said: "quota".into(), at: 3, until: 30 };
+    for (event, wait, route) in [
+        (WaitDeclared(d.clone()), Waiting::Declared(d.clone()), Route::Session),
+        (WorkerParked, Waiting::Parked(Behind::Declared(d.clone())), Route::Session),
+        (WorkerUnparked, Waiting::Declared(d), Route::Session),
+        (WorkerLimited(l), Waiting::Limited { until: 30 }, Route::Held),
+        (WorkerResumed { at: 30 }, Waiting::None, Route::Session),
+        (WorkerWaits { why: "stuck".into(), at: 31 }, Waiting::Watch, Route::Watch),
+        (ParkedBehind { why: "dependency".into() }, Waiting::Parked(Behind::Watch), Route::Watch),
+        (WorkerResumed { at: 32 }, Waiting::Parked(Behind::Active), Route::Session),
+    ] {
+        Workers::evolve(&mut w, event);
+        assert_eq!(w.wait, wait);
+        let read: Worker = serde_json::from_value(json!(&w)).unwrap();
+        assert_eq!(read, w);
+        assert_eq!(read.wait.route(Sender::Comment), route);
+        assert_eq!(read.wait.route(Sender::Body), if route == Route::Watch { Route::Brief } else { route });
+    }
+}

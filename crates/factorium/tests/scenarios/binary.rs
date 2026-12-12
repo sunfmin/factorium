@@ -1555,7 +1555,7 @@ fn no_daemon_running_is_doctor_s_first_finding_and_commands_say_so() {
 /// installing it again.
 #[test]
 fn no_daemon_with_the_service_loaded_says_read_launchd_s_last_exit() {
-    use factorium_domain::doctor::no_daemon;
+    use factorium_domain::daemon::no_daemon;
     let found = no_daemon("none runs", Some("gui/501/factorium"), "daemon.log");
     assert_eq!(found.key, "daemon:none");
     assert!(found.fix.contains("`launchctl print gui/501/factorium`"), "{}", found.fix);

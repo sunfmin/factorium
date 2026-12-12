@@ -25,7 +25,7 @@ tick's module.
   what binary to run next. Nothing in it knows of the pid file, its lock
   or the exec.
 - `daemon/process.rs` is the process: `daemon_start`, `run`, `stop`,
-  `daemon_down`, `daemon_pid`, `doctor_here` and `handed_lock`. The lock
+  `daemon_down`, `daemon_pid`, `daemon_absent` and `handed_lock`. The lock
   descriptor's variable, the exec, the ticked file and the stop poll are
   private to it. It drives the tick only through `tick` and `after`.
 

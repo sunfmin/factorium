@@ -218,3 +218,29 @@ async fn a_cut_finishing_past_its_bound_is_in_flight_for_doctor_and_no_uncut_fin
     assert!(tick_quick(&w).await.lines.iter().any(|l| l["cut"] == "web"), "the tick after records the cut");
     assert_eq!(moving(&w).await, []);
 }
+
+#[tokio::test]
+async fn a_pushed_promotion_keeps_its_lock_and_result_until_the_store_takes_it() {
+    let w = World::new();
+    w.two_at_work().await;
+    let landed = w.lands("web", 1, "a").await;
+    let hold = w.dir.join("push");
+    pushes_held(&w, &hold);
+    w.advance(61);
+    w.ticks_to(&hold.join("started")).await;
+    std::fs::write(hold.join("release"), "").unwrap();
+    bounded("the push ending", w.app.held_ended()).await;
+    assert_eq!(w.remote_tip("web", "main"), landed.commit);
+    w.migrate(
+        "CREATE TRIGGER fail_promotion BEFORE INSERT ON events WHEN NEW.kind = 'Promoted' \
+         BEGIN SELECT RAISE(ABORT, 'store busy'); END;",
+    );
+    assert_eq!(w.app.tick().await.unwrap_err().code, "store");
+    assert_eq!(w.recorded("Promoted"), 0);
+    assert_eq!(moving(&w).await, [("promote".into(), "pushing".into())]);
+    w.migrate("DROP TRIGGER fail_promotion;");
+    let t = w.tick_alone().await;
+    assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == landed.commit), "{:?}", t.lines);
+    assert_eq!(w.recorded("Promoted"), 1);
+    assert!(moving(&w).await.is_empty());
+}

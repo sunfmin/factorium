@@ -44,8 +44,6 @@ pub struct FakeBrew {
     pub locked: u32,
     /// The other brew installs the tap's version while it holds the lock.
     pub holder_installs: bool,
-    /// What `ps -Ao pid=,command=` prints.
-    pub ps: String,
     /// What installs and upgrades fail with, if they fail as no lock does.
     pub refuses: Option<String>,
     /// Install and upgrade leave PATH's `bin/<name>` on the keg before, and
@@ -960,8 +958,6 @@ pub struct FakeHost {
     bootstrap_refused: Mutex<bool>,
     /// Every program run, as `program args…`, oldest first.
     pub ran: Mutex<Vec<String>>,
-    /// Runs, once, on the next `sleep`: what happens while the app waits.
-    pub while_sleeping: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Runs, once, as the next command is submitted, before it is decided:
     /// what another process records between an app's read and its write.
     pub while_submitting: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -988,7 +984,7 @@ impl FakeHost {
     pub fn at(root: &Path, clock: Arc<ManualClock>, reading: Reading) -> FakeHost {
         make_home(root);
         let (backend, brew, procs, reading_procs) = Default::default();
-        let (stablehand, slimfit, missing, service, ran, while_sleeping, gone) = Default::default();
+        let (stablehand, slimfit, missing, service, ran, gone) = Default::default();
         let (while_listing, while_submitting) = Default::default();
         let (lingers, dropping, rolesmith, slimfit_function_refused) = Default::default();
         let (bootstrap_refused, lark, while_upgrading, while_rolesmith) = Default::default();
@@ -1016,7 +1012,6 @@ impl FakeHost {
             dropping,
             bootstrap_refused,
             ran,
-            while_sleeping,
             while_submitting,
             gone,
             lark,
@@ -1086,7 +1081,7 @@ impl Programs for FakeHost {
             return Said { ok: false, out: String::new(), err: format!("{program}: not found") };
         }
         match program {
-            "factorium-orca" | "factorium-rex" => self.backend.answer(&self.root, args, self.clock.now()),
+            "factorium-orca" | "factorium-rex" => self.backend.answer(&self.root, args, &*self.clock),
             "brew" => {
                 let during = (args.first() == Some(&"upgrade")).then(|| self.while_upgrading.lock().unwrap().take());
                 if let Some(during) = during.flatten() {
@@ -1131,14 +1126,7 @@ impl Programs for FakeHost {
                 said
             }
             "lightbox" => self.lightbox.lock().unwrap().answer(args),
-            "ps" => Said { ok: true, out: self.brew.lock().unwrap().ps.clone(), err: String::new() },
             "log" => super::log::answer(&self.log.lock().unwrap(), *self.log_refused.lock().unwrap(), args),
-            "sleep" => {
-                if let Some(then) = self.while_sleeping.lock().unwrap().take() {
-                    then();
-                }
-                Said { ok: true, ..Default::default() }
-            }
             "launchctl" => {
                 // As launchd: this user's domains, an agent by the label its
                 // file names; `user/<uid>` takes only a Background job.

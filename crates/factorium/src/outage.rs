@@ -4,13 +4,12 @@
 //! session directly, as [`Outage`] decides, and keeps the outage there too.
 //! Doctor that cannot read the store says so as its one finding.
 
-use factorium_domain::outage::{self, Outage, Reach};
+use factorium_domain::outage::{Outage, Reach};
 use factorium_domain::watch::Watch;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::json;
 
-use crate::{Answer, App, Refusal};
+use crate::{App, Refusal};
 
 impl App {
     /// After a look that read the store through: where the watch's session
@@ -60,18 +59,6 @@ impl App {
         self.up(&s).map_err(|r| r.to_string())?;
         let text = o.brief(env!("CARGO_PKG_VERSION"), &self.data().root().display().to_string());
         self.host.backend(s.backend()).deliver(s.terminal(), &text, None).map(drop)
-    }
-
-    /// `factorium doctor`: what [`App::doctor_view`] answers, or, when the
-    /// store cannot be read, that as its one finding (`unreadable`).
-    pub async fn doctor(&self) -> Answer {
-        match self.doctor_view().await {
-            Err(r) if r.code == "store" => {
-                let found = outage::finding(&r.message, &self.data().root().display().to_string());
-                Ok(json!({ "findings": [found], "unreadable": r.to_string() }))
-            }
-            other => other,
-        }
     }
 }
 

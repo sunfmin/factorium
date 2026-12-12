@@ -39,6 +39,32 @@ async fn shown(w: &World, n: u64) -> Value {
     w.app.issue_show("web", n).await.unwrap()
 }
 
+/// By hand the promotion waits for the listing, then goes on even when the range owes a record.
+#[tokio::test]
+async fn promote_by_hand_lists_the_range_and_goes_on_past_what_it_owes() {
+    let w = World::new();
+    w.two_at_work().await;
+    let main = w.remote_tip("web", "main");
+    w.host.slimfit.lock().unwrap().insert("check".into(), listing(&main, 3, &[]));
+    w.done(&w.worker_on("web", 1).await, "slimfit.toml", HELD).await;
+    let tip = w.tick().await.landed[0]["commit"].clone();
+    let (hook, starts, end) = paused();
+    *w.host.while_listing.lock().unwrap() = Some(hook);
+    let listing = async {
+        bounded("the manual listing starting", starts).await.unwrap();
+        let doctor = w.doctor().await;
+        assert_eq!(doctor["moving"][0]["phase"], "listing");
+        assert_eq!(w.remote_tip("web", "main"), main);
+        end.send(()).unwrap();
+    };
+    let cli = w.run();
+    let (answer, ()) = tokio::join!(cli.promote("web"), listing);
+    assert_eq!(answer.unwrap()["tip"], tip);
+    assert_eq!(w.remote_tip("web", "main"), tip);
+    assert!(w.app.issue_show("web", 3).await.is_err());
+    assert_eq!(w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants --target origin/main")).count(), 1);
+}
+
 #[tokio::test]
 async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes_a_tip_that_holds_the_record() {
     let w = World::new();
@@ -190,9 +216,18 @@ async fn past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_
         assert_eq!(w.remote_tip("web", "main"), main, "{how}");
         if how == "past the bound" {
             assert!(t.started.is_some(), "its worker started: {t:?}");
+            // The promotion is overdue before the mutants wait ends. The same
+            // deadline removes the wait from doctor and makes the stall visible.
+            w.app.settings_set(Some("promotion_bound"), Some(1200)).await.unwrap();
             w.advance(29);
             assert!(w.tick().await.lines.is_empty(), "within mutants_bound it waits");
+            let before = w.doctor().await;
+            assert_eq!(before["mutants"][0]["left_s"], 60);
+            assert!(!crate::fixture::finding_keys(&before).iter().any(|k| k == "unpromoted:web"));
             w.advance(1);
+            let due = w.doctor().await;
+            assert_eq!(due["mutants"], json!([]));
+            assert!(crate::fixture::finding_keys(&due).iter().any(|k| k == "unpromoted:web"));
         }
         let t = w.tick().await;
         assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{how}: {:?}", t.lines);
@@ -416,4 +451,20 @@ fn a_failed_listing_keeps_slimfits_fault_and_fix_else_the_end_of_its_output() {
     let listing = r#"{"landing": {}}"#;
     assert_eq!(listed(true, listing, "").unwrap()["landing"], json!({}));
     assert_eq!(listed(false, listing, ""), Err((format!("it failed: {listing}"), None)), "it failed: no listing");
+}
+
+#[tokio::test]
+async fn a_listing_of_an_old_tip_cannot_file_for_the_new_one() {
+    let w = World::new();
+    let main = held(&w).await;
+    w.gated().await;
+    w.until_landed().await;
+    bounded("the old listing", w.app.held_ended()).await;
+    w.push_by_hand("web", "proving", "new", "new tip");
+    let tip = w.remote_tip("web", "proving");
+    w.host.slimfit.lock().unwrap().insert("check".into(), listing(&main, 0, &[]));
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == tip), "{:?}", t.lines);
+    assert!(w.app.issue_show("web", 2).await.is_err());
+    assert_eq!(w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count(), 2);
 }

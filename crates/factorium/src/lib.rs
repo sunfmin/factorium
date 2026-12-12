@@ -10,6 +10,7 @@ mod beside;
 mod changes;
 mod daemon;
 mod data;
+mod decided;
 mod doctor;
 mod duplicates;
 mod feishu;
@@ -39,6 +40,7 @@ mod spent;
 mod swap;
 mod told;
 mod upgrade;
+mod waiting;
 mod watch;
 mod work;
 mod workdir;
@@ -61,6 +63,7 @@ use serde::de::DeserializeOwned;
 pub use apart::Apart;
 pub use daemon::{Tick, handed_lock};
 pub use data::{Data, LineDir};
+pub use doctor::Audience;
 pub use duplicates::Distinct;
 pub use factorium_domain::goal::Part;
 pub use factorium_host as host;
@@ -299,10 +302,10 @@ struct Memory {
     /// branch head then, not checked again until one of them moves (factorium#307). An entry
     /// is never wrong, so none is taken out: one per worker that waited, in this process.
     merges: std::collections::BTreeMap<Uuid, (String, String)>,
-    /// Each checkout's proving tip whose mutants' listing a promotion went on past: slimfit found
+    /// Each checkout's range whose mutants' listing a promotion went on past: slimfit found
     /// it owes no record, or its listing failed. A promotion waiting its turn does not list the
     /// same tip again.
-    listed: std::collections::BTreeMap<String, String>,
+    listed: std::collections::BTreeMap<String, (String, String)>,
     /// Each checkout whose fetch by the lines' pass failed, and why: its moves that read a tip
     /// are refused so.
     unfetched: std::collections::BTreeMap<String, String>,

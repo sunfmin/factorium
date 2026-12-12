@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 
-use factorium::host::Said;
+use factorium::host::{Clock, Said};
 use serde_json::{Value, json};
 
 use super::{flag, git_of};
@@ -135,8 +135,14 @@ pub struct FakeBackend {
     /// While set, this runs with the path when a worktree is asked to be shown as a name,
     /// before it is: what a tick sees in that time.
     pub while_naming: Mutex<Option<Closing>>,
-    /// While held, the number of deliveries waiting for their window to close.
-    typing_held: Mutex<Option<usize>>,
+    /// While set, a delivery that starts no turn (to a busy agent, one the backend does not
+    /// see, or one in a dialog) takes this many ms before it answers, as a real one watches its
+    /// whole window for a turn that does not start; deliveries to other terminals are not
+    /// held up by it.
+    pub window_ms: Mutex<Option<u64>>,
+    /// While set, such a delivery waits until it is cleared ([`FakeBackend::hold_typing`]):
+    /// the window held open for as long as a test needs, however slow the host.
+    typing_held: Mutex<bool>,
     typing_released: Condvar,
     /// How many times it was asked to list its worktrees (`worktree list`).
     pub lists: std::sync::atomic::AtomicUsize,
@@ -145,16 +151,9 @@ pub struct FakeBackend {
 /// Typing held by [`FakeBackend::hold_typing`], until this is dropped.
 pub struct TypingHeld<'a>(&'a FakeBackend);
 
-impl TypingHeld<'_> {
-    /// Deliveries that reached the backend before any of them could return.
-    pub fn waiting(&self) -> usize {
-        self.0.typing_held.lock().unwrap().unwrap()
-    }
-}
-
 impl Drop for TypingHeld<'_> {
     fn drop(&mut self) {
-        *self.0.typing_held.lock().unwrap() = None;
+        *self.0.typing_held.lock().unwrap() = false;
         self.0.typing_released.notify_all();
     }
 }
@@ -197,7 +196,7 @@ impl FakeBackend {
     /// Holds every delivery that starts no turn until the guard it answers is dropped: a test
     /// that fails while it holds releases it as it unwinds, and ends rather than hangs.
     pub fn hold_typing(&self) -> TypingHeld<'_> {
-        *self.typing_held.lock().unwrap() = Some(0);
+        *self.typing_held.lock().unwrap() = true;
         TypingHeld(self)
     }
 
@@ -209,7 +208,7 @@ impl FakeBackend {
         self.terminals.lock().unwrap().get(flag(args, "--handle"))?.reads_take
     }
 
-    pub(super) fn answer(&self, root: &Path, args: &[&str], now_ms: i64) -> Said {
+    pub(super) fn answer(&self, root: &Path, args: &[&str], clock: &dyn Clock) -> Said {
         if let Some(why) = &*self.down.lock().unwrap() {
             return Said { ok: false, out: String::new(), err: why.clone() };
         }
@@ -270,12 +269,13 @@ impl FakeBackend {
             },
             ["terminal", "send"] => {
                 during(&self.while_sending, flag(args, "--text"));
-                self.typed(flag(args, "--handle"), flag(args, "--text"), true, now_ms).map_or_else(refused, |_| done())
+                self.typed(flag(args, "--handle"), flag(args, "--text"), true, clock.now())
+                    .map_or_else(refused, |_| done())
             }
-            ["terminal", "press"] => {
-                self.typed(flag(args, "--handle"), flag(args, "--key"), false, now_ms).map_or_else(refused, |_| done())
-            }
-            ["terminal", "deliver"] => self.deliver(args, now_ms),
+            ["terminal", "press"] => self
+                .typed(flag(args, "--handle"), flag(args, "--key"), false, clock.now())
+                .map_or_else(refused, |_| done()),
+            ["terminal", "deliver"] => self.deliver(args, clock),
             ["terminal", "screen"] => {
                 if let Some(takes) = self.read_takes(args) {
                     std::thread::sleep(takes);
@@ -391,10 +391,10 @@ impl FakeBackend {
 
     /// `--interrupt` typed first, if given, then `--text` with Enter: `submitted` when the
     /// agent starts a turn on it, else `queued`, once the window it is watched for passes.
-    fn deliver(&self, args: &[&str], now_ms: i64) -> Said {
+    fn deliver(&self, args: &[&str], clock: &dyn Clock) -> Said {
         let (handle, text) = (flag(args, "--handle"), flag(args, "--text"));
         if args.contains(&"--interrupt")
-            && let Err(e) = self.typed(handle, flag(args, "--interrupt"), false, now_ms)
+            && let Err(e) = self.typed(handle, flag(args, "--interrupt"), false, clock.now())
         {
             return refused(e);
         }
@@ -402,13 +402,14 @@ impl FakeBackend {
         // Outside every lock: one terminal's window holds no other's typing.
         let no_turn = self.terminals.lock().unwrap().get(handle).is_some_and(|t| t.busy || t.unobserved || t.dialog);
         if no_turn {
-            let mut held = self.typing_held.lock().unwrap();
-            if let Some(waiting) = held.as_mut() {
-                *waiting += 1;
-                drop(self.typing_released.wait_while(held, |n| n.is_some()).unwrap());
+            let window = *self.window_ms.lock().unwrap();
+            if let Some(takes) = window {
+                clock.wait(takes);
             }
+            let held = self.typing_held.lock().unwrap();
+            drop(self.typing_released.wait_while(held, |held| *held).unwrap());
         }
-        if let Err(e) = self.typed(handle, text, true, now_ms) {
+        if let Err(e) = self.typed(handle, text, true, clock.now()) {
             return refused(e);
         }
         let delivery = if no_turn { "queued" } else { "submitted" };

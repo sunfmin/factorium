@@ -214,7 +214,7 @@ stdin = """
 {"run": ["mkfifo", "{worktree}/never"], "only": "real"}
 {"backend": "open", "args": ["{worktree}", "truefit", "claude --dangerously-skip-permissions --model haiku"], "keep": {"terminal": "/ok"}}
 # A scratch folder: the real one asks whether to trust it, and is answered as a person does.
-{"run": ["sleep", "5"], "only": "real"}
+{"wait_ms": 5000, "only": "real"}
 {"backend": "press", "args": ["{terminal}", "\\u001b[B"], "only": "real"}
 {"backend": "press", "args": ["{terminal}", "\\r"], "only": "real"}
 {"backend": "ready", "args": ["{terminal}"]}
@@ -225,7 +225,7 @@ stdin = """
 # turn, where the contract and the fake say `queued`. It goes back once
 # factorium-rex answers `queued` there (factorium#850).
 {"backend": "deliver", "args": ["{terminal}", "Call the Bash tool once, in the foreground (run_in_background false, no timeout change), with the command: cat never. Do not run it in the background."], "only": "real"}
-{"run": ["sleep", "3"], "only": "real"}
+{"wait_ms": 3000, "only": "real"}
 {"world": {"busy": "{terminal}"}}
 {"backend": "deliver", "args": ["{terminal}", "Told now: reply NOW-SEEN and nothing else.", "\\u001b"]}
 {"backend": "close", "args": ["{terminal}"]}
@@ -986,8 +986,8 @@ config = "models/LineLive.cfg"
 limit = 60
 commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
 covers = [
-  { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "stalls (landing)" },
-  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "stalls (unpromoted)" },
+  { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
+  { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
 ]
 
 # line's mapping: a scenario's run (.truefit/traces/line-live/) under
@@ -1146,8 +1146,8 @@ covers = [
   { action = "ShutStep", file = "crates/factorium/src/issues.rs", function = "App::close" },
   { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
   { action = "Abandon", file = "crates/factorium/src/kept.rs", function = "App::abandon, App::unworked, App::remove_worktree" },
-  { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::orphaned, App::worked_in" },
-  { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::seen (orphaned)" },
+  { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::kept_findings, App::orphaned, App::worked_in" },
+  { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::diagnose (kept_findings)" },
 ]
 
 # worktrees-run's records under this model's two attempts

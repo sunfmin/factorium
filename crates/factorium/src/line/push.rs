@@ -5,7 +5,6 @@
 //! kind starts there: its stack is not looked at, no promotion is carried ([`App::runs`]).
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::Failed;
 use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, RecordLanding};
 use factorium_domain::stack::{LandStack, OfLayer, Push};
@@ -13,11 +12,10 @@ use factorium_domain::worker::{Status, Workers};
 use factorium_host::Git;
 use serde_json::{Value, json};
 
-use super::{Did, follow_base};
+use super::{Record, Stage, follow_base};
 use crate::beside::{Task, Work};
-use crate::daemon::contained;
 use crate::life::End;
-use crate::{Answer, App, LineDir};
+use crate::{Answer, App};
 
 /// The push of `checkout`'s stack running beside the ticks, of what lands.
 pub(crate) struct StackPush {
@@ -27,7 +25,7 @@ pub(crate) struct StackPush {
 }
 
 /// The pushes of a green promotion running beside the ticks, its gate's `load` kept for what it
-/// answers; its lock is its promotion's [`super::Ticket`], held until it is recorded.
+/// answers; the flight holds the lock until it is recorded.
 pub(crate) struct PromotionPush {
     promotion: line::Promotion,
     load: Option<Loads>,
@@ -52,8 +50,7 @@ impl App {
     }
 
     /// The pushes of a green `promotion` of `c`, its gate's `load`, started: `each` in turn, the
-    /// base last. The daemon's run beside the ticks ([`App::promotions_pushed`]); by hand, they are
-    /// waited for ([`App::promotion_pushed`]).
+    /// base last.
     pub(super) fn push_promotion(
         &self,
         c: &Checkout,
@@ -125,31 +122,19 @@ impl App {
         Ok(did)
     }
 
-    /// Each promotion whose pushes ended beside the ticks, recorded as they answered
-    /// ([`App::promotion_pushed`]); one whose record is refused is kept in `failed`. Adds what each did to `did`.
-    pub(super) async fn promotions_pushed(&self, did: &mut Vec<Value>, failed: &mut Vec<Failed>) -> Answer<()> {
-        // Each holds its ticket until it is recorded.
-        for (_ticket, p) in self.pushes_ended() {
-            let checkout = p.promotion.checkout.clone();
-            let pushed = self.promotion_pushed(p).await;
-            did.extend(contained(failed, LineDir::Promotion, &checkout, pushed)?.and_then(Did::ok));
+    pub(super) async fn promotion_pushed(&self, p: PromotionPush) -> Stage {
+        let PromotionPush { promotion, load, end } = p;
+        match end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
+            Err(e) => Stage::Done(json!({ "promotion": promotion.checkout, "retry": e })),
+            Ok(()) => Stage::Record(Record::Pushed(promotion, load)),
         }
-        Ok(())
     }
 
-    /// `p`, a promotion's pushes, recorded once they ended: promoted, its local base following;
-    /// or, refused, why it is retried.
-    pub(super) async fn promotion_pushed(&self, p: PromotionPush) -> Answer<Did> {
-        let PromotionPush { promotion, load, end } = p;
+    pub(super) async fn record_push(&self, promotion: line::Promotion, load: Option<Loads>) -> Answer {
         let c = self.checkout(&promotion.checkout).await?;
-        if let Err(e) = end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
-            return Ok(Ok(json!({ "promotion": c.name, "retry": e })));
-        }
         let (tip, gated, merged) = (promotion.tip.clone(), promotion.gated.clone(), promotion.merged.clone());
         self.submit::<line::Promote>(promotion).await?;
         let local = follow_base(&c, &self.host.git(&c.path), &tip);
-        Ok(Ok(
-            json!({ "promoted": c.name, "tip": tip, "gated": gated, "merged": merged, "local": local, "load": load }),
-        ))
+        Ok(json!({ "promoted": c.name, "tip": tip, "gated": gated, "merged": merged, "local": local, "load": load }))
     }
 }

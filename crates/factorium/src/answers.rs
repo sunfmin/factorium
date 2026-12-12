@@ -32,6 +32,12 @@ const TOLD: &str = "回复你在终端里说的：";
 /// What the bot replies to a reply quoting a tell while `owner_chat_dir` is unset.
 const NO_CHAT: &str = "没有开飞书会话（owner_chat_dir 未设置），这条回复无处可去；请在终端里回答";
 
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    Issue(&'a IssueRef),
+    Record(&'a crate::decided::DecidedRecord),
+}
+
 impl App {
     /// What the listeners heard, handled: their lines, each once, and their standing; the
     /// owner's chat listed when due. A listener that exited is started again if `restart` (the
@@ -120,22 +126,22 @@ impl App {
         if let Some(n) = decided::parse(on).filter(|_| on.starts_with('D')) {
             let Ok(f) = self.record(n).await else { return Ok(Err(format!("没有这条决定 {on}"))) };
             let options = f.record.options.as_deref().map(labeled).unwrap_or_default();
-            return self.steps(on, None, notice::on_record(act, n, text, label, &options)).await;
+            return self.steps(on, Target::Record(&f), notice::on_record(act, n, text, label, &options)).await;
         }
         let Ok(at) = IssueRef::parse(on) else { return Ok(Err(format!("不认识 {on}"))) };
         let Ok(i) = self.issue(&at.checkout, at.number).await else { return Ok(Err(format!("没有这件事 {on}"))) };
         let options = labeled(issue::question(&i.body));
         let refiled = self.refiled(&at).await?.map(|r| r.to_string());
         let steps = notice::on_issue(act, i.status, text, label, &options, refiled.as_deref());
-        self.steps(on, Some(&at), steps).await
+        self.steps(on, Target::Issue(&at), steps).await
     }
 
-    /// Runs `steps` on `on`, issue `at` if it is one, as the owner, in order: what they did
+    /// Runs `steps` on the issue or record named by `on`, as the owner, in order: what they did
     /// and the issue to follow (ADR 0043), or why none ran. A close leaves no worker to follow.
     async fn steps(
         &self,
         on: &str,
-        at: Option<&IssueRef>,
+        target: Target<'_>,
         steps: Result<Vec<Step>, String>,
     ) -> Answer<Result<Done, String>> {
         let steps = match steps {
@@ -145,23 +151,25 @@ impl App {
         let (mut done, mut followed) = (Vec::new(), None);
         let closes = steps.contains(&Step::Close);
         for step in steps {
-            let ran = match (&step, at) {
-                (Step::Overrule(n, t), _) => self.decided_overrule(&decided::name(*n), t).await.map(|a| {
-                    let at = a["commented"].as_str().or(a["filed"].as_str()).unwrap_or_default();
-                    (format!("推翻 {}，{at}", decided::name(*n)), IssueRef::parse(at).ok())
-                }),
-                (_, None) => Err(Refusal::new("no_issue", format!("{on} is no issue"))),
-                (Step::Ready, Some(i)) => {
-                    self.issue_ready(&i.checkout, i.number).await.map(|_| (format!("{on} 继续做"), at.cloned()))
+            let ran = match (&step, target) {
+                (Step::Overrule(n, t), Target::Record(f)) => {
+                    self.overrule(f, *n, t).await.map(|(_, at)| (format!("推翻 {}，{at}", decided::name(*n)), Some(at)))
                 }
-                (Step::Close, Some(i)) => {
+                (_, Target::Record(_)) | (Step::Overrule(..), _) => {
+                    Err(Refusal::new("no_issue", format!("{on} is no issue")))
+                }
+                (Step::Ready, Target::Issue(i)) => {
+                    self.issue_ready(&i.checkout, i.number).await.map(|_| (format!("{on} 继续做"), Some(i.clone())))
+                }
+                (Step::Close, Target::Issue(i)) => {
                     let closed = self.issue_close(&i.checkout, i.number, "Felix said not to do it, on Feishu").await;
                     closed.map(|_| (format!("{on} 不做了"), None))
                 }
-                (Step::Comment(t), Some(i)) => {
-                    self.issue_comment(&i.checkout, i.number, t).await.map(|_| (format!("已转给 {on}"), at.cloned()))
-                }
-                (Step::Refile(t), Some(i)) => {
+                (Step::Comment(t), Target::Issue(i)) => self
+                    .issue_comment(&i.checkout, i.number, t)
+                    .await
+                    .map(|_| (format!("已转给 {on}"), Some(i.clone()))),
+                (Step::Refile(t), Target::Issue(i)) => {
                     self.refile(i, t.as_deref()).await.map(|new| (format!("重开为 {new}"), Some(new)))
                 }
             };

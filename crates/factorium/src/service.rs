@@ -96,7 +96,7 @@ impl App {
                 return Ok(());
             }
             if waited < DROP_TENTHS {
-                self.host.programs().run("sleep", &["0.1"]);
+                self.host.clock().wait(100);
             }
         }
         let secs = DROP_TENTHS / 10;

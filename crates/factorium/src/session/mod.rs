@@ -11,11 +11,11 @@ mod hog;
 mod launch;
 mod outbox;
 mod shell;
+mod tell;
 
-use factorium_domain::doctor::{Terminal, Unclosed};
 use factorium_domain::health::Sight;
 use factorium_domain::tracker;
-use factorium_domain::watch::{self, EndWatch, Watch, Watches, watch_id};
+use factorium_domain::watch::{self, EndWatch, Found, Watch, Watches, watch_id};
 use factorium_domain::when::next_wall;
 use factorium_domain::worker::{self as w, Status};
 use factorium_harness::{Handed, Harness, Home, Stop, Turn, Which};
@@ -204,7 +204,7 @@ impl App {
     /// Each live worker past its first turn (asking to land or to finish,
     /// or waiting) whose session files say no turn: its home holds no
     /// session file of its worktree.
-    pub(crate) async fn unrecorded(&self) -> Answer<Vec<factorium_domain::doctor::Unrecorded>> {
+    async fn unrecorded(&self) -> Answer<Vec<Found>> {
         let mut found = Vec::new();
         for r in self.rows(tracker::workers(None, false)).await? {
             if matches!(r.state.status, Status::Working | Status::Ended) {
@@ -216,13 +216,18 @@ impl App {
             if self.turn(&s).is_some() {
                 continue;
             }
-            found.push(factorium_domain::doctor::Unrecorded {
-                worker: r.worker.to_string(),
-                issue: format!("{}#{}", st.checkout, st.number),
-                harness: st.harness.clone(),
-                home: s.home.path().to_string_lossy().into_owned(),
-                worktree: st.worktree.clone(),
-            });
+            let (worker, issue) = (r.worker, format!("{}#{}", st.checkout, st.number));
+            let (harness, home, worktree) = (&st.harness, s.home.path().display(), &st.worktree);
+            found.push(Found::new(
+                format!("unrecorded:{worker}"),
+                format!(
+                    "worker {worker} on {issue} has run a turn, yet {home}, where its {harness} session's files are read, \
+                     holds none of {worktree}: each message the backend's look does not see taken is called missed, and a \
+                     restart never resumes it"
+                ),
+                "find where its session writes (the home its terminal's line gives it) and open an issue on factorium: \
+                 `Harness::home` must answer that home. Meanwhile read its screen for what it took",
+            ));
         }
         Ok(found)
     }
@@ -301,43 +306,48 @@ impl App {
         Ok(Some(t.clone()))
     }
 
-    /// The backend's terminals this database's factorium opened (a worker's, ended
-    /// or not, or a watch session's) that neither a live worker nor the
-    /// watch's session now holds, as (handle, title); and, apart from them,
-    /// those whose close failed that the backend lists still, as (handle, title,
-    /// why). A terminal another daemon, on another database, opened is
-    /// never this one's, whatever its title. The backend unreadable: no orphans
-    /// known, and every failed close as recorded.
-    pub(crate) async fn orphans(&self, watch: &Watch) -> Answer<Orphans> {
+    /// Orphans come before worktrees in a round. Unrecorded sessions and failed
+    /// closes come after them. One terminal listing judges both kinds of close.
+    pub(crate) async fn session_findings(&self, watch: &Watch, f: &mut Vec<Found>) -> Answer<Vec<Found>> {
         let (mut opened, mut held) = (watch.opened.clone(), Vec::new());
-        let unclose =
-            |handle: &str, title: String, why: &str| Unclosed { handle: handle.into(), title, why: why.into() };
-        let mut unclosed: Vec<Unclosed> =
-            watch.unclosed.iter().map(|(t, why)| unclose(t, launch::WATCH_TITLE.into(), why)).collect();
+        let mut failed: Vec<_> =
+            watch.unclosed.iter().map(|(t, why)| (t.clone(), launch::WATCH_TITLE.to_string(), why.clone())).collect();
         for r in self.rows(tracker::workers(None, true)).await? {
             if r.state.status != Status::Ended {
                 held.push(r.terminal.clone());
             }
             if let Some(why) = r.close_failed {
-                unclosed.push(unclose(&r.terminal, format!("{}#{}", r.checkout, r.number), &why));
+                failed.push((r.terminal.clone(), format!("{}#{}", r.checkout, r.number), why));
             }
             opened.push(r.terminal);
         }
         held.extend(watch.terminal.clone());
-        let backend = self.refresh_backend().await;
-        let Ok(listed) = self.terminals_on(&backend) else { return Ok((Vec::new(), unclosed)) };
-        unclosed.retain(|u| listed.iter().any(|(l, _)| *l == u.handle) && !held.contains(&u.handle));
-        let orphans = listed
-            .into_iter()
-            .filter(|(h, _)| opened.contains(h) && !held.contains(h) && !unclosed.iter().any(|u| u.handle == *h))
-            .map(|(handle, title)| Terminal { handle, title })
-            .collect();
-        Ok((orphans, unclosed))
+        let backend = self.current_backend();
+        // An unreadable list confirms no close and proves no orphan. Never
+        // claim another database's terminal on the strength of its title.
+        if let Ok(listed) = self.terminals_on(&backend) {
+            failed.retain(|(h, _, _)| listed.iter().any(|(l, _)| l == h) && !held.contains(h));
+            for (handle, title) in listed {
+                if opened.contains(&handle) && !held.contains(&handle) && !failed.iter().any(|(h, _, _)| *h == handle) {
+                    f.push(Found::new(
+                        format!("orphan:{handle}"),
+                        format!("terminal {handle} ({title}) is factorium's, but no live worker or the watch holds it"),
+                        format!("close it: `{} terminal close --handle {handle}`", backend),
+                    ));
+                }
+            }
+        }
+        let mut rest = self.unrecorded().await?;
+        for (handle, title, why) in failed {
+            rest.push(Found::new(
+                format!("unclosed:{handle}"),
+                format!("factorium closed terminal {handle} ({title}), and it is not closed: {why}"),
+                format!("close it: `{} terminal close --handle {handle}`", backend),
+            ));
+        }
+        Ok(rest)
     }
 }
-
-/// Doctor's orphans and the terminals whose close failed.
-pub(crate) type Orphans = (Vec<Terminal>, Vec<Unclosed>);
 
 /// A screen's hash: whether it changed between two looks.
 fn hash(screen: &[String]) -> u64 {

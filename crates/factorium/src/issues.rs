@@ -11,7 +11,7 @@ use factorium_domain::tracker::{self, shown};
 use factorium_domain::when;
 use factorium_domain::worker::Workers;
 use factorium_domain::{checkout_id, issue_id};
-use factum::{Aggregate, Command};
+use factum::Command;
 use serde_json::json;
 
 use crate::apart::Apart;
@@ -19,16 +19,6 @@ use crate::duplicates::Distinct;
 use crate::kept::Why;
 use crate::life::End;
 use crate::{Answer, App, Refusal};
-
-/// A Decided record as [`App::records`] finds it.
-pub(crate) struct Found {
-    pub checkout: String,
-    pub number: u64,
-    pub at: Option<i64>,
-    pub place: Place,
-    pub id: Option<u64>,
-    pub record: decided::Record,
-}
 
 /// One thing an issue waits for: as the CLI names it, why (none for its
 /// time), and how it was met, or `None` while it is not.
@@ -293,8 +283,7 @@ impl App {
     }
 
     async fn shown_issue(&self, checkout: &str, number: u64, steps: bool) -> Answer {
-        let i =
-            self.issue(checkout, number).await?.numbered(&self.state::<decided::Numbers>(decided::numbers_id()).await?);
+        let i = self.issue(checkout, number).await?.numbered(&self.decided_numbers().await?);
         let c = self.state::<Checkouts>(checkout_id(checkout)).await?;
         let role = c.role_for(i.on.role.as_deref());
         Ok(json!({
@@ -554,97 +543,6 @@ impl App {
         let decided = self.give_numbers(usize::from(record)).await?.first().copied();
         let comment = Comment { checkout: checkout.into(), number, text: text.into(), by, decided, to };
         self.submit::<CommentIssue>(comment).await
-    }
-
-    /// The next `count` numbers of the host's Decided records, once the
-    /// records made before numbers were given have theirs ([`App::number_decided`]).
-    pub(crate) async fn give_numbers(&self, count: usize) -> Answer<Vec<u64>> {
-        if count == 0 {
-            return Ok(Vec::new());
-        }
-        if !self.state::<decided::Numbers>(decided::numbers_id()).await?.swept {
-            self.number_decided().await?;
-        }
-        self.numbers(count, false).await
-    }
-
-    /// `count` numbers given, as the sequence recorded them.
-    async fn numbers(&self, count: usize, sweep: bool) -> Answer<Vec<u64>> {
-        let events = self.decide::<decided::GiveNumbers>(decided::Give { count: count as u64, sweep }).await?;
-        let mut given = Vec::new();
-        for e in &events {
-            if let Ok(decided::NumbersEvent::NumbersGiven { from, count, .. }) = tracker::decode(e) {
-                given.extend(from..from + count);
-            }
-        }
-        Ok(given)
-    }
-
-    /// Numbers every Decided record that has none, oldest first by when it
-    /// was made (a body's, when its issue was filed): once for the records
-    /// made before numbers were given, and after for any whose numbering
-    /// did not finish. An open issue takes its numbers as its own event; a
-    /// closed one takes none, so the sequence places them (ADR 0024).
-    pub(crate) async fn number_decided(&self) -> Answer<()> {
-        let swept = self.state::<decided::Numbers>(decided::numbers_id()).await?.swept;
-        let mut open: Vec<_> = self.records().await?.into_iter().filter(|f| f.id.is_none()).collect();
-        if open.is_empty() && swept {
-            return Ok(());
-        }
-        open.sort_by_key(|f| f.at.unwrap_or(0));
-        let ids = self.numbers(open.len(), true).await?;
-        let mut placed = std::collections::BTreeMap::new();
-        for (f, id) in open.into_iter().zip(ids) {
-            let key = (f.checkout.clone(), f.number);
-            let n = placed.entry(key).or_insert_with(|| decided::Numbering {
-                checkout: f.checkout,
-                number: f.number,
-                body: Vec::new(),
-                comments: Vec::new(),
-            });
-            match f.place {
-                Place::Body => n.body.push(decided::Mark::of(&f.record, id)),
-                Place::Comment(c) => n.comments.push((c, id)),
-            }
-        }
-        let mut closed = Vec::new();
-        for n in placed.into_values() {
-            match self.submit::<NumberDecided>(n.clone()).await {
-                Err(r) if r.code == "ended" => closed.push(n),
-                done => done?,
-            }
-        }
-        self.submit::<decided::PlaceNumbers>(decided::Place { placed: closed }).await
-    }
-
-    /// Every Decided record of every issue of any checkout, its numbers
-    /// placed outside it among them ([`Issue::numbered`]): with when it was
-    /// made (a body's, when its issue was filed; a comment's, if known).
-    pub(crate) async fn records(&self) -> Answer<Vec<Found>> {
-        let given = self.state::<decided::Numbers>(decided::numbers_id()).await?;
-        let mut found = Vec::new();
-        for r in self.rows(tracker::issues(None, true)).await? {
-            let i = self.issue(&r.checkout, r.number).await?.numbered(&given);
-            let records = i.records();
-            let filed = match records.first() {
-                Some((Place::Body, ..)) => Some(self.filed(&i).await?),
-                _ => None,
-            };
-            for (place, id, record) in records {
-                let at = match place {
-                    Place::Body => filed,
-                    Place::Comment(c) => i.comments[c].at,
-                };
-                found.push(Found { checkout: r.checkout.clone(), number: r.number, at, place, id, record });
-            }
-        }
-        Ok(found)
-    }
-
-    /// When (ms) `issue` was filed: its first event's time.
-    pub(crate) async fn filed(&self, issue: &Issue) -> Answer<i64> {
-        let stream = factum::StreamId::new(Issues::NAME, issue_id(&issue.checkout, issue.number));
-        Ok(self.engine.history(&stream).await?.first().map_or(0, |e| e.meta.now.0))
     }
 
     /// Makes issue `number` wait for `by`, an issue of its checkout or of
