@@ -42,7 +42,7 @@ use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Due, Lines, Move, NotDue};
 use factorium_domain::line_id;
 use factorium_domain::outbox::Sender;
-use factorium_domain::settings::Setting;
+use factorium_domain::settings::{Setting, Settings};
 use factorium_domain::stack::{Stacks, stack_id};
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{self as w, Workers};
@@ -89,6 +89,7 @@ fn ran<T>(took: Took<T>) -> Result<T, String> {
 pub(crate) struct Moving {
     checkout: String,
     dir: std::path::PathBuf,
+    backend: String,
     rev: String,
     gating: Gating,
     then: Then,
@@ -177,7 +178,12 @@ impl App {
     /// fetch, and each move that took [`MOVE_KEPT_MS`] or more. `live`: the pass's live
     /// workers, read again here once the landings changed them. A move that fails is its checkout's
     /// outcome alone ([`contained`]): every other goes on.
-    pub(crate) async fn lines(&self, checkouts: &[Checkout], live: &mut Vec<WorkerRow>) -> Answer<Pass> {
+    pub(crate) async fn lines(
+        &self,
+        checkouts: &[Checkout],
+        live: &mut Vec<WorkerRow>,
+        settings: &Settings,
+    ) -> Answer<Pass> {
         let fetched = self.fetch_lines(checkouts, live).await?;
         let listed = self.listings_ended();
         let (mut landed, mut lines, mut moves) = (Vec::new(), Vec::new(), Steps::at(self.now()));
@@ -204,7 +210,7 @@ impl App {
         self.promotions_pushed(&mut lines, &mut failed).await?;
         moves.ended("the promotions pushed", self.now());
         for c in checkouts {
-            let did = self.landings(c, live, &mut landed).await;
+            let did = self.landings(c, live, &mut landed, settings).await;
             contained(&mut failed, LineDir::Landing, &c.name, did)?;
             moves.ended(&format!("the landings of {}", c.name), self.now());
         }
@@ -220,7 +226,7 @@ impl App {
         for c in checkouts {
             for (mv, kind) in [(Move::Promote, LineDir::Promotion), (Move::Cut, LineDir::Cut)] {
                 if !self.runs(&c.name, mv) {
-                    let did = self.carry(c, mv, false, live).await;
+                    let did = self.carry(c, mv, false, live, settings).await;
                     lines.extend(contained(&mut failed, kind, &c.name, did)?.and_then(Did::ok));
                 }
                 moves.ended(&format!("the {} of {}", kind.name(), c.name), self.now());
@@ -242,6 +248,7 @@ impl App {
         moving: Moving,
         (bound_at, waited): (Option<i64>, bool),
         mut ticket: Option<Ticket>,
+        settings: &Settings,
     ) -> Answer<Did> {
         let here = self.host.git(&c.path).at(&moving.dir);
         let rev = &moving.rev;
@@ -254,7 +261,7 @@ impl App {
             At::Beside { rev, bound_at, lands: moving.lands(), of: Box::new(moving.clone()) }
         };
         // Boxed, each: inline in a tick's pass, they would outgrow a thread's stack.
-        let took = Box::pin(self.gate(&c.name, &here, at, moving.gating.clone())).await?;
+        let took = Box::pin(self.gate(&c.name, &here, at, moving.gating.clone(), settings)).await?;
         if let Took::Beside = took
             && let Some(t) = ticket.take()
         {
@@ -278,9 +285,10 @@ impl App {
         parts: &mut (dyn FnMut(&str) + Send),
     ) -> Answer<Did> {
         let (kind, dir, checkout) = (moving.kind(), moving.dir.clone(), moving.checkout.clone());
+        let backend = moving.backend.clone();
         let did = self.gate_ended(moving, ended, ticket).await;
         parts("its gate's record");
-        let _ = self.work_dir_ending(kind, &checkout, &dir, parts);
+        let _ = self.work_dir_ending(&backend, kind, &checkout, &dir, parts);
         did
     }
 
@@ -312,7 +320,14 @@ impl App {
     }
 
     /// Carries out `mv` on `c` if its line says it is due now, its `live` workers as they are.
-    async fn carry(&self, c: &Checkout, mv: Move, by_hand: bool, live: &[WorkerRow]) -> Answer<Did> {
+    async fn carry(
+        &self,
+        c: &Checkout,
+        mv: Move,
+        by_hand: bool,
+        live: &[WorkerRow],
+        settings: &Settings,
+    ) -> Answer<Did> {
         // One cut of a checkout at a time, across processes: its lock is held from before its
         // line is read, so a cut just recorded by another is seen, until it is recorded.
         let cut_lock = match mv {
@@ -330,7 +345,7 @@ impl App {
         if by_hand {
             self.fetch_now(std::slice::from_ref(c));
         }
-        let (l, look, _) = self.line_look(c, by_hand, live).await?;
+        let (l, look, _) = self.line_look(c, by_hand, live, settings).await?;
         let git = self.host.git(&c.path);
         // Past when it falls due, the move goes ahead of workers' waiting heavy entries.
         let bound_at = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
@@ -341,8 +356,8 @@ impl App {
                 Ok(read.ok_or_else(|| line::why(NotDue::CutFailed { version, why, retry_at })))
             }
             Err(not) => Ok(Err(line::why(not))),
-            Ok(Due::Promote(tip)) => self.promote_tip(c, &git, tip, by_hand, bound_at).await,
-            Ok(Due::Cut) => self.cut_base(c, by_hand, bound_at, cut_lock.expect("taken for a cut")).await,
+            Ok(Due::Promote(tip)) => self.promote_tip(c, &git, tip, by_hand, bound_at, settings).await,
+            Ok(Due::Cut) => self.cut_base(c, by_hand, bound_at, cut_lock.expect("taken for a cut"), settings).await,
         }
     }
 
@@ -436,13 +451,14 @@ impl App {
         tip: String,
         by_hand: bool,
         bound_at: Option<i64>,
+        settings: &Settings,
     ) -> Answer<Did> {
         // One promotion of a checkout at a time: a second would share the
         // build cache with the running one's slow gate. Its mutants' listing that ended goes on
         // with its lock; one of another tip is let go.
         let mut listed = if by_hand { None } else { self.move_listed(&c.name) };
-        if let Some((_, l)) = listed.take_if(|(_, l)| l.tip != tip) {
-            let _ = self.work_dir_done(LineDir::Promotion, &c.name, &l.dir);
+        if let Some((_, l)) = listed.take_if(|(_, l)| l.tip != tip || l.backend != settings.backend()) {
+            let _ = self.work_dir_done(&l.backend, LineDir::Promotion, &c.name, &l.dir);
         }
         let (ticket, listed) = match listed {
             Some((ticket, l)) => (ticket, Some(l)),
@@ -459,7 +475,7 @@ impl App {
         let ticket = if by_hand {
             ticket
         } else {
-            match self.mutants_first(c, git, &tip, ticket, listed).await? {
+            match self.mutants_first(c, git, &tip, ticket, listed, settings).await? {
                 Ok(ticket) => ticket,
                 Err(did) => return Ok(did),
             }
@@ -469,7 +485,7 @@ impl App {
             Some(l) => Gating::SlowOnly { by: format!("{}#{}", c.name, l.number) },
             None => Gating::Full,
         };
-        let here = self.promotion_dir(c, &tip)?;
+        let here = self.promotion_dir(c, &tip, settings.backend())?;
         let (mut rev, mut merged) = (tip.clone(), None);
         // A base moved outside factorium is merged onto the tip, as a landing merges a branch: one
         // merge commit, conflicts only in the records the gate regenerates taking proving's copy.
@@ -484,7 +500,7 @@ impl App {
                     (rev, merged, gating) = (sha, Some(MergedBase { merged: of, regenerated, message }), Gating::Full);
                 }
                 Err(e) => {
-                    let _ = self.work_dir_done(LineDir::Promotion, &c.name, &here.dir);
+                    let _ = self.work_dir_done(settings.backend(), LineDir::Promotion, &c.name, &here.dir);
                     let why = format!(
                         "the base {base} moved outside factorium and does not merge into the proving tip {tip}: {e}; merge it into {} by hand",
                         c.proving
@@ -497,19 +513,20 @@ impl App {
             }
         }
         let then = Then::Promote { of: Promoting { base, by_hand, merged } };
-        let moving = Moving { checkout: c.name.clone(), dir: here.dir, rev, gating, then };
-        self.gate_move(c, moving, (bound_at, by_hand), Some(ticket)).await
+        let moving =
+            Moving { checkout: c.name.clone(), dir: here.dir, backend: settings.backend().into(), rev, gating, then };
+        self.gate_move(c, moving, (bound_at, by_hand), Some(ticket), settings).await
     }
 
     /// The work dir of the promotion of `c`'s proving `tip`: its mutants' listing runs there, then
     /// its gate.
-    pub(super) fn promotion_dir(&self, c: &Checkout, tip: &str) -> Answer<Git> {
+    pub(super) fn promotion_dir(&self, c: &Checkout, tip: &str, backend: &str) -> Answer<Git> {
         let short = &tip[..tip.len().min(7)];
         let about = format!(
             "factorium's promotion of {}: its gate run on the proving tip {short}, the base {} moved to it once green.",
             c.name, c.base
         );
-        self.work_dir(c, LineDir::Promotion, 0, &format!("{} {short}", c.name), &about, tip)
+        self.work_dir(c, LineDir::Promotion, backend, &format!("{} {short}", c.name), &about, tip)
     }
 
     /// Promotes `tip` of `c`, `of` says how, as its gate, run as `gating`, says: red, it is
@@ -565,7 +582,7 @@ impl App {
         let c = self.checkout(checkout).await?;
         let live = self.live_workers().await?;
         Ok(self
-            .carry(&c, Move::Promote, true, &live)
+            .carry(&c, Move::Promote, true, &live, &self.settings().await?)
             .await?
             .unwrap_or_else(|why| json!({ "promoted": null, "why": why })))
     }
@@ -574,6 +591,9 @@ impl App {
     pub async fn cut(&self, checkout: &str) -> Answer {
         let c = self.checkout(checkout).await?;
         let live = self.live_workers().await?;
-        Ok(self.carry(&c, Move::Cut, true, &live).await?.unwrap_or_else(|why| json!({ "cut": null, "why": why })))
+        Ok(self
+            .carry(&c, Move::Cut, true, &live, &self.settings().await?)
+            .await?
+            .unwrap_or_else(|why| json!({ "cut": null, "why": why })))
     }
 }

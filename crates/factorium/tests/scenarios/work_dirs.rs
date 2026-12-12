@@ -127,7 +127,10 @@ async fn idle_work_runs_in_a_work_dir_named_for_its_checkout_removed_once_it_end
     let t = w.tick_alone().await;
     assert!(t.idle.iter().any(|v| v["idle"] == "web" && v["started"] == true), "{:?}", t.idle);
     runs_in_one(&w, &dir, "idle web", "idle work of web").await;
+    w.run().settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
     let did = ends_with_none(&w, &dir).await;
+    assert!(w.host.ran.lock().unwrap().iter().any(|l| l.starts_with("factorium-rex worktree remove ")));
     assert!(did.iter().any(|d| d["idle"] == "web" && d["green"] == true), "{did:?}");
 }
 

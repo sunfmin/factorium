@@ -48,10 +48,19 @@ pub struct Started {
     pub at: i64,
     /// The role it started with; `None`: none (factorium#250).
     pub role: Option<StartedRole>,
-    /// The backend CLI that opened its worktree and terminal (ADR 0070);
+    /// The backend CLI that opened its terminal (ADR 0070);
     /// `None`: started before backends were recorded (defaults to `factorium-orca`).
     #[serde(default)]
     pub backend: Option<String>,
+    /// A kept worktree may predate a switch of terminal backend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_backend: Option<String>,
+}
+
+impl Started {
+    pub fn tree_backend(&self) -> Option<&str> {
+        self.worktree_backend.as_deref().or(self.backend.as_deref())
+    }
 }
 
 /// The role an attempt started with, as it was at its start: a role

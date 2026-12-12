@@ -7,6 +7,7 @@ use factorium_domain::declared::{Gating, Kind};
 use factorium_domain::gate::{Gates, Ran as GateRan, RecordGate, record_id, record_key};
 use factorium_domain::heavy::{self, Loads};
 use factorium_domain::named;
+use factorium_domain::settings::Settings;
 use factorium_host::{Git, Ran};
 use factum::Uuid;
 use std::collections::BTreeSet;
@@ -63,7 +64,14 @@ impl App {
     /// Runs what `gating` runs of `checkout` on `at` in `here`, unless that tree's `kind` gate
     /// is green already, and answers it; or, [`At::Beside`], not its turn yet (ask again next
     /// tick), or started beside the ticks.
-    pub(crate) async fn gate(&self, checkout: &str, here: &Git, at: At<'_>, gating: Gating) -> Answer<Took<Gated>> {
+    pub(crate) async fn gate(
+        &self,
+        checkout: &str,
+        here: &Git,
+        at: At<'_>,
+        gating: Gating,
+        settings: &Settings,
+    ) -> Answer<Took<Gated>> {
         let kind = gating.kind();
         let (rev, dirty) = match at {
             At::Commit { rev, .. } | At::Beside { rev, .. } => (rev, false),
@@ -79,7 +87,7 @@ impl App {
         };
         let holds = gate.holds();
         // A resource the host does not declare: red, the fix named, before it is queued.
-        if let Err(m) = self.settings().await?.slots(&holds) {
+        if let Err(m) = settings.slots(&holds) {
             let ran = Ran::failed(format!("factorium.toml's [gate] resources: {m}"));
             return Ok(Took::Ran(Gated { green: false, tree, recorded: false, ran: Some(ran), ..Gated::default() }));
         }
@@ -103,7 +111,7 @@ impl App {
                 (job, Turn::Wait)
             }
         };
-        let done = match self.heavy(job, turn).await? {
+        let done = match self.heavy(job, turn, settings).await? {
             Took::Ran(done) => done,
             Took::Waits => return Ok(Took::Waits),
             Took::Beside => return Ok(Took::Beside),

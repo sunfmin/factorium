@@ -206,15 +206,15 @@ pub(crate) struct Running {
 }
 
 /// The backend session group for a job that runs through `<backend> terminal run`
-/// (ADR 0070): line moves (landing fast gate, promotion gate, cut) and idle work.
-/// Workers' own commands (`worker exclusive`, `worker gate`), `heavy run`, and
-/// holds stay on local `shell::run`.
+/// (ADR 0070). Line and idle jobs use their checkout's group. The owner's
+/// heavy runs share the host group. Workers run commands locally.
 fn terminal_group(asker: &Asker) -> Option<String> {
     match asker {
         Asker::Line { checkout, .. } | Asker::Landing { checkout, .. } | Asker::Idle { checkout } => {
             Some(format!("factorium:{checkout}"))
         }
-        Asker::Worker { .. } | Asker::Hold { .. } | Asker::Program => None,
+        Asker::Program => Some("factorium".into()),
+        Asker::Worker { .. } | Asker::Hold { .. } => None,
     }
 }
 
@@ -267,7 +267,7 @@ impl App {
         };
         let costs_as = format!("{cmd} in {}", place.unwrap_or_else(|| dir.display().to_string()));
         let job = Job::exclusive(asker, &steps, dir, hold_ms, how).costs_as(costs_as);
-        let Done { mut rans, load, .. } = self.heavy(job, Turn::Wait).await?.waited();
+        let Done { mut rans, load, .. } = self.heavy(job, Turn::Wait, &settings).await?.waited();
         let ran = rans.pop().expect("one step");
         Ok(
             serde_json::json!({ "ok": ran.ok, "code": ran.code, "took_ms": ran.took_ms, "tail": ran.tail, "load": load }),
@@ -290,12 +290,13 @@ impl App {
             let why = "`host` is held by a heavy command alone (`worker exclusive`): hold a named resource";
             return Err(Refusal::new("host_hold", why));
         }
-        self.settings().await?.slots(resources).map_err(|m| Refusal::new("unknown_resource", m))?;
+        let settings = self.settings().await?;
+        settings.slots(resources).map_err(|m| Refusal::new("unknown_resource", m))?;
         let dir = std::env::temp_dir();
         let offset = self.host.offset_min(self.now());
         let window = between.map(|(from, to)| Window { from, to, offset });
         let job = Job::hold(worker, resources.to_vec(), hold_for, window, &dir);
-        self.heavy(job, Turn::Wait).await?;
+        self.heavy(job, Turn::Wait, &settings).await?;
         let q = self.state::<Heavy>(queue_id()).await?;
         let mine =
             q.running().find(|e| e.is_hold() && e.ask.asker.worker() == Some(worker) && e.ask.resources == resources);
@@ -325,7 +326,7 @@ impl App {
     /// Runs `job` when its turn comes: how each step ran, up to the first that failed. A
     /// [`Turn::Beside`] answers no runs: a tick's [`App::beside`] answers how it ran, with what it
     /// is for.
-    pub(crate) async fn heavy(&self, job: Job<'_>, turn: Turn) -> Answer<Took<Done>> {
+    pub(crate) async fn heavy(&self, job: Job<'_>, turn: Turn, settings: &Settings) -> Answer<Took<Done>> {
         // A waiter's own binary, noted before it waits: refused as stale, it finds what to exec (factorium#193).
         let _ = matches!(turn, Turn::Wait).then(|| self.exe());
         // `queued`: its entry was queued before this ask, so one the queue
@@ -369,7 +370,7 @@ impl App {
             }
         }
         if let Turn::Beside { yields, of, .. } = turn {
-            let mut run = self.run_steps(id, &job, yields).await?;
+            let mut run = self.run_steps(id, &job, yields, settings);
             // Started, it is the tick's [`App::beside`]'s: no tick's asks end it.
             self.memory.lock().unwrap().queued.remove(&id);
             // Its first session noted before this answers: an unqueue from then on ends it.
@@ -383,7 +384,7 @@ impl App {
             // Granted: it is held until released, or its worker ends.
             return Ok(Took::Ran(Done::default()));
         }
-        let ran = self.run_held(id, &job).await;
+        let ran = self.run_held(id, &job, settings).await;
         self.memory.lock().unwrap().queued.remove(&id);
         self.ended(id, ran).await.map(Took::Ran)
     }
@@ -643,8 +644,8 @@ impl App {
     /// ending the one running once it holds others up past the hold bound.
     /// Taken off the queue (an unqueue, which ends that session), it ends
     /// too, refused as `unqueued`; ended still queued, it was held.
-    async fn run_held(&self, id: Uuid, job: &Job<'_>) -> Answer<Vec<Ran>> {
-        let mut r = self.run_steps(id, job, false).await?;
+    async fn run_held(&self, id: Uuid, job: &Job<'_>, settings: &Settings) -> Answer<Vec<Ran>> {
+        let mut r = self.run_steps(id, job, false, settings);
         loop {
             tokio::select! {
                 session = r.sessions.recv() => match session {
@@ -665,13 +666,13 @@ impl App {
 
     /// Starts `job`'s steps as the started entry `id`, one after another until one fails, each
     /// within the job's limit or, idle work's, all within it on the app's clock. One that `yields` gives way.
-    async fn run_steps(&self, id: Uuid, job: &Job<'_>, yields: bool) -> Answer<Running> {
-        let hold_ms = self.settings().await?.ms(Time::HoldBound);
+    fn run_steps(&self, id: Uuid, job: &Job<'_>, yields: bool, settings: &Settings) -> Running {
+        let hold_ms = settings.ms(Time::HoldBound);
         let deadline = job.whole.then(|| self.now().saturating_add(job.limit.as_millis() as i64));
         let (stop, (session, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
         let (dir, steps, env, priority) = (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
         let (ended, clock, limit) = (stop.clone(), self.clock.clone(), deadline.map_or(job.limit, |_| Duration::MAX));
-        let via = terminal_group(&job.asker).map(|group| (self.current_backend(), group, job.what.clone()));
+        let via = terminal_group(&job.asker).map(|group| (settings.backend().to_owned(), group, job.what.clone()));
         let host = self.host.clone();
         let run = Task::blocking(move || {
             let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.now() >= d);
@@ -702,7 +703,7 @@ impl App {
             }
             rans
         });
-        Ok(Running { id, yields, deadline, hold_ms, why: None, stop, sessions, run })
+        Running { id, yields, deadline, hold_ms, why: None, stop, sessions, run }
     }
 
     /// Notes the sessions `r`'s steps started in, and ends the one running

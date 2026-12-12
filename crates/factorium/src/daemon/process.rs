@@ -30,8 +30,8 @@ impl App {
     /// are retried by this binary's code.
     pub async fn daemon_start(&self) -> Answer {
         let moved = self.move_commands().await?;
-        let backend = self.refresh_backend().await;
-        let mut needed = vec!["git".to_string(), backend];
+        let settings = self.settings().await?;
+        let mut needed = vec!["git".to_string(), settings.backend().into()];
         let kept = self.kept_commands().map(|k| k.into_values().collect::<Vec<_>>());
         for command in kept.unwrap_or_else(|_| vec![factorium_domain::kit::FALLBACK_COMMAND.into()]) {
             if let Some(program) = command.split_whitespace().next().map(str::to_string)
@@ -50,7 +50,7 @@ impl App {
         self.settle().await?;
         // The landing gates its stacks waited for ran in the process this one replaces.
         self.clear_stacks().await?;
-        let freed = self.free_unstarted().await?;
+        let freed = self.free_unstarted(settings.backend()).await?;
         let stopped = self.stop_left().await?;
         self.retire_clones()?;
         let retried = self.retry_dead_letters().await?;

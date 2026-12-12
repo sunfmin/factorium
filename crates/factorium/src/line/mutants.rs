@@ -14,7 +14,7 @@ use factorium_domain::issue::{Open, Status};
 use factorium_domain::line::{self, Lines};
 use factorium_domain::line_id;
 use factorium_domain::mutants;
-use factorium_domain::settings::Time;
+use factorium_domain::settings::{Settings, Time};
 use factorium_domain::when::utc;
 use factorium_host::{Git, Said};
 use serde_json::json;
@@ -27,6 +27,7 @@ use crate::{Answer, App, LineDir};
 /// in which work dir, and what it says once it ends. Its promotion's lock is its [`Ticket`].
 pub(crate) struct Listing {
     pub(super) tip: String,
+    pub(super) backend: String,
     pub(crate) dir: PathBuf,
     pub(crate) said: Task<Said>,
 }
@@ -46,6 +47,7 @@ impl App {
         tip: &str,
         ticket: Ticket,
         listed: Option<Listing>,
+        settings: &Settings,
     ) -> Answer<Result<Ticket, Did>> {
         let Some(target) = git.shown(tip, "slimfit.toml").and_then(|t| mutants::held_at(&t)) else {
             // Held no longer at the base: no listing is missed.
@@ -57,7 +59,7 @@ impl App {
             let i = self.issue(&c.name, filed.number).await?;
             if i.status != Status::Closed {
                 let startable = i.worker.is_some() || self.choice(&c.name, &i.on).await.is_ok();
-                let bound = self.settings().await?.ms(Time::MutantsBound);
+                let bound = settings.ms(Time::MutantsBound);
                 if let Some(until) = mutants::waits(filed, startable, self.now(), bound) {
                     let (n, until) = (filed.number, utc(until));
                     return Ok(Err(Err(format!("waits for its mutants issue {}#{n}, at most until {until}", c.name))));
@@ -71,12 +73,15 @@ impl App {
         // Listed beside the ticks, in the promotion's work dir, which its gate takes (it has its
         // name); a later tick reads what it said.
         let Some(Listing { said, dir, .. }) = listed else {
-            let here = self.promotion_dir(c, tip)?;
+            let here = self.promotion_dir(c, tip, settings.backend())?;
             let (host, at, target) = (self.host.clone(), here.dir.to_string_lossy().into_owned(), target.clone());
             let said = Task::blocking(move || {
                 host.programs().run("slimfit", &["check", "--repo", &at, "--mutants", "--target", &target])
             });
-            self.move_beside(ticket, Doing::Listing(Listing { tip: tip.into(), dir: here.dir, said }));
+            self.move_beside(
+                ticket,
+                Doing::Listing(Listing { tip: tip.into(), backend: settings.backend().into(), dir: here.dir, said }),
+            );
             return Ok(Err(Err("lists its mutants beside the ticks".into())));
         };
         let said = said.result().await.unwrap_or_default();
@@ -98,7 +103,7 @@ impl App {
                 return Ok(Ok(ticket));
             }
         };
-        let _ = self.work_dir_done(LineDir::Promotion, &c.name, &dir);
+        let _ = self.work_dir_done(settings.backend(), LineDir::Promotion, &c.name, &dir);
         let from = listing["landing"]["from"].as_str().unwrap_or(&target).to_string();
         let (title, body, task) = mutants::issue(&c.proving, &target, &from, tip);
         let open = Open { checkout: c.name.clone(), title, body, tasks: vec![task], ..Open::default() };

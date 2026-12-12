@@ -435,9 +435,8 @@ impl App {
 
     /// Opens a terminal running a session of `role` on `pick`, its brief
     /// written for it.
-    pub(crate) fn open_session(&self, role: Role, pick: &Pick) -> Answer<Opened> {
+    pub(crate) fn open_session(&self, role: Role, pick: &Pick, backend: &str) -> Answer<Opened> {
         let (mut rules_hash, mut role_read) = (None, None);
-        let backend = self.current_backend();
         let (dir, worktree, brief, title, group, mut env) = match role {
             Role::Worker { id, checkout, worktree, name, title, brief, role } => {
                 let path = self.data().brief(name);
@@ -494,10 +493,10 @@ impl App {
             brief: &brief_text,
             secrets: session.secrets_file(),
         };
-        let (terminal, typed) = self.open_terminal(pick, &start, &worktree, &title, &backend, Some(&group))?;
+        let (terminal, typed) = self.open_terminal(pick, &start, &worktree, &title, backend, Some(&group))?;
         session.hand_over();
         let home = home.path().to_string_lossy().into_owned();
-        Ok(Opened { terminal, backend, brief, typed, rules: rules_hash, role: role_read, home })
+        Ok(Opened { terminal, backend: backend.into(), brief, typed, rules: rules_hash, role: role_read, home })
     }
 
     /// A role changed under a live worker (factorium#273): its session read

@@ -140,7 +140,7 @@ struct Leftover {
 pub(crate) struct Dirs {
     host: std::sync::Arc<dyn factorium_host::Host>,
     data: crate::data::Data,
-    backend: String,
+    pub(crate) backend: String,
 }
 
 impl Dirs {
@@ -322,12 +322,8 @@ impl Ending {
 
 impl App {
     /// What makes and ends the work dirs, for a job's thread.
-    pub(crate) fn dirs(&self) -> Dirs {
-        Dirs { host: self.host.clone(), data: self.data(), backend: self.current_backend() }
-    }
-
-    pub(crate) fn dirs_on(&self, backend: Option<&str>) -> Dirs {
-        Dirs { host: self.host.clone(), data: self.data(), backend: factorium_host::opened_on(backend).to_string() }
+    pub(crate) fn dirs(&self, backend: &str) -> Dirs {
+        Dirs { host: self.host.clone(), data: self.data(), backend: backend.into() }
     }
 
     /// The work dir of `c`'s job of `kind`, as [`Dirs::make`] makes it, used by this process. A
@@ -337,14 +333,14 @@ impl App {
         &self,
         c: &Checkout,
         kind: LineDir,
-        slot: usize,
+        backend: &str,
         label: &str,
         about: &str,
         rev: &str,
     ) -> Answer<Git> {
         let ticks = self.memory.lock().unwrap().ticks;
         let mut listed = if ticks { self.memory.lock().unwrap().worktrees.take() } else { None };
-        let made = self.dirs().make(&mut listed, c, kind, slot, (label, about), rev);
+        let made = self.dirs(backend).make(&mut listed, c, kind, 0, (label, about), rev);
         if ticks {
             self.memory.lock().unwrap().worktrees = listed;
         }
@@ -374,8 +370,8 @@ impl App {
     }
 
     /// Ends the work dir at `dir` of `checkout`'s job of `kind` ([`App::work_dir_ending`]).
-    pub(crate) fn work_dir_done(&self, kind: LineDir, checkout: &str, dir: &Path) -> Result<(), String> {
-        self.work_dir_ending(kind, checkout, dir, &mut |_| ())
+    pub(crate) fn work_dir_done(&self, backend: &str, kind: LineDir, checkout: &str, dir: &Path) -> Result<(), String> {
+        self.work_dir_ending(backend, kind, checkout, dir, &mut |_| ())
     }
 
     /// Ends the work dir at `dir` of `checkout`'s job of `kind`: set aside now, each part told to
@@ -383,6 +379,7 @@ impl App {
     /// delete, beside the ticks ([`Removing`]). Answers why it is not removed, if that is known now.
     pub(crate) fn work_dir_ending(
         &self,
+        backend: &str,
         kind: LineDir,
         checkout: &str,
         dir: &Path,
@@ -395,7 +392,7 @@ impl App {
                 l.retain(|l| l.path != dir);
             }
         }
-        let ending = self.dirs().set_aside(kind, checkout, dir, parts);
+        let ending = self.dirs(backend).set_aside(kind, checkout, dir, parts);
         self.tree_ending(Some(dir), ending, || ())
     }
 
@@ -417,8 +414,8 @@ impl App {
     }
 
     /// The work dirs factorium made, as the backend lists them now.
-    pub(crate) fn work_dirs(&self) -> Result<Vec<Made>, String> {
-        Ok(self.backend().worktrees()?.iter().filter_map(Made::of).collect())
+    pub(crate) fn work_dirs(&self, backend: &str) -> Result<Vec<Made>, String> {
+        Ok(self.host.backend(backend).worktrees()?.iter().filter_map(Made::of).collect())
     }
 
     /// The commits of the work dir `m` found nowhere else: other than a
@@ -431,7 +428,7 @@ impl App {
     /// Each directory left at a path of `checkouts`' work dirs: named as one, beside where the backend last
     /// placed one, with no `.git`, neither the backend's nor a worktree of the repo, and of no job that may
     /// be making its work dir now (a stacking; a promotion or a cut, by its lock).
-    fn leftovers(&self, checkouts: &[Checkout]) -> Vec<Leftover> {
+    fn leftovers(&self, checkouts: &[Checkout], backend: &str) -> Vec<Leftover> {
         let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let mut left = Vec::new();
         for c in checkouts {
@@ -460,7 +457,9 @@ impl App {
                 }
                 // Read after the directories: one made since is listed.
                 let git = self.host.git(&c.path);
-                let (Ok(listed), Ok(gits)) = (self.backend().worktrees(), git.worktrees()) else { continue };
+                let (Ok(listed), Ok(gits)) = (self.host.backend(backend).worktrees(), git.worktrees()) else {
+                    continue;
+                };
                 let held: BTreeSet<PathBuf> =
                     listed.iter().map(|l| real(&l.path)).chain(gits.iter().map(|(p, _)| real(p))).collect();
                 dirs.retain(|p| !held.contains(&real(p)));
@@ -476,10 +475,9 @@ impl App {
     }
 
     /// Work dirs kept for their commits, then leftovers the sweep cannot remove.
-    pub(crate) fn work_dir_findings(&self, checkouts: &[Checkout]) -> Vec<Found> {
-        let backend = self.current_backend();
+    pub(crate) fn work_dir_findings(&self, checkouts: &[Checkout], backend: &str) -> Vec<Found> {
         let mut found = Vec::new();
-        for m in self.work_dirs().unwrap_or_default().into_iter().filter(|m| m.pid.is_none()) {
+        for m in self.work_dirs(backend).unwrap_or_default().into_iter().filter(|m| m.pid.is_none()) {
             let (name, path, commits) = (&m.name, m.path.display(), self.work_dir_holds(&m));
             found.push(Found::new(
                 format!("work_dir:{path}"),
@@ -494,7 +492,7 @@ impl App {
                 ),
             ));
         }
-        for Leftover { checkout, path, holds } in self.leftovers(checkouts) {
+        for Leftover { checkout, path, holds } in self.leftovers(checkouts, backend) {
             let path = path.display();
             let why = match holds {
                 Ok(Some(holds)) => format!("git does not ignore {}, which it holds", holds),
@@ -522,7 +520,7 @@ impl App {
     /// `checkouts` that holds only what git ignores is removed too. Each removal beside the
     /// ticks that failed is named, and what a failed delete left in the trash is deleted again,
     /// beside the ticks. Answers what it removed, kept or deletes, and why it failed to.
-    pub(crate) async fn sweep_work_dirs(&self, checkouts: &[Checkout]) -> Vec<Value> {
+    pub(crate) async fn sweep_work_dirs(&self, checkouts: &[Checkout], backend: &str) -> Vec<Value> {
         let mut did = Vec::new();
         for r in self.beside_collect::<Removing>(|_| true) {
             let (dir, trash) = (r.dir.clone(), r.trash.clone());
@@ -535,8 +533,7 @@ impl App {
         let left = std::fs::read_dir(self.data().trash()).into_iter().flatten().flatten().map(|e| e.path());
         for trash in left.filter(|t| !deleting.contains(t)) {
             did.push(json!({ "trash": trash, "deleting": true }));
-            let _ =
-                self.tree_ending(None, Ending::Aside { backend: self.current_backend(), identity: None, trash }, || ());
+            let _ = self.tree_ending(None, Ending::Aside { backend: backend.into(), identity: None, trash }, || ());
         }
         let used: BTreeSet<PathBuf> = {
             let mut m = self.memory.lock().unwrap();
@@ -545,7 +542,7 @@ impl App {
             used.extend(HELD.lock().unwrap().iter().cloned());
             used
         };
-        let dirs = match self.work_dirs() {
+        let dirs = match self.work_dirs(backend) {
             Ok(dirs) => dirs,
             Err(e) => {
                 did.push(json!({ "work_dirs": e }));
@@ -568,7 +565,7 @@ impl App {
             let path = m.path.display().to_string();
             if !self.work_dir_holds(&m).is_empty() {
                 let about = m.comment.rsplit_once(MARK).map_or(m.comment.as_str(), |(about, _)| about.trim_end());
-                let kept = match self.backend().comment(&m.path, &format!("{about} {KEPT}")) {
+                let kept = match self.host.backend(backend).comment(&m.path, &format!("{about} {KEPT}")) {
                     Ok(()) => {
                         json!({ "work_dir": m.name, "path": path, "kept": "it holds commits found nowhere else" })
                     }
@@ -577,12 +574,12 @@ impl App {
                 did.push(kept);
                 continue;
             }
-            did.push(match self.work_dir_done(m.kind, &m.checkout, &m.path) {
+            did.push(match self.work_dir_done(backend, m.kind, &m.checkout, &m.path) {
                 Ok(()) => json!({ "work_dir": m.name, "path": path, "removed": true }),
                 Err(e) => json!({ "work_dir": m.name, "path": path, "error": e }),
             });
         }
-        for l in self.leftovers(checkouts).into_iter().filter(|l| l.holds == Ok(None)) {
+        for l in self.leftovers(checkouts, backend).into_iter().filter(|l| l.holds == Ok(None)) {
             let path = l.path.display().to_string();
             did.push(match std::fs::remove_dir_all(&l.path) {
                 Ok(()) => json!({ "leftover": l.checkout, "path": path, "removed": true }),

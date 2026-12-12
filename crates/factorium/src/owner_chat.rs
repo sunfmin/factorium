@@ -227,7 +227,7 @@ impl App {
             resume: session.is_some(),
         };
         let line = ON.chat_line(&chat).ok_or_else(|| Refusal::new("owner_chat", "it runs no chat session"))?;
-        let backend = settings.text(Text::Backend).unwrap_or(factorium_host::DEFAULT_BACKEND).to_string();
+        let backend = settings.backend().to_string();
         let terminal =
             self.host.backend(&backend).open(&dir, &title(&dir), &line, Some("factorium")).map_err(fail("backend"))?;
         // The secrets file is the terminal's line's now: it reads and removes it.

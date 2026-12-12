@@ -282,9 +282,55 @@ async fn an_attempt_resuming_a_worktree_clears_the_terminals_an_earlier_one_left
     // older factorium ended without closing.
     let left = Terminal { worktree: tree.clone(), title: "left".into(), ..Default::default() };
     w.host.backend.terminals.lock().unwrap().insert("left".into(), left);
+    w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
     w.app.issue_ready("web", 1).await.unwrap();
     w.tick().await.started.unwrap();
     assert_eq!(w.terminals_in(&tree), vec![handle(&worker(&w.app).await).to_string()]);
+    assert!(ran_on(&w, "terminal open").iter().any(|l| l.starts_with("factorium-orca ")));
+    w.run().issue_close("web", 1, "done").await.unwrap();
+    for verb in ["worktree clear", "worktree remove"] {
+        let calls = ran_on(&w, verb);
+        assert!(!calls.is_empty() && calls.iter().all(|l| l.starts_with("factorium-rex ")), "{calls:?}");
+    }
+}
+
+#[tokio::test]
+async fn fresh_commands_use_the_configured_backend() {
+    // Orca alone would also pass for a discard treated as a legacy worker.
+    for backend in ["factorium-orca", "factorium-rex"] {
+        let w = World::new();
+        let repo = w.checkout("web").await;
+        let tip = w.remote_tip("web", "proving");
+        let tree = factorium_host::Backend::new(&*w.host, backend)
+            .worktree(&repo, "web-9-1", "factorium/web-9-1", &tip, "no issue here")
+            .unwrap();
+        w.app.settings_set_given(Some("backend"), Some(backend)).await.unwrap();
+        let check = |verb: &str| {
+            let calls = ran_on(&w, verb);
+            assert!(
+                !calls.is_empty() && calls.iter().all(|c| c.starts_with(&format!("{backend} "))),
+                "{verb}: {calls:?}"
+            );
+        };
+
+        w.host.ran.lock().unwrap().clear();
+        w.run().discard_orphaned(&tree).await.unwrap();
+        check("worktree remove");
+        assert!(!tree.exists());
+
+        let ran = w.run().heavy_run_as(&w.dir, "echo routed", Default::default()).await.unwrap();
+        assert_eq!(ran["ok"], true, "{ran}");
+        check("terminal run");
+
+        w.host.ran.lock().unwrap().clear();
+        w.run().doctor().await.unwrap();
+        check("terminal list");
+        check("worktree list");
+        let reset = w.app.settings_set_given(Some("backend"), Some("")).await.unwrap();
+        assert_eq!(reset["value"], "factorium-rex");
+        assert_eq!(reset["default"], reset["value"]);
+    }
 }
 
 #[tokio::test]
@@ -365,7 +411,7 @@ async fn sessions_that_record_no_backend_are_reached_through_the_backend_that_op
 }
 
 #[tokio::test]
-async fn line_and_idle_jobs_run_through_backend_terminal_run_while_worker_and_program_commands_stay_local() {
+async fn line_idle_and_program_jobs_run_through_the_backend_while_worker_commands_stay_local() {
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
@@ -380,16 +426,18 @@ async fn line_and_idle_jobs_run_through_backend_terminal_run_while_worker_and_pr
     let wk = worker(&w.app).await;
     w.commit(&worktree(&wk), "a", "x");
 
-    // Local callers (`worker exclusive`, `worker gate`, `heavy run`) stay on local shell::run.
+    // A worker already runs in its own terminal.
     w.host.ran.lock().unwrap().clear();
     assert_eq!(w.app.worker_exclusive(Some(id(&wk)), &worktree(&wk), "true").await.unwrap()["ok"], true);
     assert_eq!(w.app.worker_gate(id(&wk)).await.unwrap()["green"], true);
-    assert_eq!(w.app.heavy_run_as(&w.dir, "true", Default::default()).await.unwrap()["ok"], true);
     let local = w.host.ran.lock().unwrap().clone();
     assert!(
         !local.iter().any(|l| l.contains("terminal run")),
-        "worker exclusive / worker gate / heavy run must not call terminal run: {local:?}"
+        "worker exclusive / worker gate must not call terminal run: {local:?}"
     );
+
+    assert_eq!(w.app.heavy_run_as(&w.dir, "true", Default::default()).await.unwrap()["ok"], true);
+    assert!(ran_on(&w, "terminal run").iter().any(|l| l.starts_with("factorium-rex terminal run ")));
 
     // Commit another file so the landing tree is fresh and runs the landing fast gate.
     w.commit(&worktree(&wk), "b", "y");

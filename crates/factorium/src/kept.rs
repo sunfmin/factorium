@@ -61,6 +61,10 @@ impl WorkerBranch {
     }
 }
 
+fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// The branch an abandoned attempt on `branch` is kept as.
 fn abandoned(branch: &str) -> String {
     format!("{branch}-abandoned")
@@ -107,6 +111,7 @@ impl Abandoned {
 /// The worktree a start uses.
 pub(crate) struct Next {
     pub path: PathBuf,
+    pub worktree_backend: Option<String>,
     pub branch: String,
     /// What it holds that is nowhere else, if it was kept by an earlier attempt.
     pub resumed: Option<Resumed>,
@@ -148,6 +153,7 @@ impl App {
         issue: &Issue,
         name: &WorkerBranch,
         tip: &str,
+        backend: &str,
     ) -> Answer<Next> {
         let git = self.host.git(&c.path);
         if let Some(st) = self.kept(&git, issue, Some(tip)).await? {
@@ -159,19 +165,25 @@ impl App {
             // The next session is to be its one tab, as in a new worktree:
             // what an earlier attempt left there, a tab the backend would resume
             // among it, goes first.
-            self.backend_of(st.backend.as_deref()).clear(Path::new(&st.worktree)).map_err(fail("backend"))?;
-            return Ok(Next { path: PathBuf::from(st.worktree), branch: st.branch, resumed: Some(resumed) });
+            self.backend_of(st.tree_backend()).clear(Path::new(&st.worktree)).map_err(fail("backend"))?;
+            let opened = factorium_host::opened_on(st.tree_backend());
+            let worktree_backend = (opened != backend).then(|| opened.to_string());
+            return Ok(Next {
+                path: PathBuf::from(st.worktree),
+                worktree_backend,
+                branch: st.branch,
+                resumed: Some(resumed),
+            });
         }
         let branch = name.name();
         let comment = format!(
             "factorium's worker on {}#{} ({}): factorium removes this worktree when the issue lands or closes.",
             c.name, name.number, issue.title
         );
-        let backend_name = self.refresh_backend().await;
-        let backend = self.host.backend(&backend_name);
+        let backend = self.host.backend(backend);
         let path =
             backend.worktree(Path::new(&c.path), &name.worker(), &branch, tip, &comment).map_err(fail("backend"))?;
-        Ok(Next { path, branch, resumed: None })
+        Ok(Next { path, branch, worktree_backend: None, resumed: None })
     }
 
     /// Frees an ended worker's worktree: it goes if `remove` and it holds
@@ -188,7 +200,7 @@ impl App {
         let Ok(free) = free_nested(&git, &c, path) else { return Ok(()) };
         drop_nested(&git, free)?;
         // Beside the ticks: a landed worker's `target` may hold 100k files.
-        let ending = self.dirs_on(st.backend.as_deref()).aside(path);
+        let ending = self.dirs(factorium_host::opened_on(st.tree_backend())).aside(path);
         let (at, branch) = (path.to_path_buf(), st.branch.clone());
         self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("backend"))
     }
@@ -210,14 +222,12 @@ impl App {
     /// start's last look ends it. No command abandons such a
     /// worktree, and doctor names none.
     pub(crate) async fn worked_in(&self, worktree: &Path) -> Answer<bool> {
-        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let at = real(worktree);
         Ok(self.live_workers().await?.iter().any(|w| real(Path::new(&w.worktree)) == at))
     }
 
     /// The workers ever recorded started in `worktree`, ended or not.
     async fn started_in(&self, worktree: &Path) -> Answer<Vec<uuid::Uuid>> {
-        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let (at, all) = (real(worktree), self.rows(tracker::workers(None, true)).await?);
         Ok(all.into_iter().filter(|w| real(Path::new(&w.worktree)) == at).map(|w| w.worker).collect())
     }
@@ -312,7 +322,6 @@ impl App {
     /// The worktree at `worktree`, as doctor finds it no open issue owns.
     async fn found_orphan(&self, worktree: &Path) -> Answer<Orphaned> {
         let at = worktree.display().to_string();
-        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let found = self
             .orphaned(&self.listed().await?)
             .await?
@@ -328,7 +337,14 @@ impl App {
         let at = worktree.display().to_string();
         let o = self.found_orphan(worktree).await?;
         let (c, Orphaned { checkout, number, attempt, branch, why, .. }) = (self.checkout(&o.checkout).await?, o);
-        let st = Started { checkout, number, attempt, worktree: at, branch, ..Started::default() };
+        // The branch names the attempt that made the tree, even after a resume.
+        // A tree with no start here has no record. A start without a backend is legacy Orca.
+        let started = self.state::<Workers>(worker_id(&checkout, number, attempt)).await?.started;
+        let backend = match started.filter(|s| real(Path::new(&s.worktree)) == real(worktree)) {
+            Some(st) => st.tree_backend().map(str::to_owned),
+            None => Some(self.settings().await?.backend().into()),
+        };
+        let st = Started { checkout, number, attempt, worktree: at, branch, backend, ..Started::default() };
         Ok(self.abandon(&c, &st, Why::Orphaned(&why)).await?.shown(json!({ "why": why })))
     }
 
@@ -369,7 +385,7 @@ impl App {
             let why = format!("a worker started in {} since its abandon began: run it again", st.worktree);
             return Err(Refusal::new("started_since", why));
         }
-        self.remove_worktree(&git, st.backend.as_deref(), path, &st.branch)?;
+        self.remove_worktree(&git, st.tree_backend(), path, &st.branch)?;
         let open = self.issue(&st.checkout, st.number).await.is_ok_and(|i| i.status != Status::Closed);
         if open && !matches!(why, Why::Close(_)) {
             self.note(&st.checkout, st.number, Author::Factorium, &comment).await?;
@@ -399,7 +415,6 @@ fn tip(git: &Git, c: &Checkout) -> Option<String> {
 /// as last fetched, as slimfit's comparison worktree is. What cannot be read
 /// is held.
 fn nested(git: &Git, c: &Checkout, path: &Path) -> Vec<(PathBuf, Option<String>)> {
-    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let tips = [c.fetched_base(), format!("refs/remotes/origin/{}", c.proving)];
     let why = |p: &Path, branch: Option<String>| {
         let here = git.at(p);

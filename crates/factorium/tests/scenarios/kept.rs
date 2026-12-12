@@ -159,7 +159,10 @@ async fn doctor_finds_a_worktree_no_open_issue_owns_and_discard_fixes_it() {
     assert!(found["what"].as_str().unwrap().contains("web#1 is closed"), "{found}");
     assert!(found["fix"].as_str().unwrap().contains("factorium discard"), "{found}");
 
-    let done = w.app.discard_orphaned(&tree).await.unwrap();
+    w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
+    let done = w.run().discard_orphaned(&tree).await.unwrap();
+    assert!(w.host.ran.lock().unwrap().iter().any(|l| l.starts_with("factorium-rex worktree remove ")));
     assert_eq!(done["abandoned"], "factorium/web-1-1-abandoned");
     assert!(!tree.exists());
     let repo = w.dir.join("repos").join("web");

@@ -9,7 +9,7 @@ use factorium_domain::daemon::Failed;
 use factorium_domain::heavy::Ends;
 use factorium_domain::line::{self, Lines, next_version};
 use factorium_domain::line_id;
-use factorium_domain::settings::Time;
+use factorium_domain::settings::{Settings, Time};
 use serde_json::{Value, json};
 
 use factorium_host::{Git, Host, Ran};
@@ -82,6 +82,7 @@ fn finish(
 pub(crate) struct Cutting {
     pub(crate) checkout: String,
     dir: std::path::PathBuf,
+    backend: String,
     version: String,
     base: String,
     steps: Vec<String>,
@@ -104,6 +105,7 @@ impl App {
         by_hand: bool,
         bound_at: Option<i64>,
         mut ticket: Ticket,
+        settings: &Settings,
     ) -> Answer<Did> {
         let git = self.host.git(&c.path);
         let base = self.fetched(c, &git, &c.base)?;
@@ -116,19 +118,20 @@ impl App {
             "factorium's cut of {} {version} from its base {short}: its steps, then the tag and the install.",
             c.name
         );
-        let here = self.work_dir(c, LineDir::Cut, 0, &format!("{} {version}", c.name), &about, &base)?;
+        let here =
+            self.work_dir(c, LineDir::Cut, settings.backend(), &format!("{} {version}", c.name), &about, &base)?;
         // The steps share the work dir, so they take one turn of the queue.
         let job = Job::cut(&c.name, bound_at, &here.dir, &cut.steps, &version, cut.limit);
         let key = format!("cut:{}:{version}:{base}", c.name);
         let (checkout, dir, steps) = (c.name.clone(), here.dir.clone(), cut.steps.clone());
-        let cutting = Cutting { checkout, dir, version, base, steps, by_hand };
+        let cutting = Cutting { checkout, dir, backend: settings.backend().into(), version, base, steps, by_hand };
         let turn = if by_hand {
             ticket.at(Phase::Gating, self.now());
             Turn::Wait
         } else {
             Turn::Beside { key: Some(key), yields: false, of: Box::new(cutting.clone()) }
         };
-        let took = self.heavy(job, turn).await?;
+        let took = self.heavy(job, turn, settings).await?;
         if let Took::Beside = took {
             self.move_beside(ticket, Doing::gating());
             return Ok(ran(took).map(|_| Value::Null));
@@ -149,7 +152,7 @@ impl App {
         ticket: Option<Ticket>,
         parts: &mut (dyn FnMut(&str) + Send),
     ) -> Answer<Did> {
-        let dir = cutting.dir.clone();
+        let (backend, dir) = (cutting.backend.clone(), cutting.dir.clone());
         let checkout = cutting.checkout.clone();
         let did = async {
             let c = self.checkout(&checkout).await?;
@@ -163,7 +166,7 @@ impl App {
         }
         .await;
         parts("its cut's record");
-        let _ = self.work_dir_ending(LineDir::Cut, &checkout, &dir, parts);
+        let _ = self.work_dir_ending(&backend, LineDir::Cut, &checkout, &dir, parts);
         did
     }
 

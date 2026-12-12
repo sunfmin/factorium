@@ -281,7 +281,7 @@ impl App {
         steps.begin("the lines' moves", self.now());
         // The lines, as each says what is due.
         let checkouts = self.listed().await?;
-        let lines = self.asking_once(self.lines(&checkouts, &mut live)).await?;
+        let lines = self.asking_once(self.lines(&checkouts, &mut live, &settings)).await?;
         (t.landed, t.lines, t.fetched, t.moves) = (lines.landed, lines.lines, lines.fetched, lines.moves);
         t.failed = lines.failed;
         steps.begin("bumps", self.now());
@@ -322,7 +322,7 @@ impl App {
         }
         steps.begin("sweeping work dirs", self.now());
         // After every job this tick asked for asked: what none asked for is left over.
-        t.work_dirs = self.sweep_work_dirs(&checkouts).await;
+        t.work_dirs = self.sweep_work_dirs(&checkouts, settings.backend()).await;
         steps.begin("resuming parked workers", self.now());
         t.resumed = self.resume_parked(&live).await?;
         steps.begin("the watch's look", self.now());

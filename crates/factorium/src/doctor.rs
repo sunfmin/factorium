@@ -64,9 +64,9 @@ impl App {
             f.extend(self.account_findings().await?);
             let slow = self.daemon_findings(&load, s, f).await?;
             f.extend(self.dead_letters_finding().await?);
-            let sessions = self.session_findings(&w, f).await?;
+            let sessions = self.session_findings(&w, s.backend(), f).await?;
             f.extend(self.kept_findings(&checkouts).await?);
-            f.extend(self.work_dir_findings(&checkouts));
+            f.extend(self.work_dir_findings(&checkouts, s.backend()));
             f.extend(sessions);
             self.memguard_findings(&load.queue, f);
 

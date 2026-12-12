@@ -9,7 +9,7 @@
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{self, NoteUpgrade, Upgraded};
-use factorium_domain::settings::{Settings, Text, Time};
+use factorium_domain::settings::{Settings, Time};
 use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
@@ -44,7 +44,7 @@ impl App {
             return Ok(None);
         }
         let own_due = gone || !self.cuts(checkouts, &formula);
-        let backend = settings.text(Text::Backend).unwrap_or(factorium_host::DEFAULT_BACKEND);
+        let backend = settings.backend();
         let backend_due =
             !gone && backend != formula && !self.cuts(checkouts, backend) && self.host.brew().installed(backend);
         if !own_due && !backend_due {

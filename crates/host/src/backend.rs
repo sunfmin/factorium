@@ -46,7 +46,7 @@ pub struct Listed {
 pub const READ_WAIT: Duration = Duration::from_secs(5);
 
 /// Default backend binary on PATH when `backend` is unset or empty.
-pub const DEFAULT_BACKEND: &str = "factorium-rex";
+pub use factorium_domain::settings::DEFAULT_BACKEND;
 
 /// The backend of a session, worktree or work dir that records none: it was
 /// opened before backends were recorded, when `factorium-orca` opened everything.
