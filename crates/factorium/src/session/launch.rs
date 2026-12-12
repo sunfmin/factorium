@@ -37,9 +37,11 @@ const WORKER_RULES: &str = include_str!("worker_rules.md");
 /// The rules the watch is given; its brief too.
 const WATCH_RULES: &str = include_str!("watch_rules.md");
 
-/// The `issue` subcommands a worker runs too: they read the tracker and
-/// change nothing, as a repo's gate reads it (docs/adr/0026).
-const TRACKER_READS: [&str; 2] = ["show", "list"];
+/// The subcommands a worker runs too, each `(command, subcommand)`: they
+/// change nothing. The tracker's, as a repo's gate reads it; the list of
+/// checkouts, as a tool run in a worker reads where each checkout proves
+/// (docs/adr/0026).
+const LIST_READS: [(&str, &str); 3] = [("issue", "show"), ("issue", "list"), ("checkout", "list")];
 
 /// The top-level commands a worker runs too, whatever their arguments: they
 /// read the host and change nothing, as an issue that files a measurement
@@ -97,14 +99,14 @@ impl Caller {
 
     /// Refuses the top command `command` (`worker`, `issue`, …), its
     /// subcommand `sub` (`show`, or "" for none), if it may not run it: a
-    /// worker runs only `worker`, the tracker's reads ([`TRACKER_READS`])
-    /// and the host's ([`HOST_READS`]), and only the watch `watch`.
+    /// worker runs only `worker`, the tracker's and the checkouts' reads
+    /// ([`LIST_READS`]) and the host's ([`HOST_READS`]), and only the watch `watch`.
     pub fn may_run(&self, command: &str, sub: &str) -> Answer<()> {
         match (command, self) {
             ("worker" | "guard", _) => Ok(()),
             // A gate run under a worker carries its environment: a read of the
             // tracker answers it as it answers the landing's gate, which carries none.
-            ("issue", Caller::Worker(_)) if TRACKER_READS.contains(&sub) => Ok(()),
+            (top, Caller::Worker(_)) if LIST_READS.contains(&(top, sub)) => Ok(()),
             (read, Caller::Worker(_)) if HOST_READS.contains(&read) => Ok(()),
             // The watch lives under the daemon: stopping it ends the watch too.
             ("stop", Caller::Worker(_) | Caller::Watch) => Err(Refusal::new(
@@ -115,10 +117,10 @@ impl Caller {
             (_, Caller::Worker(_)) => Err(Refusal::new(
                 "guarded",
                 format!(
-                    "a worker runs only `factorium worker …`, the tracker's reads ({}), the host's ({}) \
+                    "a worker runs only `factorium worker …`, the reads of the tracker and the checkouts ({}), the host's ({}) \
                      and any command's help (`factorium help <command>`, `factorium <command> --help`); \
                      a worker writes only its own issue, through `factorium worker …`",
-                    TRACKER_READS.map(|s| format!("`issue {s}`")).join(", "),
+                    LIST_READS.map(|(c, s)| format!("`{c} {s}`")).join(", "),
                     HOST_READS.map(|s| format!("`{s}`")).join(", "),
                 ),
             )),

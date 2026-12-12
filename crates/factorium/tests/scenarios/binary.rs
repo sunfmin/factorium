@@ -496,6 +496,15 @@ fn a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands() {
         let (ok, answer) = run_with(&dir, &worker, read);
         assert!(ok, "{read:?}: {answer}");
     }
+    // The list of checkouts too: a tool run in a worker (lightbox) reads where each checkout proves.
+    let (ok, answer) = run_with(&dir, &worker, &["checkout", "list"]);
+    assert_eq!((ok, answer.is_array()), (true, true), "{answer}");
+    for write in
+        [&["checkout", "remove", "web"][..], &["checkout", "edit", "web", "--no-idle"], &["checkout", "add", "x", "/x"]]
+    {
+        let (ok, answer) = run_with(&dir, &worker, write);
+        assert_eq!((ok, answer["error"]["code"].clone()), (false, json!("guarded")), "{write:?}: {answer}");
+    }
     for write in
         [&["issue", "comment", "web", "1", "x"][..], &["issue", "close", "web", "1"], &["issue", "wait", "web", "1"]]
     {
@@ -608,6 +617,8 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     // The reads that change nothing answer a worker too, as a measurement issue asks it to read them.
     assert_eq!(hook("factorium spent --since 24h && factorium doctor", true), Some(0), "the worker's reads");
     assert_eq!(hook("factorium spent factorium 198..222 && factorium workers && factorium changes", true), Some(0));
+    assert_eq!(hook("factorium checkout list", true), Some(0), "the list of checkouts");
+    assert_eq!(hook("factorium checkout remove web", true), Some(2));
     assert_eq!(hook("factorium decided D1 --overrule x", true), Some(2));
     // Any command's help changes nothing: a worker reads it, but not the command it describes.
     for help in [

@@ -19,8 +19,8 @@ use factum::Uuid;
 
 /// Who runs a command, its group in the manual: the person who owns the
 /// host runs every command but `worker`, `watch` and the hook's `guard`;
-/// a worker runs `issue show`, `issue list`, `spent`, `doctor`, `workers`
-/// and `changes` too, as `worker --help` says.
+/// a worker runs `issue show`, `issue list`, `checkout list`, `spent`,
+/// `doctor`, `workers` and `changes` too, as `worker --help` says.
 const OWNER: &str = "Run by the owner";
 
 /// The manual: clap's command tree, each command's text read from its doc
@@ -119,6 +119,8 @@ pub enum Top {
     #[command(subcommand, next_help_heading = OWNER, verbatim_doc_comment)]
     Service(ServiceCmd),
     /// The repos on the list.
+    ///
+    /// A worker runs `checkout list` too, a read that changes nothing, so a tool run in a worker (lightbox) finds each checkout's path and proving branch; every other `checkout` command is refused to it (`guarded`).
     #[command(subcommand, next_help_heading = OWNER, verbatim_doc_comment)]
     Checkout(CheckoutCmd),
     /// The host's issues.
@@ -288,7 +290,7 @@ pub enum Top {
     },
     /// A worker's commands.
     ///
-    /// A worker runs these and, of the owner's, only the reads that change nothing: the tracker's, `issue show` and `issue list`, and the host's, `spent`, `doctor`, `workers` and `changes`; and any command's help (`help <command>`, `<command> --help`). Every other command is refused to it (`guarded`): a worker writes only its own issue, through these (`worker comment`, `worker file`), never another's.
+    /// A worker runs these and, of the owner's, only the reads that change nothing: the tracker's, `issue show` and `issue list`, the list of repos', `checkout list`, and the host's, `spent`, `doctor`, `workers` and `changes`; and any command's help (`help <command>`, `<command> --help`). Every other command is refused to it (`guarded`): a worker writes only its own issue, through these (`worker comment`, `worker file`), never another's.
     #[command(subcommand, next_help_heading = "Run by a worker", verbatim_doc_comment)]
     Worker(WorkerCmd),
     /// The watch's commands. The watch runs every owner command too, but `stop`.
