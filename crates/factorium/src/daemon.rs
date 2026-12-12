@@ -179,6 +179,8 @@ pub(crate) fn contained<T>(
 ) -> Answer<Option<T>> {
     match did {
         Ok(did) => Ok(Some(did)),
+        // The next tick asks again once the backend has released the old path.
+        Err(e) if e.code == "work_dir_busy" => Ok(None),
         Err(e) if e.of_store() => Err(e),
         Err(e) => {
             let one = Failed { checkout: checkout.into(), kind: kind.name().into(), error: e.to_string() };

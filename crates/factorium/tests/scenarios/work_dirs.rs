@@ -450,6 +450,35 @@ fn removal_held(w: &World, named: &'static str) -> (std::sync::mpsc::Receiver<St
     (starts, release)
 }
 
+/// The backend removes whatever is at the path when it gets there. An idle run has
+/// set its work dir aside, and the daemon wants the same path before that removal ends.
+#[tokio::test]
+async fn a_work_dir_waits_for_the_backend_to_forget_its_path_before_reusing_it() {
+    let w = World::new();
+    declares(&w, &w.dir.join("long"), "[idle]\nsteps = [\"test -f README\"]\nevery = 60\n").await;
+    let (starts, release) = removal_held(&w, "idle-web");
+    assert_eq!(w.tick_alone().await.idle[0]["started"], true);
+    bounded("the first job ending", w.app.beside_ended()).await;
+    assert_eq!(w.tick_alone().await.idle[0]["green"], true);
+    let at = PathBuf::from(starts.recv_timeout(STUCK).unwrap());
+    assert!(!at.exists());
+    // Git can already accept a new tree there while the backend still means to remove it.
+    w.git(&w.dir.join("repos/web"), &["worktree", "prune"]).unwrap();
+    w.advance(2);
+    w.host.ran.lock().unwrap().clear();
+    let due = w.tick_alone().await;
+    assert!(due.idle.is_empty() && due.failed.is_empty(), "{:?} {:?}", due.idle, due.failed);
+    assert!(!w.host.ran.lock().unwrap().iter().any(|s| s.contains("worktree create")));
+    release.send(()).unwrap();
+    bounded("the backend forgetting the old tree", w.app.beside_ended()).await;
+    w.host.programs.backend.off(BackendCall::Remove);
+    let next = w.tick_alone().await;
+    assert!(next.idle.iter().any(|v| v["started"] == true), "{next:?}");
+    assert!(at.join(".git").is_file() && at.join("README").is_file());
+    bounded("the new job ending", w.app.beside_ended()).await;
+    assert_eq!(w.tick_alone().await.idle[0]["green"], true);
+}
+
 /// Seen 2026-12-11: deleting a Swift gate's `.build` (25k files) as a landing's work dir ended
 /// held a tick 58 s. Its end in the tick only sets it aside; its removal through the backend and its
 /// delete run beside the ticks, and the ticks go on while they take.

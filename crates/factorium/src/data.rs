@@ -96,12 +96,13 @@ impl Data {
     }
 
     /// Says which directory `checkout`'s work dirs of `kind` are made in, as the backend last placed one.
+    /// Locked while the backend creates a work dir or removes one by path.
     pub fn made_in(&self, kind: LineDir, checkout: &str) -> PathBuf {
         self.line(kind).join(format!("{checkout}.made-in"))
     }
 
     /// Where an ended work dir is renamed to, on the same volume, its files deleted from there
-    /// beside the ticks: its path is free at once.
+    /// beside the ticks.
     pub fn trash(&self) -> PathBuf {
         self.0.join("trash")
     }
