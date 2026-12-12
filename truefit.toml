@@ -798,7 +798,7 @@ name = "heavy-resources"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyResources.cfg"
 limit = 120
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "0385b3dc161599b03914ccb13331e89643e3e1e2"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
