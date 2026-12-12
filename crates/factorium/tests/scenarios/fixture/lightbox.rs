@@ -3,17 +3,19 @@
 //! lightbox contract (`truefit.toml`).
 
 use std::path::Path;
+use std::sync::Mutex;
 
 use factorium::host::Said;
 use serde_json::{Value, json};
 
-use super::flag;
+use super::{During, FakeHost, StandIn, flag};
 
 /// lightbox as factorium runs it (lightbox 0.1.60): `inbox` answers each project with
 /// something for the owner, `{"inbox": [...]}`, from the rows a scenario sets; a store whose directory it cannot make (`--db` under a file), or any read while
 /// `inbox-refused` is set, is refused as lightbox refuses it, on stdout, exit 1.
 #[derive(Default)]
 pub struct FakeLightbox {
+    pub during: During,
     /// The projects `inbox` answers, each as lightbox prints it.
     pub inbox: Vec<Value>,
     /// Every read is refused while set ([`FakeLightbox::fault`]).
@@ -54,5 +56,19 @@ impl FakeLightbox {
             return Said { ok: false, out, err: String::new() };
         }
         Said { ok: true, out: format!("{}\n", json!({ "inbox": self.inbox })), err: String::new() }
+    }
+}
+
+impl StandIn for Mutex<FakeLightbox> {
+    fn set_fault(&self, name: &str, on: bool) {
+        self.lock().unwrap().fault(name, on);
+    }
+
+    fn run(&self, _: &FakeHost, args: &[&str], _: &[(&str, &str)]) -> Said {
+        let hook = self.lock().unwrap().during.take();
+        if let Some(run) = hook {
+            run();
+        }
+        self.lock().unwrap().answer(args)
     }
 }

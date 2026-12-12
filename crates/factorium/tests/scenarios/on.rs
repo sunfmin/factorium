@@ -12,7 +12,7 @@ use crate::fixture::{CLAUDE, OPENS, World, id, refused, worker, write_session_in
 
 /// A claude-code account `name` stablehand keeps, logged in by a token.
 fn account(w: &World, name: &str) {
-    w.host.stablehand.lock().unwrap().portable(name, "claude-code", &format!("sk-{name}"));
+    w.host.programs.stablehand.lock().unwrap().portable(name, "claude-code", &format!("sk-{name}"));
 }
 
 #[tokio::test]
@@ -95,8 +95,8 @@ async fn an_issue_whose_account_is_used_up_waits_behind_those_that_can_start() {
     std::fs::create_dir_all(&night).unwrap();
     // night is the one codex account: a pick of codex that answers another
     // does not say whether night can take a session.
-    w.host.stablehand.lock().unwrap().accounts.remove("codex");
-    w.host.stablehand.lock().unwrap().bound("night", "codex", &crate::accounts::this_machine(), &night);
+    w.host.programs.stablehand.lock().unwrap().accounts.remove("codex");
+    w.host.programs.stablehand.lock().unwrap().bound("night", "codex", &crate::accounts::this_machine(), &night);
     account(&w, "guild");
     let on_night = On { role: None, account: Some("night".into()), model: None };
     w.app.issue_add_on("web", "On the night account", "body", None, &[], on_night).await.unwrap();
@@ -111,7 +111,7 @@ async fn an_issue_whose_account_is_used_up_waits_behind_those_that_can_start() {
     let t = w.tick().await;
     assert_eq!(t.seen[0]["ended"], "quota");
     assert_eq!(
-        w.host.stablehand.lock().unwrap().limits.get("night"),
+        w.host.programs.stablehand.lock().unwrap().limits.get("night"),
         Some(&None),
         "stablehand was told, with no reset"
     );
@@ -131,7 +131,7 @@ async fn an_issue_whose_account_is_used_up_waits_behind_those_that_can_start() {
     assert!(skills.is_dir() && std::fs::read_dir(&skills).unwrap().count() == 0, "no skills of its own");
 
     // Read again, night takes a session: its issue starts on it.
-    w.host.stablehand.lock().unwrap().read("night");
+    w.host.programs.stablehand.lock().unwrap().read("night");
     let t = w.tick().await;
     assert_eq!(t.started.as_ref().map(|s| s["issue"].clone()), Some(json!("web#1")), "{t:?}");
     assert_eq!(w.worker_on("web", 1).await["account"], "night");
@@ -474,7 +474,7 @@ async fn word_that_its_role_changed_an_unknown_dialog_takes_is_typed_again_on_th
 
     // The dialog gone, the next look types it again, and it starts a turn.
     w.set_busy(&handle, false, false);
-    w.host.backend.terminals.lock().unwrap().get_mut(&handle).unwrap().dialog = false;
+    w.host.programs.backend.terminals.lock().unwrap().get_mut(&handle).unwrap().dialog = false;
     w.tick().await;
     assert_eq!(role_outcomes(&w, 1).await, vec![json!("submitted")]);
     assert_eq!(worker(&w.app).await["status"], "working");
@@ -528,7 +528,7 @@ async fn a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_ti
         w.set_busy(&handle, true, false);
         handles.push(handle);
     }
-    *w.host.backend.window_ms.lock().unwrap() = Some(WINDOW_MS);
+    *w.host.programs.backend.window_ms.lock().unwrap() = Some(WINDOW_MS);
 
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
     let told = w.tick_alone().await.roles;
@@ -574,7 +574,7 @@ async fn a_held_message_tried_again_adds_no_backend_window_to_watching_workers()
 
     // Held until released, not for a 3 s window: proves the tick completes while the backend's window
     // is still held open, without sleeping twice per run.
-    let typing = w.host.backend.hold_typing();
+    let typing = w.host.programs.backend.hold_typing();
     crate::fixture::bounded("the tick did not wait on the backend's window", w.tick_alone()).await;
     assert!(w.app.restart_held(false), "retries are still typing beside the tick");
     drop(typing);
@@ -603,7 +603,7 @@ async fn no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks() {
     w.set_busy(&handle, true, false);
     // Held until released, not for a 2 s window: under load 121-147 a fast gate (2026-12-08) failed
     // here, its tick slower than the window, the note typed and the restart due.
-    let typing = w.host.backend.hold_typing();
+    let typing = w.host.programs.backend.hold_typing();
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
     let t = w.tick_alone().await;
     assert_eq!((t.roles.len(), t.restart), (1, None), "typed beside the ticks still");
@@ -636,7 +636,7 @@ async fn a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is
         }
         handles.push(handle);
     }
-    *w.host.backend.window_ms.lock().unwrap() = Some(WINDOW_MS);
+    *w.host.programs.backend.window_ms.lock().unwrap() = Some(WINDOW_MS);
 
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
     assert_eq!(w.tick_alone().await.roles.len(), 5);

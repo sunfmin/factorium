@@ -237,7 +237,7 @@ async fn a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_findin
     let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("its retry at {at}: {:?}", t.lines));
     assert_eq!((&cut["version"], &cut["failed"], &cut["installed"]), (&json!("v0.1.0"), &json!(null), &json!("web")));
     assert!(cut["retried"].as_str().unwrap().contains("exit 7"), "the record names the retry: {cut}");
-    assert_eq!(w.host.brew.lock().unwrap().installed["web"], "0.1.0");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
     let doctor = w.app.doctor().await.unwrap().to_string();
     assert!(!doctor.contains("cutting v0.1.0 failed"), "no finding: {doctor}");
 }
@@ -355,7 +355,7 @@ async fn a_cut_from_the_cli_restarts_the_daemon_onto_the_new_binary() {
 async fn a_cut_whose_path_link_is_left_on_a_removed_keg_relinks_it() {
     let w = World::new();
     let bin = w.running_as(&w.app, "web");
-    w.host.brew.lock().unwrap().stale_link = true;
+    w.host.programs.brew.lock().unwrap().stale_link = true;
     let t = cut_one(&w).await;
     assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["installed"] == "web"), "{:?}", t.lines);
     assert_eq!(w.host.brewed().iter().filter(|b| *b == "link --overwrite web").count(), 1);
@@ -369,7 +369,7 @@ async fn a_cut_whose_path_link_relinking_does_not_fix_fails_naming_the_link() {
     let w = World::new();
     w.running_as(&w.app, "web");
     {
-        let mut brew = w.host.brew.lock().unwrap();
+        let mut brew = w.host.programs.brew.lock().unwrap();
         (brew.stale_link, brew.relink_fails) = (true, true);
     }
     let t = cut_one(&w).await;
@@ -447,8 +447,8 @@ async fn cut_after(w: &World, seconds: &[i64]) -> factorium::Tick {
 async fn a_cut_homebrew_does_not_link_fails_and_says_so() {
     let w = World::new();
     // Homebrew's upgrade succeeds yet it stays on the old version.
-    w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
-    w.host.brew.lock().unwrap().stuck = true;
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
+    w.host.programs.brew.lock().unwrap().stuck = true;
     let t = cut_after(&w, &[2, 4, 8, 16, 30, 30]).await;
     let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
     let why = cut["failed"].as_str().expect("the cut fails");
@@ -465,12 +465,12 @@ async fn a_cut_homebrew_does_not_link_fails_and_says_so() {
 #[tokio::test]
 async fn a_cut_installs_once_brew_update_sees_its_version() {
     let w = World::new();
-    w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
     // The tap is seconds behind: only the 3rd `brew update` sees the new formula.
-    w.host.brew.lock().unwrap().behind = 2;
+    w.host.programs.brew.lock().unwrap().behind = 2;
     let t = cut_after(&w, &[2, 4]).await;
     assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["installed"] == "web"), "{:?}", t.lines);
-    assert_eq!(w.host.brew.lock().unwrap().installed["web"], "0.1.0");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
     assert_eq!(w.host.brewed().iter().filter(|b| b.starts_with("update")).count(), 3);
     assert!(t.lines.iter().all(|l| l["failed"].is_null()), "no CutFailed: {:?}", t.lines);
     let doctor = w.app.doctor().await.unwrap();
@@ -482,11 +482,11 @@ async fn a_cut_installs_once_brew_update_sees_its_version() {
 #[tokio::test]
 async fn a_cut_waits_for_a_homebrew_lock_another_brew_holds() {
     let w = World::new();
-    w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
-    w.host.brew.lock().unwrap().locked = 1;
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
+    w.host.programs.brew.lock().unwrap().locked = 1;
     let t = cut_after(&w, &[2]).await;
     assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["installed"] == "web"), "{:?}", t.lines);
-    assert_eq!(w.host.brew.lock().unwrap().installed["web"], "0.1.0");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
     assert_eq!(w.host.brewed().iter().filter(|b| *b == "upgrade web").count(), 2, "tried again once freed");
     assert!(t.lines.iter().all(|l| l["failed"].is_null()), "no CutFailed: {:?}", t.lines);
 }
@@ -494,14 +494,14 @@ async fn a_cut_waits_for_a_homebrew_lock_another_brew_holds() {
 #[tokio::test]
 async fn a_cut_whose_version_the_lock_holder_installs_is_made() {
     let w = World::new();
-    w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
     {
-        let mut brew = w.host.brew.lock().unwrap();
+        let mut brew = w.host.programs.brew.lock().unwrap();
         (brew.locked, brew.holder_installs) = (1, true);
     }
     let t = cut_after(&w, &[]).await;
     assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["installed"] == "web"), "{:?}", t.lines);
-    assert_eq!(w.host.brew.lock().unwrap().installed["web"], "0.1.0");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
     assert_eq!(w.host.brewed().iter().filter(|b| *b == "upgrade web").count(), 1, "the holder installed it");
     assert!(t.lines.iter().all(|l| l["failed"].is_null()), "no CutFailed: {:?}", t.lines);
 }
@@ -513,8 +513,8 @@ async fn a_cut_whose_version_the_lock_holder_installs_is_made() {
 #[tokio::test]
 async fn a_cut_whose_install_brew_refuses_after_its_tag_fails_at_once_keeps_the_tag_and_is_read_back() {
     let w = World::new();
-    w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
-    w.host.brew.lock().unwrap().fault("upgrade-refused", true);
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
+    w.host.programs.fault("upgrade-refused", true);
     let t = cut_after(&w, &[]).await;
     let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
     let why = cut["failed"].as_str().expect("the cut fails");
@@ -522,10 +522,10 @@ async fn a_cut_whose_install_brew_refuses_after_its_tag_fails_at_once_keeps_the_
     assert_eq!(w.host.brewed().iter().filter(|b| *b == "upgrade web").count(), 1, "not waited for as a lock");
     let tag = w.remote_tip("web", "v0.1.0^{commit}");
     assert!(w.finding("cut:web:v0.1.0").await.is_some(), "{:?}", w.findings().await);
-    assert_eq!(w.host.brew.lock().unwrap().installed["web"], "0.0.9");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.0.9");
 
-    w.host.brew.lock().unwrap().fault("upgrade-refused", false);
-    w.host.brew.lock().unwrap().installed.insert("web".into(), "0.1.0".into());
+    w.host.programs.fault("upgrade-refused", false);
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.1.0".into());
     let t = w.tick().await;
     let read = t.lines.iter().find(|l| l["cut"] == "web").expect("the failure is read back");
     assert_eq!((&read["read_back"], &read["commit"]), (&json!(true), &json!(tag)), "{read}");
@@ -538,8 +538,8 @@ async fn a_cut_whose_install_brew_refuses_after_its_tag_fails_at_once_keeps_the_
 #[tokio::test]
 async fn a_cut_still_locked_past_the_bound_fails_naming_the_holder_and_is_cleared_once_installed_anyway() {
     let w = World::new();
-    w.host.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
-    w.host.brew.lock().unwrap().locked = u32::MAX;
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
+    w.host.programs.brew.lock().unwrap().locked = u32::MAX;
     *w.host.procs.lock().unwrap() = [
         (101, "/usr/sbin/sshd"),
         (4242, "/h/homebrew/Library/Homebrew/vendor/ruby/bin/ruby brew.rb upgrade sunfmin/tap/web"),
@@ -567,7 +567,7 @@ async fn a_cut_still_locked_past_the_bound_fails_naming_the_holder_and_is_cleare
     assert!(finding().await, "it still fails: {:?}", w.findings().await);
     // The other brew installs it and frees the lock.
     {
-        let mut brew = w.host.brew.lock().unwrap();
+        let mut brew = w.host.programs.brew.lock().unwrap();
         brew.locked = 0;
         brew.installed.insert("web".into(), "0.1.0".into());
     }

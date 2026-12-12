@@ -43,12 +43,12 @@ async fn a_host_that_does_not_cut_factorium_upgrades_it_from_the_tap_and_swaps_o
     // The host's one checkout cuts its own formula (`web`), not factorium.
     w.checkout("web").await;
     let link = w.running_as(&w.app, "factorium");
-    w.host.brew.lock().unwrap().tap.insert("factorium".into(), "0.1.0".into());
+    w.host.programs.brew.lock().unwrap().tap.insert("factorium".into(), "0.1.0".into());
 
     let u = upgraded(&w).await;
     assert_eq!(u["upgraded"], true, "{u}");
     assert_eq!(upgrades(&w), 1);
-    assert_eq!(w.host.brew.lock().unwrap().installed["factorium"], "0.1.0");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["factorium"], "0.1.0");
     assert_eq!(restart(&w).await, Some(link.to_string_lossy().into_owned()), "it swaps by the existing rule");
     assert_eq!(w.finding("daemon:upgrade").await, None);
 
@@ -67,7 +67,7 @@ async fn a_version_from_the_tap_that_fails_its_proof_leaves_the_old_one_running_
     w.running_as(&w.app, "factorium");
     // The tap's binary needs a newer database than this host's.
     w.next_binary("factorium", NEEDS_NEWER);
-    w.host.brew.lock().unwrap().tap.insert("factorium".into(), "0.1.0".into());
+    w.host.programs.brew.lock().unwrap().tap.insert("factorium".into(), "0.1.0".into());
     upgraded(&w).await;
     let begun = std::time::Instant::now();
     while w.finding("daemon:refused:0.1.0").await.is_none() {
@@ -103,11 +103,11 @@ async fn a_failed_upgrade_is_a_finding_until_one_works() {
     let w = World::new();
     w.running_as(&w.app, "factorium");
     // `brew update` takes, then the upgrade is refused (truefit's brew fault `upgrade-refused`).
-    w.host.brew.lock().unwrap().fault("upgrade-refused", true);
+    w.host.programs.fault("upgrade-refused", true);
     assert_eq!(upgraded(&w).await["upgraded"], false);
     let found = w.finding("daemon:upgrade").await.expect("a finding");
     assert!(found["what"].as_str().unwrap().contains("curl"), "{found}");
-    w.host.brew.lock().unwrap().fault("upgrade-refused", false);
+    w.host.programs.fault("upgrade-refused", false);
     assert_eq!(w.tick().await.upgrade, None, "not due yet");
     assert!(w.finding("daemon:upgrade").await.is_some(), "finding stands until a retry works");
     w.advance(60);
@@ -119,7 +119,7 @@ async fn a_failed_upgrade_is_a_finding_until_one_works() {
 async fn a_recorded_upgrade_failure_clears_when_a_checkout_cuts_the_daemons_formula() {
     let w = World::new();
     w.running_as(&w.app, "web");
-    w.host.brew.lock().unwrap().fault("upgrade-refused", true);
+    w.host.programs.fault("upgrade-refused", true);
     assert_eq!(upgraded(&w).await["upgraded"], false);
     assert!(w.finding("daemon:upgrade").await.is_some());
     let tries = || w.host.brewed().iter().filter(|b| *b == "upgrade web").count();
@@ -140,7 +140,7 @@ async fn a_recorded_upgrade_failure_clears_when_a_checkout_cuts_the_daemons_form
 async fn a_recorded_upgrade_failure_clears_when_the_daemon_restarts_from_a_non_homebrew_binary() {
     let w = World::new();
     w.running_as(&w.app, "factorium");
-    w.host.brew.lock().unwrap().fault("upgrade-refused", true);
+    w.host.programs.fault("upgrade-refused", true);
     assert_eq!(upgraded(&w).await["upgraded"], false);
     assert!(w.finding("daemon:upgrade").await.is_some());
     assert_eq!(upgrades(&w), 1);
@@ -176,10 +176,10 @@ async fn a_host_that_cuts_the_daemons_formula_installs_it_only_at_the_cut() {
 async fn a_restart_due_while_the_upgrade_from_the_tap_runs_waits_until_a_tick_recorded_it() {
     let w = World::new();
     let link = w.running_as(&w.app, "factorium").to_string_lossy().into_owned();
-    w.host.brew.lock().unwrap().tap.insert("factorium".into(), "0.2.0".into());
+    w.host.programs.brew.lock().unwrap().tap.insert("factorium".into(), "0.2.0".into());
     // The upgrade runs until the scenario lets it end, or drops its end while unwinding.
     let (hook, starts, end) = paused();
-    *w.host.while_upgrading.lock().unwrap() = Some(hook);
+    w.host.programs.brew.lock().unwrap().during = Some(hook);
     let t = w.tick_alone().await;
     assert_eq!(t.upgrade.as_ref().map(|u| u["upgrading"].clone()), Some("factorium".into()), "{t:?}");
     bounded("the upgrade starting", starts).await.unwrap();
@@ -215,19 +215,19 @@ async fn an_installed_binary_taken_while_the_daemon_runs_is_installed_again_the_
     let w = World::new();
     w.checkout("web").await;
     let link = w.running_as(&w.app, "web");
-    w.host.brew.lock().unwrap().tap.insert("web".into(), "0.0.9".into());
+    w.host.programs.brew.lock().unwrap().tap.insert("web".into(), "0.0.9".into());
     assert_eq!(w.tick().await.upgrade, None, "a host that cuts it does not upgrade it");
     // What the tap's archive holds: the binary it runs.
     let archive = w.dir.join("archive/bin");
     std::fs::create_dir_all(&archive).unwrap();
     std::fs::copy(link.canonicalize().unwrap(), archive.join("factorium")).unwrap();
-    w.host.brew.lock().unwrap().fresh.insert("web".into(), archive);
+    w.host.programs.brew.lock().unwrap().fresh.insert("web".into(), archive);
 
     for gone in ["brew/Cellar/web", "brew/opt/web", "brew/bin/factorium"] {
         let gone = w.dir.join(gone);
         std::fs::remove_dir_all(&gone).or_else(|_| std::fs::remove_file(&gone)).unwrap();
     }
-    w.host.brew.lock().unwrap().installed.remove("web");
+    w.host.programs.brew.lock().unwrap().installed.remove("web");
     let u = upgraded(&w).await;
     assert_eq!(u["upgraded"], true, "{u}");
     assert!(w.host.brewed().iter().any(|b| b == "install web"), "{:?}", w.host.brewed());
@@ -260,7 +260,7 @@ async fn a_host_cutting_neither_formula_upgrades_factorium_and_its_homebrew_back
     w.checkout("web").await;
     w.running_as(&w.app, "factorium");
     {
-        let mut brew = w.host.brew.lock().unwrap();
+        let mut brew = w.host.programs.brew.lock().unwrap();
         brew.installed.insert("factorium-rex".into(), "0.1.0".into());
         brew.tap.insert("factorium".into(), "0.1.0".into());
         brew.tap.insert("factorium-rex".into(), "0.2.0".into());
@@ -277,7 +277,7 @@ async fn a_host_cutting_neither_formula_upgrades_factorium_and_its_homebrew_back
     assert_eq!(brew_upgrades(&w, "factorium"), 1);
     assert_eq!(brew_upgrades(&w, "factorium-rex"), 1);
     {
-        let brew = w.host.brew.lock().unwrap();
+        let brew = w.host.programs.brew.lock().unwrap();
         assert_eq!(brew.installed["factorium"], "0.1.0");
         assert_eq!(brew.installed["factorium-rex"], "0.2.0");
     }
@@ -298,7 +298,7 @@ async fn a_host_that_cuts_factorium_locally_still_upgrades_its_homebrew_backend_
     checkout_cutting(&w, "factorium", "sunfmin/tap/factorium").await;
     w.running_as(&w.app, "factorium");
     {
-        let mut brew = w.host.brew.lock().unwrap();
+        let mut brew = w.host.programs.brew.lock().unwrap();
         brew.installed.insert("factorium-rex".into(), "0.1.0".into());
         brew.tap.insert("factorium".into(), "0.1.0".into());
         brew.tap.insert("factorium-rex".into(), "0.2.0".into());
@@ -314,7 +314,7 @@ async fn a_host_that_cuts_factorium_locally_still_upgrades_its_homebrew_backend_
     assert_eq!(brew_upgrades(&w, "factorium"), 0, "local cut owns factorium");
     assert_eq!(brew_upgrades(&w, "factorium-rex"), 1);
     {
-        let brew = w.host.brew.lock().unwrap();
+        let brew = w.host.programs.brew.lock().unwrap();
         assert_eq!(brew.installed["factorium"], "0.0.9");
         assert_eq!(brew.installed["factorium-rex"], "0.2.0");
     }
@@ -322,7 +322,7 @@ async fn a_host_that_cuts_factorium_locally_still_upgrades_its_homebrew_backend_
     // Switching to another Homebrew-installed backend upgrades that one on the next cadence.
     w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
     {
-        let mut brew = w.host.brew.lock().unwrap();
+        let mut brew = w.host.programs.brew.lock().unwrap();
         brew.installed.insert("factorium-orca".into(), "0.1.0".into());
         brew.tap.insert("factorium-orca".into(), "0.3.0".into());
     }
@@ -332,7 +332,7 @@ async fn a_host_that_cuts_factorium_locally_still_upgrades_its_homebrew_backend_
     assert_eq!(upgraded(&w).await["upgraded"], true);
     assert_eq!(brew_upgrades(&w, "factorium"), 0);
     assert_eq!(brew_upgrades(&w, "factorium-orca"), 1);
-    assert_eq!(w.host.brew.lock().unwrap().installed["factorium-orca"], "0.3.0");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["factorium-orca"], "0.3.0");
 }
 
 #[tokio::test]
@@ -341,7 +341,7 @@ async fn a_host_that_cuts_the_backend_locally_does_not_tap_upgrade_it() {
     checkout_cutting(&w, "rex", "sunfmin/tap/factorium-rex").await;
     w.running_as(&w.app, "factorium");
     {
-        let mut brew = w.host.brew.lock().unwrap();
+        let mut brew = w.host.programs.brew.lock().unwrap();
         brew.installed.insert("factorium-rex".into(), "0.1.0".into());
         brew.tap.insert("factorium".into(), "0.1.0".into());
         brew.tap.insert("factorium-rex".into(), "0.2.0".into());
@@ -352,7 +352,7 @@ async fn a_host_that_cuts_the_backend_locally_does_not_tap_upgrade_it() {
     assert_eq!(brew_upgrades(&w, "factorium"), 1);
     assert_eq!(brew_upgrades(&w, "factorium-rex"), 0, "local cut owns factorium-rex");
     {
-        let brew = w.host.brew.lock().unwrap();
+        let brew = w.host.programs.brew.lock().unwrap();
         assert_eq!(brew.installed["factorium"], "0.1.0");
         assert_eq!(brew.installed["factorium-rex"], "0.1.0");
     }
@@ -370,13 +370,13 @@ async fn a_non_homebrew_backend_does_not_cause_upgrade_from_tap_to_fail() {
     let w = World::new();
     w.running_as(&w.app, "factorium");
     w.app.settings_set_given(Some("backend"), Some("/usr/local/bin/custom-backend")).await.unwrap();
-    w.host.brew.lock().unwrap().tap.insert("factorium".into(), "0.1.0".into());
+    w.host.programs.brew.lock().unwrap().tap.insert("factorium".into(), "0.1.0".into());
 
     let u = upgraded(&w).await;
     assert_eq!(u["upgraded"], true, "{u}");
     assert!(u["failed"].is_null(), "{u}");
     assert_eq!(w.finding("daemon:upgrade").await, None);
-    assert_eq!(w.host.brew.lock().unwrap().installed["factorium"], "0.1.0");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["factorium"], "0.1.0");
     assert!(
         !w.host
             .brewed()

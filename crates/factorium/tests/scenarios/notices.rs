@@ -131,7 +131,7 @@ async fn ask_held() -> (World, std::sync::mpsc::Sender<()>) {
     w.owner_set().await;
     let (hold, starts, end) = paused();
     let clock = w.clock.clone();
-    *w.host.while_lark.lock().unwrap() = Some(Box::new(move || {
+    w.host.programs.lark.lock().unwrap().during = Some(Box::new(move || {
         hold();
         clock.advance(6_000);
     }));
@@ -213,7 +213,7 @@ async fn an_ask_s_card_is_replaced_as_it_settles_its_panel_collapsed_with_the_ac
 
     w.app.issue_ready("web", 1).await.unwrap();
     w.tick().await;
-    let now = w.host.lark.lock().unwrap().cards[&msg].clone();
+    let now = w.host.programs.lark.lock().unwrap().cards[&msg].clone();
     assert_eq!(now["header"]["template"], "grey");
     assert!(now["header"]["title"]["content"].as_str().unwrap().starts_with("✓ 已处理 · web#1："), "{now}");
     assert!(now["header"]["subtitle"]["content"].as_str().unwrap().starts_with("owner · "), "by whom and when: {now}");
@@ -225,11 +225,11 @@ async fn an_ask_s_card_is_replaced_as_it_settles_its_panel_collapsed_with_the_ac
     assert_eq!(open, [json!("close"), json!("comment")], "an open issue's acts");
     acts_named(&now);
     w.tick().await;
-    assert_eq!(w.host.lark.lock().unwrap().shown.len(), 2, "replaced once while its outcome stands");
+    assert_eq!(w.host.programs.lark.lock().unwrap().shown.len(), 2, "replaced once while its outcome stands");
 
     w.app.issue_close("web", 1, "not needed").await.unwrap();
     w.tick().await;
-    let closed = w.host.lark.lock().unwrap().cards[&msg].clone();
+    let closed = w.host.programs.lark.lock().unwrap().cards[&msg].clone();
     assert!(text(&closed).contains("not needed"), "{closed}");
     let acts_now: Vec<_> = acts(&closed).into_iter().map(|v| v["act"].clone()).collect();
     assert_eq!(acts_now, [json!("refile"), json!("refile")], "a closed issue's: the button and its optional text");
@@ -394,11 +394,11 @@ async fn a_replacement_that_fails_is_tried_again() {
     w.tick().await;
     // The card is gone from Feishu: its replacement is refused.
     let msg = w.cards()[0].0.clone();
-    let card = w.host.lark.lock().unwrap().cards.remove(&msg).unwrap();
+    let card = w.host.programs.lark.lock().unwrap().cards.remove(&msg).unwrap();
     w.app.issue_ready("web", 1).await.unwrap();
     let t = w.tick().await;
     assert!(t.notices.iter().any(|n| n["failed"].as_str().is_some_and(|k| k.ends_with(" settled"))), "{:?}", t.notices);
-    w.host.lark.lock().unwrap().cards.insert(msg.clone(), card);
+    w.host.programs.lark.lock().unwrap().cards.insert(msg.clone(), card);
     let t = w.tick().await;
     assert!(t.notices.iter().any(|n| n["settled"].is_string()), "{:?}", t.notices);
     assert!(w.doctor().await["notices"]["failing"].as_object().unwrap().is_empty());
@@ -418,7 +418,7 @@ async fn a_digest_card_is_replaced_at_each_overrule_of_a_record_on_it() {
     w.owner_set().await;
     w.tick().await;
     let (msg, _) = w.cards()[0].clone();
-    let shown = || w.host.lark.lock().unwrap().cards[&msg].clone();
+    let shown = || w.host.programs.lark.lock().unwrap().cards[&msg].clone();
 
     w.app.decided_overrule("D1", "every survivor, after all").await.unwrap();
     let t = w.tick().await;
@@ -430,7 +430,7 @@ async fn a_digest_card_is_replaced_at_each_overrule_of_a_record_on_it() {
     assert!(!acts(&card).iter().any(|v| v["act"] == "choose"), "an overruled record's options are no buttons");
     acts_named(&card);
     w.tick().await;
-    assert_eq!(w.host.lark.lock().unwrap().shown.len(), 2, "replaced once while its overrules stand");
+    assert_eq!(w.host.programs.lark.lock().unwrap().shown.len(), 2, "replaced once while its overrules stand");
 
     // Its issue closed: the overrule files a follow-up, and the card marks it too.
     w.app.issue_close("web", 2, "done").await.unwrap();
@@ -456,7 +456,7 @@ async fn an_overrule_comment_on_another_issue_overrules_the_record_neither_in_do
     // Written by hand on web#2, not D1's issue nor a follow-up filed for it.
     w.app.issue_comment("web", 2, "Felix overrules D1: use v2").await.unwrap();
     let t = w.tick().await;
-    let card = text(&w.host.lark.lock().unwrap().cards[&msg].clone());
+    let card = text(&w.host.programs.lark.lock().unwrap().cards[&msg].clone());
     let doctor = w.app.decided_view(false, Some("D1")).await.unwrap();
     assert_eq!(
         (doctor["overruled"].clone(), card.contains("已推翻")),

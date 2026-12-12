@@ -245,7 +245,7 @@ async fn a_follow_reply_that_fails_is_tried_each_tick_counted_in_doctor_and_past
     w.feed(MESSAGES, &message("om_m1", OWNER, Some(&card), "go on", 1));
     w.tick().await;
     // The owner's message recalled: Feishu refuses a reply to it.
-    w.host.lark.lock().unwrap().listeners.lock().unwrap().ids.remove("om_m1");
+    w.host.programs.lark.lock().unwrap().listeners.lock().unwrap().ids.remove("om_m1");
     w.advance(31);
     w.tick().await;
     let notices = w.doctor().await["notices"].clone();
@@ -263,7 +263,7 @@ async fn a_follow_s_later_reply_waits_for_the_one_before_it_that_failed_and_both
     w.tick().await;
     assert_eq!(replied_to(&w, "om_m1").len(), 2, "the receipt and who took it");
     // Feishu refuses the reply of the worker's comment; then the issue lands.
-    w.host.lark.lock().unwrap().fault("reply-refused", true);
+    w.host.programs.fault("reply-refused", true);
     w.app.worker_comment(id(&wk), "on it").await.unwrap();
     w.tick().await;
     // Bounded: the reply that waits starts no sender tick after tick, which would hold a restart.
@@ -274,7 +274,7 @@ async fn a_follow_s_later_reply_waits_for_the_one_before_it_that_failed_and_both
     let failing: Vec<_> = notices["failing"].as_object().unwrap().keys().cloned().collect();
     assert_eq!(failing, ["follow:om_m1/answer"], "the landing's is not tried before it: {notices}");
 
-    w.host.lark.lock().unwrap().fault("reply-refused", false);
+    w.host.programs.fault("reply-refused", false);
     w.tick().await;
     w.tick().await;
     let said = replied_to(&w, "om_m1");

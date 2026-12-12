@@ -29,16 +29,11 @@
 //!   `{sha}`, and removes its worktrees on `branch` and the branch.
 //!
 //! `TRUEFIT_FAULT`, if set, names a failure the fake answers throughout
-//! (`fakes::BACKEND_FAULTS`, `fakes::BREW_FAULTS`,
-//! `fakes::STABLEHAND_FAULTS`, `fakes::SLIMFIT_FAULTS`,
-//! `fakes::rolesmith::ROLESMITH_FAULTS`, `fakes::LAUNCHCTL_FAULTS`, `fakes::LARK_FAULTS`,
-//! `fakes::lightbox::LIGHTBOX_FAULTS`); `real` never reads it.
+//! from the same registry that routes its calls. `real` never reads it.
 
 #[allow(dead_code)]
 #[path = "../tests/scenarios/fixture/fakes.rs"]
 mod fakes;
-#[path = "../tests/scenarios/fixture/log.rs"]
-mod log;
 #[path = "standin/readers.rs"]
 mod readers;
 
@@ -53,18 +48,9 @@ use factorium::host::{
 use fakes::FakeHost;
 use serde_json::{Value, json};
 
-/// What the scenarios stand in for: the rest is real on both sides.
-const FAKED: [&str; 9] = [
-    "factorium-rex",
-    "factorium-orca",
-    "brew",
-    "stablehand",
-    "slimfit",
-    "rolesmith",
-    "launchctl",
-    "lark-cli",
-    "lightbox",
-];
+fn names() -> impl Iterator<Item = &'static str> {
+    fakes::PROGRAMS.iter().flat_map(|p| p.names.iter().copied())
+}
 
 /// The programs a side runs: the fake's world, or the machine, where
 /// stablehand runs on books of the case's own (`{dir}/.stablehand`), never
@@ -83,7 +69,7 @@ impl Side {
 impl Programs for Side {
     fn run(&self, program: &str, args: &[&str]) -> Said {
         match &self.0 {
-            Some(fake) if FAKED.contains(&program) => fake.run(program, args),
+            Some(fake) if names().any(|name| name == program) => fake.run(program, args),
             None if program == "stablehand" => {
                 let path = format!("{}:{}", self.1.join("bin").display(), std::env::var("PATH").unwrap_or_default());
                 let books = self.1.join(".stablehand");
@@ -100,13 +86,13 @@ fn set(fake: &FakeHost, to: &Value) {
         let pairs = v.as_object().into_iter().flatten();
         pairs.map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()
     };
-    fake.slimfit.lock().unwrap().extend(strings(&to["slimfit"]));
-    let mut brew = fake.brew.lock().unwrap();
+    fake.programs.slimfit.lock().unwrap().answers.extend(strings(&to["slimfit"]));
+    let mut brew = fake.programs.brew.lock().unwrap();
     brew.installed.extend(strings(&to["installed"]));
     brew.tap.extend(strings(&to["tap"]));
-    fake.lightbox.lock().unwrap().inbox.extend(to["inbox"].as_array().into_iter().flatten().cloned());
+    fake.programs.lightbox.lock().unwrap().inbox.extend(to["inbox"].as_array().into_iter().flatten().cloned());
     if let Some(handle) = to["busy"].as_str() {
-        let mut terminals = fake.backend.terminals.lock().unwrap();
+        let mut terminals = fake.programs.backend.terminals.lock().unwrap();
         let term = terminals.get_mut(handle).expect("a terminal to be busy");
         (term.busy, term.unobserved) = (true, to["unobserved"] == true);
     }
@@ -207,22 +193,8 @@ fn main() {
             // Its clock reads the time a real program reads, so a time past for one is past for both.
             let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
             let host = FakeHost::at(&dir, Arc::new(ManualClock::new(now)), reading);
-            match std::env::var("TRUEFIT_FAULT") {
-                Ok(f) if fakes::BREW_FAULTS.contains(&f.as_str()) => host.brew.lock().unwrap().fault(&f, true),
-                Ok(f) if fakes::STABLEHAND_FAULTS.contains(&f.as_str()) => {
-                    host.stablehand.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) if fakes::rolesmith::ROLESMITH_FAULTS.contains(&f.as_str()) => {
-                    host.rolesmith.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) if fakes::SLIMFIT_FAULTS.contains(&f.as_str()) => host.slimfit_fault(&f, true),
-                Ok(f) if fakes::LAUNCHCTL_FAULTS.contains(&f.as_str()) => host.launchctl_fault(&f, true),
-                Ok(f) if fakes::LARK_FAULTS.contains(&f.as_str()) => host.lark.lock().unwrap().fault(&f, true),
-                Ok(f) if fakes::lightbox::LIGHTBOX_FAULTS.contains(&f.as_str()) => {
-                    host.lightbox.lock().unwrap().fault(&f, true)
-                }
-                Ok(f) => host.backend.fault(&f, true),
-                Err(_) => {}
+            if let Ok(name) = std::env::var("TRUEFIT_FAULT") {
+                host.programs.fault(&name, true);
             }
             host
         }),
@@ -278,7 +250,7 @@ fn main() {
             continue;
         } else if let Some(run) = step.get("run") {
             let run = strings(run);
-            assert!(!FAKED.contains(&run[0].as_str()), "use a reader for {}", run[0]);
+            assert!(!names().any(|name| name == run[0]), "use a reader for {}", run[0]);
             let args: Vec<_> = run[1..].iter().map(String::as_str).collect();
             let said = side.run(&run[0], &args);
             let mut answer = json!({ "ok": said.ok });

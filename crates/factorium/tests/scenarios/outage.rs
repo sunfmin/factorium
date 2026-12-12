@@ -11,7 +11,7 @@ async fn unreadable(w: &World) -> String {
     w.advance(5);
     w.tick().await;
     let watch = {
-        let t = w.host.backend.terminals.lock().unwrap();
+        let t = w.host.programs.backend.terminals.lock().unwrap();
         t.iter().find(|(_, t)| t.title == "factorium watch").map(|(h, _)| h.clone()).expect("the watch's terminal")
     };
     w.store_reads_fail("data");

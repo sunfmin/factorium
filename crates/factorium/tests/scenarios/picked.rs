@@ -71,7 +71,7 @@ async fn an_issue_s_own_model_is_asked_of_the_pick() {
 async fn while_the_pick_answers_none_the_issue_waits_until_its_until() {
     let w = world(&["codex"]).await;
     let until = w.app_now() + 2 * 3_600_000;
-    w.host.stablehand.lock().unwrap().limits.insert("codex".into(), Some(until));
+    w.host.programs.stablehand.lock().unwrap().limits.insert("codex".into(), Some(until));
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
     let t = w.tick().await;
     assert!(t.started.is_none(), "{t:?}");

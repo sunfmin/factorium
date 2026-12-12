@@ -529,7 +529,7 @@ async fn a_brew_upgrade_with_nothing_to_upgrade_never_enters_the_queue() {
     w.app.settings_set(Some("memory_used_max_mib"), Some(61_440)).await.unwrap();
     w.host.reading.lock().unwrap().memory_used_mib = 61_441;
     {
-        let mut brew = w.host.brew.lock().unwrap();
+        let mut brew = w.host.programs.brew.lock().unwrap();
         for (formula, installed, tap) in
             [("a/tap/new", "0.2.0", "0.2.0"), ("b", "1", "1"), ("a/tap/old", "0.1.0", "0.2.0")]
         {

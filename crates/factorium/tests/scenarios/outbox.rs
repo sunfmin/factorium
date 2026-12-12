@@ -156,7 +156,7 @@ async fn a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red
         let w = World::new();
         let wk = w.working(CLAUDE, "t").await;
         kind.prepare(&w, &wk).await;
-        w.host.backend.fault("send-refused", true);
+        w.host.programs.fault("send-refused", true);
         let said = kind.say(&w, &wk, false).await;
         let m = last(&w, &wk).await;
         assert_eq!(m["outcome"]["outcome"], "not_typed", "{kind:?}");
@@ -174,7 +174,7 @@ async fn a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red
             }
         }
         // Not typed, it is not tried again: whoever said it heard so.
-        w.host.backend.fault("send-refused", false);
+        w.host.programs.fault("send-refused", false);
         let n = w.terminal(wk["terminal"].as_str().unwrap()).sent.len();
         w.advance(1);
         w.tick().await;
@@ -198,7 +198,7 @@ async fn told_now_when_the_backend_refuses_once_the_key_went_whoever_asked_hears
         let handle = wk["terminal"].as_str().unwrap();
         kind.prepare(&w, &wk).await;
         w.set_busy(handle, true, false);
-        w.host.backend.fault("refused-after-key", true);
+        w.host.programs.fault("refused-after-key", true);
         let said = kind.say(&w, &wk, true).await;
         assert_eq!(w.terminal(handle).sent.last().map(String::as_str), Some(ESCAPE), "{kind:?}: the key went");
         assert!(!w.terminal(handle).busy, "{kind:?}: its turn was stopped");
@@ -208,7 +208,7 @@ async fn told_now_when_the_backend_refuses_once_the_key_went_whoever_asked_hears
         assert!(why.contains("no open terminal"), "{kind:?}: {why}");
         crate::fixture::refused(said, "backend");
         // Whoever said it heard so: it is not typed again.
-        w.host.backend.fault("refused-after-key", false);
+        w.host.programs.fault("refused-after-key", false);
         let n = w.terminal(handle).sent.len();
         w.advance(1);
         w.tick().await;
@@ -275,7 +275,7 @@ async fn a_round_the_watch_s_session_missed_is_passed_again_on_the_next_look() {
     assert_eq!((&m["from"], &m["outcome"]["outcome"]), (&json!({ "kind": "round", "n": 1 }), &json!("missed")));
     assert!(m["text"].as_str().unwrap().starts_with("factorium round 1: "), "{m}");
 
-    w.host.backend.terminals.lock().unwrap().get_mut(&watch).unwrap().dialog = false;
+    w.host.programs.backend.terminals.lock().unwrap().get_mut(&watch).unwrap().dialog = false;
     w.set_screen(&watch, &[UP]);
     w.advance(5);
     w.tick().await;
@@ -402,7 +402,7 @@ async fn an_agy_session_on_a_queued_backend_confirms_submitted_turns_and_does_no
     assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "submitted");
 
     // Queued behind a running turn, then taken before the next tick -> `submitted`, not re-typed.
-    w.host.backend.terminals.lock().unwrap().get_mut(handle).unwrap().takes = false;
+    w.host.programs.backend.terminals.lock().unwrap().get_mut(handle).unwrap().takes = false;
     w.set_busy(handle, true, true);
     w.app.watch_tell(id(&wk), "use v3", false).await.unwrap();
     assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "queued");
