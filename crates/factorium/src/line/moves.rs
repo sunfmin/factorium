@@ -10,6 +10,7 @@ use factorium_domain::daemon::{Failed, Steps};
 use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, Due, InFlight, Move, NotDue, Phase};
 use factorium_domain::mutants::{self, ListingAnswer, Next};
+use factorium_domain::settings::Settings;
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::when::utc;
 use factorium_host::Git;
@@ -40,6 +41,8 @@ struct Ticket {
     waited: bool,
     bound: Option<i64>,
     here: Option<Git>,
+    /// The work dir stays with its backend across ticks.
+    backend: String,
 
     holder: String,
     phase: Option<(Phase, i64)>,
@@ -111,13 +114,13 @@ pub(super) enum Record {
 }
 
 impl Record {
-    async fn write(&self, app: &App, ticket: &mut Ticket, live: &[WorkerRow]) -> Answer<Stage> {
+    async fn write(&self, app: &App, ticket: &mut Ticket, live: &[WorkerRow], settings: &Settings) -> Answer<Stage> {
         let did = match self {
             Self::Mutants { tip, base, answer } => {
-                if answer.is_some() && !ticket.current(app, live, tip, base).await? {
+                if answer.is_some() && !ticket.current(app, live, tip, base, settings).await? {
                     return Ok(Stage::Wait("the listed range is no longer due".into()));
                 }
-                return ticket.decide(app, tip.clone(), base.clone(), answer.as_ref()).await;
+                return ticket.decide(app, tip.clone(), base.clone(), answer.as_ref(), settings).await;
             }
             Self::Gate(p, done) => {
                 let here = ticket.here.as_ref().expect("a gate has a work dir");
@@ -183,22 +186,29 @@ impl Flight {
 impl Ticket {
     fn release_dir(&mut self, app: &App, parts: &mut (dyn FnMut(&str) + Send)) {
         if let Some(here) = self.here.take() {
-            let _ = app.work_dir_ending(self.kind, &self.c.name, &here.dir, parts);
+            let _ = app.work_dir_ending(&self.backend, self.kind, &self.c.name, &here.dir, parts);
         }
     }
 
     /// A listing belongs only to the range still due after the next fetch.
-    async fn current(&self, app: &App, live: &[WorkerRow], tip: &str, base: &str) -> Answer<bool> {
+    async fn current(&self, app: &App, live: &[WorkerRow], tip: &str, base: &str, settings: &Settings) -> Answer<bool> {
         let c = &self.c;
         let git = app.host.git(&c.path);
-        let (l, look, _) = app.line_look(c, self.waited, live).await?;
+        let (l, look, _) = app.line_look(c, self.waited, live, settings).await?;
         let due = l.due(Move::Promote, &look, || app.tips(c, &git, l.merging.as_deref()))?;
         Ok(matches!(due, Ok(Due::Promote(t)) if t == tip) && app.fetched(c, &git, &c.base)? == base)
     }
 
-    async fn decide(&mut self, app: &App, tip: String, base: String, answer: Option<&ListingAnswer>) -> Answer<Stage> {
+    async fn decide(
+        &mut self,
+        app: &App,
+        tip: String,
+        base: String,
+        answer: Option<&ListingAnswer>,
+        settings: &Settings,
+    ) -> Answer<Stage> {
         let c = &self.c;
-        let action = app.mutants_next(c, &base, &tip, self.waited, answer).await?;
+        let action = app.mutants_next(c, &base, &tip, self.waited, answer, settings).await?;
         match action {
             Next::Wait { number, until } => Ok(Stage::Wait(format!(
                 "waits for its mutants issue {}#{number}, at most until {}",
@@ -212,14 +222,14 @@ impl Ticket {
                 Ok(Stage::Record(Record::Filed(line::Await { checkout: c.name.clone(), number }, did)))
             }
             Next::List(target) => {
-                self.here = Some(app.promotion_dir(c, &tip)?);
+                self.here = Some(app.promotion_dir(c, &tip, &self.backend)?);
                 self.at(Phase::Listing, app.now());
                 let here = self.here.as_ref().unwrap();
                 Ok(Stage::Listing { tip, base, task: app.list_mutants(here, target) })
             }
             Next::Go => {
                 if self.here.is_none() {
-                    self.here = Some(app.promotion_dir(c, &tip)?);
+                    self.here = Some(app.promotion_dir(c, &tip, &self.backend)?);
                 }
                 let promotion = line::Promotion {
                     checkout: c.name.clone(),
@@ -236,7 +246,7 @@ impl Ticket {
     }
 
     /// One transition. A turn which waits in the queue is asked for afresh on the next pass.
-    async fn step(&mut self, app: &App, stage: Stage) -> Answer<Stage> {
+    async fn step(&mut self, app: &App, stage: Stage, settings: &Settings) -> Answer<Stage> {
         if matches!(stage, Stage::Promote(_) | Stage::Cut) {
             self.at(Phase::Gating, app.now());
         }
@@ -251,20 +261,20 @@ impl Ticket {
                 let rev = &p.promotion.tip;
                 let at =
                     if self.waited { At::Commit { rev, bound_at } } else { At::Beside { rev, bound_at, lands: None } };
-                match app.gate(&c.name, here, at, p.gating.clone()).await? {
+                match app.gate(&c.name, here, at, p.gating.clone(), settings).await? {
                     Took::Ran(gated) => app.promote_gated(c, here, p, gated).await,
                     Took::Beside(run) => Ok(Stage::Gating(run, After::Promote(Box::new(p)))),
                     Took::Waits => Ok(Stage::Queued),
                 }
             }
             Stage::Cut => {
-                let Some((here, cut)) = app.cut_base(c)? else {
+                let Some((here, cut)) = app.cut_base(c, &self.backend)? else {
                     return Ok(Stage::Wait("the repo declares no cut".into()));
                 };
                 let here = self.here.insert(here);
                 let (job, key) = cut.job(c, bound_at, here);
                 let turn = if self.waited { Turn::Wait } else { Turn::Beside { key: Some(key), yields: false } };
-                match app.heavy(job, turn).await? {
+                match app.heavy(job, turn, settings).await? {
                     Took::Ran(done) => app.cut_ran(c, here, cut, done.rans),
                     Took::Beside(run) => Ok(Stage::Gating(run, After::Cut(cut))),
                     Took::Waits => Ok(Stage::Queued),
@@ -299,6 +309,7 @@ impl Flight {
         mut self: Box<Self>,
         app: &App,
         live: &[WorkerRow],
+        settings: &Settings,
         parts: &mut (dyn FnMut(&str) + Send),
     ) -> Answer<Progress> {
         let result = loop {
@@ -313,14 +324,14 @@ impl Flight {
                     }
                     break Ok(Progress::Wait("waits its turn in the heavy-command queue".into()));
                 }
-                Stage::Record(ref record) => match Box::pin(record.write(app, ticket, live)).await {
+                Stage::Record(ref record) => match Box::pin(record.write(app, ticket, live, settings)).await {
                     Err(e) if !ticket.waited && e.of_store() => {
                         app.beside_add(Work::Move(self));
                         return Err(e);
                     }
                     result => result,
                 },
-                stage => Box::pin(ticket.step(app, stage)).await,
+                stage => Box::pin(ticket.step(app, stage, settings)).await,
             };
             self.stage = match next {
                 Ok(next) => next,
@@ -385,7 +396,12 @@ impl App {
     }
 
     /// Poll the snapshot once. A store error leaves all unvisited flights intact.
-    pub(super) async fn advance_flights(&self, live: &[WorkerRow], moves: &mut Steps) -> Answer<Flights> {
+    pub(super) async fn advance_flights(
+        &self,
+        live: &[WorkerRow],
+        moves: &mut Steps,
+        settings: &Settings,
+    ) -> Answer<Flights> {
         let mut pass = Flights::default();
         let mut flights = self.beside_take::<Box<Flight>>(|_| true).into_iter();
         while let Some(mut f) = flights.next() {
@@ -401,7 +417,7 @@ impl App {
                     f.stage,
                     Stage::Listing { .. } | Stage::Record(Record::Mutants { .. } | Record::Filed(..))
                 );
-                let result = f.drive(self, live, &mut part).await;
+                let result = f.drive(self, live, settings, &mut part).await;
                 if listed && matches!(result, Ok(Progress::Done(_))) {
                     pass.carried.push((checkout.clone(), kind));
                 }
@@ -424,10 +440,11 @@ impl App {
         live: &[WorkerRow],
         pass: &mut Flights,
         moves: &mut Steps,
+        settings: &Settings,
     ) -> Answer<()> {
         for (mv, kind) in MOVES {
             if !self.runs(&c.name, kind) && !pass.carried.contains(&(c.name.clone(), kind)) {
-                pass.note(&c.name, kind, Box::pin(self.carry(c, mv, false, live)).await)?;
+                pass.note(&c.name, kind, Box::pin(self.carry(c, mv, false, live, settings)).await)?;
             }
             moves.ended(&format!("the {} of {}", kind.name(), c.name), self.now());
         }
@@ -435,7 +452,14 @@ impl App {
     }
 
     /// Lock before reading the line, so a cut just recorded by another process is seen.
-    pub(super) async fn carry(&self, c: &Checkout, mv: Move, waited: bool, live: &[WorkerRow]) -> Answer<Progress> {
+    pub(super) async fn carry(
+        &self,
+        c: &Checkout,
+        mv: Move,
+        waited: bool,
+        live: &[WorkerRow],
+        settings: &Settings,
+    ) -> Answer<Progress> {
         let kind = if mv == Move::Promote { LineDir::Promotion } else { LineDir::Cut };
         let who = match (mv, waited) {
             (Move::Cut, true) => "`factorium cut`",
@@ -457,10 +481,11 @@ impl App {
                 return Ok(Progress::Wait(format!("a {what} of {} runs: {held}", c.name)));
             }
         };
-        let (l, look, _) = self.line_look(c, waited, live).await?;
+        let (l, look, _) = self.line_look(c, waited, live, settings).await?;
         let git = self.host.git(&c.path);
         let bound = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
-        let mut ticket = Ticket { c: c.clone(), kind, bound, waited, here: None, holder, phase: None, lock };
+        let backend = settings.backend().to_owned();
+        let mut ticket = Ticket { c: c.clone(), kind, bound, waited, backend, here: None, holder, phase: None, lock };
         let stage = match l.due(mv, &look, || self.tips(c, &git, l.merging.as_deref()))? {
             Err(not) => {
                 if let NotDue::CutFailed { version, .. } = &not
@@ -477,6 +502,6 @@ impl App {
             Ok(Due::Cut) => Stage::Cut,
         };
         let f = Box::new(Flight { ticket, stage });
-        f.drive(self, live, &mut |_| ()).await
+        f.drive(self, live, settings, &mut |_| ()).await
     }
 }

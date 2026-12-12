@@ -62,6 +62,10 @@ async fn runs_in_one(w: &World, dir: &Path, name: &str, about: &str) {
 /// The job holding at `dir` let end, and the tick that finishes it: no work
 /// dir of the line is left. Answers that tick's lines and landings.
 async fn ends_with_none(w: &World, dir: &Path) -> Vec<Value> {
+    // Change the backend mid-job. Its work dir still belongs to the original one.
+    let remove = format!("factorium-rex worktree remove --path {}", line_dirs(w)[0].0.display());
+    w.run().settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
+    w.host.ran.lock().unwrap().clear();
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.beside_ended()).await.expect("its steps end");
     let mut t = w.tick_alone().await;
@@ -69,6 +73,7 @@ async fn ends_with_none(w: &World, dir: &Path) -> Vec<Value> {
     // Its finish (a push, a cut's tag and install) beside the ticks, then the tick that records it.
     tokio::time::timeout(STUCK, w.app.beside_ended()).await.expect("its finish ends");
     t.then(w.tick_alone().await);
+    assert!(w.host.ran.lock().unwrap().contains(&remove), "expected {remove}");
     t.lines.into_iter().chain(t.landed).chain(t.idle).collect()
 }
 

@@ -32,7 +32,7 @@ impl App {
             None => verdicts.held().cloned(),
             Some(v) => {
                 let (checkout, number, urgent) = (&v.ready.row.checkout, v.ready.row.number, v.ready.row.urgent);
-                match self.start_worker(checkout, number).await {
+                match self.start_worker(checkout, number, settings).await {
                     Ok(mut s) => {
                         if urgent {
                             s["urgent"] = json!({ "ahead_of": verdicts.ahead_of });

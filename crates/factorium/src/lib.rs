@@ -288,8 +288,6 @@ struct Memory {
     fallback: Option<PathBuf>,
     /// What runs beside the ticks, each item as the kind of work it is ([`beside`]).
     beside: Vec<beside::Work>,
-    /// Cached `backend` setting from the last `settings()` read.
-    backend: Option<String>,
     /// The work dirs this process made that a job asked for since the last sweep
     /// ([`workdir`]): the sweep leaves them.
     work_dirs: std::collections::BTreeSet<PathBuf>,
@@ -438,22 +436,7 @@ impl App {
     }
 
     async fn settings(&self) -> Answer<Settings> {
-        let s = self.state::<HostSettings>(settings_id()).await?;
-        self.memory.lock().unwrap().backend = s.text(factorium_domain::settings::Text::Backend).map(str::to_string);
-        Ok(s)
-    }
-
-    pub(crate) fn current_backend(&self) -> String {
-        self.memory.lock().unwrap().backend.clone().unwrap_or_else(|| factorium_host::DEFAULT_BACKEND.to_string())
-    }
-
-    pub(crate) async fn refresh_backend(&self) -> String {
-        let _ = self.settings().await;
-        self.current_backend()
-    }
-
-    pub(crate) fn backend(&self) -> factorium_host::Backend<'_> {
-        self.host.backend(&self.current_backend())
+        self.state::<HostSettings>(settings_id()).await
     }
 
     pub(crate) fn backend_of(&self, recorded: Option<&str>) -> factorium_host::Backend<'_> {

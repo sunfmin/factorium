@@ -45,6 +45,7 @@ pub(crate) struct Running {
     at: i64,
     /// Its work dir.
     dir: std::path::PathBuf,
+    backend: String,
     /// Its steps, and their limit in all, s.
     steps: Vec<String>,
     limit: u64,
@@ -74,7 +75,7 @@ impl App {
         match ended {
             Ok(done) => self.idle_ran(idle, done.rans).await.map(Some),
             Err(ends) => {
-                let _ = self.work_dir_done(LineDir::Idle, &idle.checkout, &idle.dir);
+                let _ = self.work_dir_done(&idle.backend, LineDir::Idle, &idle.checkout, &idle.dir);
                 Ok(Some(json!({ "idle": idle.checkout, "tip": idle.tip, "yielded": ends.to_string() })))
             }
         }
@@ -83,8 +84,8 @@ impl App {
     /// Records `idle`'s run, whose steps ran so: the tasks it printed filed
     /// first, if it was green. Answers the record, with what became of them.
     async fn idle_ran(&self, idle: Running, rans: Vec<Ran>) -> Answer<Value> {
-        let Running { checkout, tip, at, steps, limit, tasks, dir } = idle;
-        let removed = self.work_dir_done(LineDir::Idle, &checkout, &dir);
+        let Running { checkout, tip, at, steps, limit, tasks, dir, backend } = idle;
+        let removed = self.work_dir_done(&backend, LineDir::Idle, &checkout, &dir);
         let took_ms = rans.iter().map(|r| r.took_ms).sum();
         let (mut green, mut tail) = match rans.last().filter(|r| !r.ok) {
             None => (true, rans.last().map(|r| r.tail.clone()).unwrap_or_default()),
@@ -198,7 +199,9 @@ impl App {
         }
         due.sort_by_key(|(at, ..)| *at);
         for (_, c, overdue) in due {
-            let Some(idle) = contained(failed, LineDir::Idle, &c.name, self.idle_ready(c, overdue).await)? else {
+            let Some(idle) =
+                contained(failed, LineDir::Idle, &c.name, self.idle_ready(c, overdue, settings.backend()).await)?
+            else {
                 continue;
             };
             let Some(idle) = idle else { return Ok(None) };
@@ -206,8 +209,8 @@ impl App {
                 (idle.checkout.clone(), idle.tip.clone(), idle.dir.clone(), idle.steps.clone());
             let job = Job::idle(&checkout, &dir, &steps, idle.limit);
             let turn = Turn::Beside { key: None, yields: !overdue };
-            let Took::Beside(run) = self.heavy(job, turn).await? else {
-                let _ = self.work_dir_done(LineDir::Idle, &checkout, &dir);
+            let Took::Beside(run) = self.heavy(job, turn, settings).await? else {
+                let _ = self.work_dir_done(&idle.backend, LineDir::Idle, &checkout, &dir);
                 return Ok(None);
             };
             self.beside_add(Work::Heavy(Beside(*run, Box::new(idle))));
@@ -219,13 +222,13 @@ impl App {
     /// `c`'s idle work at its base's tip, fetched now, in a work dir of its
     /// own: its steps, then its `tasks` line; `overdue`, the tasks alone.
     /// `None`: the tip declares no `[idle]`.
-    async fn idle_ready(&self, c: &Checkout, overdue: bool) -> Answer<Option<Running>> {
+    async fn idle_ready(&self, c: &Checkout, overdue: bool, backend: &str) -> Answer<Option<Running>> {
         let git = self.host.git(&c.path);
         let tip = git.fetch(&c.base).map_err(fail("git"))?;
         let Some(mut work) = crate::declared_at(&git, &tip)?.idle else { return Ok(None) };
         let short = &tip[..tip.len().min(7)];
         let about = format!("factorium's idle work of {} on its base {short}: its steps and tasks line.", c.name);
-        let here = self.work_dir(c, LineDir::Idle, 0, &c.name, &about, &tip)?;
+        let here = self.work_dir(c, LineDir::Idle, backend, &c.name, &about, &tip)?;
         work.steps.retain(|_| !overdue); // overdue: the tasks alone
         let tasks = work.tasks.as_ref().map(|line| {
             let out = self.data().idle_tasks(&c.name);
@@ -235,7 +238,7 @@ impl App {
             out
         });
         let (checkout, steps, limit, at, dir) = (c.name.clone(), work.steps, work.limit, self.now(), here.dir);
-        Ok(Some(Running { checkout, tip, at, dir, steps, limit, tasks }))
+        Ok(Some(Running { checkout, tip, at, dir, backend: backend.into(), steps, limit, tasks }))
     }
 
     /// `factorium idle`: runs `checkout`'s idle work now, its steps then its
@@ -254,7 +257,8 @@ impl App {
             );
             return Err(Refusal::new("idle_runs", why));
         }
-        let Some(idle) = self.idle_ready(&c, false).await? else {
+        let settings = self.settings().await?;
+        let Some(idle) = self.idle_ready(&c, false, settings.backend()).await? else {
             let why = format!(
                 "{} declares no `[idle]` in factorium.toml at the tip of {}: declare its `steps` or `tasks` there (`factorium help idle`)",
                 c.name, c.base
@@ -262,7 +266,7 @@ impl App {
             return Err(Refusal::new("no_idle", why));
         };
         let job = Job::idle(&c.name, &idle.dir, &idle.steps, idle.limit);
-        let rans = self.heavy(job, Turn::Wait).await?.waited().rans;
+        let rans = self.heavy(job, Turn::Wait, &settings).await?.waited().rans;
         self.idle_ran(idle, rans).await
     }
 }

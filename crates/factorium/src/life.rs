@@ -13,6 +13,7 @@ use factorium_domain::issue::{
 };
 use factorium_domain::mutants;
 use factorium_domain::outbox::{Outcome, Sender};
+use factorium_domain::settings::Settings;
 use factorium_domain::tracker;
 use factorium_domain::when;
 use factorium_domain::worker::{self as w, Started, StartedRole, Status, Workers};
@@ -44,7 +45,7 @@ impl App {
     /// issue ([`TakeIssue`]) until the start is recorded or undone, so no
     /// command that abandons a worktree acts on it meanwhile (factorium#189);
     /// a person's stop meanwhile ends its worker at its end ([`App::stopped_meanwhile`]).
-    pub(crate) async fn start_worker(&self, checkout: &str, number: u64) -> Answer {
+    pub(crate) async fn start_worker(&self, checkout: &str, number: u64, settings: &Settings) -> Answer {
         let c = self.checkout(checkout).await?;
         let mut issue = self.issue(checkout, number).await?;
         let pick = self.pick(checkout, &issue.on).await?;
@@ -58,7 +59,7 @@ impl App {
             let opened = async {
                 // Read once taken: a comment made before is in its brief, one made after is owed to it.
                 issue.comments = self.issue(checkout, number).await?.comments;
-                self.open_worker(&c, &issue, attempt, worker, &pick, tip).await
+                self.open_worker(&c, &issue, (attempt, worker), &pick, tip, settings).await
             };
             let (st, typed) = match opened.await {
                 Ok(opened) => opened,
@@ -88,7 +89,7 @@ impl App {
     /// start under way. As [`App::undo_start`] does, its issue is free again
     /// and the worktree the backend made for it goes, unless it holds work of its
     /// own (held, doctor names it). Answers what it freed.
-    pub(crate) async fn free_unstarted(&self) -> Answer<Vec<serde_json::Value>> {
+    pub(crate) async fn free_unstarted(&self, backend: &str) -> Answer<Vec<serde_json::Value>> {
         let mut freed = Vec::new();
         for row in self.rows(tracker::held()).await? {
             let Some(worker) = row.holder.worker else { continue };
@@ -108,8 +109,15 @@ impl App {
             let made = made.into_iter().find(|(_, b)| b.as_deref() == Some(branch.as_str()));
             if let Some((path, _)) = &made {
                 let worktree = path.to_string_lossy().into_owned();
-                let st =
-                    Started { checkout: checkout.clone(), number, attempt, worktree, branch, ..Started::default() };
+                let st = Started {
+                    checkout: checkout.clone(),
+                    number,
+                    attempt,
+                    worktree,
+                    branch,
+                    backend: Some(backend.into()),
+                    ..Started::default()
+                };
                 self.release_worker(&st, true).await?;
             }
             freed.push(
@@ -314,14 +322,14 @@ impl App {
         &self,
         c: &Checkout,
         issue: &Issue,
-        attempt: u32,
-        worker: Uuid,
+        (attempt, worker): (u32, Uuid),
         pick: &Pick,
         tip: String,
+        settings: &Settings,
     ) -> Answer<(Started, Option<String>)> {
         let branch = WorkerBranch { checkout: c.name.clone(), number: issue.number, attempt };
         let name = branch.worker();
-        let next = self.next_worktree(c, issue, &branch, &tip).await?;
+        let next = self.next_worktree(c, issue, &branch, &tip, settings.backend()).await?;
         let (path, branch, resumed) = (next.path, next.branch, next.resumed);
         let title = format!("{}#{}", c.name, issue.number);
         let held = self.host.git(&c.path).shown(&tip, "slimfit.toml").and_then(|t| mutants::held_at(&t));
@@ -330,12 +338,11 @@ impl App {
         if idle::filed(issue) && !issue.urgent {
             let now = self.now();
             let offset = self.host.offset_min(now);
-            let at = self.settings().await?.tasks_window(offset).and_then(|w| w.closes_at(now));
+            let at = settings.tasks_window(offset).and_then(|w| w.closes_at(now));
             closes = at.map(|at| when::local(at, i64::from(offset) * 60));
         }
         let brief = worker_brief(c, issue, &branch, resumed.as_ref(), held.as_deref(), closes.as_deref());
         let role_for = c.role_for(issue.on.role.as_deref());
-        let _ = self.refresh_backend().await;
         let role = Role::Worker {
             id: worker,
             checkout: &c.name,
@@ -345,7 +352,7 @@ impl App {
             brief: &brief,
             role: role_for.map(|(r, _)| r),
         };
-        let opened = self.open_session(role, pick)?;
+        let opened = self.open_session(role, pick, settings.backend())?;
         let role = role_for.zip(opened.role).map(|((dir, from), read)| StartedRole {
             dir: dir.into(),
             from: from.into(),
@@ -367,6 +374,7 @@ impl App {
             at: 0,
             role,
             backend: Some(opened.backend),
+            worktree_backend: next.worktree_backend,
         };
         Ok((started, opened.typed))
     }

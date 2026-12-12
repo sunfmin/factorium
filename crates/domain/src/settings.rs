@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{command, id, no};
 
+/// Backend CLI used when the host has set none.
+pub const DEFAULT_BACKEND: &str = "factorium-rex";
+
 pub fn settings_id() -> factum_core::Uuid {
     id("settings")
 }
@@ -106,7 +109,7 @@ settings! {
     TasksWindow "tasks_window" Some("00:00-08:00"), "an issue idle work filed (one listing its `tasks`, not a promotion's mutants issue) starts only within this daily window, HH:MM-HH:MM in the host's local time (it may pass midnight), and after the other ready issues; outside it, it stays ready, held by the window, as doctor's `ready` says with when it opens, and the tasks line run past `every` and `tasks_bound` waits for it; none urgent is held, nor one an open issue the window does not hold waits for, nor one already started, whose worker begins no other task once the window it started in closes; `off`: nothing is held";
     DigestAt "digest_at" Some("08:30"), "the daily digest of Decided records is sent at this time of day, HH:MM, in the host's local time";
     OwnerChatDir "owner_chat_dir" None, "the directory, absolute, where the owner's Feishu messages that quote no card are answered: each chat's turns typed into one interactive Claude Code session there, in a terminal of its own he can watch and type in, resumed until he says `/new`, its answer replied on Feishu; unset (`\"\"`), the bot replies that he is to quote a card";
-    Backend "backend" None, "the workspace and terminal backend CLI on PATH (`factorium-rex`, `factorium-orca`, or any program implementing ADR 0070); unset (`\"\"`) uses `factorium-rex`";
+    Backend "backend" Some(DEFAULT_BACKEND), "the workspace and terminal backend CLI on PATH (`factorium-rex`, `factorium-orca`, or any program implementing ADR 0070); unset (`\"\"`) uses `factorium-rex`";
 }
 
 impl Text {
@@ -244,6 +247,11 @@ impl Settings {
     /// A text setting: what was set, or its default; none, unset.
     pub fn text(&self, text: Text) -> Option<&str> {
         self.texts.get(text.name()).map(String::as_str).or(text.default())
+    }
+
+    /// The backend for new worktrees and sessions (ADR 0070).
+    pub fn backend(&self) -> &str {
+        self.text(Text::Backend).unwrap_or(DEFAULT_BACKEND)
     }
 
     /// A time setting, in ms.
