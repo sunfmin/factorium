@@ -37,7 +37,7 @@ use crate::{Answer, App, LineDir, Want, fail};
 
 /// The push of `checkout`'s stack running beside the ticks, of what lands.
 pub(crate) struct StackPush {
-    checkout: String,
+    pub(crate) checkout: String,
     push: Push,
     pub(crate) end: Task<Result<(), String>>,
 }
@@ -64,20 +64,6 @@ impl OnEnded for Landing {
     }
     fn what(&self) -> String {
         format!("the landing gate of {}#{}", self.checkout, self.layer.number)
-    }
-}
-
-impl StackPush {
-    /// What it is, as doctor names what holds a swap.
-    pub(crate) fn what(&self) -> String {
-        format!("the push of {}'s landings", self.checkout)
-    }
-}
-
-impl Merging {
-    /// What it is, as doctor names what holds a swap.
-    pub(crate) fn what(&self) -> String {
-        format!("the stacking of {}'s landings", self.checkout)
     }
 }
 
@@ -597,7 +583,7 @@ impl App {
 /// merged, asks for their gates and tells each red ([`App::stack_merged`]). While it runs, its stack is
 /// let be.
 pub(crate) struct Merging {
-    checkout: String,
+    pub(crate) checkout: String,
     /// The proving tip the bottom one merges onto, or the one below it did.
     tip: String,
     /// The workers it stacks: no other look checks their merge while it runs.

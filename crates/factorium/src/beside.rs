@@ -173,16 +173,15 @@ impl Work {
         match self {
             Work::Heavy(b) => b.1.what(),
             Work::Move(f) => f.what(),
-            Work::Fetch(_) => "a line's fetch".into(),
-            Work::StackMerge(m) => m.what(),
-            Work::StackPush(p) => p.what(),
+            Work::StackMerge(m) => format!("the stacking of {}'s landings", m.checkout),
+            Work::StackPush(p) => format!("the push of {}'s landings", p.checkout),
             Work::Typing(_) => "messages typed at sessions".into(),
             Work::Upgrade(_) => "the upgrade from the tap".into(),
             Work::Repair(r) => format!("the repair of {}", r.0),
-            Work::RoleCheck(_) => "a role's check".into(),
             Work::Sending(_) => "the notices to the owner on Feishu".into(),
             Work::Missed(_) => "the listing of the owner's chat".into(),
-            Work::Removing(_) => "a work dir's removal".into(),
+            // A restart ends these: never named as what holds it.
+            Work::Fetch(_) | Work::RoleCheck(_) | Work::Removing(_) => String::new(),
         }
     }
 
