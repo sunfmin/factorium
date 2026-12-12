@@ -62,8 +62,8 @@ impl OnEnded for Landing {
     fn dir(&self) -> &std::path::Path {
         std::path::Path::new(&self.layer.dir)
     }
-    fn what(&self) -> String {
-        format!("the landing gate of {}#{}", self.checkout, self.layer.number)
+    fn landing(&self) -> Option<(&str, u64)> {
+        Some((&self.checkout, self.layer.number))
     }
 }
 
