@@ -4,6 +4,7 @@
 use factorium_domain::checkout::Checkouts;
 use factorium_domain::decided;
 use factorium_domain::goal::Goals;
+use factorium_domain::issue::history::History;
 use factorium_domain::issue::*;
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
@@ -11,7 +12,7 @@ use factorium_domain::tracker::{self, shown};
 use factorium_domain::when;
 use factorium_domain::worker::Workers;
 use factorium_domain::{checkout_id, issue_id};
-use factum::Command;
+use factum::{Aggregate, Command, StreamId};
 use serde_json::json;
 
 use crate::apart::Apart;
@@ -229,6 +230,14 @@ impl App {
     pub(crate) async fn issue(&self, checkout: &str, number: u64) -> Answer<Issue> {
         let i = self.state::<Issues>(issue_id(checkout, number)).await?;
         if i.opened() { Ok(i) } else { Err(Refusal::new("no_issue", format!("{checkout}#{number} does not exist"))) }
+    }
+
+    /// The issue's events with their times and principals, in stream order.
+    pub(crate) async fn history(&self, at: &IssueRef) -> Answer<History> {
+        let stream = StreamId::new(Issues::NAME, issue_id(&at.checkout, at.number));
+        let events = self.engine.history(&stream).await?;
+        let decoded = events.into_iter().map(|e| Ok((e.id, tracker::decode(&e)?, e.meta.now.0, e.meta.by)));
+        History::read(decoded).map_err(crate::fail("bad_event"))
     }
 
     pub async fn issue_show(&self, checkout: &str, number: u64) -> Answer {

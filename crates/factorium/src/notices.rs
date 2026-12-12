@@ -10,20 +10,23 @@
 //! How a notice looks and goes is [`crate::feishu`]'s.
 
 use factorium_domain::inbox::{self, Waiting};
-use factorium_domain::issue::IssueRef;
-use factorium_domain::issue::{self, IssueEvent, Issues};
+use factorium_domain::issue::history::History;
+use factorium_domain::issue::{self, IssueRef, Status};
 use factorium_domain::notice::{self, Ask, Cut, Digest, Human, Key, Notice, NoticeLog, Notices, Shown};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when::{self, DAY};
-use factorium_domain::{issue_id, tracker, watch};
+use factorium_domain::{tracker, watch};
 use factorium_host::lightbox::{Lightbox, Unread};
-use factum::{Aggregate, By, StreamId};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use crate::beside::{Task, Work};
 use crate::feishu::{self, Feishu};
-use crate::{Answer, App, Caller, Refusal};
+use crate::{Answer, App, Refusal};
+
+/// A notification pass can have several cards and follows for the same issue.
+/// Share one reading within the pass. The next tick sees new events.
+pub(crate) type Histories = BTreeMap<IssueRef, History>;
 
 /// A call to Feishu longer than this (ms) is named in what the sender did.
 pub(crate) const SLOW_MS: i64 = 5_000;
@@ -41,36 +44,27 @@ pub(crate) struct Called {
     tried: BTreeSet<Key>,
 }
 
+pub(crate) async fn cached<'a>(app: &App, histories: &'a mut Histories, at: &IssueRef) -> Answer<&'a History> {
+    Ok(match histories.entry(at.clone()) {
+        Entry::Occupied(e) => e.into_mut(),
+        Entry::Vacant(e) => e.insert(app.history(at).await?),
+    })
+}
+
 impl App {
     /// Every issue that waits for a person, oldest wait first, as its notice asks it.
-    pub(crate) async fn ask_notices(&self) -> Answer<Vec<Ask>> {
+    pub(crate) async fn ask_notices(&self, histories: &mut Histories) -> Answer<Vec<Ask>> {
         let mut asks = Vec::new();
         for r in self.rows(tracker::asking()).await? {
             let i = self.issue(&r.checkout, r.number).await?;
-            let history = self.issue_history(&r.checkout, r.number).await?;
-            let watch = Caller::Watch.by();
-            let (since, by) = issue::asked(history.into_iter().map(|(e, at, by)| (e, at, by == watch))).unzip();
+            let issue = IssueRef::new(&i.checkout, i.number);
+            let (since, by) = cached(self, histories, &issue).await?.asked().unzip();
             let question = issue::question(&i.body).to_string();
-            let (issue, title, why) = (IssueRef::new(&i.checkout, i.number), i.title.clone(), i.reason.clone());
+            let (title, why) = (i.title, i.reason);
             asks.push(Ask { issue, title, why, question, since: since.unwrap_or_default(), by });
         }
         asks.sort_by_key(|a| a.since);
         Ok(asks)
-    }
-
-    /// Issue `number` of `checkout`'s events, each with when it was decided and by whom.
-    pub(crate) async fn issue_history(&self, checkout: &str, number: u64) -> Answer<Vec<(IssueEvent, i64, String)>> {
-        let stream = StreamId::new(Issues::NAME, issue_id(checkout, number));
-        let mut history = Vec::new();
-        for e in self.engine.history(&stream).await? {
-            let by = match &e.meta.by {
-                By::Principal(p) => p.clone(),
-                other => format!("{other:?}"),
-            };
-            let event: IssueEvent = tracker::decode(&e).map_err(|m| crate::Refusal::new("bad_event", m))?;
-            history.push((event, e.meta.now.0, by));
-        }
-        Ok(history)
     }
 
     /// The tick's cards, each due queued for the sender beside the ticks: what it did itself,
@@ -80,7 +74,8 @@ impl App {
         let (now, offset) = (feishu.now, feishu.offset);
         let mut log = self.state::<NoticeLog>(notice::notices_id()).await?;
         let mut due = Vec::new();
-        for a in self.ask_notices().await? {
+        let mut histories = Histories::default();
+        for a in self.ask_notices(&mut histories).await? {
             due.push((Key::Ask { issue: a.issue.to_string(), since: a.since }, Notice::Ask(a)));
         }
         let w = self.state::<watch::Watches>(watch::watch_id()).await?;
@@ -121,9 +116,9 @@ impl App {
         self.queue(due).await?;
         Box::pin(self.notify_goals(&log, &w, settings)).await?;
         self.notify_inbox(feishu, cut).await?;
-        self.settle_asks(&log).await?;
+        self.settle_asks(&log, &mut histories).await?;
         self.mark_digests(&log).await?;
-        self.follow_answers(feishu, settings, &log).await?;
+        self.follow_answers(feishu, settings, &log, &mut histories).await?;
         Ok(did)
     }
 
@@ -231,19 +226,23 @@ impl App {
 
     /// Each ask's card whose issue's standing changed since it was sent, or
     /// last replaced, queued to be replaced by one showing what became of it.
-    async fn settle_asks(&self, log: &Notices) -> Answer<()> {
+    async fn settle_asks(&self, log: &Notices, histories: &mut Histories) -> Answer<()> {
         for (key, sent) in &log.sent {
             let Notice::Ask(ask) = &sent.notice else { continue };
-            let (checkout, number) = (ask.issue.checkout.as_str(), ask.issue.number);
-            let status = self.issue(checkout, number).await?.status;
-            if matches!(&sent.shown, Some(Shown::Outcome(o)) if o.status == status && status != issue::Status::WaitingForHuman)
-            {
-                continue;
+            // A close ends the stream. An unchanged ready card needs only
+            // the issue snapshot. Waiting cards share the reading made above.
+            match &sent.shown {
+                Some(Shown::Outcome(o)) if o.status == Status::Closed => continue,
+                Some(Shown::Outcome(o))
+                    if o.status == Status::Ready
+                        && self.issue(&ask.issue.checkout, ask.issue.number).await?.status == Status::Ready =>
+                {
+                    continue;
+                }
+                _ => {}
             }
-            let Some(outcome) = notice::outcome(self.issue_history(checkout, number).await?, ask.since) else {
-                continue;
-            };
-            let shown = Shown::Outcome(outcome);
+            let Some(outcome) = cached(self, histories, &ask.issue).await?.outcome(ask.since) else { continue };
+            let shown = Shown::Outcome(outcome.clone());
             self.submit::<notice::QueueReplace>(notice::Show { key: key.clone(), shown }).await?;
         }
         Ok(())
