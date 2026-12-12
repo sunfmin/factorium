@@ -1,6 +1,7 @@
 //! Admission, the heavy-command queue, hot workers, failed sessions, and the
 //! disk floor: decided from the host's readings alone.
 
+use crate::fixture::WorkerCommands;
 use std::path::PathBuf;
 
 use factorium::host::Proc;
@@ -50,7 +51,6 @@ async fn memory_and_disk_each_hold_admission() {
         memory_free: 60,
         memory_used_mib: 0,
         disk_free: 5 * GIB,
-        disk_total: 100 * GIB,
     };
     assert!(w.tick().await.held.unwrap().starts_with("disk"));
     w.host.reading.lock().unwrap().disk_free = 500 * GIB;
@@ -460,7 +460,6 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
         memory_free: 5,
         memory_used_mib: 0,
         disk_free: 18 * GIB + GIB / 2,
-        disk_total: 100 * GIB,
     };
     assert!(w.tick().await.started.is_none());
     let d = w.doctor().await;
@@ -487,7 +486,6 @@ async fn doctor_says_why_nothing_starts_and_what_stablehand_s_pick_answers() {
         memory_free: 60,
         memory_used_mib: 0,
         disk_free: 500 * GIB,
-        disk_total: 1000 * GIB,
     };
     assert!(w.doctor().await.get("unstarted").is_none());
     assert!(w.tick().await.started.is_some());

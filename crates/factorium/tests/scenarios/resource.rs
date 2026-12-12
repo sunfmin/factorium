@@ -4,6 +4,7 @@
 //! for their last step. `host` is the heavy queue as it was (its scenarios
 //! in `queue.rs` and the rest run unchanged); a named one has slots.
 
+use crate::fixture::WorkerCommands;
 use std::path::Path;
 
 use factorium::Exclusive;

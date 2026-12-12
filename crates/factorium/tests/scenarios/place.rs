@@ -3,6 +3,7 @@
 //! binary as stale; each left the queue, and asked again, queued behind
 //! all the rest (a 5-second test waited 1231 s).
 
+use crate::fixture::WorkerCommands;
 use factum::Uuid;
 
 use crate::fixture::{POLL, STUCK, World, until_file};

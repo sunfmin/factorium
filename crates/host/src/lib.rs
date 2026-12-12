@@ -56,6 +56,11 @@ pub trait Host: Send + Sync {
 }
 
 impl dyn Host + '_ {
+    /// Whole minutes east of UTC, as stored in windows and used by the log.
+    pub fn offset_min(&self, at: i64) -> i32 {
+        (self.utc_offset(at) / 60) as i32
+    }
+
     /// A pluggable workspace and terminal backend CLI (ADR 0070).
     pub fn backend(&self, bin: &str) -> Backend<'_> {
         Backend::new(self.programs(), bin)

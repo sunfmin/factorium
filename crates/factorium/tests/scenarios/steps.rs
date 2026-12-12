@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use crate::fixture::{CLAUDE, POLL, STUCK, World, id, until_file};
+use crate::fixture::{CLAUDE, STUCK, World, id};
 
 /// The steps of `web`#`n`'s first attempt, as `issue show --steps` answers them.
 async fn steps_of(w: &World, n: u64) -> Value {
@@ -21,29 +21,7 @@ fn ms(v: &Value, key: &str) -> i64 {
 #[tokio::test]
 async fn a_worker_gate_waiting_behind_another_run_records_its_wait_and_its_run_apart() {
     let w = World::new();
-    let wk = w.working(CLAUDE, "a").await;
-    // It asks once the other's run holds the queue.
-    let gated = async {
-        until_file(&w.dir.join("busy/started")).await;
-        w.app.worker_gate(id(&wk)).await
-    };
-    let busy = async {
-        w.while_busy(async {
-            w.until_queued("fast gate of web#1").await;
-            w.advance(5);
-        })
-        .await;
-        // The busy run ended: the gate asks again, woken by the clock if it sleeps.
-        w.until(async || {
-            if w.clock.asleep() > 0 {
-                w.clock.advance(POLL);
-            }
-            w.queued().await.is_empty()
-        })
-        .await;
-    };
-    let (gated, ()) = tokio::time::timeout(STUCK, async { tokio::join!(gated, busy) }).await.expect("the gate runs");
-    assert_eq!(gated.unwrap()["green"], true);
+    w.gate_after_wait(5).await;
 
     let heavy = steps_of(&w, 1).await["heavy"].clone();
     let [run] = heavy.as_array().unwrap().as_slice() else { panic!("the other's run is not its own: {heavy}") };

@@ -4,6 +4,7 @@
 //! past its bound; its landing takes the next turn of its checkout's line,
 //! never cutting a running gate short. Blocks still hold it.
 
+use crate::fixture::WorkerCommands;
 use factorium_domain::heavy::queue::{self, Order};
 use factorium_domain::heavy::{Ask, Asker, Ends, Entry, Heavy, HeavyEvent, Queue, Reading};
 use factum::Aggregate;

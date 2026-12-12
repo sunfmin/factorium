@@ -172,6 +172,22 @@ impl Git {
         refs::once(&self.dir, &format!("show {at}"), lacks, || self.run(&["show", &at])).ok()
     }
 
+    /// Absence is a valid default only when git can read the tree and
+    /// confirm the file is missing. Both reads name the same commit.
+    pub fn file_at(&self, rev: &str, file: &str) -> Result<Option<String>, String> {
+        let id = refs::object_id(rev).map_or_else(|| self.sha(rev), Ok)?;
+        if let Some(text) = self.shown(&id, file) {
+            return Ok(Some(text));
+        }
+        let files = refs::once(
+            &self.dir,
+            &format!("ls-tree {id} {file}"),
+            |_| false,
+            || self.run(&["ls-tree", "--name-only", &id, "--", file]),
+        )?;
+        if files.is_empty() { Ok(None) } else { Err(format!("cannot read {file} at {id}")) }
+    }
+
     /// Fetches `branch` from origin, and origin's tags with it; answers its
     /// tip there. The tags come along so that what gates in a clone of this
     /// repo sees the refs a worker's worktree sees (factorium#109). A tag

@@ -2,6 +2,7 @@
 //! entry: how loaded the host was as a gate started and ran is read afterwards
 //! from factorium's own records, not from someone's `uptime`.
 
+use crate::fixture::WorkerCommands;
 use serde_json::json;
 
 use crate::fixture::{CLAUDE, STUCK, World, id, until_file, worker};

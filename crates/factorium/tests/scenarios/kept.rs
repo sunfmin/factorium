@@ -362,13 +362,9 @@ async fn a_start_under_way_is_no_doctor_finding() {
     let found = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let (db, host, into) = (w.db.clone(), std::sync::Arc::downgrade(&w.host), found.clone());
     *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
-        let (db, host) = (db.clone(), host.upgrade().unwrap());
-        let doctor = std::thread::spawn(move || {
-            let app = factorium::App::open(&db, "owner", host).unwrap();
-            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            rt.block_on(app.doctor()).unwrap()
-        });
-        into.lock().unwrap().push(doctor.join().unwrap());
+        let doctor =
+            crate::fixture::another(&db, &host.upgrade().unwrap(), |app| async move { app.doctor().await.unwrap() });
+        into.lock().unwrap().push(doctor.unwrap());
     }));
     w.tick().await.started.unwrap();
     *w.host.backend.while_opening.lock().unwrap() = None;
@@ -392,13 +388,9 @@ async fn a_later_attempt_s_start_is_no_finding_while_under_way_and_one_once_undo
     let (at, away) = (w.dir.join("remotes").join("web.git"), w.dir.join("remotes").join("web.git.away"));
     let (from, to) = (at.clone(), away.clone());
     *w.host.backend.while_opening.lock().unwrap() = Some(Box::new(move |_: &str| {
-        let (db, host) = (db.clone(), host.upgrade().unwrap());
-        let doctor = std::thread::spawn(move || {
-            let app = factorium::App::open(&db, "owner", host).unwrap();
-            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            rt.block_on(app.doctor()).unwrap()
-        });
-        into.lock().unwrap().push(doctor.join().unwrap());
+        let doctor =
+            crate::fixture::another(&db, &host.upgrade().unwrap(), |app| async move { app.doctor().await.unwrap() });
+        into.lock().unwrap().push(doctor.unwrap());
         if from.exists() {
             std::fs::rename(&from, &to).unwrap();
         }

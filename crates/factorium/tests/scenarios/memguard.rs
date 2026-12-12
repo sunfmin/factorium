@@ -4,6 +4,7 @@
 //! as a finding; and, with `memory_used_max_mib` set, nothing heavy starts
 //! while the host's memory used is past it.
 
+use crate::fixture::WorkerCommands;
 use factorium::host::{Clock, memguard};
 use serde_json::json;
 

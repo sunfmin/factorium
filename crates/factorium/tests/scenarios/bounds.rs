@@ -28,7 +28,6 @@ const ROOM: Reading = Reading {
     memory_free: 60,
     memory_used_mib: 0,
     disk_free: 500 * GIB,
-    disk_total: 1000 * GIB,
 };
 
 #[tokio::test]

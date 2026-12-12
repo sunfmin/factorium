@@ -7,46 +7,29 @@ use serde_json::Value;
 /// Epoch seconds of an ISO-8601 stamp in UTC, or `None` when it is not one.
 /// A fractional second is dropped. The offset is `Z` or zero.
 pub(crate) fn parse_iso(text: &str) -> Option<u64> {
-    let bytes = text.as_bytes();
-    if bytes.len() < 20 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' {
+    // Session times have seconds, a literal T and a UTC offset. Discard
+    // any fractional digits before parsing, including sub-nanoseconds.
+    let stamp = text.get(..19)?;
+    if stamp.as_bytes()[10] != b'T' {
         return None;
     }
-    if bytes[13] != b':' || bytes[16] != b':' {
-        return None;
+    let tail = &text[19..];
+    let fraction = ["Z", "+00:00", "-00:00"].into_iter().find_map(|z| tail.strip_suffix(z))?;
+    if !fraction.is_empty() {
+        let digits = fraction.strip_prefix('.')?;
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
     }
-    let year: i64 = text[0..4].parse().ok()?;
-    let month: u32 = text[5..7].parse().ok()?;
-    let day: u32 = text[8..10].parse().ok()?;
-    let hour: u64 = text[11..13].parse().ok()?;
-    let minute: u64 = text[14..16].parse().ok()?;
-    let second: u64 = text[17..19].parse().ok()?;
-    let mut rest = &text[19..];
-    if let Some(stripped) = rest.strip_prefix('.') {
-        let digits = stripped.find(|ch: char| !ch.is_ascii_digit()).unwrap_or(stripped.len());
-        rest = &stripped[digits..];
-    }
-    if rest != "Z" && rest != "+00:00" && rest != "-00:00" {
-        return None;
-    }
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 {
-        return None;
-    }
-    if second > 60 {
-        return None;
-    }
-    let days = u64::try_from(days_from_civil(year, month, day)).ok()?;
-    Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
+    // Jiff maps :60 to :59. Sessions count it as the following second.
+    let at = format!("{stamp}Z").parse::<jiff::Timestamp>().ok()?;
+    u64::try_from(at.as_second() + i64::from(stamp.ends_with(":60"))).ok()
 }
 
-/// `at` as an ISO-8601 stamp in UTC with milliseconds, as the harnesses
-/// write theirs.
+/// UTC with milliseconds, as the harnesses write their timestamps.
 pub(super) fn format_iso(at: u64) -> String {
-    let (year, month, day) = civil_from_days((at / 86_400) as i64);
-    let rest = at % 86_400;
-    let hour = rest / 3600;
-    let minute = (rest % 3600) / 60;
-    let second = rest % 60;
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.000Z")
+    let at = i64::try_from(at).ok().and_then(|s| jiff::Timestamp::from_second(s).ok());
+    format!("{:.3}", at.unwrap_or(jiff::Timestamp::UNIX_EPOCH))
 }
 
 /// Epoch seconds. A value past year 2286 is milliseconds.
@@ -57,32 +40,6 @@ pub(crate) fn epoch_number(value: u64) -> u64 {
 /// `seconds` when the line carries them, otherwise an ISO `timestamp`.
 pub(super) fn number_at(seconds: Option<u64>, timestamp: Option<&str>) -> Option<u64> {
     seconds.map(epoch_number).or_else(|| timestamp.and_then(parse_iso))
-}
-
-/// The year, month and day of an epoch day count (Howard Hinnant's
-/// civil-from-days).
-fn civil_from_days(days: i64) -> (i32, u32, u32) {
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted.rem_euclid(146_097);
-    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    i32::try_from(year).map_or((1970, 1, 1), |year| (year, month as u32, day as u32))
-}
-
-/// The epoch day count of a civil date (Howard Hinnant's days-from-civil).
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let year = year - i64::from(month <= 2);
-    let era = year.div_euclid(400);
-    let year_of_era = year.rem_euclid(400);
-    let month_index = i64::from(if month > 2 { month - 3 } else { month + 9 });
-    let day_of_year = (153 * month_index + 2) / 5 + i64::from(day) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
 }
 
 /// One JSON object, field by field.

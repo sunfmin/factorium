@@ -114,7 +114,7 @@ impl App {
         seen.notices_failing = self.notices_failing(&self.settings().await?).await?;
         seen.owner_chat_failed = self.chat_failed(&self.settings().await?).await?;
         let now = self.now();
-        match self.host.memguard().kills(now - memguard::KILL_SHOWN, now, self.clock.offset_min(now)) {
+        match self.host.memguard().kills(now - memguard::KILL_SHOWN, now, self.host.offset_min(now)) {
             Ok(kills) => seen.kills = kills,
             Err(why) => seen.kills_unread = Some(why),
         }

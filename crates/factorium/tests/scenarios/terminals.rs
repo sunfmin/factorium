@@ -4,6 +4,7 @@
 //! ignores is recorded, and doctor names it. Doctor names the factorium
 //! terminals nothing holds. Each reads what the CLI prints.
 
+use crate::fixture::WorkerCommands;
 use factorium_domain::issue::Author;
 use serde_json::{Value, json};
 
@@ -383,7 +384,7 @@ async fn line_and_idle_jobs_run_through_backend_terminal_run_while_worker_and_pr
     w.host.ran.lock().unwrap().clear();
     assert_eq!(w.app.worker_exclusive(Some(id(&wk)), &worktree(&wk), "true").await.unwrap()["ok"], true);
     assert_eq!(w.app.worker_gate(id(&wk)).await.unwrap()["green"], true);
-    assert_eq!(w.app.heavy_run(&w.dir, "true", false).await.unwrap()["ok"], true);
+    assert_eq!(w.app.heavy_run_as(&w.dir, "true", Default::default()).await.unwrap()["ok"], true);
     let local = w.host.ran.lock().unwrap().clone();
     assert!(
         !local.iter().any(|l| l.contains("terminal run")),

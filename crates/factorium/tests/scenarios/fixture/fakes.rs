@@ -977,7 +977,7 @@ pub struct FakeHost {
     pub while_lark: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// lightbox: what its inbox answers.
     pub lightbox: Mutex<FakeLightbox>,
-    /// How far the host's local time is ahead of UTC, seconds: +09:00.
+    /// How far the host's local time is ahead of UTC, seconds.
     pub utc_offset: Mutex<i64>,
     /// The app's one clock: only the scenario moves it.
     pub clock: Arc<ManualClock>,
@@ -1025,7 +1025,7 @@ impl FakeHost {
             lark,
             while_lark,
             lightbox,
-            utc_offset: Mutex::new(9 * 3600),
+            utc_offset: Mutex::new(0),
             clock,
             root: root.to_path_buf(),
         }

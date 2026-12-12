@@ -59,7 +59,7 @@ impl Load {
 
     /// The host's reading, as admission, idle work and doctor read it.
     pub(crate) fn reading(&self) -> Reading {
-        rules(&self.host)
+        self.host
     }
 
     /// The queue's reading as a waiter asks for its turn: the host's alone.
@@ -67,7 +67,7 @@ impl Load {
     /// second, and the listing (`ps -E` of every process) and a `kill` per
     /// entry cost each 0.13 of a core (factorium#194).
     pub(crate) fn queue(host: &dyn Host) -> Reading {
-        rules(&host.reading())
+        host.reading()
     }
 
     /// `worker`'s part at `now`: an entry of its own waiting, or started
@@ -95,11 +95,4 @@ impl Load {
         }
         all
     }
-}
-
-/// `r` as the rules see it.
-fn rules(r: &factorium_host::Reading) -> Reading {
-    let factorium_host::Reading { cpu_busy, cpu_over_ms, cores, load, memory_free, memory_used_mib, disk_free, .. } =
-        *r;
-    Reading { cpu_busy, cpu_over_ms, cores, load, memory_free, memory_used_mib, disk_free }
 }

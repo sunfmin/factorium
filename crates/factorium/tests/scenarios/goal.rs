@@ -6,7 +6,7 @@ use factorium::{Filing, Part, Share};
 use factorium_domain::issue::{Blocker, Open, Wait};
 use serde_json::{Value, json};
 
-use crate::fixture::{OWNER, World, id, refused};
+use crate::fixture::{World, id, refused};
 
 const WORDS: &str = "把登录页改得一眼就懂";
 
@@ -42,7 +42,7 @@ async fn two_checkouts(w: &World) {
     w.checkout("web").await;
     w.checkout("api").await;
     w.kit().await;
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
 }
 
 #[tokio::test]
@@ -95,6 +95,16 @@ async fn a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_
     assert_eq!(show(&w).await["state"], "open", "every issue landed, api's cut not made");
     assert!(cards(&w).is_empty(), "{:?}", cards(&w));
 
+    // The last landing still needs a cut even when git cannot read its declaration.
+    let repo = w.dir.join("repos/api");
+    let away = w.dir.join("unavailable");
+    std::fs::rename(&repo, &away).unwrap();
+    let missing = show(&w).await;
+    std::fs::rename(&away, &repo).unwrap();
+    assert_eq!(missing["state"], "open", "{missing}");
+    assert_eq!(issues(&missing["stuck"]), ["api#1"]);
+    assert_eq!(show(&w).await["state"], "open");
+
     w.advance(60);
     w.run().promote("api").await.unwrap();
     w.run().cut("api").await.unwrap();
@@ -116,7 +126,7 @@ async fn a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_
 async fn an_issue_closed_without_landing_holds_no_goal_and_one_waiting_for_it_does_not_move() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
     file(&w, "web", "the old form", &[]).await;
     file(&w, "web", "its errors", &[wait("1")]).await;
     file(&w, "web", "its help", &[wait("2")]).await;
@@ -171,13 +181,36 @@ async fn what_waits_for_the_owner_is_an_ask_of_the_goal_and_holds_what_waits_for
     assert_eq!(found["quiet"], true, "the owner's to answer, no round of the watch: {found}");
 }
 
+/// Shared waits form a graph with exponentially many paths. The second
+/// goal shares its prerequisites with the first without sharing its parts.
+#[tokio::test]
+async fn shared_waits_keep_the_longest_chain_and_the_first_blocker() {
+    let w = World::new();
+    w.checkout("web").await;
+    file(&w, "web", "first", &[]).await;
+    file(&w, "web", "second", &[wait("1")]).await;
+    for n in 3..=40 {
+        file(&w, "web", &format!("part {n}"), &[wait(&(n - 1).to_string()), wait(&(n - 2).to_string())]).await;
+    }
+    w.app.goal_add("last", WORDS, &[part("web#40")]).await.unwrap();
+    w.app.goal_add("previous", WORDS, &[part("web#39")]).await.unwrap();
+    let goal = show(&w).await;
+    assert_eq!(goal["waiting"][0]["ahead"], 39);
+    assert_eq!(goal["stuck"], json!([]));
+    w.app.issue_wait_for_human("web", 1, "which font").await.unwrap();
+    let listed = w.run().goal_list(false).await.unwrap();
+    assert_eq!(listed[0]["stuck"], json!(["web#40"]));
+    assert_eq!(listed[1]["stuck"], json!(["web#39"]));
+    assert!(show(&w).await["stuck"][0]["why"].as_str().unwrap().contains("web#1"));
+}
+
 /// The card of a goal that does not move names each issue's cause: one
 /// waiting for what waits for the owner, and two waiting for each other.
 #[tokio::test]
 async fn a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_each_other() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
     file(&w, "web", "pay for the font", &[]).await;
     w.app.issue_wait_for_human("web", 1, "which font").await.unwrap();
     file(&w, "web", "the title in it", &[wait("1")]).await;
@@ -205,7 +238,7 @@ async fn a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_
 async fn a_goal_s_card_names_an_issue_waiting_for_a_circle_by_the_wait_it_has() {
     let w = World::new();
     w.checkout("web").await;
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
     file(&w, "web", "its size", &[]).await;
     file(&w, "web", "its weight", &[wait("1")]).await;
     w.app.issue_block("web", 1, "2".parse::<Blocker>().unwrap(), Some("needs its weight"), false).await.unwrap();
@@ -365,7 +398,7 @@ async fn a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace() {
     assert!(g["when"]["from"].is_null(), "{g}");
 
     // Past the watch's time, the owner's card says how long, against the longest landing.
-    w.app.settings_set_given(Some("feishu_owner"), Some(OWNER)).await.unwrap();
+    w.owner_set().await;
     w.tick().await;
     for _ in 0..4 {
         w.advance(61);

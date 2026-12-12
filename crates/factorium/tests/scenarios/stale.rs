@@ -5,6 +5,7 @@
 //! from then on and, past its bound, held the head: the heavy queue started
 //! nothing for 14 minutes, and the fix could not land.
 
+use crate::fixture::WorkerCommands;
 use crate::fixture::{CLAUDE, NEEDS_NEWER, POLL, STUCK, World, until_file};
 
 #[tokio::test]

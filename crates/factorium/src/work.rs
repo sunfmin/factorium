@@ -317,14 +317,7 @@ impl App {
         self.issue_show(checkout, number).await
     }
 
-    /// Runs a command through the heavy-command queue at a gate's
-    /// priority, so a time it measures (a test run, `slimfit check` or
-    /// `ratchet`) is one a gate's run of the same tree agrees with.
-    pub async fn worker_exclusive(&self, worker: Option<Uuid>, dir: &Path, cmd: &str) -> Answer {
-        self.worker_exclusive_as(worker, dir, cmd, Exclusive::default()).await
-    }
-
-    /// [`App::worker_exclusive`] as `how` says: at background priority, or
+    /// Runs a worker command through the queue, optionally at background priority or
     /// holding a resource the repo declares, for as long as it declares. A
     /// `brew upgrade` with nothing to upgrade, asking for no resource, is
     /// answered without running it, so it never waits in the queue.
@@ -340,13 +333,6 @@ impl App {
             }
         }
         self.exclusive(Asker::Worker { worker, gate: false }, dir, cmd, how).await
-    }
-
-    /// [`App::worker_exclusive`] at background priority: for work whose
-    /// time no gate compares (a mutation run), so a gate beside it gets the
-    /// CPU first.
-    pub async fn worker_exclusive_background(&self, worker: Option<Uuid>, dir: &Path, cmd: &str) -> Answer {
-        self.worker_exclusive_as(worker, dir, cmd, Exclusive { background: true, ..Exclusive::default() }).await
     }
 }
 

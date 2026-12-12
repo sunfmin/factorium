@@ -238,13 +238,7 @@ fn used(rans: &[Ran]) -> Option<Used> {
 }
 
 impl App {
-    /// Runs a program of the owner's command `cmd` in `dir` through the queue, as a worker's
-    /// `worker exclusive` runs: at a gate's priority, or `background`'s.
-    pub async fn heavy_run(&self, dir: &Path, cmd: &str, background: bool) -> Answer {
-        self.heavy_run_as(dir, cmd, Exclusive { background, ..Exclusive::default() }).await
-    }
-
-    /// [`App::heavy_run`] as `how` says: holding the resources it names, all at once.
+    /// Runs the owner's command through the queue, holding the resources it names all at once.
     pub async fn heavy_run_as(&self, dir: &Path, cmd: &str, how: Exclusive) -> Answer {
         self.exclusive(Asker::Program, dir, cmd, how).await
     }
@@ -298,7 +292,7 @@ impl App {
         }
         self.settings().await?.slots(resources).map_err(|m| Refusal::new("unknown_resource", m))?;
         let dir = std::env::temp_dir();
-        let offset = self.clock.offset_min(self.now());
+        let offset = self.host.offset_min(self.now());
         let window = between.map(|(from, to)| Window { from, to, offset });
         let job = Job::hold(worker, resources.to_vec(), hold_for, window, &dir);
         self.heavy(job, Turn::Wait).await?;
@@ -570,7 +564,7 @@ impl App {
             && let Some(last) = rans.last_mut()
         {
             let now = self.now();
-            let kills = self.host.memguard().kills(from, now, self.clock.offset_min(now));
+            let kills = self.host.memguard().kills(from, now, self.host.offset_min(now));
             last.tail.push_str(&factorium_domain::memguard::said(&kills));
         }
         let load =
