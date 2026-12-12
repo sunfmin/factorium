@@ -1461,6 +1461,14 @@
       "commits_90d": 43,
       "commits_total": 43,
       "reason": "Already deep: the tracker projection and every read-model row and query the CLI lists from, behind Rows<R>; its churn is a new query or column landing in its one home, and splitting it would spread one projection over several modules"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/stack.rs",
+      "prod_lines": 575,
+      "commits_90d": 33,
+      "commits_total": 33,
+      "reason": "The tick calls landings once. It owns merge collection, gate scheduling, push recovery and waiting conflicts in order around Stack::decide. LandingMotion lets callers observe work without exposing the queue or layers. Splitting these phases would move the ordering into callers."
     }
   ],
   "kept_spans": [
