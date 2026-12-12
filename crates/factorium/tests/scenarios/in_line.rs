@@ -125,6 +125,8 @@ async fn a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_it
     let remote = w.dir.join("remotes/web.git");
     let record = w.git(&remote, &["show", "proving:rec/gen.json"]).unwrap();
     let parents = w.git(&remote, &["log", "-1", "--format=%P", "proving"]).unwrap();
+    assert_eq!(t.landed[0]["commit"], parents.split_whitespace().next().unwrap(), "the original lower merge");
+    assert_eq!(t.landed[1]["commit"], w.remote_tip("web", "proving"), "the amended upper merge");
     assert_eq!(record.trim(), parents.trim(), "regenerated on #2's merge");
     let message = w.git(&remote, &["log", "-1", "--format=%B", "proving"]).unwrap();
     assert!(message.contains("from the copy below it: rec/gen.json"), "{message}");

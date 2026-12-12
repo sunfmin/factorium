@@ -934,7 +934,7 @@ covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "App::landing_gates" },
   { action = "StackGate", file = "crates/domain/src/stack.rs", function = "GreenLayer, RedLayer" },
   { action = "StackPush", file = "crates/factorium/src/line/stack.rs", function = "App::push_stack, App::stack_pushed (push_requiring, unstack)" },
-  { action = "StackPush", file = "crates/domain/src/stack.rs", function = "Stack::landable, Unstack" },
+  { action = "StackPush", file = "crates/domain/src/stack.rs", function = "Stack::landable, Stack::decide, Push::top, Unstack" },
   { action = "StackPush", file = "crates/host/src/git.rs", function = "Git::push_requiring" },
   { action = "LandRecord", file = "crates/domain/src/line.rs", function = "RecordLanding" },
   { action = "LandEnd", file = "crates/factorium/src/life.rs", function = "App::end_worker, App::finish (GreenLanding)" },
