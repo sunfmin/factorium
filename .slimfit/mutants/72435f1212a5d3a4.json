@@ -1,0 +1,15 @@
+{
+  "tree": "b0dd32c268f01e42c4e208c7a79b565dd8f37660+d1fba762150c532c",
+  "picker": "agy:7988d458-f42b-442c-a4fd-06287bc32e84:default",
+  "author": "codex:17c53c8f-8b5e-5838-863a-7155ef6bce22:default",
+  "none": "The production edits only delete retire_clones and perform behavior-preserving unwrapping/inlining with no new decisions, the three merged tests in terminals.rs and watch.rs keep all assertions verbatim while the deleted line.rs test only covered retire_clones, and all spelled-out candidates lie in untouched files held by the remaining suite.",
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/line.rs:589: the_clones_the_line_ran_in_before_are_retired_as_the_daemon_starts_their_builds_kept_as_its_caches",
+      "crates/factorium/tests/scenarios/terminals.rs:22: a_landed_worker_s_terminal_is_closed",
+      "crates/factorium/tests/scenarios/terminals.rs:268: a_worker_that_ends_leaves_no_terminal_in_its_worktree",
+      "crates/factorium/tests/scenarios/watch.rs:548: a_finding_still_standing_after_its_round_gets_another_carrying_the_last_report"
+    ]
+  },
+  "added_lines": 15
+}
