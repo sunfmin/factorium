@@ -18,9 +18,8 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::{
-    Promoting,
+    Promoting, PromotionPush,
     cut::{Cutting, Finishing},
-    push::PromotionPush,
 };
 use crate::beside::{Task, Work};
 use crate::daemon::contained;
@@ -365,7 +364,7 @@ impl Flights {
 impl App {
     pub(crate) fn runs(&self, checkout: &str, kind: LineDir) -> bool {
         match kind {
-            LineDir::Landing => self.stacking(checkout),
+            LineDir::Landing => self.landing_motion(Some(checkout)).active(),
             _ => self.beside_any::<Box<Flight>>(|f| f.ticket.c.name == checkout && f.ticket.kind == kind),
         }
     }
