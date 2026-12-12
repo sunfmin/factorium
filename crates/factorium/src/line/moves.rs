@@ -1,35 +1,47 @@
-//! A checkout's promotion and cut in flight, held in one place: per checkout and per kind of move
-//! ([`Move`]), the one that runs, from its lock taken until it is recorded, with its [`Phase`],
-//! since when, its lock ([`Ticket`]) and the task of its phase beside the ticks ([`Doing`]). The
-//! tick asks it whether a move of a kind runs ([`App::runs`]); doctor reads the same from the
-//! move's lock, which says its phase, from any process ([`in_flight`]). One move of each kind per
-//! checkout, never one for the line: its landings are its stack's ([`super::stack`]) and go on
-//! beside its promotion and its cut (docs/adr/0018-a-checkout-s-moves-run-apart.md).
-//!
-//! A phase's file keeps its git work and hands this its task. A new phase touches this module
-//! (its [`Phase`], its variant of [`Doing`], and the end that collects it) and its phase's file
-//! only: [`crate::beside`] registers every flight as one kind.
+//! One checkout lock and one owner through every phase of a promotion or cut.
+//! A tick drives each flight to the next task. A manual command waits for it
+//! and keeps driving. Only the flight collects or stops its heavy turn.
 
 use std::os::unix::fs::FileExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-pub(crate) use factorium_domain::line::Phase;
-use factorium_domain::line::{InFlight, Move};
+use factorium_domain::checkout::Checkout;
+use factorium_domain::daemon::{Failed, Steps};
+use factorium_domain::heavy::Loads;
+use factorium_domain::line::{self, Due, InFlight, Move, NotDue, Phase};
+use factorium_domain::mutants::Next;
+use factorium_domain::tracker::WorkerRow;
+use factorium_domain::when::utc;
+use factorium_host::{Git, Said};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use super::{CutFinishing, Listing, PromotionPush};
-use crate::App;
-use crate::beside::Work;
+use super::{
+    Promoting,
+    cut::{Cutting, Finishing},
+    push::PromotionPush,
+};
+use crate::beside::{Task, Work};
+use crate::daemon::contained;
 use crate::data::Data;
+use crate::gate::At;
+use crate::heavy::{Done, Running, Took, Turn};
 use crate::lock::{self, Taken};
+use crate::{Answer, App, LineDir};
+
+const MOVES: [(Move, LineDir); 2] = [(Move::Promote, LineDir::Promotion), (Move::Cut, LineDir::Cut)];
 
 /// A promotion or a cut of a checkout that runs: its lock across processes, held until it is
 /// recorded, which says who holds it and, once it is under way, its phase and since when. Dropped,
 /// the lock is let go.
-pub(crate) struct Ticket {
-    checkout: String,
-    mv: Move,
+struct Ticket {
+    c: Checkout,
+    kind: LineDir,
+    waited: bool,
+    bound: Option<i64>,
+    here: Option<Git>,
+
     holder: String,
     phase: Option<(Phase, i64)>,
     lock: std::fs::File,
@@ -37,19 +49,19 @@ pub(crate) struct Ticket {
 
 /// What a move's lock says past its holder's line: its phase and since when.
 #[derive(Serialize, Deserialize)]
-struct Said {
+struct Locked {
     phase: Phase,
     since: i64,
 }
 
 impl Ticket {
     /// The move's phase from `now`, written in its lock; the same phase keeps its since.
-    pub(crate) fn at(&mut self, phase: Phase, now: i64) {
+    fn at(&mut self, phase: Phase, now: i64) {
         if self.phase.is_some_and(|(p, _)| p == phase) {
             return;
         }
         self.phase = Some((phase, now));
-        let said = serde_json::to_string(&Said { phase, since: now }).unwrap_or_default();
+        let said = serde_json::to_string(&Locked { phase, since: now }).unwrap_or_default();
         let _ = self
             .lock
             .set_len(0)
@@ -65,15 +77,10 @@ fn lock_of(data: &Data, checkout: &str, mv: Move) -> PathBuf {
     }
 }
 
-/// Whether a move `mv` of `checkout` holds its lock, in any process: it may be making its work dir.
-pub(crate) fn held(data: &Data, checkout: &str, mv: Move) -> bool {
-    lock::held(&lock_of(data, checkout, mv))
-}
-
 /// Each move of `checkout` in flight, as its lock says, from any process: held, and under way.
 pub(crate) fn in_flight(data: &Data, checkout: &str) -> Vec<InFlight> {
     let mut moving = Vec::new();
-    for mv in [Move::Promote, Move::Cut] {
+    for (mv, _) in MOVES {
         let path = lock_of(data, checkout, mv);
         if !lock::held(&path) {
             continue;
@@ -81,148 +88,396 @@ pub(crate) fn in_flight(data: &Data, checkout: &str) -> Vec<InFlight> {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let mut lines = text.lines();
         let holder = lines.next().unwrap_or_default().to_string();
-        if let Some(Said { phase, since }) = lines.next().and_then(|l| serde_json::from_str(l).ok()) {
+        if let Some(Locked { phase, since }) = lines.next().and_then(|l| serde_json::from_str(l).ok()) {
             moving.push(InFlight { mv, phase, since, holder });
         }
     }
     moving
 }
 
-/// What a move in flight does beside the ticks, by its phase.
-pub(crate) enum Doing {
-    /// Its heavy turn, which the heavy queue runs ([`crate::heavy::Beside`]): nothing of its own
-    /// runs, so its end (closed at once) holds nothing back.
-    Gating(watch::Receiver<()>),
-    Listing(Listing),
+pub(super) enum Progress {
+    Done(Value),
+    Wait(String),
+    Running,
+}
+
+/// Inputs to a write. A store failure keeps these without repeating the external task.
+pub(super) enum Record {
+    Mutants { tip: String, base: String, said: Option<Said> },
+    Gate(Box<Promoting>, Done),
+    Red(line::Promotion, Value),
+    Pushed(line::Promotion, Option<Loads>),
+    Cut(line::Cut, Result<(String, Option<String>), String>),
+    Filed(line::Await, Value),
+}
+
+impl Record {
+    async fn write(&self, app: &App, ticket: &mut Ticket, live: &[WorkerRow]) -> Answer<Stage> {
+        let did = match self {
+            Self::Mutants { tip, base, said } => {
+                if said.is_some() && !ticket.current(app, live, tip, base).await? {
+                    return Ok(Stage::Wait("the listed range is no longer due".into()));
+                }
+                return ticket.decide(app, tip.clone(), base.clone(), said.as_ref()).await;
+            }
+            Self::Gate(p, done) => {
+                let here = ticket.here.as_ref().expect("a gate has a work dir");
+                let c = &ticket.c;
+                let gated = app.gate_ran(&c.name, here, &p.promotion.tip, false, p.gating.kind(), done.clone()).await?;
+                return app.promote_gated(c, here, *p.clone(), gated).await;
+            }
+            Self::Red(p, did) => {
+                app.submit::<line::Promote>(p.clone()).await?;
+                did.clone()
+            }
+            Self::Pushed(p, load) => app.record_push(p.clone(), *load).await?,
+            Self::Cut(cut, made) => app.cut_recorded(cut.clone(), made.clone()).await?,
+            Self::Filed(issue, did) => {
+                app.submit::<line::AwaitMutants>(issue.clone()).await?;
+                did.clone()
+            }
+        };
+        Ok(Stage::Done(did))
+    }
+}
+
+pub(super) enum After {
+    Promote(Box<Promoting>),
+    Cut(Cutting),
+}
+
+pub(super) enum Stage {
+    Listing { tip: String, base: String, task: Task<Said> },
+    Promote(Promoting),
+    Cut,
+    Queued,
+    Gating(Box<Running>, After),
     Pushing(PromotionPush),
-    Finishing(CutFinishing),
+    Finishing(Finishing),
+    Record(Record),
+    Done(Value),
+    Wait(String),
 }
 
-impl Doing {
-    /// Its heavy turn, the heavy queue's.
-    pub(crate) fn gating() -> Doing {
-        Doing::Gating(watch::channel(()).1)
-    }
-
-    fn phase(&self) -> Phase {
-        match self {
-            Doing::Gating(_) => Phase::Gating,
-            Doing::Listing(_) => Phase::Listing,
-            Doing::Pushing(_) => Phase::Pushing,
-            Doing::Finishing(_) => Phase::Finishing,
-        }
-    }
-}
-
-/// A move in flight beside the ticks: its ticket, and what its phase runs.
 pub(crate) struct Flight {
     ticket: Ticket,
-    doing: Box<Doing>,
+    stage: Stage,
 }
 
 impl Flight {
-    /// Its phase's end.
-    pub(crate) fn ended(&self) -> &watch::Receiver<()> {
-        match &*self.doing {
-            Doing::Gating(ended) => ended,
-            Doing::Listing(l) => l.said.end(),
-            Doing::Pushing(p) => p.end.end(),
-            Doing::Finishing(f) => f.end.end(),
+    /// A retained record is ready immediately. Every running phase reports its actual task.
+    pub(crate) fn ended(&self) -> Option<&watch::Receiver<()>> {
+        Some(match &self.stage {
+            Stage::Listing { task, .. } => task.end(),
+            Stage::Gating(run, _) => run.run.end(),
+            Stage::Pushing(p) => p.end.end(),
+            Stage::Finishing(f) => f.end.end(),
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn dir(&self) -> Option<&Path> {
+        self.ticket.here.as_ref().map(|h| h.dir.as_path())
+    }
+}
+
+impl Ticket {
+    fn release_dir(&mut self, app: &App, parts: &mut (dyn FnMut(&str) + Send)) {
+        if let Some(here) = self.here.take() {
+            let _ = app.work_dir_ending(self.kind, &self.c.name, &here.dir, parts);
         }
     }
 
-    fn is_ended(&self) -> bool {
-        self.ended().has_changed().is_err()
+    /// A listing belongs only to the range still due after the next fetch.
+    async fn current(&self, app: &App, live: &[WorkerRow], tip: &str, base: &str) -> Answer<bool> {
+        let c = &self.c;
+        let git = app.host.git(&c.path);
+        let (l, look, _) = app.line_look(c, self.waited, live).await?;
+        let due = l.due(Move::Promote, &look, || app.tips(c, &git, l.merging.as_deref()))?;
+        Ok(matches!(due, Ok(Due::Promote(t)) if t == tip) && app.fetched(c, &git, &c.base)? == base)
     }
 
-    /// The work dir its phase runs in, which the sweep leaves.
-    pub(crate) fn dir(&self) -> Option<&std::path::Path> {
-        match &*self.doing {
-            Doing::Listing(l) => Some(&l.dir),
-            _ => None,
+    async fn decide(&mut self, app: &App, tip: String, base: String, said: Option<&Said>) -> Answer<Stage> {
+        let c = &self.c;
+        let action = app.mutants_next(c, &base, &tip, self.waited, said).await?;
+        match action {
+            Next::Wait { number, until } => Ok(Stage::Wait(format!(
+                "waits for its mutants issue {}#{number}, at most until {}",
+                c.name,
+                utc(until)
+            ))),
+            Next::File { issue, from } => {
+                let number = app.open_issue(*issue).await?;
+                let filed = format!("{}#{number}", c.name);
+                let did = json!({ "promotion": c.name, "mutants": filed, "range": format!("{from}..{tip}") });
+                Ok(Stage::Record(Record::Filed(line::Await { checkout: c.name.clone(), number }, did)))
+            }
+            Next::List(target) => {
+                self.here = Some(app.promotion_dir(c, &tip)?);
+                self.at(Phase::Listing, app.now());
+                let here = self.here.as_ref().unwrap();
+                Ok(Stage::Listing { tip, base, task: app.list_mutants(here, target) })
+            }
+            Next::Go => {
+                if self.here.is_none() {
+                    self.here = Some(app.promotion_dir(c, &tip)?);
+                }
+                let promotion = line::Promotion {
+                    checkout: c.name.clone(),
+                    tip,
+                    base,
+                    gated: String::new(),
+                    red: None,
+                    by_hand: self.waited,
+                    merged: None,
+                };
+                app.prepare_promotion(c, self.here.as_ref().unwrap(), promotion).await
+            }
         }
     }
 
-    fn of(&self, checkout: &str, mv: Move) -> bool {
-        self.ticket.checkout == checkout && self.ticket.mv == mv
+    /// One transition. A turn which waits in the queue is asked for afresh on the next pass.
+    async fn step(&mut self, app: &App, stage: Stage) -> Answer<Stage> {
+        if matches!(stage, Stage::Promote(_) | Stage::Cut) {
+            self.at(Phase::Gating, app.now());
+        }
+        let (c, bound_at) = (&self.c, self.bound);
+        match stage {
+            Stage::Listing { tip, base, task } => {
+                let said = Some(task.result().await.unwrap_or_default());
+                Ok(Stage::Record(Record::Mutants { tip, base, said }))
+            }
+            Stage::Promote(p) => {
+                let here = self.here.as_ref().expect("prepared promotion");
+                let rev = &p.promotion.tip;
+                let at =
+                    if self.waited { At::Commit { rev, bound_at } } else { At::Beside { rev, bound_at, lands: None } };
+                match app.gate(&c.name, here, at, p.gating.clone()).await? {
+                    Took::Ran(gated) => app.promote_gated(c, here, p, gated).await,
+                    Took::Beside(run) => Ok(Stage::Gating(run, After::Promote(Box::new(p)))),
+                    Took::Waits => Ok(Stage::Queued),
+                }
+            }
+            Stage::Cut => {
+                let Some((here, cut)) = app.cut_base(c)? else {
+                    return Ok(Stage::Wait("the repo declares no cut".into()));
+                };
+                let here = self.here.insert(here);
+                let (job, key) = cut.job(c, bound_at, here);
+                let turn = if self.waited { Turn::Wait } else { Turn::Beside { key: Some(key), yields: false } };
+                match app.heavy(job, turn).await? {
+                    Took::Ran(done) => app.cut_ran(c, here, cut, done.rans),
+                    Took::Beside(run) => Ok(Stage::Gating(run, After::Cut(cut))),
+                    Took::Waits => Ok(Stage::Queued),
+                }
+            }
+            Stage::Gating(run, after) => {
+                let here = self.here.as_ref().expect("a gate has a work dir");
+                let done = match app.collect_turn(*run).await? {
+                    Ok(done) => done,
+                    Err(e) => return Ok(Stage::Wait(format!("a move of {} ended while it ran: {e}", c.name))),
+                };
+                match after {
+                    After::Cut(cut) => app.cut_ran(c, here, cut, done.rans),
+                    After::Promote(p) => {
+                        if let Some(why) = app.spoilt(&here.dir, &done) {
+                            return Ok(Stage::Wait(why));
+                        }
+                        Ok(Stage::Record(Record::Gate(p, done)))
+                    }
+                }
+            }
+            Stage::Pushing(p) => Ok(app.promotion_pushed(p).await),
+            Stage::Finishing(f) => Ok(Stage::Record(app.cut_finished(f).await)),
+            _ => unreachable!("handled by drive"),
+        }
+    }
+}
+
+impl Flight {
+    /// Suspends only at a real task. Failed records stay attached to the same lock.
+    async fn drive(
+        mut self: Box<Self>,
+        app: &App,
+        live: &[WorkerRow],
+        parts: &mut (dyn FnMut(&str) + Send),
+    ) -> Answer<Progress> {
+        let result = loop {
+            let ticket = &mut self.ticket;
+            let next = match self.stage {
+                Stage::Done(did) => break Ok(Progress::Done(did)),
+                Stage::Wait(why) => break Ok(Progress::Wait(why)),
+                Stage::Queued => {
+                    // The next ask reuses this dir. The sweep takes it if the move ceases to be due.
+                    if let Some(here) = ticket.here.take() {
+                        app.work_dir_asked(&here.dir);
+                    }
+                    break Ok(Progress::Wait("waits its turn in the heavy-command queue".into()));
+                }
+                Stage::Record(ref record) => match Box::pin(record.write(app, ticket, live)).await {
+                    Err(e) if !ticket.waited && e.of_store() => {
+                        app.beside_add(Work::Move(self));
+                        return Err(e);
+                    }
+                    result => result,
+                },
+                stage => Box::pin(ticket.step(app, stage)).await,
+            };
+            self.stage = match next {
+                Ok(next) => next,
+                Err(e) => break Err(e),
+            };
+            match self.stage {
+                Stage::Pushing(_) => ticket.at(Phase::Pushing, app.now()),
+                Stage::Finishing(_) => ticket.at(Phase::Finishing, app.now()),
+                _ => {}
+            }
+            if matches!(self.stage, Stage::Pushing(_) | Stage::Finishing(_)) {
+                parts(if ticket.kind == LineDir::Cut { "its cut's record" } else { "its gate's record" });
+                ticket.release_dir(app, parts);
+            }
+            if !ticket.waited && self.ended().is_some() {
+                app.beside_add(Work::Move(self));
+                return Ok(Progress::Running);
+            }
+        };
+        self.ticket.release_dir(app, parts);
+        result
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Flights {
+    pub lines: Vec<Value>,
+    pub failed: Vec<Failed>,
+    carried: Vec<(String, LineDir)>,
+}
+
+impl Flights {
+    fn note(&mut self, checkout: &str, kind: LineDir, result: Answer<Progress>) -> Answer<()> {
+        if let Some(Progress::Done(did)) = contained(&mut self.failed, kind, checkout, result)? {
+            self.lines.push(did);
+        }
+        Ok(())
     }
 }
 
 impl App {
-    /// Takes the lock of a move `mv` of `checkout`, naming `holder` and this process; or, held by
-    /// another, why it does not run: who holds it.
-    pub(crate) fn move_take(&self, checkout: &str, mv: Move, holder: &str) -> Result<Ticket, String> {
-        let holder = format!("{holder}, pid {}", std::process::id());
-        match lock::take(&lock_of(&self.data(), checkout, mv), &holder) {
-            Ok(lock) => Ok(Ticket { checkout: checkout.into(), mv, holder, phase: None, lock }),
+    pub(crate) fn runs(&self, checkout: &str, kind: LineDir) -> bool {
+        match kind {
+            LineDir::Landing => self.stacking(checkout),
+            _ => self.beside_any::<Box<Flight>>(|f| f.ticket.c.name == checkout && f.ticket.kind == kind),
+        }
+    }
+
+    pub(crate) fn making(&self, checkout: &str, kind: LineDir) -> bool {
+        MOVES
+            .into_iter()
+            .find(|(_, k)| *k == kind)
+            .map_or_else(|| self.runs(checkout, kind), |(mv, _)| lock::held(&lock_of(&self.data(), checkout, mv)))
+    }
+
+    pub(crate) async fn stop_flights(&self) {
+        for f in self.beside_take::<Box<Flight>>(|f| matches!(f.stage, Stage::Gating(..))) {
+            if let Stage::Gating(run, _) = f.stage {
+                self.stop_turn(*run).await;
+            }
+        }
+    }
+
+    /// Poll the snapshot once. A store error leaves all unvisited flights intact.
+    pub(super) async fn advance_flights(&self, live: &[WorkerRow], moves: &mut Steps) -> Answer<Flights> {
+        let mut pass = Flights::default();
+        let mut flights = self.beside_take::<Box<Flight>>(|_| true).into_iter();
+        while let Some(mut f) = flights.next() {
+            let (checkout, kind) = (f.ticket.c.name.clone(), f.ticket.kind);
+            let ready = match &mut f.stage {
+                Stage::Gating(run, _) => self.ready(run, false).await,
+                _ => Ok(f.ended().is_none_or(|e| e.has_changed().is_err())),
+            };
+            let result = if matches!(ready, Ok(true)) {
+                let what = format!("finishing the {} of {checkout}", kind.name());
+                let mut part = |p: &str| moves.ended(&format!("{what}: {p}"), self.now());
+                let listed = matches!(
+                    f.stage,
+                    Stage::Listing { .. } | Stage::Record(Record::Mutants { .. } | Record::Filed(..))
+                );
+                let result = f.drive(self, live, &mut part).await;
+                if listed && matches!(result, Ok(Progress::Done(_))) {
+                    pass.carried.push((checkout.clone(), kind));
+                }
+                result
+            } else {
+                self.beside_add(Work::Move(f));
+                ready.map(|_| Progress::Running)
+            };
+            if let Err(e) = pass.note(&checkout, kind, result) {
+                flights.for_each(|f| self.beside_add(Work::Move(f)));
+                return Err(e);
+            }
+        }
+        Ok(pass)
+    }
+
+    pub(super) async fn carry_due(
+        &self,
+        c: &Checkout,
+        live: &[WorkerRow],
+        pass: &mut Flights,
+        moves: &mut Steps,
+    ) -> Answer<()> {
+        for (mv, kind) in MOVES {
+            if !self.runs(&c.name, kind) && !pass.carried.contains(&(c.name.clone(), kind)) {
+                pass.note(&c.name, kind, Box::pin(self.carry(c, mv, false, live)).await)?;
+            }
+            moves.ended(&format!("the {} of {}", kind.name(), c.name), self.now());
+        }
+        Ok(())
+    }
+
+    /// Lock before reading the line, so a cut just recorded by another process is seen.
+    pub(super) async fn carry(&self, c: &Checkout, mv: Move, waited: bool, live: &[WorkerRow]) -> Answer<Progress> {
+        let kind = if mv == Move::Promote { LineDir::Promotion } else { LineDir::Cut };
+        let who = match (mv, waited) {
+            (Move::Cut, true) => "`factorium cut`",
+            (Move::Cut, false) => "the daemon's cut",
+            (Move::Promote, true) => "`factorium promote`",
+            (Move::Promote, false) => "the daemon's promotion",
+        };
+        let pid = std::process::id();
+        let holder = format!("{who}, pid {pid}");
+        let lock = match lock::take(&lock_of(&self.data(), &c.name, mv), &holder) {
+            Ok(lock) => lock,
             Err(taken) => {
-                let what = if mv == Move::Promote { "promotion" } else { "cut" };
+                let what = kind.name();
                 let held = match taken {
                     Taken::Held(held) => held.lines().next().unwrap_or_default().to_string(),
                     Taken::Fails(e) => e,
                 };
                 let held = if held.is_empty() { format!("another {what}") } else { held };
-                Err(format!("a {what} of {checkout} runs: {held}"))
+                return Ok(Progress::Wait(format!("a {what} of {} runs: {held}", c.name)));
             }
-        }
-    }
-
-    /// Hands the move of `ticket` to the ticks, as `doing` runs beside them.
-    pub(crate) fn move_beside(&self, mut ticket: Ticket, doing: Doing) {
-        ticket.at(doing.phase(), self.now());
-        self.beside_add(Work::Move(Flight { ticket, doing: Box::new(doing) }));
-    }
-
-    /// Whether a move `mv` of `c` runs on, beside the ticks: any phase but a listing that ended,
-    /// which the next promotion of the pass reads ([`App::move_listed`]). Moves of other kinds,
-    /// and landings, go on beside it.
-    pub(crate) fn runs(&self, checkout: &str, mv: Move) -> bool {
-        let listed = |f: &Flight| matches!(*f.doing, Doing::Listing(_)) && f.is_ended();
-        self.beside_any::<Flight>(|f| f.of(checkout, mv) && !listed(f))
-    }
-
-    /// The move `mv` of `checkout` whose heavy turn beside the ticks ended: its ticket, for its
-    /// end to go on with.
-    pub(crate) fn move_gated(&self, checkout: &str, mv: Move) -> Option<Ticket> {
-        let gating = |f: &Flight| f.of(checkout, mv) && matches!(*f.doing, Doing::Gating(_));
-        self.beside_take::<Flight>(gating).pop().map(|f| f.ticket)
-    }
-
-    /// The promotion of `checkout` whose mutants' listing ended: its ticket and the listing.
-    pub(crate) fn move_listed(&self, checkout: &str) -> Option<(Ticket, Listing)> {
-        let listed = |f: &Flight| f.of(checkout, Move::Promote) && matches!(*f.doing, Doing::Listing(_));
-        let f = self.beside_collect::<Flight>(listed).pop()?;
-        match *f.doing {
-            Doing::Listing(l) => Some((f.ticket, l)),
-            _ => None,
-        }
-    }
-
-    /// The checkouts whose promotion's mutants' listing has ended.
-    pub(crate) fn listings_ended(&self) -> Vec<String> {
-        let ended =
-            |f: &Flight| (matches!(*f.doing, Doing::Listing(_)) && f.is_ended()).then(|| f.ticket.checkout.clone());
-        self.beside_find::<Flight, _>(ended)
-    }
-
-    /// Lets go each promotion of `ended` whose listing no promotion read: it is no longer due.
-    /// The sweep removes its work dir.
-    pub(crate) fn listings_unread(&self, ended: &[String]) {
-        let unread = |f: &Flight| matches!(*f.doing, Doing::Listing(_)) && ended.contains(&f.ticket.checkout);
-        self.beside_take::<Flight>(|f| unread(f) && f.is_ended());
-    }
-
-    /// Each promotion whose pushes ended beside the ticks: its ticket, and its pushes.
-    pub(crate) fn pushes_ended(&self) -> Vec<(Ticket, PromotionPush)> {
-        let pushing = |f: &Flight| matches!(*f.doing, Doing::Pushing(_));
-        let ended = self.beside_collect::<Flight>(pushing).into_iter();
-        ended.filter_map(|f| if let Doing::Pushing(p) = *f.doing { Some((f.ticket, p)) } else { None }).collect()
-    }
-
-    /// Each cut whose finish ended beside the ticks: its ticket, and its finish.
-    pub(crate) fn finishes_ended(&self) -> Vec<(Ticket, CutFinishing)> {
-        let finishing = |f: &Flight| matches!(*f.doing, Doing::Finishing(_));
-        let ended = self.beside_collect::<Flight>(finishing).into_iter();
-        ended.filter_map(|f| if let Doing::Finishing(e) = *f.doing { Some((f.ticket, e)) } else { None }).collect()
+        };
+        let (l, look, _) = self.line_look(c, waited, live).await?;
+        let git = self.host.git(&c.path);
+        let bound = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
+        let mut ticket = Ticket { c: c.clone(), kind, bound, waited, here: None, holder, phase: None, lock };
+        let stage = match l.due(mv, &look, || self.tips(c, &git, l.merging.as_deref()))? {
+            Err(not) => {
+                if let NotDue::CutFailed { version, .. } = &not
+                    && let Some(did) = self.cut_read_back(c, version).await?
+                {
+                    return Ok(Progress::Done(did));
+                }
+                return Ok(Progress::Wait(line::why(not)));
+            }
+            Ok(Due::Promote(tip)) => {
+                ticket.holder = format!("{who} of {tip}, pid {pid}");
+                Stage::Record(Record::Mutants { tip, base: self.fetched(c, &git, &c.base)?, said: None })
+            }
+            Ok(Due::Cut) => Stage::Cut,
+        };
+        let f = Box::new(Flight { ticket, stage });
+        f.drive(self, live, &mut |_| ()).await
     }
 }

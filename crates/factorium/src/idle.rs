@@ -23,8 +23,9 @@ use factorium_host::Ran;
 use factum::Value;
 use serde_json::json;
 
+use crate::beside::Work;
 use crate::daemon::contained;
-use crate::heavy::{Job, OnEnded, Took, Turn};
+use crate::heavy::{Beside, Job, OnEnded, Took, Turn};
 use crate::load::Load;
 use crate::{Answer, App, LineDir, Refusal, fail};
 
@@ -204,11 +205,12 @@ impl App {
             let (checkout, tip, dir, steps) =
                 (idle.checkout.clone(), idle.tip.clone(), idle.dir.clone(), idle.steps.clone());
             let job = Job::idle(&checkout, &dir, &steps, idle.limit);
-            let turn = Turn::Beside { key: None, yields: !overdue, of: Box::new(idle) };
-            if let Took::Waits = self.heavy(job, turn).await? {
+            let turn = Turn::Beside { key: None, yields: !overdue };
+            let Took::Beside(run) = self.heavy(job, turn).await? else {
                 let _ = self.work_dir_done(LineDir::Idle, &checkout, &dir);
                 return Ok(None);
-            }
+            };
+            self.beside_add(Work::Heavy(Beside(*run, Box::new(idle))));
             return Ok(Some(json!({ "idle": checkout, "tip": tip, "started": true })));
         }
         Ok(None)

@@ -36,7 +36,6 @@ use std::sync::Mutex;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared;
-use factorium_domain::line::Move;
 use factorium_domain::watch::Found;
 use factorium_host::{Git, Listed};
 use serde_json::{Value, json};
@@ -449,13 +448,7 @@ impl App {
                     .map(|e| e.path())
                     .filter(|p| p.join(".git").symlink_metadata().is_err())
                     .collect();
-                let making = || match kind {
-                    LineDir::Landing => self.stacking(&c.name),
-                    LineDir::Promotion => crate::line::held(&self.data(), &c.name, Move::Promote),
-                    LineDir::Cut => crate::line::held(&self.data(), &c.name, Move::Cut),
-                    LineDir::Idle => false,
-                };
-                if dirs.is_empty() || making() {
+                if dirs.is_empty() || self.making(&c.name, kind) {
                     continue;
                 }
                 // Read after the directories: one made since is listed.
