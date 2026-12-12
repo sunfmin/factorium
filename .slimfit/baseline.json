@@ -1149,6 +1149,14 @@
       "commits_90d": 37,
       "commits_total": 37,
       "reason": "Already deep: encapsulates every Claude Code quirk (flags, hooks/settings JSON, usage-limit dialog + wall-clock reset parser, headless -p JSON, JSONL turn/token/chat-turn readers, and stand-in writer) behind the narrow Harness/Kind interface. Shared harness plumbing already lives in session.rs, store.rs, turn.rs, ask.rs, and chat.rs; the 37 commits are Claude Code behaviour changes (usage-limit dialog, start-dir layout #617, unified turn reader #544, owner chat #530/#532) landing in this one home. Splitting it would only spread private JSONL helpers (tokens, taken, interrupted, stand_in_lines) across shallow files without narrowing any interface."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/session/launch.rs",
+      "prod_lines": 554,
+      "commits_90d": 37,
+      "commits_total": 37,
+      "reason": "Already deep: one place says who runs a command and what each caller may run (Caller, the guard) and how a session of a role opens (pick, credential, environment, rules), behind open_session and Caller; its churn is new harnesses, backends and environment names landing in their one home, not a shallow interface"
     }
   ],
   "kept_spans": [
