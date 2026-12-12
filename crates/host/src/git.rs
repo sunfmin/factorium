@@ -5,8 +5,10 @@
 //! does to it (fetch a tip, a work dir detached, a push that requires what it
 //! read, a file at a rev, a tag) is a method here, not git arguments there.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, OnceLock};
 
 use crate::Clock;
@@ -94,6 +96,19 @@ impl Git {
 
     /// [`Git::run_with`], exiting `also` answered as well, with its exit code.
     fn run_coded(&self, args: &[&str], env: &[(&str, &Path)], also: Option<i32>) -> Result<(i32, String), String> {
+        let out = self.output(args, env, None)?;
+        let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let code = out.status.code();
+        if out.status.success() || (also.is_some() && code == also) {
+            Ok((code.unwrap_or(0), said))
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Err(format!("git {}: {}", args.join(" "), if err.is_empty() { said } else { err }))
+        }
+    }
+
+    /// What git printed, `input` fed to it (none: an empty stdin).
+    fn output(&self, args: &[&str], env: &[(&str, &Path)], input: Option<&[u8]>) -> Result<Output, String> {
         // What factorium itself commits (a landing merge, a cut tag, the
         // watch's home) needs an identity; a host with none commits as factorium.
         let commits = matches!(args.first(), Some(&("commit" | "commit-tree" | "merge" | "tag")));
@@ -115,22 +130,23 @@ impl Git {
                     git.env(v, "factorium@localhost");
                 }
             }
-            git.args(args).current_dir(&self.dir).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null()).output()
+            git.args(args).current_dir(&self.dir).env("GIT_TERMINAL_PROMPT", "0");
+            let Some(input) = input else { return git.stdin(Stdio::null()).output() };
+            let mut child = git.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+            let mut stdin = child.stdin.take().expect("piped");
+            // Fed beside the read, so a full stdout never stalls the feed.
+            std::thread::scope(|s| {
+                let fed = s.spawn(move || stdin.write_all(input));
+                let out = child.wait_with_output();
+                fed.join().expect("a write does not panic").and(out)
+            })
         };
         // A binary found once may be gone since (git upgraded): `git` on PATH then.
-        let out = match output(binary()) {
+        match output(binary()) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => output(Path::new("git")),
             out => out,
         }
-        .map_err(|e| format!("git {}: {e}", args.join(" ")))?;
-        let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        let code = out.status.code();
-        if out.status.success() || (also.is_some() && code == also) {
-            Ok((code.unwrap_or(0), said))
-        } else {
-            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            Err(format!("git {}: {}", args.join(" "), if err.is_empty() { said } else { err }))
-        }
+        .map_err(|e| format!("git {}: {e}", args.join(" ")))
     }
 
     /// Whether git answers yes (exit 0).
@@ -170,6 +186,42 @@ impl Git {
         // A commit that lacks the file lacks it for good.
         let lacks = |e: &str| e.contains("does not exist in") || e.contains("exists on disk, but not in");
         refs::once(&self.dir, &format!("show {at}"), lacks, || self.run(&["show", &at])).ok()
+    }
+
+    /// Every file the tree of `rev` holds, by its path.
+    pub fn files(&self, rev: &str) -> Result<BTreeSet<String>, String> {
+        let listed = self.output(&["ls-tree", "-r", "-z", "--name-only", rev], &[], None)?;
+        if !listed.status.success() {
+            return Err(format!("git ls-tree {rev}: {}", String::from_utf8_lossy(&listed.stderr).trim()));
+        }
+        let names = listed.stdout.split(|&b| b == 0).filter(|n| !n.is_empty());
+        Ok(names.map(|n| String::from_utf8_lossy(n).into_owned()).collect())
+    }
+
+    /// The texts of `files` at `rev`, all read by one git (`cat-file
+    /// --batch`); a file it cannot read is left out.
+    pub fn texts(&self, rev: &str, files: &[String]) -> BTreeMap<String, String> {
+        // One name a line: a name with a newline in it cannot be asked for.
+        let asked: Vec<&String> = files.iter().filter(|f| !f.contains('\n')).collect();
+        let input: String = asked.iter().map(|f| format!("{rev}:{f}\n")).collect();
+        let Ok(out) = self.output(&["cat-file", "--batch"], &[], Some(input.as_bytes())) else {
+            return BTreeMap::new();
+        };
+        let (mut texts, mut rest) = (BTreeMap::new(), out.stdout.as_slice());
+        // Each answer: `<id> <type> <size>\n<size bytes>\n`, or `<name> missing\n`.
+        for file in asked {
+            let Some(end) = rest.iter().position(|&b| b == b'\n') else { break };
+            let head = String::from_utf8_lossy(&rest[..end]).into_owned();
+            rest = &rest[end + 1..];
+            let mut fields = head.rsplitn(3, ' ');
+            let (size, kind) = (fields.next(), fields.next());
+            let Some(size) = size.and_then(|n| n.parse::<usize>().ok()).filter(|n| rest.len() > *n) else { continue };
+            if kind == Some("blob") {
+                texts.insert(file.clone(), String::from_utf8_lossy(&rest[..size]).into_owned());
+            }
+            rest = &rest[size + 1..];
+        }
+        texts
     }
 
     /// Absence is a valid default only when git can read the tree and
@@ -251,7 +303,7 @@ impl Git {
     /// the id git gives its content. One changed or deleted since is left out.
     pub fn contents(&self) -> Result<Vec<(String, String)>, String> {
         let changed = self.run(&["diff", "--name-only", "-z"])?;
-        let changed: std::collections::BTreeSet<&str> = changed.split('\0').collect();
+        let changed: BTreeSet<&str> = changed.split('\0').collect();
         // `<mode> <id> <stage>\t<path>`, each ended by NUL.
         let staged = self.run(&["ls-files", "-s", "-z"])?;
         let entry = |e: &str| {
@@ -421,7 +473,7 @@ impl Git {
             args.extend(paths.iter().map(String::as_str));
             // 1: none of them is ignored.
             let (_, said) = self.run_coded(&args, &[], Some(1))?;
-            let ignored: std::collections::BTreeSet<&str> = said.lines().collect();
+            let ignored: BTreeSet<&str> = said.lines().collect();
             for p in paths.iter().filter(|p| !ignored.contains(p.as_str())) {
                 if !p.ends_with('/') {
                     return Ok(Some(p["./".len()..].to_string()));

@@ -5,7 +5,7 @@
 //! fit's older, narrower check runs it, and doctor names it quietly, without
 //! starting the watch (ADR 0072).
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -71,14 +71,28 @@ pub enum State {
     Unrun { add_to: String },
 }
 
-/// Repo-relative paths in a gate command or script, outside shell comments.
-fn scripts(text: &str) -> impl Iterator<Item = &str> {
-    let words = text.lines().flat_map(|l| uncommented(l).split(|c: char| c.is_whitespace() || ";&|(){}".contains(c)));
-    words
-        .map(|w| w.trim_matches(['"', '\'']))
-        .filter(|w| w.contains(['/', '.']))
-        .map(|w| w.trim_start_matches("./"))
-        .filter(|w| !w.starts_with(['-', '$', '/']) && !w.split('/').any(|part| matches!(part, "" | "." | "..")))
+/// The repo files a gate command or script runs, of those in `tree`: each
+/// command's program where it is a path (`./gate.sh`, `scripts/fast`), or the
+/// script it hands a shell (`sh x`, `bash -eu x`, `. x`, `source x`), past
+/// the command's variable assignments and the shell's own keywords, outside
+/// shell comments. Arguments, assignments and redirections are never scripts.
+fn scripts<'a>(text: &'a str, tree: &'a BTreeSet<String>) -> impl Iterator<Item = &'a str> {
+    const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", ".", "source"];
+    const PREFIXES: [&str; 13] =
+        ["if", "then", "else", "elif", "do", "while", "until", "!", "exec", "time", "command", "env", "nohup"];
+    let assigns = |w: &str| w.split_once('=').is_some_and(|(name, _)| !name.is_empty() && !name.contains(['/', '$']));
+    let commands = text.lines().flat_map(|l| uncommented(l).split(|c: char| ";&|(){}`".contains(c)));
+    commands.filter_map(move |command| {
+        let mut words = command.split_whitespace().map(|w| w.trim_matches(['"', '\'']));
+        let program = words.by_ref().find(|w| !PREFIXES.contains(w) && !assigns(w))?;
+        let path = if SHELLS.contains(&program.rsplit('/').next().unwrap_or(program)) {
+            words.find(|w| !w.starts_with('-'))?
+        } else {
+            program.contains('/').then_some(program)?
+        };
+        let path = path.trim_start_matches("./");
+        tree.get(path).map(String::as_str)
+    })
 }
 
 /// Whether `text` calls `call` on a line that is not a shell comment.
@@ -111,32 +125,42 @@ fn runs(text: &str, call: &str) -> bool {
     })
 }
 
-/// Each fit whose config `read` finds at the repo root, and whether the gate
-/// `declared` holds calls it: its `fast` and `slow` commands, and the files
-/// they execute directly or through other scripts. Each path is read at most
-/// once, even when scripts call each other.
-pub fn of(declared: &Declared, read: impl Fn(&str) -> Option<String>) -> Vec<Fitted> {
+/// Each fit whose config the repo's `tree` (every file's path) holds at its
+/// root, and whether the gate `declared` holds calls it: its `fast` and
+/// `slow` commands, and the files of `tree` they run directly or through
+/// other scripts. `read` reads the texts of the files it is given, at once:
+/// each file at most once, even when scripts call each other.
+pub fn of(
+    declared: &Declared,
+    tree: &BTreeSet<String>,
+    read: impl Fn(&[String]) -> BTreeMap<String, String>,
+) -> Vec<Fitted> {
     let gate = &declared.gate;
     // Configs are read below, never as scripts.
     let mut seen = BTreeSet::from(FITS.map(|f| f.config.to_owned()));
     let (mut texts, mut add_to) = (Vec::new(), None);
     for (fast, command) in std::iter::once((true, &gate.fast)).chain(gate.slow.iter().map(|s| (false, s))) {
         texts.push((GATE.to_owned(), command.clone()));
-        let mut pending: VecDeque<_> = scripts(command).map(str::to_owned).collect();
-        while let Some(script) = pending.pop_front() {
-            if !seen.insert(script.clone()) {
-                continue;
+        let mut pending: Vec<String> = scripts(command, tree).map(str::to_owned).collect();
+        // One read for each depth of wrappers, in the order they call.
+        while !pending.is_empty() {
+            let wave: Vec<String> = pending.drain(..).filter(|s| seen.insert(s.clone())).collect();
+            if wave.is_empty() {
+                break;
             }
-            let Some(text) = read(&script) else { continue };
-            if fast {
-                add_to.get_or_insert_with(|| script.clone());
+            let mut read = read(&wave);
+            for script in wave {
+                let Some(text) = read.remove(&script) else { continue };
+                if fast {
+                    add_to.get_or_insert_with(|| script.clone());
+                }
+                pending.extend(scripts(&text, tree).map(str::to_owned));
+                texts.push((script, text));
             }
-            pending.extend(scripts(&text).map(str::to_owned));
-            texts.push((script, text));
         }
     }
     let add_to = add_to.as_deref().unwrap_or(GATE);
-    let configured = FITS.iter().filter(|f| read(f.config).is_some());
+    let configured = FITS.iter().filter(|f| tree.contains(f.config));
     configured
         .map(|f| {
             let finds = |t: &str, call| if f.strict { runs(t, call) } else { calls(t, call) };

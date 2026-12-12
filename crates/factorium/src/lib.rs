@@ -452,9 +452,13 @@ impl App {
     }
 
     /// The fits configured at the repo's root at `rev`, and whether the gate
-    /// `declared` there runs each ([`fits::of`]).
+    /// `declared` there runs each ([`fits::of`]): one git lists the tree, and
+    /// one reads each depth of the scripts the gate runs. None where `rev`
+    /// does not read.
     fn fits(&self, git: &Git, rev: &str, declared: &Declared) -> Vec<fits::Fitted> {
-        fits::of(declared, |file| git.shown(rev, file))
+        let Ok(id) = git.sha(rev) else { return Vec::new() };
+        let Ok(tree) = git.files(&id) else { return Vec::new() };
+        fits::of(declared, &tree, |files| git.texts(&id, files))
     }
 
     fn data(&self) -> Data {
