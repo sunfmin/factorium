@@ -178,7 +178,11 @@ async fn a_used_up_account_is_told_to_stablehand_and_no_worker_starts_on_it_unti
     assert_eq!(t.seen[0]["ended"], "quota");
     assert!(crate::fixture::closed(&w.app, wk["terminal"].as_str().unwrap()).await, "its terminal is closed");
     assert!(asked(&w).contains(&"limit night".to_string()), "no reset on its screen: {:?}", asked(&w));
-    assert!(t.started.is_none() && t.held.as_deref().unwrap().contains("(night: limit)"), "{t:?}");
+    assert!(
+        t.started.is_none()
+            && t.held.as_deref().unwrap().contains("(a session met the account's limit: it lifts at its next reading)"),
+        "{t:?}"
+    );
     // No rest of factorium's own: the limit holds until stablehand lifts it.
     w.advance(120);
     assert!(w.tick().await.started.is_none(), "still at its limit");

@@ -45,12 +45,13 @@ impl FakeLightbox {
         if let Some(message) = refused.or(unmade.then_some("the store: File exists (os error 17)")) {
             let fix = "check that the store's path is a file this user can write, or its URL a Postgres database this \
                        user can write, then run the command again";
-            let fault = json!({ "code": "store", "message": message, "fix": fix });
-            return Said {
-                ok: false,
-                out: json!({ "error": message, "faults": [fault] }).to_string(),
-                err: String::new(),
-            };
+            // The reader passes the whole refusal on, including the order of the fields.
+            let out = format!(
+                r#"{{"error":{message},"faults":[{{"code":"store","message":{message},"fix":{fix}}}]}}"#,
+                message = json!(message),
+                fix = json!(fix),
+            );
+            return Said { ok: false, out, err: String::new() };
         }
         Said { ok: true, out: format!("{}\n", json!({ "inbox": self.inbox })), err: String::new() }
     }

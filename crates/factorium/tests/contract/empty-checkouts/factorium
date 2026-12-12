@@ -1,0 +1,4 @@
+#!/bin/sh
+# The scratch inbox has no projects on this host's checkout list.
+[ "$*" = "checkout list" ] || exit 1
+echo '[]'

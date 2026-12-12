@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use factorium_host::Launchctl;
 use serde_json::json;
 
 use crate::{Answer, App, Refusal};
@@ -44,7 +45,7 @@ impl App {
     /// The agent's target, if launchd has it loaded.
     pub(crate) fn service_loaded(&self) -> Option<String> {
         let target = self.service_target();
-        self.host.programs().run("launchctl", &["print", &target]).ok.then_some(target)
+        Launchctl(self.host.programs()).loaded(&target).then_some(target)
     }
 
     /// Unloads the agent, and keeps that it was stopped on purpose, so that
@@ -56,16 +57,11 @@ impl App {
     }
 
     fn service_bootout(&self, target: &str) -> Result<(), Refusal> {
-        let said = self.host.programs().run("launchctl", &["bootout", target]);
-        said.result("launchctl", &["bootout", target]).map_err(crate::fail("launchctl"))?;
-        Ok(())
+        Launchctl(self.host.programs()).bootout(target).map_err(crate::fail("launchctl"))
     }
 
     fn service_bootstrap(&self, file: &Path) -> Result<(), Refusal> {
-        let domain = self.service_domain("user");
-        let args = ["bootstrap", &domain, &file.to_string_lossy()];
-        self.host.programs().run("launchctl", &args).result("launchctl", &args).map_err(crate::fail("launchctl"))?;
-        Ok(())
+        Launchctl(self.host.programs()).bootstrap(&self.service_domain("user"), file).map_err(crate::fail("launchctl"))
     }
 
     /// Loads the installed agent again when launchd lost it: a boot loads no
@@ -92,7 +88,7 @@ impl App {
     fn service_unload(&self, target: &str) -> Result<(), Refusal> {
         self.service_bootout(target)?;
         for waited in 0..=DROP_TENTHS {
-            if !self.host.programs().run("launchctl", &["print", target]).ok {
+            if !Launchctl(self.host.programs()).loaded(target) {
                 return Ok(());
             }
             if waited < DROP_TENTHS {
@@ -144,7 +140,7 @@ impl App {
         // One loaded in the GUI domain, as factorium once installed it, goes:
         // it would run a second daemon while a desktop session lasts.
         let gui = format!("{}/{LABEL}", self.service_domain("gui"));
-        if self.host.programs().run("launchctl", &["print", &gui]).ok {
+        if Launchctl(self.host.programs()).loaded(&gui) {
             self.service_unload(&gui)?;
         }
         self.service_bootstrap(&file)?;

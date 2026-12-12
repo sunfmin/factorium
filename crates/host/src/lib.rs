@@ -2,7 +2,7 @@
 //! the host's readings, its processes, and the programs the app reads the
 //! answers of. Every one the app reaches through [`Host`] so that a scenario
 //! stands in for it; git and shell commands are always real. The backend,
-//! Homebrew, stablehand, lightbox, rolesmith and the log are programs
+//! Homebrew, stablehand, slimfit, launchctl, lightbox, rolesmith and the log are programs
 //! whose answers the app reads: a scenario stands in for the programs, never
 //! for what is made of their answers.
 
@@ -11,6 +11,7 @@ pub mod brew;
 pub mod clock;
 pub mod follow;
 pub mod git;
+pub mod launchctl;
 pub mod lightbox;
 pub mod memguard;
 pub mod procs;
@@ -18,6 +19,7 @@ pub mod proof;
 pub mod reading;
 pub mod rolesmith;
 pub mod shell;
+pub mod slimfit;
 pub mod stablehand;
 
 pub use backend::{Backend, DEFAULT_BACKEND, Delivery, Listed, READ_WAIT, Term, TerminalRun, opened_on};
@@ -25,17 +27,18 @@ pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use follow::{Followed, Printed};
 pub use git::{Git, Lag, NoMerge};
+pub use launchctl::Launchctl;
 pub use lightbox::Lightbox;
 pub use memguard::Memguard;
 pub use procs::Proc;
 pub use reading::Reading;
 pub use rolesmith::Rolesmith;
 pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, run};
+pub use slimfit::Slimfit;
 
 /// What the app asks of the machine beyond git and the shell.
 pub trait Host: Send + Sync {
-    /// The programs the app runs and reads the answers of: the backend, brew,
-    /// stablehand, rolesmith, slimfit, log.
+    /// The programs the app runs and reads the answers of.
     fn programs(&self) -> &dyn Programs;
     /// The host's reading now.
     fn reading(&self) -> Reading;

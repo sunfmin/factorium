@@ -25,6 +25,7 @@ pub struct Failed {
 }
 
 /// What one more session may start on, as `stablehand pick` answers it.
+#[derive(serde::Serialize)]
 pub enum Pick {
     On {
         engine: String,
@@ -40,12 +41,14 @@ pub enum Pick {
 }
 
 /// An account a pick passed over, if it names one, and why.
+#[derive(serde::Serialize)]
 pub struct Passed {
     pub account: Option<String>,
     pub why: String,
 }
 
 /// An account as `stablehand account show` answers it.
+#[derive(serde::Serialize)]
 pub struct Account {
     /// Its engine: a harness's key, as stablehand names it.
     pub engine: String,
@@ -57,6 +60,7 @@ pub struct Account {
 }
 
 /// What a session on an account is handed of its login.
+#[derive(serde::Serialize)]
 pub struct Credential {
     /// A portable login's variables (its token), for the secrets file.
     pub env: Vec<(String, String)>,

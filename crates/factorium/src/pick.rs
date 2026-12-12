@@ -12,7 +12,7 @@ use factorium_domain::pick::{self, Taken};
 use factorium_domain::settings::Time;
 use factorium_domain::worker::Started;
 use factorium_harness::{Ask, Asked, Harness};
-use factorium_host::Priority;
+use factorium_host::{Priority, Slimfit};
 use factum::Uuid;
 use serde_json::Value;
 use std::path::Path;
@@ -33,25 +33,16 @@ impl App {
     /// promotion's mutants issue.
     pub async fn worker_pick_mutants(&self, worker: Uuid, target: Option<&str>) -> Answer {
         let (st, diff) = self.change(worker, target).await?;
-        let on = target.into_iter().flat_map(|t| ["--target", t]);
-        let args: Vec<&str> = ["check", "--repo", &st.worktree, "--mutants"].into_iter().chain(on).collect();
-        let said = self.host.programs().run("slimfit", &args);
-        let listed = pick::listing(said.ok, &said.out)
-            .map_err(|e| Refusal::new("slimfit", format!("slimfit {}: {e} {}", args.join(" "), said.err.trim())))?;
-        let Some(listed) = listed else {
+        let slimfit = Slimfit(self.host.programs());
+        let Some((listed, listing)) = slimfit.listing(&st.worktree, target).map_err(fail("slimfit"))? else {
             let (answer, line) = pick::unlisted(&author(&st, worker));
             self.note(&st.checkout, st.number, Author::Factorium, &line).await?;
             return Ok(answer);
         };
-        let (goal, listing) = (self.slimfit(&["help", "picker"])?, said.out);
+        let goal = slimfit.help("picker").map_err(fail("slimfit"))?;
         let question = pick::question(&goal, &pick::fitted(&diff, &listed), &listing);
         let quote = factorium_harness::quoted;
-        let full = |functions: &[String]| {
-            let mut args = args.clone();
-            args.extend(functions.iter().flat_map(|f| ["--function", f.as_str()]));
-            let out = self.slimfit(&args).map_err(|r| r.message)?;
-            serde_json::from_str(&out).map_err(|e| format!("slimfit {}: {e}: {out}", args.join(" ")))
-        };
+        let full = |functions: &[String]| slimfit.functions(&st.worktree, target, functions);
         let take = |text: &str, t: &Taken| Ok(pick::answer(&pick::read(text, &listed, full)?, t, target, quote));
         self.second(&st, worker, "picker", &question, &pick::form(), take).await
     }
@@ -61,7 +52,8 @@ impl App {
     /// reviewer fails, the last one's refusal, and nothing is kept.
     pub async fn worker_review_growth(&self, worker: Uuid) -> Answer {
         let (st, diff) = self.change(worker, None).await?;
-        let question = pick::review_question(&self.slimfit(&["help", "reviewer"])?, &pick::fitted(&diff, &Value::Null));
+        let goal = Slimfit(self.host.programs()).help("reviewer").map_err(fail("slimfit"))?;
+        let question = pick::review_question(&goal, &pick::fitted(&diff, &Value::Null));
         let (serves, quote) = (format!("{}#{}", st.checkout, st.number), factorium_harness::quoted);
         self.second(&st, worker, "reviewer", &question, pick::REVIEW_FORM, |text, t| {
             Ok(pick::review_answer(&pick::read_review(text)?, &serves, t, quote))
@@ -77,19 +69,6 @@ impl App {
         let from = git.run(&["merge-base", "HEAD", target.unwrap_or(&proving)]).map_err(fail("git"))?;
         let diff = git.run(&["diff", from.trim()]).map_err(fail("git"))?;
         Ok((st, diff))
-    }
-
-    /// What slimfit printed, or its refusal: its words, which it prints on
-    /// stdout (`{"error": …}`), then what it said on stderr.
-    fn slimfit(&self, args: &[&str]) -> Answer<String> {
-        let said = self.host.programs().run("slimfit", args);
-        match said.ok {
-            true => Ok(said.out),
-            false => Err(Refusal::new(
-                "slimfit",
-                format!("slimfit {}: {} {}", args.join(" "), said.out.trim(), said.err.trim()),
-            )),
-        }
     }
 
     /// `question` asked of a fresh session as `role`, on the kit's other
