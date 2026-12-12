@@ -242,6 +242,24 @@ async fn promotes_beside_the_ticks(pushed_within: bool) {
     assert!(!w.app.moves_run(), "no move runs on");
 }
 
+/// A daemon that stops while a promotion's slow gate runs ends that gate's heavy turn: nothing of
+/// web stays queued and no move runs on.
+#[tokio::test]
+async fn a_daemon_stopping_while_a_promotions_slow_gate_runs_ends_its_turn() {
+    let w = World::new();
+    let dir = w.dir.join("long");
+    declares(&w, &dir, "[gate]\nfast = \"true\"\nslow = \"{long}\"\n").await;
+    lands_alone(&w).await;
+    until_file(&dir.join("started")).await;
+    assert_eq!(queued_of_web(&w).await, ["slow gate of web"]);
+    // Stopped before its first tick: it only ends what runs.
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    let ran = tokio::time::timeout(STUCK, w.app.run(&stop, None)).await.expect("it stops");
+    assert_eq!(ran.unwrap()["ticks"], 0);
+    assert!(queued_of_web(&w).await.is_empty(), "the slow gate's turn ended");
+    assert!(!w.app.moves_run(), "no move runs on");
+}
+
 /// The cut holds its lock from its steps' start to its end: a promotion whose slow gate starts
 /// and ends meanwhile leaves it the lock, and both are made.
 #[tokio::test]
