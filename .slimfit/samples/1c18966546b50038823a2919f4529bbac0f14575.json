@@ -1,0 +1,33 @@
+{
+  "tip": "1c18966546b50038823a2919f4529bbac0f14575",
+  "from": "7d5a7524a8607ee861ebb35af5a86762a27e686a",
+  "pool": 103,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/moves.rs:212:9: replace Ticket::decide -> Answer<Stage> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:66:9: replace <impl OnEnded for Landing>::landing -> Option<(&str, u64)> with Some((\"\", 1))",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:60:51: replace < with == in App::look_if_due",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/stack.rs:142:54: replace != with == in Stack::decide",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/fits.rs:89:71: delete ! in scripts",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:66:9: replace <impl OnEnded for Landing>::landing -> Option<(&str, u64)> with Some((\"xyzzy\", 1))",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
