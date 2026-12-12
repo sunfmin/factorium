@@ -37,6 +37,7 @@ use factorium_domain::declared::{self, Gating};
 use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, Lines, Move};
 use factorium_domain::line_id;
+use factorium_domain::settings::Settings;
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker as w;
 use factorium_host::{Git, Lag};
@@ -101,14 +102,19 @@ pub(crate) struct Pass {
 
 impl App {
     /// Collect and start fetches, advance existing flights, land, then carry what is due on the new tips.
-    pub(crate) async fn lines(&self, checkouts: &[Checkout], live: &mut Vec<WorkerRow>) -> Answer<Pass> {
+    pub(crate) async fn lines(
+        &self,
+        checkouts: &[Checkout],
+        live: &mut Vec<WorkerRow>,
+        settings: &Settings,
+    ) -> Answer<Pass> {
         let mut flights = moves::Flights::default();
         let fetched = self.fetch_lines(checkouts, live, &mut flights).await?;
         let mut moves = Steps::at(self.now());
-        Box::pin(self.advance_flights(live, &mut moves, &mut flights)).await?;
-        let landed = Box::pin(self.landings(checkouts, live, &mut flights.failed, &mut moves)).await?;
+        Box::pin(self.advance_flights(live, &mut moves, &mut flights, settings)).await?;
+        let landed = Box::pin(self.landings(checkouts, live, &mut flights.failed, &mut moves, settings)).await?;
         for c in checkouts.iter().filter(|c| !self.fetching(&c.name)) {
-            self.carry_due(c, live, &mut flights, &mut moves).await?;
+            self.carry_due(c, live, &mut flights, &mut moves, settings).await?;
             flights.lines.extend(follow_base(c, &self.host.git(&c.path), &c.fetched_base()));
         }
         let moves = moves.all.into_iter().filter(|m| m.ms >= MOVE_KEPT_MS).collect();
@@ -122,15 +128,15 @@ impl App {
         c: &Checkout,
         by_hand: bool,
         live: &[WorkerRow],
+        settings: &Settings,
     ) -> Answer<(line::Line, line::Look, Vec<line::Seen>)> {
         let l = self.state::<Lines>(line_id(&c.name)).await?;
-        let settings = self.settings().await?;
         let mut workers = Vec::new();
         for w in live.iter().filter(|w| w.checkout == c.name) {
             let urgent = w.state.status == w::Status::Landing && self.issue(&w.checkout, w.number).await?.urgent;
             workers.push(line::Seen { worker: w.worker, number: w.number, status: w.state.status, urgent });
         }
-        let look = line::look(self.now(), &settings, &workers, by_hand);
+        let look = line::look(self.now(), settings, &workers, by_hand);
         Ok((l, look, workers))
     }
 
@@ -178,13 +184,13 @@ impl App {
 
     /// The work dir of the promotion of `c`'s proving `tip`: its mutants' listing runs there, then
     /// its gate.
-    pub(super) fn promotion_dir(&self, c: &Checkout, tip: &str) -> Answer<Git> {
+    pub(super) fn promotion_dir(&self, c: &Checkout, tip: &str, backend: &str) -> Answer<Git> {
         let short = &tip[..tip.len().min(7)];
         let about = format!(
             "factorium's promotion of {}: its gate run on the proving tip {short}, the base {} moved to it once green.",
             c.name, c.base
         );
-        self.work_dir(c, LineDir::Promotion, 0, &format!("{} {short}", c.name), &about, tip)
+        self.work_dir(c, LineDir::Promotion, backend, &format!("{} {short}", c.name), &about, tip)
     }
 
     /// A merged base goes to proving first. Record the merge before pushing so it is
@@ -240,7 +246,7 @@ impl App {
         let c = self.checkout(checkout).await?;
         let live = self.live_workers().await?;
         self.fetch_now(&c);
-        match Box::pin(self.carry(&c, mv, true, &live)).await? {
+        match Box::pin(self.carry(&c, mv, true, &live, &self.settings().await?)).await? {
             Progress::Done(did) => Ok(did),
             Progress::Wait(why) => Ok(json!({ (key): null, "why": why })),
             Progress::Running => unreachable!("a manual move waits for every phase"),

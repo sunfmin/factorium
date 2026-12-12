@@ -4,7 +4,7 @@ use factorium_domain::issue::Status;
 use factorium_domain::line::{self, Lines};
 use factorium_domain::line_id;
 use factorium_domain::mutants::{self, ListingAnswer, Next};
-use factorium_domain::settings::Time;
+use factorium_domain::settings::{Settings, Time};
 use factorium_host::{Git, Slimfit};
 
 use crate::beside::Task;
@@ -18,6 +18,7 @@ impl App {
         tip: &str,
         waited: bool,
         answer: Option<&ListingAnswer>,
+        settings: &Settings,
     ) -> Answer<Next> {
         let git = self.host.git(&c.path);
         let target = git.shown(tip, "slimfit.toml").and_then(|t| mutants::held_at(&t));
@@ -40,7 +41,7 @@ impl App {
             open,
             memo,
             now: self.now(),
-            bound: self.settings().await?.ms(Time::MutantsBound),
+            bound: settings.ms(Time::MutantsBound),
             by_hand: waited,
             answer,
         });

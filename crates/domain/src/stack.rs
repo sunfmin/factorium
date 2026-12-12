@@ -38,6 +38,9 @@ pub struct Layer {
     pub regenerated: Vec<String>,
     /// The work dir its gate runs in, and the slot of the build cache it took.
     pub dir: String,
+    /// The backend that made this work dir, for its removal after a switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<String>,
     pub slot: usize,
     /// Once its gate is green: the commit it lands as, its merge with the
     /// regenerated records amended.
@@ -239,7 +242,7 @@ pub struct Decision {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum StackEvent {
-    Stacked(Layer),
+    Stacked(Box<Layer>),
     LayerGreen {
         worker: Uuid,
         commit: String,
@@ -272,7 +275,7 @@ impl Aggregate for Stacks {
     fn evolve(s: &mut Stack, event: StackEvent) {
         let at = |s: &Stack, w: Uuid| s.layers.iter().position(|l| l.worker == w);
         match event {
-            StackEvent::Stacked(layer) => s.layers.push(layer),
+            StackEvent::Stacked(layer) => s.layers.push(*layer),
             StackEvent::LayerGreen { worker, commit, at } => {
                 if let Some(l) = s.layers.iter_mut().find(|l| l.worker == worker) {
                     (l.green, l.green_at) = (Some(commit), at);
@@ -309,7 +312,7 @@ command!(StackLanding, "stack.push", Stacks, Stacking, |p| stack_id(&p.checkout)
     if s.top().is_some_and(|top| top != p.layer.on) {
         return no("not_on_top", format!("merged onto {}, not the top of the stack", p.layer.on));
     }
-    Ok(vec![StackEvent::Stacked(p.layer.clone())])
+    Ok(vec![StackEvent::Stacked(Box::new(p.layer.clone()))])
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
