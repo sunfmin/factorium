@@ -179,6 +179,8 @@ async fn single_tasks_issues_waiting_are_folded_into_the_one_and_closed_and_one_
     }
     w.single_tasks_as_code_before_the_list_filed_them("deepen");
     assert_eq!(w.tick().await.started, None, "held by the window, as idle work's");
+    // The tick can start idle work. Let the next tick collect it before the manual run.
+    crate::fixture::bounded("the first idle run ending", w.app.beside_ended()).await;
     w.mark_urgent("web", 1, true).await.unwrap();
     assert_eq!(w.tick().await.started.unwrap()["issue"], "web#1");
     w.mark_urgent("web", 3, true).await.unwrap();
