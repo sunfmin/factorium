@@ -43,8 +43,6 @@ unnamed "Detached HEAD" workspaces.
   left running wrote there. Orca tries 100 paths for a name, so the sweep
   also removes such a directory, beside where Orca last placed one, when the
   checkout's git ignores all it holds; doctor names any other.
-- The old clones are retired once, as the daemon starts: each `target`
-  becomes its cache.
 - A worker's worktree is commented with its issue. Any other tree a
   worker wants it makes with `orca worktree create --comment` and removes
   with `orca worktree rm`, never `git worktree add` or `git clone`.

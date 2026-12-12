@@ -2,7 +2,6 @@
 
 use serde_json::json;
 
-use factorium::LineDir;
 use factorium::host::{Clock, Host, Proc};
 use factorium_domain::line::{self, Bounds, Due, Line, LineEvent, Look, Move, NotDue};
 
@@ -583,28 +582,6 @@ async fn a_cut_still_locked_past_the_bound_fails_naming_the_holder_and_is_cleare
     assert!(!finding().await, "{:?}", w.findings().await);
     let t = w.tick().await;
     assert!(!t.lines.iter().any(|l| l["cut"] == "web"), "the line counts as cut: {:?}", t.lines);
-}
-
-#[tokio::test]
-async fn the_clones_the_line_ran_in_before_are_retired_as_the_daemon_starts_their_builds_kept_as_its_caches() {
-    let w = World::new();
-    let web = w.checkout("web").await;
-    // The landing's clone of before, with its build; a promotion lock beside the clones stays.
-    let clone = w.data().line(LineDir::Landing).join("web");
-    w.git(&w.dir, &["clone", "-q", "--shared", &web.to_string_lossy(), &clone.to_string_lossy()]).unwrap();
-    std::fs::create_dir_all(clone.join("target/debug")).unwrap();
-    std::fs::write(clone.join("target/debug/built"), "x").unwrap();
-    let lock = w.data().promotion_lock("web");
-    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
-    std::fs::write(&lock, "").unwrap();
-    w.app.daemon_start().await.unwrap();
-    let cache = w.data().cache(LineDir::Landing, "web", 0).join("target");
-    assert_eq!(std::fs::read_to_string(cache.join("debug/built")).unwrap(), "x", "its build is the cache now");
-    assert!(!clone.exists(), "the clone is gone");
-    assert!(lock.exists());
-    // Once: a second start finds none.
-    w.app.daemon_start().await.unwrap();
-    assert!(cache.join("debug/built").exists());
 }
 
 /// web with #1 landed and waiting for its promotion's bound (#2 keeps the checkout busy), once

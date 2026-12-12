@@ -52,7 +52,6 @@ impl App {
         self.clear_stacks().await?;
         let freed = self.free_unstarted(settings.backend()).await?;
         let stopped = self.stop_left().await?;
-        self.retire_clones()?;
         let retried = self.retry_dead_letters().await?;
         self.sweep_decided().await?;
         Ok(
