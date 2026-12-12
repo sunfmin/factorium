@@ -1,0 +1,40 @@
+{
+  "tree": "1c18966546b50038823a2919f4529bbac0f14575+bdce47ef50891e33",
+  "picker": "agy:fc3cdddc-d1a0-4420-9393-d3b9c845d731:default",
+  "author": "codex:20f5f33d-aaa5-5903-a2ff-1bd3eec881c5:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:172:9: replace OnEnded::landing -> Option<(&str, u64)> with Some((\"\", 0))",
+        "why": "The diff drops idle::Running's explicit moves_line() -> false in favor of OnEnded::landing's default None; returning Some((\"\", 0)) tests whether any test verifies idle work still yields to a daemon swap or restart.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:165:13: delete match arm Work::Heavy(b) in Work::moves_line",
+        "why": "Falling through to _ returns false for heavy landing gates while leaving Work::what intact, testing whether a restart actually waits for an in-flight landing gate.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:66:9: replace <impl OnEnded for Landing>::landing -> Option<(&str, u64)> with Some((\"\", 0))",
+        "why": "Returning Some((\"\", 0)) keeps Work::moves_line true for landings while corrupting the checkout and issue number formatted by Work::what, testing whether doctor's swap-holding message for a landing gate is checked.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:434:9: replace App::stack_pushing_from -> Option<String> with None",
+        "why": "Updated to read p.push.on directly from Push; returning None hides an in-flight stack push's required base tip from concurrent ticks, which only fails if a test ticks while a StackPush is running.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/fits.rs:170: a_fit_left_out_with_its_reason_is_no_finding_and_checkout_show_gives_the_reason",
+      "crates/factorium/tests/scenarios/fits.rs:264: a_truefit_left_out_with_its_reason_is_no_finding_whatever_its_gate_runs"
+    ]
+  },
+  "added_lines": 155
+}

@@ -23,8 +23,9 @@ async fn a_programs_command_waits_its_turn_behind_a_workers_and_runs_at_its_stat
         until_file(&busy.join("started")).await;
         let worker = wk.worker_exclusive(Some(Uuid::now_v7()), &w.dir, &by_worker);
         let program = async {
-            // Queued after the worker's, so it waits behind it.
+            // Give the worker the earlier queue time. Equal times are ordered by id.
             w.until_queued(&by_worker).await;
+            w.clock.advance(1);
             prog.heavy_run_as(&w.dir, &by_program, factorium::Exclusive { background: true, ..Default::default() })
                 .await
         };
@@ -38,7 +39,7 @@ async fn a_programs_command_waits_its_turn_behind_a_workers_and_runs_at_its_stat
         let of = |what: &str| entries.iter().find(|e| e["what"] == what).unwrap().clone();
         assert_eq!(of(&by_program)["asker"]["by"], "program", "{depth}");
         assert_eq!(of(&by_worker)["asker"]["by"], "worker", "{depth}");
-        w.host.reading.lock().unwrap().cpu_busy = 10;
+        // Keep room for only one command so their writes reflect the start order.
         std::fs::write(busy.join("release"), "").unwrap();
         // The waiters ask again as the clock moves, until both ran.
         w.until(async || {
