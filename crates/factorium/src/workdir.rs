@@ -20,7 +20,10 @@
 //! A job's end only sets its work dir aside, renamed into the trash
 //! ([`Dirs::set_aside`]); its removal through the backend and the delete of its
 //! files run beside the ticks ([`Removing`]), as they take as long as its
-//! files are many. What a failed one left the sweep removes.
+//! files are many. A backend that removes by path could delete the next job's
+//! worktree there. From before the rename until that backend call ends,
+//! [`Dirs::make`] waits or leaves the job for the next tick. What a failed
+//! removal left the sweep removes.
 //!
 //! A work dir whose job no longer runs (its process gone, or the daemon's
 //! own that no tick asks for) is removed by the daemon's next tick; one that
@@ -31,6 +34,7 @@
 //! sweep removes it too, when git ignores all it holds; doctor names any other.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -140,9 +144,33 @@ pub(crate) struct Dirs {
     host: std::sync::Arc<dyn factorium_host::Host>,
     data: crate::data::Data,
     pub(crate) backend: String,
+    ticks: bool,
 }
 
 impl Dirs {
+    /// The backend chooses the actual path, including any numbered suffix. Lock its placement
+    /// file across processes for all slots of this checkout and kind. Removals share the lock
+    /// so one slow removal never holds up another slot's end. Creation needs it exclusively.
+    fn placement(&self, kind: LineDir, checkout: &str, removing: bool) -> Answer<File> {
+        let path = self.data.made_in(kind, checkout);
+        let failed = |e| Refusal::new("work_dir", format!("{}: {e}", path.display()));
+        let file = std::fs::create_dir_all(self.data.line(kind))
+            .and_then(|()| File::options().read(true).write(true).create(true).truncate(false).open(&path))
+            .map_err(failed)?;
+        if removing {
+            file.lock_shared().map_err(failed)?;
+        } else if !self.ticks || kind == LineDir::Landing {
+            // Stacking runs on its own thread and commands by hand can wait too.
+            file.lock().map_err(failed)?;
+        } else {
+            file.try_lock().map_err(|e| match e {
+                TryLockError::WouldBlock => Refusal::new("work_dir_busy", "the backend still holds the work dir"),
+                TryLockError::Error(e) => failed(e),
+            })?;
+        }
+        Ok(file)
+    }
+
     /// The work dir of `c`'s job of `kind`, `label` naming it after the kind
     /// (it starts with the checkout's name) and `about` saying what runs
     /// there: a backend worktree of the checkout detached at `rev`, the
@@ -161,6 +189,7 @@ impl Dirs {
         (label, about): (&str, &str),
         rev: &str,
     ) -> Answer<Git> {
+        let placement = self.placement(kind, &c.name, false)?;
         let (name, comment) = named(kind, label, about);
         let backend = self.host.backend(&self.backend);
         let listed = match listed {
@@ -186,9 +215,8 @@ impl Dirs {
                 let path =
                     backend.worktree(Path::new(&c.path), &made_as, &branch, rev, &comment).map_err(fail("backend"))?;
                 // Where the sweep looks for what is left at such a path ([`App::leftovers`]).
-                let (made_in, at) = (self.data.made_in(kind, &c.name), path.parent().unwrap_or(&path));
-                let _ = std::fs::create_dir_all(self.data.line(kind))
-                    .and_then(|()| std::fs::write(made_in, at.as_os_str().as_encoded_bytes()));
+                let at = path.parent().unwrap_or(&path);
+                let _ = std::fs::write(self.data.made_in(kind, &c.name), at.as_os_str().as_encoded_bytes());
                 if let Err(e) = backend.show_as(&path, &name) {
                     let _ = backend.remove(&path);
                     return Err(Refusal::new("backend", e));
@@ -198,6 +226,7 @@ impl Dirs {
                 path
             }
         };
+        drop(placement);
         let here = self.host.git(&c.path).at(&path);
         here.detached(rev).map_err(fail("git"))?;
         let cache = self.data.cache(kind, &c.name, slot);
@@ -223,8 +252,8 @@ impl Dirs {
     /// What of the end of the work dir at `dir` of `checkout`'s job of `kind` is quick: its
     /// tracked files' mtimes kept and its caches moved back out, to its slot's (slot 0's for one
     /// this process did not make), the slot's previous copy renamed into the trash
-    /// ([`Dirs::trash_old`]); then the work dir renamed into the data directory's trash, so
-    /// its path is free at once. Each part, as it ends, is told to `parts`. Answers the rest,
+    /// ([`Dirs::trash_old`]), then the work dir renamed into the data directory's trash.
+    /// Each part, as it ends, is told to `parts`. Answers the rest,
     /// which takes as long as its files are many: its worktree removed through the backend and its
     /// files deleted ([`Ending::finish`]). One that cannot be renamed (another volume) is
     /// removed through the backend where it is, by the rest.
@@ -250,7 +279,10 @@ impl Dirs {
             }
             parts("its caches moved out");
         }
-        let ending = self.aside(dir);
+        let ending = match self.placement(kind, checkout, true) {
+            Ok(placement) => self.aside(dir, Some(placement)),
+            Err(e) => Ending::Ended(Err(e.to_string())),
+        };
         parts("its work dir set aside");
         ending
     }
@@ -269,9 +301,10 @@ impl Dirs {
     }
 
     /// Sets the worktree at `dir` aside, a work dir or a worker's: renamed into the data
-    /// directory's trash, its path free at once, if the backend lists it and the rename can be made;
-    /// else removed through the backend now, where it is. Answers the rest ([`Ending::finish`]).
-    pub(crate) fn aside(&self, dir: &Path) -> Ending {
+    /// directory's trash if the backend lists it and the rename can be made, else removed
+    /// through the backend now. A work dir's `placement` stays locked for a removal by path
+    /// until the backend returns ([`Ending::finish`]).
+    pub(crate) fn aside(&self, dir: &Path, placement: Option<File>) -> Ending {
         let backend = self.host.backend(&self.backend);
         let listed = backend.worktrees().map(|l| l.into_iter().find(|l| l.path == dir));
         let identity = listed.ok().flatten().map(|l| l.identity).filter(|i| !i.is_empty());
@@ -281,7 +314,12 @@ impl Dirs {
             Some(identity) => {
                 let trash = self.data.trash().join(trash_name(dir));
                 match std::fs::create_dir_all(self.data.trash()).and_then(|()| std::fs::rename(dir, &trash)) {
-                    Ok(()) => Ending::Aside { backend: self.backend.clone(), identity: Some(identity), trash },
+                    Ok(()) => Ending::Aside {
+                        backend: self.backend.clone(),
+                        placement: placement.filter(|_| Path::new(&identity) == dir),
+                        identity: Some(identity),
+                        trash,
+                    },
                     Err(_) => Ending::Ended(backend.remove(dir)),
                 }
             }
@@ -302,7 +340,7 @@ pub(crate) enum Ending {
     Ended(Result<(), String>),
     /// Renamed to `trash`, its files there; the backend lists it at its path, as `identity`, until it
     /// is removed. No identity: only its files are left, a failed delete's.
-    Aside { backend: String, identity: Option<String>, trash: PathBuf },
+    Aside { backend: String, identity: Option<String>, placement: Option<File>, trash: PathBuf },
 }
 
 impl Ending {
@@ -310,8 +348,9 @@ impl Ending {
     pub(crate) fn finish(self, host: &std::sync::Arc<dyn factorium_host::Host>) -> Result<(), String> {
         match self {
             Ending::Ended(ended) => ended,
-            Ending::Aside { backend, identity, trash } => {
+            Ending::Aside { backend, identity, placement, trash } => {
                 let removed = identity.map_or(Ok(()), |i| host.backend(&backend).remove_listed(&i));
+                drop(placement);
                 let deleted = std::fs::remove_dir_all(&trash).map_err(|e| format!("{}: {e}", trash.display()));
                 removed.and(deleted)
             }
@@ -322,7 +361,12 @@ impl Ending {
 impl App {
     /// What makes and ends the work dirs, for a job's thread.
     pub(crate) fn dirs(&self, backend: &str) -> Dirs {
-        Dirs { host: self.host.clone(), data: self.data(), backend: backend.into() }
+        Dirs {
+            host: self.host.clone(),
+            data: self.data(),
+            backend: backend.into(),
+            ticks: self.memory.lock().unwrap().ticks,
+        }
     }
 
     /// The work dir of `c`'s job of `kind`, as [`Dirs::make`] makes it, used by this process. A
@@ -337,9 +381,10 @@ impl App {
         about: &str,
         rev: &str,
     ) -> Answer<Git> {
-        let ticks = self.memory.lock().unwrap().ticks;
+        let dirs = self.dirs(backend);
+        let ticks = dirs.ticks;
         let mut listed = if ticks { self.memory.lock().unwrap().worktrees.take() } else { None };
-        let made = self.dirs(backend).make(&mut listed, c, kind, 0, (label, about), rev);
+        let made = dirs.make(&mut listed, c, kind, 0, (label, about), rev);
         if ticks {
             self.memory.lock().unwrap().worktrees = listed;
         }
@@ -526,7 +571,8 @@ impl App {
         let left = std::fs::read_dir(self.data().trash()).into_iter().flatten().flatten().map(|e| e.path());
         for trash in left.filter(|t| !deleting.contains(t)) {
             did.push(json!({ "trash": trash, "deleting": true }));
-            let _ = self.tree_ending(None, Ending::Aside { backend: backend.into(), identity: None, trash }, || ());
+            let ending = Ending::Aside { backend: backend.into(), identity: None, placement: None, trash };
+            let _ = self.tree_ending(None, ending, || ());
         }
         let used: BTreeSet<PathBuf> = {
             let mut m = self.memory.lock().unwrap();

@@ -200,7 +200,7 @@ impl App {
         let Ok(free) = free_nested(&git, &c, path) else { return Ok(()) };
         drop_nested(&git, free)?;
         // Beside the ticks: a landed worker's `target` may hold 100k files.
-        let ending = self.dirs(factorium_host::opened_on(st.tree_backend())).aside(path);
+        let ending = self.dirs(factorium_host::opened_on(st.tree_backend())).aside(path, None);
         let (at, branch) = (path.to_path_buf(), st.branch.clone());
         self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("backend"))
     }
