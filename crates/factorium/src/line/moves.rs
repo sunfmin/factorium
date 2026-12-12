@@ -305,6 +305,11 @@ impl Ticket {
 }
 
 impl Flight {
+    /// What it is, as doctor names what holds a swap.
+    pub(crate) fn what(&self) -> String {
+        format!("the {} of {}", self.ticket.kind.name(), self.ticket.c.name)
+    }
+
     /// Suspends only at a real task. Failed records stay attached to the same lock.
     async fn drive(
         mut self: Box<Self>,
@@ -445,7 +450,8 @@ impl App {
         settings: &Settings,
     ) -> Answer<()> {
         for (mv, kind) in MOVES {
-            if !self.runs(&c.name, kind) && !pass.carried.contains(&(c.name.clone(), kind)) {
+            // Draining for a swap: the move running ends, and none starts.
+            if !self.runs(&c.name, kind) && !pass.carried.contains(&(c.name.clone(), kind)) && !self.draining() {
                 pass.note(&c.name, kind, Box::pin(self.carry(c, mv, false, live, settings)).await)?;
             }
             moves.ended(&format!("the {} of {}", kind.name(), c.name), self.now());

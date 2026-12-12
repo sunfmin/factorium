@@ -168,6 +168,23 @@ impl Work {
         }
     }
 
+    /// What it is, as doctor names what holds a swap.
+    fn what(&self) -> String {
+        match self {
+            Work::Heavy(b) => b.1.what(),
+            Work::Move(f) => f.what(),
+            Work::StackMerge(m) => format!("the stacking of {}'s landings", m.checkout),
+            Work::StackPush(p) => format!("the push of {}'s landings", p.checkout),
+            Work::Typing(_) => "messages typed at sessions".into(),
+            Work::Upgrade(_) => "the upgrade from the tap".into(),
+            Work::Repair(r) => format!("the repair of {}", r.0),
+            Work::Sending(_) => "the notices to the owner on Feishu".into(),
+            Work::Missed(_) => "the listing of the owner's chat".into(),
+            // A restart ends these: never named as what holds it.
+            Work::Fetch(_) | Work::RoleCheck(_) | Work::Removing(_) => String::new(),
+        }
+    }
+
     fn is_ended(&self) -> bool {
         self.ended().is_none_or(|e| e.has_changed().is_err())
     }
@@ -211,11 +228,19 @@ impl App {
     /// Whether what runs beside the ticks holds a restart back now, as its kind's [`Restart`]
     /// says: after a `failed` tick, only what must end first.
     pub fn restart_held(&self, failed: bool) -> bool {
-        self.memory.lock().unwrap().beside.iter().any(|w| match w.restart() {
+        !self.restart_holders(failed).is_empty()
+    }
+
+    /// What holds a restart back now ([`Self::restart_held`]), each named once, sorted.
+    pub(crate) fn restart_holders(&self, failed: bool) -> Vec<String> {
+        let m = self.memory.lock().unwrap();
+        let holds = |w: &&Work| match w.restart() {
             Restart::Ends => false,
             Restart::Ended => !w.is_ended(),
             Restart::Collected => !failed,
-        })
+        };
+        let by: std::collections::BTreeSet<String> = m.beside.iter().filter(holds).map(Work::what).collect();
+        by.into_iter().collect()
     }
 
     /// Whether a line moves beside the ticks: its steps, a cut's finish, a move's push, or a promotion's mutants
