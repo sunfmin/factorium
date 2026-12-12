@@ -1,0 +1,39 @@
+{
+  "tip": "353a28f702b95ddc83b6b2c4beb5df99642b2cd9",
+  "from": "a1cc684217d98ebb21bc98d6c0642bdaa052ff73",
+  "pool": 112,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/goals.rs:97:9: replace App::standings -> Answer<Vec<Standing>> with Answer::new(vec![])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/lib.rs:61:30: replace / with % in dyn Host +'_::offset_min",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:536:40: delete ! in Facts::unmet",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:101:67: replace || with && in App::standings",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:535:17: delete match arm Stand::Closed{..} in Facts::unmet",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:567:61: replace match guard back == *issue with false in Facts::delay",
+        "outcome": "killed"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::accounts::without_stablehand_a_worker_starts_on_claude_code_alone_on_the_host_s_own_login_and_doctor_says_why",
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
