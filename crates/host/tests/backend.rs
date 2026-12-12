@@ -112,10 +112,13 @@ impl factorium_host::Programs for Reply<'_> {
 }
 
 #[test]
-fn terminal_run_names_an_unreadable_backend_reply_preferring_stderr() {
-    for (out, err, detail) in
-        [("usage", " unknown command\n", "unknown command"), (" crash\n", " ", "crash"), (" ", "", "unreadable answer")]
-    {
+fn terminal_run_reports_the_backend_error_then_stderr_then_stdout() {
+    for (out, err, detail) in [
+        (r#"{"error":"no terminal"}"#, "noise", "no terminal"),
+        ("usage", " unknown command\n", "unknown command"),
+        (" crash\n", " ", "crash"),
+        (" ", "", "unreadable answer"),
+    ] {
         let ran = Backend::new(&Reply(out, err), "rex").terminal_run(
             spec(Path::new("."), "gate", &[], Priority::Normal),
             &|_| {},
