@@ -152,7 +152,10 @@ impl App {
         let line = self.state::<Lines>(line_id(&c.name)).await?;
         let mut gating = match line.unpromoted.iter().find(|l| &l.commit == tip) {
             Some(l) => Gating::SlowOnly { by: format!("{}#{}", c.name, l.number) },
-            None => Gating::Full,
+            None => {
+                promotion.landed = Some(line.unpromoted.partition_point(|l| git.is_ancestor(&l.commit, tip)));
+                Gating::Full
+            }
         };
         let mut merged = None;
         // A base moved outside factorium is merged onto the tip, as a landing merges a branch: one
@@ -193,10 +196,9 @@ impl App {
         self.work_dir(c, LineDir::Promotion, backend, &format!("{} {short}", c.name), &about, tip)
     }
 
-    /// A merged base goes to proving first. Record the merge before pushing so it is
-    /// promoted again if only proving takes it.
+    /// Record an outside tip or merge before pushing so a lost answer cannot lose its cut.
     async fn promote_gated(&self, c: &Checkout, here: &Git, of: Promoting, gated: Gated) -> Answer<Stage> {
-        let Promoting { mut promotion, merged, .. } = of;
+        let Promoting { mut promotion, merged, gating } = of;
         let load = gated.load;
         if !gated.green {
             let why = format!("{}: {}", promotion.gated, gated.why());
@@ -214,8 +216,10 @@ impl App {
                 );
                 *tip = here.amend(&m.regenerated, &message).map_err(fail("git"))?;
             }
-            self.submit::<line::RecordMerge>(line::Merge { checkout: c.name.clone(), tip: tip.clone() }).await?;
             each.push((tip.clone(), c.proving.clone(), promotion.merged.as_ref().expect("merged base").onto.clone()));
+        }
+        if gating == Gating::Full {
+            self.submit::<line::RecordMerge>(line::Merge { checkout: c.name.clone(), tip: tip.clone() }).await?;
         }
         each.push((tip.clone(), c.base.clone(), promotion.base.clone()));
         let git = self.host.git(&c.path);

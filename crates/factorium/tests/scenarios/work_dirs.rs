@@ -191,7 +191,7 @@ async fn a_file_unchanged_since_the_last_landing_keeps_its_mtime_in_the_next_one
         "m() {{ stat -c %.9Y \"$1\" 2>/dev/null || stat -f %Fm \"$1\" 2>/dev/null; }}; m factorium.toml >> {0}; m a >> {0}; true",
         seen.display()
     );
-    w.push_by_hand("web", "proving", "factorium.toml", &format!("[gate]\nfast = {gate:?}\n"));
+    w.land_by_hand("web", "factorium.toml", &format!("[gate]\nfast = {gate:?}\n"));
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     w.lands("web", 1, "a").await;
@@ -219,12 +219,12 @@ async fn a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_
     w.checkout("web").await;
     w.kit().await;
     let manifest = "[package]\nname = \"web\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[bin]]\nname = \"web\"\npath = \"main.rs\"\n";
-    w.push_by_hand("web", "proving", "Cargo.toml", manifest);
-    w.push_by_hand("web", "proving", "main.rs", "fn main() { println!(\"built\"); }\n");
-    w.push_by_hand("web", "proving", ".gitignore", "/target\n");
+    w.land_by_hand("web", "Cargo.toml", manifest);
+    w.land_by_hand("web", "main.rs", "fn main() { println!(\"built\"); }\n");
+    w.land_by_hand("web", ".gitignore", "/target\n");
     // As slimfit's and the release scripts' gates read a build: at `target/`, no CARGO_TARGET_DIR.
     let gate = r#"test -z "$CARGO_TARGET_DIR" && cargo build --release -q && ./target/release/web | grep -q built"#;
-    w.push_by_hand("web", "proving", "factorium.toml", &format!("[gate]\nfast = '{gate}'\nfast_limit = 300\n"));
+    w.land_by_hand("web", "factorium.toml", &format!("[gate]\nfast = '{gate}'\nfast_limit = 300\n"));
     w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
     w.tick_alone().await;
     w.lands("web", 1, "a").await;

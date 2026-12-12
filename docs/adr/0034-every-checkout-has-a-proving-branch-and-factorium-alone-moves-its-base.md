@@ -32,11 +32,17 @@ else moves is a base no gate has passed.
   same, due at once, busy or not, and its merge is owed a cut as a landing
   promoted is. The daemon fetches a checkout with nothing else to do once a
   minute, so it sees the move without anyone running `promote`.
-- The promotion records its merge on the line before it pushes proving to
-  it. Proving holding that merge, until a promotion is recorded, is a base
-  moved still: a promotion whose proving push took the merge and whose base
-  push did not (the network, a lost answer, a process dead) is promoted
-  again, and its merge is owed its cut, with nothing landed since.
+- Proving ahead of the base is due on its own too. A direct push or a move
+  from another host can leave this host with no recorded landing. Both
+  `factorium promote` and the daemon gate the tip, fast-forward the base to
+  it and owe a cut. The daemon first checks the range for
+  [mutants](0006-mutants-are-owed-at-promotion.md). Without a green landing
+  for this tip, the fast gate runs before the slow steps. A red tip waits
+  for proving to move or for a retry by hand.
+- The promotion records the outside tip or merge before pushing. If proving
+  holds it and the promotion went unrecorded, promotion remains due even
+  when both branches are level. A lost reply to either push cannot lose the
+  cut. A landing above the gated tip waits for its own promotion.
 
 ## Consequences
 
@@ -47,4 +53,5 @@ else moves is a base no gate has passed.
 - Scenarios: `a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted`,
   `a_base_moved_outside_that_does_not_merge_into_proving_turns_promotion_red_and_stays` and
   `a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red`, and the
-  `a_base_moved_outside_with_nothing_landed_*` ones, in `crates/factorium/tests/scenarios/line.rs`.
+  `a_base_moved_outside_with_nothing_landed_*` and `proving_ahead_with_nothing_landed_*`
+  scenarios in `crates/factorium/tests/scenarios/line.rs`.

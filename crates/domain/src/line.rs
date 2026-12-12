@@ -17,8 +17,8 @@ use crate::watch::Found;
 use crate::worker::Status;
 use crate::{command, line_id, no};
 
-/// A landing, or a base moved outside factorium that a promotion merged with nothing landed
-/// (number [`OUTSIDE`]): it is owed a cut as a landing promoted is.
+/// A landing, or an outside tip promoted with nothing landed (number [`OUTSIDE`]).
+/// Either is owed a cut once promoted.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Landing {
     pub number: u64,
@@ -26,7 +26,7 @@ pub struct Landing {
     pub at: i64,
 }
 
-/// The number of no issue: an uncut [`Landing`] that is a base moved outside factorium.
+/// The number of no issue: an uncut [`Landing`] from an outside move.
 pub const OUTSIDE: u64 = 0;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -59,9 +59,8 @@ pub struct Line {
     /// later listing succeeds or the checkout's slimfit.toml holds no record at the base.
     #[serde(default)]
     pub unlisted: Option<Unlisted>,
-    /// The merge of a base moved outside factorium a promotion recorded before pushing proving
-    /// to it, until a promotion is recorded: one that proving holds is a base moved still, as
-    /// that promotion's base push may not have taken effect (models/Line.tla, OutsideCut).
+    /// An outside tip or merge recorded before pushing, until a promotion is recorded.
+    /// A lost answer may leave the refs level with a cut still owed (models/Line.tla, OutsideCut).
     #[serde(default)]
     pub merging: Option<String>,
 }
@@ -118,22 +117,54 @@ impl CutFailure {
 /// from) in those and in one read back. A made cut's `retried`: the why of
 /// the failed try it retried. `Unlisted`: a promotion's listing of its
 /// mutants failed; `Relisted`: one succeeded, or the checkout holds no
-/// record at the base, so none is missed now. `Merging`: a promotion's merge of a base moved
-/// outside factorium, recorded before its push to proving.
+/// record at the base, so none is missed now. `Merging`: an outside tip or merge recorded
+/// before pushing. `landed` counts landings covered by a tip with no landing of its own.
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum LineEvent {
-    Landed { number: u64, commit: String, at: i64 },
-    PromotionRed { tip: String, why: String },
-    Promoted { tip: String, at: i64, gated: Option<String>, by_hand: Option<bool>, merged: Option<Merged> },
-    CutMade { version: String, commit: String, at: Option<i64>, base: Option<String>, retried: Option<String> },
-    CutFailed { version: String, why: String, commit: Option<String>, retry_from: Option<i64> },
-    LandingsHeld { why: String },
+    Landed {
+        number: u64,
+        commit: String,
+        at: i64,
+    },
+    PromotionRed {
+        tip: String,
+        why: String,
+    },
+    Promoted {
+        tip: String,
+        at: i64,
+        gated: Option<String>,
+        by_hand: Option<bool>,
+        merged: Option<Merged>,
+        landed: Option<usize>,
+    },
+    CutMade {
+        version: String,
+        commit: String,
+        at: Option<i64>,
+        base: Option<String>,
+        retried: Option<String>,
+    },
+    CutFailed {
+        version: String,
+        why: String,
+        commit: Option<String>,
+        retry_from: Option<i64>,
+    },
+    LandingsHeld {
+        why: String,
+    },
     LandingsReleased,
-    Awaited { number: u64, at: i64 },
+    Awaited {
+        number: u64,
+        at: i64,
+    },
     Unlisted(Unlisted),
     Relisted,
-    Merging { tip: String },
+    Merging {
+        tip: String,
+    },
 }
 
 impl Line {
@@ -146,16 +177,16 @@ impl Line {
                 s.moved = Some(at);
             }
             LineEvent::PromotionRed { tip, why } => s.red = Some((tip, why)),
-            LineEvent::Promoted { tip, at, gated, by_hand, merged } => {
+            LineEvent::Promoted { tip, at, gated, by_hand, merged, landed } => {
                 // Everything landed up to the tip is promoted with it; when the tip is a merge
                 // of a base moved outside the line does not hold (a landing merged onto it
                 // already lands as it), up to the proving tip it was merged onto.
                 let held = |c: &str| s.unpromoted.iter().position(|l| l.commit == c);
                 let n = held(&tip).or_else(|| merged.as_ref().and_then(|m| held(&m.onto)));
-                let n = n.map_or(s.unpromoted.len(), |i| i + 1);
-                // A merge that promotes no landing is owed its cut on its own, as is a tip that
-                // holds the merge recorded, whose base push an earlier promotion did not make.
-                if n == 0 && (merged.is_some() || s.merging.is_some()) {
+                // An outside tip may have no matching landing. Leave anything that landed
+                // during its gate for the next promotion. Older records took the whole line.
+                let n = n.map_or_else(|| landed.unwrap_or(s.unpromoted.len()), |i| i + 1);
+                if n == 0 {
                     s.uncut.push(Landing { number: OUTSIDE, commit: tip.clone(), at });
                 }
                 s.merging = None;
@@ -251,13 +282,14 @@ pub enum Phase {
     Finishing,
 }
 
-/// The tips a promotion is judged on, as last fetched: proving's, and whether the base moved
-/// outside factorium: it is no ancestor of proving's, or proving holds the line's merge of it
-/// ([`Line::merging`]) that no promotion recorded.
+/// The tips a promotion is judged on, as last fetched.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tips {
     pub proving: String,
+    /// The base is no ancestor of proving, or proving holds an unrecorded push ([`Line::merging`]).
     pub base_moved: bool,
+    /// Proving strictly descends from the base.
+    pub proving_ahead: bool,
 }
 
 /// What is due: the move, and for a promotion the proving tip it was judged on.
@@ -382,9 +414,8 @@ impl Line {
     /// Whether `mv` is due now, or why not, in one call. `tips` reads the
     /// tips: it is called only for a promotion due on everything else, or
     /// owing nothing landed, which is then judged on the proving tip, and
-    /// its error is passed up as it is. A base moved outside factorium is
-    /// something to promote on its own: with nothing landed, its promotion
-    /// is due at once, busy or not.
+    /// its error is passed up as it is. With nothing landed, an outside move of
+    /// either branch is due at once, busy or not.
     pub fn due<E>(
         &self,
         mv: Move,
@@ -392,14 +423,17 @@ impl Line {
         tips: impl FnOnce() -> Result<Tips, E>,
     ) -> Result<Result<Due, NotDue>, E> {
         match mv {
-            Move::Promote => match self.promotable(look) {
-                Ok(()) => Ok(self.on_tip(look, tips()?.proving)),
-                Err(NotDue::NothingToPromote) => match tips()? {
-                    Tips { proving, base_moved: true } => Ok(self.on_tip(look, proving)),
-                    _ => Ok(Err(NotDue::NothingToPromote)),
-                },
-                Err(why) => Ok(Err(why)),
-            },
+            Move::Promote => {
+                let owed = self.owed(mv, look.now, &look.bounds);
+                if !look.by_hand && !look.idle && owed.is_some_and(|o| !o.due()) {
+                    return Ok(Err(NotDue::Busy));
+                }
+                let t = tips()?;
+                if owed.is_none() && !t.base_moved && !t.proving_ahead {
+                    return Ok(Err(NotDue::NothingToPromote));
+                }
+                Ok(self.on_tip(look, t.proving))
+            }
             Move::Cut => Ok(self.cut(look)),
         }
     }
@@ -415,17 +449,6 @@ impl Line {
             return Err(NotDue::NoAsk);
         }
         Ok(look.asks.clone())
-    }
-
-    /// Whether a promotion is due on everything but the proving tip.
-    fn promotable(&self, look: &Look) -> Result<(), NotDue> {
-        let Some(owed) = self.owed(Move::Promote, look.now, &look.bounds) else {
-            return Err(NotDue::NothingToPromote);
-        };
-        if !(look.by_hand || look.idle || owed.due()) {
-            return Err(NotDue::Busy);
-        }
-        Ok(())
     }
 
     /// A promotion onto `tip`: not while it is the tip the slow gate found red.
@@ -575,13 +598,16 @@ pub struct Promotion {
     /// red as it does not merge, the proving tip.
     #[serde(default)]
     pub merged: Option<Merged>,
+    /// How many landings an outside tip covers if it has no matching landing.
+    #[serde(default)]
+    pub landed: Option<usize>,
 }
 
 command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s, p, now| {
-    if s.unpromoted.is_empty() && p.merged.is_none() && s.merging.is_none() {
+    if s.unpromoted.is_empty() && p.tip == p.base && p.merged.is_none() && s.merging.is_none() {
         return no(
             "nothing_to_promote",
-            "nothing landed since the last promotion, and no base moved outside factorium",
+            "nothing landed since the last promotion, and neither branch moved outside factorium",
         );
     }
     Ok(vec![match p.red.clone() {
@@ -593,12 +619,12 @@ command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s
             gated: Some(p.gated.clone()),
             by_hand: Some(p.by_hand),
             merged: p.merged.clone(),
+            landed: p.landed,
         },
     }])
 });
 
-/// A promotion's merge of a base moved outside factorium onto the proving tip, `tip`, before
-/// proving is pushed to it.
+/// A promotion's outside tip or merge, recorded before its pushes.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Merge {
     pub checkout: String,

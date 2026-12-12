@@ -239,6 +239,7 @@ impl Ticket {
                     red: None,
                     by_hand: self.waited,
                     merged: None,
+                    landed: None,
                 };
                 app.prepare_promotion(c, self.here.as_ref().unwrap(), promotion).await
             }
@@ -498,7 +499,19 @@ impl App {
             }
             Ok(Due::Promote(tip)) => {
                 ticket.holder = format!("{who} of {tip}, pid {pid}");
-                Stage::Record(Record::Mutants { tip, base: self.fetched(c, &git, &c.base)?, answer: None })
+                let base = self.fetched(c, &git, &c.base)?;
+                // A stack push can be visible before its answer arrives, or after that
+                // answer was lost. Let the landing record its issue before promoting it.
+                if l.unpromoted.is_empty()
+                    && live.iter().any(|w| {
+                        look.asks.contains(&w.worker)
+                            && git.is_ancestor(&w.branch, &tip)
+                            && !git.is_ancestor(&w.branch, &base)
+                    })
+                {
+                    return Ok(Progress::Wait("a landing on proving awaits its record".into()));
+                }
+                Stage::Record(Record::Mutants { tip, base, answer: None })
             }
             Ok(Due::Cut) => Stage::Cut,
         };

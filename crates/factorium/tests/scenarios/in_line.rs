@@ -76,9 +76,9 @@ async fn a_conflict_only_in_a_regenerated_record_is_not_red_and_keeps_its_place(
     w.two_at_work().await;
     let toml =
         "[gate]\nfast = \"test ! -e RED && git log -1 --format=%P > rec/gen.json\"\nregenerated = [\"rec/*.json\"]\n";
-    w.push_by_hand("web", "proving", "factorium.toml", toml);
+    w.land_by_hand("web", "factorium.toml", toml);
     std::fs::create_dir_all(w.dir.join("by-hand/rec")).unwrap();
-    w.push_by_hand("web", "proving", "rec/gen.json", "start\n");
+    w.land_by_hand("web", "rec/gen.json", "start\n");
     w.done(&w.worker_on("web", 2).await, "two.txt", "x").await;
     w.advance(1);
     let wk = w.worker_on("web", 1).await;
@@ -102,9 +102,9 @@ async fn a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_it
     let hold = w.dir.join("hold");
     let fast = format!("({}) && git log -1 --format=%P > rec/gen.json", w.holds(&hold));
     let toml = format!("[gate]\nfast = \"{fast}\"\nregenerated = [\"rec/*.json\"]\n");
-    w.push_by_hand("web", "proving", "factorium.toml", &toml);
+    w.land_by_hand("web", "factorium.toml", &toml);
     std::fs::create_dir_all(w.dir.join("by-hand/rec")).unwrap();
-    w.push_by_hand("web", "proving", "rec/gen.json", "start\n");
+    w.land_by_hand("web", "rec/gen.json", "start\n");
     // #1 conflicts in the record and stacks first; #2, clean, stacks on it.
     let wk = w.worker_on("web", 1).await;
     std::fs::create_dir_all(worktree(&wk).join("rec")).unwrap();
