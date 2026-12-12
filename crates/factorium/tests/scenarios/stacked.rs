@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use factorium_domain::settings::Resource;
 use serde_json::{Value, json};
 
-use crate::fixture::{LOOK, STUCK, World};
+use crate::fixture::{BackendCall, LOOK, STUCK, World};
 
 /// `web`, whose proving declares a fast gate that logs `start <files>` and `end <files>` (the
 /// `f<n>` files of the tree it runs on) to `dir/log`; on a tree of `k` such files (the `k`th of a
@@ -371,14 +371,14 @@ async fn a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps
     let (reached, at) = std::sync::mpsc::channel();
     let (go, wait) = std::sync::mpsc::channel::<()>();
     let mut once = Some((reached, wait));
-    *w.host.backend.while_naming.lock().unwrap() = Some(Box::new(move |wt: &str| {
+    w.host.programs.backend.on(BackendCall::Name, move |wt: &str| {
         if wt.ends_with("landing-web-2")
             && let Some((reached, wait)) = once.take()
         {
             reached.send(()).unwrap();
             let _ = wait.recv();
         }
-    }));
+    });
     w.tick_alone().await;
     tokio::time::timeout(STUCK, async {
         while at.try_recv().is_err() {

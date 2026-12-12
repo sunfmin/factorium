@@ -29,7 +29,7 @@ const NO_MUTANTS: &str = "pick and run no mutants before `done`";
 async fn held(w: &World) -> String {
     let wk = w.working(CLAUDE, "a").await;
     let main = w.remote_tip("web", "main");
-    w.host.slimfit.lock().unwrap().insert("check".into(), listing(&main, 3, &[]));
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&main, 3, &[]));
     w.done(&wk, "slimfit.toml", HELD).await;
     main
 }
@@ -45,11 +45,11 @@ async fn promote_by_hand_lists_the_range_and_goes_on_past_what_it_owes() {
     let w = World::new();
     w.two_at_work().await;
     let main = w.remote_tip("web", "main");
-    w.host.slimfit.lock().unwrap().insert("check".into(), listing(&main, 3, &[]));
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&main, 3, &[]));
     w.done(&w.worker_on("web", 1).await, "slimfit.toml", HELD).await;
     let tip = w.tick().await.landed[0]["commit"].clone();
     let (hook, starts, end) = paused();
-    *w.host.while_listing.lock().unwrap() = Some(hook);
+    w.host.programs.slimfit.lock().unwrap().during = Some(hook);
     let listing = async {
         bounded("the manual listing starting", starts).await.unwrap();
         let doctor = w.doctor().await;
@@ -119,7 +119,13 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
     assert_eq!(w.remote_tip("web", "main"), main);
 
     // Its tests and record land on their fast gate; then the slow gate, and the base holds the record.
-    w.host.slimfit.lock().unwrap().insert("check".into(), listing(&main, 3, &[".slimfit/mutants/a.json"]));
+    w.host
+        .programs
+        .slimfit
+        .lock()
+        .unwrap()
+        .answers
+        .insert("check".into(), listing(&main, 3, &[".slimfit/mutants/a.json"]));
     w.app.watch_restart(id(&wk), "pick over the range", false).await.unwrap();
     w.done(&wk, "kills.rs", "x").await;
     let t = w.tick().await;
@@ -144,7 +150,7 @@ async fn a_tick_goes_on_while_the_mutants_listing_runs() {
     held(&w).await;
     // The listing runs until the scenario lets it end, or drops its end while unwinding.
     let (end, ends) = std::sync::mpsc::channel::<()>();
-    *w.host.while_listing.lock().unwrap() = Some(Box::new(move || {
+    w.host.programs.slimfit.lock().unwrap().during = Some(Box::new(move || {
         let _ = ends.recv();
     }));
     let listed = |w: &World| w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count();
@@ -186,7 +192,7 @@ async fn a_tick_awaits_the_mutants_listing_beside_it_and_ticks_none_while_it_run
     held(&w).await;
     // The listing runs until the scenario lets it end, or drops its end while unwinding.
     let (hook, starts, end) = paused();
-    *w.host.while_listing.lock().unwrap() = Some(hook);
+    w.host.programs.slimfit.lock().unwrap().during = Some(hook);
     let watching = async {
         bounded("the listing starting", starts).await.unwrap();
         // The tick that started it ends first.
@@ -209,7 +215,7 @@ async fn past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_
         let main = held(&w).await;
         if how == "no worker can start it" {
             // No account can start one: stablehand walks no order.
-            w.host.stablehand.lock().unwrap().order.clear();
+            w.host.programs.stablehand.lock().unwrap().order.clear();
         }
         let t = w.tick().await;
         assert!(t.lines.iter().any(|l| l["mutants"] == "web#2"), "{how}: {:?}", t.lines);
@@ -292,7 +298,13 @@ async fn at_its_cap(w: &World) {
     }
     w.app.settings_set(Some("workers_per_checkout"), Some(2)).await.unwrap();
     w.app.issue_add("web", "ordinary", "body", false, &[]).await.unwrap();
-    w.host.slimfit.lock().unwrap().insert("check".into(), listing(&w.remote_tip("web", "main"), 3, &[]));
+    w.host
+        .programs
+        .slimfit
+        .lock()
+        .unwrap()
+        .answers
+        .insert("check".into(), listing(&w.remote_tip("web", "main"), 3, &[]));
     w.done(&wk, "slimfit.toml", HELD).await;
     w.host.reading.lock().unwrap().memory_free = 5;
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
@@ -338,7 +350,7 @@ async fn unlisted(app: &factorium::App) -> Vec<Value> {
 async fn a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_listing_succeeds() {
     let w = World::new();
     let main = held(&w).await;
-    w.host.slimfit.lock().unwrap().insert("check".into(), REFUSED.into());
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), REFUSED.into());
     let listed = |w: &World| w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count();
     let t = w.tick().await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
@@ -374,7 +386,7 @@ async fn a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_lis
     assert!(found[0]["what"].as_str().unwrap().contains(&range), "{found:?}");
 
     // A later listing that succeeds, owing nothing: the finding goes.
-    w.host.slimfit.lock().unwrap().insert("check".into(), listing(&tip, 0, &[]));
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&tip, 0, &[]));
     w.app.issue_add("web", "c", "body", false, &[]).await.unwrap();
     w.tick().await;
     let wk = w.worker_on("web", 3).await;
@@ -391,7 +403,7 @@ async fn a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_lis
 async fn a_failed_listing_is_no_finding_once_slimfit_holds_no_record_at_the_base() {
     let w = World::new();
     held(&w).await;
-    w.host.slimfit.lock().unwrap().insert("check".into(), REFUSED.into());
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), REFUSED.into());
     w.tick().await;
     assert_eq!(unlisted(&w.app).await.len(), 1);
     w.stablehand_keeps(&["claude-code"]);
@@ -412,7 +424,7 @@ async fn a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_wait
     let w = World::new();
     // #2 keeps working all along: the promotion falls due by its bound.
     w.two_at_work().await;
-    w.host.slimfit.lock().unwrap().insert("check".into(), REFUSED.into());
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), REFUSED.into());
     w.done(&w.worker_on("web", 1).await, "slimfit.toml", HELD).await;
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
     let listed = |w: &World| w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count();
@@ -462,7 +474,7 @@ async fn a_listing_of_an_old_tip_cannot_file_for_the_new_one() {
     bounded("the old listing", w.app.held_ended()).await;
     w.push_by_hand("web", "proving", "new", "new tip");
     let tip = w.remote_tip("web", "proving");
-    w.host.slimfit.lock().unwrap().insert("check".into(), listing(&main, 0, &[]));
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&main, 0, &[]));
     let t = w.tick().await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == tip), "{:?}", t.lines);
     assert!(w.app.issue_show("web", 2).await.is_err());

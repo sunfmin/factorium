@@ -50,15 +50,15 @@ pub(crate) fn say_quoting(w: &World, id: &str, text: &str, at: i64, quoted: Opti
     if let Some(q) = quoted {
         (m["parent_id"], m["root_id"]) = (json!(q), json!(q));
     }
-    assert!(w.host.lark.lock().unwrap().listeners.lock().unwrap().feed(MESSAGES, &m.to_string()));
+    assert!(w.host.programs.lark.lock().unwrap().listeners.lock().unwrap().feed(MESSAGES, &m.to_string()));
 }
 
 pub(crate) fn replies(w: &World) -> Vec<(String, String)> {
-    w.host.lark.lock().unwrap().replies.clone()
+    w.host.programs.lark.lock().unwrap().replies.clone()
 }
 
 fn reactions(w: &World) -> Vec<(String, String)> {
-    w.host.lark.lock().unwrap().reactions.clone()
+    w.host.programs.lark.lock().unwrap().reactions.clone()
 }
 
 /// Doctor's view of the chat: its session and terminal, among the rest.
@@ -69,6 +69,7 @@ pub(crate) async fn chat(w: &World) -> Value {
 /// The chat terminals the backend opened, by handle.
 fn terminals(w: &World) -> Vec<(String, Terminal)> {
     w.host
+        .programs
         .backend
         .terminals
         .lock()
@@ -80,7 +81,7 @@ fn terminals(w: &World) -> Vec<(String, Terminal)> {
 }
 
 pub(crate) fn terminal(w: &World, handle: &str) -> Terminal {
-    w.host.backend.terminals.lock().unwrap()[handle].clone()
+    w.host.programs.backend.terminals.lock().unwrap()[handle].clone()
 }
 
 /// Where Claude Code keeps the owner's sessions: his own home's.
@@ -172,7 +173,7 @@ async fn the_next_message_is_typed_into_the_same_terminal_and_one_closed_is_open
     assert_eq!(replies(&w)[1], ("om_m2".to_string(), "二".to_string()));
 
     // He closes the tab: the next message opens it again, resumed on the same session.
-    w.host.backend.terminals.lock().unwrap().get_mut(&handle).unwrap().alive = false;
+    w.host.programs.backend.terminals.lock().unwrap().get_mut(&handle).unwrap().alive = false;
     say(&w, "om_m3", "third", 3_000);
     w.tick().await;
     let c = chat(&w).await;
@@ -293,7 +294,7 @@ async fn a_turn_past_its_bound_is_interrupted_and_one_that_fails_is_told_and_is_
 
     // A terminal the backend will not open fails the turn: told him, and a finding.
     term_closed(&w, &handle);
-    *w.host.backend.refuse_open.lock().unwrap() = true;
+    *w.host.programs.backend.refuse_open.lock().unwrap() = true;
     say(&w, "om_m2", "再试一次", 2_000);
     w.tick().await;
     let (to, told) = &replies(&w)[1];
@@ -302,7 +303,7 @@ async fn a_turn_past_its_bound_is_interrupted_and_one_that_fails_is_told_and_is_
     assert!(w.finding("owner_chat").await.is_some());
 
     // The next turn that goes well clears it.
-    *w.host.backend.refuse_open.lock().unwrap() = false;
+    *w.host.programs.backend.refuse_open.lock().unwrap() = false;
     say(&w, "om_m3", "好了吗", 3_000);
     w.tick().await;
     answers(&w, &dir, "好了").await;
@@ -313,7 +314,7 @@ async fn a_turn_past_its_bound_is_interrupted_and_one_that_fails_is_told_and_is_
 
 /// He closes terminal `handle`.
 fn term_closed(w: &World, handle: &str) {
-    let mut t = w.host.backend.terminals.lock().unwrap();
+    let mut t = w.host.programs.backend.terminals.lock().unwrap();
     let term = t.get_mut(handle).unwrap();
     (term.alive, term.closed) = (false, true);
 }
@@ -379,7 +380,7 @@ async fn a_terminal_closed_while_its_turn_runs_fails_the_turn_and_the_next_messa
 #[tokio::test]
 async fn a_message_kept_whose_reaction_feishu_refuses_is_typed_all_the_same() {
     let (w, _) = chatting().await;
-    w.host.lark.lock().unwrap().fault("react-refused", true);
+    w.host.programs.fault("react-refused", true);
     say(&w, "om_m1", "在吗", 1_000);
     let t = w.tick().await;
     let heard = t.heard.iter().find(|h| h["message"] == "om_m1").expect("the message heard");
@@ -394,7 +395,7 @@ async fn a_message_kept_whose_reaction_feishu_refuses_is_typed_all_the_same() {
 async fn a_message_kept_whose_reaction_feishu_holds_starts_its_turn_and_is_reacted_once_it_answers() {
     let (w, _) = chatting().await;
     let (hold, starts, end) = paused();
-    *w.host.while_lark.lock().unwrap() = Some(hold);
+    w.host.programs.lark.lock().unwrap().during = Some(hold);
     say(&w, "om_m1", "在吗", 1_000);
     let t = bounded("a tick while Feishu holds the reaction", w.tick_alone()).await;
     assert!(t.heard.iter().any(|h| h["message"] == "om_m1" && h["kept"] == true), "{:?}", t.heard);
@@ -418,7 +419,7 @@ async fn a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once() {
     let (w, dir) = chatting().await;
     say(&w, "om_m1", "看看现在怎样", 1_000);
     w.tick().await;
-    w.host.lark.lock().unwrap().fault("reply-refused", true);
+    w.host.programs.fault("reply-refused", true);
     answers(&w, &dir, "都好").await;
     let t = w.tick().await;
     let ended = t.heard.iter().find(|c| c["turn"] == "om_m1").expect("the turn ended");
@@ -427,7 +428,7 @@ async fn a_turn_s_reply_feishu_refuses_once_is_sent_the_next_tick_once() {
     assert!(replies(&w).is_empty());
     assert!(w.finding("owner_chat").await.is_none(), "the turn is no finding");
 
-    w.host.lark.lock().unwrap().fault("reply-refused", false);
+    w.host.programs.fault("reply-refused", false);
     let t = w.tick().await;
     assert!(t.notices.iter().any(|h| h["sent"] == "chat:om_m1/0"), "{:?}", t.notices);
     w.tick().await;
@@ -440,10 +441,10 @@ async fn a_turn_s_reply_that_fails_is_tried_each_tick_and_past_its_bound_is_a_fi
     let (w, dir) = chatting().await;
     say(&w, "om_m1", "看看现在怎样", 1_000);
     w.tick().await;
-    w.host.lark.lock().unwrap().fault("reply-refused", true);
+    w.host.programs.fault("reply-refused", true);
     answers(&w, &dir, "都好").await;
     crate::notices::fails_then_found(&w, "notice:chat:om_m1/0").await;
-    w.host.lark.lock().unwrap().fault("reply-refused", false);
+    w.host.programs.fault("reply-refused", false);
     w.tick().await;
     assert_eq!(replies(&w), vec![("om_m1".to_string(), "都好".to_string())]);
     assert!(w.findings().await.iter().all(|f| f["key"] != "notice:chat:om_m1/0"), "sent: cleared");

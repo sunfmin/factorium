@@ -29,7 +29,8 @@ fn logs(w: &World, kills: &[(i64, u32)]) {
 }
 
 fn log_lines(w: &World, lines: &[String]) {
-    *w.host.log.lock().unwrap() = format!("Timestamp               Ty Process[PID:TID]\n{}\n", lines.join("\n"));
+    w.host.programs.log.lock().unwrap().kept =
+        format!("Timestamp               Ty Process[PID:TID]\n{}\n", lines.join("\n"));
 }
 
 #[tokio::test]
@@ -163,7 +164,8 @@ async fn a_kill_of_a_heavy_command_s_process_opens_its_own_episode_and_a_round()
     let cli = w.run();
     let body = async {
         until_file(&dir.join("started")).await;
-        let mut lines: Vec<String> = w.host.log.lock().unwrap().lines().skip(1).map(String::from).collect();
+        let mut lines: Vec<String> =
+            w.host.programs.log.lock().unwrap().kept.lines().skip(1).map(String::from).collect();
         lines.push(kill_line(w.clock.now(), 4242, 3750, SWIFT));
         log_lines(&w, &lines);
         w.advance(5);
@@ -181,7 +183,7 @@ async fn a_kill_of_a_heavy_command_s_process_opens_its_own_episode_and_a_round()
 #[tokio::test]
 async fn a_refused_read_of_the_log_is_said_in_a_red_and_one_finding_not_as_no_kills() {
     let w = World::new();
-    *w.host.log_refused.lock().unwrap() = true;
+    w.host.programs.fault("log-refused", true);
     for _ in 0..2 {
         let ran = w.run().worker_exclusive(None, &w.dir, "exit 2").await.unwrap();
         let tail = ran["tail"].as_str().unwrap();
@@ -198,7 +200,7 @@ async fn a_refused_read_of_the_log_is_said_in_a_red_and_one_finding_not_as_no_ki
     assert!(unread[0]["what"].as_str().unwrap().contains("Operation not permitted"), "{:?}", unread[0]);
 
     // Read again, with no kill: nothing said.
-    *w.host.log_refused.lock().unwrap() = false;
+    w.host.programs.fault("log-refused", false);
     let ran = w.run().worker_exclusive(None, &w.dir, "exit 2").await.unwrap();
     assert!(!ran["tail"].as_str().unwrap().contains("memory guard"), "{ran}");
     let d = w.doctor().await;
@@ -212,7 +214,7 @@ async fn a_refused_read_of_the_log_is_said_in_a_red_and_one_finding_not_as_no_ki
 async fn a_host_with_no_log_program_says_nothing_of_the_guard() {
     let w = World::new();
     w.host.missing.lock().unwrap().push("log".into());
-    *w.host.log_refused.lock().unwrap() = true;
+    w.host.programs.fault("log-refused", true);
     let ran = w.run().worker_exclusive(None, &w.dir, "exit 2").await.unwrap();
     assert!(!ran["tail"].as_str().unwrap().contains("memory guard"), "{ran}");
     let d = w.doctor().await;

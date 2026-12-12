@@ -338,6 +338,7 @@ fn declared_at(git: &Git, rev: &str) -> Answer<Declared> {
 
 pub struct App {
     engine: Engine<SqliteStore>,
+    before_submit: Option<Box<dyn Fn() + Send + Sync>>,
     /// The host's clock, the app's one: events, waits, idle work's limit, commits.
     clock: Arc<dyn factorium_host::Clock>,
     host: Arc<dyn Host>,
@@ -368,6 +369,7 @@ impl App {
         let engine = Engine::new(Arc::new(store), Arc::new(model()), Arc::new(HostClock(host.clone())), by);
         Ok(App {
             engine,
+            before_submit: None,
             clock: host.clock(),
             host,
             db,
@@ -397,6 +399,12 @@ impl App {
         self.engine.now().0
     }
 
+    /// Runs just before each command reaches the engine, so a scenario can
+    /// interleave another writer between this app's read and its decision.
+    pub fn on_submit(&mut self, run: impl Fn() + Send + Sync + 'static) {
+        self.before_submit = Some(Box::new(run));
+    }
+
     async fn submit<C: Command>(&self, params: impl Serialize) -> Answer<()> {
         self.decide::<C>(params).await.map(drop)
     }
@@ -404,6 +412,9 @@ impl App {
     /// Submits command `C`; answers the events it recorded.
     async fn decide<C: Command>(&self, params: impl Serialize) -> Answer<Vec<factum::Event>> {
         let submission = Submission::new(C::NAME, params, Uuid::now_v7(), self.by.clone())?;
+        if let Some(run) = &self.before_submit {
+            run();
+        }
         Ok(self.engine.submit(submission).await?.events)
     }
 

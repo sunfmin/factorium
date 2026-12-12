@@ -5,7 +5,7 @@ use factorium::host::Clock;
 use factorium_harness::RULES;
 use serde_json::json;
 
-use crate::fixture::{CLAUDE, World, id, worker};
+use crate::fixture::{BackendCall, CLAUDE, World, id, worker};
 
 /// A checkout, a kit, a worker that escalated, and the watch's session up.
 async fn escalated(w: &World) -> serde_json::Value {
@@ -44,7 +44,7 @@ async fn no_round_is_typed_before_the_watch_s_session_is_up_and_idle() {
 }
 
 fn watch_terminal(w: &World) -> String {
-    let t = w.host.backend.terminals.lock().unwrap();
+    let t = w.host.programs.backend.terminals.lock().unwrap();
     t.iter().find(|(_, t)| t.title == "factorium watch").map(|(h, _)| h.clone()).expect("the watch's terminal")
 }
 
@@ -175,12 +175,13 @@ async fn while_the_backend_gives_no_answer_the_watch_ends_no_worker_and_starts_n
     let wk = escalated(&w).await;
     w.advance(5);
     w.tick().await;
-    *w.host.backend.down.lock().unwrap() = Some("factorium-rex: rex server unreachable".into());
+    *w.host.programs.backend.down.lock().unwrap() = Some("factorium-rex: rex server unreachable".into());
     crate::fixture::refused(w.app.watch_restart(id(&wk), "go on", false).await, "backend");
     w.advance(5);
     w.tick().await;
-    *w.host.backend.down.lock().unwrap() = None;
-    let sessions = w.host.backend.terminals.lock().unwrap().values().filter(|t| t.title == "factorium watch").count();
+    *w.host.programs.backend.down.lock().unwrap() = None;
+    let sessions =
+        w.host.programs.backend.terminals.lock().unwrap().values().filter(|t| t.title == "factorium watch").count();
     assert_eq!(sessions, 1, "its session may yet run");
     assert_eq!(worker(&w.app).await["status"], "waiting", "the worker is not ended");
 }
@@ -188,7 +189,7 @@ async fn while_the_backend_gives_no_answer_the_watch_ends_no_worker_and_starts_n
 #[tokio::test]
 async fn the_worker_and_the_watch_start_alike_each_as_its_role() {
     let w = World::on("other.db");
-    w.host.stablehand.lock().unwrap().portable("team", "claude-code", "sk-ant-very-secret");
+    w.host.programs.stablehand.lock().unwrap().portable("team", "claude-code", "sk-ant-very-secret");
     let wk = escalated_alone(&w).await;
     let db = w.db.to_string_lossy().into_owned();
     let bin = std::env::current_exe().unwrap().parent().unwrap().to_string_lossy().into_owned();
@@ -223,7 +224,7 @@ async fn the_worker_and_the_watch_start_alike_each_as_its_role() {
 async fn workers_answers_the_directory_the_watch_s_sessions_run_in() {
     let w = World::new();
     let before = w.app.workers(true).await.unwrap()["watch"].take();
-    assert!(w.host.backend.terminals.lock().unwrap().is_empty(), "no watch runs");
+    assert!(w.host.programs.backend.terminals.lock().unwrap().is_empty(), "no watch runs");
     w.kit().await;
     w.tick().await;
     let started = w.terminal(&watch_terminal(&w));
@@ -252,7 +253,7 @@ async fn a_watch_whose_rules_cannot_be_written_is_refused_io_and_no_terminal_ope
     std::fs::create_dir_all(w.data().watch().join(RULES).join("in-the-way")).unwrap();
     let r = w.app.tick().await.expect_err("the look fails");
     assert_eq!(r.code, "io", "{r}");
-    assert!(w.host.backend.terminals.lock().unwrap().is_empty(), "no session without its rules");
+    assert!(w.host.programs.backend.terminals.lock().unwrap().is_empty(), "no session without its rules");
 }
 
 /// A session file's stamp after any tell a scenario sends.
@@ -515,7 +516,7 @@ async fn a_watch_briefed_with_older_rules_gets_the_running_binary_s_before_its_n
 
 /// The watch's terminal that runs: a closed one stays in the fake backend.
 fn live_watch(w: &World) -> String {
-    let t = w.host.backend.terminals.lock().unwrap();
+    let t = w.host.programs.backend.terminals.lock().unwrap();
     let live: Vec<&String> =
         t.iter().filter(|(_, t)| t.title == "factorium watch" && t.alive).map(|(h, _)| h).collect();
     assert_eq!(live.len(), 1, "one watch session runs");
@@ -592,13 +593,13 @@ async fn a_restarted_worker_is_set_working_before_its_line_is_typed() {
     let wk = escalated(&w).await;
     let (db, seen) = (w.db.clone(), std::sync::Arc::new(std::sync::Mutex::new(Vec::new())));
     let typed = seen.clone();
-    *w.host.backend.while_sending.lock().unwrap() = Some(Box::new(move |text: &str| {
+    w.host.programs.backend.on(BackendCall::Send, move |text: &str| {
         if text.contains("Use v2.") {
             let sql = "SELECT count(*) FROM events WHERE kind = 'WorkerResumed'";
             let resumed: i64 = rusqlite::Connection::open(&db).unwrap().query_row(sql, [], |r| r.get(0)).unwrap();
             typed.lock().unwrap().push(resumed);
         }
-    }));
+    });
     let r = w.app.watch_restart(id(&wk), "Use v2.", false).await.unwrap();
     assert_eq!(r["resumed"], true, "{r}");
     assert_eq!(*seen.lock().unwrap(), vec![1], "set working before its line is typed, once");
@@ -611,7 +612,7 @@ async fn a_restarted_worker_is_set_working_before_its_line_is_typed() {
 async fn a_restart_whose_line_is_not_typed_leaves_its_worker_waiting() {
     let w = World::new();
     let wk = escalated(&w).await;
-    w.host.backend.fault("send-refused", true);
+    w.host.programs.fault("send-refused", true);
     assert!(w.app.watch_restart(id(&wk), "Use v2.", false).await.is_err());
     assert_eq!(worker(&w.app).await["status"], "waiting");
 }

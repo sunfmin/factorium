@@ -344,7 +344,7 @@ async fn the_kit_s_commands_move_to_stablehand_once_and_one_it_refuses_is_a_find
     w.stablehand_commands(&["grok=grok --kept"]);
     let started = w.app.daemon_start().await.unwrap();
     assert_eq!(started["moved"]["moved"], serde_json::json!(["agy", "claude-code"]), "{started}");
-    let kept = w.host.stablehand.lock().unwrap().commands.clone();
+    let kept = w.host.programs.stablehand.lock().unwrap().commands.clone();
     let want = [
         ("agy", "agy --dangerously-skip-permissions"),
         ("claude-code", "claude --dangerously-skip-permissions"),
@@ -366,10 +366,10 @@ async fn the_kit_s_commands_move_to_stablehand_once_and_one_it_refuses_is_a_find
     w.checkout("web").await;
     w.app.kit_pin("web", Some("agy")).await.unwrap();
     w.kit_as_code_before_306_set_it(&["agy=agy --dangerously-skip-permissions"]);
-    w.host.stablehand.lock().unwrap().set_fault = Some("stablehand.db: database is locked".into());
+    w.host.programs.stablehand.lock().unwrap().set_fault = Some("stablehand.db: database is locked".into());
     assert_eq!(w.app.daemon_start().await.unwrap()["moved"], serde_json::json!(null));
     assert!(w.finding("kit:unmoved:agy").await.is_none(), "a fault is no refusal");
-    w.host.stablehand.lock().unwrap().set_fault = None;
+    w.host.programs.stablehand.lock().unwrap().set_fault = None;
     assert_eq!(w.app.daemon_start().await.unwrap()["moved"]["moved"], serde_json::json!(["agy"]));
 
     // The kit as factorium once kept it, in order, moves each engine's first command.
@@ -378,7 +378,7 @@ async fn the_kit_s_commands_move_to_stablehand_once_and_one_it_refuses_is_a_find
     w.app.kit_pin("web", Some("codex")).await.unwrap();
     w.kit_as_code_before_291_set_it();
     w.app.daemon_start().await.unwrap();
-    let kept = w.host.stablehand.lock().unwrap().commands.clone();
+    let kept = w.host.programs.stablehand.lock().unwrap().commands.clone();
     assert_eq!(kept, [("codex".to_string(), "codex --first".to_string())].into());
     // A snapshot of the kit as it was kept in order holds no commands read
     // as this kit: its fold names other code, so no such snapshot is read.

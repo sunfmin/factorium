@@ -25,7 +25,7 @@ fn issues(rows: &Value) -> Vec<&str> {
 
 /// The title and text of each card sent, oldest first, of those about a goal.
 fn cards(w: &World) -> Vec<String> {
-    let lark = w.host.lark.lock().unwrap();
+    let lark = w.host.programs.lark.lock().unwrap();
     lark.shown.iter().map(|(_, c)| c.to_string()).filter(|c| c.contains("目标")).collect()
 }
 
