@@ -117,8 +117,13 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
     assert!(body.contains(&sample) && body.contains(".slimfit/samples/<tip>.json"), "{body}");
     // The branch may already sit at the range's tip: no command takes the range by it.
     assert!(!body.contains("--target origin/main"), "{body}");
-    // Picks and sample are slimfit runs of one tree: the sample after the picks, never beside them.
-    assert!(body.contains("once the picks have ended") && !body.contains("; beside them"), "{body}");
+    // The sample rides the picks' own run: drawn with the picks left out, and no second run
+    // replaces the picks' measurement before record-mutants reads it.
+    let picks = format!("slimfit check --target {main} --mutants <name>... --why <why>... --sample 5`");
+    assert!(body.contains(&picks), "{body}");
+    let (record, ratchet) =
+        (body.find("record-mutants` and the").unwrap(), body.find("`slimfit ratchet --target").unwrap());
+    assert!(record < ratchet && !body.contains("once the picks have ended"), "{body}");
     assert_eq!(issue["tasks"][0]["kind"], "promotion-mutants");
     // Its worker took it at once; its brief does not tell it to skip them, nor did #1's, before the setting.
     let wk = w.worker_on("web", 2).await;

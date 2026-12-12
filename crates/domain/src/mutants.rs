@@ -170,7 +170,7 @@ pub fn waits(filed: Awaited, startable: bool, now: i64, bound: i64) -> Option<i6
 }
 
 /// How many mutants of a promotion's range its mutants issue samples,
-/// unpicked, after the picks (`slimfit help sample`).
+/// unpicked, in the run of its picks (`slimfit help sample`).
 pub const SAMPLE: usize = 5;
 
 /// The mutants issue of the promotion of `proving` at `tip`, owing the
@@ -189,16 +189,18 @@ fn issue(proving: &str, target: &str, from: &str, tip: &str) -> (String, String,
          by its base, `--target {from}`:\n\n\
          1. `factorium worker pick-mutants --target {from}`: a second agent picks over the range's diff and \
          candidates, and it answers the commands that run and record the picks.\n\
-         2. Run the picks as it answers, through `factorium worker exclusive --background`; then, once the picks \
-         have ended, never beside them (both are slimfit runs of this worktree, sharing its `.slimfit/out/` and \
-         `target/`, so one clobbers the other), the sample of the range, mutants nobody picked (`slimfit help \
-         sample`): `factorium worker exclusive --background -- slimfit check --sample {SAMPLE} --target {from}` \
-         (its verdict stays red until the range's record is written).\n\
+         2. Run the picks as it answers, through `factorium worker exclusive --background`, with the sample of \
+         the range, mutants nobody picked (`slimfit help sample`, \"Where it runs\"), given to that one run: \
+         `slimfit check --target {from} --mutants <name>... --why <why>... --sample {SAMPLE}`; when it picked \
+         none, `factorium worker exclusive --background -- slimfit check --sample {SAMPLE} --target {from}`. One \
+         run draws the sample with the picks left out; a second slimfit run of this worktree, beside it or after \
+         it, before `record-mutants`, would replace the picks' measurement in `.slimfit/out/`, and \
+         `record-mutants` then refuses. Its verdict stays red until the range's record is written.\n\
          3. For each survivor, the picks' and the sample's (`sampled`), add a fast test that kills it, or loosen \
          it with its reason (`slimfit ratchet --loosen survived_mutants --reason \"<why>\" --target {from}`; a \
-         sampled one that is equivalent, `slimfit keep --mutant <name> --reason \"<why>\"`); then the `slimfit \
-         ratchet --target {from}` it answers, which writes the sample's record, `.slimfit/samples/<tip>.json`, \
-         beside the range's.\n\
+         sampled one that is equivalent, `slimfit keep --mutant <name> --reason \"<why>\"`); then the \
+         `record-mutants` and the `slimfit ratchet --target {from}` it answers, in that order: the ratchet writes \
+         the sample's record, `.slimfit/samples/<tip>.json`, beside the range's.\n\
          4. Commit the tests and `.slimfit/` (its `samples/` too), and land them with `factorium worker done`, \
          as any change (its fast gate).\n"
     );
