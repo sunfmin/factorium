@@ -1,0 +1,29 @@
+{
+  "tip": "f99ddffb4e186121a92eeb34d1f81a7f2fb4831b",
+  "from": "929e9750c5560c36902322f2f5aa6a75c5e320be",
+  "pool": 20,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy/seen.rs:80:16: delete ! in Seen<'_>::resources",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:452:13: replace - with / in Down::overdue",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:452:9: replace Down::overdue -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:452:9: replace Down::overdue -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:630:9: replace Queue::wanted -> bool with false",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
