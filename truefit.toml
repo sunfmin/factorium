@@ -214,7 +214,7 @@ stdin = """
 {"run": ["mkfifo", "{worktree}/never"], "only": "real"}
 {"backend": "open", "args": ["{worktree}", "truefit", "claude --dangerously-skip-permissions --model haiku"], "keep": {"terminal": "/ok"}}
 # A scratch folder: the real one asks whether to trust it, and is answered as a person does.
-{"run": ["sleep", "5"], "only": "real"}
+{"wait_ms": 5000, "only": "real"}
 {"backend": "press", "args": ["{terminal}", "\\u001b[B"], "only": "real"}
 {"backend": "press", "args": ["{terminal}", "\\r"], "only": "real"}
 {"backend": "ready", "args": ["{terminal}"]}
@@ -225,7 +225,7 @@ stdin = """
 # turn, where the contract and the fake say `queued`. It goes back once
 # factorium-rex answers `queued` there (factorium#850).
 {"backend": "deliver", "args": ["{terminal}", "Call the Bash tool once, in the foreground (run_in_background false, no timeout change), with the command: cat never. Do not run it in the background."], "only": "real"}
-{"run": ["sleep", "3"], "only": "real"}
+{"wait_ms": 3000, "only": "real"}
 {"world": {"busy": "{terminal}"}}
 {"backend": "deliver", "args": ["{terminal}", "Told now: reply NOW-SEEN and nothing else.", "\\u001b"]}
 {"backend": "close", "args": ["{terminal}"]}

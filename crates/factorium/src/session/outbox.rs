@@ -305,17 +305,20 @@ impl App {
         // A backend that saw no turn start (it has no wait for one, or missed
         // a fast turn) leaves the session's own file to confirm whether the
         // prompt was taken.
-        let grace = if m.from.notice() { 0 } else { GRACE_SECS };
-        for waited in 0..=grace {
+        let clock = self.host.clock();
+        let deadline = clock.now().saturating_add(if m.from.notice() { 0 } else { GRACE_MS });
+        loop {
             if self.prompted(s, &m.text, since) == Some(true) {
                 return Outcome::Submitted;
             }
             if matches!(self.turn(s), Some(Turn::Open { .. })) {
                 return Outcome::Queued;
             }
-            if waited < grace {
-                self.host.programs().run("sleep", &["1"]);
+            let left = deadline.saturating_sub(clock.now());
+            if left <= 0 {
+                break;
             }
+            clock.wait(left.min(1000) as u64);
         }
         let shows = match backend.screen(&s.terminal) {
             Term::Running(screen) => {
@@ -346,7 +349,7 @@ struct Flushing<'a> {
 
 /// How long a session has, after the backend's delivery, to write the
 /// prompt it took: what a backend with no wait for a turn's start relies on.
-const GRACE_SECS: u32 = 10;
+const GRACE_MS: i64 = 10_000;
 
 /// What a sender who waits on the answer hears: the refusal of a message
 /// not typed.

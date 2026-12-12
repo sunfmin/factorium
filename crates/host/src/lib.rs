@@ -73,7 +73,7 @@ impl dyn Host + '_ {
 
     /// Homebrew.
     pub fn brew(&self) -> Brew<'_> {
-        Brew(self.programs())
+        Brew(self)
     }
 
     /// The host's memory guard's kills, as its log keeps them.

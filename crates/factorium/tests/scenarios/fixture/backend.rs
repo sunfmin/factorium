@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex};
 
-use factorium::host::Said;
+use factorium::host::{Clock, Said};
 use serde_json::{Value, json};
 
 use super::{flag, git_of};
@@ -136,10 +136,10 @@ pub struct FakeBackend {
     /// before it is: what a tick sees in that time.
     pub while_naming: Mutex<Option<Closing>>,
     /// While set, a delivery that starts no turn (to a busy agent, one the backend does not
-    /// see, or one in a dialog) takes this long before it answers, as a real one watches its
+    /// see, or one in a dialog) takes this many ms before it answers, as a real one watches its
     /// whole window for a turn that does not start; deliveries to other terminals are not
     /// held up by it.
-    pub window: Mutex<Option<std::time::Duration>>,
+    pub window_ms: Mutex<Option<u64>>,
     /// While set, such a delivery waits until it is cleared ([`FakeBackend::hold_typing`]):
     /// the window held open for as long as a test needs, however slow the host.
     typing_held: Mutex<bool>,
@@ -208,7 +208,7 @@ impl FakeBackend {
         self.terminals.lock().unwrap().get(flag(args, "--handle"))?.reads_take
     }
 
-    pub(super) fn answer(&self, root: &Path, args: &[&str], now_ms: i64) -> Said {
+    pub(super) fn answer(&self, root: &Path, args: &[&str], clock: &dyn Clock) -> Said {
         if let Some(why) = &*self.down.lock().unwrap() {
             return Said { ok: false, out: String::new(), err: why.clone() };
         }
@@ -269,12 +269,13 @@ impl FakeBackend {
             },
             ["terminal", "send"] => {
                 during(&self.while_sending, flag(args, "--text"));
-                self.typed(flag(args, "--handle"), flag(args, "--text"), true, now_ms).map_or_else(refused, |_| done())
+                self.typed(flag(args, "--handle"), flag(args, "--text"), true, clock.now())
+                    .map_or_else(refused, |_| done())
             }
-            ["terminal", "press"] => {
-                self.typed(flag(args, "--handle"), flag(args, "--key"), false, now_ms).map_or_else(refused, |_| done())
-            }
-            ["terminal", "deliver"] => self.deliver(args, now_ms),
+            ["terminal", "press"] => self
+                .typed(flag(args, "--handle"), flag(args, "--key"), false, clock.now())
+                .map_or_else(refused, |_| done()),
+            ["terminal", "deliver"] => self.deliver(args, clock),
             ["terminal", "screen"] => {
                 if let Some(takes) = self.read_takes(args) {
                     std::thread::sleep(takes);
@@ -390,10 +391,10 @@ impl FakeBackend {
 
     /// `--interrupt` typed first, if given, then `--text` with Enter: `submitted` when the
     /// agent starts a turn on it, else `queued`, once the window it is watched for passes.
-    fn deliver(&self, args: &[&str], now_ms: i64) -> Said {
+    fn deliver(&self, args: &[&str], clock: &dyn Clock) -> Said {
         let (handle, text) = (flag(args, "--handle"), flag(args, "--text"));
         if args.contains(&"--interrupt")
-            && let Err(e) = self.typed(handle, flag(args, "--interrupt"), false, now_ms)
+            && let Err(e) = self.typed(handle, flag(args, "--interrupt"), false, clock.now())
         {
             return refused(e);
         }
@@ -401,14 +402,14 @@ impl FakeBackend {
         // Outside every lock: one terminal's window holds no other's typing.
         let no_turn = self.terminals.lock().unwrap().get(handle).is_some_and(|t| t.busy || t.unobserved || t.dialog);
         if no_turn {
-            let window = *self.window.lock().unwrap();
+            let window = *self.window_ms.lock().unwrap();
             if let Some(takes) = window {
-                std::thread::sleep(takes);
+                clock.wait(takes);
             }
             let held = self.typing_held.lock().unwrap();
             drop(self.typing_released.wait_while(held, |held| *held).unwrap());
         }
-        if let Err(e) = self.typed(handle, text, true, now_ms) {
+        if let Err(e) = self.typed(handle, text, true, clock.now()) {
             return refused(e);
         }
         let delivery = if no_turn { "queued" } else { "submitted" };

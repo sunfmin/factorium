@@ -1,10 +1,10 @@
 //! Homebrew: installing the version a cut made, and finding the binary a
-//! formula links. Every call is `brew …`, run through [`Programs`].
+//! formula links. Every call is `brew …`, run through [`crate::Programs`].
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::shell::Programs;
+use crate::Host;
 
 /// Seconds to wait before each try of `brew update` and upgrade: a tap
 /// pushed seconds ago may not show yet, or another brew holds the
@@ -20,17 +20,17 @@ const OUTDATED_LIMIT: Duration = Duration::from_secs(60);
 const KEEP_KEG: [(&str, &str); 1] = [("HOMEBREW_NO_INSTALL_CLEANUP", "1")];
 
 /// Homebrew, reached through the programs the host runs.
-pub struct Brew<'a>(pub &'a dyn Programs);
+pub struct Brew<'a>(pub &'a dyn Host);
 
 impl Brew<'_> {
     fn brew(&self, args: &[&str]) -> Result<String, String> {
-        self.0.run("brew", args).result("brew", args)
+        self.0.programs().run("brew", args).result("brew", args)
     }
 
     /// `brew <verb> <formula>`, an install or upgrade, keeping the keg before.
     fn install(&self, verb: &str, formula: &str) -> Result<String, String> {
         let args = [verb, formula];
-        self.0.run_env("brew", &args, &KEEP_KEG).result("brew", &args)
+        self.0.programs().run_env("brew", &args, &KEEP_KEG).result("brew", &args)
     }
 
     /// Installs or upgrades `formula` to `version` (a tag such as `v0.1.1`);
@@ -53,7 +53,7 @@ impl Brew<'_> {
         let (mut waited, mut locked) = (0, None);
         for wait in TAP_WAITS {
             if wait > 0 {
-                self.0.run("sleep", &[&wait.to_string()]);
+                self.0.clock().wait(wait * 1000);
                 waited += wait;
             }
             let said = match upgrade() {
@@ -101,7 +101,7 @@ impl Brew<'_> {
     pub fn newest(&self, formulae: &[&str]) -> bool {
         // It fails when one is outdated; one not installed is not.
         let outdated = [&["outdated", "--quiet"], formulae].concat();
-        self.0.run_within("brew", &outdated, OUTDATED_LIMIT).is_some_and(|said| said.ok)
+        self.0.programs().run_within("brew", &outdated, OUTDATED_LIMIT).is_some_and(|said| said.ok)
             && formulae.iter().all(|f| self.installed(f))
     }
 
@@ -247,12 +247,13 @@ impl Brew<'_> {
     /// `formula`: nothing when it finds none.
     fn holder(&self, formula: &str) -> String {
         let name = formula.rsplit('/').next().unwrap_or(formula);
-        let ps = self.0.run("ps", &["-Ao", "pid=,command="]);
-        ps.out
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.contains("brew") && l.split_whitespace().any(|w| w.rsplit('/').next() == Some(name)))
-            .map(|l| format!("; held by {l}"))
+        self.0
+            .processes()
+            .into_iter()
+            .filter(|p| {
+                p.command.contains("brew") && p.command.split_whitespace().any(|w| w.rsplit('/').next() == Some(name))
+            })
+            .map(|p| format!("; held by {} {}", p.pid, p.command))
             .collect()
     }
 

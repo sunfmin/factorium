@@ -1,6 +1,7 @@
 //! The watch: its session, its look, episodes and rounds, its report, and
 //! what it does with its commands.
 
+use factorium::host::Clock;
 use factorium_harness::RULES;
 use serde_json::json;
 
@@ -315,26 +316,29 @@ async fn a_tell_its_session_takes_just_after_the_delivery_is_submitted_and_one_n
         let handle = wk["terminal"].as_str().unwrap();
         // Idle, and the backend sees no turn start.
         w.set_busy(handle, false, true);
-        if takes {
-            // The row lands while factorium waits, after the delivery.
-            let (run, now) = (w.run_of(handle), (w.app_now() / 1000) as u64);
-            *w.host.while_sleeping.lock().unwrap() = Some(Box::new(move || {
-                run.took("factorium (the watch): look at the FIFO", now);
-            }));
-        }
-        let sleeps = || w.host.ran.lock().unwrap().iter().filter(|r| *r == "sleep 1").count();
-        let before = sleeps();
+        let before = w.app_now();
+        let run = w.run_of(handle);
+        w.clock.on_wait(move |clock, until| {
+            assert_eq!(clock.asleep(), 1);
+            if takes {
+                // The row lands during the first wait, after the delivery.
+                run.took("factorium (the watch): look at the FIFO", (before / 1000) as u64);
+                clock.advance(until - clock.now());
+            } else if clock.now() == before {
+                // Pass several polls at once, leaving just one millisecond of grace.
+                clock.advance(9_999);
+            } else {
+                clock.advance(until - clock.now());
+            }
+        });
         let delivery = w.app.watch_tell(id(&wk), "look at the FIFO", false).await.unwrap()["delivery"].clone();
-        let slept = sleeps() - before;
         let status = worker(&w.app).await["status"].clone();
         if takes {
-            assert_eq!((delivery, slept, status), (json!("submitted"), 1, json!("working")), "read again once written");
+            assert_eq!(w.app_now() - before, 1000);
+            assert_eq!((delivery, status), (json!("submitted"), json!("working")), "read again once written");
         } else {
-            assert_eq!(
-                (delivery, slept, status),
-                (json!("missed"), 10, json!("waiting")),
-                "the grace, whatever the backend"
-            );
+            assert_eq!(w.app_now() - before, 10_000);
+            assert_eq!((delivery, status), (json!("missed"), json!("waiting")), "the grace, whatever the backend");
         }
     }
 }
@@ -350,11 +354,14 @@ async fn a_tell_missed_by_a_worker_that_ended_meanwhile_is_answered_missed() {
     w.tick().await;
     let wk = worker(&w.app).await;
     w.set_busy(wk["terminal"].as_str().unwrap(), false, true);
-    let (db, host) = (w.db.clone(), w.host.clone());
-    *w.host.while_sleeping.lock().unwrap() = Some(Box::new(move || {
-        let closed = crate::fixture::another(&db, &host, |app| async move { app.issue_close("web", 1, "done").await });
+    let (db, host) = (w.db.clone(), std::sync::Arc::downgrade(&w.host));
+    w.clock.on_wait(move |clock, _| {
+        let closed = crate::fixture::another(&db, &host.upgrade().unwrap(), |app| async move {
+            app.issue_close("web", 1, "done").await
+        });
         closed.unwrap().unwrap();
-    }));
+        clock.advance(10_000);
+    });
     let told = w.app.watch_tell(id(&wk), "look at the FIFO", false).await.unwrap();
     assert_eq!((told["delivery"].clone(), w.workers().await.len()), (json!("missed"), 0), "{told}");
 }
@@ -403,6 +410,7 @@ async fn a_tell_claude_code_takes_into_its_running_turn_is_submitted_and_one_ano
         std::fs::write(&file, lines.join("\n") + "\n").unwrap();
         let now = std::time::UNIX_EPOCH + std::time::Duration::from_millis(w.app_now() as u64);
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(now).unwrap();
+        w.pass_waits();
         let delivery = w.app.watch_tell(id(&wk), "look at the FIFO", false).await.unwrap()["delivery"].clone();
         let status = worker(&w.app).await["status"].clone();
         if taken {

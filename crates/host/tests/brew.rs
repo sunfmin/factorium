@@ -2,23 +2,64 @@
 //! formula's lock is waited for, and named once it outlasts the bound
 //! (factorium#173).
 
-use std::sync::Mutex;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use factorium_host::brew::Brew;
 use factorium_host::shell::{Programs, Said};
+use factorium_host::{Brew, Clock, Host, ManualClock, Proc, Reading};
+
+struct TestHost<'a> {
+    programs: &'a dyn Programs,
+    clock: Arc<ManualClock>,
+    processes: Vec<Proc>,
+}
+
+impl<'a> TestHost<'a> {
+    fn new(programs: &'a dyn Programs) -> Self {
+        let clock = Arc::new(ManualClock::new(0));
+        clock.on_wait(|clock, until| clock.advance(until - clock.now()));
+        Self { programs, clock, processes: vec![] }
+    }
+}
+
+impl Host for TestHost<'_> {
+    fn programs(&self) -> &dyn Programs {
+        self.programs
+    }
+    fn processes(&self) -> Vec<Proc> {
+        self.processes.clone()
+    }
+    fn clock(&self) -> Arc<dyn Clock> {
+        self.clock.clone()
+    }
+    fn reading(&self) -> Reading {
+        unreachable!()
+    }
+    fn alive(&self, _: u32) -> bool {
+        unreachable!()
+    }
+    fn home(&self) -> PathBuf {
+        unreachable!()
+    }
+    fn utc_offset(&self, _: i64) -> i64 {
+        unreachable!()
+    }
+    fn path(&self) -> Vec<PathBuf> {
+        unreachable!()
+    }
+}
 
 /// Homebrew with web 0.0.9 installed, whose install and upgrade answer
 /// `upgrade` until it says `None`: then web is at 0.1.0.
 struct Scripted {
     upgrade: Mutex<Vec<Option<&'static str>>>,
     installed: Mutex<&'static str>,
-    ps: &'static str,
     ran: Mutex<Vec<String>>,
 }
 
 impl Scripted {
-    fn new(upgrade: Vec<Option<&'static str>>, ps: &'static str) -> Self {
-        Scripted { upgrade: Mutex::new(upgrade), installed: Mutex::new("0.0.9"), ps, ran: Mutex::default() }
+    fn new(upgrade: Vec<Option<&'static str>>) -> Self {
+        Scripted { upgrade: Mutex::new(upgrade), installed: Mutex::new("0.0.9"), ran: Mutex::default() }
     }
     fn upgrades(&self) -> usize {
         self.ran.lock().unwrap().iter().filter(|r| *r == "brew upgrade web").count()
@@ -42,7 +83,6 @@ impl Programs for Scripted {
                 }
             }
             ("brew", ["list", "--versions", _]) => ok(format!("web {}\n", self.installed.lock().unwrap())),
-            ("ps", _) => ok(self.ps.into()),
             _ => ok(String::new()),
         }
     }
@@ -52,24 +92,33 @@ const LOCKED: &str = "Error: A `brew upgrade web` process has already locked /h/
 
 #[test]
 fn a_lock_freed_within_the_bound_is_waited_for() {
-    let brew = Scripted::new(vec![Some(LOCKED), None], "");
-    assert!(Brew(&brew).upgrade("tap/web", "v0.1.0").is_ok());
+    let brew = Scripted::new(vec![Some(LOCKED), None]);
+    assert!(Brew(&TestHost::new(&brew)).upgrade("tap/web", "v0.1.0").is_ok());
 }
 
 #[test]
 fn an_error_other_than_a_lock_fails_at_once() {
-    let brew = Scripted::new(vec![Some("Error: SHA256 mismatch")], "");
-    let why = Brew(&brew).upgrade("web", "v0.1.0").unwrap_err();
+    let brew = Scripted::new(vec![Some("Error: SHA256 mismatch")]);
+    let why = Brew(&TestHost::new(&brew)).upgrade("web", "v0.1.0").unwrap_err();
     assert!(why.contains("SHA256 mismatch") && !why.contains("still locked"), "{why}");
     assert_eq!(brew.upgrades(), 1, "not waited for as a lock");
 }
 
 #[test]
 fn a_lock_held_past_the_bound_names_brews_processes_on_the_formula() {
-    let ps =
-        "  1 /usr/sbin/sshd\n 42 /h/ruby brew.rb upgrade sunfmin/tap/web\n 43 vim web\n 44 /h/bin/brew upgrade api\n";
-    let brew = Scripted::new(vec![Some(LOCKED)], ps);
-    let why = Brew(&brew).upgrade("sunfmin/tap/web", "v0.1.0").unwrap_err();
+    let brew = Scripted::new(vec![Some(LOCKED)]);
+    let mut host = TestHost::new(&brew);
+    host.processes = [
+        (1, "/usr/sbin/sshd"),
+        (42, "/h/ruby brew.rb upgrade sunfmin/tap/web"),
+        (43, "vim web"),
+        (44, "/h/bin/brew upgrade api"),
+    ]
+    .into_iter()
+    .map(|(pid, command)| Proc { pid, command: command.into(), ..Proc::default() })
+    .collect();
+    let why = Brew(&host).upgrade("sunfmin/tap/web", "v0.1.0").unwrap_err();
+    assert_eq!(host.clock.now(), 90_000);
     assert!(why.contains("still locked after 90s"), "{why}");
     assert!(why.ends_with("; held by 42 /h/ruby brew.rb upgrade sunfmin/tap/web)"), "only brew on web: {why}");
 }
@@ -121,7 +170,7 @@ impl Programs for Stale {
 #[test]
 fn the_v0_1_81_cut_relinks_path_onto_its_keg() {
     let brew = Stale::new("relinks", true);
-    Brew(&brew).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap();
+    Brew(&TestHost::new(&brew)).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap();
     let links = brew.ran.lock().unwrap().iter().filter(|r| r.starts_with("brew link")).count();
     assert_eq!(links, 1, "relinked once");
     let on_path = brew.root.join("bin/factorium").canonicalize().unwrap();
@@ -131,7 +180,7 @@ fn the_v0_1_81_cut_relinks_path_onto_its_keg() {
 #[test]
 fn the_v0_1_81_cut_fails_naming_the_link_relinking_leaves_stale() {
     let brew = Stale::new("stays", false);
-    let why = Brew(&brew).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap_err();
+    let why = Brew(&TestHost::new(&brew)).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap_err();
     let link = brew.root.join("bin/factorium");
     let named = format!("`{}` points to `../Cellar/factorium/0.1.80_1/bin/factorium`", link.display());
     assert!(why.contains(&named) && why.contains("brew link --overwrite sunfmin/tap/factorium"), "{why}");
@@ -142,10 +191,10 @@ fn a_path_entry_missing_or_not_a_link_is_named_as_such() {
     let brew = Stale::new("missing", false);
     let link = brew.root.join("bin/factorium");
     std::fs::remove_file(&link).unwrap();
-    let why = Brew(&brew).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap_err();
+    let why = Brew(&TestHost::new(&brew)).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap_err();
     assert!(why.contains(&format!("`{}` is missing", link.display())), "{why}");
     std::fs::write(&link, "#!/bin/sh\n").unwrap();
-    let why = Brew(&brew).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap_err();
+    let why = Brew(&TestHost::new(&brew)).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap_err();
     assert!(why.contains(&format!("`{}` is not a link", link.display())), "{why}");
 }
 
@@ -174,7 +223,7 @@ fn two_kegs(name: &str) -> (Stale, std::path::PathBuf) {
 #[test]
 fn a_refused_version_is_linked_back_to_the_keg_before_as_brew_links() {
     let (brew, old) = two_kegs("back");
-    Brew(&brew).link_back(&old).unwrap();
+    Brew(&TestHost::new(&brew)).link_back(&old).unwrap();
     let root = &brew.root;
     for (link, to) in [
         ("opt/factorium", "../Cellar/factorium/0.1.176"),
@@ -191,12 +240,14 @@ fn a_refused_version_is_linked_back_to_the_keg_before_as_brew_links() {
 fn the_kegs_before_go_only_once_the_link_names_the_keg_kept() {
     let (brew, old) = two_kegs("prune");
     let new = brew.root.join("Cellar/factorium/0.1.177").canonicalize().unwrap();
-    Brew(&brew).prune(&old).unwrap();
+    let host = TestHost::new(&brew);
+    let brew = Brew(&host);
+    brew.prune(&old).unwrap();
     assert!(old.exists() && new.exists(), "the link names another");
-    Brew(&brew).link_back(&old).unwrap();
-    Brew(&brew).prune(&old).unwrap();
+    brew.link_back(&old).unwrap();
+    brew.prune(&old).unwrap();
     assert!(old.exists() && new.exists(), "a newer keg, refused, stays");
-    Brew(&brew).link_back(&new).unwrap();
-    Brew(&brew).prune(&new).unwrap();
+    brew.link_back(&new).unwrap();
+    brew.prune(&new).unwrap();
     assert!(!old.exists() && new.exists());
 }
