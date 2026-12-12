@@ -82,4 +82,13 @@ fi
 # The tests run once, instrumented, under slimfit (docs/adr/0032). What
 # `slimfit check` holds is slimfit's, test time among it (`test_seconds`,
 # the tests' CPU time): `slimfit check --help`, `slimfit help mutants-scope`.
-slimfit check
+# On red, each failing test's output (nextest's status line to the next
+# one's) goes to the gate's log: the test log is in the gate's work dir,
+# which a promotion removes, so its panic would say which wait failed nowhere.
+slimfit check || {
+    rc=$?
+    awk '/^ *[A-Z][A-Z0-9 ]* \[ *[0-9.]+s\]/ { on = $1 != "PASS" && $1 != "SLOW" && $1 != "SKIP" }
+        /^─|^  Cancelling/ { on = 0 }
+        on' .slimfit/out/rust/test.log >&2 2>/dev/null || true
+    exit "$rc"
+}

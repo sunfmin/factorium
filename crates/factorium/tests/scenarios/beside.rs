@@ -155,14 +155,18 @@ fn push_ends_within_its_tick(w: &mut World, gates: &Path) {
         let next = gates.lines().nth(*pushed).filter(|d| !Path::new(d).exists());
         if std::thread::current().id() == tick && next.is_some() {
             let start = std::time::Instant::now();
-            let within = || assert!(start.elapsed() < STUCK, "the push of main is named and ends");
+            // A look, then a sleep: a spin's looks grow with how long a loaded host holds the push.
+            let within = || {
+                assert!(start.elapsed() < STUCK, "the push of main is named and ends");
+                std::thread::sleep(LOOK);
+            };
             let push = loop {
                 match std::fs::read_to_string(&pid) {
-                    Ok(p) => break p.trim().to_string(),
+                    Ok(p) => break p,
                     Err(_) => within(),
                 }
             };
-            while std::process::Command::new("kill").args(["-0", &push]).status().unwrap().success() {
+            while pushes(&push) {
                 within();
             }
             std::fs::remove_file(&pid).unwrap();
@@ -171,14 +175,23 @@ fn push_ends_within_its_tick(w: &mut World, gates: &Path) {
     });
 }
 
-/// A `pre-receive` hook writing to `pid` the pid of the `git push` that updates main: the one
-/// whose command line pushes the commit main is to take.
+/// Whether the push `named` (its pid and the commit it gives main, as [`push_of_main`] writes
+/// them) runs: the process of that pid pushing that commit, not any process of that pid, which a
+/// busy host may give another once the push exited.
+fn pushes(named: &str) -> bool {
+    let Some((pid, new)) = named.trim().split_once(' ') else { return false };
+    let ps = std::process::Command::new("ps").args(["-p", pid, "-o", "args="]).output().unwrap();
+    String::from_utf8_lossy(&ps.stdout).contains(&format!("{new}:refs/heads/main"))
+}
+
+/// A `pre-receive` hook writing to `pid` the pid of the `git push` that updates main, the one
+/// whose command line pushes the commit main is to take, then that commit.
 fn push_of_main(pid: &Path) -> String {
     let pid = pid.display();
     format!(
         "#!/bin/sh\nnew=$(grep ' refs/heads/main$' | cut -d' ' -f2)\n[ -n \"$new\" ] || exit 0\n\
          ps -axo pid=,args= | grep -F -- 'push --quiet' | grep -F \"$new:refs/heads/main\" | \
-         awk '{{print $1; exit}}' > {pid}.new\nmv {pid}.new {pid}\n"
+         awk -v new=\"$new\" '{{print $1, new; exit}}' > {pid}.new\nmv {pid}.new {pid}\n"
     )
 }
 
