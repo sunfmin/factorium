@@ -1,16 +1,16 @@
 //! The watch as the app runs it: the look, the rounds sent to the watch's
 //! session, and the watch's own commands.
 
-use factorium_domain::doctor;
 use factorium_domain::issue::{Author, Issue};
 use factorium_domain::outbox::{Outcome, Sender};
 use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::tracker;
-use factorium_domain::watch::{self, FileReport, Filed, Look, LookNow, StartWatch, Watches, watch_id};
+use factorium_domain::watch::{self, FileReport, Filed, Found, Look, LookNow, StartWatch, Watches, watch_id};
 use factorium_domain::worker::{self as w, Status};
 use factum::{Uuid, Value};
 use serde_json::json;
 
+use crate::doctor::Audience;
 use crate::life::{End, brief_head};
 use crate::session::{Opened, Role};
 use crate::{Answer, App, Live, Refusal, Want};
@@ -84,7 +84,8 @@ impl App {
     /// Looks now: findings to episodes, a round if none runs.
     pub async fn look(&self, settings: &Settings) -> Answer {
         let before = self.state::<Watches>(watch_id()).await?;
-        let found = doctor::findings(&self.seen(&self.load().await?).await?, settings, self.now());
+        let mut found = Vec::new();
+        self.diagnose(Audience::Watch { settings, findings: &mut found }).await?;
         let terminal = self.ensure_watch(&before).await?;
         let started = self.state::<Watches>(watch_id()).await?;
         let session = match (&terminal, self.watch_session(&started)) {
@@ -302,5 +303,67 @@ impl App {
         );
         let d = self.tell(&live.session, Sender::Body, &text, false).await?;
         Ok(Some((d.word(), d.why().map(str::to_string))))
+    }
+}
+
+impl App {
+    /// A refused done has its own episode, ahead of all ordinary waits,
+    /// even when the worker is parked or waiting on a limit.
+    pub(crate) async fn waiting_findings(&self, f: &mut Vec<Found>, view: Option<&mut Value>) -> Answer<()> {
+        let (mut parked, mut limited, mut ordinary) = (Vec::new(), Vec::new(), Vec::new());
+        for row in self.rows(tracker::workers(Some(Status::Waiting), false)).await? {
+            let id = row.worker;
+            let issue = format!("{}#{}", row.checkout, row.number);
+            let wk = self.state::<w::Workers>(id).await?;
+            let on = self.issue(&row.checkout, row.number).await?;
+            let why = row.state.why.unwrap_or_default();
+            let mut waits = Vec::new();
+            if wk.parked {
+                for wait in self.blockers(&on).await?.into_iter().filter(|w| w.met.is_none()) {
+                    waits.push(json!({"on": wait.on, "why": wait.why}));
+                }
+            }
+            let until = wk.waits_on_limit().map(|l| l.until);
+            if view.is_some() {
+                if !waits.is_empty() {
+                    parked.push(json!({"worker": id, "issue": issue, "why": why, "waits_for": waits}));
+                }
+                if let Some(until) = until {
+                    limited.push(json!({"worker": id, "issue": issue, "why": why, "until": until}));
+                }
+            }
+            let heard = on.heard_since(row.state.since).map(|n| n.text.clone()).collect();
+            if wk.done_refused.is_some() {
+                f.push(Found {
+                    key: format!("worker:{id}:done"),
+                    what: format!(
+                        "worker {id} on {issue} ran `factorium worker done` while it waited, refused: it says its work \
+                         is committed. It waits because: {why}"
+                    ),
+                    fix: "read its worktree and the comments on its issue; if its work is done, `factorium watch restart` \
+                          it (then it runs done again), else restart it told what is left, or leave its issue to a person \
+                          (`issue wait-for-human`)"
+                        .into(),
+                    heard,
+                    quiet: false,
+                });
+            } else if waits.is_empty() && until.is_none() {
+                ordinary.push(Found {
+                    key: format!("worker:{id}"),
+                    what: format!("worker {id} on {issue} waits: {why}"),
+                    fix: "read its terminal and worktree and the comments on its issue; fix what stops it, then \
+                          `factorium watch restart` or `tell` it, or leave its issue to a person (`issue wait-for-human`)"
+                        .into(),
+                    heard,
+                    quiet: false,
+                });
+            }
+        }
+        f.extend(ordinary);
+        if let Some(v) = view {
+            v["parked"] = Value::Array(parked);
+            v["limited"] = Value::Array(limited);
+        }
+        Ok(())
     }
 }

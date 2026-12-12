@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 
 use factorium_domain::daemon::{Daemons, daemon_id};
-use factorium_domain::settings::{Setting, Settings};
+use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::start::Reading;
 use factorium_domain::start::{self, Kind, Reason, Until, Verdicts};
 use factorium_domain::tracker::{self, WorkerRow};
-use factorium_domain::watch::{Held, NoteAdmission};
+use factorium_domain::watch::{Found, Held, NoteAdmission, Watch};
 use factum::Value;
 use serde_json::json;
 
@@ -137,5 +137,21 @@ impl App {
             issues.push((w.checkout.as_str(), self.issue(&w.checkout, w.number).await?.waits));
         }
         Ok(start::Live::of(issues.iter().map(|(c, waits)| (*c, waits.as_slice()))))
+    }
+}
+
+impl App {
+    pub(crate) fn admission_finding(&self, w: &Watch, s: &Settings) -> Option<Found> {
+        let (since, why) = w.held.as_ref()?;
+        let now = self.now();
+        if now - since < s.ms(Time::HeldFor) {
+            return None;
+        }
+        let kind = w.held_kind.map_or("admission".into(), |k| k.name());
+        Some(Found::new(
+            format!("held:{kind}"),
+            format!("admission held for {} min: {why}", (now - since) / 60_000),
+            "find what holds the resource: a hot process, a full disk; free it",
+        ))
     }
 }

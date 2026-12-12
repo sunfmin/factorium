@@ -190,9 +190,18 @@ async fn past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_goes_on_
         assert_eq!(w.remote_tip("web", "main"), main, "{how}");
         if how == "past the bound" {
             assert!(t.started.is_some(), "its worker started: {t:?}");
+            // The promotion is overdue before the mutants wait ends. The same
+            // deadline removes the wait from doctor and makes the stall visible.
+            w.app.settings_set(Some("promotion_bound"), Some(1200)).await.unwrap();
             w.advance(29);
             assert!(w.tick().await.lines.is_empty(), "within mutants_bound it waits");
+            let before = w.doctor().await;
+            assert_eq!(before["mutants"][0]["left_s"], 60);
+            assert!(!crate::fixture::finding_keys(&before).iter().any(|k| k == "unpromoted:web"));
             w.advance(1);
+            let due = w.doctor().await;
+            assert_eq!(due["mutants"], json!([]));
+            assert!(crate::fixture::finding_keys(&due).iter().any(|k| k == "unpromoted:web"));
         }
         let t = w.tick().await;
         assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{how}: {:?}", t.lines);

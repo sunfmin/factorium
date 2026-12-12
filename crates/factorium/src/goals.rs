@@ -84,20 +84,26 @@ impl App {
     pub async fn goal_show(&self, goal: u64) -> Answer {
         let goals = self.goals().await?;
         let g = goals.get(goal).map_err(factum::Error::Rejected)?;
-        Ok(json!(self.standing(goal, g).await?))
+        Ok(json!(self.standing(goal, g, &self.settings().await?).await?))
     }
 
     /// `goal list`: a line for each open goal; with `all`, each done or dropped too.
     pub async fn goal_list(&self, all: bool) -> Answer {
-        Ok(json!(App::goals_view(&self.standings(all).await?)))
+        Ok(json!(App::goals_view(&self.standings(all, &self.settings().await?).await?)))
+    }
+
+    pub(crate) async fn goal_findings(&self, s: &Settings, f: &mut Vec<watch::Found>) -> Answer<Vec<Standing>> {
+        let goals = self.standings(false, s).await?;
+        f.extend(goals.iter().filter_map(Standing::finding));
+        Ok(goals)
     }
 
     /// Every open goal as it stands; with `all`, each done or dropped too.
-    pub(crate) async fn standings(&self, all: bool) -> Answer<Vec<Standing>> {
+    async fn standings(&self, all: bool, s: &Settings) -> Answer<Vec<Standing>> {
         let goals = self.goals().await?;
         let listed = goals.all.iter().filter(|(_, g)| all || g.kept.dropped.is_none());
         let roots = listed.clone().flat_map(|(_, g)| g.parts.iter().map(|p| p.issue.clone())).collect();
-        let facts = self.goal_facts(roots).await?;
+        let facts = self.goal_facts(roots, s).await?;
         Ok(listed.map(|(n, g)| g.read(*n, &facts)).filter(|g| all || g.state == State::Open).collect())
     }
 
@@ -158,14 +164,14 @@ impl App {
     }
 
     /// Goal `n` as it stands now, read from its issues and every one they wait for.
-    async fn standing(&self, n: u64, g: &Goal) -> Answer<Standing> {
-        let facts = self.goal_facts(g.parts.iter().map(|p| p.issue.clone()).collect()).await?;
+    async fn standing(&self, n: u64, g: &Goal, s: &Settings) -> Answer<Standing> {
+        let facts = self.goal_facts(g.parts.iter().map(|p| p.issue.clone()).collect(), s).await?;
         Ok(g.read(n, &facts))
     }
 
     /// One snapshot for this read. Goals on the same checkout share its line,
     /// recent landing history and any issues they both wait for.
-    async fn goal_facts(&self, mut unread: Vec<IssueRef>) -> Answer<Facts> {
+    async fn goal_facts(&self, mut unread: Vec<IssueRef>, s: &Settings) -> Answer<Facts> {
         let mut facts = Facts { now: self.now(), ..Facts::default() };
         if unread.is_empty() {
             return Ok(facts);
@@ -181,7 +187,7 @@ impl App {
                 continue;
             }
             if !lines.contains_key(&at.checkout) {
-                lines.insert(at.checkout.clone(), self.cutting(&at.checkout).await?);
+                lines.insert(at.checkout.clone(), self.cutting(&at.checkout, s).await?);
             }
             let stand = self.stand(&i, &lines[&at.checkout], &queue).await?;
             let done = matches!(stand, Stand::Closed { .. });
@@ -199,12 +205,12 @@ impl App {
 
     /// An outstanding landing stays outstanding until the base is known
     /// to require no cut, or the cut has been installed.
-    async fn cutting(&self, checkout: &str) -> Answer<Cutting> {
+    async fn cutting(&self, checkout: &str, s: &Settings) -> Answer<Cutting> {
         let line = self.state::<Lines>(line_id(checkout)).await?;
         let declared =
             self.checkout(checkout).await.and_then(|c| crate::declared_at(&self.host.git(&c.path), &c.fetched_base()));
         let (cuts, never) = match declared {
-            Ok(d) => (d.cut.is_some(), line.no_cut(self.settings().await?.ms(Time::CutRetry))),
+            Ok(d) => (d.cut.is_some(), line.no_cut(s.ms(Time::CutRetry))),
             Err(e) if e.of_store() => return Err(e),
             Err(e) => (true, Some(format!("cannot verify the cut of {checkout}: {e}"))),
         };
@@ -308,7 +314,7 @@ impl App {
             if !check_done && stuck.is_none() {
                 continue;
             }
-            let goal = self.standing(*n, g).await?;
+            let goal = self.standing(*n, g, settings).await?;
             if check_done && goal.state == State::Done {
                 let took = self.goal_took(g).await?;
                 due.push((done, Notice::Goal(goal.told_done(took))));
