@@ -95,6 +95,16 @@ async fn a_goal_over_two_checkouts_is_done_once_its_cuts_are_installed_and_told_
     assert_eq!(show(&w).await["state"], "open", "every issue landed, api's cut not made");
     assert!(cards(&w).is_empty(), "{:?}", cards(&w));
 
+    // The last landing still needs a cut even when git cannot read its declaration.
+    let repo = w.dir.join("repos/api");
+    let away = w.dir.join("unavailable");
+    std::fs::rename(&repo, &away).unwrap();
+    let missing = show(&w).await;
+    std::fs::rename(&away, &repo).unwrap();
+    assert_eq!(missing["state"], "open", "{missing}");
+    assert_eq!(issues(&missing["stuck"]), ["api#1"]);
+    assert_eq!(show(&w).await["state"], "open");
+
     w.advance(60);
     w.run().promote("api").await.unwrap();
     w.run().cut("api").await.unwrap();

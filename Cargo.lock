@@ -231,6 +231,7 @@ name = "factorium-harness"
 version = "0.1.0"
 dependencies = [
  "gethostname",
+ "jiff",
  "ruzstd",
  "serde",
  "serde_json",

@@ -168,6 +168,32 @@ fn a_pi_turn_ends_at_a_reply_that_stops_or_errs_not_at_a_tool_call() {
     let _ = std::fs::remove_dir_all(&kept);
 }
 
+#[test]
+fn a_pi_turn_takes_only_valid_utc_timestamps() {
+    let pi = Harness::read("pi").unwrap();
+    let kept = scratch("pi-stamps");
+    let home = pi.home(&kept, None, &kept);
+    pi.write_session(&home, &run("/w", "brief"), false, 1_800_000_000).unwrap();
+    let file = only_file(&kept);
+    let mut session = std::fs::read_to_string(&file).unwrap();
+    let mut since = 1_800_000_000;
+    for (stamp, accepted) in [
+        ("2027-01-15T08:00:01.123456789012+00:00", Some(1_800_000_001)),
+        ("2027-02-31T00:00:00Z", None),
+        ("2027-01-15T08:00:0éZ", None),
+        ("2027-01-15T08:01Z", None),
+        ("2027-01-15T08:02:00+09:00", None),
+        ("2027-01-15T08:00:60-00:00", Some(1_800_000_060)),
+    ] {
+        let event = serde_json::json!({"type":"message","timestamp":stamp,"message":{"role":"user"}});
+        session.push_str(&format!("{event}\n"));
+        std::fs::write(&file, &session).unwrap();
+        since = accepted.unwrap_or(since);
+        assert_eq!(pi.turn(&home, &handed("/w", "brief")), Some(Turn::Open { since }), "{stamp}");
+    }
+    let _ = std::fs::remove_dir_all(kept);
+}
+
 /// The one session file a stand-in wrote under `root`.
 fn written(root: &std::path::Path) -> std::path::PathBuf {
     let mut found = Vec::new();

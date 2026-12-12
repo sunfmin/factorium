@@ -334,7 +334,7 @@ impl factum::Clock for HostClock {
 
 /// What the repo `git` declares at `rev` (`factorium.toml`); none there, the defaults.
 fn declared_at(git: &Git, rev: &str) -> Answer<Declared> {
-    let text = git.shown(rev, declared::FILE);
+    let text = git.file_at(rev, declared::FILE).map_err(fail("git"))?;
     declared::read(text.as_deref()).map_err(fail("bad_declaration"))
 }
 

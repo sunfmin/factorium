@@ -185,15 +185,17 @@ impl App {
         Ok(g.read(n, &facts))
     }
 
-    /// `checkout`'s line, and whether its base, as last fetched, declares a
-    /// cut: one off the list, or whose declaration does not read, makes none.
+    /// An outstanding landing stays outstanding until the base is known
+    /// to require no cut, or the cut has been installed.
     async fn cutting(&self, checkout: &str) -> Answer<Cutting> {
         let line = self.state::<Lines>(line_id(checkout)).await?;
-        let cuts = match self.checkout(checkout).await {
-            Ok(c) => crate::declared_at(&self.host.git(&c.path), &c.fetched_base()).is_ok_and(|d| d.cut.is_some()),
-            Err(_) => false,
+        let declared =
+            self.checkout(checkout).await.and_then(|c| crate::declared_at(&self.host.git(&c.path), &c.fetched_base()));
+        let (cuts, never) = match declared {
+            Ok(d) => (d.cut.is_some(), line.no_cut(self.settings().await?.ms(Time::CutRetry))),
+            Err(e) if e.of_store() => return Err(e),
+            Err(e) => (true, Some(format!("cannot verify the cut of {checkout}: {e}"))),
         };
-        let never = line.no_cut(self.settings().await?.ms(Time::CutRetry));
         Ok(Cutting { line, cuts, never })
     }
 
