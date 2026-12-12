@@ -19,7 +19,7 @@ use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use factorium_domain::tracker::{self, WorkerRow};
-use factorium_domain::worker::{Of, Status as WorkerStatus, Unpark, Workers};
+use factorium_domain::worker::{Behind, Of, Status as WorkerStatus, Unpark, Waiting, Workers};
 use factum::Value;
 use serde::Serialize;
 use serde_json::json;
@@ -443,22 +443,18 @@ impl App {
         let mut resumed = Vec::new();
         for w in live {
             let wk = self.state::<Workers>(w.worker).await?;
-            let idle = match wk.status {
-                WorkerStatus::Waiting => true,
-                WorkerStatus::Working => wk.declared.is_some() || (wk.parked && self.at_prompt(w.worker).await?),
-                _ => false,
-            };
-            if !idle {
-                continue;
-            }
-            let text = match wk.waits_on_limit() {
+            let text = match wk.wait {
                 // Its engine's limit reset: what was held for it is typed first.
-                Some(limit) if limit.until <= self.now() => {
+                Waiting::Limited { until } if until <= self.now() => {
                     "Your engine's limit reset. Pick up your issue where you left it.".to_string()
                 }
-                Some(_) => continue,
-                None if !wk.parked => continue,
-                None => {
+                Waiting::Limited { .. } | Waiting::None | Waiting::Watch | Waiting::Declared(_) => continue,
+                Waiting::Parked(Behind::Active)
+                    if wk.status != WorkerStatus::Working || !self.at_prompt(w.worker).await? =>
+                {
+                    continue;
+                }
+                Waiting::Parked(_) => {
                     let met: Option<Vec<String>> = (self.blockers(&self.issue(&w.checkout, w.number).await?).await?)
                         .into_iter()
                         .map(|w| Some(format!("{} ({})", w.on, w.met?)))

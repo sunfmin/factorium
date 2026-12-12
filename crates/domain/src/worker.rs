@@ -9,6 +9,7 @@ use factum_core::{Aggregate, Rejection, Uuid};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+use crate::outbox::Sender;
 use crate::{command, no, only};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,7 +92,7 @@ impl RoleRead {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, remote = "Self")]
 pub struct Worker {
     pub started: Option<Started>,
     pub status: Status,
@@ -120,18 +121,12 @@ pub struct Worker {
     /// When what last held its silence clock let go, in ms: its silence
     /// counts from no earlier.
     pub freed_at: Option<i64>,
-    /// Its issue was blocked: the watch parked it behind what its issue
-    /// waits for, and once it is idle (waiting, in a wait it declared, or
-    /// at its prompt, its turn ended) it goes back to work as soon as all of that is met; or, waiting, its
-    /// engine is at its limit, and it goes back at the reset.
-    pub parked: bool,
+    #[serde(skip)]
+    pub wait: Waiting,
     /// The tokens its session spent, as its session files said once it
     /// ended; `None`: not recorded (its harness's files do not say, or it
     /// is live).
     pub spent: Option<Tokens>,
-    /// The wait on a long command of its own it declared, while its status
-    /// stays as it was then: no silence is found in it before its bound.
-    pub declared: Option<Declared>,
     /// The last limit its engine was seen at: kept past its reset, so the
     /// same words read again are not a new one.
     pub limit: Option<Limit>,
@@ -175,12 +170,123 @@ impl Worker {
         let role = self.started.as_ref()?.role.as_ref()?;
         Some(self.role_told.as_ref().unwrap_or(&role.read))
     }
+}
 
-    /// The limit it waits on, parked on it since it was seen, until its
-    /// reset: no finding meanwhile.
-    pub fn waits_on_limit(&self) -> Option<&Limit> {
-        let waits = self.parked && self.status == Status::Waiting;
-        self.limit.as_ref().filter(|l| waits && l.at == self.since)
+/// What holds the worker. An issue can be blocked while its worker still
+/// works, even during a wait it declared. Unparking reveals that state.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Waiting {
+    #[default]
+    None,
+    Watch,
+    Parked(Behind),
+    Limited {
+        until: i64,
+    },
+    Declared(Declared),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Behind {
+    Active,
+    Watch,
+    Declared(Declared),
+}
+
+/// Where a word for a live worker goes. The outbox handles both immediate
+/// and held delivery, including a brief it has yet to hand over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    Session,
+    Watch,
+    Held,
+    Brief,
+}
+
+impl Waiting {
+    /// A worker that must be resumed before it can hand in.
+    pub fn suspended(&self) -> bool {
+        matches!(self, Self::Watch | Self::Parked(Behind::Watch) | Self::Limited { .. })
+    }
+
+    /// An edit is already in the rewritten brief. A worker waiting for
+    /// the watch needs no second word about it.
+    pub fn route(&self, from: Sender) -> Route {
+        match self {
+            Self::Limited { .. } => Route::Held,
+            _ if !self.suspended() => Route::Session,
+            _ if from == Sender::Body => Route::Brief,
+            _ => Route::Watch,
+        }
+    }
+
+    pub fn parked(&self) -> bool {
+        matches!(self, Self::Parked(_) | Self::Limited { .. })
+    }
+
+    pub fn declared(&self) -> Option<&Declared> {
+        match self {
+            Self::Declared(d) | Self::Parked(Behind::Declared(d)) => Some(d),
+            _ => None,
+        }
+    }
+
+    fn changed(&self, status: Status, declared: Option<Declared>) -> Self {
+        match self {
+            Self::Parked(_) => Self::behind(status, declared),
+            _ => Self::unparked(status, declared),
+        }
+    }
+
+    fn behind(status: Status, declared: Option<Declared>) -> Self {
+        Self::Parked(match declared {
+            Some(d) => Behind::Declared(d),
+            None if status == Status::Waiting => Behind::Watch,
+            None => Behind::Active,
+        })
+    }
+
+    fn unparked(status: Status, declared: Option<Declared>) -> Self {
+        match declared {
+            Some(d) => Self::Declared(d),
+            None if status == Status::Waiting => Self::Watch,
+            None => Self::None,
+        }
+    }
+}
+
+// The snapshot keeps its original fields. Only reading an old snapshot
+// needs to infer a limit from its timestamp. Events name it directly.
+impl<'de> Deserialize<'de> for Worker {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Snapshot {
+            #[serde(flatten, with = "Worker")]
+            worker: Worker,
+            #[serde(default)]
+            parked: bool,
+            declared: Option<Declared>,
+        }
+        let Snapshot { mut worker, parked, declared } = Snapshot::deserialize(d)?;
+        worker.wait = match (&worker.limit, worker.status) {
+            _ if !parked => Waiting::unparked(worker.status, declared),
+            (Some(l), Status::Waiting) if l.at == worker.since => Waiting::Limited { until: l.until },
+            _ => Waiting::behind(worker.status, declared),
+        };
+        Ok(worker)
+    }
+}
+
+impl Serialize for Worker {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Snapshot<'a> {
+            #[serde(flatten, with = "Worker")]
+            worker: &'a Worker,
+            parked: bool,
+            declared: Option<&'a Declared>,
+        }
+        Snapshot { worker: self, parked: self.wait.parked(), declared: self.wait.declared() }.serialize(s)
     }
 }
 
@@ -389,11 +495,11 @@ impl Aggregate for Workers {
     type Event = WorkerEvent;
 
     fn evolve(s: &mut Worker, event: WorkerEvent) {
-        // Parked on its engine's limit, as it stood before this event: the
-        // one park a word that sends it back ends.
-        let on_limit = s.waits_on_limit().is_some();
         if let Some(Standing { status, why, since }) = event.standing() {
-            (s.status, s.why, s.since, s.declared, s.done_refused) = (status, why, since, None, None);
+            (s.status, s.why, s.since, s.done_refused) = (status, why, since, None);
+            // A change of status ends a declared wait or a limit. Only
+            // Unpark ends a park behind the issue's waits.
+            s.wait = s.wait.changed(status, None);
         }
         match event {
             WorkerEvent::WorkerStarted(started) => s.started = Some(*started),
@@ -407,14 +513,11 @@ impl Aggregate for Workers {
             }
             WorkerEvent::WorkerLanded { commit, .. } => s.landed = Some(commit),
             WorkerEvent::WorkerWaits { .. } => (s.over_since, s.quiet) = (None, None),
-            // Parked behind its issue's waits, it stays parked: only their
-            // being met, or undone, ends that ([`Unpark`]).
-            WorkerEvent::WorkerResumed { .. } => {
-                (s.reds, s.red_tip, s.moved_reds, s.quiet) = (0, None, 0, None);
-                s.parked &= !on_limit;
+            WorkerEvent::WorkerResumed { .. } => (s.reds, s.red_tip, s.moved_reds, s.quiet) = (0, None, 0, None),
+            WorkerEvent::WorkerParked | WorkerEvent::ParkedBehind { .. } => {
+                s.wait = Waiting::behind(s.status, s.wait.declared().cloned());
             }
-            WorkerEvent::WorkerParked | WorkerEvent::ParkedBehind { .. } => s.parked = true,
-            WorkerEvent::WorkerUnparked => s.parked = false,
+            WorkerEvent::WorkerUnparked => s.wait = Waiting::unparked(s.status, s.wait.declared().cloned()),
             WorkerEvent::WentQuiet { screen, at } => s.quiet = Some((screen, at)),
             WorkerEvent::Stirred => s.quiet = None,
             WorkerEvent::WentOver { at } => s.over_since = Some(at),
@@ -422,9 +525,9 @@ impl Aggregate for Workers {
             WorkerEvent::HeavyHeld => s.heavy = true,
             WorkerEvent::HeavyFreed { at } => (s.heavy, s.freed_at) = (false, Some(at)),
             WorkerEvent::Spent(tokens) => s.spent = Some(tokens),
-            WorkerEvent::WaitDeclared(d) => s.declared = Some(d),
-            WorkerEvent::WaitEnded => s.declared = None,
-            WorkerEvent::WorkerLimited(l) => (s.limit, s.parked) = (Some(l), true),
+            WorkerEvent::WaitDeclared(d) => s.wait = s.wait.changed(s.status, Some(d)),
+            WorkerEvent::WaitEnded => s.wait = s.wait.changed(s.status, None),
+            WorkerEvent::WorkerLimited(l) => (s.wait, s.limit) = (Waiting::Limited { until: l.until }, Some(l)),
             WorkerEvent::RoleTold(read) => s.role_told = Some(read),
             WorkerEvent::DoneRefused { at } => s.done_refused = Some(at),
             WorkerEvent::CommentOwed(o) => s.owed.push(o),
@@ -641,7 +744,7 @@ on_worker!(Resume, "worker.resume", Of, |s, p, now| {
     live(s)?;
     Ok(match s.status {
         Status::Waiting => vec![WorkerEvent::WorkerResumed { at: now.0 }],
-        Status::Working if s.declared.is_some() => vec![WorkerEvent::WaitEnded],
+        Status::Working if s.wait.declared().is_some() => vec![WorkerEvent::WaitEnded],
         _ => Vec::new(),
     })
 });
@@ -652,7 +755,7 @@ on_worker!(Resume, "worker.resume", Of, |s, p, now| {
 // is met.
 on_worker!(Park, "worker.park", Because, |s, p, now| {
     let why = p.why.clone();
-    only(s.started.is_some() && s.status != Status::Ended && !s.parked, WorkerEvent::ParkedBehind { why })
+    only(s.started.is_some() && s.status != Status::Ended && !s.wait.parked(), WorkerEvent::ParkedBehind { why })
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -670,7 +773,7 @@ on_worker!(NoteMergeChecked, "worker.merge_checked", Checked, |s, p, now| {
 
 // What a parked worker's issue waited for is met, or its engine's limit
 // reset: it is no longer parked, whether or not its restart reaches it.
-on_worker!(Unpark, "worker.unpark", Of, |s, p, now| only(s.parked, WorkerEvent::WorkerUnparked));
+on_worker!(Unpark, "worker.unpark", Of, |s, p, now| only(s.wait.parked(), WorkerEvent::WorkerUnparked));
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Closed {
