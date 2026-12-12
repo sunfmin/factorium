@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "What only Orca does (its selectors, its retries, the tabs it keeps after a reboot) is `factorium-orca`'s to handle and test, not factorium's.",
+  "source": "docs/adr/0071-factorium-holds-no-orca-code.md:33",
+  "why": "It assigns Orca-only behaviour to factorium-orca, another system; factorium's own promise is that it holds no Orca code, kept elsewhere"
+}
