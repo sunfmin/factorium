@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 26799,
-      "test_lines": 28630,
-      "tests": 918,
+      "prod_lines": 26760,
+      "test_lines": 28693,
+      "tests": 920,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 16627,
+      "covered_lines": 16595,
       "uncovered_lines": 107
     }
   },
@@ -66,6 +66,13 @@
       "from": 0.0,
       "to": 1.0,
       "reason": "The surviving pick (goal.rs:570 guard back == *issue -> true in Facts::held) differs from the original only for an issue upstream of a circle of waits, where both arms tell a false cause; a test killing it would pin a false message. factorium#811 gives that case a true cause and its test kills this mutant."
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 1.0,
+      "reason": "notify_goals: a goal already told done is re-read under the mutant, but QueueNotices drops any key already queued or sent, so no notice changes; the guard only spares the reads"
     }
   ],
   "kept": [
@@ -1115,8 +1122,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 322,
-      "test_seconds": 565.815
+      "uncovered_lines": 313,
+      "test_seconds": 564.269
     }
   }
 }

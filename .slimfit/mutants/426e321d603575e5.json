@@ -1,0 +1,40 @@
+{
+  "tree": "0ae260c04f12bf97a42fa61f16a9ee38d333c179+d1fba762150c532c",
+  "picker": "codex:01a267e1-c832-7432-9aba-4aa002236368:default",
+  "author": "claude-code:170f252f-7f15-55fa-8583-f0210463df39:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/harness/src/harness/session.rs:20:30: replace || with && in parse_iso",
+        "why": "The timestamp scenario covers valid fractional digits and invalid dates and offsets, leaving a bare decimal point or a nondigit fraction untested.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:568:61: replace match guard !matches!(known.get(&back), Some(None)) with true in Facts::delay",
+        "why": "The shown two-node cycle closes directly at its caller, so a longer cycle could be mislabeled before the walk returns to the ancestor it closes on.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:180:16: delete ! in App::goal_facts",
+        "why": "The missing-repository scenario gets past issue lookup, so it may leave a storage error during issue lookup silently dropping a goal part.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:304:48: replace && with || in App::notify_goals",
+        "why": "An already announced goal can be reconsidered for a done notice, which card-count assertions may miss if notice delivery deduplicates by key.",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/life.rs:330:31: replace && with || in App::open_worker",
+        "why": "An ordinary non-urgent issue started during an open tasks window could receive a close time that start and admission assertions never inspect.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 141
+}
