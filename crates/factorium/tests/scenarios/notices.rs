@@ -379,7 +379,10 @@ async fn a_send_that_fails_is_tried_each_tick_and_past_its_bound_is_a_finding() 
     w.app.issue_add("web", "Pick", "Which?", true, &[]).await.unwrap();
     fails_then_found(&w, "notice:ask:web#1@").await;
     assert_eq!(lark_runs(&w).len(), 3, "once a tick");
-    assert!(found(&w, "notice:ask:").await[0]["what"].as_str().unwrap().contains("99992351"), "lark-cli's answer");
+    let failure = &found(&w, "notice:ask:").await[0];
+    assert!(failure["what"].as_str().unwrap().contains("99992351"), "lark-cli's answer");
+    let watch = w.app.watch_next().await.unwrap();
+    assert!(watch["episodes"][failure["key"].as_str().unwrap()].is_object(), "the watch saw the failure: {watch}");
     w.owner_set().await;
     w.tick().await;
     assert!(w.findings().await.iter().all(|f| !f["key"].as_str().unwrap().starts_with("notice:")), "sent: cleared");

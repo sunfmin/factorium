@@ -1,8 +1,9 @@
 //! The CPU's ticks, as the host's reading takes its busy share from them.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use factorium_host::reading::Ticks;
+use factorium_host::{Clock, SystemClock};
 
 #[test]
 fn no_tick_between_two_samples_is_not_read_as_idle() {
@@ -19,7 +20,9 @@ fn no_tick_between_two_samples_is_not_read_as_idle() {
 fn the_hosts_ticks_move_between_two_short_reads() {
     let mut last = Ticks::read().expect("the host's ticks");
     for pair in 0..5 {
-        std::thread::sleep(Duration::from_millis(100));
+        let start = Instant::now();
+        SystemClock.wait(100);
+        assert!(start.elapsed() >= Duration::from_millis(100), "the system clock returned early");
         let now = Ticks::read().expect("the host's ticks");
         assert!(now.busy_since(last).is_some(), "pair {pair}: no tick in 100 ms, {last:?} then {now:?}");
         last = now;
