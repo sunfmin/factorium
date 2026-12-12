@@ -1163,6 +1163,15 @@
       "function": "Machine::path",
       "hash": "0a3efac67acf6511",
       "reason": "Only the real host runs it, reading its own PATH; every scenario drives a stand-in host, so a fast test could only run it against the test process's PATH, not assert what it decides"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/fetch.rs",
+      "start": 67,
+      "end": 70,
+      "function": "App::fetch_lines (closure)",
+      "hash": "e11345bf66838768",
+      "reason": "A tick reports a panicked blocking fetch to refuse stale tips. Git runs as a real child and even a crash returns a fetch error, not a task panic. No fast App input can force the join failure."
     }
   ],
   "kept_mutants": [
