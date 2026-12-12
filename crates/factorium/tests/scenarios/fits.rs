@@ -167,6 +167,23 @@ async fn an_assignment_an_argument_or_a_redirection_naming_a_file_is_never_read_
 }
 
 #[tokio::test]
+async fn a_program_path_holding_an_equals_sign_is_run_not_read_as_an_assignment() {
+    let w = World::new();
+    web_holding(
+        &w,
+        &[
+            ("factorium.toml", GATED_BY_SCRIPT),
+            ("gate.sh", "#!/bin/sh\n./checks/mode=fast\n"),
+            ("checks/mode=fast", "#!/bin/sh\nslimfit check\n"),
+            ("slimfit.toml", "[check]\n"),
+        ],
+    )
+    .await;
+    let f = shown(&w, "slimfit").await;
+    assert_eq!((f["state"].clone(), f["in"].clone()), (json!("run"), json!("checks/mode=fast")), "{f}");
+}
+
+#[tokio::test]
 async fn left_out_fits_show_their_own_reasons_without_findings() {
     let w = World::new();
     let toml = format!(

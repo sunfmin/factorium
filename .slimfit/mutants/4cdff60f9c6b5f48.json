@@ -1,0 +1,46 @@
+{
+  "tree": "1c18966546b50038823a2919f4529bbac0f14575+b1b8e23fdf88d129",
+  "picker": "codex:01a26bf1-bbf3-73f1-a162-3093660883e2:default",
+  "author": "claude-code:a428742e-ac4e-593c-bc98-9eaa6317a525:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/worker.rs:273:43: replace match guard parked && l.at == worker.since with true in <impl Deserialize<'de> for Worker>::deserialize",
+        "why": "A restored snapshot with a stale limit or an unparked waiting worker could incorrectly resume as Limited, an edge live worker transitions may miss.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:172:9: replace OnEnded::landing -> Option<(&str, u64)> with Some((\"\", 0))",
+        "why": "Idle work would hold a restart as if it were a landing, which requires a restart while idle work is still running to expose.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:434:9: replace App::stack_pushing_from -> Option<String> with None",
+        "why": "The final landing assertions could still pass even if a tick loses the pre-push proving tip while the push is in flight.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/mutants.rs:121:26: replace match guard ok && listing.get(\"error\").is_none() with true in listed",
+        "why": "The guard can silently accept a parseable refusal as a listing, while refusal tests that emit plain text still exercise the error path.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:440:9: replace App::release_tree -> Answer<()> with Answer::new(())",
+        "why": "Release would report success while leaving both the worktree and branch behind, which could escape tests that stop at the recorded worker outcome.",
+        "outcome": "unviable",
+        "first_outcome": "unviable"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/fits.rs:170: a_fit_left_out_with_its_reason_is_no_finding_and_checkout_show_gives_the_reason",
+      "crates/factorium/tests/scenarios/fits.rs:264: a_truefit_left_out_with_its_reason_is_no_finding_whatever_its_gate_runs"
+    ]
+  },
+  "added_lines": 155
+}
