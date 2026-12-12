@@ -951,6 +951,90 @@
       "test": "factorium::scenarios::stacked::a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order",
       "hash": "ad6444a77fef8519",
       "reason": "A tick's sweep run while a stacking is still naming its work dir leaves that dir alone and the second landing stays stacked on the first's merge; no other test runs a sweep inside that window"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::an_escalation_makes_the_look_due_on_the_next_tick",
+      "hash": "f36cacde263c3ce1",
+      "reason": "Escalating makes a look due inside look_every, both episodes open that tick, two waits make one look and a third mid-round is queued; the other test only advances to its timed looks"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_watch_briefed_with_older_rules_gets_the_running_binary_s_before_its_next_round",
+      "hash": "e8cb46e788746521",
+      "reason": "A watch briefed with older rules is never restarted mid-round, and between rounds gets a fresh session with this binary's brief, not restarted again; the rounds-max test has no rules drift"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_tell_claude_code_takes_into_its_running_turn_is_submitted_and_one_another_prompt_took_is_missed",
+      "hash": "030b5be8e0401795",
+      "reason": "A tell absorbed mid-turn as a queued_command attachment in a session file under the role directory is submitted, and one another prompt took is told apart and missed; the other covers a row written after delivery"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_tell_its_session_takes_just_after_the_delivery_is_submitted_and_one_never_taken_is_missed",
+      "hash": "b09f7219a8d56a51",
+      "reason": "The delivery's timing: the file is read again 1000 ms after a row lands during the wait, and a tell never taken is missed after exactly the 10 s grace; the other writes the file first and asserts no timing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::past_its_rounds_a_finding_gets_none_more_and_doctor_shows_it_unresolved",
+      "hash": "1ecca5c20428a88b",
+      "reason": "rounds_max stops new rounds and doctor's unresolved lists the key, rounds and last report; the other covers only report refusals and the human part"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_round_past_its_bound_ends_and_the_next_episode_gets_one",
+      "hash": "43b4559b0beb5253",
+      "reason": "Only one round runs at a time across two episodes, and a round past its 60-minute bound ends so another episode gets round 2; the other re-rounds the same finding after a report"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_new_watch_session_gets_the_round_that_is_running",
+      "hash": "ce63e5723d98e58b",
+      "reason": "When the watch's session dies mid-round the new session gets the same round typed once and not again; the other test never kills a session"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_waiting_worker_s_done_is_refused_and_the_watch_s_next_look_rounds_it",
+      "hash": "31452781ea52e43c",
+      "reason": "A waiting worker's done is refused with its instructions, its done episode is rounded at once despite a recent round, and closes on restart; the backend-down test does none of this"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch",
+      "hash": "0779fb832a68d496",
+      "reason": "The first round as sent: brief path and FACTORIUM_WATCH on the line, the reason in its text, the episode naming the worker, and no second round for an episode already rounded; the other's done episode starts round 2 at once, which conflicts"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::no_round_is_typed_before_the_watch_s_session_is_up_and_idle",
+      "hash": "2cd64bde2f58bff2",
+      "reason": "No round is typed while the watch's session is not up or its turn is open, and round 1 comes once it is idle; the backend-down test never varies the session's state"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::a_restarted_worker_is_set_working_before_its_line_is_typed",
+      "hash": "ab0ccd7471164187",
+      "reason": "WorkerResumed is recorded before the restart line is sent, exactly once, with resumed true; the escalation test only sees the status after the fact"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::the_worker_and_the_watch_start_alike_each_as_its_role",
+      "hash": "eca0249c33981043",
+      "reason": "Each session's start line: database, PATH, the claude-code guard, the secret read from a self-deleting file and never inlined, the role-only env var, and the written rules; no other test asserts these"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::workers_answers_the_directory_the_watch_s_sessions_run_in",
+      "hash": "409da162ad5c55b6",
+      "reason": "workers reports the watch's directory before any watch exists, the same as the started terminal's worktree, in both modes; the overlap with the admission test is fixture code only"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::watch::the_watch_looks_once_every_look_every",
+      "hash": "e07ecb5031101ef9",
+      "reason": "The look cadence: a look on the first tick, none at 4 of 5 minutes, one at 5; the overlap with down.rs is fixture code only"
     }
   ],
   "kept_files": [

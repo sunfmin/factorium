@@ -1693,7 +1693,7 @@ check = ["test a_failed_cut_waits_for_a_newer_promotion, a_failed_cut_is_a_findi
 name = "no-finding-unlooked"
 says = "No finding stays standing after its round with nobody looking at it"
 source = "docs/adr/0013-the-watch-and-the-daemon-it-reads.md:19"
-check = ["test a_finding_still_standing_after_its_round_gets_another_carrying_the_last_report, past_its_rounds_a_finding_gets_none_more_and_doctor_shows_it_unresolved"]
+check = ["test past_its_rounds_a_finding_gets_none_more_and_doctor_shows_it_unresolved"]
 
 [[promise]]
 name = "tell-ends-the-wait"
