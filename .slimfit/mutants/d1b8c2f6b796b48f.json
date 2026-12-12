@@ -1,0 +1,40 @@
+{
+  "tree": "163d4bbe325b32db850ca480daa764a2861f145b+74439d710a8713db",
+  "picker": "codex:01a269f6-2bd6-7272-817f-3efcbeffaf6e:default",
+  "author": "codex:5aa5c8d2-91f5-5120-a5ac-9c1a771a55e9:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/moves.rs:376:31: replace == with != in App::making",
+        "why": "Doctor would check the cut lock for a promotion and vice versa. The in-flight tests may never leave a directory at a competing work-dir path.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:42:67: replace && with || in stacked",
+        "why": "Doctor could show another worker's gate state when multiple landings share the queue, even if the stack order and eventual landings are correct.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/worker.rs:515:13: delete match arm WorkerEvent::WorkerWaits{..} in <impl Aggregate for Workers>::evolve",
+        "why": "The wait can still route and round-trip correctly while retaining stale silence or resource-overage observations from the previous turn.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/tell.rs:37:26: replace == with != in App::restart",
+        "why": "The restart can type the expected text and report success while recording the wrong sender in the outbox.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/clock.rs:36:9: replace <impl Clock for SystemClock>::wait with ()",
+        "why": "The new timing assertions use the manual clock, so they can pass while real service and Homebrew retries lose their backoff.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 1757
+}
