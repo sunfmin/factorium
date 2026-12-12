@@ -18,15 +18,6 @@ async fn closed(w: &World, wk: &Value) -> bool {
     crate::fixture::closed(&w.app, handle(wk)).await
 }
 
-#[tokio::test]
-async fn a_landed_worker_s_terminal_is_closed() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "t").await;
-    w.done(&wk, "a.txt", "a\n").await;
-    assert!(!w.tick().await.landed.is_empty());
-    assert!(closed(&w, &wk).await);
-}
-
 /// A real backend lists a terminal until its close returns, seconds for an
 /// agent's: a doctor run in that time (the watch's) finds the worker still
 /// holds it, so the watch never closes it in the worker's stead.
@@ -37,6 +28,7 @@ async fn a_worker_s_terminal_is_never_an_orphan_while_it_closes() {
     let found = w.doctor_while_closing();
     w.done(&wk, "a.txt", "a\n").await;
     assert!(!w.tick().await.landed.is_empty());
+    assert!(closed(&w, &wk).await, "the landed worker's terminal is closed");
     w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
     w.tick().await;
     w.app.issue_close("web", 2, "not needed").await.unwrap();
@@ -265,20 +257,13 @@ async fn ended_keeping_its_worktree(w: &World, wk: &Value) -> std::path::PathBuf
 }
 
 #[tokio::test]
-async fn a_worker_that_ends_leaves_no_terminal_in_its_worktree() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "t").await;
-    let tree = ended_keeping_its_worktree(&w, &wk).await;
-    assert!(tree.exists(), "its worktree is kept");
-    assert!(closed(&w, &wk).await);
-    assert_eq!(w.terminals_in(&tree), Vec::<String>::new(), "none is left open there");
-}
-
-#[tokio::test]
 async fn an_attempt_resuming_a_worktree_clears_the_terminals_an_earlier_one_left() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
     let tree = ended_keeping_its_worktree(&w, &wk).await;
+    assert!(tree.exists(), "its worktree is kept");
+    assert!(closed(&w, &wk).await, "the ended worker's terminal is closed");
+    assert_eq!(w.terminals_in(&tree), Vec::<String>::new(), "none is left open there");
     // A terminal left in the worktree since: one the owner opened, or one an
     // older factorium ended without closing.
     let left = Terminal { worktree: tree.clone(), title: "left".into(), ..Default::default() };

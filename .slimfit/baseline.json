@@ -879,6 +879,60 @@
       "test": "factorium::scenarios::beside::a_promotion_that_failed_is_named_until_its_next_try_running_beside_the_ticks_ends",
       "hash": "1c910b5e4839dada",
       "reason": "Doctor names a promotion whose work dir could not be made until its next try, run beside the ticks, is recorded; the finish test checks a push held past its bound shows in flight, never a failed try"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::line_idle_and_program_jobs_run_through_the_backend_while_worker_commands_stay_local",
+      "hash": "5a33db18deec6396",
+      "reason": "Gates, cut, idle work and heavy program runs go through the backend's terminal run with title, group, timeout, env and nice, idle work follows a backend switch, and worker exclusive and gate stay local; the priority test checks only nice levels, under a conflicting toml"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::a_worker_s_terminal_is_never_an_orphan_while_it_closes",
+      "hash": "10255401bf5b42ba",
+      "reason": "A doctor run while each worker's terminal is closing (a landing, an issue close) names no orphan; the stall test never closes a terminal or reads orphans"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::sessions_that_record_no_backend_are_reached_through_the_backend_that_opened_everything_before",
+      "hash": "5002457b0879c9b3",
+      "reason": "Sessions recorded before backends were recorded are delivered, closed and have their worktree and watch closed only through factorium-orca whatever backend is set; the other test has no legacy sessions"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::a_close_the_backend_ignores_is_recorded_and_named_by_doctor",
+      "hash": "23f7905c0828edaa",
+      "reason": "A close the backend ignores leaves the row ended and not closed, named once by doctor as unclosed and not as an orphan, then cleared once closed by hand; the daemon test only times the close"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::a_landed_worker_whose_issue_close_the_store_refused_has_it_closed_on_the_next_tick",
+      "hash": "3c6508e7923f0376",
+      "reason": "With only IssueClosed refused, the issue stays held, the worker ends landed, a comment is refused as landing, and the next tick closes it once without landing again; the answers test refuses SessionClosed and checks a re-landing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::doctor_names_only_terminals_its_own_factorium_opened_that_nothing_holds",
+      "hash": "7d652d8b8e565f50",
+      "reason": "Doctor's orphans exclude another daemon's like-titled and held terminals, include its own ended worker's and stopped watch's reopened ones with a close fix; the refuses test checks only unclosed findings"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::switching_backend_routes_existing_and_new_sessions_to_their_own_backend",
+      "hash": "3f2623a2e30d11ee",
+      "reason": "After a backend switch a new worker opens through factorium-orca in its group while the live worker's screen read and close still go through factorium-rex; the goal test touches no backend routing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::an_attempt_resuming_a_worktree_clears_the_terminals_an_earlier_one_left",
+      "hash": "9abdc56deec8272a",
+      "reason": "Resuming a kept worktree leaves only the new worker's terminal open there, clearing a stray one, opening through the configured backend and clearing and removing through the worktree's own; the kept test checks only the refused start and the resume"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::terminals::stop_closes_the_watch_s_terminal_and_the_next_tick_starts_a_new_session",
+      "hash": "4d4a06df20a223de",
+      "reason": "Stop reports and closes the watch's terminal, doctor shows no watch session after, and the next tick's new session differs and is the one doctor shows; the doctor test reopens the watch terminal and never asserts these"
     }
   ],
   "kept_files": [
