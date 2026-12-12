@@ -1,0 +1,34 @@
+{
+  "tip": "1c18966546b50038823a2919f4529bbac0f14575",
+  "from": "7d5a7524a8607ee861ebb35af5a86762a27e686a",
+  "pool": 102,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/stack.rs:403:9: replace App::push_stack with ()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/stack.rs:142:31: replace < with == in Stack::decide",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:66:9: replace <impl OnEnded for Landing>::landing -> Option<(&str, u64)> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue/history.rs:40:54: replace == with != in History::read",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/fits.rs:89:88: replace && with || in scripts",
+        "outcome": "survived"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
