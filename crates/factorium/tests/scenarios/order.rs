@@ -9,7 +9,7 @@ use factorium_domain::settings::Settings;
 use factorium_domain::start;
 use factum::Uuid;
 
-use crate::fixture::{by_worker, line_due, room};
+use crate::fixture::{by_worker, line_due, no_room, room};
 
 const MIN: i64 = 60_000;
 const ORDER: Order = Order { starve: 240 * MIN, default: 30 * MIN, landing_first: 5 * MIN };
@@ -289,4 +289,48 @@ fn each_asker_is_shown_as_who_keeps_asking_until_it_starts() {
             "a program or a `worker exclusive` run outside a worker",
         ]
     );
+}
+
+/// A waiting entry is asked each tick, and held each time: the queue keeps a hold again only as its
+/// kind changes, or whom it waits behind; a reading's numbers, new at every ask, are no new hold.
+#[test]
+fn a_waiting_entry_keeps_a_hold_again_only_as_its_kind_or_whom_it_waits_behind_changes() {
+    use factorium_domain::heavy::{Begin, HeavyEvent, HeldFrom, StartHeavy};
+    use factum::{By, Command, Instant};
+    let by = By::Principal("test".into());
+    // The holds `id`'s ask keeps in `q` at `at`: its kind and why.
+    let kept = |q: &Queue, id: Uuid, at: Reading| -> Vec<(Held, String)> {
+        let now = Instant(at.at);
+        let events = StartHeavy::decide(q, &Begin { id, at, rules: String::new() }, &by, now).unwrap().events;
+        events
+            .into_iter()
+            .map(|e| match e {
+                HeavyEvent::HeavyHeld { kind, why, .. } => (kind, why),
+                _ => panic!("held, not started"),
+            })
+            .collect()
+    };
+    let last = |e: Entry, (kind, why): (Held, String)| Entry { held: vec![HeldFrom { at: 0, kind, why }], ..e };
+
+    // With no room, behind the first of the line: kept once, then again only behind another.
+    let (first, second) = (entry(1, 0), entry(2, MIN));
+    let q = Queue { entries: vec![first.clone(), second.clone()], ..Queue::default() };
+    let behind = kept(&q, second.ask.id, no_room(2 * MIN));
+    assert!(matches!(behind.as_slice(), [(Held::Behind, w)] if w.contains("`1`")), "{behind:?}");
+    let q = Queue { entries: vec![first.clone(), last(second.clone(), behind[0].clone())], ..Queue::default() };
+    assert_eq!(kept(&q, second.ask.id, no_room(3 * MIN)), [], "still behind `1`");
+    let other = (Held::Behind, "waits for host behind `9`".to_string());
+    let q = Queue { entries: vec![first.clone(), last(second.clone(), other)], ..Queue::default() };
+    assert_eq!(kept(&q, second.ask.id, no_room(3 * MIN)), behind, "behind another than before");
+
+    // For the CPU beside what runs: its busy share changes at every reading, and is no new hold.
+    let runs = Entry { started_at: Some(0), ..entry(9, 0) };
+    let q = Queue { entries: vec![runs.clone(), first.clone()], ..Queue::default() };
+    let cpu = kept(&q, first.ask.id, no_room(MIN));
+    assert!(matches!(cpu.as_slice(), [(Held::Cpu, _)]), "{cpu:?}");
+    let mut busier = no_room(2 * MIN);
+    busier.host.cpu_busy = 100;
+    let q = Queue { entries: vec![runs, last(first.clone(), cpu[0].clone())], ..Queue::default() };
+    let again = kept(&q, first.ask.id, busier);
+    assert_eq!(again, [], "the CPU again, at another reading");
 }
