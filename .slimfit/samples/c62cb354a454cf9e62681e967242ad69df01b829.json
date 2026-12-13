@@ -1,0 +1,41 @@
+{
+  "tip": "c62cb354a454cf9e62681e967242ad69df01b829",
+  "from": "ab11a996d711adcaada6b62f41ad2ab180954d5b",
+  "pool": 8,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/backend.rs:74:5: replace label -> std::borrow::Cow<'_, str> with Cow::Owned(\"\".to_owned())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/backend.rs:74:5: replace label -> std::borrow::Cow<'_, str> with Cow::Owned(\"xyzzy\".to_owned())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/backend.rs:205:9: replace Backend<'a>::open -> Result<String, String> with Ok(String::new())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:281:9: replace Backend<'a>::terminal_run -> Ran with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/backend.rs:74:5: replace label -> std::borrow::Cow<'_, str> with Cow::Borrowed(\"\")",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/backend.rs:77:53: replace - with + in label",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:205:9: replace Backend<'a>::open -> Result<String, String> with Ok(\"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:74:5: replace label -> std::borrow::Cow<'_, str> with Cow::Borrowed(\"xyzzy\")",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "tree": "c62cb354a454cf9e62681e967242ad69df01b829+d1fba762150c532c",
+  "picker": "agy:956aa5d2-fd3d-492c-846d-5ef7f8384848:default",
+  "author": "codex:90020677-e63f-5c29-819e-10657d53a3b9:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/host/src/backend.rs:77:53: replace - with / in label",
+        "why": "Takes 128 chars instead of 127 before appending the ellipsis, removing the 1-char budget and risking survival if the 128th char of the dynamically built scenario command is whitespace trimmed by trim_end or if crate tests do not cover the boundary.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:74:30: replace <= with > in label",
+        "why": "Inverts the TITLE_MAX guard so short labels get truncated and long ones pass through untouched, checking whether the test run against crates/host exercises label's branching directly.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 14
+}
