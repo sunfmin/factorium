@@ -226,7 +226,7 @@ impl App {
     /// Each ask's card whose issue's standing changed since it was sent, or
     /// last replaced, queued to be replaced by one showing what became of it.
     async fn settle_asks(&self, log: &Notices, histories: &mut Histories) -> Answer<()> {
-        for (key, sent) in &log.sent {
+        for (key, sent) in log.cards() {
             let Notice::Ask(ask) = &sent.notice else { continue };
             // A close ends the stream. An unchanged ready card needs only
             // the issue snapshot. Waiting cards share the reading made above.
@@ -250,13 +250,8 @@ impl App {
     /// Each digest card of the last week queued to be replaced, as the overrules of the
     /// records on it change, by one showing them overruled.
     async fn mark_digests(&self, log: &Notices) -> Answer<()> {
-        const WEEK: i64 = 7 * DAY;
-        let recent: Vec<_> = log
-            .sent
-            .iter()
-            .filter(|(_, s)| matches!(s.notice, Notice::Digest(_)) && s.at > self.now() - WEEK)
-            .collect();
-        for (key, sent) in recent {
+        let since = self.now() - 7 * DAY;
+        for (key, sent) in log.cards().filter(|(_, s)| s.at > since) {
             let Notice::Digest(d) = &sent.notice else { continue };
             let overruled = self.overruled_on(d).await?;
             if sent.shown.is_none() && overruled.is_empty() {

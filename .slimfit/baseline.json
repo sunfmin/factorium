@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 27588,
-      "test_lines": 30105,
-      "tests": 960,
+      "prod_lines": 27582,
+      "test_lines": 30131,
+      "tests": 958,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17221,
+      "covered_lines": 17226,
       "uncovered_lines": 107
     }
   },
@@ -1485,6 +1485,102 @@
       "test": "factorium::scenarios::goal::a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_each_other",
       "hash": "8fb774cc9f1679d2",
       "reason": "the card for an owner's wait and a circle of two: the other's issues form another graph, and one goal's card would mix both"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_each_other",
+      "hash": "d1a6fafae7fea246",
+      "reason": "Two overdue cuts must keep alternating fetch slots, show both wait reasons and both finish in six ticks. The single checkout must cut before its bound, so it cannot reproduce that standstill."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_daemon_swapped_in_place_ends_its_queued_job_no_longer_due",
+      "hash": "f79c6725fcdaff22",
+      "reason": "The swapped daemon loses memory but keeps its pid. Its first fetch must preserve the queued gate until the second tick. The uninterrupted daemon must drop the gate immediately on hold. The same pending gate cannot do both."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_brew_upgrade_with_nothing_to_upgrade_never_enters_the_queue",
+      "hash": "314838041a6c7665",
+      "reason": "The brew probe must bypass the queue entirely for current formulae and enqueue the other forms. Those extra waiters would change the exact head and memory history the stall scenario asserts."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::beside_what_runs_asks_in_one_second_start_while_their_costs_fit",
+      "hash": "b0ade8b964ab952d",
+      "reason": "Three simultaneous asks must start two then three as the reading advances. Removing the live waiter, as unqueue does, would prevent observing that third start."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_without_it",
+      "hash": "23f6b017ec0c32e4",
+      "reason": "The middle layer must fail while the top gate runs, tell only worker 2, end the old gate and re-gate 3 on 1. A single push of three green layers requires the opposite result and ancestry."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::three_landings_gate_at_once_the_upper_green_first_wait_and_proving_moves_once_to_the_third_merge",
+      "hash": "660ca17dec94183d",
+      "reason": "Three simultaneous gates must finish out of order and land with one push and two verified parents. A single MAC slot forces serial starts on two layers and checks time spent waiting."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_it",
+      "hash": "3e25dcdfe807775e",
+      "reason": "A Git hook holds the first merge before any layer or gate exists. The failed work directory case already has a running gate and preserves the next queued gate and merge through repeated failures."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::wait::with_a_timeout_far_off_it_still_reads_the_log_once_a_poll_not_more",
+      "hash": "b6ed5912b9156c3d",
+      "reason": "A distant deadline must still leave the waiter asleep one millisecond after landing. The untimed waiter instead polls an empty log before landing. Sharing a clock across both sleepers would mask which woke early."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::wait::until_closed_waits_past_a_person_and_a_close_without_landing_has_its_own_code",
+      "hash": "8dfc33c9e4108b9e",
+      "reason": "Until::Closed must poll through the human wait before closing. Closing before the first poll under Until::Any cannot show that the intermediate state was ignored."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::wait::a_change_between_the_first_read_and_the_first_poll_is_not_missed",
+      "hash": "da4536d2a1562518",
+      "reason": "A close between the initial snapshot and the first 20 ms poll must answer immediately with its reason. The two-issue waiter must still sleep after its first change and needs a landing there."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::a_conflict_only_in_a_regenerated_record_is_not_red_and_keeps_its_place",
+      "hash": "697e8611cd20185d",
+      "reason": "The regenerated conflict on worker 1 must stay behind clean worker 2 and land second. Testing the inherited record needs worker 1 below 2 in exactly the reverse order."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_its_own_merge",
+      "hash": "cc58ec66113d24a1",
+      "reason": "Two overlapping gates must regenerate on distinct parent pairs and push the amended upper merge over the original lower one. The work directory check requires exactly one landing directory."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_conflicts_with_lands",
+      "hash": "28b75af376b67ce5",
+      "reason": "A post-receive hook pauses after proving moves so the conflicting second worker must stay in line until the first lands. The pre-receive pause must leave proving unchanged and has no second worker."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_once_the_running_ones_end",
+      "hash": "f49f163cef8be921",
+      "reason": "A proven replacement waits for a promotion to drain, suppresses a new landing but allows a worker, then restarts after recording the promotion. The hook-held merge needs normal stacking to resume."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_swap_held_by_a_landing_starts_its_clock_again_when_the_link_changes",
+      "hash": "1453f4b09b508420",
+      "reason": "Two proven links during a held landing must reset the quiet deadline, retire the first finding and allow a second gate. Blocking work directory naming to test sweeping would hide that second running gate."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_daemon_stopping_while_a_promotions_slow_gate_runs_ends_its_turn",
+      "hash": "9235943a9dfc03d6",
+      "reason": "Stopping before tick one must end a still running slow gate and release its queue entry. Red log retention requires the gate to finish by itself with a long failure report."
     }
   ],
   "kept_files": [
@@ -1655,6 +1751,14 @@
       "commits_90d": 32,
       "commits_total": 32,
       "reason": "The daemon's aggregate in the domain's own shape, as its siblings: its state, events and commands, the tick's step timing, and its findings, one concept in one file. The pure rules (down, slow, Steps::longest) are tested through it; its churn is new daemon facts (swap, rollback, upgrade, role), each an event, not a shallow interface."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/life.rs",
+      "prod_lines": 363,
+      "commits_90d": 37,
+      "commits_total": 37,
+      "reason": "Worker start owns the claim, opening, rollback, early comments and last check for an owner stop. End and failed start share finish and its ordered session, spending, issue and worktree cleanup. Restart recovery and tick completion have different preconditions. Moving them out would expose that ordering to the daemon and the issue commands. The kept scenarios already drive the races through App."
     }
   ],
   "kept_spans": [
@@ -1666,6 +1770,15 @@
       "function": "Machine::path",
       "hash": "0a3efac67acf6511",
       "reason": "Only the real host runs it, reading its own PATH; every scenario drives a stand-in host, so a fast test could only run it against the test process's PATH, not assert what it decides"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/fetch.rs",
+      "start": 74,
+      "end": 77,
+      "function": "App::fetch_lines (closure)",
+      "hash": "e11345bf66838768",
+      "reason": "The tick must remember a failed fetch even when its blocking task panics. Git::fetch_all runs real git and reports ordinary failures as Err. No checkout input can force a Tokio join error through the tick interface."
     }
   ],
   "kept_mutants": [
@@ -1693,8 +1806,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 305,
-      "test_seconds": 638.29
+      "uncovered_lines": 295,
+      "test_seconds": 621.446
     }
   }
 }

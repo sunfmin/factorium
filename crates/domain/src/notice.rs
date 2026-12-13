@@ -134,7 +134,7 @@ pub enum Notice {
 impl Notice {
     /// Whether it is a card the owner may tap or quote: an ask, a human item, a digest's part, a
     /// tell, an inbox card, a look, a goal.
-    pub fn card(&self) -> bool {
+    fn card(&self) -> bool {
         !matches!(self, Notice::Reply(_) | Notice::Tap(_) | Notice::React(_))
     }
 }
@@ -317,7 +317,7 @@ pub struct Cut {
 #[serde(default)]
 pub struct Notices {
     /// Every notice sent, by key.
-    pub sent: BTreeMap<Key, Sent>,
+    sent: BTreeMap<Key, Sent>,
     /// What fails, by key.
     pub failing: BTreeMap<Key, Failing>,
     pub digest: Option<Cut>,
@@ -330,11 +330,13 @@ pub struct Notices {
     /// under [`Key::Follow`].
     pub follows: BTreeMap<String, crate::follow::Follow>,
     /// Each notice queued, to be sent beside the ticks: sent once `sent` holds it.
-    pub queued: BTreeMap<Key, Notice>,
+    queued: BTreeMap<Key, Notice>,
     /// Each card's replacement queued, by its card's key: made once its `sent`'s `shown` holds it.
-    pub replacing: BTreeMap<Key, Shown>,
+    replacing: BTreeMap<Key, Shown>,
 }
 
+/// Callers find a sent card by message id or walk cards in key order. The log
+/// owns whether a notice is new and whether its card still needs replacing.
 impl Notices {
     /// Whether a digest is due at `now`, its time of day last passed at `slot` (ms).
     pub fn digest_due(&self, slot: i64) -> bool {
@@ -357,25 +359,32 @@ impl Notices {
         self.queued.iter().filter(|(k, _)| !self.sent.contains_key(*k))
     }
 
+    fn needs_update(&self, key: &Key, shown: &Shown) -> Option<&Sent> {
+        self.sent.get(key).filter(|s| s.shown.as_ref() != Some(shown))
+    }
+
     /// The cards' replacements queued and not made yet, in their keys' order: each card's key,
     /// the card as sent, and what it is to show.
     pub fn unshown(&self) -> impl Iterator<Item = (&Key, &Sent, &Shown)> {
-        self.replacing.iter().filter_map(|(k, shown)| {
-            self.sent.get(k).filter(|s| s.shown.as_ref() != Some(shown)).map(|s| (k, s, shown))
-        })
+        self.replacing.iter().filter_map(|(k, shown)| self.needs_update(k, shown).map(|s| (k, s, shown)))
     }
 
     /// The tell message `id` is, if one is.
     pub fn told(&self, id: &str) -> Option<&Tell> {
-        self.cards().find_map(|s| match &s.notice {
+        self.cards().find_map(|(_, s)| match &s.notice {
             Notice::Tell(t) if s.message_id == id => Some(t),
             _ => None,
         })
     }
 
-    /// The cards sent: every notice but the replies and the taps' answers.
-    pub fn cards(&self) -> impl Iterator<Item = &Sent> {
-        self.sent.values().filter(|s| s.notice.card())
+    /// The cards sent, with the keys their replacements use.
+    pub fn cards(&self) -> impl Iterator<Item = (&Key, &Sent)> {
+        self.sent.iter().filter(|(_, s)| s.notice.card())
+    }
+
+    /// The sent card a tap or a quoted reply names.
+    pub fn card(&self, id: &str) -> Option<&Sent> {
+        self.cards().find(|(_, s)| s.message_id == id).map(|(_, s)| s)
     }
 
     /// Whether reply `part` of the follow of answer `answer` was sent.
@@ -523,12 +532,12 @@ pub struct Show {
 }
 
 command!(RecordShown, "notice.shown", NoticeLog, Show, |_p| notices_id(), |s, p, now| {
-    let changed = s.sent.get(&p.key).is_some_and(|sent| sent.shown.as_ref() != Some(&p.shown));
+    let changed = s.needs_update(&p.key, &p.shown).is_some();
     crate::only(changed, NoticeEvent::NoticeShown(p.clone()))
 });
 
 command!(CutDigest, "notice.digest", NoticeLog, Cut, |_p| notices_id(), |s, p, now| {
-    crate::only(s.digest.is_none_or(|c| c.until < p.until), NoticeEvent::DigestCut(*p))
+    crate::only(s.digest_due(p.until), NoticeEvent::DigestCut(*p))
 });
 
 /// The owner's answer `id`, a message's sent at `at`, to be handled once: the command's params and the event alike.
@@ -678,14 +687,13 @@ pub struct Queue {
 }
 
 command!(QueueNotices, "notice.queue", NoticeLog, Queue, |_p| notices_id(), |s, p, now| {
-    let new = p.parts.iter().filter(|(k, _)| !s.queued.contains_key(k) && !s.sent.contains_key(k));
+    let new = p.parts.iter().filter(|(k, _)| !s.knows(k));
     Ok(new.map(|(key, notice)| NoticeEvent::Queued { key: key.clone(), notice: notice.clone() }).collect())
 });
 
 // A card's replacement to queue: made by `Notices::unshown`'s reader, once.
 command!(QueueReplace, "notice.replace", NoticeLog, Show, |_p| notices_id(), |s, p, now| {
-    let shows = |sh: Option<&Shown>| sh == Some(&p.shown);
-    let due = s.sent.get(&p.key).is_some_and(|sent| !shows(sent.shown.as_ref())) && !shows(s.replacing.get(&p.key));
+    let due = s.needs_update(&p.key, &p.shown).is_some() && s.replacing.get(&p.key) != Some(&p.shown);
     crate::only(due, NoticeEvent::ReplaceQueued(p.clone()))
 });
 

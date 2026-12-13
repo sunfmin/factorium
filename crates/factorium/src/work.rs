@@ -5,10 +5,8 @@
 use std::path::Path;
 
 use factorium_domain::declared::Gating;
-use factorium_domain::issue::{Author, Blocker, FILED_BY, IssueRef, Wait};
-use factorium_domain::outbox::{Message, Outcome};
+use factorium_domain::issue::{Author, IssueRef, Open, Wait};
 use factorium_domain::worker::{self as w, Started, Status, Workers};
-use factorium_harness::Turn;
 use factum::{Command, Uuid};
 use serde_json::json;
 
@@ -17,6 +15,7 @@ use crate::duplicates::Distinct;
 use crate::gate::At;
 use crate::goals::Share;
 use crate::heavy::Exclusive;
+use crate::issues::FollowUp;
 use crate::session::Session;
 use crate::{Answer, App, Refusal, fail};
 use factorium_domain::heavy::Asker;
@@ -175,7 +174,7 @@ impl App {
             return Err(Refusal::new("no_reason", "say what you need"));
         }
         let live = self.live(worker, Want::Any).await?;
-        let late = self.show_since(worker, &live.session, self.turn_began(worker, &live).await?).await?;
+        let late = self.show_this_turn(worker, &live).await?;
         if !late.is_empty() {
             let why = format!("{UNREAD_COMMENTS}\n\n{}", late.join("\n\n"));
             return Err(Refusal::new("unread_comments", why));
@@ -185,22 +184,6 @@ impl App {
         // Kept on its issue; typed back at no one.
         self.note(&st.checkout, st.number, Author::Worker(worker), why).await?;
         Ok(json!({ "escalated": true, "said": "The watch will answer in this terminal. Stop until it does." }))
-    }
-
-    /// When the worker's turn began, ms: a second past the start its session
-    /// records of its open turn, so the comment that opened it is not of it;
-    /// not knowing it, the last of its word on its issue, the message typed
-    /// that started a turn, and its start.
-    async fn turn_began(&self, worker: Uuid, live: &Live) -> Answer<i64> {
-        if let Some(Turn::Open { since }) = self.turn(&live.session) {
-            return Ok((since as i64 + 1) * 1000);
-        }
-        let issue = self.issue(&live.started.checkout, live.started.number).await?;
-        let own = issue.comments.iter().filter(|n| n.by == Author::Worker(worker)).filter_map(|n| n.at).max();
-        let started_turn = |m: &&Message| matches!(m.outcome, Some(Outcome::Submitted | Outcome::Typed));
-        let messages = self.outbox(&live.session).await?.messages;
-        let opened = messages.iter().filter(started_turn).map(|m| m.at).max();
-        Ok([own, opened].into_iter().flatten().fold(live.started.at, i64::max))
     }
 
     /// Keeps a record on the worker's issue, as the worker's comment. It
@@ -280,32 +263,15 @@ impl App {
         self.checkout(checkout).await.map_err(|r| if r.code == "no_checkout" { not_here(checkout) } else { r })?;
         let from = IssueRef::new(&st.checkout, st.number);
         let goal = self.shared(&from, how.goal).await?;
-        self.not_duplicate(checkout, Some(&from), how.distinct).await?;
-        let put = |n| format!("run the same command with `--into {n}`, in place of its waits");
-        self.one_change(checkout, how.blocked_by, how.apart, put).await?;
-        let mut blocked_by = how.blocked_by.to_vec();
-        // A wait on the worker's issue it was given (its cut, say) is kept:
-        // the one put after it would replace it.
-        let names_own = |b: &Wait| match b.by.clone().of(checkout) {
-            Blocker::Here(n) => n == st.number,
-            Blocker::Across(a) => (a.checkout.as_str(), a.number) == (st.checkout.as_str(), st.number),
-            Blocker::NotBefore(_) => false,
+        let follow = FollowUp { worker, from, independent: how.independent };
+        let open = Open {
+            checkout: checkout.into(),
+            title: title.into(),
+            body: body.into(),
+            blocked_by: how.blocked_by.to_vec(),
+            ..Open::default()
         };
-        if checkout == st.checkout && !how.independent && !how.blocked_by.iter().any(names_own) {
-            let why = format!("a follow-up its worker filed: it builds on #{}'s change", st.number);
-            blocked_by.push(Wait::new(st.number, &why));
-        }
-        let body = self.based(checkout, body).await?;
-        let filed = self.issue_add(checkout, title, &body, false, &blocked_by).await?;
-        let number = filed["number"].as_u64().expect("an issue shown has its number");
-        self.put_filed(IssueRef::new(checkout, number), goal).await?;
-        let by = Author::Worker(worker);
-        let from = format!("{FILED_BY}{worker}, working {}#{}", st.checkout, st.number);
-        self.note(checkout, number, by.clone(), &from).await?;
-        self.note_distinct(checkout, number, by.clone(), how.distinct).await?;
-        self.note_apart(checkout, number, by.clone(), how.apart).await?;
-        self.note(&st.checkout, st.number, by, &format!("filed {checkout}#{number}")).await?;
-        self.issue_show(checkout, number).await
+        self.file(open, how.distinct, how.apart, goal, Some(follow)).await
     }
 
     /// Runs a worker command through the queue, optionally at background priority or

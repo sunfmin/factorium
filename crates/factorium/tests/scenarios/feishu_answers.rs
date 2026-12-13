@@ -122,12 +122,15 @@ async fn a_record_s_overrule_and_choice_tapped_on_the_digest_overrule_it() {
     w.feed(TAPS, &tap("e1", &msg, json!({"act": "choose", "decided": "D1", "option": "A"}), None));
     w.feed(TAPS, &tap("e2", &msg, json!({"act": "overrule", "decided": "D2"}), Some("do not wait")));
     w.feed(TAPS, &tap("e3", &msg, json!({"act": "choose", "decided": "D1", "option": "C"}), None));
+    w.feed(MESSAGES, &message("om_both", OWNER, Some(&msg), "change it", 4));
     let t = w.tick().await;
+    let why = "这张卡片有 2 条决定，请写在要推翻的那条下面的「推翻」表单里";
+    assert!(w.replies().contains(&("om_both".into(), why.into())), "{:?}", w.replies());
     let one = comments(&w, 1).await;
     assert!(one.len() == 1 && one[0].starts_with("Felix overrules D1: 改选 A) every survivor"), "{one:?}");
     assert!(comments(&w, 2).await[0].starts_with("Felix overrules D2: do not wait"));
     let refused: Vec<_> = t.heard.iter().filter_map(|h| h["refused"].as_str()).collect();
-    assert_eq!(refused, ["没有做：D1 没有选项 C"], "a label the record does not hold: {:?}", t.heard);
+    assert_eq!(refused, ["没有做：D1 没有选项 C", why], "a label the record does not hold: {:?}", t.heard);
     let (token, shown) = answered(&w);
     assert!(token == "c-e3" && shown.contains("没有做：D1 没有选项 C") && shown.contains("已推翻"), "{shown}");
 }

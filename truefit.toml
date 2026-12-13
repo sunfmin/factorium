@@ -673,19 +673,19 @@ name = "heavy-starts"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyStarts.cfg"
 limit = 120
-commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
+commit = "509a1168bc2a760802ad7d744141563242d8cbed"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::gate" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::heavy, App::take_turn (StartHeavy), App::as_installed" },
-  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, older, Queue::held_back, Queue::whole, Queue::queue_of, Queue::passed_over" },
-  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start, line, Order::key, gives, oldest, overdue" },
-  { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, older, Queue::held_back, Queue::whole, Queue::contends, Queue::start_on_host, Queue::oldest, Queue::holders, Queue::passed_over" },
+  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "line, Order::key, gives, overdue" },
+  { action = "AtOnce", file = "crates/domain/src/heavy.rs", function = "Queue::start_on_host, Queue::oldest" },
   { action = "InOrder", file = "crates/domain/src/heavy/queue.rs", function = "line" },
   { action = "InOrder", file = "crates/domain/src/heavy.rs", function = "Queue::whole" },
   { action = "LineAhead", file = "crates/domain/src/heavy/queue.rs", function = "line" },
-  { action = "Accounted", file = "crates/domain/src/heavy.rs", function = "Queue::room, Entry::cost, Reading::since, Reading::room" },
-  { action = "Accounted", file = "crates/domain/src/heavy/queue.rs", function = "may_start, Room::fits" },
+  { action = "Accounted", file = "crates/domain/src/heavy.rs", function = "Queue::start_on_host, Queue::room, Entry::cost, Reading::since, Reading::room" },
+  { action = "Accounted", file = "crates/domain/src/heavy/queue.rs", function = "Room::fits" },
 ]
 
 # heavy-ends' shape, three entries (.truefit/traces/heavy-starts/): each
@@ -705,7 +705,7 @@ name = "heavy-short"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyShort.cfg"
 limit = 120
-commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
+commit = "7778248fa091017458bf54624e0b0307d7d7df16"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "short, EnqueueHeavy" },
@@ -732,15 +732,14 @@ name = "heavy-calm"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyCalm.cfg"
 limit = 120
-commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
+commit = "ae98f46596e84dc6093b4466114a13573921309a"
 covers = [
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy)" },
-  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
-  { action = "Calm", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::held_back, Queue::start_on_host, Queue::oldest" },
+  { action = "Calm", file = "crates/domain/src/heavy.rs", function = "Reading::calm, StartHeavy, Queue::held_back, Queue::start_on_host, Queue::oldest" },
   { action = "Calm", file = "crates/domain/src/start.rs", function = "Reading::over_memory" },
-  { action = "Calm", file = "crates/domain/src/heavy.rs", function = "Reading::calm, StartHeavy" },
-  { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
-  { action = "OutWaited", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
+  { action = "AtOnce", file = "crates/domain/src/heavy.rs", function = "Queue::held_back, Queue::start_on_host, Queue::oldest" },
+  { action = "OutWaited", file = "crates/domain/src/heavy.rs", function = "Queue::held_back, Queue::start_on_host, Queue::oldest" },
 ]
 
 [model.trace]
@@ -761,7 +760,7 @@ name = "heavy-urgent"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyUrgent.cfg"
 limit = 180
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "ae326f694b49e9b25b69bfd559ddcaf08369902a"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy urgent)" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -798,12 +797,12 @@ name = "heavy-resources"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyResources.cfg"
 limit = 120
-commit = "0385b3dc161599b03914ccb13331e89643e3e1e2"
+commit = "02e013e94ab7a7d985ee72f81da0e1f72da3f40a"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::heavy (hold granted)" },
-  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::may_start, Queue::covered, Queue::holders, Queue::full_for, Queue::passed_over, Queue::queue_of, Entry::outside, Window::open_for, Heavy::evolve (HeavyStarted)" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::may_start, Queue::held_back, Queue::whole, Queue::covered, Queue::holders, Queue::full_for, Queue::passed_over, Queue::contends, Entry::outside, Window::open_for, Heavy::evolve (HeavyStarted)" },
   { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "Order::key, Order::starved, Order::holds, line" },
   { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
   { action = "SlotsKept", file = "crates/domain/src/heavy.rs", function = "Queue::full_for, Queue::holders" },
@@ -820,7 +819,7 @@ name = "heavy-release"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRelease.cfg"
 limit = 120
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "6fd54f9305ccf21eb21572537d236b7affcf24dd"
 covers = [
   { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
   { action = "Release", file = "crates/domain/src/heavy.rs", function = "EndHeavy, Queue::inside, Heavy::evolve (HeavyReleasing)" },
@@ -833,13 +832,12 @@ name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyEnds.cfg"
 limit = 120
-commit = "f4ec2ea68a67af3667d8e809c1d4db43b2461a04"
+commit = "509a1168bc2a760802ad7d744141563242d8cbed"
 covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
   { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::heavy (first session), App::run_held, App::look_at (NoteRun)" },
   { action = "Look", file = "crates/factorium/src/heavy.rs", function = "App::look_at" },
-  { action = "Look", file = "crates/domain/src/heavy.rs", function = "Queue::ends, Queue::overheld" },
-  { action = "Look", file = "crates/domain/src/heavy/queue.rs", function = "overheld" },
+  { action = "Look", file = "crates/domain/src/heavy.rs", function = "Queue::ends, Queue::overheld, Queue::oldest, Queue::holders, Queue::contends" },
   { action = "Done", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::heavy (EndHeavy), App::beside, App::ready, App::collect_turn, App::ended" },
   { action = "Unqueue", file = "crates/factorium/src/owner.rs", function = "App::unqueue" },
   { action = "Unqueue", file = "crates/domain/src/heavy.rs", function = "EndHeavy" },
@@ -866,7 +864,7 @@ name = "heavy-rules"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRules.cfg"
 limit = 60
-commit = "7c6761d6068e5d6b23cb4b7fa61304cb2a2f7392"
+commit = "439cf8a8800509af4cad971fb2cbfca14a1ed431"
 covers = [
   { action = "NoteRules", file = "crates/domain/src/heavy.rs", function = "NoteRules" },
   { action = "NoteRules", file = "crates/factorium/src/heavy.rs", function = "App::note_rules" },
@@ -899,7 +897,7 @@ name = "heavy-run"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRun.cfg"
 limit = 60
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "05a1d2b78943310fb10e737ba9365a08c1f0fb4e"
 covers = [
   { action = "Next", file = "crates/domain/src/heavy.rs", function = "Heavy::evolve" },
 ]
@@ -1099,8 +1097,10 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
+commit = "0152e4fe0f22bc947c40daa9d8b80aa0a3c093b4"
 covers = [
+  # App::still_asked keeps heavy queue positions across a fetch. It leaves
+  # the line's asks (workers requesting a landing) and every other trace field unchanged.
   { action = "Next", file = "crates/factorium/src/line.rs", function = "App::lines" },
   { action = "Next", file = "crates/factorium/src/line/moves.rs", function = "App::carry" },
   { action = "Next", file = "crates/factorium/src/line/stack.rs", function = "App::landings" },
@@ -1126,7 +1126,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "16cfd73736b5ba875bd0b7353b18dcedf47acf2d"
+commit = "dab12067e6f0febc92eb1712ec85ea34eb3571e7"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
@@ -1134,12 +1134,14 @@ covers = [
   { action = "Over", file = "crates/factorium/src/issues.rs", function = "App::claimed, App::unclaim" },
   { action = "Clear", file = "crates/factorium/src/issues.rs", function = "App::clear_dead_claim" },
   { action = "Clear", file = "crates/factorium/src/daemon/start.rs", function = "App::verdicts" },
-  { action = "Decide", file = "crates/factorium/src/kept.rs", function = "App::next_worktree, App::kept, App::last_started, holds_own" },
+  { action = "Decide", file = "crates/factorium/src/kept.rs", function = "App::next_worktree, App::kept, App::left, App::last_started, holds_own" },
+  { action = "Decide", file = "crates/host/src/git.rs", function = "Git::dirty_besides" },
   { action = "Record", file = "crates/factorium/src/life.rs", function = "App::open_worker, App::begin (StartWorker)" },
   { action = "Stop", file = "crates/factorium/src/life.rs", function = "App::stopped_meanwhile, App::end_left" },
   { action = "Unopened", file = "crates/factorium/src/life.rs", function = "App::start_worker (ReleaseIssue)" },
   { action = "Undo", file = "crates/factorium/src/life.rs", function = "App::undo_start, App::finish" },
-  { action = "Undo", file = "crates/factorium/src/kept.rs", function = "App::release_worker, tip, holds_own" },
+  { action = "Undo", file = "crates/factorium/src/kept.rs", function = "App::release_worker, tip, holds_own, nested" },
+  { action = "Undo", file = "crates/host/src/git.rs", function = "Git::dirty_besides" },
   { action = "Undo", file = "crates/factorium/src/workdir.rs", function = "App::release_tree" },
   { action = "Free", file = "crates/factorium/src/daemon/process.rs", function = "App::daemon_start" },
   { action = "Free", file = "crates/factorium/src/life.rs", function = "App::free_unstarted, App::stop_left" },
@@ -1157,7 +1159,9 @@ covers = [
   { action = "Close", file = "crates/factorium/src/issues.rs", function = "App::issue_close, App::claimed_close" },
   { action = "Close", file = "crates/factorium/src/kept.rs", function = "App::left" },
   { action = "ShutStep", file = "crates/factorium/src/issues.rs", function = "App::close" },
-  { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
+  # Decide and Undo count every dirty file. Only the tick's choice of orphan
+  # ignores regenerated files. It invokes the same Discard, with the same claim.
+  { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_empty, holds_nothing, App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
   { action = "Abandon", file = "crates/factorium/src/kept.rs", function = "App::abandon, App::unworked, App::remove_worktree" },
   { action = "Abandon", file = "crates/host/src/git.rs", function = "Git::keep_work" },
   { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::kept_findings, App::orphaned, App::worked_in" },
@@ -1674,7 +1678,7 @@ name = "slots-at-most-n"
 says = "`slots = n`: n holders at most (1 is a mutex)"
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:19"
 check = ["test a_resource_of_two_slots_takes_two_holders_and_the_oldest_waiting_next, two_asking_for_one_slot_run_one_after_the_other_while_a_third_with_none_runs_beside"]
-why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named resource; a start is decided by one tick under the daemon's lock from the held entries (heavy/queue.rs may_start), and resource.rs runs two asking for one slot one after the other"
+why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named resource; a start is decided by one tick under the daemon's lock from the held entries (heavy.rs Queue::held_back), and resource.rs runs two asking for one slot one after the other"
 
 [[promise]]
 name = "resources-all-or-none"

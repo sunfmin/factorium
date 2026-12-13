@@ -88,8 +88,13 @@ fn set(fake: &FakeHost, to: &Value) {
     };
     fake.programs.slimfit.lock().unwrap().answers.extend(strings(&to["slimfit"]));
     let mut brew = fake.programs.brew.lock().unwrap();
-    brew.installed.extend(strings(&to["installed"]));
+    // A contract installation comes from its tap. Preserve an explicit tap
+    // version, including one supplied by an earlier step before an upgrade.
     brew.tap.extend(strings(&to["tap"]));
+    for (formula, version) in strings(&to["installed"]) {
+        brew.tap.entry(formula.clone()).or_insert_with(|| version.clone());
+        brew.installed.insert(formula, version);
+    }
     fake.programs.lightbox.lock().unwrap().inbox.extend(to["inbox"].as_array().into_iter().flatten().cloned());
     if let Some(handle) = to["busy"].as_str() {
         let mut terminals = fake.programs.backend.terminals.lock().unwrap();

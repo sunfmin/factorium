@@ -498,7 +498,11 @@ async fn a_listing_of_an_old_tip_cannot_file_for_the_new_one() {
     w.push_by_hand("web", "proving", "new", "new tip");
     let tip = w.remote_tip("web", "proving");
     w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&main, 0, &[]));
-    let t = w.tick().await;
+    // Collecting the old listing sets its work dir aside. The new listing
+    // can reuse the path only once the backend has finished removing it.
+    let mut t = w.tick_fetched().await;
+    bounded("releasing the old listing's work dir", w.app.beside_ended()).await;
+    t.then(w.tick().await);
     assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == tip), "{:?}", t.lines);
     assert!(w.app.issue_show("web", 2).await.is_err());
     assert_eq!(w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count(), 2);
