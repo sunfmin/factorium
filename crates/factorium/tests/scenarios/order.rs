@@ -262,5 +262,5 @@ fn past_the_memory_bound_with_nothing_running_the_head_starts_once_the_oldest_wa
     };
     assert_eq!(starts(cut.ask.id, 300 * s), memory, "the oldest has waited the bound, not past it");
     assert_eq!(starts(cut.ask.id, 397 * s), Ok(()), "the oldest waited past the bound: the head starts");
-    assert_eq!(starts(oldest.ask.id, 397 * s).unwrap_err(), "waits behind 2");
+    assert_eq!(starts(oldest.ask.id, 397 * s).unwrap_err(), "waits for host behind `2`, a line move past its bound");
 }

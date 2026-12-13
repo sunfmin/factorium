@@ -158,6 +158,7 @@ impl App {
                 .map(|e| {
                     let mut v = json!(e);
                     v["waits_for"] = json!(queue.down_for(e).map(|(name, _)| name).or(queue.full_for(e)));
+                    v["held_why"] = json!(e.held.last().map(|h| &h.why).filter(|why| !why.is_empty()));
                     v
                 })
                 .collect(),

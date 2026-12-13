@@ -748,11 +748,17 @@ impl Stalls<'_> {
         if (idle && waited > stall) || waited > s.ms(Time::HoldBound) + stall {
             let running: Vec<String> = q.running().map(Entry::named).collect();
             let running = if idle { "nothing runs".into() } else { format!("running: {}", running.join(", ")) };
+            // The oldest need not be the first: the rest wait behind the first, and only its asker starts it.
+            let first = q.first(now, s.order()).map_or(String::new(), |f| {
+                let why = f.held.last().map(|h| h.why.as_str()).filter(|w| !w.is_empty());
+                let why = why.map_or(String::new(), |w| format!(", held: {w}"));
+                format!("; the first of its line, {}, asked by {}{why}", f.named(), f.ask.asker.shown())
+            });
             return Some(Found::new(
                 format!("queue:{}", e.ask.id),
                 format!(
                     "the heavy queue has started nothing for {} min: {} waiting and {running}; its oldest, {}, \
-                     does not start",
+                     does not start{first}",
                     min(waited),
                     q.waiting().count(),
                     e.named()

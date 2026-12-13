@@ -108,6 +108,10 @@ async fn a_daemon_swapped_in_place_ends_its_queued_job_no_longer_due() {
         let swapped = w.run();
         swapped.daemon_start().await.unwrap();
         w.app.hold("web", Some("by hand")).await.unwrap();
+        // Its first tick starts web's fetch, and judges web not: the gate keeps its place.
+        swapped.tick().await.unwrap();
+        assert_eq!(w.queued().await.len(), 2, "web is not judged while it fetches");
+        // The next judges web, held, and asks for no gate.
         swapped.tick().await.unwrap();
         assert_eq!(w.queued().await.len(), 1, "only the busy command");
     })
@@ -606,6 +610,13 @@ async fn two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_ea
             later(&w).await;
             assert_eq!(cuts(&w).await, ["cut of api", "cut of web"], "a cut skipped while it fetches keeps its entry");
         }
+        // doctor says why each waits: the second behind the first, the first for the CPU.
+        let whys: Vec<String> =
+            w.heavy().await.iter().filter_map(|e| e["held_why"].as_str().map(String::from)).collect();
+        let behind =
+            |y: &String| y.starts_with("waits for host behind `cut of ") && y.ends_with("a line move past its bound");
+        assert!(whys.iter().any(behind), "{whys:?}");
+        assert!(whys.iter().any(|y| y.starts_with("cpu: ")), "{whys:?}");
     })
     .await;
     // Nothing runs, and the host has room: the first of the line starts within two ticks (one it
