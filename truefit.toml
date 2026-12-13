@@ -705,7 +705,7 @@ name = "heavy-short"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyShort.cfg"
 limit = 120
-commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
+commit = "7778248fa091017458bf54624e0b0307d7d7df16"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "short, EnqueueHeavy" },
