@@ -1653,6 +1653,14 @@
       "commits_90d": 31,
       "commits_total": 31,
       "reason": "Deep already: a handful of crate-level calls (make, end, release, sweep, findings) over the work dirs' placement per checkout and kind, the build cache moved in and out with its mtimes, the trash and removal beside the ticks, and the sweep of leftovers. Callers name a job and a dir, nothing of how; its churn is the line's jobs added, not a leak."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/daemon.rs",
+      "prod_lines": 423,
+      "commits_90d": 32,
+      "commits_total": 32,
+      "reason": "The daemon's aggregate in the domain's own shape, as its siblings: its state, events and commands, the tick's step timing, and its findings, one concept in one file. The pure rules (down, slow, Steps::longest) are tested through it; its churn is new daemon facts (swap, rollback, upgrade, role), each an event, not a shallow interface."
     }
   ],
   "kept_spans": [
