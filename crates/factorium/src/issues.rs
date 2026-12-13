@@ -41,6 +41,31 @@ fn note(c: &Note) -> serde_json::Value {
     shown
 }
 
+pub(crate) struct FollowUp {
+    pub worker: factum::Uuid,
+    pub from: IssueRef,
+    pub independent: bool,
+}
+
+impl FollowUp {
+    fn wait(&self, open: &mut Open) {
+        if self.independent || open.checkout != self.from.checkout {
+            return;
+        }
+        // Keep an explicit wait (including one for the cut) and its why.
+        let number = self.from.number;
+        let own = |w: &Wait| match &w.by {
+            Blocker::Here(n) => *n == number,
+            Blocker::Across(a) => a.checkout == open.checkout && a.number == number,
+            Blocker::NotBefore(_) => false,
+        };
+        if !open.blocked_by.iter().any(own) {
+            let why = format!("a follow-up its worker filed: it builds on #{number}'s change");
+            open.blocked_by.push(Wait::new(number, &why));
+        }
+    }
+}
+
 impl App {
     /// Makes an issue numbered one past the checkout's last, waiting from
     /// the start for the issues in `blocked_by`, of its checkout or of
@@ -98,24 +123,57 @@ impl App {
     /// answered, put in `goal` with what the owner sees of it, if given.
     pub async fn issue_file(
         &self,
-        mut open: Open,
+        open: Open,
         distinct: &[Distinct],
         apart: Option<&Apart>,
         goal: Option<(u64, Option<String>)>,
     ) -> Answer {
-        let checkout = open.checkout.clone();
-        self.checkout(&checkout).await?;
+        self.checkout(&open.checkout).await?;
         if let Some((n, _)) = &goal {
             self.goals().await?.kept(*n).map_err(factum::Error::Rejected)?;
         }
-        self.not_duplicate(&checkout, None, distinct).await?;
-        let put = |n| format!("add this to its body (`issue edit {checkout} {n} --body-file <f>`)");
+        self.file(open, distinct, apart, goal, None).await
+    }
+
+    /// The owner and a worker file through one operation. Check the explicit waits
+    /// before adding a follow-up's default wait, then open, put in the goal and
+    /// record the reasons on the issue before showing it.
+    pub(crate) async fn file(
+        &self,
+        mut open: Open,
+        distinct: &[Distinct],
+        apart: Option<&Apart>,
+        goal: Option<(u64, Option<String>)>,
+        follow: Option<FollowUp>,
+    ) -> Answer {
+        let checkout = open.checkout.clone();
+        let from = follow.as_ref().map(|f| &f.from);
+        self.not_duplicate(&checkout, from, distinct).await?;
+        let put = |n| match from {
+            Some(_) => format!("run the same command with `--into {n}`, in place of its waits"),
+            None => format!("add this to its body (`issue edit {checkout} {n} --body-file <f>`)"),
+        };
         self.one_change(&checkout, &open.blocked_by, apart, put).await?;
+        if let Some(f) = &follow {
+            f.wait(&mut open);
+        }
         open.body = self.based(&checkout, &open.body).await?;
         let number = self.checked_file(open).await?;
         self.put_filed(IssueRef::new(&checkout, number), goal).await?;
-        self.note_distinct(&checkout, number, Author::Owner, distinct).await?;
-        self.note_apart(&checkout, number, Author::Owner, apart).await?;
+        let by = match &follow {
+            Some(f) => {
+                let by = Author::Worker(f.worker);
+                self.note(&checkout, number, by.clone(), &format!("{FILED_BY}{}, working {}", f.worker, f.from))
+                    .await?;
+                by
+            }
+            None => Author::Owner,
+        };
+        self.note_distinct(&checkout, number, by.clone(), distinct).await?;
+        self.note_apart(&checkout, number, by.clone(), apart).await?;
+        if let Some(f) = follow {
+            self.note(&f.from.checkout, f.from.number, by, &format!("filed {checkout}#{number}")).await?;
+        }
         self.issue_show(&checkout, number).await
     }
 
@@ -159,7 +217,7 @@ impl App {
     /// `body` as a filed issue of `checkout` holds it: [`App::on_tip`],
     /// unless a line of it names what it is based on, or it is empty, which
     /// is refused as it is.
-    pub(crate) async fn based(&self, checkout: &str, body: &str) -> Answer<String> {
+    async fn based(&self, checkout: &str, body: &str) -> Answer<String> {
         if body.trim().is_empty() || body.lines().any(names_base) {
             return Ok(body.into());
         }
