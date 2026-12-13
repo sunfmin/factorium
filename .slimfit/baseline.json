@@ -1545,6 +1545,24 @@
       "test": "factorium::scenarios::wait::a_change_between_the_first_read_and_the_first_poll_is_not_missed",
       "hash": "da4536d2a1562518",
       "reason": "A close between the initial snapshot and the first 20 ms poll must answer immediately with its reason. The two-issue waiter must still sleep after its first change and needs a landing there."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::a_conflict_only_in_a_regenerated_record_is_not_red_and_keeps_its_place",
+      "hash": "697e8611cd20185d",
+      "reason": "The regenerated conflict on worker 1 must stay behind clean worker 2 and land second. Testing the inherited record needs worker 1 below 2 in exactly the reverse order."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::a_landing_stacked_on_one_that_regenerated_a_record_regenerates_it_on_its_own_merge",
+      "hash": "cc58ec66113d24a1",
+      "reason": "Two overlapping gates must regenerate on distinct parent pairs and push the amended upper merge over the original lower one. The work directory check requires exactly one landing directory."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::in_line::a_landing_that_no_longer_merges_is_told_no_earlier_than_the_push_it_conflicts_with_lands",
+      "hash": "28b75af376b67ce5",
+      "reason": "A post-receive hook pauses after proving moves so the conflicting second worker must stay in line until the first lands. The pre-receive pause must leave proving unchanged and has no second worker."
     }
   ],
   "kept_files": [
