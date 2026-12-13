@@ -124,6 +124,8 @@ tick! {
     bumped: Vec<Value> => merged quiet,
     /// Work dirs whose job no longer runs, removed.
     work_dirs: Vec<Value> => merged logged,
+    /// Worker worktrees no open issue's attempt owns that held nothing, discarded.
+    discarded: Vec<Value> => merged logged,
     /// Why nothing started, when something was ready.
     held: Option<String> => merged quiet,
     watch: Option<Value> => merged quiet,
@@ -308,6 +310,9 @@ impl App {
         steps.begin("collecting role checks", self.now());
         // What the role checks beside the ticks found, before the start reads it.
         self.roles_checked().await?;
+        steps.begin("discarding orphaned worktrees that hold nothing", self.now());
+        // Before the start: the worktree of the attempt a start leaves behind is the next tick's.
+        t.discarded = self.discard_empty(&checkouts).await?;
         steps.begin("starting a worker", self.now());
         // One start, if admission allows.
         (t.started, t.held) = self.start_one(&load, &settings, &live).await?;

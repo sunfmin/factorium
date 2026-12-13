@@ -775,3 +775,87 @@ async fn a_landed_worktree_holding_a_nested_one_with_work_stays_and_doctor_names
     let found = w.finding(key).await.unwrap();
     assert!(found["what"].as_str().unwrap().contains("before: it has changes not committed"), "{found}");
 }
+
+/// `web` with attempt 1's worktree left behind by attempt 2, which started
+/// afresh: attempt 1 ended at once (as on a used-up account), holding
+/// nothing, and `hold` then puts something in it. Answers its worktree.
+async fn left_behind(w: &World, hold: impl FnOnce(&PathBuf)) -> PathBuf {
+    let old = waiting_for_human(w, false).await;
+    w.app.issue_ready("web", 1).await.unwrap();
+    let again = w.tick().await.started.unwrap();
+    assert_eq!(again["worker"], json!(factorium_domain::worker_id("web", 1, 2)));
+    assert!(old.exists(), "the starting tick leaves it");
+    hold(&old);
+    old
+}
+
+/// Doctor's finding of the worktree at `tree`, if it names it.
+async fn orphan_finding(w: &World, tree: &std::path::Path) -> Option<serde_json::Value> {
+    let real = tree.canonicalize().unwrap_or_else(|_| tree.to_path_buf());
+    let found = w.finding(&format!("worktree:{}", real.display())).await;
+    found.or(w.finding(&format!("worktree:{}", tree.display())).await)
+}
+
+#[tokio::test]
+async fn the_tick_discards_an_orphaned_worktree_that_holds_nothing() {
+    let w = World::new();
+    let old = left_behind(&w, |_| ()).await;
+    let did = w.tick().await;
+    assert!(!old.exists(), "the next tick removes it: {:?}", did.discarded);
+    assert_eq!(did.discarded.len(), 1, "{:?}", did.discarded);
+    assert_eq!(did.discarded[0]["abandoned"], "factorium/web-1-1-abandoned", "{:?}", did.discarded);
+    assert!(orphan_finding(&w, &old).await.is_none(), "doctor does not list it");
+    let last = w.comments("web", 1).await.last().unwrap()["text"].as_str().unwrap().to_string();
+    assert!(last.starts_with("Discarded attempt 1's worktree"), "{last}");
+}
+
+#[tokio::test]
+async fn the_tick_leaves_an_orphaned_worktree_that_holds_work_to_doctor() {
+    let what = "attempt 1 is neither web#1's last started (2) nor starting";
+    type Hold = fn(&World, &PathBuf);
+    let holds: [(&str, Hold); 3] = [
+        ("a commit", |w, at| w.commit(at, "mine.txt", "work")),
+        ("a change not committed", |_, at| std::fs::write(at.join("README"), "changed").unwrap()),
+        ("a file not tracked", |_, at| std::fs::write(at.join("new.txt"), "new").unwrap()),
+    ];
+    for (name, hold) in holds {
+        let w = World::new();
+        let old = left_behind(&w, |at| hold(&w, at)).await;
+        let did = w.tick().await;
+        assert!(did.discarded.is_empty(), "{name}: {:?}", did.discarded);
+        assert!(old.exists(), "{name}: it stays");
+        let found = orphan_finding(&w, &old).await.unwrap_or_else(|| panic!("{name}: doctor names it"));
+        assert!(found["what"].as_str().unwrap().contains(what), "{name}: {found}");
+        assert!(found["fix"].as_str().unwrap().contains("factorium discard"), "{name}: {found}");
+    }
+}
+
+#[tokio::test]
+async fn the_tick_leaves_an_orphaned_worktree_holding_a_nested_one_with_work_to_doctor() {
+    let w = World::new();
+    let (old, inner) = left_holding_a_comparison(&w).await;
+    std::fs::write(inner.join("mine.txt"), "work").unwrap();
+    let did = w.tick().await;
+    assert!(did.discarded.is_empty(), "{:?}", did.discarded);
+    assert!(old.exists() && inner.join("mine.txt").exists(), "both stay");
+    let found = orphan_finding(&w, &old).await.expect("doctor names it");
+    assert!(found["what"].as_str().unwrap().contains(".slimfit/out/before: it has changes not committed"), "{found}");
+
+    // A nested one that holds nothing goes with it.
+    std::fs::remove_file(inner.join("mine.txt")).unwrap();
+    w.tick().await;
+    assert!(!old.exists() && !inner.exists(), "both go");
+}
+
+#[tokio::test]
+async fn the_tick_discards_an_orphaned_worktree_holding_only_what_the_gate_regenerates() {
+    let w = World::new();
+    let old = left_behind(&w, |_| ()).await;
+    w.land_by_hand("web", "factorium.toml", "[gate]\nfast = \"true\"\nregenerated = [\"rec/*.json\"]\n");
+    std::fs::create_dir_all(old.join("rec")).unwrap();
+    std::fs::write(old.join("rec").join("gen.json"), "regenerated\n").unwrap();
+    // Origin's proving as last fetched is read: the daemon fetches a checkout with nothing to do once a minute.
+    w.advance(2);
+    let did = w.tick().await;
+    assert!(!old.exists(), "{:?}", did.discarded);
+}
