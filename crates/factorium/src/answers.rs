@@ -91,7 +91,7 @@ impl App {
             return Ok(did);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let card = log.cards().find(|s| s.message_id == t.message_id);
+        let card = log.card(&t.message_id);
         let applied = match (t.act, card) {
             (None, _) => Err("不认识这个操作".to_string()),
             (_, None) => Err("这张卡片不是 factorium 发的".to_string()),
@@ -238,7 +238,7 @@ impl App {
         if let Some(t) = told {
             m.text = format!("{TOLD}{}\n\n{}", t.text.trim(), m.text.trim());
         }
-        let card = m.quoted.iter().find_map(|q| log.cards().find(|s| &s.message_id == q)).filter(|_| told.is_none());
+        let card = m.quoted.iter().find_map(|q| log.card(q)).filter(|_| told.is_none());
         let text = m.text.trim();
         let answered = match card {
             None => match Box::pin(self.chat_kept(feishu, &m)).await? {
@@ -274,7 +274,7 @@ impl App {
             return Ok(());
         }
         let log: Notices = self.state::<NoticeLog>(notice::notices_id()).await?;
-        let (Some(from), Some(card)) = (log.heard_until, log.cards().max_by_key(|s| s.at)) else {
+        let (Some(from), Some((_, card))) = (log.heard_until, log.cards().max_by_key(|(_, s)| s.at)) else {
             return Ok(());
         };
         let (host, owner, offset, card) =
