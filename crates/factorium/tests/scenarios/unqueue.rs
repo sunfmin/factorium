@@ -20,8 +20,8 @@ async fn unqueue_ends_a_running_entrys_whole_process_tree_and_its_waiter_says_so
         let id = entry(&w, &Asker::default()).await;
         let unqueued = w.run().unqueue(id).await.unwrap();
         assert_eq!(unqueued["ended"], true, "{unqueued}");
-        // Ended by the time unqueue answers, not once its waiter looks.
-        assert_eq!(pids.left(), Vec::<u32>::new(), "still running");
+        // Check before the waiter can run again.
+        pids.assert_ended();
     };
     let both = async { tokio::join!(cli.worker_exclusive(None, &dir, &line), owner) };
     let (ran, ()) = tokio::time::timeout(STUCK, both).await.expect("the unqueued command ends");
@@ -56,7 +56,7 @@ async fn the_hold_bound_ends_a_running_entrys_whole_process_tree() {
     let ran = ran.unwrap();
     assert_eq!(ran["ok"], false);
     assert!(ran["tail"].as_str().unwrap().contains("held others up past the hold bound"), "{ran}");
-    assert_eq!(pids.left(), Vec::<u32>::new(), "still running");
+    pids.assert_ended();
     assert_eq!(after.unwrap()["ok"], true, "the waiting command runs once the held one is ended");
 }
 

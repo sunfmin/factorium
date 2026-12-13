@@ -427,7 +427,7 @@ async fn unqueue_ends_running_idle_work_and_its_whole_process_tree() {
     let id = entry(&w, &Asker::Idle { checkout: "web".into() }).await;
     let unqueued = w.run().unqueue(id).await.unwrap();
     assert_eq!(unqueued["ended"], true, "{unqueued}");
-    assert_eq!(pids.left(), Vec::<u32>::new(), "still running");
+    pids.assert_ended();
     let t = w.tick().await;
     assert!(t.idle.iter().any(|v| v["idle"] == "web" && v["yielded"] == "unqueued"), "{:?}", t.idle);
     assert_ne!(
