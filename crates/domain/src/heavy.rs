@@ -806,7 +806,7 @@ impl Queue {
                 return Err((Held::Behind, format!("waits for {name} {}", behind(n, e, now, order))));
             }
             if self.rule(name) == Rule::Room {
-                queue::may_start(&q, first, id, self.room(at), at, now)?;
+                queue::may_start(&q, e, self.room(at), at, now)?;
             }
         }
         Ok(())

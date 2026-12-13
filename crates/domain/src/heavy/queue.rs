@@ -162,25 +162,18 @@ impl Room {
     }
 }
 
-/// Whether `id` may start at `now`, `first` being the first of the line (of the
-/// whole queue's one order, those waiting in `entries`), given the host's reading `at` and the
+/// Whether `first`, already next on the host's line, may start at `now`, given the reading `at` and the
 /// room it leaves (or why none); else why not. With nothing running, the first of the line starts
 /// on a calm reading ([`Reading::calm`]), room or not, or once the oldest waiting has waited
 /// `queue_wait_bound`, however recent the first: memory used outside the queue holds the line no
 /// longer than that.
 pub fn may_start(
     entries: &[Entry],
-    first: Option<&Entry>,
-    id: Uuid,
+    first: &Entry,
     room: Result<Room, Holds>,
     at: &Reading,
     now: i64,
 ) -> Result<(), Holds> {
-    let first = match first {
-        Some(e) if e.ask.id == id => e,
-        Some(e) => return Err((Held::Behind, format!("waits behind {}", e.ask.what))),
-        None => return Err((Held::Behind, "not waiting".into())),
-    };
     if running(entries).next().is_none() {
         let waited_out = oldest(entries).is_some_and(|o| now - o.queued_at > at.settings.ms(Time::QueueWaitBound));
         return if waited_out { Ok(()) } else { at.calm() };
