@@ -1217,12 +1217,6 @@
       "reason": "A paused listing past the bound suppresses unpromoted, then files an issue and clears moving. A red slow gate instead tests output retention.",
       "suite": "rust",
       "test": "factorium::scenarios::finish::a_promotion_listing_its_mutants_past_its_bound_is_in_flight_for_doctor_and_no_unpromoted_finding"
-    },
-    {
-      "hash": "5773c66136f0241c",
-      "reason": "Asserts the queue finding only past hold+stall bounds while something runs at full CPU; the nothing-runs test's setup conflicts (its finding fires at 11 min).",
-      "suite": "rust",
-      "test": "factorium::scenarios::stall::a_heavy_queue_held_by_what_runs_is_a_finding_only_past_the_hold_bound_and_the_stall_bound"
     }
   ],
   "kept_files": [
@@ -1471,19 +1465,19 @@
   ],
   "measured": {
     "rust": {
-      "test_seconds": 1114.048,
+      "test_seconds": 1107.496,
       "uncovered_lines": 317
     }
   },
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "suites": {
     "rust": {
-      "covered_lines": 17201,
+      "covered_lines": 17209,
       "failures": 0,
-      "prod_lines": 27579,
-      "test_lines": 29979,
+      "prod_lines": 27588,
+      "test_lines": 30077,
       "test_seconds": 186.755,
-      "tests": 955,
+      "tests": 958,
       "uncovered_lines": 107
     }
   }
