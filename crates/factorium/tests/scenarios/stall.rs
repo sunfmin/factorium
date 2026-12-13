@@ -15,7 +15,7 @@ use factorium_domain::line::Stalls;
 use factum::Uuid;
 use serde_json::Value;
 
-use crate::fixture::{CLAUDE, STUCK, UP, World, id, until_file, worker};
+use crate::fixture::{CLAUDE, POLL, STUCK, UP, World, id, until_file, worker};
 
 /// Stages an entry at the head of the heavy queue whose owner no longer asks
 /// for it: a CLI run's command queued behind a running one, then given up
@@ -59,19 +59,63 @@ async fn a_heavy_queue_that_starts_nothing_past_the_stall_bound_is_a_finding_unt
     assert_eq!(w.run().unqueue(stale).await.unwrap_err().code, "no_entry");
 }
 
+/// Leave a command queued once its first poll has recorded why it waits.
+async fn leave_waiting(w: &World, what: &str) -> Uuid {
+    let cli = w.run();
+    tokio::select! {
+        r = cli.worker_exclusive(None, &w.dir, what) => panic!("{what} did not wait: {r:?}"),
+        () = w.until(async || w.clock.asleep() == 1) => {}
+    }
+    w.queued_entry(what).await["id"].as_str().unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn a_waiter_records_each_new_head_once_and_only_the_first_reading_that_holds_it() {
+    let w = World::new();
+    w.app.settings_set(Some("memory_used_max_mib"), Some(61_440)).await.unwrap();
+    w.host.reading.lock().unwrap().memory_used_mib = 61_441;
+    let first = leave_waiting(&w, "echo first").await;
+    w.clock.advance(POLL);
+    let second = leave_waiting(&w, "echo second").await;
+    w.clock.advance(POLL);
+
+    let polls = async {
+        let asleep = async || w.until(async || w.clock.asleep() == 1).await;
+        w.poll(1).await; // Ask again behind the same head.
+        for head in [first, second] {
+            asleep().await;
+            w.app.unqueue(head).await.unwrap();
+            w.clock.advance(POLL);
+        }
+        asleep().await;
+        w.host.reading.lock().unwrap().memory_used_mib = 61_442;
+        w.clock.advance(POLL);
+        asleep().await;
+    };
+    let cli = w.run();
+    tokio::select! {
+        r = cli.worker_exclusive(None, &w.dir, "echo last") => panic!("it did not wait: {r:?}"),
+        () = polls => {}
+    }
+    let entry = w.queued_entry("echo last").await;
+    let whys: Vec<_> = entry["held"].as_array().unwrap().iter().map(|h| h["why"].as_str().unwrap()).collect();
+    assert_eq!(
+        whys,
+        [
+            "waits for host behind `echo first`, queued before it",
+            "waits for host behind `echo second`, queued before it",
+            "memory: 61441 MiB used, over 61440 MiB",
+        ]
+    );
+}
+
 #[tokio::test]
 async fn a_heavy_queue_held_by_what_runs_is_a_finding_only_past_the_hold_bound_and_the_stall_bound() {
     let w = World::new();
     // No room: nothing starts beside what runs.
     w.host.reading.lock().unwrap().cpu_busy = 99;
     w.running_on().await;
-    let cli = w.run();
-    let waiting = {
-        let mut asks = std::pin::pin!(cli.worker_exclusive(None, &w.dir, "echo behind"));
-        let queued = w.until_queued("echo behind");
-        tokio::select! { _ = &mut asks => panic!("it ran beside the running one"), _ = queued => {} }
-        w.queued_entry("echo behind").await["id"].as_str().unwrap().to_string()
-    };
+    let waiting = leave_waiting(&w, "echo behind").await;
     let key = format!("queue:{waiting}");
     // The hold bound (30 min) and the stall bound (10 min) after it queued.
     w.advance(40);
@@ -79,6 +123,7 @@ async fn a_heavy_queue_held_by_what_runs_is_a_finding_only_past_the_hold_bound_a
     w.advance(1);
     let found = w.finding(&key).await.expect("past both bounds");
     assert!(found["what"].as_str().unwrap().contains("for 41 min: 1 waiting and running: `"), "{found}");
+    assert!(found["what"].as_str().unwrap().ends_with(", held: cpu: 99% busy, over 90%"), "{found}");
 }
 
 #[tokio::test]

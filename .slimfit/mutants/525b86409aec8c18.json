@@ -1,0 +1,34 @@
+{
+  "tree": "c3360b3841f031c391c5b8c4861f493ca10f27f2+741e340596a8e40d",
+  "picker": "agy:cdb3423a-00d0-4746-8585-f4fb5048e403:default",
+  "author": "codex:2247c297-3e67-511d-8450-a9aa0a6e75e5:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/line.rs:753:76: delete ! in Stalls<'_>::queue",
+        "why": "stall.rs only checks the prefix before `{why}` on an entry with no held reason, so inverting `!w.is_empty()` likely leaves the finding assertion passing.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:210:36: replace == with != in HeldFrom::shifts",
+        "why": "No test exercises an entry shifting from behind one entry to behind another or checks `held` length when a non-Behind reading changes.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:210:64: replace != with == in HeldFrom::shifts",
+        "why": "Preserves kind transitions and non-Behind deduplication, only breaking if a test asserts `held` length across repeated Behind asks or checks shifting behind another entry.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:210:52: replace && with || in HeldFrom::shifts",
+        "why": "Only appends extra `HeavyHeld` entries when Behind or when reading numbers vary, which `held_why` reading `held.last()` hides unless a test asserts `held` count.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 58
+}
