@@ -62,11 +62,15 @@ async fn a_local_base_with_its_own_commits_or_changes_is_left_and_is_a_finding()
     assert_eq!(local(&w, &web), mine, "the local base keeps its own commit");
     let what = w.finding("base:web").await.expect("a finding")["what"].to_string();
     assert!(what.contains("2 commits behind origin/main") && what.contains("1 commits of its own"), "{what}");
-    // The owner drops its own commit: the next tick fast-forwards it.
+    // The owner drops its own commit: left behind with nothing of its own, it
+    // is no finding, and the next tick fast-forwards it.
     w.git(&web, &["reset", "-q", "--hard", "HEAD~1"]).unwrap();
-    w.tick().await;
+    assert_eq!(w.finding("base:web").await, None, "behind and nothing of its own: not a finding, it follows");
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["base"] == "web" && l["fast_forwarded"] == 2), "{:?}", t.lines);
     assert_eq!(local(&w, &web), landed);
     assert_eq!(w.finding("base:web").await, None);
+    assert!(w.tick().await.lines.is_empty(), "converged: nothing more to do");
     // Changes not committed, over the checked-out base.
     let before = landed;
     std::fs::write(web.join("README"), "edited\n").unwrap();
@@ -82,22 +86,4 @@ async fn a_local_base_with_its_own_commits_or_changes_is_left_and_is_a_finding()
     w.tick().await;
     assert_eq!(local(&w, &web), landed);
     assert_eq!(w.finding("base:web").await, None);
-}
-
-#[tokio::test]
-async fn a_local_base_left_behind_catches_up_on_the_next_tick() {
-    let w = World::new();
-    let web = w.checkout("web").await;
-    w.kit().await;
-    let start = local(&w, &web);
-    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    w.tick().await;
-    let landed = w.lands("web", 1, "a").await.commit;
-    // Left behind, as a base nothing moved was.
-    w.git(&web, &["reset", "-q", "--hard", &start]).unwrap();
-    assert_eq!(w.finding("base:web").await, None, "behind and nothing of its own: not a finding, it follows");
-    let t = w.tick().await;
-    assert!(t.lines.iter().any(|l| l["base"] == "web" && l["fast_forwarded"] == 2), "{:?}", t.lines);
-    assert_eq!(local(&w, &web), landed);
-    assert!(w.tick().await.lines.is_empty(), "converged: nothing more to do");
 }
