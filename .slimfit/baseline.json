@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 27588,
-      "test_lines": 30105,
-      "tests": 960,
+      "prod_lines": 27582,
+      "test_lines": 30138,
+      "tests": 961,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17221,
+      "covered_lines": 17226,
       "uncovered_lines": 107
     }
   },
@@ -1485,6 +1485,30 @@
       "test": "factorium::scenarios::goal::a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_each_other",
       "hash": "8fb774cc9f1679d2",
       "reason": "the card for an owner's wait and a circle of two: the other's issues form another graph, and one goal's card would mix both"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_each_other",
+      "hash": "d1a6fafae7fea246",
+      "reason": "Two overdue cuts must keep alternating fetch slots, show both wait reasons and both finish in six ticks. The single checkout must cut before its bound, so it cannot reproduce that standstill."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_daemon_swapped_in_place_ends_its_queued_job_no_longer_due",
+      "hash": "f79c6725fcdaff22",
+      "reason": "The swapped daemon loses memory but keeps its pid. Its first fetch must preserve the queued gate until the second tick. The uninterrupted daemon must drop the gate immediately on hold. The same pending gate cannot do both."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::a_brew_upgrade_with_nothing_to_upgrade_never_enters_the_queue",
+      "hash": "314838041a6c7665",
+      "reason": "The brew probe must bypass the queue entirely for current formulae and enqueue the other forms. Those extra waiters would change the exact head and memory history the stall scenario asserts."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::queue::beside_what_runs_asks_in_one_second_start_while_their_costs_fit",
+      "hash": "b0ade8b964ab952d",
+      "reason": "Three simultaneous asks must start two then three as the reading advances. Removing the live waiter, as unqueue does, would prevent observing that third start."
     }
   ],
   "kept_files": [
@@ -1702,8 +1726,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 305,
-      "test_seconds": 638.29
+      "uncovered_lines": 295,
+      "test_seconds": 636.403
     }
   }
 }
