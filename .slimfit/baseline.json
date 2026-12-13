@@ -1479,6 +1479,18 @@
       "test": "factorium::scenarios::one_cut::after_a_promotion_by_hand_the_daemon_leaves_the_cut_to_one_by_hand_until_the_cut_bound",
       "hash": "0db33f7737604d70",
       "reason": "the daemon leaves the cut to a hand until the bound: the base test asserts the local base moved"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::goal::a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace",
+      "hash": "c66e767ff5e207d4",
+      "reason": "a goal's time needs five landings for a pace; the two-checkout goal asserts too few landings to give one, a conflicting setup"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::goal::a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_each_other",
+      "hash": "8fb774cc9f1679d2",
+      "reason": "the card for an owner's wait and a circle of two: the other's issues form another graph, and one goal's card would mix both"
     }
   ],
   "kept_files": [
