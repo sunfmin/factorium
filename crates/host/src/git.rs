@@ -441,7 +441,17 @@ impl Git {
 
     /// Whether the worktree has changes not committed.
     pub fn dirty(&self) -> Result<bool, String> {
-        Ok(!self.run(&["status", "--porcelain", "--untracked-files=normal"])?.is_empty())
+        self.dirty_besides(&[])
+    }
+
+    /// Whether the worktree has changes not committed, files not tracked among them, besides
+    /// those a glob pathspec of `besides` matches (a checkout's `[gate] regenerated`). Files its
+    /// ignore rules cover are none.
+    pub fn dirty_besides(&self, besides: &[String]) -> Result<bool, String> {
+        let excluded: Vec<String> = besides.iter().map(|g| format!(":(exclude,glob){g}")).collect();
+        let mut args = vec!["status", "--porcelain", "--untracked-files=normal", "--", "."];
+        args.extend(excluded.iter().map(String::as_str));
+        Ok(!self.run(&args)?.is_empty())
     }
 
     /// What `dir` holds that this repo's ignore rules do not cover, as its work tree has them: the

@@ -281,6 +281,26 @@ impl App {
         Ok(found)
     }
 
+    /// The tick's discard ([`App::discard_orphaned`]) of each orphaned worktree of `checkouts`
+    /// that holds nothing ([`holds_nothing`]): the watch is woken only for one that holds
+    /// something, which stays a finding ([`App::kept_findings`]). Answers each discard, or why
+    /// it failed, which leaves that worktree a finding.
+    pub(crate) async fn discard_empty(&self, checkouts: &[Checkout]) -> Answer<Vec<serde_json::Value>> {
+        let mut did = Vec::new();
+        for o in self.orphaned(checkouts).await? {
+            let Some(c) = checkouts.iter().find(|c| c.name == o.checkout) else { continue };
+            if !holds_nothing(&self.host.git(&c.path), c, &o) {
+                continue;
+            }
+            match self.discard_orphaned(Path::new(&o.path)).await {
+                Ok(done) => did.push(done),
+                Err(e) if e.of_store() => return Err(e),
+                Err(e) => did.push(json!({ "discarded": o.path, "error": e.to_string() })),
+            }
+        }
+        Ok(did)
+    }
+
     pub(crate) async fn kept_findings(&self, checkouts: &[Checkout]) -> Answer<Vec<Found>> {
         let mut f = Vec::new();
         for Orphaned { path, branch, kept, why, nested, .. } in self.orphaned(checkouts).await? {
@@ -453,6 +473,22 @@ fn drop_nested(git: &Git, free: Vec<PathBuf>) -> Answer<()> {
 /// the tip could not be read), or changes not committed. What cannot be
 /// read is held; a worktree gone from disk holds only its branch's commits.
 fn holds_own(git: &Git, path: &Path, branch: &str, tip: Option<&str>) -> bool {
+    holds_own_besides(git, path, branch, tip, &[])
+}
+
+/// [`holds_own`], changes to the files a glob pathspec of `regenerated` matches held as none.
+fn holds_own_besides(git: &Git, path: &Path, branch: &str, tip: Option<&str>, regenerated: &[String]) -> bool {
     let committed = tip.is_none_or(|tip| !matches!(git.ahead(tip, branch), Ok(0)));
-    committed || path.exists() && git.at(path).dirty().unwrap_or(true)
+    committed || path.exists() && git.at(path).dirty_besides(regenerated).unwrap_or(true)
+}
+
+/// Whether the orphaned worktree `o` of `c` holds nothing that `c`'s proving lacks, as origin's
+/// was last fetched: [`holds_own`] against it, changes to the files its gate regenerates held as
+/// none ([`Gate::regenerated`](factorium_domain::declared::Gate)), and no worktree nested in it
+/// holding work ([`nested`]). A worker not ended works in no orphaned one ([`App::orphaned`]).
+fn holds_nothing(git: &Git, c: &Checkout, o: &Orphaned) -> bool {
+    let fetched = format!("refs/remotes/origin/{}", c.proving);
+    let Ok(declared) = crate::declared_at(git, &fetched) else { return false };
+    let path = Path::new(&o.path);
+    o.nested.is_empty() && !holds_own_besides(git, path, &o.branch, Some(&fetched), &declared.gate.regenerated)
 }
