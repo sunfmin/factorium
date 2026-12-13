@@ -406,6 +406,19 @@ impl App {
         Ok(done)
     }
 
+    /// `checkout`'s line moves and landings' gates waiting in the queue, kept as asked this tick:
+    /// the lines skip a checkout while it fetches, every other tick while it owes a move, and
+    /// ended there and asked fresh the next, two checkouts' overdue moves each stood behind the
+    /// other's, older and unasked that tick, and nothing started for 25 min on 2026-12-13. The
+    /// next tick that judges the checkout asks for them again, or ends them.
+    pub(crate) async fn still_asked(&self, checkout: &str) -> Answer<()> {
+        let q = self.state::<Heavy>(queue_id()).await?;
+        let of = |e: &&Entry| e.ask.asker.line().is_some_and(|(c, _)| c == checkout);
+        let ids: Vec<Uuid> = q.waiting().filter(of).map(|e| e.ask.id).collect();
+        self.memory.lock().unwrap().asked.extend(ids);
+        Ok(())
+    }
+
     /// The daemon starts, or execs a new binary as the same pid: this pid's
     /// waiting entries were queued by the process it replaces, whose memory
     /// went with it. Taken as its own, the first tick's

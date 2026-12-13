@@ -73,7 +73,10 @@ fn a_landings_gate_queued_after_workers_starts_next_behind_an_urgent_entry_and_a
     let q = Queue { entries: vec![a.clone(), b, gate.clone()], ..Queue::default() };
     let now = 3 * MIN;
     assert_eq!(q.may_start(gate.ask.id, &room(now, u64::MAX), now), Ok(()));
-    assert_eq!(q.may_start(a.ask.id, &room(now, u64::MAX), now).unwrap_err(), "waits behind fast gate of web");
+    assert_eq!(
+        q.may_start(a.ask.id, &room(now, u64::MAX), now).unwrap_err(),
+        "waits for host behind `fast gate of web`, a landing's gate, until it has waited 5 min"
+    );
     let whys: Vec<_> = q.resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
     assert_eq!(whys[0], None, "{whys:?}");
     assert_eq!(whys[1].as_deref(), Some("behind `fast gate of web`, a landing's gate, until it has waited 5 min"));
@@ -89,7 +92,10 @@ fn a_landings_gate_queued_after_workers_starts_next_behind_an_urgent_entry_and_a
     let without =
         |id: Uuid| Queue { entries: q.entries.iter().filter(|e| e.ask.id != id).cloned().collect(), ..q.clone() };
     assert_eq!(without(late.ask.id).may_start(urgent.ask.id, &room(now, u64::MAX), now), Ok(()));
-    assert_eq!(q.may_start(gate.ask.id, &room(now, u64::MAX), now).unwrap_err(), "waits behind slow gate of web");
+    assert_eq!(
+        q.may_start(gate.ask.id, &room(now, u64::MAX), now).unwrap_err(),
+        "waits for host behind `slow gate of web`, a line move past its bound"
+    );
     let whys: Vec<_> = without(late.ask.id).resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
     assert_eq!(whys[1].as_deref(), Some("behind `4`, an urgent issue's"), "{whys:?}");
 }

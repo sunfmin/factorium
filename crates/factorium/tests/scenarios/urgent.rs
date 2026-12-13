@@ -43,7 +43,7 @@ fn an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_p
     assert_eq!(ids(queue::line(&q.entries, 3 * MIN, ORDER)), [3, 1, 2]);
     let at = with_room(3 * MIN, u64::MAX);
     assert_eq!(q.may_start(u.ask.id, &at, 3 * MIN), Ok(()));
-    assert_eq!(q.may_start(a.ask.id, &at, 3 * MIN).unwrap_err(), "waits behind 3");
+    assert_eq!(q.may_start(a.ask.id, &at, 3 * MIN).unwrap_err(), "waits for host behind `3`, an urgent issue's");
     let host = &q.resources(3 * MIN, ORDER)[0];
     assert_eq!(host.waiting[1].why.as_deref(), Some("behind `3`, an urgent issue's"));
     assert!(host.waiting[0].urgent && !host.waiting[1].urgent);
@@ -262,7 +262,7 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
     // The urgent entry starts next: the landing's gate and the rest wait behind it.
     assert_eq!(q.may_start(urgent.ask.id, &room, now), Ok(()));
     for e in [&gate, &exclusive, &program] {
-        assert_eq!(q.may_start(e.ask.id, &room, now).unwrap_err(), "waits behind 3");
+        assert_eq!(q.may_start(e.ask.id, &room, now).unwrap_err(), "waits for host behind `3`, an urgent issue's");
     }
     let whys: Vec<_> = q.resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
     let behind = Some("behind `3`, an urgent issue's".to_string());

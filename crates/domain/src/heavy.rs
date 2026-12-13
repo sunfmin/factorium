@@ -135,6 +135,16 @@ impl Asker {
         }
     }
 
+    /// Who asks for it, as the owner reads it: who keeps asking until it starts.
+    pub fn shown(&self) -> String {
+        match (self, self.line(), self.of()) {
+            (Asker::Idle { checkout }, ..) => format!("the daemon's tick, for {checkout}'s idle work"),
+            (_, Some((checkout, job)), _) => format!("the daemon's tick, for the {}", job.label(checkout)),
+            (_, _, Some(w)) => format!("worker {w}"),
+            _ => "a program or a `worker exclusive` run outside a worker".into(),
+        }
+    }
+
     /// Whether it is a landing's gate.
     pub fn lands(&self) -> bool {
         matches!(self, Asker::Landing { .. })
@@ -183,10 +193,22 @@ pub struct Entry {
 
 /// When the queue began holding a waiting entry for a kind of reason: it
 /// held it so until the next, or its start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldFrom {
     pub at: i64,
     pub kind: Held,
+    /// Why, as [`Queue::held_back`] said it then: `behind `cut of web`, a line move past its
+    /// bound`. Empty: held before whys were kept, before 2026-12-13.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why: String,
+}
+
+impl HeldFrom {
+    /// Whether a hold of `kind` for `why` is another than this one: another kind, or behind
+    /// another entry. A reading's numbers change at every ask, and are not another hold.
+    fn shifts(&self, kind: Held, why: &str) -> bool {
+        self.kind != kind || (kind == Held::Behind && self.why != why)
+    }
 }
 
 /// The host's reading as the heavy queue keeps it with a run ([`start::Reading`]):
@@ -725,6 +747,12 @@ impl Queue {
     /// promotion's gate, each first on one line, both waited: the watch saw
     /// the queue start nothing for 18 min on 2026-12-06. One inside its
     /// worker's hold of all it asks for is in no line, and sets no place.
+    /// The first of the one order at `now`, by `order`: the entry the rest wait behind, if one waits.
+    pub fn first(&self, now: i64, order: queue::Order) -> Option<&Entry> {
+        let first = self.whole(now, order, |e| self.passed_over(e, now).is_none()).first().map(|e| e.ask.id);
+        first.and_then(|id| self.entry(id))
+    }
+
     fn whole(&self, now: i64, order: queue::Order, waits: impl Fn(&Entry) -> bool) -> Vec<Entry> {
         let lined = |e: &&Entry| waits(e) && e.asks().into_iter().any(|r| !self.covered(e, r));
         let inline: Vec<Entry> = self.waiting().filter(lined).cloned().collect();
@@ -773,13 +801,12 @@ impl Queue {
         for name in e.asks().into_iter().filter(|r| !self.covered(e, r)) {
             let q = self.queue_of(name, now);
             let first = whole.iter().find(|w| q.iter().any(|e| e.ask.id == w.ask.id));
-            match self.rule(name) {
-                Rule::Room => queue::may_start(&q, first, id, self.room(at), at, now)?,
-                Rule::Slots(_) => match first {
-                    Some(n) if n.ask.id == id => {}
-                    Some(n) => return Err((Held::Behind, format!("waits for {name} {}", behind(n, e, now, order)))),
-                    None => return Err(not_waiting()),
-                },
+            // Behind another, on any line: whom, and why it goes first. `e` itself stands in it.
+            if let Some(n) = first.filter(|n| n.ask.id != id) {
+                return Err((Held::Behind, format!("waits for {name} {}", behind(n, e, now, order))));
+            }
+            if self.rule(name) == Rule::Room {
+                queue::may_start(&q, first, id, self.room(at), at, now)?;
             }
         }
         Ok(())
@@ -1041,8 +1068,15 @@ pub enum HeavyEvent {
         #[serde(default)]
         used: Option<(String, Used)>,
     },
-    /// The queue began holding the waiting `id` for another kind of reason.
-    HeavyHeld { id: Uuid, at: i64, kind: Held },
+    /// The queue began holding the waiting `id` for another kind of reason, or behind another
+    /// entry: `why`, as [`Queue::held_back`] says it (none: held before whys were kept).
+    HeavyHeld {
+        id: Uuid,
+        at: i64,
+        kind: Held,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        why: String,
+    },
     /// A started entry's step runs in session `session`.
     HeavyRuns(Runs),
     /// A daemon under other rules than the queue's started.
@@ -1119,7 +1153,7 @@ impl Aggregate for Heavy {
             HeavyEvent::HeavyDown(Downs { down }) => s.down = down,
             HeavyEvent::HeavyMarked { id, urgent } => s.change(id, |e| e.ask.urgent = urgent),
             // Recorded only of one that waits.
-            HeavyEvent::HeavyHeld { id, at, kind } => s.change(id, |e| e.held.push(HeldFrom { at, kind })),
+            HeavyEvent::HeavyHeld { id, at, kind, why } => s.change(id, |e| e.held.push(HeldFrom { at, kind, why })),
         }
     }
 }
@@ -1273,10 +1307,11 @@ command!(StartHeavy, "heavy.start", Heavy, Begin, |_p| queue_id(), |s, p, now| {
             let load = Some(HostLoad::from(&p.at.host));
             Ok(vec![HeavyEvent::HeavyStarted { id: p.id, at: now.0, load, waited_out, held, bypassed }])
         }
-        // Held, it waits: recorded only as the kind of reason changes, not at every ask.
-        Err((kind, _)) => {
-            let other = |e: &Entry| e.ask.id == p.id && e.held.last().is_none_or(|h| h.kind != kind);
-            crate::only(s.waiting().any(other), HeavyEvent::HeavyHeld { id: p.id, at: now.0, kind })
+        // Held, it waits: recorded only as the kind of reason changes, or whom it waits behind,
+        // not at every ask (a reading's numbers change at every one).
+        Err((kind, why)) => {
+            let other = |e: &Entry| e.ask.id == p.id && e.held.last().is_none_or(|h| h.shifts(kind, &why));
+            crate::only(s.waiting().any(other), HeavyEvent::HeavyHeld { id: p.id, at: now.0, kind, why })
         }
     }
 });

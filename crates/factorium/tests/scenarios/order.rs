@@ -262,5 +262,31 @@ fn past_the_memory_bound_with_nothing_running_the_head_starts_once_the_oldest_wa
     };
     assert_eq!(starts(cut.ask.id, 300 * s), memory, "the oldest has waited the bound, not past it");
     assert_eq!(starts(cut.ask.id, 397 * s), Ok(()), "the oldest waited past the bound: the head starts");
-    assert_eq!(starts(oldest.ask.id, 397 * s).unwrap_err(), "waits behind 2");
+    assert_eq!(starts(oldest.ask.id, 397 * s).unwrap_err(), "waits for host behind `2`, a line move past its bound");
+}
+
+#[test]
+fn each_asker_is_shown_as_who_keeps_asking_until_it_starts() {
+    let (w, checkout) = (Uuid::from_u128(7), "web".to_string());
+    let shown = [
+        Asker::Line { checkout: checkout.clone(), job: LineJob::Cut, bound_at: None },
+        Asker::Landing { checkout: checkout.clone(), worker: w, bound_at: None },
+        Asker::Idle { checkout },
+        Asker::Worker { worker: Some(w), gate: true },
+        Asker::Hold { worker: w, hold_for: MIN, window: None },
+        Asker::Program,
+    ]
+    .map(|a| a.shown());
+    let worker = format!("worker {w}");
+    assert_eq!(
+        shown,
+        [
+            "the daemon's tick, for the cut of web",
+            "the daemon's tick, for the fast gate of web",
+            "the daemon's tick, for web's idle work",
+            &worker,
+            &worker,
+            "a program or a `worker exclusive` run outside a worker",
+        ]
+    );
 }
