@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 27579,
-      "test_lines": 29979,
-      "tests": 955,
+      "test_lines": 30058,
+      "tests": 959,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17201,
+      "covered_lines": 17214,
       "uncovered_lines": 107
     }
   },
@@ -1296,12 +1296,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::stall::a_heavy_queue_held_by_what_runs_is_a_finding_only_past_the_hold_bound_and_the_stall_bound",
-      "hash": "5773c66136f0241c",
-      "reason": "Asserts the queue finding only past hold+stall bounds while something runs at full CPU; the nothing-runs test's setup conflicts (its finding fires at 11 min)."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::base::a_promotion_moves_the_checked_out_local_base_and_its_tree",
       "hash": "f607dcce7c632ea9",
       "reason": "the daemon's promotion moving the checked-out local base and its tree, clean, no finding: the terminals test asserts none of it"
@@ -1699,8 +1693,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 317,
-      "test_seconds": 1114.048
+      "uncovered_lines": 304,
+      "test_seconds": 659.428
     }
   }
 }
