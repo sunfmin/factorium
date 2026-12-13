@@ -1,0 +1,35 @@
+{
+  "tree": "11af97f6b9a4b6553ada222298c99734cb817722+d1fba762150c532c",
+  "picker": "claude-code:0b273dfd-f0e6-41b9-ae0c-dc4556685e7b:claude-opus-5-5",
+  "author": "claude-code:0bf99ea4-298b-59eb-bf98-1c7615277b41:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/host/src/backend.rs:74:30: replace <= with > in label",
+        "why": "label's one decision, whether a title fits; with it flipped, short titles only gain an ellipsis, and the title checks that use contains would still pass.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:77:53: replace - with + in label",
+        "why": "where the cut falls: only the new 400-character terminals test pins the 127-character start before the ellipsis, and only through a contains on the sent line.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/backend.rs:77:53: replace - with / in label",
+        "why": "an off-by-one at the bound (128 kept, not 127): no test sends a title of exactly 128 or 129 characters, so only the long-command test's prefix match stands against it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/base.rs:88: a_local_base_left_behind_catches_up_on_the_next_tick",
+      "crates/factorium/tests/scenarios/daemon.rs:604: a_swap_whose_first_tick_is_good_keeps_the_new_binary",
+      "crates/factorium/tests/scenarios/unseen.rs:61: done_refused_for_another_reason_speaks_of_no_comments"
+    ]
+  },
+  "added_lines": 14
+}
