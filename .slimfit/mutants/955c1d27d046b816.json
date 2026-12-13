@@ -1,0 +1,28 @@
+{
+  "tree": "232d02ca0e5bdbef0055ce19f8cde8f9ea26d2b4+d1fba762150c532c",
+  "picker": "codex:01a26fb4-51f5-7721-a3af-456fc9cbba25:default",
+  "author": "claude-code:c27b1fb6-a74a-5998-8283-38d010c22b2e:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy.rs:210:64: replace != with == in HeldFrom::shifts",
+        "why": "The cut scenario checks that a behind reason appears, but never changes which entry is ahead while the hold kind stays Behind.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:210:52: replace && with || in HeldFrom::shifts",
+        "why": "The doctor assertions check the latest CPU reason and could miss extra history entries when only the reading changes.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/line.rs:753:76: delete ! in Stalls<'_>::queue",
+        "why": "The stall test checks the first entry and its asker, leaving the presence of a nonempty hold reason and the omission of an empty one unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 58
+}

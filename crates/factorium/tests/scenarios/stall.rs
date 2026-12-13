@@ -567,3 +567,21 @@ fn a_landing_whose_fast_gate_waits_behind_what_runs_is_no_stall() {
     left.ask.rules = "0.1.0".into();
     assert_eq!(beside(left), stalled, "the queue passes it over, and no finding of the queue's names it");
 }
+
+/// The queue's stall names why the first of its line is held, as it was last held; one held
+/// before whys were kept, with none, is named without.
+#[test]
+fn a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept() {
+    use factorium_domain::heavy::HeldFrom;
+    use factorium_domain::heavy::queue::Held;
+    let what = |why: &str| {
+        let held = vec![HeldFrom { at: 0, kind: Held::Cpu, why: why.into() }];
+        let queue = Queue { entries: vec![Entry { held, ..Entry::default() }], ..Queue::default() };
+        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000 };
+        stalls.queue().expect("nothing runs for 11 min").what
+    };
+    let held = what("cpu: 99% busy");
+    assert!(held.ends_with(", held: cpu: 99% busy"), "{held}");
+    let unsaid = what("");
+    assert!(!unsaid.contains("held:"), "{unsaid}");
+}
