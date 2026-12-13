@@ -2,8 +2,8 @@
   "suites": {
     "rust": {
       "prod_lines": 27582,
-      "test_lines": 30138,
-      "tests": 961,
+      "test_lines": 30131,
+      "tests": 958,
       "failures": 0,
       "test_seconds": 186.755,
       "covered_lines": 17226,
@@ -1527,6 +1527,24 @@
       "test": "factorium::scenarios::stacked::a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_it",
       "hash": "3e25dcdfe807775e",
       "reason": "A Git hook holds the first merge before any layer or gate exists. The failed work directory case already has a running gate and preserves the next queued gate and merge through repeated failures."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::wait::with_a_timeout_far_off_it_still_reads_the_log_once_a_poll_not_more",
+      "hash": "b6ed5912b9156c3d",
+      "reason": "A distant deadline must still leave the waiter asleep one millisecond after landing. The untimed waiter instead polls an empty log before landing. Sharing a clock across both sleepers would mask which woke early."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::wait::until_closed_waits_past_a_person_and_a_close_without_landing_has_its_own_code",
+      "hash": "8dfc33c9e4108b9e",
+      "reason": "Until::Closed must poll through the human wait before closing. Closing before the first poll under Until::Any cannot show that the intermediate state was ignored."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::wait::a_change_between_the_first_read_and_the_first_poll_is_not_missed",
+      "hash": "da4536d2a1562518",
+      "reason": "A close between the initial snapshot and the first 20 ms poll must answer immediately with its reason. The two-issue waiter must still sleep after its first change and needs a landing there."
     }
   ],
   "kept_files": [
@@ -1745,7 +1763,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 295,
-      "test_seconds": 636.403
+      "test_seconds": 621.446
     }
   }
 }
