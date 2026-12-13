@@ -441,6 +441,9 @@ fn a_missed_message_is_lost_as_its_sender_s_word_and_a_role_notice_is_not_lost()
         outcome: Some(Outcome::Missed { why: "not up".into() }),
         comments: Vec::new(),
     };
-    assert_eq!(missed(Sender::Body).lost().as_deref(), Some("word that its issue's body changed did not reach it: not up"));
+    assert_eq!(
+        missed(Sender::Body).lost().as_deref(),
+        Some("word that its issue's body changed did not reach it: not up")
+    );
     assert_eq!(missed(Sender::Role).lost(), None);
 }
