@@ -203,7 +203,7 @@ pub struct HeldFrom {
     pub at: i64,
     pub kind: Held,
     /// Why, as [`Queue::held_back`] said it then: `behind `cut of web`, a line move past its
-    /// bound`. Empty: held before whys were kept (factorium#880).
+    /// bound`. Empty: held before whys were kept, before 2026-12-13.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why: String,
 }

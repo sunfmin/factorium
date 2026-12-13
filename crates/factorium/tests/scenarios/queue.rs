@@ -572,7 +572,7 @@ async fn a_brew_upgrade_with_nothing_to_upgrade_never_enters_the_queue() {
     }
 }
 
-/// Seen 2026-12-13 (factorium#880): a checkout that owes a move is fetched every other tick, and
+/// Seen 2026-12-13 (watch round 957): a checkout that owes a move is fetched every other tick, and
 /// skipped by the lines while it fetches. Two checkouts fetched in alternate ticks, each with a
 /// cut past its bound: each cut, asked fresh in its tick, waited behind the other's, older and
 /// unasked that tick, and the queue started nothing for 25 min with room.
