@@ -1645,6 +1645,14 @@
       "commits_90d": 33,
       "commits_total": 33,
       "reason": "The one home of what the app does to a repo as git: each method names an operation (fetch a tip, a push requiring what it read, a merge with regenerated files, a lag) and hides git's arguments, output parsing and failure words from every caller. Its churn is new operations the line needs, each a method, not a shallow interface; split, git's knowledge would spread to the callers."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/workdir.rs",
+      "prod_lines": 484,
+      "commits_90d": 31,
+      "commits_total": 31,
+      "reason": "Deep already: a handful of crate-level calls (make, end, release, sweep, findings) over the work dirs' placement per checkout and kind, the build cache moved in and out with its mtimes, the trash and removal beside the ticks, and the sweep of leftovers. Callers name a job and a dir, nothing of how; its churn is the line's jobs added, not a leak."
     }
   ],
   "kept_spans": [
