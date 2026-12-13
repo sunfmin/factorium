@@ -63,6 +63,21 @@ pub fn opened_on(recorded: Option<&str>) -> &str {
 /// letting the backend capture output and print its JSON summary on timeout.
 const TERMINAL_RUN_GRACE: Duration = Duration::from_secs(5);
 
+/// The most characters a backend takes as a terminal's `--title`: Rex refuses a longer one
+/// (`label must be at most 128 characters`).
+pub const TITLE_MAX: usize = 128;
+
+/// `title` as a backend takes it: whole when it fits [`TITLE_MAX`], otherwise its start (a
+/// command's program and the start of its arguments) and an ellipsis. Only the label is cut:
+/// what runs, and what the owner reads of it elsewhere, stays whole.
+pub fn label(title: &str) -> std::borrow::Cow<'_, str> {
+    if title.chars().count() <= TITLE_MAX {
+        return title.into();
+    }
+    let kept: String = title.chars().take(TITLE_MAX - 1).collect();
+    format!("{}…", kept.trim_end()).into()
+}
+
 /// Parameters for [`Backend::terminal_run`].
 pub struct TerminalRun<'a> {
     pub dir: &'a Path,
@@ -187,8 +202,8 @@ impl<'a> Backend<'a> {
 
     /// Opens a terminal in `worktree` running `line`, optionally placed in session `group`.
     pub fn open(&self, worktree: &Path, title: &str, line: &str, group: Option<&str>) -> Result<String, String> {
-        let dir_s = worktree.to_string_lossy();
-        let mut args = vec!["terminal", "open", "--dir", &dir_s, "--title", title, "--command", line];
+        let (dir_s, title) = (worktree.to_string_lossy(), label(title));
+        let mut args = vec!["terminal", "open", "--dir", &dir_s, "--title", &title, "--command", line];
         if let Some(g) = group {
             args.extend(["--group", g]);
         }
@@ -263,8 +278,9 @@ impl<'a> Backend<'a> {
     /// in its own session so `started`, `stop`, and `end(session)` work identically
     /// to [`crate::shell::run`].
     pub fn terminal_run(&self, spec: TerminalRun<'_>, started: &dyn Fn(u32), stop: &dyn Fn() -> bool) -> Ran {
-        let (dir_s, wrapped, timeout_s) = (
+        let (dir_s, title, wrapped, timeout_s) = (
             spec.dir.to_string_lossy(),
+            label(spec.title),
             wrap_command(spec.command, spec.env, spec.priority),
             spec.timeout_secs.max(1).to_string(),
         );
@@ -274,7 +290,7 @@ impl<'a> Backend<'a> {
             "--dir",
             &dir_s,
             "--title",
-            spec.title,
+            &title,
             "--group",
             spec.group,
             "--timeout",

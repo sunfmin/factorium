@@ -22,7 +22,7 @@ pub mod shell;
 pub mod slimfit;
 pub mod stablehand;
 
-pub use backend::{Backend, DEFAULT_BACKEND, Delivery, Listed, READ_WAIT, Term, TerminalRun, opened_on};
+pub use backend::{Backend, DEFAULT_BACKEND, Delivery, Listed, READ_WAIT, TITLE_MAX, Term, TerminalRun, opened_on};
 pub use brew::Brew;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use follow::{Followed, Printed};

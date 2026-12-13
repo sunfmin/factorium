@@ -463,3 +463,43 @@ async fn line_idle_and_program_jobs_run_through_the_backend_while_worker_command
     w.tick().await;
     assert!(has("factorium-orca", "idle work of web", "nice -n 10"), "idle work follows backend setting");
 }
+
+/// A heavy run's command is its terminal's label, and Rex refuses a label past
+/// 128 characters (`label must be at most 128 characters`): a command of 400
+/// characters or more starts, labelled by its start, and doctor shows it whole.
+#[tokio::test]
+async fn a_heavy_run_of_a_long_command_starts_labelled_by_its_start_and_doctor_shows_it_whole() {
+    let w = World::new();
+    let dir = w.dir.join("long");
+    let holds = w.holds(&dir);
+    let line = format!("{holds} # {}", "x".repeat(400usize.saturating_sub(holds.chars().count()).max(10)));
+    assert!(line.chars().count() >= 400);
+    let (started, ended) = (dir.join("started"), w.dir.join("long-ended"));
+    let looks = async {
+        while !started.exists() && !ended.exists() {
+            tokio::time::sleep(crate::fixture::LOOK).await;
+        }
+        if !started.exists() {
+            return;
+        }
+        let doctor = w.run().doctor().await.unwrap();
+        let host = doctor["resources"].as_array().unwrap().iter().find(|r| r["name"] == "host").unwrap().clone();
+        assert_eq!(host["holders"][0]["what"], line.as_str(), "{host}");
+        std::fs::write(dir.join("release"), "").unwrap();
+    };
+    let run = w.run();
+    let (ran, ()) = tokio::time::timeout(crate::fixture::STUCK, async {
+        let ran = async {
+            let ran = run.heavy_run_as(&w.dir, &line, Default::default()).await;
+            std::fs::write(&ended, "").unwrap();
+            ran
+        };
+        tokio::join!(ran, looks)
+    })
+    .await
+    .expect("the run ends");
+    let ran = ran.unwrap();
+    assert_eq!(ran["ok"], true, "{ran}");
+    let sent = ran_on(&w, "terminal run");
+    assert!(sent.iter().any(|l| l.contains(&format!("--title {}…", line[..127].trim_end()))), "{sent:?}");
+}
