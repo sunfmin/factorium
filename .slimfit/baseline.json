@@ -1455,6 +1455,30 @@
       "test": "factorium::scenarios::unseen::escalate_is_taken_past_the_comment_that_opened_the_turn_in_its_second",
       "hash": "3e4b7da95513d4d6",
       "reason": "the comment that opened the turn in its second: the other's rows write the worker's own comment first, which moves the turn's start, so the setups conflict"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::one_cut::cut_by_hand_while_the_daemons_cut_runs_is_refused_and_one_version_commit_is_tagged",
+      "hash": "bffa368a15b45171",
+      "reason": "a cut by hand refused while the daemon's runs, one version commit tagged: the work-dirs test asserts the cut's work dir"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::one_cut::a_promotion_by_hand_left_uncut_is_cut_by_the_daemon_at_the_cut_bound",
+      "hash": "bef114f9ba6a74e7",
+      "reason": "the gap a hand promotion left is cut by the daemon at the bound: the hand-cut test ends that gap by hand, a conflicting setup"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::one_cut::the_daemon_starts_no_cut_while_cut_by_hand_runs",
+      "hash": "0c872752981bc9be",
+      "reason": "the daemon starts no cut past the bound while one by hand runs: the other's hand cut runs after the daemon left it, a conflicting setup"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::one_cut::after_a_promotion_by_hand_the_daemon_leaves_the_cut_to_one_by_hand_until_the_cut_bound",
+      "hash": "0db33f7737604d70",
+      "reason": "the daemon leaves the cut to a hand until the bound: the base test asserts the local base moved"
     }
   ],
   "kept_files": [
