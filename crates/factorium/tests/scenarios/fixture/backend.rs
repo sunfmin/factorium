@@ -251,6 +251,9 @@ impl FakeBackend {
             ["worktree", "clear"] => self.clear(&path()),
             ["terminal", "open"] => {
                 self.during(BackendCall::Open, flag(args, "--dir"));
+                if let Some(refused_title) = title_refused(args) {
+                    return refused_title;
+                }
                 if *self.refuse_open.lock().unwrap() {
                     return refused("terminal open refused");
                 }
@@ -452,6 +455,9 @@ impl StandIn for FakeBackend {
                 ..Default::default()
             });
         }
+        if let Some(why) = title_refused(args) {
+            return Some(factorium::host::SessionRan { said: why, code: Some(1), ..Default::default() });
+        }
         let dir = Path::new(flag(args, "--dir"));
         let command = flag(args, "--command");
         let run_limit = if limit == std::time::Duration::MAX {
@@ -477,4 +483,11 @@ impl StandIn for FakeBackend {
             spawn_err: None,
         })
     }
+}
+
+/// Rex's refusal of a terminal whose `--title` is longer than it takes; none: it fits.
+fn title_refused(args: &[&str]) -> Option<Said> {
+    let max = factorium::host::TITLE_MAX;
+    (flag(args, "--title").chars().count() > max)
+        .then(|| refused(format!("label must be at most {max} characters")))
 }
