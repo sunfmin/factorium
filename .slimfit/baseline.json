@@ -1509,6 +1509,24 @@
       "test": "factorium::scenarios::queue::beside_what_runs_asks_in_one_second_start_while_their_costs_fit",
       "hash": "b0ade8b964ab952d",
       "reason": "Three simultaneous asks must start two then three as the reading advances. Removing the live waiter, as unqueue does, would prevent observing that third start."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::the_second_of_three_red_the_first_lands_and_the_third_is_gated_again_without_it",
+      "hash": "23f6b017ec0c32e4",
+      "reason": "The middle layer must fail while the top gate runs, tell only worker 2, end the old gate and re-gate 3 on 1. A single push of three green layers requires the opposite result and ancestry."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::three_landings_gate_at_once_the_upper_green_first_wait_and_proving_moves_once_to_the_third_merge",
+      "hash": "660ca17dec94183d",
+      "reason": "Three simultaneous gates must finish out of order and land with one push and two verified parents. A single MAC slot forces serial starts on two layers and checks time spent waiting."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stacked::a_held_merge_does_not_hold_the_tick_and_the_tick_after_it_ended_stacks_it",
+      "hash": "3e25dcdfe807775e",
+      "reason": "A Git hook holds the first merge before any layer or gate exists. The failed work directory case already has a running gate and preserves the next queued gate and merge through repeated failures."
     }
   ],
   "kept_files": [
