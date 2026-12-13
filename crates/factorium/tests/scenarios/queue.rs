@@ -8,7 +8,7 @@ use std::path::Path;
 use factorium::host::Reading;
 use serde_json::json;
 
-use crate::fixture::{CLAUDE, OPENS_ONCE, POLL, STUCK, World, finding_keys, id, until_file, worker};
+use crate::fixture::{CLAUDE, OPENS_ONCE, POLL, STUCK, World, bounded, finding_keys, id, until_file, worker};
 
 #[tokio::test]
 async fn a_gate_run_holding_others_up_past_the_hold_bound_is_ended() {
@@ -566,4 +566,73 @@ async fn a_brew_upgrade_with_nothing_to_upgrade_never_enters_the_queue() {
         let queued = tokio::time::timeout(STUCK, w.until_queued(line));
         tokio::select! { r = waits => panic!("{line} did not wait: {r:?}"), q = queued => q.expect(line) };
     }
+}
+
+/// Seen 2026-12-13 (factorium#880): a checkout that owes a move is fetched every other tick, and
+/// skipped by the lines while it fetches. Two checkouts fetched in alternate ticks, each with a
+/// cut past its bound: each cut, asked fresh in its tick, waited behind the other's, older and
+/// unasked that tick, and the queue started nothing for 25 min with room.
+#[tokio::test]
+async fn two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_each_other() {
+    let w = World::new();
+    for c in ["web", "api"] {
+        w.checkout(c).await;
+    }
+    w.kit().await;
+    w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
+    // #2 of each keeps working all along: neither checkout is idle, and its cut waits for its bound.
+    for c in ["web", "api"] {
+        for title in ["a", "b"] {
+            w.app.issue_add(c, title, "body", false, &[]).await.unwrap();
+        }
+    }
+    for _ in 0..4 {
+        w.tick().await;
+    }
+    for c in ["web", "api"] {
+        w.lands(c, 1, "a").await;
+        assert_eq!(w.app.promote(c).await.unwrap()["promoted"], c);
+    }
+    w.while_busy(async {
+        // Past the cut bound of 24 h: each cut is a line move past its bound.
+        w.advance(24 * 60 + 1);
+        // Both start their fetches, then both are asked: each cut waits for room.
+        later(&w).await;
+        later(&w).await;
+        assert_eq!(cuts(&w).await, ["cut of api", "cut of web"]);
+        // api's fetch a tick early: from now on api is asked in the ticks web fetches in, and back.
+        bounded("api's fetch", w.app.fetch_of_before_tick(|c| c == "api")).await.unwrap();
+        for _ in 0..3 {
+            later(&w).await;
+            assert_eq!(cuts(&w).await, ["cut of api", "cut of web"], "a cut skipped while it fetches keeps its entry");
+        }
+    })
+    .await;
+    // Nothing runs, and the host has room: the first of the line starts within two ticks (one it
+    // fetches in, one it is asked in), then the other.
+    let mut made = Vec::new();
+    for _ in 0..6 {
+        let t = later(&w).await;
+        bounded("what runs beside the ticks ending", w.app.held_ended()).await;
+        made.extend(t.lines.iter().filter_map(|l| l["cut"].as_str().map(String::from)));
+        if made.len() == 2 {
+            break;
+        }
+    }
+    made.sort();
+    assert_eq!(made, ["api", "web"], "both cuts made within six ticks");
+}
+
+/// A tick, 17 s after the last, as the daemon ticked that day: each entry queued in a tick of
+/// its own is queued at a time of its own.
+async fn later(w: &World) -> factorium::Tick {
+    w.clock.advance(17_000);
+    w.tick_alone().await
+}
+
+/// The cuts in the heavy queue, by name.
+async fn cuts(w: &World) -> Vec<String> {
+    let mut cuts: Vec<String> = w.queued().await.into_iter().filter(|q| q.starts_with("cut of")).collect();
+    cuts.sort();
+    cuts
 }
