@@ -797,12 +797,12 @@ name = "heavy-resources"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyResources.cfg"
 limit = 120
-commit = "0385b3dc161599b03914ccb13331e89643e3e1e2"
+commit = "02e013e94ab7a7d985ee72f81da0e1f72da3f40a"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::heavy (hold granted)" },
-  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::may_start, Queue::covered, Queue::holders, Queue::full_for, Queue::passed_over, Queue::contends, Entry::outside, Window::open_for, Heavy::evolve (HeavyStarted)" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::may_start, Queue::held_back, Queue::whole, Queue::covered, Queue::holders, Queue::full_for, Queue::passed_over, Queue::contends, Entry::outside, Window::open_for, Heavy::evolve (HeavyStarted)" },
   { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "Order::key, Order::starved, Order::holds, line" },
   { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
   { action = "SlotsKept", file = "crates/domain/src/heavy.rs", function = "Queue::full_for, Queue::holders" },
