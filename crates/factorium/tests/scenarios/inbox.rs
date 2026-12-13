@@ -6,7 +6,7 @@
 use factorium::host::Clock;
 use serde_json::{Value, json};
 
-use crate::fixture::{TAPS, World, tap};
+use crate::fixture::{MESSAGES, OWNER, TAPS, World, message, tap};
 
 const HOUR: i64 = 3_600_000;
 
@@ -204,14 +204,16 @@ fn an_inbox_card_s_key_and_a_look_s_read_back_as_kept() {
 }
 
 #[tokio::test]
-async fn a_tap_for_an_issue_on_the_inbox_card_shows_only_the_refusal() {
+async fn the_inbox_card_refuses_an_issue_tap_and_a_quoted_reply() {
     let w = World::tokyo();
     w.owner_set().await;
     inbox(&w, vec![project("example.com", [1, 0, 0], json!([]))]);
     w.tick().await;
     let id = &w.cards()[0].0;
     assert!(w.feed(TAPS, &tap("wrong", id, json!({"act": "ready", "issue": "web#1"}), None)));
+    assert!(w.feed(MESSAGES, &message("om_in", OWNER, Some(id), "go ahead", 2)));
     w.tick().await;
+    assert_eq!(w.replies(), [("om_in".into(), "这张卡片不收回复".into())]);
     let lark = w.host.programs.lark.lock().unwrap();
     let note = "<font color='red'>没有做：web#1 不在这张卡片上</font>";
     let card = json!({"body": {"elements": [{"tag": "markdown", "content": note}]}});
