@@ -1339,7 +1339,7 @@ check = ["test a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_
 name = "base-follows-never-further"
 says = "on every tick to origin's base as last fetched, never further"
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:25"
-check = ["test a_local_base_left_behind_catches_up_on_the_next_tick, a_promotion_moves_the_checked_out_local_base_and_its_tree"]
+check = ["test a_local_base_with_its_own_commits_or_changes_is_left_and_is_a_finding, a_promotion_moves_the_checked_out_local_base_and_its_tree"]
 
 [[promise]]
 name = "base-never-reset-over-work"
