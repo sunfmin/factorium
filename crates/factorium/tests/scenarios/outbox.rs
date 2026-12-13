@@ -427,3 +427,23 @@ async fn an_agy_session_on_a_queued_backend_confirms_submitted_turns_and_does_no
     assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "submitted");
     assert_eq!(w.terminal(handle).sent.len(), typed, "taken missed notice is not re-typed");
 }
+
+/// A message typed and missed sends its worker to the watch saying whose word
+/// it was, except word that its role changed: a notice, kept and typed again.
+#[test]
+fn a_missed_message_is_lost_as_its_sender_s_word_and_a_role_notice_is_not_lost() {
+    use factorium_domain::outbox::{Message, Outcome, Sender};
+    let missed = |from: Sender| Message {
+        n: 1,
+        from,
+        text: String::new(),
+        at: 0,
+        outcome: Some(Outcome::Missed { why: "not up".into() }),
+        comments: Vec::new(),
+    };
+    assert_eq!(
+        missed(Sender::Body).lost().as_deref(),
+        Some("word that its issue's body changed did not reach it: not up")
+    );
+    assert_eq!(missed(Sender::Role).lost(), None);
+}

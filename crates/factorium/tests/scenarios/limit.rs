@@ -249,3 +249,17 @@ async fn agy_s_quota_with_no_reset_ends_its_worker_and_rests_its_account_until_s
     w.host.programs.stablehand.lock().unwrap().read("agy");
     assert_eq!(w.tick().await.started.unwrap()["issue"], "web#1");
 }
+
+/// A reset named by its time of day alone is the next time the host's clock
+/// reads it: later today, else tomorrow; now itself is not yet past.
+#[test]
+fn a_reset_at_a_time_of_day_alone_is_its_next_on_the_host_s_clock() {
+    use factorium_domain::when::next_wall;
+    const H: i64 = 3_600_000;
+    let tokyo = 9 * 3600;
+    // 2026-01-01 00:00 UTC, 09:00 in Tokyo.
+    let now = 1_767_225_600_000;
+    assert_eq!(next_wall(now, tokyo, None, 15 * 60), Some(now + 6 * H), "15:00 later today");
+    assert_eq!(next_wall(now, tokyo, None, 8 * 60), Some(now + 23 * H), "08:00 tomorrow");
+    assert_eq!(next_wall(now, tokyo, None, 9 * 60), Some(now), "09:00 is now");
+}

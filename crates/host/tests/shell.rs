@@ -98,3 +98,18 @@ fn a_program_run_in_a_session_reports_success_and_output() {
     let failed = System.run_session("sh", &["-c", "echo out; exit 3"], Duration::from_secs(5), &|_| {}, &|| false);
     assert!(!failed.said.ok && failed.code == Some(3) && !failed.ended, "a nonzero exit is not ok: {failed:?}");
 }
+
+/// A stand-in that answers at once needs no way of its own to run within a
+/// limit: it answers what it runs, even at no limit at all.
+#[test]
+fn a_stand_in_that_answers_at_once_answers_within_any_limit() {
+    use factorium_host::shell::Said;
+    struct AtOnce;
+    impl Programs for AtOnce {
+        fn run(&self, program: &str, args: &[&str]) -> Said {
+            Said { ok: true, out: format!("{program} {}", args.join(" ")), err: String::new() }
+        }
+    }
+    let said = AtOnce.run_within("brew", &["outdated"], std::time::Duration::ZERO);
+    assert_eq!(said, Some(Said { ok: true, out: "brew outdated".into(), err: String::new() }));
+}

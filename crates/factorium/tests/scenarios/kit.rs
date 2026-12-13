@@ -110,3 +110,20 @@ fn a_picker_runs_on_another_engine_that_asks_else_on_the_worker_s() {
     let (c, _) = asked("a", &[], none());
     assert!(c.unwrap_err().starts_with("no harness that can pick mutants"));
 }
+
+/// The host's own login of a harness at its limit is kept on the kit, and a
+/// session without stablehand is then refused on it; an account's limit, as
+/// factorium once kept them, is read and changes nothing.
+#[test]
+fn a_harness_limited_on_the_host_s_login_refuses_the_fallback_and_an_account_s_old_limit_does_nothing() {
+    use factorium_domain::kit::{HarnessNote, KitEvent, Kits};
+    use factum::Aggregate;
+    let mut k = Kit::default();
+    Kits::evolve(&mut k, KitEvent::AccountLimited { name: "sky".into(), until: 10 });
+    assert_eq!(k, Kit::default(), "an account's old limit changes nothing");
+    Kits::evolve(&mut k, KitEvent::HarnessLimited(HarnessNote { harness: "claude-code".into(), until: 10 }));
+    assert_eq!(k.limits, BTreeMap::from([("claude-code".into(), 10)]));
+    let none = BTreeMap::new();
+    assert!(k.choose("web", None, 9, &none, Err("down".into())).unwrap_err().contains("at its limit until 10"));
+    assert!(k.choose("web", None, 10, &none, Err("down".into())).is_ok(), "past its limit");
+}

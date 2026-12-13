@@ -56,16 +56,6 @@ async fn a_comment_done_showed_is_not_typed_again_nor_found_missed() {
     assert_eq!(last["outcome"]["outcome"], "shown", "{outbox}");
 }
 
-/// Refused for another reason, `done` says that reason alone.
-#[tokio::test]
-async fn done_refused_for_another_reason_speaks_of_no_comments() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "t").await;
-    w.app.worker_done(id(&wk), Some("published")).await.unwrap();
-    let r = w.app.worker_done(id(&wk), Some("published")).await.unwrap_err();
-    assert_eq!((r.code.as_str(), r.message.as_str()), ("not_working", "only a working worker finishes"));
-}
-
 /// What the worker has seen, or said itself, holds back no `done`.
 #[tokio::test]
 async fn done_is_taken_past_comments_the_worker_read_or_wrote() {

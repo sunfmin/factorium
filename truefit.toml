@@ -922,7 +922,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
+commit = "8d1731f6145fef494ef1110563bbde4014e7de35"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -1044,7 +1044,7 @@ name = "line-amend"
 spec = "models/Line.tla"
 config = "models/LineAmend.cfg"
 limit = 60
-commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
+commit = "8d1731f6145fef494ef1110563bbde4014e7de35"
 covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "merge_onto (regenerated), App::layer_gated (amend)" },
   { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::stack_landed (rest not on the pushed commit)" },
@@ -1339,7 +1339,7 @@ check = ["test a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_
 name = "base-follows-never-further"
 says = "on every tick to origin's base as last fetched, never further"
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:25"
-check = ["test a_local_base_left_behind_catches_up_on_the_next_tick, a_promotion_moves_the_checked_out_local_base_and_its_tree"]
+check = ["test a_local_base_with_its_own_commits_or_changes_is_left_and_is_a_finding, a_promotion_moves_the_checked_out_local_base_and_its_tree"]
 
 [[promise]]
 name = "base-never-reset-over-work"

@@ -476,7 +476,14 @@ async fn a_new_binary_whose_ticks_all_fail_goes_back_to_the_kept_one() {
     w.advance(5);
     swapped.tick().await.unwrap();
     assert_eq!(w.finding("daemon:rollback").await, None);
-    assert_eq!(kept(&w), [("0.1.1".into(), binary("0.1.1"))]);
+    assert_eq!(kept(&w), [("0.1.1".into(), binary("0.1.1"))], "the one to go back to, alone");
+    // Its ticks failing later go back to nothing: it is the kept one's version.
+    unreadable(&w, true);
+    for _ in 1..=4 {
+        w.advance(5);
+        swapped.tick().await.unwrap_err();
+    }
+    assert_eq!(swapped.fallback(), None);
 }
 
 /// v0.1.83 linked, a CLI call of it wrote `DecidedNumbered` before the
@@ -598,25 +605,6 @@ async fn a_rollback_rebuilds_the_tracker_the_newer_binary_built() {
     old.tick().await.unwrap();
     assert_eq!(w.tracker_version(), own, "and at a tick");
     assert!(w.finding("daemon:rollback").await.is_some());
-}
-
-#[tokio::test]
-async fn a_swap_whose_first_tick_is_good_keeps_the_new_binary() {
-    let w = World::new();
-    w.running_as(&w.app, "factorium");
-    w.tick().await;
-    let new = link(&w, "0.1.0");
-    let swapped = w.run();
-    swapped.runs_as(&new);
-    swapped.tick().await.unwrap();
-    assert_eq!(kept(&w), [("0.1.0".into(), binary("0.1.0"))], "the one to go back to, alone");
-    // Its ticks failing later go back to nothing: it is the kept one's version.
-    unreadable(&w, true);
-    for _ in 1..=4 {
-        w.advance(5);
-        swapped.tick().await.unwrap_err();
-    }
-    assert_eq!(swapped.fallback(), None);
 }
 
 /// The daemon's run execs the kept binary once its ticks all failed: here

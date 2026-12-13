@@ -113,6 +113,9 @@ async fn done_without_landing_closes_an_issue_whose_work_changes_no_code() {
     let evidence = "published from proving's tip: 30 files, 0 wrong";
     w.app.worker_done(id(&wk), Some(evidence)).await.unwrap();
     assert_eq!(worker(&w.app).await["status"], "finishing");
+    // Done again, refused for another reason: it says that reason alone, no word of comments.
+    let again = w.app.worker_done(id(&wk), Some(evidence)).await.unwrap_err();
+    assert_eq!((again.code.as_str(), again.message.as_str()), ("not_working", "only a working worker finishes"));
 
     let t = w.tick().await;
     assert!(t.landed.is_empty(), "nothing lands: {:?}", t.landed);
