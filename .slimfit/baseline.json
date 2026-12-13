@@ -1666,6 +1666,15 @@
       "function": "Machine::path",
       "hash": "0a3efac67acf6511",
       "reason": "Only the real host runs it, reading its own PATH; every scenario drives a stand-in host, so a fast test could only run it against the test process's PATH, not assert what it decides"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/fetch.rs",
+      "start": 74,
+      "end": 77,
+      "function": "App::fetch_lines (closure)",
+      "hash": "e11345bf66838768",
+      "reason": "The tick must remember a failed fetch even when its blocking task panics. Git::fetch_all runs real git and reports ordinary failures as Err. No checkout input can force a Tokio join error through the tick interface."
     }
   ],
   "kept_mutants": [
