@@ -1,0 +1,37 @@
+{
+  "tip": "bd9346b98b5ecef8834442513676d19853b705e1",
+  "from": "0d2f7406869e0a5a0daecb80ddbdfed0172c0540",
+  "pool": 206,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/notice.rs:374:9: replace Notices::told -> Option<&Tell> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:157:13: delete match arm Work::Move(_) | Work::StackMerge(_) | Work::StackPush(_) in Work::moves_line",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:52:29: replace || with && in FollowUp::wait",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:74:9: replace App::show_owed -> Answer<Vec<String>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:387:9: replace Notices::card -> Option<&Sent> with Some(Box::leak(Box::new(Default::default())))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:753:9: replace Queue::whole -> Vec<&Entry> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:138:13: delete match arm Work::Upgrade(_) | Work::Sending(_) | Work::Missed(_) in Work::restart",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "tree": "bd9346b98b5ecef8834442513676d19853b705e1+d1fba762150c532c",
+  "picker": "codex:01a27147-c93e-79d0-b2f1-3d6423d71b23:default",
+  "author": "claude-code:bb9f33b5-a1c1-57f3-bb7a-eacb16c172a2:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/beside.rs:146:9: replace Work::holds_restart -> bool with true",
+        "why": "A failed tick should let a restart proceed while work awaits collection, a case ordinary swap scenarios may miss.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:155:9: replace Work::moves_line -> bool with true",
+        "why": "The swap scenarios hold real line work open and may miss a fetch or idle task incorrectly delaying a swap on its own.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:185:9: replace Work::dir -> Option<&Path> with None",
+        "why": "The new sweep assertions cover abandoned directories and may miss a live line move losing its claim on its directory.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/data.rs:119:9: replace Data::cache -> PathBuf with Default::default()",
+        "why": "The new sweep test uses the same accessor to arrange and inspect the cache, so it may pass even if the checkout and slot are lost.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/queue.rs:391: a_commands_cost_is_learned_from_its_last_runs_in_the_same_checkout",
+      "crates/factorium/tests/scenarios/queue.rs:497: a_command_whose_last_runs_were_short_passes_a_full_line",
+      "crates/factorium/tests/scenarios/wait.rs:39: an_issue_that_lands_while_waited_on_answers_exit_0_with_its_commit",
+      "crates/factorium/tests/scenarios/wait.rs:100: at_its_timeout_it_answers_its_own_code_and_each_status_then",
+      "crates/factorium/tests/scenarios/wait.rs:109: an_issue_already_ended_answers_at_once_and_one_not_there_is_refused",
+      "crates/factorium/tests/scenarios/wait.rs:158: a_timeout_short_of_a_whole_poll_answers_at_the_timeout_not_the_poll_after"
+    ]
+  },
+  "added_lines": 219
+}
