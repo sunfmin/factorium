@@ -877,3 +877,14 @@ async fn the_tick_discards_an_orphaned_worktree_holding_only_what_the_gate_regen
     let did = w.tick().await;
     assert!(!old.exists(), "{:?}", did.discarded);
 }
+
+#[tokio::test]
+async fn a_store_that_refuses_the_discards_comment_fails_the_tick() {
+    let w = World::new();
+    let old = left_behind(&w, |_| ()).await;
+    w.disk_refuses("IssueCommented", true);
+    let failed = w.app.tick().await.expect_err("a store failure is the tick's, not one worktree's");
+    assert_eq!(failed.code, "store", "{failed}");
+    w.disk_refuses("IssueCommented", false);
+    assert!(!old.exists(), "it was removed before the comment");
+}
