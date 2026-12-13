@@ -1751,6 +1751,14 @@
       "commits_90d": 32,
       "commits_total": 32,
       "reason": "The daemon's aggregate in the domain's own shape, as its siblings: its state, events and commands, the tick's step timing, and its findings, one concept in one file. The pure rules (down, slow, Steps::longest) are tested through it; its churn is new daemon facts (swap, rollback, upgrade, role), each an event, not a shallow interface."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/life.rs",
+      "prod_lines": 363,
+      "commits_90d": 37,
+      "commits_total": 37,
+      "reason": "Worker start owns the claim, opening, rollback, early comments and last check for an owner stop. End and failed start share finish and its ordered session, spending, issue and worktree cleanup. Restart recovery and tick completion have different preconditions. Moving them out would expose that ordering to the daemon and the issue commands. The kept scenarios already drive the races through App."
     }
   ],
   "kept_spans": [
