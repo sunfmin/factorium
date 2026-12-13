@@ -46,7 +46,7 @@ async fn a_heavy_queue_that_starts_nothing_past_the_stall_bound_is_a_finding_unt
     );
     assert!(found["what"].as_str().unwrap().contains("echo forgotten"), "{found}");
     let first = format!(
-        "the first of its line, `echo forgotten` (entry {stale}), asked by a `worker exclusive` run outside a worker"
+        "the first of its line, `echo forgotten` (entry {stale}), asked by a program or a `worker exclusive` run outside a worker"
     );
     assert!(found["what"].as_str().unwrap().contains(&first), "{found}");
     assert!(found["fix"].as_str().unwrap().contains("factorium unqueue"), "{found}");

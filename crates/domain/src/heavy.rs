@@ -137,16 +137,11 @@ impl Asker {
 
     /// Who asks for it, as the owner reads it: who keeps asking until it starts.
     pub fn shown(&self) -> String {
-        match self {
-            Asker::Line { checkout, job, .. } => format!("the daemon's tick, for {}", job.label(checkout)),
-            Asker::Landing { checkout, worker, .. } => {
-                format!("the daemon's tick, for the landing of worker {worker} on {checkout}")
-            }
-            Asker::Worker { worker: Some(w), .. } => format!("worker {w}'s `worker exclusive` or `worker gate`"),
-            Asker::Worker { worker: None, .. } => "a `worker exclusive` run outside a worker".into(),
-            Asker::Hold { worker, .. } => format!("worker {worker}'s `worker hold`"),
-            Asker::Program => "a program, by `heavy run`".into(),
-            Asker::Idle { checkout } => format!("the daemon's tick, for {checkout}'s idle work"),
+        match (self, self.line(), self.of()) {
+            (Asker::Idle { checkout }, ..) => format!("the daemon's tick, for {checkout}'s idle work"),
+            (_, Some((checkout, job)), _) => format!("the daemon's tick, for the {}", job.label(checkout)),
+            (_, _, Some(w)) => format!("worker {w}"),
+            _ => "a program or a `worker exclusive` run outside a worker".into(),
         }
     }
 
@@ -806,13 +801,9 @@ impl Queue {
         for name in e.asks().into_iter().filter(|r| !self.covered(e, r)) {
             let q = self.queue_of(name, now);
             let first = whole.iter().find(|w| q.iter().any(|e| e.ask.id == w.ask.id));
-            // Behind another, on any line: whom, and why it goes first.
-            match first {
-                Some(n) if n.ask.id != id => {
-                    return Err((Held::Behind, format!("waits for {name} {}", behind(n, e, now, order))));
-                }
-                None => return Err(not_waiting()),
-                Some(_) => {}
+            // Behind another, on any line: whom, and why it goes first. `e` itself stands in it.
+            if let Some(n) = first.filter(|n| n.ask.id != id) {
+                return Err((Held::Behind, format!("waits for {name} {}", behind(n, e, now, order))));
             }
             if self.rule(name) == Rule::Room {
                 queue::may_start(&q, first, id, self.room(at), at, now)?;
