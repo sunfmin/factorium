@@ -6,7 +6,7 @@
 (* and the rules of the daemon that runs.                 Each command on  *)
 (* it (heavy.queue, heavy.start, heavy.end, heavy.runs, heavy.rules) is    *)
 (* one indivisible step, as the store runs one command at a time; its      *)
-(* start rule is in heavy.rs and heavy/queue.rs. The processes that      *)
+(* start rule is in heavy.rs and heavy/queue.rs. The processes that       *)
 (* ask it (crates/factorium/src/heavy.rs) are the waiters: a CLI run that  *)
 (* waits for its turn (`worker exclusive`, `heavy run`, a gate run by      *)
 (* hand), or idle work that asks once and runs beside the ticks. Each      *)
@@ -297,8 +297,7 @@ FitsC(i, busy, read, t) ==
 \* Whether the oldest waiting for "host" at t, i among them, waited past `Wait`.
 WaitedOut(i, t) == t - q[OldestOf(LineOf("host", t) \cup {i})].queued_at > Wait
 HostMay(i, busy, calm, read, t) ==
-    IF i # NextIn("host", t) THEN FALSE
-    ELSE IF Bug = "room_first" /\ ~FitsC(i, busy, read, t) THEN FALSE
+    IF Bug = "room_first" /\ ~FitsC(i, busy, read, t) THEN FALSE
     ELSE IF RunningIn("host", t) = {} THEN
         \/ calm \/ Bug = "calm_ignored"
         \/ /\ Bug # "calm_forever"
@@ -313,7 +312,7 @@ HostMay(i, busy, calm, read, t) ==
 \* (`short_queues`), it waits its turn.
 Passes(i, calm) == ask[i].short /\ Res(i) = {"host"} /\ calm /\ Bug # "short_queues"
 
-\* Queue::may_start: "start", or "wait": not passed over, and next in each
+\* Queue::held_back: "start", or "wait": not passed over, and next in each
 \* of its resources' queues it is not covered in, all at once, by each
 \* one's rule: "host"'s room; a named one's slots (a full one is passed over).
 \* A short one passes them (Passes).
@@ -321,8 +320,7 @@ MayStart(i, busy, calm, read, t) ==
     IF PassedOver(i, t) \/ (Bug = "full_holds" /\ FullC(i)) THEN "wait"
     ELSE IF Passes(i, calm) THEN "start"
     ELSE IF \A r \in Res(i) : CoveredC(i, r)
-                \/ (r = "host" /\ HostMay(i, busy, calm, read, t))
-                \/ (r # "host" /\ NextIn(r, t) = i)
+                \/ (NextIn(r, t) = i /\ (r # "host" \/ HostMay(i, busy, calm, read, t)))
     THEN "start" ELSE "wait"
 
 \* heavy.start: a binary older than the daemon's is refused.
@@ -466,7 +464,8 @@ Readings == {<<b, TRUE>> : b \in Levels}
 \* execs after). A worker's hold, granted, runs nothing: its waiter answers
 \* with it, and it stays held (App::heavy). A refusal is a step of its own
 \* (`stale`), as heavy.start answers it: what an ask leaves tells the two
-\* apart.
+\* apart. HeavyHeld records a change of reason or predecessor while
+\* waiting. That history is diagnostic only and changes no field of q.
 Ask(i) ==
     /\ waiter[i].phase = "waits" /\ q[i].in
     /\ \E t \in Times, rd \in Readings : \E read \in Max(0, t - ReadLag)..t :
