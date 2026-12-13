@@ -470,3 +470,24 @@ async fn a_release_while_own_commands_run_inside_the_hold_keeps_its_slot_until_t
         assert_eq!(r.unwrap()["ok"], true);
     }
 }
+
+#[tokio::test]
+async fn settings_declares_reads_and_removes_a_named_resource() {
+    use crate::manual::cli::Cli;
+    use clap::Parser;
+    use serde_json::json;
+
+    let w = World::new();
+    let settings = |args: &[&str]| {
+        let line = ["factorium", "settings", "--resource", "lab"].iter().chain(args);
+        Box::pin(Cli::try_parse_from(line).unwrap().command.answer(&w.app, &factorium::Caller::Owner))
+    };
+    let args = ["--slots", "2", "--note", "shared", "--probe", "check", "--repair", "reset"];
+    let declared = settings(&args).await.unwrap();
+    assert_eq!(
+        declared["resources"]["lab"],
+        json!({"slots": 2, "note": "shared", "probe": "check", "repair": "reset"})
+    );
+    assert_eq!(settings(&[]).await.unwrap(), declared);
+    assert_eq!(settings(&["--remove"]).await.unwrap()["resources"], json!({}));
+}
