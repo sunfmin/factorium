@@ -1311,6 +1311,102 @@
       "test": "factorium::scenarios::base::a_promotion_by_hand_moves_a_local_base_not_checked_out",
       "hash": "02f592eb29f6d59c",
       "reason": "a promotion by hand fast-forwards a base not checked out and leaves the branch checked out: the queue test asserts only the refusal while the daemon's promotion runs"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_tick_past_half_the_hang_bound_is_a_finding_naming_its_longest_step",
+      "hash": "cd244b48e5dce6b4",
+      "reason": "the slow-tick finding, its standing over quick ticks and raising afresh: the terminals test asserts none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_landing_that_cannot_fetch_is_its_checkouts_finding_and_the_tick_does_its_work",
+      "hash": "f31c50b67cbb5dbd",
+      "reason": "a landing's fetch failing is its checkout's finding, not a failed tick: the stall test asserts a gate not asked for"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_tick_names_each_fetch_of_a_line_with_work_and_each_slow_move",
+      "hash": "19cb0fdc9920b2ee",
+      "reason": "the tick's fetched and moves lists: the idle-cut test asserts the promotion and cut alone"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_daemon_whose_ticks_fail_on_an_event_a_newer_binary_wrote_still_swaps_to_it",
+      "hash": "2ad44c872ecda7e3",
+      "reason": "ticks failing on an event a newer binary wrote still swap; the tracker test sets up a rebuilt tracker instead, a setup that conflicts"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_daemon_that_refuses_the_newer_binary_rebuilds_the_tracker_it_built",
+      "hash": "2e0f0065afb0d025",
+      "reason": "the tracker the refused binary built rebuilt and the link put back: the upgrade test asserts the tap's version refused, not the tracker"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_daemon_leaves_the_tracker_a_newer_binary_built_and_swaps_to_it",
+      "hash": "7fe174db25c4b6ca",
+      "reason": "the tracker a newer binary built is left as built: the upgrade test asserts a restart's wait, not the tracker"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::the_daemon_waits_between_ticks_on_the_apps_clock",
+      "hash": "062eb02dd88b557e",
+      "reason": "a second tick comes once the clock passes its wait: the two-daemons test asserts only the refusal"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_run_ended_by_its_stop_flag_answers_its_ticks",
+      "hash": "02d3450bb3c76754",
+      "reason": "a stop in the first tick answers one tick at once: the clock test needs the stop after its wait, a conflicting setup"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_program_of_a_command_stablehand_keeps_is_missing_at_start",
+      "hash": "d73656bf21f538e2",
+      "reason": "a command stablehand keeps for a harness whose program is missing at start: the kept test asserts a start whose worktree is gone"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_daemon_that_restarted_as_its_own_pid_is_no_other_daemon",
+      "hash": "eb4bce55058ff8ba",
+      "reason": "a pid file of the daemon's own pid is no other daemon: the lock test asserts refusals by a held lock, a conflicting setup"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_second_daemon_is_refused_while_the_first_holds_the_lock_whatever_its_file_says",
+      "hash": "3df9a61d2f9f5105",
+      "reason": "the run refused by a held lock whatever its file says, then run once freed: the two-daemons test asserts the live pid's message"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::an_install_whose_bootstrap_launchd_refuses_keeps_the_new_file_and_a_command_loads_it",
+      "hash": "9c338f37f3977aa1",
+      "reason": "a refused bootstrap keeps the new file and a later command loads it: the revive test asserts the lost and stopped cases"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::install_fails_naming_the_agent_launchd_never_drops_and_does_not_bootstrap",
+      "hash": "10a6f24e215b0fc9",
+      "reason": "an agent launchd never drops fails at the bound, unbootstrapped: the other test's agent drops, so the setups conflict"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_daemon_is_down_without_a_live_pid_its_lock_or_a_tick_within_the_bound",
+      "hash": "8230cb18f75cc352",
+      "reason": "down's pure rule at each bound: the binary scenario asserts only that no daemon runs"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_refused_swap_stands_until_a_link_names_another",
+      "hash": "410109c8dd32a027",
+      "reason": "the refused swap's record stands until a link names another, by the aggregate alone: the scenario asserts the tracker, not this"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_tick_is_logged_once_it_did_something_or_was_slow",
+      "hash": "75546b65caacc79e",
+      "reason": "which ticks daemon.log keeps: the tick-line test asserts a line's fields, not when one is logged"
     }
   ],
   "kept_files": [
