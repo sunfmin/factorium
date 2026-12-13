@@ -1,0 +1,28 @@
+{
+  "tree": "7b71af27170c573fe894ce3ea10921b63e53c677+e412e9b849ecd0d3",
+  "picker": "agy:42c887bc-1c1e-4bad-b09f-3474c76037cc:default",
+  "author": "codex:8c11adcd-3efd-5497-a5e3-43ab71061864:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/kept.rs:297:27: replace match guard e.of_store() with true in App::discard_empty",
+        "why": "No test induces a non-store error from discard_orphaned during a tick to check that it is recorded in discarded rather than aborting discard_empty.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:297:27: replace match guard e.of_store() with false in App::discard_empty",
+        "why": "No test induces a store error from discard_orphaned during a tick to check that discard_empty propagates it instead of swallowing it into discarded.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/git.rs:444:9: replace Git::dirty -> Result<bool, String> with Ok(false)",
+        "why": "holds_own switched from Git::dirty to dirty_besides, leaving Git::dirty's true branch untested by the new scenarios.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 35
+}

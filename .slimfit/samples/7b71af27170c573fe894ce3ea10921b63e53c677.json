@@ -1,0 +1,49 @@
+{
+  "tip": "7b71af27170c573fe894ce3ea10921b63e53c677",
+  "from": "5153ed747bb412acd6933e61d8eac74598f0bae2",
+  "pool": 28,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/daemon.rs:265:9: replace App::pass -> Answer<Tick> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/git.rs:444:9: replace Git::dirty -> Result<bool, String> with Ok(true)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:265:9: replace App::pass -> Answer<Tick> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:289:9: replace App::discard_empty -> Answer<Vec<serde_json::Value>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:476:5: replace holds_own -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:289:9: replace App::discard_empty -> Answer<Vec<serde_json::Value>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:289:9: replace App::discard_empty -> Answer<Vec<serde_json::Value>> with Answer::from(vec![])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:476:5: replace holds_own -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:481:5: replace holds_own_besides -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:265:9: replace App::pass -> Answer<Tick> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

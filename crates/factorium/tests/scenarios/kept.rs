@@ -810,6 +810,24 @@ async fn the_tick_discards_an_orphaned_worktree_that_holds_nothing() {
 }
 
 #[tokio::test]
+async fn a_discard_stops_the_tick_on_a_store_failure_and_reports_a_backend_failure_on_the_worktree() {
+    let w = World::new();
+    let old = left_behind(&w, |_| ()).await;
+    w.disk_refuses("IssueClaimed", true);
+    let failed = w.app.tick().await.expect_err("the store cannot record the discard's claim");
+    assert_eq!(failed.code, "store", "{failed}");
+    assert!(old.exists(), "the discard needs the claim");
+
+    w.disk_refuses("IssueClaimed", false);
+    w.host.programs.fault("remove-refused", true);
+    let discarded = w.tick_alone().await.discarded;
+    assert_eq!(discarded.len(), 1, "{discarded:?}");
+    let path = PathBuf::from(discarded[0]["discarded"].as_str().unwrap());
+    assert_eq!(path.canonicalize().unwrap(), old.canonicalize().unwrap());
+    assert!(discarded[0]["error"].as_str().unwrap().starts_with("backend:"), "{discarded:?}");
+}
+
+#[tokio::test]
 async fn the_tick_leaves_an_orphaned_worktree_that_holds_work_to_doctor() {
     let what = "attempt 1 is neither web#1's last started (2) nor starting";
     type Hold = fn(&World, &PathBuf);
