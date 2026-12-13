@@ -4,7 +4,7 @@
 
 use std::future::Future;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use factorium_domain::heavy::{Asker, Reading};
 use factorium_domain::start;
@@ -210,9 +210,17 @@ fn runs(pid: u32) -> bool {
 pub struct Escaped([u32; 2]);
 
 impl Escaped {
-    /// Those that still run.
-    pub fn left(&self) -> Vec<u32> {
-        self.0.into_iter().filter(|p| runs(*p)).collect()
+    /// A signalled child can still appear in `ps` as it exits. Give both
+    /// children a moment, well short of their minute's sleep. Stay synchronous
+    /// so neither the waiter nor another tick can help end them.
+    pub fn assert_ended(&self) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        for pid in self.0 {
+            while runs(pid) {
+                assert!(Instant::now() < deadline, "pid {pid} still running");
+                std::thread::sleep(LOOK);
+            }
+        }
     }
 }
 
