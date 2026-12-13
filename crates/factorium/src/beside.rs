@@ -92,16 +92,10 @@ macro_rules! kinds {
         $(
             impl Kind for $ty {
                 fn of(w: Work) -> Option<Self> {
-                    match w {
-                        Work::$kind(k) => Some(k),
-                        _ => None,
-                    }
+                    if let Work::$kind(k) = w { Some(k) } else { None }
                 }
                 fn peek(w: &Work) -> Option<&Self> {
-                    match w {
-                        Work::$kind(k) => Some(k),
-                        _ => None,
-                    }
+                    if let Work::$kind(k) = w { Some(k) } else { None }
                 }
             }
         )*
@@ -137,25 +131,22 @@ impl Work {
     /// What a restart does about it, by its kind.
     pub(crate) fn restart(&self) -> Restart {
         match self {
-            // Messages typed at sessions: the next daemon would type them again.
-            Work::Typing(_) => Restart::Ended,
-            // The upgrade from the tap: its record keeps the next `upgrade_every` away, and what
-            // it links is swapped to once recorded; ended halfway, brew may leave a keg half made.
-            Work::Upgrade(_) => Restart::Collected,
-            // A down resource's repair (a VM's restart): ended halfway, it may leave the VM half up.
-            Work::Repair(_) => Restart::Ended,
-            // The calls to Feishu: each records what came of it, and a send ended halfway is sent
-            // again under its idempotency key, the same message; a tick logs what it did.
-            Work::Sending(_) => Restart::Collected,
-            // The listing of the owner's chat: what it found is handled once a pass collects it;
-            // ended halfway, the next daemon lists again.
-            Work::Missed(_) => Restart::Collected,
-            // A move of a line ([`Work::moves_line`]): what it did moves the line once a tick reads it.
+            // A partial delivery would type twice, and a repair could leave a VM half up.
+            Work::Typing(_) | Work::Repair(_) => Restart::Ended,
+            // A tick records an upgrade before swapping, logs idempotent sends, handles
+            // the owner's missed messages and moves the line on what a gate or push did.
+            Work::Upgrade(_) | Work::Sending(_) | Work::Missed(_) => Restart::Collected,
             _ if self.moves_line() => Restart::Collected,
-            // Origin fetches can start afresh after a restart.
-            // Idle work and a role's check give way to anything: the next daemon runs it again once due.
-            // A work dir's removal too: the next daemon's sweep removes what it left.
+            // Fetches, idle work, role checks and the work dir sweep can all start afresh.
             _ => Restart::Ends,
+        }
+    }
+
+    fn holds_restart(&self, failed: bool) -> bool {
+        match self.restart() {
+            Restart::Ends => false,
+            Restart::Ended => !self.is_ended(),
+            Restart::Collected => !failed,
         }
     }
 
@@ -163,8 +154,8 @@ impl Work {
     fn moves_line(&self) -> bool {
         match self {
             Work::Heavy(b) => b.1.landing().is_some(),
-            Work::StackMerge(_) | Work::StackPush(_) => true,
-            _ => Box::<crate::line::Flight>::peek(self).is_some(),
+            Work::Move(_) | Work::StackMerge(_) | Work::StackPush(_) => true,
+            _ => false,
         }
     }
 
@@ -194,7 +185,8 @@ impl Work {
         match self {
             Work::Heavy(b) => Some(b.1.dir()),
             Work::Removing(r) => r.dir.as_deref(),
-            _ => Box::<crate::line::Flight>::peek(self)?.dir(),
+            Work::Move(f) => f.dir(),
+            _ => None,
         }
     }
 }
@@ -217,7 +209,7 @@ impl App {
 
     /// Whether an item of kind `K` that `pick` picks is kept beside the ticks, ended or not.
     pub(crate) fn beside_any<K: Kind>(&self, pick: impl Fn(&K) -> bool) -> bool {
-        !self.beside_find::<K, _>(|k| pick(k).then_some(())).is_empty()
+        self.memory.lock().unwrap().beside.iter().any(|w| K::peek(w).is_some_and(&pick))
     }
 
     /// What `f` answers of each item of kind `K` it answers of.
@@ -228,18 +220,14 @@ impl App {
     /// Whether what runs beside the ticks holds a restart back now, as its kind's [`Restart`]
     /// says: after a `failed` tick, only what must end first.
     pub fn restart_held(&self, failed: bool) -> bool {
-        !self.restart_holders(failed).is_empty()
+        self.memory.lock().unwrap().beside.iter().any(|w| w.holds_restart(failed))
     }
 
     /// What holds a restart back now ([`Self::restart_held`]), each named once, sorted.
-    pub(crate) fn restart_holders(&self, failed: bool) -> Vec<String> {
+    pub(crate) fn restart_holders(&self) -> Vec<String> {
         let m = self.memory.lock().unwrap();
-        let holds = |w: &&Work| match w.restart() {
-            Restart::Ends => false,
-            Restart::Ended => !w.is_ended(),
-            Restart::Collected => !failed,
-        };
-        let by: std::collections::BTreeSet<String> = m.beside.iter().filter(holds).map(Work::what).collect();
+        let by: std::collections::BTreeSet<_> =
+            m.beside.iter().filter(|w| w.holds_restart(false)).map(Work::what).collect();
         by.into_iter().collect()
     }
 

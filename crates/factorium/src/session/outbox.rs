@@ -6,6 +6,7 @@
 //! again on the session's next look. A worker a message is lost on goes to
 //! the watch at once.
 
+use factorium_domain::issue::Author;
 use factorium_domain::outbox::{
     Give, GiveMessage, Message, Outbox, Outboxes, Outcome, QUEUED_MS, Sender, Show, ShowMessages, Try, TryMessage,
     outbox_id,
@@ -19,6 +20,7 @@ use serde_json::json;
 
 use super::Session;
 use crate::beside::{Kind, Task, Work};
+use crate::work::Live;
 use crate::{Answer, App, Refusal};
 
 impl App {
@@ -71,25 +73,39 @@ impl App {
     pub(crate) async fn show_owed(&self, worker: Uuid, s: &Session) -> Answer<Vec<String>> {
         let owed = self.state::<w::Workers>(worker).await?.owed;
         let ids: Vec<Uuid> = owed.iter().map(|o| o.id).collect();
-        self.submit::<w::SeeComments>(w::Saw { worker, ids: ids.clone() }).await?;
-        self.submit::<ShowMessages>(Show { terminal: s.terminal.clone(), comments: ids }).await?;
+        self.mark_shown(worker, s, ids).await?;
         Ok(owed.into_iter().map(|o| o.text).collect())
     }
 
-    /// The messages carrying comments (the owner's, the watch's) that were
-    /// delivered (`submitted`, `queued`) to `worker`'s session `s` after
-    /// `since` (ms), as they were typed: shown from now, and typed no more.
-    pub(crate) async fn show_since(&self, worker: Uuid, s: &Session, since: i64) -> Answer<Vec<String>> {
+    /// Show comments delivered in this turn. Allow one second for the comment
+    /// that opened it. Without an open turn, use the latest of the worker's
+    /// start, its word on the issue and the last message starting a turn.
+    pub(crate) async fn show_this_turn(&self, worker: Uuid, live: &Live) -> Answer<Vec<String>> {
+        let (s, st) = (&live.session, &live.started);
+        let (since, messages) = if let Some(Turn::Open { since }) = self.turn(s) {
+            ((since as i64 + 1) * 1000, self.outbox(s).await?.messages)
+        } else {
+            let issue = self.issue(&st.checkout, st.number).await?;
+            let own = issue.comments.iter().filter(|n| n.by == Author::Worker(worker)).filter_map(|n| n.at);
+            let opened = |m: &&Message| matches!(m.outcome, Some(Outcome::Submitted | Outcome::Typed));
+            let messages = self.outbox(s).await?.messages;
+            let since = own.chain(messages.iter().filter(opened).map(|m| m.at)).fold(st.at, i64::max);
+            (since, messages)
+        };
         let delivered = |m: &Message| matches!(m.outcome, Some(Outcome::Submitted | Outcome::Queued));
         let after = |m: &Message| !m.comments.is_empty() && m.at > since && delivered(m);
-        let late: Vec<Message> = self.outbox(s).await?.messages.into_iter().filter(after).collect();
+        let late: Vec<Message> = messages.into_iter().filter(after).collect();
         if late.is_empty() {
             return Ok(Vec::new());
         }
-        let ids: Vec<Uuid> = late.iter().flat_map(|m| m.comments.clone()).collect();
-        self.submit::<w::SeeComments>(w::Saw { worker, ids: ids.clone() }).await?;
-        self.submit::<ShowMessages>(Show { terminal: s.terminal.clone(), comments: ids }).await?;
+        let ids = late.iter().flat_map(|m| m.comments.iter().copied()).collect();
+        self.mark_shown(worker, s, ids).await?;
         Ok(late.into_iter().map(|m| m.text).collect())
+    }
+
+    async fn mark_shown(&self, worker: Uuid, s: &Session, ids: Vec<Uuid>) -> Answer<()> {
+        self.submit::<w::SeeComments>(w::Saw { worker, ids: ids.clone() }).await?;
+        self.submit::<ShowMessages>(Show { terminal: s.terminal.clone(), comments: ids }).await
     }
 
     /// Whether session `s`'s files say it took message `m` since it was given.

@@ -252,7 +252,7 @@ impl Dirs {
     /// What of the end of the work dir at `dir` of `checkout`'s job of `kind` is quick: its
     /// tracked files' mtimes kept and its caches moved back out, to its slot's (slot 0's for one
     /// this process did not make), the slot's previous copy renamed into the trash
-    /// ([`Dirs::trash_old`]), then the work dir renamed into the data directory's trash.
+    /// ([`Dirs::trash`]), then the work dir renamed into the data directory's trash.
     /// Each part, as it ends, is told to `parts`. Answers the rest,
     /// which takes as long as its files are many: its worktree removed through the backend and its
     /// files deleted ([`Ending::finish`]). One that cannot be renamed (another volume) is
@@ -266,7 +266,10 @@ impl Dirs {
             for d in cached(dir) {
                 let (there, kept) = (dir.join(&d), cache.join(&d));
                 if there.exists() {
-                    self.trash_old(&kept);
+                    // Leave the old cache for the sweep unless the rename fails.
+                    if kept.exists() && self.trash(&kept).is_err() {
+                        let _ = std::fs::remove_dir_all(&kept);
+                    }
                     let _ = std::fs::create_dir_all(kept.parent().unwrap_or(&cache));
                     let _ = std::fs::rename(&there, &kept);
                 }
@@ -281,17 +284,14 @@ impl Dirs {
         ending
     }
 
-    /// Clears a cache's slot `kept` of its previous copy, if it holds one: renamed into the data
-    /// directory's trash, whose sweep deletes it beside the ticks, as its files may be many;
-    /// deleted where it is only if the rename cannot be made.
-    fn trash_old(&self, kept: &Path) {
-        if !kept.exists() {
-            return;
-        }
-        let trash = self.data.trash().join(trash_name(kept));
-        if std::fs::create_dir_all(self.data.trash()).and_then(|()| std::fs::rename(kept, &trash)).is_err() {
-            let _ = std::fs::remove_dir_all(kept);
-        }
+    /// Move a cache or worktree into the trash for deletion beside the ticks.
+    fn trash(&self, dir: &Path) -> std::io::Result<PathBuf> {
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        let trash = self.data.trash().join(format!("{name}.{at}.{}", std::process::id()));
+        std::fs::create_dir_all(self.data.trash())?;
+        std::fs::rename(dir, &trash)?;
+        Ok(trash)
     }
 
     /// Sets the worktree at `dir` aside, a work dir or a worker's: renamed into the data
@@ -302,30 +302,18 @@ impl Dirs {
         let backend = self.host.backend(&self.backend);
         let listed = backend.worktrees().map(|l| l.into_iter().find(|l| l.path == dir));
         let identity = listed.ok().flatten().map(|l| l.identity).filter(|i| !i.is_empty());
-        match identity {
-            // Gone from its path already (a sweep's retry): backend forgets it.
-            Some(i) if !dir.exists() => Ending::Ended(backend.remove_listed(&i)),
-            Some(identity) => {
-                let trash = self.data.trash().join(trash_name(dir));
-                match std::fs::create_dir_all(self.data.trash()).and_then(|()| std::fs::rename(dir, &trash)) {
-                    Ok(()) => Ending::Aside {
-                        backend: self.backend.clone(),
-                        placement: placement.filter(|_| Path::new(&identity) == dir),
-                        identity: Some(identity),
-                        trash,
-                    },
-                    Err(_) => Ending::Ended(backend.remove(dir)),
-                }
+        if let Some(identity) = identity {
+            if dir.exists()
+                && let Ok(trash) = self.trash(dir)
+            {
+                let placement = placement.filter(|_| Path::new(&identity) == dir);
+                return Ending::Aside { backend: self.backend.clone(), placement, identity: Some(identity), trash };
             }
-            None => Ending::Ended(backend.remove(dir)),
+            // A sweep's retry after the path went, or a rename across volumes.
+            return Ending::Ended(backend.remove_listed(&identity));
         }
+        Ending::Ended(backend.remove(dir))
     }
-}
-
-/// A unique name in the trash for the tree `dir`: its own, then the time, ns, and this process.
-fn trash_name(dir: &Path) -> String {
-    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-    format!("{}.{at}.{}", dir.file_name().unwrap_or_default().to_string_lossy(), std::process::id())
 }
 
 /// What is left of a work dir's end once it is set aside ([`Dirs::set_aside`]).

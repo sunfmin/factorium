@@ -97,7 +97,7 @@ impl crate::App {
     /// so what holds it ends and a later tick swaps. Nothing running is ended.
     pub(crate) async fn swap_now(&self, settings: &Settings) -> crate::Answer<Option<PathBuf>> {
         let link = self.swapped(false);
-        let by = self.restart_holders(false);
+        let by = link.as_ref().map(|_| self.restart_holders()).unwrap_or_default();
         let to = link.as_ref().filter(|_| !by.is_empty()).and_then(|l| l.canonicalize().ok());
         let now = self.now();
         let held = {

@@ -164,7 +164,17 @@ async fn a_work_dir_whose_job_is_gone_is_removed_at_the_next_tick_and_one_holdin
     w.commit(&holding, "version", "9.9.9");
     w.git(&holding, &["checkout", "-q", "--detach"]).unwrap();
     w.git(&web, &["branch", "-D", "left-c"]).unwrap();
+    // With trash unavailable the sweep must replace the cache in place and
+    // ask the backend to remove the worktree before the tick returns.
+    let slot = w.data().cache(factorium::LineDir::Landing, "web", 0).join("target");
+    std::fs::create_dir_all(&slot).unwrap();
+    std::fs::write(slot.join("old"), "old").unwrap();
+    std::fs::create_dir(left.join("target")).unwrap();
+    std::fs::write(left.join("target/new"), "new").unwrap();
+    std::fs::write(w.data().trash(), "blocked").unwrap();
     let t = w.tick_alone().await;
+    assert!(!slot.join("old").exists() && slot.join("new").is_file(), "the new cache replaced the old one");
+    assert!(w.host.programs.backend.removed.lock().unwrap().contains(&left), "the backend removed the tree");
     let removed: Vec<_> = t.work_dirs.iter().filter(|d| d["removed"] == true).map(|d| d["work_dir"].clone()).collect();
     assert_eq!(removed, ["landing web#9", "promotion web 1234567"], "{:?}", t.work_dirs);
     assert!(!left.exists() && !asked_by_none.exists());
