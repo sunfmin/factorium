@@ -1097,8 +1097,10 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
+commit = "0152e4fe0f22bc947c40daa9d8b80aa0a3c093b4"
 covers = [
+  # App::still_asked keeps heavy queue positions across a fetch. It leaves
+  # the line's asks (workers requesting a landing) and every other trace field unchanged.
   { action = "Next", file = "crates/factorium/src/line.rs", function = "App::lines" },
   { action = "Next", file = "crates/factorium/src/line/moves.rs", function = "App::carry" },
   { action = "Next", file = "crates/factorium/src/line/stack.rs", function = "App::landings" },
