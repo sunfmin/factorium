@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 27536,
-      "test_lines": 29826,
-      "tests": 951,
+      "prod_lines": 27579,
+      "test_lines": 29979,
+      "tests": 955,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17166,
+      "covered_lines": 17201,
       "uncovered_lines": 107
     }
   },
@@ -174,18 +174,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::stall::a_heavy_queue_that_starts_nothing_past_the_stall_bound_is_a_finding_until_its_head_is_taken_off",
-      "hash": "e0f2ba10571ad92f",
-      "reason": "Asserts the queue stall finding, its text and fix, and that unqueue clears it; unqueue.rs asserts unqueue answers and asserts no finding."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::stall::a_heavy_queue_held_by_what_runs_is_a_finding_only_past_the_hold_bound_and_the_stall_bound",
-      "hash": "5773c66136f0241c",
-      "reason": "Asserts the queue finding only past hold+stall bounds while something runs at full CPU; the nothing-runs test's setup conflicts (its finding fires at 11 min)."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::queue::a_busy_checkout_queues_its_cut_a_hold_bound_early_and_cuts_within_the_bound",
       "hash": "9140c722e2322349",
       "reason": "stall's uncut test checks a cut held by a forgotten entry and its uncut finding; none of its assertions checks the cut queued a hold bound early (2 queued at 23h29) nor no uncut/queue finding while the busy command runs within its hold bound"
@@ -237,12 +225,6 @@
       "test": "factorium::scenarios::queue::a_promotion_whose_lock_is_held_and_says_nothing_yet_is_refused_as_another",
       "hash": "dd1d4ff99a85b35c",
       "reason": "a held lock that says nothing yet refuses both daemon and hand as another promotion; the other test's lock says the daemon's promotion and its gate runs, so one setup undoes the other"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::queue::a_daemon_swapped_in_place_ends_its_queued_job_no_longer_due",
-      "hash": "68de78ad613e0f2c",
-      "reason": "same setup as a_queued_gate_no_longer_due but the tick is a new process at the same pid (factorium#112); folding both changes what each checks: once one tick drops the entry the other has nothing to drop"
     },
     {
       "suite": "rust",
@@ -699,18 +681,6 @@
       "test": "factorium::scenarios::urgent::an_urgent_worker_s_command_holding_others_up_past_the_hold_bound_is_ended_and_the_waiter_runs",
       "hash": "b1ab661d01ef2e2c",
       "reason": "Checks that a running urgent worker command holding the host past the 1800s hold bound is ended with the hold-bound message and lets the waiter run; the gate test checks queueing priority before running."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::urgent::halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it",
-      "hash": "8069c2e942daa748",
-      "reason": "Pure unit test of Queue halt and halt_for cutting short non-urgent commands only with no room or full device slot while sparing line moves and own commands; landing_first checks no halt semantics."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::urgent::an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_past_its_bound",
-      "hash": "f843d685a1c47f19",
-      "reason": "Pure unit test asserting exact urgent ordering behind overdue line moves and exact human-readable doctor why strings; one_order only checks pairwise order consistency on random queues."
     },
     {
       "suite": "rust",
@@ -1480,15 +1450,6 @@
       "function": "Machine::path",
       "hash": "0a3efac67acf6511",
       "reason": "Only the real host runs it, reading its own PATH; every scenario drives a stand-in host, so a fast test could only run it against the test process's PATH, not assert what it decides"
-    },
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/line/fetch.rs",
-      "start": 67,
-      "end": 70,
-      "function": "App::fetch_lines (closure)",
-      "hash": "e11345bf66838768",
-      "reason": "A tick reports a panicked blocking fetch to refuse stale tips. Git runs as a real child and even a crash returns a fetch error, not a task panic. No fast App input can force the join failure."
     }
   ],
   "kept_mutants": [
@@ -1516,8 +1477,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 319,
-      "test_seconds": 640.706
+      "uncovered_lines": 317,
+      "test_seconds": 1114.048
     }
   }
 }

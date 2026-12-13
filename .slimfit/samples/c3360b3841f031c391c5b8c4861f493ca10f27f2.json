@@ -1,0 +1,49 @@
+{
+  "tip": "c3360b3841f031c391c5b8c4861f493ca10f27f2",
+  "from": "4e9171d2ec593244c75fd5ee29d91887eef1377a",
+  "pool": 35,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/fetch.rs:51:9: replace App::fetch_before_tick -> Answer<()> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:808:32: replace == with != in Queue::held_back",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:752:9: replace Queue::first -> Option<&Entry> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:140:9: replace Asker::shown -> String with String::new()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:57:9: replace App::fetch_of_before_tick -> Answer<()> with Answer::new(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/line.rs:743:9: replace Stalls<'_>::queue -> Option<Found> with Some(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:415:9: replace App::still_asked -> Answer<()> with Answer::from(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:110:9: replace App::lines -> Answer<Pass> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:110:9: replace App::lines -> Answer<Pass> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:141:13: delete match arm (Asker::Idle{checkout}, ..) in Asker::shown",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
