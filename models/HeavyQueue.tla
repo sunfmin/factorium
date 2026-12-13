@@ -6,7 +6,7 @@
 (* and the rules of the daemon that runs.                 Each command on  *)
 (* it (heavy.queue, heavy.start, heavy.end, heavy.runs, heavy.rules) is    *)
 (* one indivisible step, as the store runs one command at a time; its      *)
-(* start rule is crates/domain/src/heavy/queue.rs. The processes that      *)
+(* start rule is in heavy.rs and heavy/queue.rs. The processes that      *)
 (* ask it (crates/factorium/src/heavy.rs) are the waiters: a CLI run that  *)
 (* waits for its turn (`worker exclusive`, `heavy run`, a gate run by      *)
 (* hand), or idle work that asks once and runs beside the ticks. Each      *)
@@ -212,8 +212,8 @@ PassedOver(i, t) ==
     \/ Outside(i, t) /\ Bug # "no_window"
     \/ HaltHolds(i)
 
-\* `queue_of`: resource r's queue at t: the entries asking for it but
-\* those passed over, and commands inside their worker's hold of it.
+\* Resource r's queue at t: those that contend for it (Queue::contends),
+\* leaving out those passed over.
 QueueOf(r, t) == {j \in Present : r \in Res(j) /\ ~CoveredC(j, r)
                                   /\ (q[j].started_at # None \/ ~PassedOver(j, t))}
 LineOf(r, t) == {j \in QueueOf(r, t) : q[j].started_at = None}
@@ -281,7 +281,7 @@ NextIn(r, t) ==
     ELSE IF Bug = "by_id" THEN CHOOSE i \in L : \A j \in L : i <= j
     ELSE CHOOSE i \in L : \A j \in L \ {i} : KeyLess(i, j, Whole(t), t)
 
-\* queue.rs's `may_start` on "host"'s queue, after heavy.start's rules
+\* Queue::start_on_host on "host"'s queue, after heavy.start's rules
 \* check: beside what holds it, the first of its line starts while it fits
 \* (Fits). With nothing holding "host" the first of its line starts on a
 \* calm reading (the memory used under its bound), room or not, or once the

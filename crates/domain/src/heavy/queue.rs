@@ -13,8 +13,7 @@
 
 use uuid::Uuid;
 
-use super::{Entry, Reading};
-use crate::settings::Time;
+use super::Entry;
 
 /// Why the queue held a waiting entry, by kind: what
 /// `issue show --steps` answers on its row as `held`, and `spent` as
@@ -98,19 +97,6 @@ fn overdue(e: &Entry, now: i64) -> bool {
     e.ask.asker.bound_at().is_some_and(|b| now > b)
 }
 
-pub fn running(entries: &[Entry]) -> impl Iterator<Item = &Entry> {
-    entries.iter().filter(|e| e.started_at.is_some())
-}
-
-pub fn waiting(entries: &[Entry]) -> impl Iterator<Item = &Entry> {
-    entries.iter().filter(|e| e.started_at.is_none())
-}
-
-/// The waiting entry queued first.
-pub fn oldest(entries: &[Entry]) -> Option<&Entry> {
-    waiting(entries).min_by_key(|e| (e.queued_at, e.ask.id))
-}
-
 /// The waiting entries in the order they start at `now`, by `order`; but
 /// one past its bound goes ahead of every entry that gives way, just
 /// before the first of them; an urgent one ahead of every entry that gives
@@ -120,12 +106,12 @@ pub fn oldest(entries: &[Entry]) -> Option<&Entry> {
 /// that waited past the landing-first bound keeps its own place, oldest first
 /// with landings' gates. Given every resource's waiting entries at once, it is the one order of
 /// which each resource's line is a part (`Queue::whole`).
-pub fn line(entries: &[Entry], now: i64, order: Order) -> Vec<&Entry> {
-    let first = |of: fn(&Entry) -> bool| waiting(entries).filter(|e| of(e)).map(|e| order.key(e, now)).min();
+pub fn line<'a>(entries: impl IntoIterator<Item = &'a Entry>, now: i64, order: Order) -> Vec<&'a Entry> {
+    let mut line: Vec<_> = entries.into_iter().filter(|e| e.started_at.is_none()).collect();
+    let first = |of: fn(&Entry) -> bool| line.iter().filter(|e| of(e)).map(|e| order.key(e, now)).min();
     let (first_giving, first_ordinary) = (first(gives), first(|e| gives(e) && !e.ask.urgent));
     let young = |e: &Entry| e.ask.asker.yields() && !e.ask.asker.lands() && !e.ask.urgent && !order.aged(e, now);
-    let first_young = waiting(entries).filter(|e| young(e)).map(|e| order.key(e, now)).min();
-    let mut line: Vec<&Entry> = waiting(entries).collect();
+    let first_young = line.iter().filter(|e| young(e)).map(|e| order.key(e, now)).min();
     line.sort_by_cached_key(|e| {
         let own = order.key(e, now);
         // Past its bound first, then urgent, then a landing's gate, then the rest, at a place they share.
@@ -159,34 +145,5 @@ impl Room {
         let (cost, pending, free) = (cores(cost), cores(self.pending), cores(self.free));
         let since = "started since the reading";
         Err((Held::Room, format!("room: it takes {cost} cores and those {since} {pending}, of {free} free")))
-    }
-}
-
-/// Whether `first`, already next on the host's line, may start at `now`, given the reading `at` and the
-/// room it leaves (or why none); else why not. With nothing running, the first of the line starts
-/// on a calm reading ([`Reading::calm`]), room or not, or once the oldest waiting has waited
-/// `queue_wait_bound`, however recent the first: memory used outside the queue holds the line no
-/// longer than that.
-pub fn may_start(
-    entries: &[Entry],
-    first: &Entry,
-    room: Result<Room, Holds>,
-    at: &Reading,
-    now: i64,
-) -> Result<(), Holds> {
-    if running(entries).next().is_none() {
-        let waited_out = oldest(entries).is_some_and(|o| now - o.queued_at > at.settings.ms(Time::QueueWaitBound));
-        return if waited_out { Ok(()) } else { at.calm() };
-    }
-    room?.fits(first.cost())
-}
-
-/// Whether the running `id` holds others up past `bound` and must end.
-pub fn overheld(entries: &[Entry], id: Uuid, now: i64, bound: i64) -> bool {
-    let Some(e) = entries.iter().find(|e| e.ask.id == id) else { return false };
-    let waiting_since = waiting(entries).map(|w| w.queued_at).min();
-    match (e.started_at, waiting_since) {
-        (Some(started), Some(since)) => now - started.max(since) > bound,
-        _ => false,
     }
 }

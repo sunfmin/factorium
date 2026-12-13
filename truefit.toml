@@ -678,14 +678,14 @@ covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::gate" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::heavy, App::take_turn (StartHeavy), App::as_installed" },
-  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, older, Queue::held_back, Queue::whole, Queue::queue_of, Queue::passed_over" },
-  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start, line, Order::key, gives, oldest, overdue" },
-  { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "StartHeavy, older, Queue::held_back, Queue::whole, Queue::contends, Queue::start_on_host, Queue::oldest, Queue::holders, Queue::passed_over" },
+  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "line, Order::key, gives, overdue" },
+  { action = "AtOnce", file = "crates/domain/src/heavy.rs", function = "Queue::start_on_host, Queue::oldest" },
   { action = "InOrder", file = "crates/domain/src/heavy/queue.rs", function = "line" },
   { action = "InOrder", file = "crates/domain/src/heavy.rs", function = "Queue::whole" },
   { action = "LineAhead", file = "crates/domain/src/heavy/queue.rs", function = "line" },
-  { action = "Accounted", file = "crates/domain/src/heavy.rs", function = "Queue::room, Entry::cost, Reading::since, Reading::room" },
-  { action = "Accounted", file = "crates/domain/src/heavy/queue.rs", function = "may_start, Room::fits" },
+  { action = "Accounted", file = "crates/domain/src/heavy.rs", function = "Queue::start_on_host, Queue::room, Entry::cost, Reading::since, Reading::room" },
+  { action = "Accounted", file = "crates/domain/src/heavy/queue.rs", function = "Room::fits" },
 ]
 
 # heavy-ends' shape, three entries (.truefit/traces/heavy-starts/): each
@@ -735,12 +735,12 @@ limit = 120
 commit = "972bd8bda4e18183a03a8a9c0a719024c92e5bd3"
 covers = [
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy)" },
-  { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
-  { action = "Calm", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::start_on_host, Queue::oldest" },
+  { action = "Calm", file = "crates/domain/src/heavy.rs", function = "Queue::start_on_host, Queue::oldest" },
   { action = "Calm", file = "crates/domain/src/start.rs", function = "Reading::over_memory" },
   { action = "Calm", file = "crates/domain/src/heavy.rs", function = "Reading::calm, StartHeavy" },
-  { action = "AtOnce", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
-  { action = "OutWaited", file = "crates/domain/src/heavy/queue.rs", function = "may_start" },
+  { action = "AtOnce", file = "crates/domain/src/heavy.rs", function = "Queue::start_on_host, Queue::oldest" },
+  { action = "OutWaited", file = "crates/domain/src/heavy.rs", function = "Queue::start_on_host, Queue::oldest" },
 ]
 
 [model.trace]
@@ -803,7 +803,7 @@ covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::heavy (hold granted)" },
-  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::may_start, Queue::covered, Queue::holders, Queue::full_for, Queue::passed_over, Queue::queue_of, Entry::outside, Window::open_for, Heavy::evolve (HeavyStarted)" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::may_start, Queue::covered, Queue::holders, Queue::full_for, Queue::passed_over, Queue::contends, Entry::outside, Window::open_for, Heavy::evolve (HeavyStarted)" },
   { action = "Ask", file = "crates/domain/src/heavy/queue.rs", function = "Order::key, Order::starved, Order::holds, line" },
   { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
   { action = "SlotsKept", file = "crates/domain/src/heavy.rs", function = "Queue::full_for, Queue::holders" },
@@ -838,8 +838,7 @@ covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
   { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::heavy (first session), App::run_held, App::look_at (NoteRun)" },
   { action = "Look", file = "crates/factorium/src/heavy.rs", function = "App::look_at" },
-  { action = "Look", file = "crates/domain/src/heavy.rs", function = "Queue::ends, Queue::overheld" },
-  { action = "Look", file = "crates/domain/src/heavy/queue.rs", function = "overheld" },
+  { action = "Look", file = "crates/domain/src/heavy.rs", function = "Queue::ends, Queue::overheld, Queue::oldest, Queue::holders, Queue::contends" },
   { action = "Done", file = "crates/factorium/src/heavy.rs", function = "App::run_held, App::heavy (EndHeavy), App::beside, App::ready, App::collect_turn, App::ended" },
   { action = "Unqueue", file = "crates/factorium/src/owner.rs", function = "App::unqueue" },
   { action = "Unqueue", file = "crates/domain/src/heavy.rs", function = "EndHeavy" },
@@ -1674,7 +1673,7 @@ name = "slots-at-most-n"
 says = "`slots = n`: n holders at most (1 is a mutex)"
 source = "docs/adr/0011-resources-queue-shortest-hold-first.md:19"
 check = ["test a_resource_of_two_slots_takes_two_holders_and_the_oldest_waiting_next, two_asking_for_one_slot_run_one_after_the_other_while_a_third_with_none_runs_beside"]
-why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named resource; a start is decided by one tick under the daemon's lock from the held entries (heavy/queue.rs may_start), and resource.rs runs two asking for one slot one after the other"
+why = "factorium has no `truefit sim`, and models/HeavyQueue.tla has no named resource; a start is decided by one tick under the daemon's lock from the held entries (heavy.rs Queue::held_back), and resource.rs runs two asking for one slot one after the other"
 
 [[promise]]
 name = "resources-all-or-none"

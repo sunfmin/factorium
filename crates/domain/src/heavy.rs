@@ -12,7 +12,7 @@ use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::declared::Kind;
-use crate::settings::{Setting, Settings};
+use crate::settings::{Setting, Settings, Time};
 use crate::start;
 use crate::worker::Status;
 use crate::{command, id, no};
@@ -569,11 +569,11 @@ const LEFT_KEPT_MAX: i64 = crate::when::DAY;
 
 impl Queue {
     pub fn running(&self) -> impl Iterator<Item = &Entry> {
-        queue::running(&self.entries)
+        self.entries.iter().filter(|e| e.started_at.is_some())
     }
 
     pub fn waiting(&self) -> impl Iterator<Item = &Entry> {
-        queue::waiting(&self.entries)
+        self.entries.iter().filter(|e| e.started_at.is_none())
     }
 
     /// The entry `id`, waiting or running.
@@ -621,9 +621,14 @@ impl Queue {
         self.running().filter(of)
     }
 
+    /// Whether `e` needs a place of its own on `name`'s line.
+    fn contends(&self, e: &Entry, name: &str) -> bool {
+        e.asks_for(name) && !self.covered(e, name)
+    }
+
     /// The running entries holding `name`, but commands inside their worker's hold of it.
     pub fn holders(&self, name: &str) -> impl Iterator<Item = &Entry> {
-        self.running().filter(move |e| e.asks_for(name) && !self.covered(e, name))
+        self.running().filter(move |e| self.contends(e, name))
     }
 
     /// The resource the waiting `e` asks for whose slots are all held, if
@@ -688,20 +693,12 @@ impl Queue {
         window.map(|w| (Held::Window, format!("waits for its window from {}", &w.shown()[..5])))
     }
 
-    /// Resource `name`'s queue at `now`: the entries asking for it but
-    /// those passed over, and commands inside their worker's hold of it.
-    fn queue_of(&self, name: &str, now: i64) -> Vec<Entry> {
-        let of = |e: &&Entry| {
-            e.asks_for(name) && !self.covered(e, name) && (e.started_at.is_some() || self.passed_over(e, now).is_none())
-        };
-        self.entries.iter().filter(of).cloned().collect()
-    }
-
     /// The waiting entry queued first in [`HOST`]'s queue at `now`: those
     /// waiting for a full resource wait for it alone, and hold up nothing else.
     pub fn oldest(&self, now: i64) -> Option<&Entry> {
-        let first = queue::oldest(&self.queue_of(HOST, now)).map(|e| e.ask.id);
-        first.and_then(|id| self.entry(id))
+        self.waiting()
+            .filter(|e| self.contends(e, HOST) && self.passed_over(e, now).is_none())
+            .min_by_key(|e| (e.queued_at, e.ask.id))
     }
 
     /// Each resource declared to it (`slots`), [`HOST`], and each other an
@@ -717,8 +714,8 @@ impl Queue {
         let whole = self.whole(now, order, |e| self.full_for(e).is_some() || self.passed_over(e, now).is_none());
         let resource = |name: &str| {
             let waits = |e: &Entry| self.full_for(e).is_some_and(|r| r == name) || self.passed_over(e, now).is_none();
-            let mine = |e: &&Entry| e.asks_for(name) && !self.covered(e, name);
-            let line: Vec<&Entry> = whole.iter().filter(mine).filter(|e| waits(e)).collect();
+            let mine = |e: &&Entry| self.contends(e, name);
+            let line: Vec<&Entry> = whole.iter().copied().filter(mine).filter(|e| waits(e)).collect();
             let mut over: Vec<&Entry> = self.waiting().filter(mine).filter(|e| !waits(e)).collect();
             let mut waiting: Vec<Holding> = Vec::new();
             for (i, e) in line.iter().enumerate() {
@@ -738,6 +735,11 @@ impl Queue {
         names.into_iter().map(resource).collect()
     }
 
+    /// The first of the one order at `now`, by `order`: the entry the rest wait behind, if one waits.
+    pub fn first(&self, now: i64, order: queue::Order) -> Option<&Entry> {
+        self.whole(now, order, |e| self.passed_over(e, now).is_none()).into_iter().next()
+    }
+
     /// The waiting entries in at least one resource's line at `now`, each
     /// with `waits`, in the one order they start by `order`: each resource's
     /// line is this order with only those waiting for it, so any two stand in
@@ -747,16 +749,9 @@ impl Queue {
     /// promotion's gate, each first on one line, both waited: the watch saw
     /// the queue start nothing for 18 min on 2026-12-06. One inside its
     /// worker's hold of all it asks for is in no line, and sets no place.
-    /// The first of the one order at `now`, by `order`: the entry the rest wait behind, if one waits.
-    pub fn first(&self, now: i64, order: queue::Order) -> Option<&Entry> {
-        let first = self.whole(now, order, |e| self.passed_over(e, now).is_none()).first().map(|e| e.ask.id);
-        first.and_then(|id| self.entry(id))
-    }
-
-    fn whole(&self, now: i64, order: queue::Order, waits: impl Fn(&Entry) -> bool) -> Vec<Entry> {
+    fn whole(&self, now: i64, order: queue::Order, waits: impl Fn(&Entry) -> bool) -> Vec<&Entry> {
         let lined = |e: &&Entry| waits(e) && e.asks().into_iter().any(|r| !self.covered(e, r));
-        let inline: Vec<Entry> = self.waiting().filter(lined).cloned().collect();
-        queue::line(&inline, now, order).into_iter().cloned().collect()
+        queue::line(self.waiting().filter(lined), now, order)
     }
 
     /// When the newest of `checkout`'s line moves that run now started, if one runs.
@@ -799,17 +794,27 @@ impl Queue {
         let order = at.settings.order();
         let whole = self.whole(now, order, |w| self.passed_over(w, now).is_none());
         for name in e.asks().into_iter().filter(|r| !self.covered(e, r)) {
-            let q = self.queue_of(name, now);
-            let first = whole.iter().find(|w| q.iter().any(|e| e.ask.id == w.ask.id));
+            let first = whole.iter().find(|w| self.contends(w, name));
             // Behind another, on any line: whom, and why it goes first. `e` itself stands in it.
             if let Some(n) = first.filter(|n| n.ask.id != id) {
                 return Err((Held::Behind, format!("waits for {name} {}", behind(n, e, now, order))));
             }
             if self.rule(name) == Rule::Room {
-                queue::may_start(&q, e, self.room(at), at, now)?;
+                self.start_on_host(e, at, now)?;
             }
         }
         Ok(())
+    }
+
+    /// With nothing holding the host, the first starts on a calm reading
+    /// regardless of room, or once the oldest has waited out the bound.
+    /// Otherwise it needs room beside those already running.
+    fn start_on_host(&self, first: &Entry, at: &Reading, now: i64) -> Result<(), Holds> {
+        if self.holders(HOST).next().is_some() {
+            return self.room(at)?.fits(first.cost());
+        }
+        let waited_out = self.oldest(now).is_some_and(|o| now - o.queued_at > at.settings.ms(Time::QueueWaitBound));
+        if waited_out { Ok(()) } else { at.calm() }
     }
 
     /// Whether the host is idle by the reading `at`, or why not: no live
@@ -878,7 +883,8 @@ impl Queue {
     /// `bound` and must end. Only a command holding the host is: a named
     /// resource is never cut short.
     pub fn overheld(&self, id: Uuid, now: i64, bound: i64) -> bool {
-        self.entry(id).is_some_and(|e| e.asks_for(HOST)) && queue::overheld(&self.queue_of(HOST, now), id, now, bound)
+        let started = self.holders(HOST).find(|e| e.ask.id == id).and_then(|e| e.started_at);
+        started.is_some_and(|at| self.oldest(now).is_some_and(|w| now - at.max(w.queued_at) > bound))
     }
 
     /// Why the running `id` must end at `now`, if it must: unqueued, a
