@@ -1126,7 +1126,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "16cfd73736b5ba875bd0b7353b18dcedf47acf2d"
+commit = "dab12067e6f0febc92eb1712ec85ea34eb3571e7"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
@@ -1134,12 +1134,14 @@ covers = [
   { action = "Over", file = "crates/factorium/src/issues.rs", function = "App::claimed, App::unclaim" },
   { action = "Clear", file = "crates/factorium/src/issues.rs", function = "App::clear_dead_claim" },
   { action = "Clear", file = "crates/factorium/src/daemon/start.rs", function = "App::verdicts" },
-  { action = "Decide", file = "crates/factorium/src/kept.rs", function = "App::next_worktree, App::kept, App::last_started, holds_own" },
+  { action = "Decide", file = "crates/factorium/src/kept.rs", function = "App::next_worktree, App::kept, App::left, App::last_started, holds_own" },
+  { action = "Decide", file = "crates/host/src/git.rs", function = "Git::dirty_besides" },
   { action = "Record", file = "crates/factorium/src/life.rs", function = "App::open_worker, App::begin (StartWorker)" },
   { action = "Stop", file = "crates/factorium/src/life.rs", function = "App::stopped_meanwhile, App::end_left" },
   { action = "Unopened", file = "crates/factorium/src/life.rs", function = "App::start_worker (ReleaseIssue)" },
   { action = "Undo", file = "crates/factorium/src/life.rs", function = "App::undo_start, App::finish" },
-  { action = "Undo", file = "crates/factorium/src/kept.rs", function = "App::release_worker, tip, holds_own" },
+  { action = "Undo", file = "crates/factorium/src/kept.rs", function = "App::release_worker, tip, holds_own, nested" },
+  { action = "Undo", file = "crates/host/src/git.rs", function = "Git::dirty_besides" },
   { action = "Undo", file = "crates/factorium/src/workdir.rs", function = "App::release_tree" },
   { action = "Free", file = "crates/factorium/src/daemon/process.rs", function = "App::daemon_start" },
   { action = "Free", file = "crates/factorium/src/life.rs", function = "App::free_unstarted, App::stop_left" },
@@ -1157,7 +1159,9 @@ covers = [
   { action = "Close", file = "crates/factorium/src/issues.rs", function = "App::issue_close, App::claimed_close" },
   { action = "Close", file = "crates/factorium/src/kept.rs", function = "App::left" },
   { action = "ShutStep", file = "crates/factorium/src/issues.rs", function = "App::close" },
-  { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
+  # Decide and Undo count every dirty file. Only the tick's choice of orphan
+  # ignores regenerated files. It invokes the same Discard, with the same claim.
+  { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_empty, holds_nothing, App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
   { action = "Abandon", file = "crates/factorium/src/kept.rs", function = "App::abandon, App::unworked, App::remove_worktree" },
   { action = "Abandon", file = "crates/host/src/git.rs", function = "Git::keep_work" },
   { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::kept_findings, App::orphaned, App::worked_in" },
