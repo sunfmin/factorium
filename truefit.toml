@@ -897,7 +897,7 @@ name = "heavy-run"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRun.cfg"
 limit = 60
-commit = "f0e8964d1f91c441e7f4e09b96ca83aab3c2a224"
+commit = "05a1d2b78943310fb10e737ba9365a08c1f0fb4e"
 covers = [
   { action = "Next", file = "crates/domain/src/heavy.rs", function = "Heavy::evolve" },
 ]
