@@ -95,9 +95,9 @@ impl App {
         view: Option<&mut Value>,
     ) -> Answer<Vec<Found>> {
         let now = self.now();
-        // A swap held past its bound, by no cut: the daemon drains, and stacks no landing on purpose.
+        // As the daemon's last good tick recorded it: doctor's process drains nothing.
         let held = self.state::<Daemons>(daemon_id()).await?.held;
-        let drain = held.as_ref().filter(|h| h.holds_landings);
+        let drain = held.as_ref().filter(|h| h.holds_landings(now, s));
         let stalls = Stalls { queue, settings: s, now, drain };
         let mut moves = Vec::new();
         let mut lines = BTreeMap::new();
@@ -170,7 +170,7 @@ impl App {
                 };
                 let mut row = json!({ "worker": w.worker, "issue": issue, "place": place, "of": same.count(), "urgent": urgent, "stack": stack });
                 if let Some(swap) = drain.filter(|_| row["stack"].is_null()) {
-                    row["held"] = json!(swap.drain());
+                    row["held"] = json!(swap.draining(now));
                 }
                 landing.push(row);
             }

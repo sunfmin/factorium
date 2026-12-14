@@ -566,11 +566,11 @@ async fn a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_o
         assert_eq!(w.tick_alone().await.restart, None, "the promotion runs on");
     }
     assert!(!g.join("started").exists(), "#2's landing is not stacked while the swap drains");
-    // Doctor names why it is not stacked.
     let doctor = w.doctor().await;
-    let row = doctor["landing"].as_array().unwrap().iter().find(|l| l["stack"].is_null()).expect("#2 waits");
+    let row = &doctor["landing"][0];
+    assert_eq!(row["stack"], Value::Null, "{row}");
     let held = row["held"].as_str().unwrap_or_default();
-    assert!(held.contains("the daemon drains for its swap to factorium 0.1.0"), "{row}");
+    assert!(held.contains("the daemon drains for its swap to factorium 0.1.0"), "doctor names the hold: {row}");
     assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "no move starts beside the promotion");
     assert_eq!(w.recorded("Promoted"), 0, "the promotion is not cut off");
     std::fs::write(dir.join("release"), "").unwrap();

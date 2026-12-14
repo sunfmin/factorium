@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::daemon::{HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, Refused, RolledBack, Swap};
-use factorium_domain::settings::{Setting, Settings, Time};
+use factorium_domain::settings::{Setting, Settings};
 use factorium_domain::tracker::TRACKER;
 use factum::codes;
 use serde::{Deserialize, Serialize};
@@ -108,17 +108,17 @@ impl crate::App {
                 (Some(to), _) => Some((to, now)),
                 (None, _) => None,
             };
-            m.draining = m.held_swap.as_ref().is_some_and(|(_, since)| now - since >= settings.ms(Time::SwapHoldMax));
-            m.holds_landings = m.draining && !cut;
             let runs = m.running.as_ref().map(|(me, _)| version_of(me)).unwrap_or_default();
-            let holds_landings = m.holds_landings;
-            m.held_swap.as_ref().map(|(to, since)| HeldSwap {
+            let held = m.held_swap.as_ref().map(|(to, since)| HeldSwap {
                 runs,
                 links: version_of(to),
                 since: *since,
                 by,
-                holds_landings,
-            })
+                cut,
+            });
+            m.draining = held.as_ref().is_some_and(|h| h.drains(now, settings));
+            m.holds_landings = held.as_ref().is_some_and(|h| h.holds_landings(now, settings));
+            held
         };
         let link = link.filter(|_| held.is_none());
         self.submit::<NoteSwapHeld>(held).await?;
@@ -132,7 +132,7 @@ impl crate::App {
         self.memory.lock().unwrap().draining
     }
 
-    /// Whether, draining, it stacks no landing: no cut holds the swap ([`HeldSwap::holds_landings`]).
+    /// Whether, draining, it stacks no landing ([`HeldSwap::holds_landings`]).
     pub(crate) fn holds_landings(&self) -> bool {
         self.memory.lock().unwrap().holds_landings
     }

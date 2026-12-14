@@ -1,0 +1,49 @@
+{
+  "tip": "fdc1c0787182139728a4a0fac727adfd6c3916c2",
+  "from": "ac2415dbaf406d7cc31d8e33cf5298369c3fa125",
+  "pool": 27,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/cut.rs:113:9: replace App::cut_ran -> Answer<Stage> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/rolesmith.rs:45:9: replace Rolesmith<'_>::sync_global -> Result<(), String> with Ok(())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:147:5: replace model -> Model with Default::default()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:120:9: replace Record::write -> Answer<Stage> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:211:9: replace App::promote_gated -> Answer<Stage> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:211:9: replace App::promote_gated -> Answer<Stage> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:267:9: replace App::global_synced -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:120:9: replace Record::write -> Answer<Stage> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:155:9: replace App::cut_recorded -> Answer with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:246:9: replace App::promotion_pushed -> Stage with Default::default()",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

@@ -9,6 +9,7 @@
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
+use crate::daemon::HeldSwap;
 use crate::declared::Kind;
 use crate::heavy::{Entry, LineJob, Queue};
 use crate::issue::IssueRef;
@@ -727,8 +728,8 @@ pub struct Stalls<'a> {
     pub queue: &'a Queue,
     pub settings: &'a Settings,
     pub now: i64,
-    /// The swap the daemon drains for, which holds the landings ([`crate::daemon::HeldSwap::holds_landings`]).
-    pub drain: Option<&'a crate::daemon::HeldSwap>,
+    /// The swap the daemon drains for and that holds the landings ([`HeldSwap::holds_landings`]).
+    pub drain: Option<&'a HeldSwap>,
 }
 
 fn min(ms: i64) -> i64 {
@@ -792,29 +793,29 @@ impl Stalls<'_> {
         if held || now - moved <= stall || q.asked(checkout, LineJob::Gate(Kind::Fast)) {
             return None;
         }
-        let what = format!(
-            "{checkout}#{number} has waited {} min to land, no fast gate of {checkout} runs or waits in the heavy \
-             queue, and its line has not moved for {} min",
-            min(now - since),
-            min(now - moved)
-        );
-        // Held on purpose: the ticks work, and the swap's own finding raises a round if it holds too long.
+        // Held on purpose: the swap's own finding starts a watch round once draining did not end it.
         if let Some(swap) = self.drain {
             let mut found = Found::new(
                 format!("landing:{id}"),
-                format!("{what}: {}", swap.drain()),
                 format!(
-                    "nothing to fix in the ticks: once the daemon swapped, the next tick gates the landing; if the \
-                     swap does not come, follow `daemon:swap-held:{}`",
-                    swap.links
+                    "{checkout}#{number} has waited {} min to land and is not stacked while {}",
+                    min(now - since),
+                    swap.draining(now)
                 ),
+                "nothing: the next tick after the swap stacks it; if the swap stays held, its finding \
+                 (`daemon:swap-held:`) says what to fix",
             );
             found.quiet = true;
             return Some(found);
         }
         Some(Found::new(
             format!("landing:{id}"),
-            what,
+            format!(
+                "{checkout}#{number} has waited {} min to land, no fast gate of {checkout} runs or waits in the heavy \
+                 queue, and its line has not moved for {} min",
+                min(now - since),
+                min(now - moved)
+            ),
             "a tick asks for the landing's gate: read in daemon.log whether the daemon ticks and what its ticks say \
              of this checkout, and fix what stops them; the next tick gates the landing",
         ))

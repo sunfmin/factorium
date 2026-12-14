@@ -58,21 +58,30 @@ pub struct HeldSwap {
     pub since: i64,
     /// What holds it, as the last tick saw it.
     pub by: Vec<String>,
-    /// Held past `swap_hold_max`, the daemon drains, and no cut holds it: it stacks no landing
-    /// until it swapped. While a cut holds it (a release may wait on a remote runner), landings
-    /// stack on, as the swap cannot come before the cut ends anyway.
+    /// A cut is among what holds it: its release may wait on a remote runner for as long as that
+    /// queue does, and the swap cannot come before it ends, so the drain holds no landing back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub holds_landings: bool,
+    pub cut: bool,
 }
 
 impl HeldSwap {
-    /// Why a landing is not stacked while the daemon drains for this swap.
-    pub fn drain(&self) -> String {
+    /// Held past `swap_hold_max` at `now`: the daemon drains, starting no new work a restart
+    /// waits for (a line move, a landing's stack among them) until what holds it ended.
+    pub fn drains(&self, now: i64, s: &Settings) -> bool {
+        now - self.since >= s.ms(Time::SwapHoldMax)
+    }
+
+    /// Draining with no cut among what holds it: the daemon stacks no landing until it swapped.
+    pub fn holds_landings(&self, now: i64, s: &Settings) -> bool {
+        self.drains(now, s) && !self.cut
+    }
+
+    /// Why what the drain starts no more of waits: the swap, how long it is held and by what.
+    pub fn draining(&self, now: i64) -> String {
         format!(
-            "the daemon drains for its swap to factorium {}, held since {}: it stacks no landing until what \
-             holds the swap ({}) ended and it swapped",
+            "the daemon drains for its swap to factorium {}, held {} min by {}",
             self.links,
-            crate::when::utc(self.since),
+            (now - self.since) / 60_000,
             self.by.join(", ")
         )
     }
