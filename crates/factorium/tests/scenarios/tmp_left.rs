@@ -2,7 +2,7 @@
 //! entries read as it starts and as it ends; the new ones left are a finding and an issue of
 //! its checkout naming their prefix, and doctor's disk line names the largest growth measured.
 
-use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, prefix};
+use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, prefix, report};
 use serde_json::Value;
 
 use crate::fixture::{CLAUDE, GIB, STUCK, World, worker};
@@ -119,6 +119,37 @@ fn a_run_left_the_new_entries_by_prefix_the_largest_first() {
         ["/private/tmp/cli-* 1 entries, 3.0 MiB", "/private/tmp/web.* 2 entries, 2.0 MiB"]
     );
     assert!(left("/private/tmp", &[]).is_empty());
+}
+
+#[test]
+fn a_report_sample_or_spindump_writes_of_any_process_is_no_runs_leftover() {
+    // factorium#905: the watch's `sample` of the daemon, in a tide-cli gate's window.
+    for name in [
+        "factorium_2026-12-15_022718_v1ME.sample.txt",
+        "bash_2026-12-14_185759_sRtL.sample.txt",
+        "ruby_812.spindump.txt",
+        "spindump.txt",
+    ] {
+        assert!(report(name), "{name}");
+    }
+    for name in [
+        "web.sample.txt",
+        "web_2026-12-15_0227_v1ME.sample.txt",
+        "x_2026-1-15_022718_v1ME.sample.txt",
+        ".spindump.txt",
+        "web-test.Ab12Cd",
+    ] {
+        assert!(!report(name), "{name}");
+    }
+    let new = [
+        Entry { name: "factorium_2026-12-15_022718_v1ME.sample.txt".into(), bytes: 198 << 10 },
+        Entry { name: "web.Zz11Yy".into(), bytes: 1 << 10 },
+    ];
+    assert_eq!(
+        left("/private/tmp", &new).iter().map(Left::line).collect::<Vec<_>>(),
+        ["/private/tmp/web.* 1 entries, 1.0 KiB"]
+    );
+    assert!(left("/private/tmp", &new[..1]).is_empty(), "a report alone files nothing");
 }
 
 #[test]

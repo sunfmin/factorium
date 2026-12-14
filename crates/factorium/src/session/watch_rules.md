@@ -56,6 +56,9 @@ how to fix it. Then:
    - End a process only by its pid, once you see whose it is (`pgrep -fl
      <pattern>`, then `kill <pid>`): `pkill` and `killall` by pattern are
      refused, as they reach every session.
+   - `sample` a process only with `-file` under `$TMPDIR` (`sample <pid>
+     3 -file "$TMPDIR/<name>.sample.txt"`): without it `sample` also
+     writes its report to /tmp, which is nobody's to remove
    - `factorium unqueue <entry>` — take an entry of the heavy queue
      (doctor's `heavy`) that does not move off it, so the rest can start;
      a running one is ended with every process it started

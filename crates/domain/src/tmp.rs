@@ -1,7 +1,8 @@
 //! What a gate, a landing's gate or idle work leaves in the host's shared
 //! temporary directory (`/private/tmp` on macOS): the run user's entries
 //! there are read as the run starts and as it ends, and the new ones still
-//! there are what it left, told by their names' prefixes. Each is recorded
+//! there are what it left, told by their names' prefixes, but the reports
+//! `sample` and `spindump` write there, any session's. Each is recorded
 //! against the run's checkout, a doctor finding and an issue of that
 //! checkout, one open at a time; the growth measured names what filled the
 //! disk beside admission's disk line (ADR 0073). factorium removes
@@ -78,10 +79,31 @@ pub fn prefix(name: &str) -> &str {
     }
 }
 
-/// What a run left in `dir`, its `new` entries, by prefix, the largest first.
+/// Whether `name` is a report `sample` or `spindump` writes there of some process
+/// (`factorium_2026-12-15_022718_v1ME.sample.txt`, `ruby_812.spindump.txt`): any session
+/// diagnosing a process writes one in the run's window, so it is no run's leftover (factorium#905).
+pub fn report(name: &str) -> bool {
+    if name == "spindump.txt" || name.strip_suffix(".spindump.txt").is_some_and(|s| !s.is_empty()) {
+        return true;
+    }
+    let Some(stem) = name.strip_suffix(".sample.txt") else { return false };
+    let mut parts = stem.rsplitn(4, '_');
+    let (Some(rand), Some(time), Some(date), Some(process)) = (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    let dated = |s: &str, dashes: &[usize]| {
+        s.bytes().enumerate().all(|(i, b)| if dashes.contains(&i) { b == b'-' } else { b.is_ascii_digit() })
+    };
+    let random = !rand.is_empty() && rand.bytes().all(|b| b.is_ascii_alphanumeric());
+    !process.is_empty() && date.len() == 10 && dated(date, &[4, 7]) && time.len() == 6 && dated(time, &[]) && random
+}
+
+/// What a run left in `dir`, its `new` entries but the [`report`]s, by prefix, the largest first.
 pub fn left(dir: &str, new: &[Entry]) -> Vec<Left> {
     let pattern = |e: &Entry| format!("{}/{}*", dir.trim_end_matches('/'), prefix(&e.name));
-    let by = summed(new.iter().map(|e| ((), Left { pattern: pattern(e), entries: 1, bytes: e.bytes })));
+    let new = new.iter().filter(|e| !report(&e.name));
+    let by = summed(new.map(|e| ((), Left { pattern: pattern(e), entries: 1, bytes: e.bytes })));
     by.into_iter().map(|(_, l)| l).collect()
 }
 
