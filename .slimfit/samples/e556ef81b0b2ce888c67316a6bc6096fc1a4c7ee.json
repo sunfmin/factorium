@@ -1,0 +1,49 @@
+{
+  "tip": "e556ef81b0b2ce888c67316a6bc6096fc1a4c7ee",
+  "from": "8e9b01bbc1f450fdc2f7107283014bb69b9db8bf",
+  "pool": 32,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/findings.rs:97:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:97:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:99:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::from(Some(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:97:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/daemon.rs:76:9: replace HeldSwap::holds_landings -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:97:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:99:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::from_iter([Some(Default::default())])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/daemon.rs:76:32: delete ! in HeldSwap::holds_landings",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:186:9: replace App::stack_pass -> Answer<()> with Answer::new(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:214:39: delete ! in App::stack_pass",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "tree": "e556ef81b0b2ce888c67316a6bc6096fc1a4c7ee+d1fba762150c532c",
+  "picker": "agy:1668b560-3d6f-4344-a027-f67a69782129:default",
+  "author": "codex:1e3ea6e5-a077-5205-ae59-2f325e528967:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/moves.rs:348:9: replace Flight::is_cut -> bool with true",
+        "why": "Passes the new cut test and survives unless a test specifically checks that a non-cut Work::Move (a promotion) holding a swap past swap_hold_max still blocks landings.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:237:74: replace && with || in App::cut_holds",
+        "why": "Passes the new cut test and checks whether tests catch a non-holding cut or another restart-holding beside item erroneously marking the swap as cut-held.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:137:9: replace crate::App::holds_landings -> bool with false",
+        "why": "Passes the new cut test and checks that stack_pass still withholds landings during a non-cut drain independently of doctor's line_findings.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 30
+}
