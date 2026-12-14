@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 27584,
-      "test_lines": 30171,
-      "tests": 959,
+      "prod_lines": 27617,
+      "test_lines": 30248,
+      "tests": 961,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17215,
+      "covered_lines": 17240,
       "uncovered_lines": 107
     }
   },
@@ -1752,15 +1752,6 @@
   "kept_spans": [
     {
       "suite": "rust",
-      "file": "crates/host/src/lib.rs",
-      "start": 137,
-      "end": 139,
-      "function": "Machine::path",
-      "hash": "0a3efac67acf6511",
-      "reason": "Only the real host runs it, reading its own PATH; every scenario drives a stand-in host, so a fast test could only run it against the test process's PATH, not assert what it decides"
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/line/fetch.rs",
       "start": 74,
       "end": 77,
@@ -1794,8 +1785,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 294,
-      "test_seconds": 630.318
+      "uncovered_lines": 295,
+      "test_seconds": 639.139
     }
   }
 }
