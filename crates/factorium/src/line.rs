@@ -31,7 +31,7 @@ use moves::{Progress, Record, Stage};
 pub(crate) use stack::{MergeChecks, Merging, StackPush};
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::{Failed, Step, Steps};
+use factorium_domain::daemon::{Failed, NoteGlobalSync, Step, Steps};
 use factorium_domain::declared::{self, Gating};
 use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, Lines, Move};
@@ -39,7 +39,7 @@ use factorium_domain::line_id;
 use factorium_domain::settings::Settings;
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker as w;
-use factorium_host::{Git, Lag};
+use factorium_host::{Git, Lag, Rolesmith, rolesmith};
 use serde_json::{Value, json};
 
 use crate::beside::Task;
@@ -78,12 +78,19 @@ struct MergedBase {
 }
 
 /// The pushes of a green promotion running beside the ticks, its gate's `load` kept for what it
-/// answers; the flight holds the lock until it is recorded.
+/// answers; the flight holds the lock until it is recorded. A library's pushes are followed by
+/// the global sync.
 struct PromotionPush {
     promotion: line::Promotion,
     load: Option<Loads>,
-    end: Task<Result<(), String>>,
+    end: Task<Result<Synced, String>>,
 }
+
+/// How the global sync (`rolesmith source update && rolesmith sync --global`) a move ran ended:
+/// `None`, the move ran none. A cut that installed a formula runs one (its tap moved), and so
+/// does the promotion of a rolesmith library (its roles or `global.md` moved): those are the
+/// moments a new tool or role appears. Its failure fails neither move.
+type Synced = Option<Result<(), String>>;
 
 /// What the tick's pass over the lines did ([`App::lines`]).
 pub(crate) struct Pass {
@@ -225,10 +232,12 @@ impl App {
             self.submit::<line::RecordMerge>(line::Merge { checkout: c.name.clone(), tip: tip.clone() }).await?;
         }
         each.push((tip.clone(), c.base.clone(), promotion.base.clone()));
-        let git = self.host.git(&c.path);
+        let (git, host) = (self.host.git(&c.path), self.host.clone());
+        let library = here.dir.join(rolesmith::LIBRARY).is_file();
         let end = Task::blocking(move || {
             each.into_iter()
-                .try_for_each(|(sha, branch, requiring)| git.push_requiring(&sha, &branch, Some(&requiring)))
+                .try_for_each(|(sha, branch, requiring)| git.push_requiring(&sha, &branch, Some(&requiring)))?;
+            Ok(library.then(|| Rolesmith(host.programs()).sync_global()))
         });
         Ok(Stage::Pushing(PromotionPush { promotion, load, end }))
     }
@@ -237,16 +246,31 @@ impl App {
         let PromotionPush { promotion, load, end } = p;
         match end.result().await.unwrap_or_else(|e| Err(format!("its push panicked: {e}"))) {
             Err(e) => Stage::Done(json!({ "promotion": promotion.checkout, "retry": e })),
-            Ok(()) => Stage::Record(Record::Pushed(promotion, load)),
+            Ok(synced) => Stage::Record(Record::Pushed(promotion, load, synced)),
         }
     }
 
-    async fn record_push(&self, promotion: line::Promotion, load: Option<Loads>) -> Answer {
+    async fn record_push(&self, promotion: line::Promotion, load: Option<Loads>, synced: Synced) -> Answer {
         let c = self.checkout(&promotion.checkout).await?;
         let (tip, gated, merged) = (promotion.tip.clone(), promotion.gated.clone(), promotion.merged.clone());
         self.submit::<line::Promote>(promotion).await?;
         let local = follow_base(&c, &self.host.git(&c.path), &tip);
-        Ok(json!({ "promoted": c.name, "tip": tip, "gated": gated, "merged": merged, "local": local, "load": load }))
+        let mut did =
+            json!({ "promoted": c.name, "tip": tip, "gated": gated, "merged": merged, "local": local, "load": load });
+        self.global_synced(synced, &mut did).await?;
+        Ok(did)
+    }
+
+    /// Keeps how a move's global sync ended, if it ran one; one that failed is doctor's finding
+    /// until one works, and the move's answer names it (`global_sync`).
+    async fn global_synced(&self, synced: Synced, did: &mut Value) -> Answer<()> {
+        let Some(synced) = synced else { return Ok(()) };
+        let failed = synced.err();
+        self.submit::<NoteGlobalSync>(failed.clone()).await?;
+        if let Some(why) = failed {
+            did["global_sync"] = json!(why);
+        }
+        Ok(())
     }
 
     async fn manual(&self, checkout: &str, mv: Move, key: &str) -> Answer {

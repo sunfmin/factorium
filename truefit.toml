@@ -121,6 +121,21 @@ stdin = """
 {"scratch": "truefit-moved-worktree"}
 """
 
+# A worktree a job left changes in: removed with them kept, refused, and it
+# stays (a worker's); removed with them discarded, it goes (a line's work dir).
+[[standin.case]]
+name = "dirty-worktree"
+stdin = """
+{"scratch": "truefit-dirty-worktree"}
+{"backend": "worktree", "args": ["{scratch}", "truefit-dirty-worktree", "truefit-dirty-worktree", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
+{"run": ["sh", "-c", "echo left > \"$0/stray\"", "{worktree}"]}
+{"backend": "remove", "args": ["{worktree}"]}
+{"backend": "listed_worktree", "args": ["{worktree}"]}
+{"backend": "discard", "args": ["{worktree}"]}
+{"backend": "listed_worktree", "args": ["{worktree}"]}
+{"scratch": "truefit-dirty-worktree"}
+"""
+
 # A terminal the backend will not type at: the real one closed first.
 [[standin.case]]
 name = "send-refused"
@@ -466,7 +481,11 @@ faults = ["install-refused"]
 # without `rolesmith.toml` is refused, naming no thing lacking; one whose
 # roles need nothing of the host passes. A role that lacks a program or an
 # entry, and `tool install`, would need a library and a host made to lack
-# them, and an install changes the host: no case runs those for real.
+# them, and an install changes the host: no case runs those for real. Nor
+# `source update` and `sync --global`, the global sync after a cut's install
+# or a library's promotion: they fetch the host's own sources and rewrite
+# its own global file, `~/.claude/CLAUDE.md` among its links; factorium
+# reads only whether each exited 0, and rolesmith's message if not.
 [[standin.case]]
 name = "doctor"
 dir = "crates/factorium/tests/contract/rolesmith-project"

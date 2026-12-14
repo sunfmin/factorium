@@ -303,7 +303,9 @@ pub fn answer(picked: &Picked, t: &Taken, target: Option<&str>, quote: fn(&str) 
             said["picks"] = picks.iter().map(|(name, why)| json!({ "name": name, "why": why })).collect();
             let loosen = format!("{exclusive} ratchet{on} --loosen survived_mutants --reason \"<why>\"");
             said["next"] = format!(
-                "{run}; kill any survivor (or loosen it: {loosen}), then {record}; {ratchet}; commit .slimfit/ with the change"
+                "{run}; kill any survivor with a fast test, then run the picks again on the edited tree (the test \
+                 drops the picks' measurement, which record-mutants reads): {run}; or loosen it: {loosen}; \
+                 then {record}; {ratchet}; commit .slimfit/ with the change"
             )
             .into();
             format!("{} picked", picks.len())

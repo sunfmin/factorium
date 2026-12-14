@@ -14,6 +14,10 @@ use crate::shell::{Programs, Said};
 /// the role needs nothing of the host.
 pub const RECORD: &str = "rolesmith.toml";
 
+/// The file at a repo's root that makes it a rolesmith library: its roles
+/// and `global.md` reach this host's global file by [`Rolesmith::sync_global`].
+pub const LIBRARY: &str = "library.toml";
+
 /// rolesmith, reached through the programs the host runs.
 pub struct Rolesmith<'a>(pub &'a dyn Programs);
 
@@ -31,6 +35,18 @@ impl Rolesmith<'_> {
     /// or why it failed, some perhaps installed.
     pub fn install(&self, dir: &str) -> Result<(), String> {
         self.call(&["tool", "install", "--project", dir, "--json"]).map_err(|r| r.why)
+    }
+
+    /// Brings this host's global file (`rolesmith sync --global`) to what the
+    /// libraries' sources and brew's taps hold now, each source fetched first
+    /// (`rolesmith source update`), as the sync fetches nothing. Or why it
+    /// failed, naming the command; a failed update syncs nothing.
+    pub fn sync_global(&self) -> Result<(), String> {
+        for args in [&["source", "update", "--json"][..], &["sync", "--global", "--json"]] {
+            let command = args[..args.len() - 1].join(" ");
+            self.call(args).map_err(|r| format!("`rolesmith {command}` failed: {}", r.why))?;
+        }
+        Ok(())
     }
 
     fn call(&self, args: &[&str]) -> Result<(), Refused> {

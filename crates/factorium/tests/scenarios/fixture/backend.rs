@@ -246,7 +246,7 @@ impl FakeBackend {
             }
             ["worktree", "remove"] => {
                 self.during(BackendCall::Remove, flag(args, "--path"));
-                self.remove(root, &path())
+                self.remove(root, &path(), args.contains(&"--force"))
             }
             ["worktree", "clear"] => self.clear(&path()),
             ["terminal", "open"] => {
@@ -336,10 +336,24 @@ impl FakeBackend {
 
     /// The worktree at `path` removed, its terminals closed: its directory deleted, whatever
     /// it holds, and git's record of it pruned. One gone from disk only has its record pruned.
-    fn remove(&self, root: &Path, path: &Path) -> Said {
+    fn remove(&self, root: &Path, path: &Path, force: bool) -> Said {
         self.removed.lock().unwrap().push(path.to_path_buf());
         if *self.refuse_rm.lock().unwrap() {
             return refused(format!("remove {}: Permission denied", path.display()));
+        }
+        // As factorium-rex: a worktree holding uncommitted changes is refused, naming them,
+        // unless `--force`.
+        let changed = (!force && path.is_dir())
+            .then(|| git_of(root, path, &["status", "--porcelain"]).ok())
+            .flatten()
+            .filter(|s| !s.trim().is_empty());
+        if let Some(changed) = changed {
+            let files: Vec<&str> = changed.lines().filter_map(|l| l.split_whitespace().last()).collect();
+            return refused(format!(
+                "{} has uncommitted changes ({}); --force removes it anyway",
+                path.display(),
+                files.join(", ")
+            ));
         }
         // Its terminals closed as `clear` closes them, but one refused or ignored holds no removal.
         let _ = self.clear(path);

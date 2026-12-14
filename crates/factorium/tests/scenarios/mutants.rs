@@ -121,6 +121,12 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
     // replaces the picks' measurement before record-mutants reads it.
     let picks = format!("slimfit check --target {main} --mutants <name>... --why <why>... --sample 5`");
     assert!(body.contains(&picks), "{body}");
+    // A test that kills a survivor drops the picks' measurement: the run
+    // goes again before the record.
+    let again = format!(
+        "run step 2's run again on the edited tree, the same command, with the same `--target {main}` and `--sample 5`"
+    );
+    assert!(body.contains(&again) && body.find(&again) < body.find("record-mutants` and the"), "{body}");
     let (record, ratchet) =
         (body.find("record-mutants` and the").unwrap(), body.find("`slimfit ratchet --target").unwrap());
     assert!(record < ratchet && !body.contains("once the picks have ended"), "{body}");

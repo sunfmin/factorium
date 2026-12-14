@@ -43,7 +43,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use factorium::host::{
-    Backend, Clock, DEFAULT_BACKEND, ManualClock, Programs, Reading, Said, System, SystemClock, Term,
+    Backend, Changes, Clock, DEFAULT_BACKEND, ManualClock, Programs, Reading, Said, System, SystemClock, Term,
 };
 use fakes::FakeHost;
 use serde_json::{Value, json};
@@ -117,7 +117,8 @@ fn backend(backend: &Backend, method: &str, a: &[String]) -> Value {
         "worktree" => {
             made(backend.worktree(arg(0).as_ref(), arg(1), arg(2), arg(3), arg(4)).map(|p| p.display().to_string()))
         }
-        "remove" => unit(backend.remove(arg(0).as_ref())),
+        "remove" => unit(backend.remove(arg(0).as_ref(), Changes::Keep)),
+        "discard" => unit(backend.remove(arg(0).as_ref(), Changes::Discard)),
         "open" => made(backend.open(arg(0).as_ref(), arg(1), arg(2), None)),
         "ready" => unit(backend.ready(arg(0))),
         "send" => unit(backend.send(arg(0), arg(1))),
@@ -152,7 +153,10 @@ fn backend(backend: &Backend, method: &str, a: &[String]) -> Value {
             if let Err(e) = std::fs::rename(arg(0), arg(1)) {
                 return json!({ "err": e.to_string() });
             }
-            let (removed, again) = (unit(backend.remove_listed(&identity)), unit(backend.remove_listed(&identity)));
+            let (removed, again) = (
+                unit(backend.remove_listed(&identity, Changes::Discard)),
+                unit(backend.remove_listed(&identity, Changes::Discard)),
+            );
             let _ = std::fs::remove_dir_all(arg(1));
             json!({ "identity": !identity.is_empty(), "removed": removed, "again": again })
         }
@@ -172,7 +176,7 @@ fn scratch(side: &Side, repo: &str, branch: &str) -> String {
     let listed = git(&["worktree", "list", "--porcelain"]).out;
     for entry in listed.split("\n\n").filter(|e| e.lines().any(|l| l == on)) {
         if let Some(path) = entry.lines().find_map(|l| l.strip_prefix("worktree ")) {
-            let _ = side.backend().remove(path.as_ref());
+            let _ = side.backend().remove(path.as_ref(), Changes::Discard);
         }
     }
     git(&["worktree", "prune"]);

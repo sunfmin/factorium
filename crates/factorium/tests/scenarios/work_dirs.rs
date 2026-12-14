@@ -62,8 +62,9 @@ async fn runs_in_one(w: &World, dir: &Path, name: &str, about: &str) {
 /// The job holding at `dir` let end, and the tick that finishes it: no work
 /// dir of the line is left. Answers that tick's lines and landings.
 async fn ends_with_none(w: &World, dir: &Path) -> Vec<Value> {
-    // Change the backend mid-job. Its work dir still belongs to the original one.
-    let remove = format!("factorium-rex worktree remove --path {}", line_dirs(w)[0].0.display());
+    // Change the backend mid-job. Its work dir still belongs to the original one, and goes
+    // with whatever its job left in it.
+    let remove = format!("factorium-rex worktree remove --path {} --force", line_dirs(w)[0].0.display());
     w.run().settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
     w.host.ran.lock().unwrap().clear();
     std::fs::write(dir.join("release"), "").unwrap();
@@ -187,6 +188,25 @@ async fn a_work_dir_whose_job_is_gone_is_removed_at_the_next_tick_and_one_holdin
     // The next tick leaves it be.
     assert_eq!(w.tick_alone().await.work_dirs, Vec::<Value>::new());
     assert!(holding.exists());
+}
+
+#[tokio::test]
+async fn a_work_dir_left_with_an_untracked_file_is_removed_its_changes_discarded() {
+    let w = World::new();
+    let web = w.checkout("web").await;
+    let head = w.git(&web, &["rev-parse", "HEAD"]).unwrap();
+    let backend = Backend::new(&*w.host, DEFAULT_BACKEND);
+    let left = backend.worktree(&web, "landing web#9", "left-9", &head, &format!("a landing. {MARK}999999).")).unwrap();
+    // What a gate left behind, and no trash: the backend removes the tree where it is.
+    std::fs::write(left.join("stray"), "left by a gate").unwrap();
+    std::fs::write(left.join("a"), "changed by a gate").unwrap();
+    std::fs::write(w.data().trash(), "blocked").unwrap();
+    // As factorium-rex, the backend refuses a tree with changes unless told to discard them.
+    assert!(backend.remove(&left, factorium_host::Changes::Keep).is_err() && left.exists());
+    let t = w.tick_alone().await;
+    let removed: Vec<_> = t.work_dirs.iter().filter(|d| d["removed"] == true).map(|d| d["work_dir"].clone()).collect();
+    assert_eq!(removed, ["landing web#9"], "{:?}", t.work_dirs);
+    assert!(!left.exists());
 }
 
 #[tokio::test]

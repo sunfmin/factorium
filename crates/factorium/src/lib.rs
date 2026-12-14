@@ -240,6 +240,7 @@ fn model() -> Model {
         .command::<daemon::NoteSwap>()
         .command::<daemon::NoteSwapHeld>()
         .command::<daemon::NoteUpgrade>()
+        .command::<daemon::NoteGlobalSync>()
         .command::<daemon::NoteRole>()
         .aggregate::<watch::Watches>()
         .command::<watch::StartWatch>()

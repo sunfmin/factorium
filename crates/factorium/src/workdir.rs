@@ -41,7 +41,7 @@ use std::sync::Mutex;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared;
 use factorium_domain::watch::Found;
-use factorium_host::{Git, Listed};
+use factorium_host::{Changes, Git, Listed};
 use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
@@ -218,7 +218,7 @@ impl Dirs {
                 let at = path.parent().unwrap_or(&path);
                 let _ = std::fs::write(self.data.made_in(kind, &c.name), at.as_os_str().as_encoded_bytes());
                 if let Err(e) = backend.show_as(&path, &name) {
-                    let _ = backend.remove(&path);
+                    let _ = backend.remove(&path, Changes::Keep);
                     return Err(Refusal::new("backend", e));
                 }
                 listed.retain(|l| l.path != path);
@@ -277,7 +277,7 @@ impl Dirs {
             parts("its caches moved out");
         }
         let ending = match self.placement(kind, checkout, true) {
-            Ok(placement) => self.aside(dir, Some(placement)),
+            Ok(placement) => self.aside(dir, Some(placement), Changes::Discard),
             Err(e) => Ending::Ended(Err(e.to_string())),
         };
         parts("its work dir set aside");
@@ -297,8 +297,9 @@ impl Dirs {
     /// Sets the worktree at `dir` aside, a work dir or a worker's: renamed into the data
     /// directory's trash if the backend lists it and the rename can be made, else removed
     /// through the backend now. A work dir's `placement` stays locked for a removal by path
-    /// until the backend returns ([`Ending::finish`]).
-    fn aside(&self, dir: &Path, placement: Option<File>) -> Ending {
+    /// until the backend returns ([`Ending::finish`]). Its uncommitted `changes` go with it, or
+    /// hold it, as the backend's removal is told.
+    fn aside(&self, dir: &Path, placement: Option<File>, changes: Changes) -> Ending {
         let backend = self.host.backend(&self.backend);
         let listed = backend.worktrees().map(|l| l.into_iter().find(|l| l.path == dir));
         let identity = listed.ok().flatten().map(|l| l.identity).filter(|i| !i.is_empty());
@@ -307,12 +308,13 @@ impl Dirs {
                 && let Ok(trash) = self.trash(dir)
             {
                 let placement = placement.filter(|_| Path::new(&identity) == dir);
-                return Ending::Aside { backend: self.backend.clone(), placement, identity: Some(identity), trash };
+                let backend = self.backend.clone();
+                return Ending::Aside { backend, placement, identity: Some(identity), trash, changes };
             }
             // A sweep's retry after the path went, or a rename across volumes.
-            return Ending::Ended(backend.remove_listed(&identity));
+            return Ending::Ended(backend.remove_listed(&identity, changes));
         }
-        Ending::Ended(backend.remove(dir))
+        Ending::Ended(backend.remove(dir, changes))
     }
 }
 
@@ -321,8 +323,9 @@ enum Ending {
     /// Nothing: it ended so, removed or not.
     Ended(Result<(), String>),
     /// Renamed to `trash`, its files there; the backend lists it at its path, as `identity`, until it
-    /// is removed. No identity: only its files are left, a failed delete's.
-    Aside { backend: String, identity: Option<String>, placement: Option<File>, trash: PathBuf },
+    /// is removed, its uncommitted `changes` with it or holding it. No identity: only its files are
+    /// left, a failed delete's.
+    Aside { backend: String, identity: Option<String>, placement: Option<File>, trash: PathBuf, changes: Changes },
 }
 
 impl Ending {
@@ -330,8 +333,8 @@ impl Ending {
     fn finish(self, host: &std::sync::Arc<dyn factorium_host::Host>) -> Result<(), String> {
         match self {
             Ending::Ended(ended) => ended,
-            Ending::Aside { backend, identity, placement, trash } => {
-                let removed = identity.map_or(Ok(()), |i| host.backend(&backend).remove_listed(&i));
+            Ending::Aside { backend, identity, placement, trash, changes } => {
+                let removed = identity.map_or(Ok(()), |i| host.backend(&backend).remove_listed(&i, changes));
                 drop(placement);
                 let deleted = std::fs::remove_dir_all(&trash).map_err(|e| format!("{}: {e}", trash.display()));
                 removed.and(deleted)
@@ -426,7 +429,7 @@ impl App {
     /// after removal succeeds through the backend that opened it.
     pub(crate) fn release_tree(&self, git: Git, st: &factorium_domain::worker::Started) -> Answer<()> {
         let path = Path::new(&st.worktree);
-        let ending = self.dirs(factorium_host::opened_on(st.tree_backend())).aside(path, None);
+        let ending = self.dirs(factorium_host::opened_on(st.tree_backend())).aside(path, None, Changes::Keep);
         let (at, branch) = (path.to_path_buf(), st.branch.clone());
         self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("backend"))
     }
@@ -562,7 +565,13 @@ impl App {
         let left = std::fs::read_dir(self.data().trash()).into_iter().flatten().flatten().map(|e| e.path());
         for trash in left.filter(|t| !deleting.contains(t)) {
             did.push(json!({ "trash": trash, "deleting": true }));
-            let ending = Ending::Aside { backend: backend.into(), identity: None, placement: None, trash };
+            let ending = Ending::Aside {
+                backend: backend.into(),
+                identity: None,
+                placement: None,
+                trash,
+                changes: Changes::Discard,
+            };
             let _ = self.tree_ending(None, ending, || ());
         }
         let used: BTreeSet<PathBuf> = {

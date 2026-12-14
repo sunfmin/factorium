@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 27584,
-      "test_lines": 30171,
-      "tests": 959,
+      "prod_lines": 27666,
+      "test_lines": 30343,
+      "tests": 964,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17215,
+      "covered_lines": 17275,
       "uncovered_lines": 107
     }
   },
@@ -1140,12 +1140,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::mutants::a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes_a_tip_that_holds_the_record",
-      "hash": "6d592fdc8c35bd37",
-      "reason": "Filing with the pinned range, waiting through escalation and closing on the record landing require a successful listing and active worker, absent in legacy backend routing."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::mutants::a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_waits_its_turn",
       "hash": "194b1d60eafe8820",
       "reason": "A persistently refused listing must be reused through four busy ticks and leave a finding. The ordinary early gate expects no findings."
@@ -1752,15 +1746,6 @@
   "kept_spans": [
     {
       "suite": "rust",
-      "file": "crates/host/src/lib.rs",
-      "start": 137,
-      "end": 139,
-      "function": "Machine::path",
-      "hash": "0a3efac67acf6511",
-      "reason": "Only the real host runs it, reading its own PATH; every scenario drives a stand-in host, so a fast test could only run it against the test process's PATH, not assert what it decides"
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/line/fetch.rs",
       "start": 74,
       "end": 77,
@@ -1794,8 +1779,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 294,
-      "test_seconds": 630.318
+      "uncovered_lines": 295,
+      "test_seconds": 649.162
     }
   }
 }

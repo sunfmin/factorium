@@ -128,3 +128,51 @@ fn terminal_run_reports_the_backend_error_then_stderr_then_stdout() {
         assert_eq!(ran.said, format!("rex terminal run: {detail}"));
     }
 }
+
+/// A backend that notes each call's arguments and answers as `answer` does to them.
+struct Noted<F>(std::sync::Mutex<Vec<String>>, F);
+
+impl<F: Fn(&[&str]) -> factorium_host::Said + Send + Sync> factorium_host::Programs for Noted<F> {
+    fn run(&self, _: &str, args: &[&str]) -> factorium_host::Said {
+        self.0.lock().unwrap().push(args.join(" "));
+        (self.1)(args)
+    }
+}
+
+fn answered(ok: bool, out: &str) -> factorium_host::Said {
+    factorium_host::Said { ok, out: out.into(), err: String::new() }
+}
+
+#[test]
+fn a_worktree_is_removed_with_force_only_when_its_changes_are_discarded() {
+    use factorium_host::Changes;
+    // As factorium-rex: a remove without `--force` of a worktree holding changes is refused.
+    let rex = Noted(Default::default(), |args: &[&str]| match args.contains(&"--force") {
+        true => answered(true, r#"{"ok":true}"#),
+        false => answered(false, r#"{"error":"/w has uncommitted changes: a","faults":[{"code":"dirty"}]}"#),
+    });
+    let backend = Backend::new(&rex, "factorium-rex");
+    let kept = backend.remove(Path::new("/w"), Changes::Keep);
+    assert_eq!(kept, Err("factorium-rex worktree remove: /w has uncommitted changes: a".into()));
+    assert_eq!(backend.remove_listed("/w", Changes::Discard), Ok(()));
+    assert_eq!(*rex.0.lock().unwrap(), ["worktree remove --path /w", "worktree remove --path /w --force"]);
+
+    // As factorium-orca, which takes no `--force` (and discards): asked again without it.
+    let orca = Noted(Default::default(), |args: &[&str]| match args.contains(&"--force") {
+        true => answered(
+            false,
+            r#"{"error":"unexpected argument '--force' found","faults":[{"code":"usage","message":"unexpected argument '--force' found; run `factorium-orca --help`"}]}"#,
+        ),
+        false => answered(true, r#"{"ok":true}"#),
+    });
+    assert_eq!(Backend::new(&orca, "factorium-orca").remove(Path::new("/w"), Changes::Discard), Ok(()));
+    assert_eq!(*orca.0.lock().unwrap(), ["worktree remove --path /w --force", "worktree remove --path /w"]);
+
+    // Any other refusal of a forced remove is its answer, never retried.
+    let refusing = Noted(Default::default(), |_: &[&str]| {
+        answered(false, r#"{"error":"permission denied","faults":[{"code":"usage","message":"no --path"}]}"#)
+    });
+    let refused = Backend::new(&refusing, "b").remove(Path::new("/w"), Changes::Discard);
+    assert_eq!(refused, Err("b worktree remove: permission denied".into()));
+    assert_eq!(refusing.0.lock().unwrap().len(), 1);
+}
