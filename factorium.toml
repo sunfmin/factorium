@@ -32,6 +32,6 @@ limit = 1800
 # `agent-cli next --all` files the drift from agent-cli's rules that
 # agent-cli.toml declares no departure for; measured 2026-12-04: 0.003s.
 [idle]
-tasks = "slimfit --version && slimfit next --all && ./lines.sh --tasks && truefit --version && truefit next --all && docfit --version && docfit next --all && agent-cli --version && agent-cli next --all"
+tasks = ". ./run-tmp.sh && slimfit --version && slimfit next --all && ./lines.sh --tasks && truefit --version && truefit next --all && docfit --version && docfit next --all && agent-cli --version && agent-cli next --all"
 every = 86400
 limit = 7200
