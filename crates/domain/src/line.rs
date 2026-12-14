@@ -9,6 +9,7 @@
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
+use crate::daemon::HeldSwap;
 use crate::declared::Kind;
 use crate::heavy::{Entry, LineJob, Queue};
 use crate::issue::IssueRef;
@@ -727,6 +728,8 @@ pub struct Stalls<'a> {
     pub queue: &'a Queue,
     pub settings: &'a Settings,
     pub now: i64,
+    /// The swap the daemon drains for ([`HeldSwap::drains`]): it stacks no landing meanwhile.
+    pub drain: Option<&'a HeldSwap>,
 }
 
 fn min(ms: i64) -> i64 {
@@ -789,6 +792,21 @@ impl Stalls<'_> {
         // Its gate waiting in the queue, whether the queue moves is the `queue:` finding's to say.
         if held || now - moved <= stall || q.asked(checkout, LineJob::Gate(Kind::Fast)) {
             return None;
+        }
+        // Held on purpose: the swap's own finding starts a watch round once draining did not end it.
+        if let Some(swap) = self.drain {
+            let mut found = Found::new(
+                format!("landing:{id}"),
+                format!(
+                    "{checkout}#{number} has waited {} min to land and is not stacked while {}",
+                    min(now - since),
+                    swap.draining(now)
+                ),
+                "nothing: the next tick after the swap stacks it; if the swap stays held, its finding \
+                 (`daemon:swap-held:`) says what to fix",
+            );
+            found.quiet = true;
+            return Some(found);
         }
         Some(Found::new(
             format!("landing:{id}"),

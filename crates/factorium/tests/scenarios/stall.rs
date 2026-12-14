@@ -532,7 +532,7 @@ async fn check_snapshots(w: &World) {
 /// stall bound of 10, the heavy queue, under rules 0.2.0, holding `entries`.
 fn landing_beside(entries: Vec<Entry>) -> Vec<String> {
     let queue = Queue { entries, rules: "0.2.0".into(), ..Queue::default() };
-    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000 };
+    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, drain: None };
     let landing = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None);
     stalls.queue().into_iter().chain(landing).map(|f| f.key).collect()
 }
@@ -568,6 +568,23 @@ fn a_landing_whose_fast_gate_waits_behind_what_runs_is_no_stall() {
     assert_eq!(beside(left), stalled, "the queue passes it over, and no finding of the queue's names it");
 }
 
+/// A landing the daemon does not stack as it drains for a held swap waits on purpose: its finding
+/// names the swap it waits for and starts no watch round, which the swap's own finding starts.
+#[test]
+fn a_landing_left_unstacked_while_the_daemon_drains_for_a_swap_names_the_swap_and_starts_no_round() {
+    use factorium_domain::daemon::HeldSwap;
+    let queue = Queue { rules: "0.2.0".into(), ..Queue::default() };
+    let by = vec!["the cut of hoist".to_string()];
+    let swap = HeldSwap { runs: "0.1.345".into(), links: "0.1.347".into(), since: 0, by };
+    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 16 * 60_000, drain: Some(&swap) };
+    let found = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None).expect("it waited 16 min");
+    assert_eq!(found.key, "landing:w");
+    assert!(found.quiet, "no round: the tick works, {}", found.what);
+    let what = &found.what;
+    assert!(what.contains("is not stacked while the daemon drains for its swap to factorium 0.1.347"), "{what}");
+    assert!(what.contains("held 16 min by the cut of hoist"), "{what}");
+}
+
 /// The queue's stall names why the first of its line is held, as it was last held; one held
 /// before whys were kept, with none, is named without.
 #[test]
@@ -577,7 +594,7 @@ fn a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept() {
     let what = |why: &str| {
         let held = vec![HeldFrom { at: 0, kind: Held::Cpu, why: why.into() }];
         let queue = Queue { entries: vec![Entry { held, ..Entry::default() }], ..Queue::default() };
-        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000 };
+        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, drain: None };
         stalls.queue().expect("nothing runs for 11 min").what
     };
     let held = what("cpu: 99% busy");

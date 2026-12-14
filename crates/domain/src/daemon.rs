@@ -60,6 +60,24 @@ pub struct HeldSwap {
     pub by: Vec<String>,
 }
 
+impl HeldSwap {
+    /// Held past `swap_hold_max` at `now`: the daemon drains, starting no new work a restart
+    /// waits for (a line move, a landing's stack among them) until what holds it ended.
+    pub fn drains(&self, now: i64, s: &Settings) -> bool {
+        now - self.since >= s.ms(Time::SwapHoldMax)
+    }
+
+    /// Why what the drain starts no more of waits: the swap, how long it is held and by what.
+    pub fn draining(&self, now: i64) -> String {
+        format!(
+            "the daemon drains for its swap to factorium {}, held {} min by {}",
+            self.links,
+            (now - self.since) / 60_000,
+            self.by.join(", ")
+        )
+    }
+}
+
 /// The daemon's last try to install the newest version of its own formula
 /// from the tap, on a host that does not cut it: when it ended, and why it
 /// failed, if it did.

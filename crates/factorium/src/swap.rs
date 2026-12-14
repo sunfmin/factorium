@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::daemon::{HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, Refused, RolledBack, Swap};
-use factorium_domain::settings::{Setting, Settings, Time};
+use factorium_domain::settings::{Setting, Settings};
 use factorium_domain::tracker::TRACKER;
 use factum::codes;
 use serde::{Deserialize, Serialize};
@@ -107,9 +107,11 @@ impl crate::App {
                 (Some(to), _) => Some((to, now)),
                 (None, _) => None,
             };
-            m.draining = m.held_swap.as_ref().is_some_and(|(_, since)| now - since >= settings.ms(Time::SwapHoldMax));
             let runs = m.running.as_ref().map(|(me, _)| version_of(me)).unwrap_or_default();
-            m.held_swap.as_ref().map(|(to, since)| HeldSwap { runs, links: version_of(to), since: *since, by })
+            let held =
+                m.held_swap.as_ref().map(|(to, since)| HeldSwap { runs, links: version_of(to), since: *since, by });
+            m.draining = held.as_ref().is_some_and(|h| h.drains(now, settings));
+            held
         };
         let link = link.filter(|_| held.is_none());
         self.submit::<NoteSwapHeld>(held).await?;
