@@ -1280,13 +1280,13 @@ why = "factorium has no `truefit sim`: the model checks every order the waiters 
 
 [[promise]]
 name = "urgent-ahead"
-says = "its worker's heavy commands go ahead of those not urgent, behind a line move past its bound, as its issue is marked at each ask"
+says = "Its worker's heavy commands go ahead of those not urgent, behind a line move past its bound, as its issue is marked at each ask"
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:20"
 check = ["model heavy-urgent"]
 
 [[promise]]
 name = "landing-ahead"
-says = "then a landing's fast gate, oldest first"
+says = "Then a landing's fast gate, oldest first"
 source = "docs/adr/0010-admission-and-the-heavy-queue.md:27"
 check = ["model heavy-urgent"]
 
@@ -1299,7 +1299,7 @@ why = "the order is one pure function (heavy/queue.rs line) of the entries one t
 
 [[promise]]
 name = "halt"
-says = "once its worker starts, until the issue closes or is unmarked, a worker's or program's heavy command not urgent that runs is cut short once an urgent one waits with no room for what it holds"
+says = "Once its worker starts, until the issue closes or is unmarked, a worker's or program's heavy command not urgent that runs is cut short once an urgent one waits with no room for what it holds"
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:24"
 check = ["model heavy-urgent"]
 
@@ -2141,7 +2141,7 @@ check = ["test a_base_moved_outside_that_does_not_merge_into_proving_turns_promo
 [[promise]]
 name = "outside-kept"
 says = "The outside commits stay in the base's history, and reach it only through the gates"
-source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:34"
+source = "docs/adr/0034-every-checkout-has-a-proving-branch-and-factorium-alone-moves-its-base.md:45"
 check = ["test a_base_moved_outside_factorium_is_merged_into_proving_gated_and_promoted, a_base_moved_outside_whose_merge_is_red_at_its_fast_gate_turns_promotion_red, proving_ahead_with_nothing_landed_is_gated_promoted_and_cut_by_hand_or_on_a_quiet_fetch"]
 
 [[promise]]
@@ -2260,7 +2260,7 @@ check = ["test a_command_is_short_by_the_90th_percentile_of_its_last_5_runs"]
 [[promise]]
 name = "line-move-within-its-bound"
 says = "promoted within `promotion_bound`, cut within `cut_bound`"
-source = "docs/adr/0063-a-late-line-move-goes-first.md:26"
+source = "docs/adr/0063-a-late-line-move-goes-first.md:25"
 check = ["test a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entries_and_one_just_due_keeps_its_place, a_landing_unpromoted_past_the_promotion_bound_is_a_finding_and_is_promoted_once_the_queue_moves, a_promotion_uncut_past_the_cut_bound_is_a_finding_and_is_cut_once_the_queue_moves"]
 
 [[promise]]

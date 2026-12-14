@@ -2,7 +2,7 @@
 //! entries read as it starts and as it ends; the new ones left are a finding and an issue of
 //! its checkout naming their prefix, and doctor's disk line names the largest growth measured.
 
-use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, prefix};
+use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, prefix, report};
 use serde_json::Value;
 
 use crate::fixture::{CLAUDE, GIB, STUCK, World, worker};
@@ -94,6 +94,23 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             let d = w.doctor().await;
             assert_eq!(d["unstarted"][0], "disk: 13.0 GiB free, under the floor of 20 GiB", "nothing measured: {d}");
         },
+        async {
+            // In its window another session `sample`s a process, and another checkout's gate, still
+            // running (the host answers this process alive), makes an entry named with its pid.
+            let w = World::new();
+            let tmp = w.dir.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            let (dir, pid) = (tmp.display(), std::process::id());
+            landed(
+                &w,
+                &format!(
+                    "echo x > {dir}/factorium_2026-12-15_022718_v1ME.sample.txt && mktemp -d {dir}/other-gate.{pid}.XXXXXX"
+                ),
+            )
+            .await;
+            assert!(filed(&w).await.is_empty(), "neither is the gate's leftover");
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+        },
     );
 }
 
@@ -113,12 +130,60 @@ fn a_run_left_the_new_entries_by_prefix_the_largest_first() {
         Entry { name: "web.Qq22Rr".into(), bytes: 1 << 20 },
         Entry { name: "cli-Pp33Ss".into(), bytes: 3 << 20 },
     ];
-    let by = left("/private/tmp/", &after);
+    let by = left("/private/tmp/", &after, |_| false);
     assert_eq!(
         by.iter().map(Left::line).collect::<Vec<_>>(),
         ["/private/tmp/cli-* 1 entries, 3.0 MiB", "/private/tmp/web.* 2 entries, 2.0 MiB"]
     );
-    assert!(left("/private/tmp", &[]).is_empty());
+    assert!(left("/private/tmp", &[], |_| false).is_empty());
+}
+
+#[test]
+fn a_report_sample_or_spindump_writes_of_any_process_is_no_runs_leftover() {
+    // The watch's `sample` of the daemon, written to /tmp in the window of a gate of another repo.
+    for name in [
+        "factorium_2026-12-15_022718_v1ME.sample.txt",
+        "bash_2026-12-14_185759_sRtL.sample.txt",
+        "ruby_812.spindump.txt",
+        "spindump.txt",
+    ] {
+        assert!(report(name), "{name}");
+    }
+    for name in [
+        "web.sample.txt",
+        "web_2026-12-15_0227_v1ME.sample.txt",
+        "x_2026-1-15_022718_v1ME.sample.txt",
+        ".spindump.txt",
+        "web-test.Ab12Cd",
+    ] {
+        assert!(!report(name), "{name}");
+    }
+    let new = [
+        Entry { name: "factorium_2026-12-15_022718_v1ME.sample.txt".into(), bytes: 198 << 10 },
+        Entry { name: "web.Zz11Yy".into(), bytes: 1 << 10 },
+    ];
+    assert_eq!(
+        left("/private/tmp", &new, |_| false).iter().map(Left::line).collect::<Vec<_>>(),
+        ["/private/tmp/web.* 1 entries, 1.0 KiB"]
+    );
+    assert!(left("/private/tmp", &new[..1], |_| false).is_empty(), "a report alone files nothing");
+}
+
+#[test]
+fn an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover() {
+    // tide-xcode's landing gates' entries, read as a gate of kith-and-kin ends.
+    assert_eq!(maker("tide-xcode-hostbuild.78175.Ab12Cd"), Some(78175));
+    for name in ["web-test.Ab12Cd", "web.12x.Ab12", "web..Ab12", "78175.Ab12Cd", "a.99999999999.b"] {
+        assert_eq!(maker(name), None, "{name}");
+    }
+    let new = [
+        Entry { name: "tide-xcode-hostbuild.78175.Ab12Cd".into(), bytes: 37 << 30 },
+        Entry { name: "web-test.6185.Zz11Yy".into(), bytes: 1 << 10 },
+    ];
+    let lines =
+        |running: fn(u32) -> bool| left("/private/tmp", &new, running).iter().map(Left::line).collect::<Vec<_>>();
+    assert_eq!(lines(|pid| pid == 78175), ["/private/tmp/web-test.6185.* 1 entries, 1.0 KiB"]);
+    assert_eq!(lines(|_| false).len(), 2, "a maker that ended left it");
 }
 
 #[test]
