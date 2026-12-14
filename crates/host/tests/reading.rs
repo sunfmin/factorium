@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use factorium_host::reading::Ticks;
-use factorium_host::{Clock, SystemClock};
+use factorium_host::{Clock, Host, SystemClock};
 
 #[test]
 fn no_tick_between_two_samples_is_not_read_as_idle() {
@@ -27,4 +27,12 @@ fn the_hosts_ticks_move_between_two_short_reads() {
         assert!(now.busy_since(last).is_some(), "pair {pair}: no tick in 100 ms, {last:?} then {now:?}");
         last = now;
     }
+}
+
+/// The shared temporary directory a run's leftovers are read from is the host's own.
+#[test]
+fn the_shared_temporary_directory_is_the_hosts() {
+    let tmp = factorium_host::Machine::new(std::env::temp_dir()).tmp();
+    let want = if cfg!(target_os = "macos") { "/private/tmp" } else { "/tmp" };
+    assert_eq!(tmp, std::path::Path::new(want));
 }

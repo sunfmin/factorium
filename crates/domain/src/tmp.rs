@@ -125,23 +125,6 @@ impl Run {
     }
 }
 
-/// What a checkout's runs left of one prefix, summed over the runs of the last [`SHOWN`] that left any.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Growth {
-    pub checkout: String,
-    pub pattern: String,
-    pub entries: u64,
-    pub bytes: u64,
-}
-
-impl Growth {
-    /// `tide-xcode's runs left /private/tmp/tide-xcode-project.* 13767 entries, 812.3 GiB`.
-    pub fn line(&self) -> String {
-        let left = Left { pattern: self.pattern.clone(), entries: self.entries, bytes: self.bytes };
-        format!("{}'s runs left {}", self.checkout, left.line())
-    }
-}
-
 /// The runs that left something, the newest last.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Leftovers {
@@ -150,31 +133,24 @@ pub struct Leftovers {
 
 impl Leftovers {
     /// What the runs of the last [`SHOWN`] before `now` left, by checkout and prefix, the most bytes first.
-    pub fn growth(&self, now: i64) -> Vec<Growth> {
-        let mut by: Vec<Growth> = Vec::new();
+    pub fn growth(&self, now: i64) -> Vec<(&str, Left)> {
+        let mut by: Vec<(&str, Left)> = Vec::new();
         for r in self.runs.iter().filter(|r| now - r.at < SHOWN) {
             for l in &r.left {
-                match by.iter_mut().find(|g| g.checkout == r.checkout && g.pattern == l.pattern) {
-                    Some(g) => (g.entries, g.bytes) = (g.entries + l.entries, g.bytes + l.bytes),
-                    None => by.push(Growth {
-                        checkout: r.checkout.clone(),
-                        pattern: l.pattern.clone(),
-                        entries: l.entries,
-                        bytes: l.bytes,
-                    }),
+                match by.iter_mut().find(|(c, g)| *c == r.checkout && g.pattern == l.pattern) {
+                    Some((_, g)) => (g.entries, g.bytes) = (g.entries + l.entries, g.bytes + l.bytes),
+                    None => by.push((&r.checkout, l.clone())),
                 }
             }
         }
-        by.sort_by(|a, b| {
-            b.bytes.cmp(&a.bytes).then_with(|| (&a.checkout, &a.pattern).cmp(&(&b.checkout, &b.pattern)))
-        });
+        by.sort_by(|(c, a), (d, b)| b.bytes.cmp(&a.bytes).then_with(|| (c, &a.pattern).cmp(&(d, &b.pattern))));
         by
     }
 
     /// Admission's disk line with the largest growth measured beside it, if any.
     pub fn beside_disk(&self, disk: &str, now: i64) -> String {
         match self.growth(now).first() {
-            Some(g) => format!("{disk}; the largest growth measured: {}", g.line()),
+            Some((c, l)) => format!("{disk}; the largest growth measured: {c}'s runs left {}", l.line()),
             None => disk.into(),
         }
     }
@@ -183,9 +159,9 @@ impl Leftovers {
     /// issue carries the work, the watch has none), naming each prefix and the last run.
     pub fn findings(&self, now: i64, f: &mut Vec<Found>) {
         let growth = self.growth(now);
-        let checkouts: BTreeSet<&str> = growth.iter().map(|g| g.checkout.as_str()).collect();
+        let checkouts: BTreeSet<&str> = growth.iter().map(|(c, _)| *c).collect();
         for c in checkouts {
-            let of: Vec<String> = growth.iter().filter(|g| g.checkout == c).map(|g| Left::line(&g.into())).collect();
+            let of: Vec<String> = growth.iter().filter(|(d, _)| *d == c).map(|(_, l)| l.line()).collect();
             let last = self.runs.iter().rev().find(|r| r.checkout == c).map(Run::line).unwrap_or_default();
             let found = Found::new(
                 format!("tmp:{c}"),
@@ -198,12 +174,6 @@ impl Leftovers {
             );
             f.push(Found { quiet: true, ..found });
         }
-    }
-}
-
-impl From<&Growth> for Left {
-    fn from(g: &Growth) -> Left {
-        Left { pattern: g.pattern.clone(), entries: g.entries, bytes: g.bytes }
     }
 }
 

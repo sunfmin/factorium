@@ -36,7 +36,8 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             let w = World::new();
             let tmp = w.dir.join("tmp");
             std::fs::create_dir_all(tmp.join("there-before.Ab12Cd")).unwrap();
-            landed(&w, &format!("mkdir {}/web-test.Xy34Zw && true", tmp.display())).await;
+            // Each run makes a new one, a file in it.
+            landed(&w, &format!("d=$(mktemp -d {}/web-test.XXXXXX) && echo x > $d/f", tmp.display())).await;
             let pattern = format!("{}/web-test.*", tmp.display());
 
             let issues = filed(&w).await;
@@ -65,6 +66,24 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
                 )),
                 "{d}"
             );
+
+            // A later run that leaves some again is a comment on the one open issue.
+            let n = issues[0]["number"].as_u64().unwrap();
+            w.done(&w.worker_on("web", n).await, "b", "x").await;
+            let ticks = async {
+                while w.tick_alone().await.landed.is_empty() {
+                    tokio::time::sleep(crate::fixture::LOOK).await;
+                }
+            };
+            tokio::time::timeout(STUCK, ticks).await.expect("the second gate ends");
+            let said: Vec<String> = w.comments("web", n).await.iter().map(|c| c["text"].to_string()).collect();
+            assert!(
+                said.iter().any(|c| c.contains(&format!("Again: `fast gate of web` left {pattern} 1 entries"))),
+                "{said:?}"
+            );
+            let all = w.app.issue_list(Some("web"), true).await.unwrap();
+            let titled = all.as_array().unwrap().iter().filter(|i| i["title"] == TITLE).count();
+            assert_eq!(titled, 1, "no second issue, its landing closed or not: {all}");
         },
         async {
             let w = World::new();

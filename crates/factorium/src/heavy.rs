@@ -592,12 +592,7 @@ impl App {
         }
         let load =
             self.end_heavy(End { id, outcome, used: rans.as_deref().ok().and_then(used), ..End::default() }).await?;
-        // What it left is the checkout's to fix, never the run's red: a failure to file it is said in its tail.
-        if let (Err(e), Ok(last)) = (self.tmp_after(id).await, rans.as_mut().map(|r| r.last_mut()))
-            && let Some(last) = last
-        {
-            last.tail.push_str(&format!("\nwhat it left in {} was not recorded: {e}", self.host.tmp().display()));
-        }
+        self.tmp_after(id).await?;
         rans.map(|rans| Done { rans, load, started_at })
     }
 
