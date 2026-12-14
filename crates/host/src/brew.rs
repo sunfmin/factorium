@@ -22,14 +22,6 @@ const KEEP_KEG: [(&str, &str); 1] = [("HOMEBREW_NO_INSTALL_CLEANUP", "1")];
 /// Homebrew, reached through the programs the host runs.
 pub struct Brew<'a>(pub &'a dyn Host);
 
-/// How an upgrade to a version ended: Homebrew has it, brew having printed this; or Homebrew
-/// has this newer version (a tag such as `v0.1.2`) in its place.
-#[derive(Debug, PartialEq)]
-pub enum Upgraded {
-    To(String),
-    Newer(String),
-}
-
 /// One install step, after the taps have been updated.
 pub enum Action {
     Install,
@@ -57,12 +49,12 @@ impl Brew<'_> {
     }
 
     /// Installs or upgrades `formula` to `version` (a tag such as `v0.1.1`);
-    /// answers what brew printed, or the newer version Homebrew has in its
-    /// place (another cut's, installed first: nothing waits for an older one),
-    /// or why Homebrew has not that version, or does not link it, once done.
+    /// answers none, or the newer version (a tag such as `v0.1.2`) Homebrew
+    /// has in its place (another cut's, installed first: nothing waits for an
+    /// older one), or why Homebrew has not that version, or does not link it.
     /// Another brew holding the formula's lock is waited for: once it frees,
     /// the version installed is what counts, whoever installed it.
-    pub fn upgrade(&self, formula: &str, version: &str) -> Result<Upgraded, String> {
+    pub fn upgrade(&self, formula: &str, version: &str) -> Result<Option<String>, String> {
         let upgrade = || {
             let _ = self.brew(&["update", "--quiet"]);
             self.install_newest(formula)
@@ -76,21 +68,18 @@ impl Brew<'_> {
                 self.0.clock().wait(wait * 1000);
                 waited += wait;
             }
-            let said = match upgrade() {
-                Err(e) if e.contains("has already locked") => {
-                    locked = Some(e);
-                    String::new()
-                }
+            match upgrade() {
+                Err(e) if e.contains("has already locked") => locked = Some(e),
                 said => {
                     locked = None;
-                    said?
+                    said?;
                 }
-            };
+            }
             if self.has(formula, version) {
-                return self.linked(formula, version).map(|()| Upgraded::To(said));
+                return self.linked(formula, version).map(|()| None);
             }
             if let Some(newer) = newer(&self.listed(formula), version) {
-                return Ok(Upgraded::Newer(newer));
+                return Ok(Some(newer));
             }
         }
         match locked {

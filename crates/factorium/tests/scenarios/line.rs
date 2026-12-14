@@ -506,8 +506,8 @@ async fn a_cut_whose_version_the_lock_holder_installs_is_made() {
 }
 
 /// Seen 2026-12-14 on slimfit: another cut tagged v0.1.201 of slimfit while v0.1.200's ran,
-/// and Homebrew installed it first. A cut whose install finds a newer version installed, one
-/// origin holds the tag of, is superseded: recorded made, no failure and no finding.
+/// and Homebrew installed it first. A cut whose install finds a newer version installed is
+/// superseded: recorded made, no failure and no finding.
 #[tokio::test]
 async fn a_cut_whose_install_finds_a_newer_cut_installed_is_superseded_not_failed() {
     let w = World::new();

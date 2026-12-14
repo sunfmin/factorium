@@ -397,23 +397,18 @@ impl Git {
                 true
             }
         };
-        let pushed = self.origin_tag(version).and_then(|there| match there {
-            Some(there) if there != sha => Err(on_other("origin", &there)),
-            Some(_) => Ok(()),
-            None => self.run(&["push", "--quiet", "origin", &tag]).map(|_| ()),
+        // An annotated tag's peeled line (^{}) comes after it: the last line is the commit.
+        let pushed = self.run(&["ls-remote", "origin", &tag, &format!("{tag}^{{}}")]).and_then(|listed| {
+            match listed.lines().last().and_then(|l| l.split_whitespace().next()) {
+                Some(there) if there != sha => Err(on_other("origin", there)),
+                Some(_) => Ok(()),
+                None => self.run(&["push", "--quiet", "origin", &tag]).map(|_| ()),
+            }
         });
         if pushed.is_err() && made {
             let _ = self.run(&["tag", "-d", version]);
         }
         pushed
-    }
-
-    /// The commit origin's tag `version` is on, without fetching it; `None`: origin has none.
-    pub fn origin_tag(&self, version: &str) -> Result<Option<String>, String> {
-        let tag = format!("refs/tags/{version}");
-        // An annotated tag's peeled line (^{}) comes after it: the last line is the commit.
-        let listed = self.run(&["ls-remote", "origin", &tag, &format!("{tag}^{{}}")])?;
-        Ok(listed.lines().last().and_then(|l| l.split_whitespace().next()).map(str::to_string))
     }
 
     /// Removes the worktree at `path`; one already gone is removed.
