@@ -344,6 +344,10 @@ impl Flight {
         format!("the {} of {}", self.ticket.kind.name(), self.ticket.c.name)
     }
 
+    pub(crate) fn is_cut(&self) -> bool {
+        matches!(self.ticket.kind, LineDir::Cut)
+    }
+
     /// Suspends only at a real task. Failed records stay attached to the same lock.
     async fn drive(
         mut self: Box<Self>,

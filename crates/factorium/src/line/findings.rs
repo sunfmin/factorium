@@ -97,7 +97,7 @@ impl App {
         let now = self.now();
         // As the daemon's last good tick recorded it: doctor's process drains nothing.
         let held = self.state::<Daemons>(daemon_id()).await?.held;
-        let drain = held.as_ref().filter(|h| h.drains(now, s));
+        let drain = held.as_ref().filter(|h| h.holds_landings(now, s));
         let stalls = Stalls { queue, settings: s, now, drain };
         let mut moves = Vec::new();
         let mut lines = BTreeMap::new();

@@ -575,7 +575,7 @@ fn a_landing_left_unstacked_while_the_daemon_drains_for_a_swap_names_the_swap_an
     use factorium_domain::daemon::HeldSwap;
     let queue = Queue { rules: "0.2.0".into(), ..Queue::default() };
     let by = vec!["the cut of hoist".to_string()];
-    let swap = HeldSwap { runs: "0.1.345".into(), links: "0.1.347".into(), since: 0, by };
+    let swap = HeldSwap { runs: "0.1.345".into(), links: "0.1.347".into(), since: 0, by, cut: false };
     let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 16 * 60_000, drain: Some(&swap) };
     let found = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None).expect("it waited 16 min");
     assert_eq!(found.key, "landing:w");

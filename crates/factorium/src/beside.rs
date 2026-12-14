@@ -231,6 +231,12 @@ impl App {
         by.into_iter().collect()
     }
 
+    /// Whether a cut holds a restart: its steps or its finish run beside the ticks.
+    pub(crate) fn cut_holds(&self) -> bool {
+        let m = self.memory.lock().unwrap();
+        m.beside.iter().any(|w| matches!(w, Work::Move(f) if f.is_cut()) && w.holds_restart(false))
+    }
+
     /// Whether a line moves beside the ticks: its steps, a cut's finish, a move's push, or a promotion's mutants
     /// listed, until the next pass over the lines reads it.
     pub fn moves_run(&self) -> bool {

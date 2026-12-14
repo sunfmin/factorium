@@ -728,7 +728,7 @@ pub struct Stalls<'a> {
     pub queue: &'a Queue,
     pub settings: &'a Settings,
     pub now: i64,
-    /// The swap the daemon drains for ([`HeldSwap::drains`]): it stacks no landing meanwhile.
+    /// The swap the daemon drains for and that holds the landings ([`HeldSwap::holds_landings`]).
     pub drain: Option<&'a HeldSwap>,
 }
 
