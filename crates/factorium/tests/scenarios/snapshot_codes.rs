@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use factorium_domain::{
     checkout, daemon, decided, gate, goal, heavy, idle, issue, kit, line, notice, outbox, owner_chat, settings, stack,
-    watch, worker,
+    tmp, watch, worker,
 };
 use factum::Aggregate;
 use serde_json::{Value, json};
@@ -116,6 +116,7 @@ fn each_aggregate_s_snapshot_code_changes_with_its_state_s_shape() {
         outbox::Outboxes,
         notice::NoticeLog,
         owner_chat::OwnerChat,
+        tmp::TmpLeftovers,
     ];
     // The engine's model, `model()` in src/lib.rs, is the one list of them.
     let lib = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).unwrap();

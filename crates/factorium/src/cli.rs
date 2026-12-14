@@ -155,7 +155,7 @@ pub enum Top {
     ///
     /// ## How long a finding stands
     ///
-    /// Findings are worked out anew at each read, so one is gone once what it names is; none is dismissed. Three tell of something past, and stand for a while after it: a resource given back because its holder died (`resource:<entry>:<resource>`), until its worker ends or runs on that resource again, for {const:GIVEN_BACK_MIN} min at most; a process the host's memory guard killed (`memguard:<pid>:<program>`), for {const:KILL_MIN} min; and what a checkout's runs left in the host's shared temporary directory (`tmp:<checkout>`), for two days after the last run that left some.
+    /// Findings are worked out anew at each read, so one is gone once what it names is; none is dismissed. Two tell of something past, and stand for a while after it: a resource given back because its holder died (`resource:<entry>:<resource>`), until its worker ends or runs on that resource again, for {const:GIVEN_BACK_MIN} min at most; and a process the host's memory guard killed (`memguard:<pid>:<program>`), for {const:KILL_MIN} min. What a checkout's runs left in the host's shared temporary directory (`tmp:<checkout>`) stands too, for two days after the last run that left some.
     ///
     /// ## What a run leaves in the shared temporary directory
     ///
