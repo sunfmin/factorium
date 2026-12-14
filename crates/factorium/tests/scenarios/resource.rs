@@ -491,3 +491,26 @@ async fn settings_declares_reads_and_removes_a_named_resource() {
     assert_eq!(settings(&[]).await.unwrap(), declared);
     assert_eq!(settings(&["--remove"]).await.unwrap()["resources"], json!({}));
 }
+
+#[tokio::test]
+async fn the_worker_cli_holds_for_the_declared_time_and_releases_the_same_entry() {
+    use crate::manual::cli::Cli;
+    use clap::Parser;
+
+    let w = World::new();
+    declare(&w, &["lab"]).await;
+    let me = Uuid::now_v7();
+    let caller = factorium::Caller::Worker(Some(me));
+    let run = |args: &[&str]| {
+        let line = ["factorium", "worker"].iter().chain(args);
+        Box::pin(Cli::try_parse_from(line).unwrap().command.answer(&w.app, &caller))
+    };
+    let hold = run(&["hold", "lab", "--for", "90s", "--between", "00:00-23:59"]).await.unwrap();
+    let held = &hold["held"];
+    assert_eq!(held["worker"], me.to_string());
+    assert_eq!(held["declared"], 90_000);
+    assert_eq!(held["window"], "00:00-23:59");
+    let release = run(&["release", "lab"]).await.unwrap();
+    assert_eq!(release["entries"], serde_json::json!([held["entry"]]));
+    assert_eq!(run(&["release", "lab"]).await.unwrap_err().code, "not_held");
+}
