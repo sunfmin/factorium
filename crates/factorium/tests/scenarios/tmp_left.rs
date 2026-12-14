@@ -135,7 +135,12 @@ async fn a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick() {
                 let from = Instant::now();
                 let t = w.tick_alone().await;
                 assert!(from.elapsed() < HELD, "a tick waited for the read of the directory: {:?}", from.elapsed());
-                assert!(t.landed.is_empty(), "the gate's end is its read's, {} reads: {:?}", reads.load(SeqCst), t.landed);
+                assert!(
+                    t.landed.is_empty(),
+                    "the gate's end is its read's, {} reads: {:?}",
+                    reads.load(SeqCst),
+                    t.landed
+                );
                 if reads.load(SeqCst) >= 2 {
                     after += 1;
                 }
