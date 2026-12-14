@@ -78,6 +78,23 @@ pub fn label(title: &str) -> std::borrow::Cow<'_, str> {
     format!("{}…", kept.trim_end()).into()
 }
 
+/// What a worktree's removal does with its uncommitted changes (ADR 0070).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Changes {
+    /// They hold it: the backend refuses to remove it, naming them (a worker's tree).
+    Keep,
+    /// They go with it (`--force`): a tree whose job is over (a line's work dir).
+    Discard,
+}
+
+/// Whether `said` is a backend's `usage` refusal of `--force`: one that takes none.
+fn takes_no_force(said: &crate::shell::Said) -> bool {
+    let Ok(answer) = serde_json::from_str::<Value>(&said.out) else { return false };
+    let faults = answer["faults"].as_array().map(Vec::as_slice).unwrap_or_default();
+    !said.ok
+        && faults.iter().any(|f| f["code"] == "usage" && f["message"].as_str().is_some_and(|m| m.contains("--force")))
+}
+
 /// Parameters for [`Backend::terminal_run`].
 pub struct TerminalRun<'a> {
     pub dir: &'a Path,
@@ -107,14 +124,20 @@ impl<'a> Backend<'a> {
     }
 
     fn call(&self, args: &[&str], timed: bool) -> Result<Value, String> {
-        let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
         let said = if timed {
+            let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
             self.programs
                 .run_within(&self.bin, args, READ_WAIT)
                 .ok_or_else(|| format!("{} {what}: timed out after {}s", self.bin, READ_WAIT.as_secs()))?
         } else {
             self.programs.run(&self.bin, args)
         };
+        self.read(args, said)
+    }
+
+    /// The backend's answer `said` to `args`: its JSON object, or why it refused.
+    fn read(&self, args: &[&str], said: crate::shell::Said) -> Result<Value, String> {
+        let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
         let Ok(answer) = serde_json::from_str::<Value>(&said.out) else {
             let err = said.err.trim();
             return Err(format!("{} {what}: {}", self.bin, if err.is_empty() { "unreadable answer" } else { err }));
@@ -188,16 +211,29 @@ impl<'a> Backend<'a> {
         self.call(&["worktree", "set", "--path", &path_s, "--comment", comment], false).map(|_| ())
     }
 
-    /// Removes `worktree` and its terminals.
-    pub fn remove(&self, worktree: &Path) -> Result<(), String> {
+    /// Removes `worktree` and its terminals. With [`Changes::Keep`] a worktree
+    /// holding uncommitted changes is refused and kept, if the backend refuses
+    /// one so; with [`Changes::Discard`] it goes with them (`--force`). A
+    /// backend that takes no `--force` (its `usage` refusal naming it) is asked
+    /// again without it: it discards or keeps as its remove does.
+    pub fn remove(&self, worktree: &Path, changes: Changes) -> Result<(), String> {
         let path_s = worktree.to_string_lossy();
-        self.call(&["worktree", "remove", "--path", &path_s], false).map(|_| ())
+        let kept = ["worktree", "remove", "--path", &path_s];
+        if changes == Changes::Keep {
+            return self.call(&kept, false).map(|_| ());
+        }
+        let forced = [&kept[..], &["--force"]].concat();
+        let said = self.programs.run(&self.bin, &forced);
+        if takes_no_force(&said) {
+            return self.call(&kept, false).map(|_| ());
+        }
+        self.read(&forced, said).map(|_| ())
     }
 
     /// Removes a worktree by its listed identity (its path, or the identity
     /// the backend listed); the backend answers either through `--path`.
-    pub fn remove_listed(&self, identity: &str) -> Result<(), String> {
-        self.remove(Path::new(identity))
+    pub fn remove_listed(&self, identity: &str, changes: Changes) -> Result<(), String> {
+        self.remove(Path::new(identity), changes)
     }
 
     /// Opens a terminal in `worktree` running `line`, optionally placed in session `group`.

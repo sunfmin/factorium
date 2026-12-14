@@ -4,11 +4,10 @@ Status: accepted
 
 ## Context
 
-factorium used Orca directly (its own Orca client) for git worktrees
-(workers and line jobs) and interactive terminals (workers, watch, owner
-chat). That tied factorium to one macOS app and blocked Rex server (Linux or
-headless hosts) or other multiplexers without backend-specific code inside
-factorium.
+factorium used Orca directly for git worktrees (workers and line jobs) and
+terminals (workers, watch, owner chat). That tied factorium to one macOS app
+and blocked Rex server (Linux, headless) or other multiplexers without
+backend-specific code inside factorium.
 
 As accounts belong to `stablehand` (ADR 0009), worktrees and terminals belong
 to a standalone CLI behind one contract.
@@ -37,7 +36,8 @@ to a standalone CLI behind one contract.
 Commands emit one JSON object on stdout (exit 0) or `{"error": "…"}`
 (non-zero), plus `doctor` and `--version`:
 
-- **Worktrees**: `worktree create|list|set|remove|clear`.
+- **Worktrees**: `worktree create|list|set|remove|clear`. `remove` keeps
+  uncommitted changes (refused) but with `--force`, a line work dir's.
 - **Terminals**: `terminal open|ready|send|press|deliver|screen|list|close`
   (`--group factorium:<checkout>` for workers, `factorium` for watch/owner
   chat; `screen` returns `running`+`lines` or `exited`, error/timeout ->

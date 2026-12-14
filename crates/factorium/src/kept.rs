@@ -15,7 +15,7 @@ use factorium_domain::tracker;
 use factorium_domain::watch::Found;
 use factorium_domain::worker::{Started, Workers};
 use factorium_domain::{issue_id, worker_id};
-use factorium_host::Git;
+use factorium_host::{Changes, Git};
 use serde_json::json;
 
 use crate::{Answer, App, Refusal, fail};
@@ -413,7 +413,7 @@ impl App {
     /// whatever git keeps of it and its branch, now: an abandon's refusal is
     /// its command's answer.
     fn remove_worktree(&self, git: &Git, backend: Option<&str>, path: &Path, branch: &str) -> Answer<()> {
-        self.backend_of(backend).remove(path).map_err(fail("backend"))?;
+        self.backend_of(backend).remove(path, Changes::Keep).map_err(fail("backend"))?;
         git.forget(path, branch);
         Ok(())
     }
