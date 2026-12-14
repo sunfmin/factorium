@@ -1,0 +1,16 @@
+{
+  "tree": "c371029cd0c1eff04e4dd8b469938918b6ed0590+d1fba762150c532c",
+  "picker": "agy:5caba955-f03b-47ad-b578-8f30a35dac49:default",
+  "author": "codex:c4f3a2b5-bb0b-59a2-8158-2be72f3de2c2:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/workdir.rs:310:75: replace == with != in Dirs::aside",
+        "why": "Drops the placement lock before Ending::finish removes a path-identified worktree, which survives unless a test exercises concurrent placement reuse during removal.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 53
+}
