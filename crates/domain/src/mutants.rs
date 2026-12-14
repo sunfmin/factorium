@@ -197,7 +197,10 @@ fn issue(checkout: &str, proving: &str, target: &str, from: &str, tip: &str) -> 
          `record-mutants` then refuses. Its verdict stays red until the range's record is written.\n\
          3. For each survivor, the picks' and the sample's (`sampled`), add a fast test that kills it, or loosen \
          it with its reason (`slimfit ratchet --loosen survived_mutants --reason \"<why>\" --target {from}`; a \
-         sampled one that is equivalent, `slimfit keep --mutant <name> --reason \"<why>\"`); then the \
+         sampled one that is equivalent, `slimfit keep --mutant <name> --reason \"<why>\"`). A test edits the \
+         tree, which drops the picks' measurement: once your tests are in, run step 2's run again on the edited \
+         tree, the same command, with the same `--target {from}` and `--sample {SAMPLE}` (`slimfit record-mutants \
+         --help`, \"When to run it\"), and only then the \
          `record-mutants` and the `slimfit ratchet --target {from}` it answers, in that order: the ratchet writes \
          the sample's record, `.slimfit/samples/<tip>.json`, beside the range's.\n\
          4. Commit the tests and `.slimfit/` (its `samples/` too), and land them with `factorium worker done`, \

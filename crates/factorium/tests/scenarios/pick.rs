@@ -107,7 +107,16 @@ async fn a_worker_s_mutants_are_picked_by_a_fresh_session_on_the_kit_s_other_har
             )),
             "{next}"
         );
-        assert!(next.contains("kill any survivor (or loosen it: factorium worker exclusive -- slimfit ratchet --loosen survived_mutants"), "{next}");
+        assert!(
+            next.contains("or loosen it: factorium worker exclusive -- slimfit ratchet --loosen survived_mutants"),
+            "{next}"
+        );
+        // A test that kills a survivor edits the tree, which drops the
+        // picks' measurement: the same run goes again before the record.
+        let run = format!(
+            "factorium worker exclusive --background -- slimfit check --mutants '{KILLS}' --why 'the one decision'"
+        );
+        assert!(next.contains(&format!("kill any survivor with a fast test, then run the picks again on the edited tree (the test drops the picks' measurement, which record-mutants reads): {run}; or loosen")), "{next}");
 
         // Asked the goal, the diff and the candidates, headless, with
         // nothing of the worker's session in its environment.
