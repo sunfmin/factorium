@@ -78,6 +78,23 @@ pub fn prefix(name: &str) -> &str {
     }
 }
 
+/// The pid of `name`'s maker, where the name is `<…>.<pid>.<random>` (`tide-xcode-hostbuild.54479.Ab12Cd`):
+/// while it runs, the entry is in progress, not left.
+pub fn maker(name: &str) -> Option<u32> {
+    let mut parts = name.rsplit('.');
+    let (_random, pid, _rest) = (parts.next()?, parts.next()?, parts.next()?);
+    let digits = !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit());
+    digits.then(|| pid.parse().ok()).flatten().filter(|&p| p > 0)
+}
+
+/// Whether `name` is of a checkout of `listed` other than `checkout`: the longest listed name it
+/// starts with, a `-`, `.` or `_` after it (`tide-xcode-hostbuild.…` is `tide-xcode`'s). That
+/// checkout's own runs answer for it, not a run of `checkout` beside them.
+pub fn of_another(name: &str, checkout: &str, listed: &[&str]) -> bool {
+    let names = |c: &&&str| name.strip_prefix(**c).is_some_and(|t| t.starts_with(['-', '.', '_']));
+    listed.iter().filter(names).max_by_key(|c| c.len()).is_some_and(|c| *c != checkout)
+}
+
 /// What a run left in `dir`, its `new` entries, by prefix, the largest first.
 pub fn left(dir: &str, new: &[Entry]) -> Vec<Left> {
     let pattern = |e: &Entry| format!("{}/{}*", dir.trim_end_matches('/'), prefix(&e.name));

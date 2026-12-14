@@ -29,8 +29,13 @@ measured on the host that day.
 
 ## Consequences
 
-- A run beside others is charged with what any of them, or any process of the
-  user, made and left while it ran: the issue's worker tells, and closes one
-  that is not its checkout's. Telling the maker apart across runs is left until
-  such charges are seen.
+- A run beside others could be charged with what any of them made while it ran.
+  Such charges were seen on 2026-12-15: tide-cli's gate was charged with
+  `tide-xcode-hostbuild.<pid>.*` of four tide-xcode gates still running, so
+  two kinds of entry are not a run's: one named `<…>.<pid>.<random>` whose pid
+  still runs, in progress, not left; and one named for another listed checkout
+  (`<checkout>-`, `.` or `_`, the longest listed name), which that checkout's
+  own runs answer for.
+- What any other process of the user left is still charged: the issue's
+  worker tells, and closes one that is not its checkout's.
 - A worker's own `worker exclusive` runs and a cut are not measured.
