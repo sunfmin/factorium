@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 27569,
-      "test_lines": 30144,
-      "tests": 958,
+      "prod_lines": 27584,
+      "test_lines": 30171,
+      "tests": 959,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17204,
+      "covered_lines": 17215,
       "uncovered_lines": 107
     }
   },
@@ -405,12 +405,6 @@
       "test": "factorium::scenarios::idle::idle_work_turned_off_on_a_host_runs_only_by_hand_there",
       "hash": "6b7cacc66e3f41ee",
       "reason": "No assertion maps: tasks_window's test asserts a tasks issue waits for the window; this asserts idle work off on a host starts no run there (idle or overdue), its red is no finding, by hand still runs, and turning it on starts it."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::idle::unqueue_ends_running_idle_work_and_its_whole_process_tree",
-      "hash": "c068d18ddab675f8",
-      "reason": "No assertion maps: the every test asserts runs spaced by every; this asserts unqueue kills idle work's whole process tree, a later step's too, and the run is left unrecorded and due."
     },
     {
       "suite": "rust",
@@ -1801,7 +1795,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 294,
-      "test_seconds": 622.822
+      "test_seconds": 630.318
     }
   }
 }
