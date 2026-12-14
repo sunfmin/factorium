@@ -38,7 +38,7 @@ impl App {
         };
         let dir = self.host.tmp();
         let (after, new) = factorium_host::tmp::new_since(&dir, &names);
-        let left = tmp::left(&dir.to_string_lossy(), &names, &new);
+        let left = tmp::left(&dir.to_string_lossy(), &new);
         if left.is_empty() {
             return Ok(());
         }

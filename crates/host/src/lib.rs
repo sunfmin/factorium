@@ -59,7 +59,9 @@ pub trait Host: Send + Sync {
     fn path(&self) -> Vec<std::path::PathBuf>;
     /// The shared temporary directory whose entries a run may leave behind
     /// ([`factorium_domain::tmp`]): `/private/tmp` on macOS, `/tmp` elsewhere.
-    fn tmp(&self) -> std::path::PathBuf;
+    fn tmp(&self) -> std::path::PathBuf {
+        if cfg!(target_os = "macos") { "/private/tmp".into() } else { "/tmp".into() }
+    }
 }
 
 impl dyn Host + '_ {
@@ -140,9 +142,5 @@ impl Host for Machine {
 
     fn path(&self) -> Vec<std::path::PathBuf> {
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect()
-    }
-
-    fn tmp(&self) -> std::path::PathBuf {
-        if cfg!(target_os = "macos") { "/private/tmp".into() } else { "/tmp".into() }
     }
 }

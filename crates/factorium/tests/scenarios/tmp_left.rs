@@ -2,8 +2,6 @@
 //! entries read as it starts and as it ends; the new ones left are a finding and an issue of
 //! its checkout naming their prefix, and doctor's disk line names the largest growth measured.
 
-use std::collections::BTreeSet;
-
 use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, prefix};
 use serde_json::Value;
 
@@ -15,6 +13,11 @@ const TITLE: &str = "Gates and idle runs leave entries in the shared temporary d
 async fn landed(w: &World, gate: &str) {
     w.working(CLAUDE, "a").await;
     w.done(&worker(&w.app).await, "factorium.toml", &format!("[gate]\nfast = \"{gate}\"\n")).await;
+    lands(w).await;
+}
+
+/// Ticks until a landing ends, landed or red.
+async fn lands(w: &World) {
     let ticks = async {
         while w.tick_alone().await.landed.is_empty() {
             tokio::time::sleep(crate::fixture::LOOK).await;
@@ -70,12 +73,7 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             // A later run that leaves some again is a comment on the one open issue.
             let n = issues[0]["number"].as_u64().unwrap();
             w.done(&w.worker_on("web", n).await, "b", "x").await;
-            let ticks = async {
-                while w.tick_alone().await.landed.is_empty() {
-                    tokio::time::sleep(crate::fixture::LOOK).await;
-                }
-            };
-            tokio::time::timeout(STUCK, ticks).await.expect("the second gate ends");
+            lands(&w).await;
             let said: Vec<String> = w.comments("web", n).await.iter().map(|c| c["text"].to_string()).collect();
             assert!(
                 said.iter().any(|c| c.contains(&format!("Again: `fast gate of web` left {pattern} 1 entries"))),
@@ -110,19 +108,17 @@ fn a_prefix_is_the_name_short_of_its_random_tail() {
 
 #[test]
 fn a_run_left_the_new_entries_by_prefix_the_largest_first() {
-    let before: BTreeSet<String> = ["old.Ab12Cd".to_string()].into();
     let after = [
-        Entry { name: "old.Ab12Cd".into(), bytes: 1 << 40 },
         Entry { name: "web.Zz11Yy".into(), bytes: 1 << 20 },
         Entry { name: "web.Qq22Rr".into(), bytes: 1 << 20 },
         Entry { name: "cli-Pp33Ss".into(), bytes: 3 << 20 },
     ];
-    let by = left("/private/tmp/", &before, &after);
+    let by = left("/private/tmp/", &after);
     assert_eq!(
         by.iter().map(Left::line).collect::<Vec<_>>(),
         ["/private/tmp/cli-* 1 entries, 3.0 MiB", "/private/tmp/web.* 2 entries, 2.0 MiB"]
     );
-    assert!(left("/private/tmp", &before, &after[..1]).is_empty());
+    assert!(left("/private/tmp", &[]).is_empty());
 }
 
 #[test]

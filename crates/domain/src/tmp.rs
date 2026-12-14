@@ -78,17 +78,23 @@ pub fn prefix(name: &str) -> &str {
     }
 }
 
-/// What a run left in `dir`: the entries of `after` not in `before`, by prefix, the largest first.
-pub fn left(dir: &str, before: &BTreeSet<String>, after: &[Entry]) -> Vec<Left> {
-    let mut by: Vec<Left> = Vec::new();
-    for e in after.iter().filter(|e| !before.contains(&e.name)) {
-        let pattern = format!("{}/{}*", dir.trim_end_matches('/'), prefix(&e.name));
-        match by.iter_mut().find(|l| l.pattern == pattern) {
-            Some(l) => (l.entries, l.bytes) = (l.entries + 1, l.bytes + e.bytes),
-            None => by.push(Left { pattern, entries: 1, bytes: e.bytes }),
+/// What a run left in `dir`, its `new` entries, by prefix, the largest first.
+pub fn left(dir: &str, new: &[Entry]) -> Vec<Left> {
+    let pattern = |e: &Entry| format!("{}/{}*", dir.trim_end_matches('/'), prefix(&e.name));
+    let by = summed(new.iter().map(|e| ((), Left { pattern: pattern(e), entries: 1, bytes: e.bytes })));
+    by.into_iter().map(|(_, l)| l).collect()
+}
+
+/// `lefts` summed by key and pattern, the most bytes first, then by key and pattern.
+fn summed<K: Ord>(lefts: impl Iterator<Item = (K, Left)>) -> Vec<(K, Left)> {
+    let mut by: Vec<(K, Left)> = Vec::new();
+    for (k, l) in lefts {
+        match by.iter_mut().find(|(c, g)| *c == k && g.pattern == l.pattern) {
+            Some((_, g)) => (g.entries, g.bytes) = (g.entries + l.entries, g.bytes + l.bytes),
+            None => by.push((k, l)),
         }
     }
-    by.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.pattern.cmp(&b.pattern)));
+    by.sort_by(|(c, a), (d, b)| b.bytes.cmp(&a.bytes).then_with(|| (c, &a.pattern).cmp(&(d, &b.pattern))));
     by
 }
 
@@ -134,17 +140,8 @@ pub struct Leftovers {
 impl Leftovers {
     /// What the runs of the last [`SHOWN`] before `now` left, by checkout and prefix, the most bytes first.
     pub fn growth(&self, now: i64) -> Vec<(&str, Left)> {
-        let mut by: Vec<(&str, Left)> = Vec::new();
-        for r in self.runs.iter().filter(|r| now - r.at < SHOWN) {
-            for l in &r.left {
-                match by.iter_mut().find(|(c, g)| *c == r.checkout && g.pattern == l.pattern) {
-                    Some((_, g)) => (g.entries, g.bytes) = (g.entries + l.entries, g.bytes + l.bytes),
-                    None => by.push((&r.checkout, l.clone())),
-                }
-            }
-        }
-        by.sort_by(|(c, a), (d, b)| b.bytes.cmp(&a.bytes).then_with(|| (c, &a.pattern).cmp(&(d, &b.pattern))));
-        by
+        let recent = self.runs.iter().filter(|r| now - r.at < SHOWN);
+        summed(recent.flat_map(|r| r.left.iter().map(|l| (r.checkout.as_str(), l.clone()))))
     }
 
     /// Admission's disk line with the largest growth measured beside it, if any.
