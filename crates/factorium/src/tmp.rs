@@ -5,58 +5,71 @@
 //! issue at a time, each later run that leaves some a comment on it.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
+use factorium_domain::heavy::Asker;
 use factorium_domain::issue::Author;
 use factorium_domain::tmp::{self, Leftovers, RecordLeft, Run, TITLE, tmp_id};
 use factorium_domain::tracker;
 use factorium_domain::watch::Found;
-use factum::Uuid;
+use factorium_host::Host;
 
 use crate::{Answer, App};
 
-/// A measured run's start: its checkout, its label, and the run user's entries then.
-pub(crate) struct Before {
+/// A measured run's start: its checkout, its label, the directory, and the run user's entries
+/// then. Both reads of the directory are the run's own, made in its task beside the ticks: as it
+/// ends, each new entry is sized, everything under it, and a large new tree took 218 s, every line
+/// held up behind the tick that waited for it (factorium#904).
+pub(crate) struct Measure {
     checkout: String,
     what: String,
+    dir: PathBuf,
     names: BTreeSet<String>,
 }
 
-impl App {
-    /// Reads the directory as entry `id`'s steps start, if its run is measured ([`tmp::measured`]).
-    pub(crate) fn tmp_before(&self, id: Uuid, asker: &factorium_domain::heavy::Asker, what: &str) {
-        let Some(checkout) = tmp::measured(asker) else { return };
-        let names = factorium_host::tmp::names(&self.host.tmp());
-        let before = Before { checkout: checkout.into(), what: what.into(), names };
-        self.memory.lock().unwrap().tmp.insert(id, before);
+/// What a measured run left: the directory, as its issue names it, and the run.
+pub(crate) struct Measured {
+    dir: String,
+    run: Run,
+}
+
+impl Measure {
+    /// Reads `host`'s directory as `asker`'s run of `what` starts, if it is measured
+    /// ([`tmp::measured`]). It blocks: called in the run's task.
+    pub(crate) fn start(host: &dyn Host, asker: &Asker, what: &str) -> Option<Self> {
+        let checkout = tmp::measured(asker)?.into();
+        let dir = host.tmp();
+        let names = factorium_host::tmp::names(&dir);
+        Some(Measure { checkout, what: what.into(), dir, names })
     }
 
-    /// Reads the directory as entry `id`'s run ends: what it left, recorded and filed on its
-    /// checkout. A run not measured, or that left nothing, does nothing.
-    pub(crate) async fn tmp_after(&self, id: Uuid) -> Answer<()> {
-        let Some(Before { checkout, what, names }) = self.memory.lock().unwrap().tmp.remove(&id) else {
-            return Ok(());
-        };
-        let dir = self.host.tmp();
+    /// Reads it again as the run ends `at`: what it left, if anything. It blocks, as [`Self::start`].
+    pub(crate) fn end(self, at: i64) -> Option<Measured> {
+        let Measure { checkout, what, dir, names } = self;
         let (after, new) = factorium_host::tmp::new_since(&dir, &names);
-        let left = tmp::left(&dir.to_string_lossy(), &new);
-        if left.is_empty() {
-            return Ok(());
-        }
-        let run = Run { checkout, what, at: self.now(), before: names.len() as u64, after, left };
+        let dir = dir.to_string_lossy().into_owned();
+        let left = tmp::left(&dir, &new);
+        let run = Run { checkout, what, at, before: names.len() as u64, after, left };
+        (!run.left.is_empty()).then_some(Measured { dir, run })
+    }
+}
+
+impl App {
+    /// Records and files on its checkout what a run left, as its end measured it.
+    pub(crate) async fn tmp_after(&self, measured: Option<Measured>) -> Answer<()> {
+        let Some(Measured { dir, run }) = measured else { return Ok(()) };
         self.submit::<RecordLeft>(run.clone()).await?;
-        self.file_left(&run).await
+        self.file_left(&dir, &run).await
     }
 
     /// Files what `run` left on its checkout: a comment on its one open issue of them, or a new one.
-    async fn file_left(&self, run: &Run) -> Answer<()> {
+    async fn file_left(&self, dir: &str, run: &Run) -> Answer<()> {
         let c = &run.checkout;
         let open = self.rows(tracker::issues(Some(c), false)).await?.into_iter().find(|r| r.title == TITLE);
         let said = run.line();
         if let Some(open) = open {
             return self.note(c, open.number, Author::Factorium, &format!("Again: {said}.")).await;
         }
-        let dir = self.host.tmp();
-        let dir = dir.display();
         let body = format!(
             "## What was seen\n\n{said}.\n\nfactorium reads the run user's entries in {dir} as each gate, landing gate \
              and idle step of {c} starts and as it ends; the new ones still there are what the run left, told by \
