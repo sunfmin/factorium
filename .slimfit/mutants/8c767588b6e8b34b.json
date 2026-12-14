@@ -1,0 +1,7 @@
+{
+  "tree": "fdc1c0787182139728a4a0fac727adfd6c3916c2+d1fba762150c532c",
+  "picker": "agy:6bd0af0e-bf6b-46ea-ba9d-e32e2bbb4ae2:default",
+  "author": "codex:69117a7e-215f-5568-ae4e-140ea7dc2cde:default",
+  "none": "All 21 line/cut/moves candidates cannot build (Result, Finished, Stage, and Record lack those constructors or Default), the whole-body replacements (model, Daemons::evolve, Seen::findings) break broad existing tests, and all three Rolesmith::sync_global mutants are directly killed by global_sync.rs (invocation check, out-of-bounds panic, and the exact `rolesmith sync --global` failed substring assertion).",
+  "added_lines": 67
+}
