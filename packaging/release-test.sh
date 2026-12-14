@@ -16,6 +16,10 @@ trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/bin" "$t/repo/packaging"
 cp "$here/release.sh" "$t/repo/packaging/"
 printf '[workspace.package]\nversion = "0.1.0"\n' >"$t/repo/Cargo.toml"
+mkdir -p "$t/repo/crates/factorium" "$t/repo/skills/factorium"
+desc="Runs coding agents unattended on one machine, from filed issue to landed change"
+printf '[package]\nname = "factorium"\ndescription = "%s"\n' "$desc" >"$t/repo/crates/factorium/Cargo.toml"
+echo "# factorium" >"$t/repo/skills/factorium/SKILL.md"
 # cargo: pkgid reads Cargo.toml's version; build leaves a binary that says it.
 cat >"$t/bin/cargo" <<'EOF'
 #!/bin/sh
@@ -236,6 +240,23 @@ run_cut ok || fail "a tag origin has on HEAD fails the cut"
 git commit -q --allow-empty -m two
 if run_cut ok; then fail "a tag origin has on another commit passes the cut"; fi
 grep -q "not HEAD" "$t/out" || fail "the cut does not say the tag is on another commit"
+
+# The formula's desc is crates/factorium's description, and it is marked a
+# tool for agents while the repo holds its skill.
+grep -qx "  desc \"$desc\"" dist/factorium.rb || fail "the formula's desc is not Cargo.toml's description"
+[ "$(grep -c '# audience: agent' dist/factorium.rb)" = 1 ] || fail "the formula is not marked once '# audience: agent'"
+git rm -q -r skills
+PATH="$t/bin:$PATH" packaging/release.sh dry >"$t/out" 2>&1 || fail "a dry run without the skill fails"
+! grep -q '# audience: agent' dist/factorium.rb || fail "a formula without the skill is marked for agents"
+# A desc against the standard is refused by the dry run.
+long=$(printf 'Runs %080d' 0)
+for bad in "" "The x binary: parses a command" "factorium runs agents" "Runs agents." "$long"; do
+    sed -i.bak "s/^description = .*/description = \"$bad\"/" crates/factorium/Cargo.toml
+    if PATH="$t/bin:$PATH" packaging/release.sh dry >"$t/out" 2>&1; then
+        fail "the dry run takes the desc '$bad'"
+    fi
+    grep -q "release: the desc '$bad'" "$t/out" || fail "the dry run does not say why '$bad' is refused"
+done
 
 # The tap's build at a tag Cargo.toml does not say fails.
 if PATH="$t/bin:$PATH" packaging/release.sh build v9.9.9 "$t/o" >"$t/out" 2>&1; then
