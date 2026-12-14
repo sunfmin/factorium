@@ -7,20 +7,19 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use factorium_domain::tmp::{self, Entry};
+use factorium_domain::tmp::Entry;
 
 /// The names of the run user's entries in `dir`.
 pub fn names(dir: &Path) -> BTreeSet<String> {
     mine(dir).map(|(name, _)| name).collect()
 }
 
-/// The run user's entries in `dir` not in `before`, each with its size, but those whose maker
-/// ([`tmp::maker`]) is `alive` still: in progress, not left.
-pub fn new_since(dir: &Path, before: &BTreeSet<String>, alive: impl Fn(u32) -> bool) -> (u64, Vec<Entry>) {
+/// The run user's entries in `dir` not in `before`, each with its size.
+pub fn new_since(dir: &Path, before: &BTreeSet<String>) -> (u64, Vec<Entry>) {
     let (mut all, mut new) = (0, Vec::new());
     for (name, path) in mine(dir) {
         all += 1;
-        if !before.contains(&name) && !tmp::maker(&name).is_some_and(&alive) {
+        if !before.contains(&name) {
             new.push(Entry { bytes: size(&path), name });
         }
     }

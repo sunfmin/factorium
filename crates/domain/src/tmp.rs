@@ -1,7 +1,11 @@
 //! What a gate, a landing's gate or idle work leaves in the host's shared
 //! temporary directory (`/private/tmp` on macOS): the run user's entries
 //! there are read as the run starts and as it ends, and the new ones still
-//! there are what it left, told by their names' prefixes. Each is recorded
+//! there are what it left, told by their names' prefixes, but the reports
+//! `sample` and `spindump` write there, any session's, and an entry whose
+//! name carries the pid of a process still running (another checkout's gate
+//! in progress: the run's own have ended as it ends), and one named for
+//! another listed checkout ([`of_another`]). Each is recorded
 //! against the run's checkout, a doctor finding and an issue of that
 //! checkout, one open at a time; the growth measured names what filled the
 //! disk beside admission's disk line (ADR 0073). factorium removes
@@ -78,27 +82,48 @@ pub fn prefix(name: &str) -> &str {
     }
 }
 
-/// The pid of `name`'s maker, where the name is `<…>.<pid>.<random>` (`tide-xcode-hostbuild.54479.Ab12Cd`):
-/// while it runs, the entry is in progress, not left.
+/// Whether `name` is a report `sample` or `spindump` writes there of some process
+/// (`factorium_2026-12-15_022718_v1ME.sample.txt`, `ruby_812.spindump.txt`): any session
+/// diagnosing a process writes one in the run's window, so it is no run's leftover.
+pub fn report(name: &str) -> bool {
+    if name == "spindump.txt" || name.strip_suffix(".spindump.txt").is_some_and(|s| !s.is_empty()) {
+        return true;
+    }
+    let Some(stem) = name.strip_suffix(".sample.txt") else { return false };
+    let mut parts = stem.rsplitn(4, '_');
+    let (Some(rand), Some(time), Some(date), Some(process)) = (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    let dated = |s: &str, dashes: &[usize]| {
+        s.bytes().enumerate().all(|(i, b)| if dashes.contains(&i) { b == b'-' } else { b.is_ascii_digit() })
+    };
+    let random = !rand.is_empty() && rand.bytes().all(|b| b.is_ascii_alphanumeric());
+    !process.is_empty() && date.len() == 10 && dated(date, &[4, 7]) && time.len() == 6 && dated(time, &[]) && random
+}
+
+/// The pid of the process that made `name`, where its name says it: `<prefix>.<pid>.<random>`
+/// (`tide-xcode-hostbuild.78175.Ab12Cd`), the last but one of three or more parts by `.`, all digits.
 pub fn maker(name: &str) -> Option<u32> {
     let mut parts = name.rsplit('.');
-    let (_random, pid, _rest) = (parts.next()?, parts.next()?, parts.next()?);
-    let digits = !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit());
-    digits.then(|| pid.parse().ok()).flatten().filter(|&p| p > 0)
+    let (Some(_), Some(pid), Some(_)) = (parts.next(), parts.next(), parts.next()) else { return None };
+    pid.bytes().all(|b| b.is_ascii_digit()).then(|| pid.parse().ok())?
 }
 
 /// Whether `name` is of a checkout of `listed` other than `checkout`: the longest listed name it
 /// starts with, a `-`, `.` or `_` after it (`tide-xcode-hostbuild.…` is `tide-xcode`'s). That
-/// checkout's own runs answer for it, not a run of `checkout` beside them.
+/// checkout's own runs answer for it, not a run of `checkout` beside them (factorium#906).
 pub fn of_another(name: &str, checkout: &str, listed: &[&str]) -> bool {
     let names = |c: &&&str| name.strip_prefix(**c).is_some_and(|t| t.starts_with(['-', '.', '_']));
     listed.iter().filter(names).max_by_key(|c| c.len()).is_some_and(|c| *c != checkout)
 }
 
-/// What a run left in `dir`, its `new` entries, by prefix, the largest first.
-pub fn left(dir: &str, new: &[Entry]) -> Vec<Left> {
+/// What a run left in `dir`, its `new` entries by prefix, the largest first: but the
+/// [`report`]s, and those whose [`maker`] is `running` as the run ends, another run's in progress.
+pub fn left(dir: &str, new: &[Entry], running: impl Fn(u32) -> bool) -> Vec<Left> {
     let pattern = |e: &Entry| format!("{}/{}*", dir.trim_end_matches('/'), prefix(&e.name));
-    let by = summed(new.iter().map(|e| ((), Left { pattern: pattern(e), entries: 1, bytes: e.bytes })));
+    let new = new.iter().filter(|e| !report(&e.name) && !maker(&e.name).is_some_and(&running));
+    let by = summed(new.map(|e| ((), Left { pattern: pattern(e), entries: 1, bytes: e.bytes })));
     by.into_iter().map(|(_, l)| l).collect()
 }
 

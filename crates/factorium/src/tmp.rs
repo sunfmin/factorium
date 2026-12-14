@@ -39,11 +39,11 @@ impl App {
             return Ok(());
         };
         let dir = self.host.tmp();
-        let (after, mut new) = factorium_host::tmp::new_since(&dir, &names, |pid| self.host.alive(pid));
+        let (after, mut new) = factorium_host::tmp::new_since(&dir, &names);
         let listed = self.listed().await?;
         let listed: Vec<&str> = listed.iter().map(|c| c.name.as_str()).collect();
         new.retain(|e| !tmp::of_another(&e.name, &checkout, &listed));
-        let left = tmp::left(&dir.to_string_lossy(), &new);
+        let left = tmp::left(&dir.to_string_lossy(), &new, |pid| self.host.alive(pid));
         if left.is_empty() {
             return Ok(());
         }
