@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Each gate, landing gate and idle step the heavy queue runs is measured: the run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps start, their names only, and as it ends; the new ones still there, each sized with everything under it, are what it left, grouped by their names' prefixes.",
+  "source": "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:17"
+}

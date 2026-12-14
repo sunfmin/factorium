@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "On 2026-12-14 the host's disk filled (13.1 GiB free of 2 TB) and doctor said only `unstarted: disk: 13.1 GiB free, under the floor of 20 GiB`: every worker stopped, and nothing said why.",
+  "source": "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:7",
+  "why": "context: what was seen on the host on 2026-12-14, not a promise of the system"
+}

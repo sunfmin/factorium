@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "directories in `/private/tmp` within two days, about 54–63 MiB each, and some 42,000 small ones of two other checkouts; free space went from 24.8 GB to 12.5 GB in about an hour after a cleanup, as measured on the host that day.",
+  "source": "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:10",
+  "why": "context: what was seen on the host on 2026-12-14, not a promise of the system"
+}
