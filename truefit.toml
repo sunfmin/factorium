@@ -481,7 +481,11 @@ faults = ["install-refused"]
 # without `rolesmith.toml` is refused, naming no thing lacking; one whose
 # roles need nothing of the host passes. A role that lacks a program or an
 # entry, and `tool install`, would need a library and a host made to lack
-# them, and an install changes the host: no case runs those for real.
+# them, and an install changes the host: no case runs those for real. Nor
+# `source update` and `sync --global`, the global sync after a cut's install
+# or a library's promotion: they fetch the host's own sources and rewrite
+# its own global file, `~/.claude/CLAUDE.md` among its links; factorium
+# reads only whether each exited 0, and rolesmith's message if not.
 [[standin.case]]
 name = "doctor"
 dir = "crates/factorium/tests/contract/rolesmith-project"

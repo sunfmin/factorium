@@ -188,6 +188,10 @@ pub struct Daemon {
     /// What its last tick that did its work could not carry on, each checkout's own.
     #[serde(default)]
     pub failed: Vec<Failed>,
+    /// Why its last `rolesmith sync --global`, after a cut's install or a library's promotion,
+    /// failed; `None`: it worked, or none ran.
+    #[serde(default)]
+    pub global_sync: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -219,6 +223,8 @@ pub enum DaemonEvent {
     RoleChecked(RoleChecked),
     /// What a tick could not carry on is no longer what the one before it could not.
     CheckoutsFailed(Vec<Failed>),
+    /// A `rolesmith sync --global` ended otherwise than the last: why it failed, or `None`.
+    GlobalSynced(Option<String>),
 }
 
 pub struct Daemons;
@@ -249,6 +255,7 @@ impl Aggregate for Daemons {
             DaemonEvent::RoleChecked(RoleChecked { dir, lacking: Some(l) }) => _ = s.roles.insert(dir, l),
             DaemonEvent::RoleChecked(RoleChecked { dir, lacking: None }) => _ = s.roles.remove(&dir),
             DaemonEvent::CheckoutsFailed(failed) => s.failed = failed,
+            DaemonEvent::GlobalSynced(why) => s.global_sync = why,
         }
     }
 }
@@ -338,6 +345,11 @@ command!(NoteUpgrade, "daemon.upgrade", Daemons, Option<String>, |_p| daemon_id(
     Ok(vec![DaemonEvent::UpgradeTried(Upgrade { at: now.0, failed: p.clone() })])
 });
 
+// How a `rolesmith sync --global` ended: why it failed, or `None`; kept only when it changed.
+command!(NoteGlobalSync, "daemon.global_sync", Daemons, Option<String>, |_p| daemon_id(), |s, p, _now| {
+    crate::only(*p != s.global_sync, DaemonEvent::GlobalSynced(p.clone()))
+});
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RoleChecked {
     pub dir: String,
@@ -403,7 +415,7 @@ pub struct Seen {
 impl Seen {
     /// Doctor's findings of the daemon: what it could not find at start, a role
     /// it lacks, its failing or slow ticks, each checkout it cannot carry on, a
-    /// rollback, a swap refused, its zombies, an upgrade failed.
+    /// rollback, a swap refused, its zombies, an upgrade failed, a global sync failed.
     pub fn findings(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
         let d = &self.kept;
         for program in &d.missing {
@@ -541,6 +553,15 @@ impl Seen {
                 format!("the daemon could not upgrade its own formula from the tap: {why}"),
                 "fix what brew says (the network, the tap, a lock); the daemon tries again each `upgrade_every`, and \
                  a try that works ends this",
+            ));
+        }
+        if let Some(why) = &d.global_sync {
+            f.push(Found::new(
+                "rolesmith:global".into(),
+                format!("this host's global agent file may lack a new tool or role: {why}"),
+                "fix what rolesmith says (`rolesmith doctor --global`; rolesmith itself on the daemon's PATH), then \
+                 `rolesmith source update && rolesmith sync --global` mends the file now; factorium runs it again after \
+                 the next cut that installs a formula or promotion of a library, and one that works ends this",
             ));
         }
     }
