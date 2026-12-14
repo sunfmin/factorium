@@ -6,8 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// A repo whose Cargo.toml says 0.1.0, holding the release script, and a
-/// `cargo` stub on its PATH.
+/// A repo whose Cargo.toml says 0.1.0, with crates/factorium's description
+/// for the formula's desc, holding the release script, and a `cargo` stub on
+/// its PATH.
 fn repo() -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join("factorium-release").join(uuid::Uuid::now_v7().to_string());
@@ -16,6 +17,8 @@ fn repo() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     std::fs::copy(root.join("packaging/release.sh"), dir.join("packaging/release.sh")).unwrap();
     std::fs::write(dir.join("Cargo.toml"), "[workspace.package]\nversion = \"0.1.0\"\n").unwrap();
+    std::fs::create_dir_all(dir.join("crates/factorium")).unwrap();
+    std::fs::copy(root.join("crates/factorium/Cargo.toml"), dir.join("crates/factorium/Cargo.toml")).unwrap();
     let cargo = "#!/bin/sh\necho \"$*\" >>cargo.log\n\
                  [ \"$1\" = pkgid ] && echo \"path+file:///x#factorium@$(sed -n 's/^version = \"\\(.*\\)\"$/\\1/p' Cargo.toml)\"\n\
                  exit 0\n";

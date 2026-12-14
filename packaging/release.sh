@@ -13,6 +13,13 @@
 #                             and the formula `factorium.rb`, its url and
 #                             sha256 left as @URL@ and @SHA256@ for the tap
 #                             to fill in. Signs nothing, needs no secret.
+#                             The formula's desc is crates/factorium's
+#                             Cargo.toml description, refused when empty,
+#                             over 80 characters, starting with the tool's
+#                             name, saying "binary" or "parses a command", or
+#                             ending with a period; the formula says
+#                             "# audience: agent" when skills/factorium/SKILL.md
+#                             is here.
 #   release.sh cut <vX.Y.Z>   set the version in Cargo.toml and commit it,
 #                             build, push the tag to origin, run the tap's
 #                             release.yml on it and wait for that run, bounded
@@ -68,8 +75,32 @@ cargo_version() {
     cargo pkgid -p factorium | sed 's/.*[#@]//'
 }
 
+# formula_desc: crates/factorium's Cargo.toml description, the formula's desc,
+# or the reason it is refused, and exit.
+formula_desc() {
+    d=$(sed -n 's/^description = "\(.*\)"$/\1/p' crates/factorium/Cargo.toml)
+    why=
+    lower=$(printf '%s' "$d" | tr '[:upper:]' '[:lower:]')
+    case "$lower" in
+    "") why="is empty" ;;
+    factorium*) why="starts with the tool's name" ;;
+    *binary* | *"parses a command"*) why="says what the program is, not what it does" ;;
+    *.) why="ends with a period" ;;
+    esac
+    [ -n "$why" ] || [ ${#d} -le 80 ] || why="is ${#d} characters, over 80"
+    [ -z "$why" ] || {
+        echo "release: the desc '$d' (crates/factorium/Cargo.toml's description) $why" >&2
+        exit 1
+    }
+    printf '%s\n' "$d"
+}
+
 # build <version> <outdir>: the universal binary and the formula in <outdir>.
 build() {
+    desc=$(formula_desc)
+    audience=
+    [ ! -f skills/factorium/SKILL.md ] || audience="
+  # audience: agent"
     said=$(cargo_version)
     [ "$said" = "$1" ] || {
         echo "release: Cargo.toml says $said, not $1" >&2
@@ -96,8 +127,8 @@ build() {
         exit 1
     }
     cat >"$2/factorium.rb" <<FORMULA
-class Factorium < Formula
-  desc "Runs AI coding agents on one machine while nobody watches"
+class Factorium < Formula$audience
+  desc "$desc"
   homepage "$REPO"
   url "@URL@"
   sha256 "@SHA256@"
