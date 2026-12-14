@@ -1,0 +1,28 @@
+{
+  "tree": "3c2cdb2abb59ddc02b4fac45e6f2f9dacafbb31f+d1fba762150c532c",
+  "picker": "codex:01a27271-14aa-7df0-bfb4-b07308d9174f:default",
+  "author": "claude-code:06c566c3-467c-5c2a-b074-4f9e23a2fe56:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/watch.rs:57:53: replace && with || in Watch::unresolved",
+        "why": "The doctor assertion still passes if every completed round makes its episode unresolved, even when an ordinary episode has retries left or is already running another round.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:64:9: replace Episode::max -> u32 with 1",
+        "why": "A global one-round cap satisfies the refused-log scenario while silently cutting short ordinary episodes configured for multiple rounds.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:73:28: replace - with + in Episode::due",
+        "why": "The owner cap masks the elapsed-time calculation after the first round, so detecting an early retry requires an ordinary episode checked before its retry delay expires.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 26
+}

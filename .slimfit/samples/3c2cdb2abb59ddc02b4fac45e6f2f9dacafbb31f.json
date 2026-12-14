@@ -1,0 +1,37 @@
+{
+  "tip": "3c2cdb2abb59ddc02b4fac45e6f2f9dacafbb31f",
+  "from": "5f56526cff939290101331b999e57657f7d490b9",
+  "pool": 27,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/waiting.rs:21:9: replace App::waiting_findings -> Answer<bool> with Answer::from_iter([true])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:57:97: replace != with == in Watch::unresolved",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:70:9: replace Episode::due -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:57:65: replace >= with < in Watch::unresolved",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:64:9: replace Episode::max -> u32 with 0",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/waiting.rs:21:9: replace App::waiting_findings -> Answer<bool> with Answer::from(false)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:73:35: replace >= with < in Episode::due",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
