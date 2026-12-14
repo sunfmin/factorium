@@ -4,7 +4,8 @@
 //! there are what it left, told by their names' prefixes, but the reports
 //! `sample` and `spindump` write there, any session's, and an entry whose
 //! name carries the pid of a process still running (another checkout's gate
-//! in progress: the run's own have ended as it ends). Each is recorded
+//! in progress: the run's own have ended as it ends), and one named for
+//! another listed checkout ([`of_another`]). Each is recorded
 //! against the run's checkout, a doctor finding and an issue of that
 //! checkout, one open at a time; the growth measured names what filled the
 //! disk beside admission's disk line (ADR 0073). factorium removes
@@ -107,6 +108,14 @@ pub fn maker(name: &str) -> Option<u32> {
     let mut parts = name.rsplit('.');
     let (Some(_), Some(pid), Some(_)) = (parts.next(), parts.next(), parts.next()) else { return None };
     pid.bytes().all(|b| b.is_ascii_digit()).then(|| pid.parse().ok())?
+}
+
+/// Whether `name` is of a checkout of `listed` other than `checkout`: the longest listed name it
+/// starts with, a `-`, `.` or `_` after it (`tide-xcode-hostbuild.…` is `tide-xcode`'s). That
+/// checkout's own runs answer for it, not a run of `checkout` beside them.
+pub fn of_another(name: &str, checkout: &str, listed: &[&str]) -> bool {
+    let names = |c: &&&str| name.strip_prefix(**c).is_some_and(|t| t.starts_with(['-', '.', '_']));
+    listed.iter().filter(names).max_by_key(|c| c.len()).is_some_and(|c| *c != checkout)
 }
 
 /// What a run left in `dir`, its `new` entries by prefix, the largest first: but the

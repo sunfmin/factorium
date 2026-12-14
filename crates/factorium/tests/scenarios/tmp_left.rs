@@ -2,7 +2,7 @@
 //! entries read as it starts and as it ends; the new ones left are a finding and an issue of
 //! its checkout naming their prefix, and doctor's disk line names the largest growth measured.
 
-use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, prefix, report};
+use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, of_another, prefix, report};
 use serde_json::Value;
 
 use crate::fixture::{CLAUDE, GIB, STUCK, World, worker};
@@ -95,6 +95,19 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             assert_eq!(d["unstarted"][0], "disk: 13.0 GiB free, under the floor of 20 GiB", "nothing measured: {d}");
         },
         async {
+            // Beside web's gate, api's gate makes entries named for it, to remove them later:
+            // they are not web's leftovers.
+            let w = World::new();
+            w.checkout("api").await;
+            let tmp = w.dir.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            let made = ["api-test.Ab12Cd", "api.Xy34Zw"];
+            let gate = made.map(|n| format!("mkdir {}/{n}", tmp.display())).join(" && ");
+            landed(&w, &gate).await;
+            assert!(filed(&w).await.is_empty(), "nothing of web's left: {:?}", filed(&w).await);
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+        },
+        async {
             // In its window another session `sample`s a process, and another checkout's gate, still
             // running (the host answers this process alive), makes an entry named with its pid.
             let w = World::new();
@@ -112,6 +125,16 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
         },
     );
+}
+
+#[test]
+fn an_entry_names_the_checkout_it_is_of() {
+    let listed = ["tide", "tide-cli", "tide-xcode"];
+    assert!(of_another("tide-xcode-hostbuild.1.Ab", "tide-cli", &listed));
+    assert!(!of_another("tide-cli-x.Ab12Cd", "tide-cli", &listed), "its own, the longest name");
+    assert!(!of_another("tide-x.Ab12Cd", "tide", &listed), "the checkout's own");
+    assert!(!of_another("tidelike.Ab12Cd", "tide-cli", &listed), "no checkout's name and a separator");
+    assert!(!of_another("web-test.Ab12Cd", "tide-cli", &listed), "no listed checkout's");
 }
 
 #[test]
