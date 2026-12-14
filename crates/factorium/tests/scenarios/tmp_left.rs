@@ -123,6 +123,7 @@ async fn a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick() {
             }
         }));
         let tmp = w.dir.join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
         let gate = format!("d=$(mktemp -d {}/web-test.XXXXXX) && echo x > $d/f", tmp.display());
         w.working(CLAUDE, "a").await;
         w.done(&worker(&w.app).await, "factorium.toml", &format!("[gate]\nfast = \"{gate}\"\n")).await;
@@ -134,7 +135,7 @@ async fn a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick() {
                 let from = Instant::now();
                 let t = w.tick_alone().await;
                 assert!(from.elapsed() < HELD, "a tick waited for the read of the directory: {:?}", from.elapsed());
-                assert!(t.landed.is_empty(), "the gate's end is its read's: {:?}", t.landed);
+                assert!(t.landed.is_empty(), "the gate's end is its read's, {} reads: {:?}", reads.load(SeqCst), t.landed);
                 if reads.load(SeqCst) >= 2 {
                     after += 1;
                 }

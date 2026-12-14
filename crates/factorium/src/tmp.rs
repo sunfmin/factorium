@@ -5,7 +5,6 @@
 //! issue at a time, each later run that leaves some a comment on it.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 
 use factorium_domain::heavy::Asker;
 use factorium_domain::issue::Author;
@@ -16,14 +15,12 @@ use factorium_host::Host;
 
 use crate::{Answer, App};
 
-/// A measured run's start: its checkout, its label, the directory, and the run user's entries
-/// then. Both reads of the directory are the run's own, made in its task beside the ticks: as it
+/// A measured run's start: its checkout, its label, and the run user's entries then. Both reads of the directory are the run's own, made in its task beside the ticks: as it
 /// ends, each new entry is sized, everything under it, and a large new tree took 218 s, every line
 /// held up behind the tick that waited for it (factorium#904).
 pub(crate) struct Measure {
     checkout: String,
     what: String,
-    dir: PathBuf,
     names: BTreeSet<String>,
 }
 
@@ -38,14 +35,14 @@ impl Measure {
     /// ([`tmp::measured`]). It blocks: called in the run's task.
     pub(crate) fn start(host: &dyn Host, asker: &Asker, what: &str) -> Option<Self> {
         let checkout = tmp::measured(asker)?.into();
-        let dir = host.tmp();
-        let names = factorium_host::tmp::names(&dir);
-        Some(Measure { checkout, what: what.into(), dir, names })
+        let names = factorium_host::tmp::names(&host.tmp());
+        Some(Measure { checkout, what: what.into(), names })
     }
 
     /// Reads it again as the run ends `at`: what it left, if anything. It blocks, as [`Self::start`].
-    pub(crate) fn end(self, at: i64) -> Option<Measured> {
-        let Measure { checkout, what, dir, names } = self;
+    pub(crate) fn end(self, host: &dyn Host, at: i64) -> Option<Measured> {
+        let Measure { checkout, what, names } = self;
+        let dir = host.tmp();
         let (after, new) = factorium_host::tmp::new_since(&dir, &names);
         let dir = dir.to_string_lossy().into_owned();
         let left = tmp::left(&dir, &new);
