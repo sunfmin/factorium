@@ -1,5 +1,6 @@
 //! What a run left in the shared temporary directory: only what was made at or after its start
-//! (factorium#909), whatever its start's names say.
+//! (an entry born a day before a gate, missing from its start listing, was blamed
+//! on it), whatever its start's names say.
 
 use std::time::Duration;
 
