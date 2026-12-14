@@ -101,6 +101,7 @@ mod state;
 mod steps;
 mod tasks_window;
 mod terminals;
+mod tmp_left;
 mod told;
 mod tracker;
 mod unqueue;

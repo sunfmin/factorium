@@ -1,0 +1,10 @@
+{
+  "tree": "33a254305cdb00f5031204bad9f38c72467a0ed9+d1fba762150c532c",
+  "lines": 260,
+  "serves": "factorium#894",
+  "considered": "reusing workdir.rs's Leftover (work dirs, not /private/tmp entries), memguard's per-run reading in heavy.rs ended (kept the hook beside it rather than a second path), the idle tasks issue filing (one open issue rewritten; here a comment is added instead, as the issue asks)",
+  "reviewer": "codex:01a27502-b1cb-7be1-afc4-947912904a90:default",
+  "author": "claude-code:7e1b9210-e984-51d6-9ec6-dd48e597d4bb:opus",
+  "cut": "In crates/host/src/tmp.rs and crates/domain/src/tmp.rs, let new_since own the before-set comparison and have left group only the new entries. In crates/domain/src/tmp.rs, reuse one keyed accumulator for entry counts and bytes in left and growth, keeping their current sort order. In crates/host/src/lib.rs and crates/host/tests/brew.rs, put the platform path in Host::tmp’s default and delete the Machine and brew-test overrides. In crates/factorium/tests/scenarios/tmp_left.rs, reuse one landing wait loop and keep the pre-existing-entry assertions in the gate scenario.",
+  "answer": "Made all four: left takes only the new entries; one summed() serves left and growth with the same order; Host::tmp is the trait's default, Machine and the brew test host no longer override it; tmp_left has one lands() wait. Also folded Growth into (checkout, Left) and dropped the tail-on-error closure in ended."
+}

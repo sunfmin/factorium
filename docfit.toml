@@ -77,5 +77,6 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0070-worktrees-and-terminals-belong-to-a-backend-cli.md" = "adr"
 "docs/adr/0071-factorium-holds-no-orca-code.md" = "adr"
 "docs/adr/0072-truefit-s-check-is-truefit-check-and-its-contract-still-runs.md" = "adr"
+"docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md" = "adr"
 "GLOSSARY.md" = "glossary"
 "skills/factorium/SKILL.md" = "skill"

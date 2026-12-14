@@ -592,6 +592,7 @@ impl App {
         }
         let load =
             self.end_heavy(End { id, outcome, used: rans.as_deref().ok().and_then(used), ..End::default() }).await?;
+        self.tmp_after(id).await?;
         rans.map(|rans| Done { rans, load, started_at })
     }
 
@@ -690,6 +691,7 @@ impl App {
     /// within the job's limit or, idle work's, all within it on the app's clock. One that `yields` gives way.
     fn run_steps(&self, id: Uuid, job: &Job<'_>, yields: bool, settings: &Settings) -> Running {
         let hold_ms = settings.ms(Time::HoldBound);
+        self.tmp_before(id, &job.asker, &job.what);
         let deadline = job.whole.then(|| self.now().saturating_add(job.limit.as_millis() as i64));
         let (stop, (session, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
         let (dir, steps, env, priority) = (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);

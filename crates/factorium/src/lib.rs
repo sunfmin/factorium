@@ -38,6 +38,7 @@ mod service;
 mod session;
 mod spent;
 mod swap;
+mod tmp;
 mod told;
 mod upgrade;
 mod waiting;
@@ -146,7 +147,7 @@ pub fn store(db: &agent_help::Db, var: impl Fn(&str) -> Option<std::ffi::OsStrin
 fn model() -> Model {
     use factorium_domain::{
         checkout, daemon, decided, gate, goal, health, heavy, idle, issue, kit, line, notice, outbox, owner_chat,
-        settings, stack, tracker, watch, worker,
+        settings, stack, tmp, tracker, watch, worker,
     };
     Model::new()
         .aggregate::<checkout::Checkouts>()
@@ -222,6 +223,8 @@ fn model() -> Model {
         .command::<settings::DeclareResource>()
         .aggregate::<idle::Idles>()
         .command::<idle::RecordIdle>()
+        .aggregate::<tmp::TmpLeftovers>()
+        .command::<tmp::RecordLeft>()
         .aggregate::<heavy::Heavy>()
         .command::<heavy::EnqueueHeavy>()
         .command::<heavy::StartHeavy>()
@@ -323,6 +326,8 @@ struct Memory {
     /// Each role directory its last check found ready ([`needs`]): when it began, on what stamp.
     /// A start reads it, never rolesmith.
     roles: std::collections::BTreeMap<String, (i64, needs::Stamp)>,
+    /// Each measured run's start, by its heavy entry, until it ends ([`tmp`]).
+    tmp: std::collections::BTreeMap<Uuid, tmp::Before>,
 }
 
 /// The host's clock, as the engine reads it.

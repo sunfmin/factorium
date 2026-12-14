@@ -21,6 +21,7 @@ pub mod rolesmith;
 pub mod shell;
 pub mod slimfit;
 pub mod stablehand;
+pub mod tmp;
 
 pub use backend::{
     Backend, Changes, DEFAULT_BACKEND, Delivery, Listed, READ_WAIT, TITLE_MAX, Term, TerminalRun, opened_on,
@@ -58,6 +59,11 @@ pub trait Host: Send + Sync {
     /// The directories its programs are found in, in order: `PATH`. An install or a removal of a
     /// program changes one.
     fn path(&self) -> Vec<std::path::PathBuf>;
+    /// The shared temporary directory whose entries a run may leave behind
+    /// ([`factorium_domain::tmp`]): `/private/tmp` on macOS, `/tmp` elsewhere.
+    fn tmp(&self) -> std::path::PathBuf {
+        if cfg!(target_os = "macos") { "/private/tmp".into() } else { "/tmp".into() }
+    }
 }
 
 impl dyn Host + '_ {

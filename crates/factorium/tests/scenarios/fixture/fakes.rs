@@ -204,6 +204,9 @@ impl Host for FakeHost {
     fn path(&self) -> Vec<PathBuf> {
         vec![self.root.join("brew/bin")]
     }
+    fn tmp(&self) -> PathBuf {
+        self.root.join("tmp")
+    }
 }
 
 /// The home of the world at `root`: as a fresh host's, with no identity.
