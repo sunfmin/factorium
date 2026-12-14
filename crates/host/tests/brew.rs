@@ -44,6 +44,9 @@ impl Host for TestHost<'_> {
     fn path(&self) -> Vec<PathBuf> {
         unreachable!()
     }
+    fn tmp(&self) -> PathBuf {
+        unreachable!()
+    }
 }
 
 /// Homebrew as the host had it after the cut of v0.1.81 (factorium#244):

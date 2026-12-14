@@ -3,7 +3,7 @@
 //! new source needs a line here, in the ordered list in [`App::diagnose`].
 
 use factorium_domain::settings::{Setting, Settings};
-use factorium_domain::start::Until;
+use factorium_domain::start::{Kind, Until};
 use factorium_domain::{outage, tracker, watch, worker};
 use serde_json::{Value, json};
 
@@ -73,6 +73,7 @@ impl App {
             f.extend(self.work_dir_findings(&checkouts, s.backend()));
             f.extend(sessions);
             self.memguard_findings(&load.queue, f);
+            self.tmp_findings(f).await?;
 
             let Some(mut view) = view else { return Ok(Some(Value::Null)) };
             let inbox = self.inbox();
@@ -133,7 +134,11 @@ impl App {
         if let Some(last) = w.reports.last() {
             self.submit::<watch::SeeHuman>(watch::Seen { round: last.round }).await?;
         }
-        let unstarted: Vec<&String> = verdicts.unstarted().into_iter().map(|r| &r.why).collect();
+        // The disk's line names the largest growth measured beside it: why it is full, not only that.
+        let left = self.tmp_leftovers().await?;
+        let unstarted: Vec<String> = (verdicts.unstarted().into_iter())
+            .map(|r| if r.kind == Kind::Disk { left.beside_disk(&r.why, self.now()) } else { r.why.clone() })
+            .collect();
         // Ready issues no worker holds, not to start before their time.
         let timed: Vec<Value> = (verdicts.timed())
             .map(|(issue, at)| json!({ "issue": issue, "until": at, "utc": factorium_domain::when::utc(at) }))

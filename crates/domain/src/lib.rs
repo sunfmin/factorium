@@ -35,6 +35,7 @@ pub mod spent;
 pub mod stack;
 pub mod start;
 pub mod steps;
+pub mod tmp;
 pub mod tracker;
 pub mod watch;
 pub mod when;
