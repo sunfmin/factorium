@@ -16,8 +16,9 @@ measured on the host that day.
 
 - Each gate, landing gate and idle step the heavy queue runs is measured: the
   run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps
-  start, their names only, and as it ends; the new ones still there, each sized
-  with everything under it, are what it left, grouped by their names' prefixes.
+  start, their names only, and as it ends; the new ones still there, made at or
+  after its start (birth time, else ctime; factorium#909), each sized with
+  everything under it, are what it left, grouped by their names' prefixes.
 - What a run left is recorded (the stream `tmp`), a quiet doctor finding
   `tmp:<checkout>` for two days after, and filed on its checkout: one open issue
   of a fixed title, each later run that leaves some a comment on it, as

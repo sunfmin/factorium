@@ -4,8 +4,6 @@
 //! recorded ([`factorium_domain::tmp`]), and filed on its checkout, one open
 //! issue at a time, each later run that leaves some a comment on it.
 
-use std::collections::BTreeSet;
-
 use factorium_domain::issue::Author;
 use factorium_domain::tmp::{self, Leftovers, RecordLeft, Run, TITLE, tmp_id};
 use factorium_domain::tracker;
@@ -18,31 +16,31 @@ use crate::{Answer, App};
 pub(crate) struct Before {
     checkout: String,
     what: String,
-    names: BTreeSet<String>,
+    start: factorium_host::tmp::Listing,
 }
 
 impl App {
     /// Reads the directory as entry `id`'s steps start, if its run is measured ([`tmp::measured`]).
     pub(crate) fn tmp_before(&self, id: Uuid, asker: &factorium_domain::heavy::Asker, what: &str) {
         let Some(checkout) = tmp::measured(asker) else { return };
-        let names = factorium_host::tmp::names(&self.host.tmp());
-        let before = Before { checkout: checkout.into(), what: what.into(), names };
+        let start = factorium_host::tmp::list(&self.host.tmp());
+        let before = Before { checkout: checkout.into(), what: what.into(), start };
         self.memory.lock().unwrap().tmp.insert(id, before);
     }
 
     /// Reads the directory as entry `id`'s run ends: what it left, recorded and filed on its
     /// checkout. A run not measured, or that left nothing, does nothing.
     pub(crate) async fn tmp_after(&self, id: Uuid) -> Answer<()> {
-        let Some(Before { checkout, what, names }) = self.memory.lock().unwrap().tmp.remove(&id) else {
+        let Some(Before { checkout, what, start }) = self.memory.lock().unwrap().tmp.remove(&id) else {
             return Ok(());
         };
         let dir = self.host.tmp();
-        let (after, new) = factorium_host::tmp::new_since(&dir, &names);
+        let (after, new) = factorium_host::tmp::new_since(&dir, &start);
         let left = tmp::left(&dir.to_string_lossy(), &new);
         if left.is_empty() {
             return Ok(());
         }
-        let run = Run { checkout, what, at: self.now(), before: names.len() as u64, after, left };
+        let run = Run { checkout, what, at: self.now(), before: start.names.len() as u64, after, left };
         self.submit::<RecordLeft>(run.clone()).await?;
         self.file_left(&run).await
     }
@@ -59,7 +57,7 @@ impl App {
         let dir = dir.display();
         let body = format!(
             "## What was seen\n\n{said}.\n\nfactorium reads the run user's entries in {dir} as each gate, landing gate \
-             and idle step of {c} starts and as it ends; the new ones still there are what the run left, told by \
+             and idle step of {c} starts and as it ends; the new ones still there, made at or after its start, are what the run left, told by \
              their names' prefixes. Left there, they fill the disk until admission's floor holds every worker \
              (factorium ADR 0073). Each later run that leaves some is a comment here.\n\n## What to do\n\nMake every \
              step of {c}'s gate and idle work remove what it makes in {dir}: make temporary files under `$TMPDIR` \

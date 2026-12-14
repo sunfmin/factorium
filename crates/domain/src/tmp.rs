@@ -1,12 +1,12 @@
 //! What a gate, a landing's gate or idle work leaves in the host's shared
 //! temporary directory (`/private/tmp` on macOS): the run user's entries
 //! there are read as the run starts and as it ends, and the new ones still
-//! there are what it left, told by their names' prefixes. Each is recorded
-//! against the run's checkout, a doctor finding and an issue of that
-//! checkout, one open at a time; the growth measured names what filled the
-//! disk beside admission's disk line (ADR 0073). factorium removes
-//! nothing there: the leak is the repo's to fix. How the directory is read
-//! is the host's (`factorium_host::tmp`).
+//! there, made at or after its start, are what it left, told by their
+//! names' prefixes. Each is recorded against the run's checkout, a doctor
+//! finding and an issue of that checkout, one open at a time; the growth
+//! measured names what filled the disk beside admission's disk line (ADR
+//! 0073). factorium removes nothing there: the leak is the repo's to fix. How
+//! the directory is read is the host's (`factorium_host::tmp`).
 
 use std::collections::BTreeSet;
 
