@@ -210,6 +210,31 @@ async fn a_refused_read_of_the_log_is_said_in_a_red_and_one_finding_not_as_no_ki
     );
 }
 
+/// The log refused is the owner's alone to mend: its episode starts one
+/// round, none again while it stands (the watch rounded it three times, to
+/// no end, on 2026-12-14), and doctor still shows it, unresolved.
+#[tokio::test]
+async fn a_refused_read_of_the_log_starts_one_round_and_stays_in_doctor() {
+    let w = World::new();
+    w.host.programs.fault("log-refused", true);
+    w.checkout("web").await;
+    w.kit().await;
+    w.watch_session(false);
+    w.advance(5);
+    let look = w.tick().await.watch.unwrap();
+    assert_eq!(look["round"]["episode"], "memguard:unread", "{look}");
+    w.app.watch_report("the owner's to give", None).await.unwrap();
+    for _ in 0..13 {
+        w.advance(5);
+        let look = w.tick().await.watch.unwrap();
+        assert_eq!(look["round"], json!(null), "no round again: {look}");
+    }
+    let d = w.doctor().await;
+    assert!(d["findings"].as_array().unwrap().iter().any(|f| f["key"] == "memguard:unread"), "{d}");
+    let unresolved = d["unresolved"].as_array().unwrap();
+    assert!(unresolved.iter().any(|u| u["key"] == "memguard:unread" && u["rounds"] == 1), "{d}");
+}
+
 #[tokio::test]
 async fn a_host_with_no_log_program_says_nothing_of_the_guard() {
     let w = World::new();

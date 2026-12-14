@@ -105,12 +105,15 @@ pub const KILL_SHOWN: i64 = 3_600_000;
 /// that ran then and run still.
 pub fn findings(kills: &[Kill], unread_why: Option<&str>, queue: &crate::heavy::Queue, f: &mut Vec<Found>) {
     if let Some(why) = unread_why {
-        f.push(Found::new(
-            "memguard:unread".into(),
-            format!("{}; reds name no kill of it while this lasts", unread(why)),
-            "access to the host's log is the owner's to give (a user in admin reads it); factorium does not get \
-             round it. This clears at the first read that goes well",
-        ));
+        f.push(Found {
+            owner: true,
+            ..Found::new(
+                "memguard:unread".into(),
+                format!("{}; reds name no kill of it while this lasts", unread(why)),
+                "access to the host's log is the owner's to give (a user in admin reads it); factorium does not get \
+                 round it. This clears at the first read that goes well",
+            )
+        });
     }
     for p in processes(kills) {
         let ran = queue.running().filter(|e| e.started_at.is_some_and(|t| t <= p.last.at));

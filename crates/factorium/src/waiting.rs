@@ -77,6 +77,7 @@ impl App {
                         .into(),
                     heard,
                     quiet: false,
+                    owner: false,
                 });
             } else if ordinary_wait {
                 ordinary.push(Found {
@@ -87,6 +88,7 @@ impl App {
                         .into(),
                     heard,
                     quiet: false,
+                    owner: false,
                 });
             }
         }
