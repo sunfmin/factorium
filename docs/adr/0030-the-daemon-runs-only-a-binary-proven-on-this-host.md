@@ -17,7 +17,7 @@ event an older daemon cannot read.
   on its lock; a tick only starts it, beside the ticks, and swaps once it
   passed. A cut proves its install right after it; one that fails is a
   failed cut, and the old binary runs on.
-- Work beside the ticks a restart waits for (a line move, the upgrade, a send) holds the swap. Held past `swap_hold_max`, none starts; what runs ends, and the daemon swaps. Doctor names a held swap (`daemon:swap-held:<version>`), its versions and what holds it.
+- Work beside the ticks a restart waits for (a line move, the upgrade, a send) holds the swap. Held past `swap_hold_max`, none starts; what runs ends, and the daemon swaps. A cut holding it holds no landing: it may wait on a remote runner. Doctor names a held swap (`daemon:swap-held:<version>`), its versions and what holds it.
 - A daemon of an older version whose store holds a newer event fails its ticks; a failed tick still starts that proof and swaps once it passed.
 - A tracker a newer version built is left to it: the daemon's ticks fail `newer_version` until it swaps. Once nothing takes over (the link's proof failed, or the daemon went back from it), the daemon rebuilds the tracker as its own version.
 - Which host installs: a host one of whose checkouts declares the cut of the daemon's own formula (its base, as last fetched, names it in `[cut]`) installs it at that cut, and only then.

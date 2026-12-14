@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use factorium_domain::checkout::Checkout;
+use factorium_domain::daemon::{Daemons, daemon_id};
 use factorium_domain::heavy::Queue;
 use factorium_domain::idle::{Idle, Idles, Run, idle_id};
 use factorium_domain::issue::{self, IssueRef, Status};
@@ -94,7 +95,10 @@ impl App {
         view: Option<&mut Value>,
     ) -> Answer<Vec<Found>> {
         let now = self.now();
-        let stalls = Stalls { queue, settings: s, now };
+        // A swap held past its bound, by no cut: the daemon drains, and stacks no landing on purpose.
+        let held = self.state::<Daemons>(daemon_id()).await?.held;
+        let drain = held.as_ref().filter(|h| h.holds_landings);
+        let stalls = Stalls { queue, settings: s, now, drain };
         let mut moves = Vec::new();
         let mut lines = BTreeMap::new();
         let (mut idle, mut promoted, mut holds, mut mutants, mut moving) =
@@ -164,7 +168,11 @@ impl App {
                     Some((_, stack)) => stacked(stack, w.worker, queue),
                     None => stacked(&self.state::<Stacks>(stack_id(&w.checkout)).await?, w.worker, queue),
                 };
-                landing.push(json!({ "worker": w.worker, "issue": issue, "place": place, "of": same.count(), "urgent": urgent, "stack": stack }));
+                let mut row = json!({ "worker": w.worker, "issue": issue, "place": place, "of": same.count(), "urgent": urgent, "stack": stack });
+                if let Some(swap) = drain.filter(|_| row["stack"].is_null()) {
+                    row["held"] = json!(swap.drain());
+                }
+                landing.push(row);
             }
         }
         if let Some(v) = view {

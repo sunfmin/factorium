@@ -532,7 +532,7 @@ async fn check_snapshots(w: &World) {
 /// stall bound of 10, the heavy queue, under rules 0.2.0, holding `entries`.
 fn landing_beside(entries: Vec<Entry>) -> Vec<String> {
     let queue = Queue { entries, rules: "0.2.0".into(), ..Queue::default() };
-    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000 };
+    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, drain: None };
     let landing = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None);
     stalls.queue().into_iter().chain(landing).map(|f| f.key).collect()
 }
@@ -577,11 +577,28 @@ fn a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept() {
     let what = |why: &str| {
         let held = vec![HeldFrom { at: 0, kind: Held::Cpu, why: why.into() }];
         let queue = Queue { entries: vec![Entry { held, ..Entry::default() }], ..Queue::default() };
-        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000 };
+        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, drain: None };
         stalls.queue().expect("nothing runs for 11 min").what
     };
     let held = what("cpu: 99% busy");
     assert!(held.ends_with(", held: cpu: 99% busy"), "{held}");
     let unsaid = what("");
     assert!(!unsaid.contains("held:"), "{unsaid}");
+}
+
+/// While the daemon drains for a held swap, it stacks no landing on purpose:
+/// one waiting past the stall bound is named held by the swap, quiet, so the watch is not
+/// sent to fix a tick that works; the swap's own finding raises the round once it is held too long.
+#[test]
+fn a_landing_not_stacked_while_the_daemon_drains_for_a_swap_is_named_held_and_quiet() {
+    use factorium_domain::daemon::HeldSwap;
+    let queue = Queue { rules: "0.2.0".into(), ..Queue::default() };
+    let by = vec!["the cut of hoist".into()];
+    let swap = HeldSwap { runs: "0.1.345".into(), links: "0.1.347".into(), since: 0, by, holds_landings: true };
+    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 16 * 60_000, drain: Some(&swap) };
+    let found = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None).expect("it waits past the stall bound");
+    assert_eq!(found.key, "landing:w");
+    assert!(found.quiet, "a hold on purpose starts no round: {found:?}");
+    assert!(found.what.contains("the daemon drains for its swap to factorium 0.1.347"), "{}", found.what);
+    assert!(found.fix.contains("daemon:swap-held:0.1.347"), "{}", found.fix);
 }

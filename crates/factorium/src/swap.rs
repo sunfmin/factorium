@@ -98,6 +98,7 @@ impl crate::App {
     pub(crate) async fn swap_now(&self, settings: &Settings) -> crate::Answer<Option<PathBuf>> {
         let link = self.swapped(false);
         let by = link.as_ref().map(|_| self.restart_holders()).unwrap_or_default();
+        let cut = self.cut_holds();
         let to = link.as_ref().filter(|_| !by.is_empty()).and_then(|l| l.canonicalize().ok());
         let now = self.now();
         let held = {
@@ -108,8 +109,16 @@ impl crate::App {
                 (None, _) => None,
             };
             m.draining = m.held_swap.as_ref().is_some_and(|(_, since)| now - since >= settings.ms(Time::SwapHoldMax));
+            m.holds_landings = m.draining && !cut;
             let runs = m.running.as_ref().map(|(me, _)| version_of(me)).unwrap_or_default();
-            m.held_swap.as_ref().map(|(to, since)| HeldSwap { runs, links: version_of(to), since: *since, by })
+            let holds_landings = m.holds_landings;
+            m.held_swap.as_ref().map(|(to, since)| HeldSwap {
+                runs,
+                links: version_of(to),
+                since: *since,
+                by,
+                holds_landings,
+            })
         };
         let link = link.filter(|_| held.is_none());
         self.submit::<NoteSwapHeld>(held).await?;
@@ -121,6 +130,11 @@ impl crate::App {
     /// the owner's chat), and lets what runs end.
     pub(crate) fn draining(&self) -> bool {
         self.memory.lock().unwrap().draining
+    }
+
+    /// Whether, draining, it stacks no landing: no cut holds the swap ([`HeldSwap::holds_landings`]).
+    pub(crate) fn holds_landings(&self) -> bool {
+        self.memory.lock().unwrap().holds_landings
     }
 
     /// Catches the tracker up with the log, for the daemon. One a newer

@@ -566,6 +566,11 @@ async fn a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_o
         assert_eq!(w.tick_alone().await.restart, None, "the promotion runs on");
     }
     assert!(!g.join("started").exists(), "#2's landing is not stacked while the swap drains");
+    // Doctor names why it is not stacked.
+    let doctor = w.doctor().await;
+    let row = doctor["landing"].as_array().unwrap().iter().find(|l| l["stack"].is_null()).expect("#2 waits");
+    let held = row["held"].as_str().unwrap_or_default();
+    assert!(held.contains("the daemon drains for its swap to factorium 0.1.0"), "{row}");
     assert_eq!(queued_of_web(&w).await, ["slow gate of web"], "no move starts beside the promotion");
     assert_eq!(w.recorded("Promoted"), 0, "the promotion is not cut off");
     std::fs::write(dir.join("release"), "").unwrap();
@@ -583,6 +588,51 @@ async fn a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_o
     assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
     assert_eq!(w.recorded("Promoted"), 1, "the promotion ended and was recorded before the swap");
     assert!(!g.join("started").exists(), "no landing started meanwhile");
+}
+
+/// A swap held past `swap_hold_max` by a cut (on 2026-12-14, cuts waited on GitHub's macOS
+/// runners for 20 min and more) does not hold the landings: they stack and land on, as the swap
+/// cannot come before the cut ends anyway. Once the cut ended, the daemon swaps.
+#[tokio::test]
+async fn a_swap_held_by_a_cut_past_its_bound_still_stacks_landings() {
+    let w = World::new();
+    let link = w.running_as(&w.app, "factorium");
+    w.app.settings_set(Some("swap_hold_max"), Some(60)).await.unwrap();
+    let dir = w.dir.join("long");
+    declares(&w, &dir, "[gate]\nfast = \"true\"\nslow = \"true\"\n\n[cut]\nsteps = [\"{long}\"]\n").await;
+    lands_alone(&w).await;
+    w.ticks_to(&dir.join("started")).await;
+    w.links_newer("factorium", crate::fixture::OPENS);
+    crate::fixture::bounded("doctor names the swap held by the cut", async {
+        loop {
+            assert_eq!(w.tick_alone().await.restart, None, "the cut runs: the swap waits");
+            if let Some(f) = w.finding("daemon:swap-held:0.1.0").await {
+                break assert!(f["what"].as_str().unwrap().contains("the cut of web"), "{f}");
+            }
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await;
+    // Past the bound: the daemon drains, but the cut holds the swap.
+    w.advance(2);
+    assert_eq!(w.tick_alone().await.restart, None);
+    done_while_it_runs(&w, 2, &["b"]).await;
+    let landed = land_while_it_runs(&w, 1).await;
+    assert_eq!(landed[0]["landed"], "web#2", "a landing stacks and lands while the cut holds the swap");
+    let doctor = w.doctor().await;
+    assert!(doctor["landing"].as_array().unwrap().iter().all(|l| l.get("held").is_none()), "{doctor}");
+    assert_eq!(w.recorded("CutMade"), 0, "the cut runs on");
+    std::fs::write(dir.join("release"), "").unwrap();
+    let swapped = crate::fixture::bounded("once the cut ended, the daemon swaps", async {
+        loop {
+            crate::fixture::bounded("its finish ends", w.app.held_ended()).await;
+            if let Some(restart) = w.tick_alone().await.restart {
+                return restart;
+            }
+        }
+    })
+    .await;
+    assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
 }
 
 /// A landing holds the swap through two versions of the link. Each proven version gets

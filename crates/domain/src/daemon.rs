@@ -58,6 +58,24 @@ pub struct HeldSwap {
     pub since: i64,
     /// What holds it, as the last tick saw it.
     pub by: Vec<String>,
+    /// Held past `swap_hold_max`, the daemon drains, and no cut holds it: it stacks no landing
+    /// until it swapped. While a cut holds it (a release may wait on a remote runner), landings
+    /// stack on, as the swap cannot come before the cut ends anyway.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub holds_landings: bool,
+}
+
+impl HeldSwap {
+    /// Why a landing is not stacked while the daemon drains for this swap.
+    pub fn drain(&self) -> String {
+        format!(
+            "the daemon drains for its swap to factorium {}, held since {}: it stacks no landing until what \
+             holds the swap ({}) ended and it swapped",
+            self.links,
+            crate::when::utc(self.since),
+            self.by.join(", ")
+        )
+    }
 }
 
 /// The daemon's last try to install the newest version of its own formula
@@ -526,7 +544,8 @@ impl Seen {
                 ),
                 format!(
                     "held past `swap_hold_max` ({} s), the daemon starts no new line move, upgrade, notice or chat \
-                     listing until what holds it ended, and swaps; none running is ended. Held past twice that, find \
+                     listing, nor stacks a landing while no cut holds it, until what holds it ended, and swaps; none \
+                     running is ended. Held past twice that, find \
                      why what it names does not end (its gate's log, doctor's heavy queue)",
                     bound / 1000
                 ),

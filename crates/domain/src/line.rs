@@ -727,6 +727,8 @@ pub struct Stalls<'a> {
     pub queue: &'a Queue,
     pub settings: &'a Settings,
     pub now: i64,
+    /// The swap the daemon drains for, which holds the landings ([`crate::daemon::HeldSwap::holds_landings`]).
+    pub drain: Option<&'a crate::daemon::HeldSwap>,
 }
 
 fn min(ms: i64) -> i64 {
@@ -790,14 +792,29 @@ impl Stalls<'_> {
         if held || now - moved <= stall || q.asked(checkout, LineJob::Gate(Kind::Fast)) {
             return None;
         }
+        let what = format!(
+            "{checkout}#{number} has waited {} min to land, no fast gate of {checkout} runs or waits in the heavy \
+             queue, and its line has not moved for {} min",
+            min(now - since),
+            min(now - moved)
+        );
+        // Held on purpose: the ticks work, and the swap's own finding raises a round if it holds too long.
+        if let Some(swap) = self.drain {
+            let mut found = Found::new(
+                format!("landing:{id}"),
+                format!("{what}: {}", swap.drain()),
+                format!(
+                    "nothing to fix in the ticks: once the daemon swapped, the next tick gates the landing; if the \
+                     swap does not come, follow `daemon:swap-held:{}`",
+                    swap.links
+                ),
+            );
+            found.quiet = true;
+            return Some(found);
+        }
         Some(Found::new(
             format!("landing:{id}"),
-            format!(
-                "{checkout}#{number} has waited {} min to land, no fast gate of {checkout} runs or waits in the heavy \
-                 queue, and its line has not moved for {} min",
-                min(now - since),
-                min(now - moved)
-            ),
+            what,
             "a tick asks for the landing's gate: read in daemon.log whether the daemon ticks and what its ticks say \
              of this checkout, and fix what stops them; the next tick gates the landing",
         ))

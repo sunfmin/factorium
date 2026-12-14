@@ -317,6 +317,8 @@ struct Memory {
     held_swap: Option<(PathBuf, i64)>,
     /// Whether that swap was held past `swap_hold_max`: no new work a restart waits for starts.
     draining: bool,
+    /// Draining with no cut holding the swap: no landing is stacked.
+    holds_landings: bool,
     /// The newest installs of a cut's formula this process ran ([`gate::Installed`]): a gate red
     /// on one of their programs missing as it ran is run again.
     installs: std::collections::VecDeque<gate::Installed>,
