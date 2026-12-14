@@ -1,0 +1,34 @@
+{
+  "tree": "3c2cdb2abb59ddc02b4fac45e6f2f9dacafbb31f+d1fba762150c532c",
+  "picker": "agy:0f095de8-48db-4474-8d55-b20fc3721e11:default",
+  "author": "codex:84f2a620-7a67-5b69-a66d-bbd96c2cd69c:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/watch.rs:64:9: replace Episode::max -> u32 with 1",
+        "why": "The new test only covers an owner episode after one round, so collapsing Episode::max to 1 survives unless tests assert non-owner episodes still get rounds_max rounds.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:57:53: replace && with || in Watch::unresolved",
+        "why": "Makes any ended non-running episode unresolved regardless of its round cap, which survives unless a test checks unresolved excludes an ended episode with rounds left.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:73:28: replace - with + in Episode::due",
+        "why": "Unexercised by the owner-only new test and identical to subtraction when e.at is 0, surviving unless a multi-round test checks cooldown timing before e.at + again.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:73:59: replace < with > in Episode::due",
+        "why": "Still blocks a second round on the owner episode (1 > 1 is false) while leaving unresolved intact, surviving unless a test verifies a non-owner episode starts a second round.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 26
+}
