@@ -1,6 +1,6 @@
 [package]
 name = "factorium"
-description = "Runs AI coding agents on one machine while nobody watches"
+description = "Runs coding agents unattended on one machine, from filed issue to landed change"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
