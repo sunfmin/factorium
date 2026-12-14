@@ -121,6 +121,21 @@ stdin = """
 {"scratch": "truefit-moved-worktree"}
 """
 
+# A worktree a job left changes in: removed with them kept, refused, and it
+# stays (a worker's); removed with them discarded, it goes (a line's work dir).
+[[standin.case]]
+name = "dirty-worktree"
+stdin = """
+{"scratch": "truefit-dirty-worktree"}
+{"backend": "worktree", "args": ["{scratch}", "truefit-dirty-worktree", "truefit-dirty-worktree", "{sha}", "truefit"], "keep": {"worktree": "/ok"}}
+{"run": ["sh", "-c", "echo left > \"$0/stray\"", "{worktree}"]}
+{"backend": "remove", "args": ["{worktree}"]}
+{"backend": "listed_worktree", "args": ["{worktree}"]}
+{"backend": "discard", "args": ["{worktree}"]}
+{"backend": "listed_worktree", "args": ["{worktree}"]}
+{"scratch": "truefit-dirty-worktree"}
+"""
+
 # A terminal the backend will not type at: the real one closed first.
 [[standin.case]]
 name = "send-refused"
