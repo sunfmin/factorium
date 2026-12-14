@@ -11,8 +11,9 @@ use serde_json::{Value, json};
 
 use super::{During, FakeHost, StandIn};
 
-/// rolesmith as factorium runs it, `doctor --project <dir> --json` and
-/// `tool install --project <dir> --json`, answering as rolesmith does: a
+/// rolesmith as factorium runs it, `doctor --project <dir> --json`,
+/// `tool install --project <dir> --json`, `source update --json` and
+/// `sync --global --json`, answering as rolesmith does: a
 /// directory without `rolesmith.toml` is refused; else each thing its roles
 /// lack, an install giving the programs it can.
 #[derive(Default)]
@@ -24,6 +25,8 @@ pub struct FakeRolesmith {
     /// Each project's directory → what its roles lack, as `doctor` lists
     /// each under `error.missing` (`kind`, `name`, `reason`, `fix`).
     pub lacks: BTreeMap<String, Vec<Value>>,
+    /// A `sync --global` that refuses with this message, as rolesmith does (exit 1).
+    pub global_refused: Option<String>,
     /// Installs refuse while set ([`FakeRolesmith::fault`]).
     install_refused: bool,
 }
@@ -67,6 +70,16 @@ impl FakeRolesmith {
             }
             Said { ok: false, out: json!({ "error": error }).to_string(), err: format!("rolesmith: {message}\n") }
         };
+        match args {
+            ["source", "update", "--json"] => return ok_json(json!({ "updated": [] })),
+            ["sync", "--global", "--json"] => {
+                return match &self.global_refused {
+                    Some(message) => refused(message.clone(), None),
+                    None => ok_json(json!({ "global": { "adopted": [], "file": "AGENTS.md" }, "tools": [] })),
+                };
+            }
+            _ => {}
+        }
         let (verb, dir) = match args {
             ["doctor", "--project", dir, "--json"] => ("doctor", *dir),
             ["tool", "install", "--project", dir, "--json"] => ("install", *dir),
@@ -84,10 +97,10 @@ impl FakeRolesmith {
             return refused(message, None);
         }
         let lacks = self.lacks.entry(dir.into()).or_default();
-        let ok = |out: Value| Said { ok: true, out: out.to_string(), err: String::new() };
+
         match verb {
             "doctor" if lacks.is_empty() => {
-                ok(json!({ "entries": [], "host": null, "programs": [], "project": dir, "roles": [] }))
+                ok_json(json!({ "entries": [], "host": null, "programs": [], "project": dir, "roles": [] }))
             }
             "doctor" => refused(
                 format!("the project lacks {} thing(s), on this machine:", lacks.len()),
@@ -105,10 +118,15 @@ impl FakeRolesmith {
                 }
                 let tools: Vec<Value> =
                     installed.iter().map(|n| json!({ "name": n, "method": "script", "formula": null })).collect();
-                ok(json!({ "host": null, "project": dir, "roles": [], "tools": tools }))
+                ok_json(json!({ "host": null, "project": dir, "roles": [], "tools": tools }))
             }
         }
     }
+}
+
+/// A call rolesmith answered, printing `out`.
+fn ok_json(out: Value) -> Said {
+    Said { ok: true, out: out.to_string(), err: String::new() }
 }
 
 impl StandIn for Mutex<FakeRolesmith> {

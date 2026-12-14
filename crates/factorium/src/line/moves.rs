@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::{
-    Promoting, PromotionPush,
+    Promoting, PromotionPush, Synced,
     cut::{Cutting, Finishing},
 };
 use crate::beside::{Task, Work};
@@ -110,8 +110,8 @@ pub(super) enum Record {
     Mutants { tip: String, base: String, answer: Option<ListingAnswer> },
     Gate(Box<Promoting>, Done),
     Red(line::Promotion, Value),
-    Pushed(line::Promotion, Option<Loads>),
-    Cut(line::Cut, Result<(String, Option<String>), String>),
+    Pushed(line::Promotion, Option<Loads>, Synced),
+    Cut(line::Cut, Result<(String, Option<String>), String>, Synced),
     Filed(line::Await, Value),
 }
 
@@ -134,8 +134,8 @@ impl Record {
                 app.submit::<line::Promote>(p.clone()).await?;
                 did.clone()
             }
-            Self::Pushed(p, load) => app.record_push(p.clone(), *load).await?,
-            Self::Cut(cut, made) => app.cut_recorded(cut.clone(), made.clone()).await?,
+            Self::Pushed(p, load, synced) => app.record_push(p.clone(), *load, synced.clone()).await?,
+            Self::Cut(cut, made, synced) => app.cut_recorded(cut.clone(), made.clone(), synced.clone()).await?,
             Self::Filed(issue, did) => {
                 app.submit::<line::AwaitMutants>(issue.clone()).await?;
                 did.clone()
