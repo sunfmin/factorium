@@ -505,6 +505,34 @@ async fn a_cut_whose_version_the_lock_holder_installs_is_made() {
     assert!(t.lines.iter().all(|l| l["failed"].is_null()), "no CutFailed: {:?}", t.lines);
 }
 
+/// Seen 2026-12-14 on slimfit: another cut tagged v0.1.201 of slimfit while v0.1.200's ran,
+/// and Homebrew installed it first. A cut whose install finds a newer version installed, one
+/// origin holds the tag of, is superseded: recorded made, no failure and no finding.
+#[tokio::test]
+async fn a_cut_whose_install_finds_a_newer_cut_installed_is_superseded_not_failed() {
+    let w = World::new();
+    let remote = w.dir.join("remotes/web.git");
+    {
+        let mut brew = w.host.programs.brew.lock().unwrap();
+        brew.installed.insert("web".into(), "0.0.9".into());
+        // The first `brew update` sees the tap as it was; by the next, another cut tagged v0.1.1.
+        brew.behind = 1;
+        brew.during = Some(Box::new(move || {
+            let tagged =
+                std::process::Command::new("git").arg("-C").arg(&remote).args(["tag", "v0.1.1", "main"]).status();
+            assert!(tagged.unwrap().success());
+        }));
+    }
+    let t = cut_after(&w, &[2]).await;
+    let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
+    assert_eq!(
+        (&cut["version"], &cut["failed"], &cut["superseded"]),
+        (&json!("v0.1.0"), &json!(null), &json!("v0.1.1"))
+    );
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.1");
+    assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
+}
+
 /// Its tag pushed, the cut's install is refused by brew (truefit's brew
 /// fault `upgrade-refused`): the cut fails at once with brew's words, not
 /// waited for as a lock, and is a finding; its tag stays on origin, and once

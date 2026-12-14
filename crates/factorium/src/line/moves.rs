@@ -307,6 +307,10 @@ impl Ticket {
                     return Ok(Stage::Wait("the repo declares no cut".into()));
                 };
                 let here = self.here.insert(here);
+                // A version already tagged takes no steps: it is only finished.
+                if cut.tagged.is_some() {
+                    return app.cut_ran(c, here, cut, Vec::new());
+                }
                 let (job, key) = cut.job(c, bound_at, here);
                 let turn = if self.waited { Turn::Wait } else { Turn::Beside { key: Some(key), yields: false } };
                 match app.heavy(job, turn, settings).await? {

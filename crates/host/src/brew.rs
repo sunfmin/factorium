@@ -22,6 +22,14 @@ const KEEP_KEG: [(&str, &str); 1] = [("HOMEBREW_NO_INSTALL_CLEANUP", "1")];
 /// Homebrew, reached through the programs the host runs.
 pub struct Brew<'a>(pub &'a dyn Host);
 
+/// How an upgrade to a version ended: Homebrew has it, brew having printed this; or Homebrew
+/// has this newer version (a tag such as `v0.1.2`) in its place.
+#[derive(Debug, PartialEq)]
+pub enum Upgraded {
+    To(String),
+    Newer(String),
+}
+
 /// One install step, after the taps have been updated.
 pub enum Action {
     Install,
@@ -49,11 +57,12 @@ impl Brew<'_> {
     }
 
     /// Installs or upgrades `formula` to `version` (a tag such as `v0.1.1`);
-    /// answers what brew printed, or why Homebrew has not that version, or
-    /// does not link it, once done. Another brew holding the formula's lock
-    /// is waited for: once it frees, the version installed is what counts,
-    /// whoever installed it.
-    pub fn upgrade(&self, formula: &str, version: &str) -> Result<String, String> {
+    /// answers what brew printed, or the newer version Homebrew has in its
+    /// place (another cut's, installed first: nothing waits for an older one),
+    /// or why Homebrew has not that version, or does not link it, once done.
+    /// Another brew holding the formula's lock is waited for: once it frees,
+    /// the version installed is what counts, whoever installed it.
+    pub fn upgrade(&self, formula: &str, version: &str) -> Result<Upgraded, String> {
         let upgrade = || {
             let _ = self.brew(&["update", "--quiet"]);
             self.install_newest(formula)
@@ -78,7 +87,10 @@ impl Brew<'_> {
                 }
             };
             if self.has(formula, version) {
-                return self.linked(formula, version).map(|()| said);
+                return self.linked(formula, version).map(|()| Upgraded::To(said));
+            }
+            if let Some(newer) = newer(&self.listed(formula), version) {
+                return Ok(Upgraded::Newer(newer));
             }
         }
         match locked {
@@ -289,6 +301,14 @@ fn numbers(version: &str) -> Vec<u64> {
 fn names(listed: &str, version: &str) -> bool {
     let want = version.strip_prefix('v').unwrap_or(version);
     listed.split_whitespace().skip(1).any(|v| v == want)
+}
+
+/// The newest version `brew list --versions` output names past `version` (its leading v
+/// aside), as a tag.
+fn newer(listed: &str, version: &str) -> Option<String> {
+    let mine = numbers(version);
+    let newest = listed.split_whitespace().skip(1).max_by_key(|v| numbers(v))?;
+    (numbers(newest) > mine).then(|| format!("v{newest}"))
 }
 
 /// Why a cut's install failed: Homebrew still has another version.

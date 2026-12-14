@@ -10,6 +10,7 @@ use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use serde_json::{Value, json};
 
+use factorium_host::brew::Upgraded;
 use factorium_host::{Git, Host, Ran, Rolesmith};
 
 use super::{Record, Stage, Synced};
@@ -31,18 +32,22 @@ pub(crate) struct Finishing {
 }
 
 /// How a cut's finish ended: made at the tagged commit, its formula installed (if any), or failed
-/// why; the keg its install left, if it left one; and how the global sync after an install ended.
+/// why; the keg its install left, if it left one; how the global sync after an install ended;
+/// and the newer version, another cut's, its install found installed in its place.
 #[derive(Clone)]
 pub(crate) struct Finished {
     made: Result<(String, Option<String>), String>,
     keg: Option<PathBuf>,
     synced: Synced,
+    superseded: Option<String>,
 }
 
 /// The finish of the cut of `version`, at `tagged`, of the checkout `git`: the tag pushed, then
 /// `formula` installed, if it declares one, and its binary proven by `prove` if it is a
-/// factorium's, else the kegs before it pruned, as nothing will link back to them. Blocks: run
-/// beside the ticks, it borrows nothing of the app.
+/// factorium's, else the kegs before it pruned, as nothing will link back to them. An install
+/// that finds a newer version in its place, one origin holds the tag of, is superseded: made,
+/// that version proven by its own cut. Blocks: run beside the ticks, it borrows
+/// nothing of the app.
 fn finish(
     host: &dyn Host,
     git: &Git,
@@ -50,18 +55,30 @@ fn finish(
     formula: Option<String>,
     prove: impl Fn(&Path) -> Result<(), String>,
 ) -> Finished {
+    let ended = |made, keg| Finished { made, keg, synced: None, superseded: None };
     if let Err(e) = git.tag_pushed(version, &tagged) {
-        return Finished { made: Err(format!("tagging failed: {e}")), keg: None, synced: None };
+        return ended(Err(format!("tagging failed: {e}")), None);
     }
-    let Some(formula) = formula else { return Finished { made: Ok((tagged, None)), keg: None, synced: None } };
+    let Some(formula) = formula else { return ended(Ok((tagged, None)), None) };
     // The daemon's own formula: it sees the new link once the tick that records the cut ends.
     let up = host.brew().upgrade(&formula, version);
     let keg = host.brew().keg(&formula, version);
-    if let Err(e) = up {
-        return Finished { made: Err(format!("installing {formula} failed: {e}")), keg, synced: None };
-    }
+    let newer = match up {
+        Err(e) => return ended(Err(format!("installing {formula} failed: {e}")), keg),
+        Ok(Upgraded::To(_)) => None,
+        Ok(Upgraded::Newer(newer)) => match git.origin_tag(&newer) {
+            Ok(Some(_)) => Some(newer),
+            said => {
+                let why =
+                    said.err().map_or_else(|| "origin has no tag of it".into(), |e| format!("reading its tag: {e}"));
+                let why = format!("installing {formula} failed: Homebrew has {newer} in place of {version}, but {why}");
+                return ended(Err(why), keg);
+            }
+        },
+    };
     // Proven on its keg's binary, whatever the link names, as a refused one is linked back.
     let made = match keg.as_ref().map(|k| k.join("bin/factorium")).filter(|b| b.is_file()) {
+        _ if newer.is_some() => Ok(()),
         Some(bin) => prove(&bin).map_err(|e| format!("installed {formula}, but {e}")),
         None => {
             if let Err(e) = keg.as_deref().map_or(Ok(()), |k| host.brew().prune(k)) {
@@ -73,15 +90,17 @@ fn finish(
     // The tap brew's clone holds moved with the install: its agent tools reach this host's global
     // file, whether or not the binary proves.
     let synced = Some(Rolesmith(host.programs()).sync_global());
-    Finished { made: made.map(|()| (tagged, Some(formula))), keg, synced }
+    Finished { made: made.map(|()| (tagged, Some(formula))), keg, synced, superseded: newer }
 }
 
-/// A cut takes one turn for all its steps in the flight's work dir.
+/// A cut takes one turn for all its steps in the flight's work dir; one of a base a version is
+/// already tagged on, or past, takes none and finishes that version at its tagged commit.
 pub(super) struct Cutting {
     version: String,
     base: String,
     steps: Vec<String>,
     limit: u64,
+    pub(super) tagged: Option<String>,
 }
 
 impl Cutting {
@@ -98,30 +117,45 @@ impl App {
         let declared = crate::declared_at(&git, &base)?;
         let Some(cut) = declared.cut else { return Ok(None) };
         // Origin's version tags as the lines' fetch left them: no network in the tick.
-        let version = next_version(git.version_tags().map_err(fail("git"))?.first().map(String::as_str));
+        let tags = git.version_tags().map_err(fail("git"))?;
+        let last = tags.first().map(|v| (v, git.sha(&format!("refs/tags/{v}^{{commit}}"))));
+        // A version tagged on the base, or past it (another cut's), holds it: it is
+        // finished, not cut again as a version older than that one.
+        let (version, tagged) = match last {
+            Some((v, Ok(at))) if git.is_ancestor(&base, &at) => (v.clone(), Some(at)),
+            _ => (next_version(tags.first().map(String::as_str)), None),
+        };
         let short = &base[..base.len().min(7)];
         let about = format!(
             "factorium's cut of {} {version} from its base {short}: its steps, then the tag and the install.",
             c.name
         );
         let here = self.work_dir(c, LineDir::Cut, backend, &format!("{} {version}", c.name), &about, &base)?;
-        Ok(Some((here, Cutting { version, base, steps: cut.steps, limit: cut.limit })))
+        Ok(Some((here, Cutting { version, base, steps: cut.steps, limit: cut.limit, tagged })))
     }
 
     /// Once the steps pass, tag and install. Every failure is recorded the same way.
     pub(super) fn cut_ran(&self, c: &Checkout, here: &Git, cutting: Cutting, rans: Vec<Ran>) -> Answer<Stage> {
-        let Cutting { version, base, steps, .. } = cutting;
+        let Cutting { version, base, steps, tagged, .. } = cutting;
         let formula = crate::declared_at(here, &base)?.cut.and_then(|cut| cut.formula);
         let in_step = rans.last().is_some_and(|r| !r.ok);
         let (checkout, commit) = (c.name.clone(), base.clone());
-        let cut = line::Cut { checkout, version: version.clone(), commit, base: Some(base), failed: None, in_step };
+        let cut = line::Cut {
+            checkout,
+            version: version.clone(),
+            commit,
+            base: Some(base),
+            failed: None,
+            in_step,
+            superseded: None,
+        };
         // Each step after the queue, in turn; the first that fails is why the
         // cut failed, and every way it fails is recorded the one way.
         if let Some(ran) = rans.last().filter(|r| !r.ok) {
             let why = format!("step `{}` failed:\n{}", steps[rans.len() - 1], ran.tail);
             return Ok(Stage::Record(Record::Cut(cut, Err(why), None)));
         }
-        let tagged = match here.sha("HEAD") {
+        let tagged = match tagged.map_or_else(|| here.sha("HEAD"), Ok) {
             Ok(tagged) => tagged,
             Err(e) => return Ok(Stage::Record(Record::Cut(cut, Err(format!("tagging failed: {e}")), None))),
         };
@@ -135,12 +169,13 @@ impl App {
 
     pub(super) async fn cut_finished(&self, f: Finishing) -> Record {
         let Finishing { cut, install, end } = f;
-        let panicked = |e| Finished { made: Err(format!("its finish panicked: {e}")), keg: None, synced: None };
+        let panicked =
+            |e| Finished { made: Err(format!("its finish panicked: {e}")), keg: None, synced: None, superseded: None };
         let finished = end.result().await.unwrap_or_else(panicked);
         if let Some((formula, from)) = install {
             self.install_ended(&formula, from, finished.keg.as_deref());
         }
-        Record::Cut(cut, finished.made, finished.synced)
+        Record::Cut(line::Cut { superseded: finished.superseded, ..cut }, finished.made, finished.synced)
     }
 
     /// Records `cut` made at the tagged commit, its formula installed (if it declares one), or
@@ -158,7 +193,9 @@ impl App {
         let mut did = match made {
             Ok((tagged, installed)) => {
                 cut.commit = tagged;
-                json!({ "cut": cut.checkout, "version": cut.version, "commit": cut.commit, "installed": installed })
+                let (checkout, version, commit, superseded) =
+                    (&cut.checkout, &cut.version, &cut.commit, &cut.superseded);
+                json!({ "cut": checkout, "version": version, "commit": commit, "installed": installed, "superseded": superseded })
             }
             Err(why) => {
                 cut.failed = Some(why.clone());
@@ -221,6 +258,7 @@ impl App {
             base: None,
             failed: None,
             in_step: false,
+            superseded: None,
         };
         self.submit::<line::RecordCut>(record).await?;
         Ok(Some(
