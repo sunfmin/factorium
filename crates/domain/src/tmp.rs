@@ -112,7 +112,7 @@ pub fn maker(name: &str) -> Option<u32> {
 
 /// Whether `name` is of a checkout of `listed` other than `checkout`: the longest listed name it
 /// starts with, a `-`, `.` or `_` after it (`tide-xcode-hostbuild.…` is `tide-xcode`'s). That
-/// checkout's own runs answer for it, not a run of `checkout` beside them (factorium#906).
+/// checkout's own runs answer for it, not a run of `checkout` beside them.
 pub fn of_another(name: &str, checkout: &str, listed: &[&str]) -> bool {
     let names = |c: &&&str| name.strip_prefix(**c).is_some_and(|t| t.starts_with(['-', '.', '_']));
     listed.iter().filter(names).max_by_key(|c| c.len()).is_some_and(|c| *c != checkout)
