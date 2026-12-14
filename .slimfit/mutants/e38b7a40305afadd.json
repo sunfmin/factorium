@@ -1,0 +1,16 @@
+{
+  "tree": "ad167ba580aed8f9d508859018b0269bd210fc99+3557ea5c9d8bd4a2",
+  "picker": "agy:11d57763-d247-401c-aff6-0b5a290cb678:default",
+  "author": "codex:b75d48f4-2efb-54c9-a7ad-8b7d753c741e:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/tmp.rs:100:35: replace && with || in report",
+        "why": "report's negative tests never exercise an empty or non-alphanumeric random suffix, so && -> || makes `random` always true without failing any test",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 30
+}

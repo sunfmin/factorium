@@ -153,6 +153,8 @@ fn a_report_sample_or_spindump_writes_of_any_process_is_no_runs_leftover() {
         "web.sample.txt",
         "web_2026-12-15_0227_v1ME.sample.txt",
         "x_2026-1-15_022718_v1ME.sample.txt",
+        "web_2026-12-15_022718_.sample.txt",
+        "web_2026-12-15_022718_v1-ME.sample.txt",
         ".spindump.txt",
         "web-test.Ab12Cd",
     ] {
