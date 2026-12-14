@@ -19,4 +19,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@nextest
       - run: ./checks.sh
-      - run: cargo nextest run --workspace --no-fail-fast
+      - run: |
+          . ./run-tmp.sh
+          cargo nextest run --workspace --no-fail-fast

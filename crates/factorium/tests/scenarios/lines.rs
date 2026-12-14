@@ -1,7 +1,7 @@
 //! The repo's gate on tests under src/ (docs/adr/0032) and on a crate's lines (docs/adr/0031): a
 //! target is a trend shown by `./gate.sh`, never a red, and a crate that
 //! keeps growing is a task its idle work files. Run on a copy of the repo's
-//! `gate.sh`, `checks.sh` and `lines.sh`, in a repo of one crate, with
+//! gate and idle scripts in a repo of one crate, with
 //! `cargo`, `slimfit`, `truefit`, `docfit`, the release scripts and
 //! `models/margin.sh` and its test stubbed green.
 
@@ -18,7 +18,7 @@ fn repo() -> (PathBuf, PathBuf) {
     std::fs::create_dir_all(dir.join("crates/web/src")).unwrap();
     std::fs::create_dir_all(&stubs).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for script in ["gate.sh", "checks.sh", "lines.sh"] {
+    for script in ["gate.sh", "checks.sh", "lines.sh", "slow.sh", "run-tmp.sh"] {
         std::fs::copy(root.join(script), dir.join(script)).unwrap();
     }
     std::fs::create_dir_all(dir.join("packaging")).unwrap();
@@ -27,6 +27,7 @@ fn repo() -> (PathBuf, PathBuf) {
         "stubs/cargo",
         "stubs/slimfit",
         "stubs/docfit",
+        "stubs/agent-cli",
         "packaging/release.sh",
         "packaging/release-test.sh",
         "models/margin.sh",
@@ -85,6 +86,42 @@ fn tasks(dir: &Path, stubs: &Path) -> Vec<Value> {
     let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(answer["by"], "lines.sh", "{answer}");
     answer["tasks"].as_array().unwrap().clone()
+}
+
+#[test]
+fn gates_and_idle_remove_child_process_files_on_success_and_failure() {
+    let (dir, stubs) = repo();
+    let parent = dir.join("tmp parent");
+    std::fs::create_dir(&parent).unwrap();
+    std::fs::write(parent.join("keep"), "another run").unwrap();
+    // Every gate and the idle tasks call truefit. Leave a fixture behind as a test might.
+    std::fs::write(
+        stubs.join("truefit"),
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo "truefit 0.1.44"; exit 0; fi
+echo "$TMPDIR" > used
+touch "$TMPDIR/fixture" || exit 1
+exit "$RESULT"
+"#,
+    )
+    .unwrap();
+    let config = factorium_domain::declared::read(Some(include_str!("../../../../factorium.toml"))).unwrap();
+    for line in [config.gate.fast, config.gate.slow.unwrap(), config.idle.unwrap().tasks.unwrap()] {
+        for code in [0, 7] {
+            sh(
+                &dir,
+                &stubs,
+                &format!(r#"(export TMPDIR="$PWD/tmp parent" RESULT={code}; {line}); test $? -eq {code}"#),
+            );
+            let used = std::fs::read_to_string(dir.join("used")).unwrap();
+            std::fs::remove_file(dir.join("used")).unwrap();
+            let path = Path::new(used.trim());
+            assert_eq!(path.parent().unwrap().canonicalize().unwrap(), parent.canonicalize().unwrap(), "{line}");
+            assert!(!path.exists(), "{line} left {path:?}");
+            assert_eq!(std::fs::read_to_string(parent.join("keep")).unwrap(), "another run");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -18,16 +18,7 @@ case "$(command -v cargo 2>/dev/null || true)" in
 esac
 export PATH
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/factorium-checks.XXXXXX")
-pids=""
-cleanup() { rm -rf "$tmp"; }
-abort() {
-    for p in $pids; do kill "$p" 2>/dev/null || true; done
-    rm -rf "$tmp"
-    exit 130
-}
-trap cleanup EXIT
-trap abort INT TERM
+. ./run-tmp.sh
 
 # Each crate's source lines against its target: a trend and a source of
 # idle tasks, never a gate (docs/adr/0031-a-crate-s-line-target-is-a-trend-not-a-gate.md).
@@ -78,6 +69,7 @@ rc=0
 wait "$p1" || rc=$?
 wait "$p2" || rc=$?
 if [ -n "$p3" ]; then wait "$p3" || rc=$?; fi
+pids=""
 for i in 1 2 3; do
     if [ -s "$tmp/$i.out" ]; then cat "$tmp/$i.out"; fi
     if [ -s "$tmp/$i.err" ]; then cat "$tmp/$i.err" >&2; fi
