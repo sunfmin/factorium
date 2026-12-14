@@ -241,6 +241,36 @@ async fn a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_findin
     assert!(!doctor.contains("cutting v0.1.0 failed"), "no finding: {doctor}");
 }
 
+/// Seen 2026-12-15 on wxread: another cut's dispatch of v0.1.50 cancelled the tap run of this
+/// host's v0.1.49, whose step failed. A failed cut whose base a newer version is tagged on,
+/// or past, is read back as that version, installed: no retry, no new cut, no finding.
+#[tokio::test]
+async fn a_cut_failed_in_a_step_that_a_newer_cut_tagged_past_is_read_back_as_that_one() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let toml = "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"exit 7\"]\nformula = \"web\"\n";
+    w.land_by_hand("web", "factorium.toml", toml);
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let t = {
+        let wk = worker(&w.app).await;
+        w.done(&wk, "a", "x").await;
+        w.tick().await
+    };
+    let failed = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
+    assert_eq!((&failed["version"], failed["failed"].is_string()), (&json!("v0.1.0"), true), "{failed}");
+    // The other cut tags v0.1.1 on the base, and Homebrew installs it.
+    w.git(&w.dir.join("remotes/web.git"), &["tag", "v0.1.1", "main"]).unwrap();
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.1.1".into());
+    let t = w.tick().await;
+    let read = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("read back: {:?}", t.lines));
+    assert_eq!((&read["version"], &read["in_place_of"]), (&json!("v0.1.1"), &json!("v0.1.0")), "{read}");
+    w.advance(15);
+    assert!(!w.tick().await.lines.iter().any(|l| l["cut"] == "web"), "no retry: the line is cut");
+    assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
+}
+
 /// Seen 2026-11-26: a cut that ended after its version commit left that
 /// version's tag behind, fetched while origin held it; the next cut numbered
 /// past it, and its tag would not apply. Each cut numbers from origin's tags

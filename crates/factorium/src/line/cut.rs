@@ -97,20 +97,28 @@ impl Cutting {
     }
 }
 
+/// Origin's newest version tag and its commit, where that is `base` or past it; else that
+/// tag, if any. Its tags as the lines' fetch left them: no network in the tick.
+fn tagged_on(git: &Git, base: &str) -> Answer<Result<(String, String), Option<String>>> {
+    let last = git.version_tags().map_err(fail("git"))?.into_iter().next();
+    let at = last.as_ref().and_then(|v| git.sha(&format!("refs/tags/{v}^{{commit}}")).ok());
+    Ok(match (last, at) {
+        (Some(v), Some(at)) if git.is_ancestor(base, &at) => Ok((v, at)),
+        (last, _) => Err(last),
+    })
+}
+
 impl App {
     pub(super) fn cut_base(&self, c: &Checkout, backend: &str) -> Answer<Option<(Git, Cutting)>> {
         let git = self.host.git(&c.path);
         let base = self.fetched(c, &git, &c.base)?;
         let declared = crate::declared_at(&git, &base)?;
         let Some(cut) = declared.cut else { return Ok(None) };
-        // Origin's version tags as the lines' fetch left them: no network in the tick.
-        let tags = git.version_tags().map_err(fail("git"))?;
-        let last = tags.first().map(|v| (v, git.sha(&format!("refs/tags/{v}^{{commit}}"))));
         // A version tagged on the base, or past it (another cut's), holds it: it is
         // finished, not cut again as a version older than that one.
-        let (version, tagged) = match last {
-            Some((v, Ok(at))) if git.is_ancestor(&base, &at) => (v.clone(), Some(at)),
-            _ => (next_version(tags.first().map(String::as_str)), None),
+        let (version, tagged) = match tagged_on(&git, &base)? {
+            Ok((v, at)) => (v, Some(at)),
+            Err(last) => (next_version(last.as_deref()), None),
         };
         let short = &base[..base.len().min(7)];
         let about = format!(
@@ -214,16 +222,20 @@ impl App {
         Some(async move { proof.await.map_err(|e| format!("installed {formula}, but {e}")) })
     }
 
-    /// The failed cut of `version` on `c`, read back (factorium#185): its tag
+    /// The `failed` cut on `c`, read back (factorium#185), as its version or a newer one
+    /// tagged on its base or past it (another cut's, that superseded it): that tag
     /// is on origin and, where the repo declares a formula, Homebrew has that
     /// version, whoever installed it, links it on PATH, and it proves. Then the cut is recorded
     /// made, and answers what it did; else it stays failed, and answers
     /// nothing. The steps before the tag leave nothing to read back: the tag
     /// is pushed only once they pass.
-    pub(super) async fn cut_read_back(&self, c: &Checkout, version: &str) -> Answer<Option<Value>> {
+    pub(super) async fn cut_read_back(&self, c: &Checkout, failed: &line::CutFailure) -> Answer<Option<Value>> {
         let git = self.host.git(&c.path);
         // The checkout's tags are origin's, as fetched with its base by the lines' pass.
         self.fetched(c, &git, &c.base)?;
+        // A newer version tagged on its base, or past it (another cut's), supersedes it.
+        let covered = failed.commit.as_deref().map(|b| tagged_on(&git, b)).transpose()?.and_then(Result::ok);
+        let version = &covered.map_or_else(|| failed.version.clone(), |(v, _)| v);
         let Ok(tagged) = git.sha(&format!("refs/tags/{version}")) else { return Ok(None) };
         let Some(cut) = crate::declared_at(&git, &tagged).ok().and_then(|d| d.cut) else { return Ok(None) };
         if let Some(formula) = &cut.formula {
@@ -251,7 +263,8 @@ impl App {
         };
         self.submit::<line::RecordCut>(record).await?;
         Ok(Some(
-            json!({ "cut": c.name, "version": version, "commit": tagged, "installed": cut.formula, "read_back": true }),
+            json!({ "cut": c.name, "version": version, "commit": tagged, "installed": cut.formula, "read_back": true,
+                "in_place_of": (*version != failed.version).then_some(&failed.version) }),
         ))
     }
 }

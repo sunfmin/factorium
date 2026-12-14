@@ -538,8 +538,8 @@ impl App {
         let mut ticket = Ticket { c: c.clone(), kind, bound, waited, backend, here: None, holder, phase: None, lock };
         let stage = match l.due(mv, &look, || self.tips(c, &git, l.merging.as_deref()))? {
             Err(not) => {
-                if let NotDue::CutFailed { version, .. } = &not
-                    && let Some(did) = self.cut_read_back(c, version).await?
+                if let (NotDue::CutFailed { .. }, Some(failed)) = (&not, &l.cut_failed)
+                    && let Some(did) = self.cut_read_back(c, failed).await?
                 {
                     return Ok(Progress::Done(did));
                 }
