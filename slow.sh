@@ -6,6 +6,7 @@
 # ~250s (release dry 56s, the models 191s).
 set -eu
 cd "$(dirname "$0")"
+. ./run-tmp.sh
 
 # The universal build the tap signs, at Cargo.toml's version
 # (docs/adr/0004), as far as it goes without publishing.

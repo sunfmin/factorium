@@ -20,16 +20,7 @@ export PATH
 
 # Run independent non-slimfit checks in parallel; keep `slimfit check` alone
 # afterwards so no concurrent compile perturbs its CPU/wall measurement.
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/factorium-gate.XXXXXX")
-pids=""
-cleanup() { rm -rf "$tmp"; }
-abort() {
-    for p in $pids; do kill "$p" 2>/dev/null || true; done
-    rm -rf "$tmp"
-    exit 130
-}
-trap cleanup EXIT
-trap abort INT TERM
+. ./run-tmp.sh
 
 # Check the code, then build the stand-in once for the contract cases.
 # truefit checks those cases and the promises against the test list.
@@ -76,6 +67,7 @@ wait "$p1" || rc=$?
 wait "$p2" || rc=$?
 wait "$p3" || rc=$?
 wait "$p4" || rc=$?
+pids=""
 for i in 1 2 3 4; do
     if [ -s "$tmp/$i.out" ]; then cat "$tmp/$i.out"; fi
     if [ -s "$tmp/$i.err" ]; then cat "$tmp/$i.err" >&2; fi
