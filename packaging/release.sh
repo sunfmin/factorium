@@ -18,8 +18,10 @@
 #                             over 80 characters, starting with the tool's
 #                             name, saying "binary" or "parses a command", or
 #                             ending with a period; the formula says
-#                             "# audience: agent" when skills/factorium/SKILL.md
-#                             is here.
+#                             "# audience: agent" and "# agent-when: <the
+#                             skill's description>" when
+#                             skills/factorium/SKILL.md is here, refused when
+#                             that description does not begin "Use when".
 #   release.sh cut <vX.Y.Z>   set the version in Cargo.toml and commit it,
 #                             build, push the tag to origin, run the tap's
 #                             release.yml on it and wait for that run, bounded
@@ -95,12 +97,28 @@ formula_desc() {
     printf '%s\n' "$d"
 }
 
+# agent_lines: the formula's first lines inside its class when the repo holds
+# the skill, a tool made for agents: "# audience: agent", then "# agent-when:"
+# with the skill's description, its one home; or the reason it is refused, and
+# exit. Nothing without the skill.
+agent_lines() {
+    skill=skills/factorium/SKILL.md
+    [ -f "$skill" ] || return 0
+    when=$(sed -n 's/^description: *//p' "$skill" | head -n1)
+    case "$when" in
+    "Use when"*) ;;
+    *)
+        echo "release: the description '$when' ($skill's) does not begin 'Use when'" >&2
+        exit 1
+        ;;
+    esac
+    printf '\n  # audience: agent\n  # agent-when: %s' "$when"
+}
+
 # build <version> <outdir>: the universal binary and the formula in <outdir>.
 build() {
     desc=$(formula_desc)
-    audience=
-    [ ! -f skills/factorium/SKILL.md ] || audience="
-  # audience: agent"
+    audience=$(agent_lines)
     said=$(cargo_version)
     [ "$said" = "$1" ] || {
         echo "release: Cargo.toml says $said, not $1" >&2
