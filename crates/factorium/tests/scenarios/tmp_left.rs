@@ -123,7 +123,7 @@ fn a_run_left_the_new_entries_by_prefix_the_largest_first() {
 
 #[test]
 fn a_report_sample_or_spindump_writes_of_any_process_is_no_runs_leftover() {
-    // factorium#905: the watch's `sample` of the daemon, in a tide-cli gate's window.
+    // The watch's `sample` of the daemon, written to /tmp in the window of a gate of another repo.
     for name in [
         "factorium_2026-12-15_022718_v1ME.sample.txt",
         "bash_2026-12-14_185759_sRtL.sample.txt",

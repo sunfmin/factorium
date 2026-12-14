@@ -81,7 +81,7 @@ pub fn prefix(name: &str) -> &str {
 
 /// Whether `name` is a report `sample` or `spindump` writes there of some process
 /// (`factorium_2026-12-15_022718_v1ME.sample.txt`, `ruby_812.spindump.txt`): any session
-/// diagnosing a process writes one in the run's window, so it is no run's leftover (factorium#905).
+/// diagnosing a process writes one in the run's window, so it is no run's leftover.
 pub fn report(name: &str) -> bool {
     if name == "spindump.txt" || name.strip_suffix(".spindump.txt").is_some_and(|s| !s.is_empty()) {
         return true;
