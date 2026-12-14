@@ -36,3 +36,11 @@ fn the_shared_temporary_directory_is_the_hosts() {
     let want = if cfg!(target_os = "macos") { "/private/tmp" } else { "/tmp" };
     assert_eq!(tmp, std::path::Path::new(want));
 }
+
+#[test]
+fn the_machine_reports_every_program_directory_in_search_order() {
+    let dirs = factorium_host::Machine::new(std::env::temp_dir()).path();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    assert!(!dirs.is_empty(), "an empty PATH still searches the current directory");
+    assert_eq!(std::env::join_paths(dirs).unwrap(), path);
+}
