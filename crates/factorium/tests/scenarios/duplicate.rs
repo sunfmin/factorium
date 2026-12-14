@@ -29,6 +29,13 @@ async fn two_workers(w: &World) -> (factum::Uuid, factum::Uuid) {
     (id(&w.worker_on("web", 1).await), id(&w.worker_on("app", 1).await))
 }
 
+/// The numbers a `maybe_duplicate` lists, read as `issue add --help` says
+/// a program reads them: the N after `#` on each line starting `- `.
+fn listed(message: &str) -> Vec<u64> {
+    let n = |l: &str| l.split_once('#')?.1.split(' ').next()?.parse().ok();
+    message.lines().filter(|l| l.starts_with("- ")).map(|l| n(l).expect(l)).collect()
+}
+
 fn texts(c: &[serde_json::Value]) -> Vec<String> {
     c.iter().map(|c| c["text"].as_str().unwrap().to_string()).collect()
 }
@@ -48,6 +55,7 @@ async fn a_second_worker_meeting_the_same_defect_waits_on_the_first_issue() {
     let again = w.app.worker_file(docs, "api", "templates break cargo", "the same errors", Default::default()).await;
     let r = again.unwrap_err();
     assert_eq!(r.code, "maybe_duplicate", "{r}");
+    assert_eq!(listed(&r.message), [1], "{}", r.message);
     for said in ["api#1", "Cargo.toml templates", "web#1", "cargo fails on lib f63040c", "--same-as", "--distinct-from"]
     {
         assert!(r.message.contains(said), "{said} not in: {}", r.message);
@@ -84,7 +92,7 @@ async fn naming_each_listed_issue_distinct_files_and_keeps_the_whys() {
     let r = w.app.worker_file(docs, "api", "mine", "body", Filing { distinct: &one, ..Default::default() }).await;
     let r = r.unwrap_err();
     assert_eq!(r.code, "maybe_duplicate", "{r}");
-    assert!(r.message.contains("api#2") && !r.message.contains("api#1"), "only the unnamed one listed: {}", r.message);
+    assert_eq!(listed(&r.message), [2], "only the unnamed one listed: {}", r.message);
     let blank = [Distinct { number: 1, why: " ".into() }, Distinct { number: 2, why: "x".into() }];
     refused(
         w.app.worker_file(docs, "api", "mine", "body", Filing { distinct: &blank, ..Default::default() }).await,
