@@ -1,0 +1,49 @@
+{
+  "tip": "c3463b8807de66c1e02147f449dfa272d3da5a5e",
+  "from": "f037b7136e15c662b9522fb077f9ea17c7dd9d9e",
+  "pool": 21,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/findings.rs:97:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:99:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::new(None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/line.rs:785:9: replace Stalls<'_>::landing -> Option<Found> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:99:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::from_iter([Some(Default::default())])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:97:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::new(vec![])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/daemon.rs:72:9: replace HeldSwap::draining -> String with String::new()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/daemon.rs:67:9: replace HeldSwap::drains -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/line.rs:785:9: replace Stalls<'_>::landing -> Option<Found> with Some(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/daemon.rs:67:26: replace >= with < in HeldSwap::drains",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:97:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from(vec![])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

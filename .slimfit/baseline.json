@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 27666,
-      "test_lines": 30343,
-      "tests": 964,
+      "prod_lines": 27704,
+      "test_lines": 30362,
+      "tests": 965,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17275,
+      "covered_lines": 17304,
       "uncovered_lines": 107
     }
   },
@@ -1548,12 +1548,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::beside::a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_once_the_running_ones_end",
-      "hash": "f49f163cef8be921",
-      "reason": "A proven replacement waits for a promotion to drain, suppresses a new landing but allows a worker, then restarts after recording the promotion. The hook-held merge needs normal stacking to resume."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::beside::a_swap_held_by_a_landing_starts_its_clock_again_when_the_link_changes",
       "hash": "1453f4b09b508420",
       "reason": "Two proven links during a held landing must reset the quiet deadline, retire the first finding and allow a second gate. Blocking work directory naming to test sweeping would hide that second running gate."
@@ -1779,8 +1773,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 295,
-      "test_seconds": 649.162
+      "uncovered_lines": 296,
+      "test_seconds": 655.627
     }
   }
 }

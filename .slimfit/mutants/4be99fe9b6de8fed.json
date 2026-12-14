@@ -1,0 +1,22 @@
+{
+  "tree": "c3463b8807de66c1e02147f449dfa272d3da5a5e+d1fba762150c532c",
+  "picker": "agy:0983c4ff-837a-4345-a764-d736e76b1192:default",
+  "author": "codex:f5397ea4-415a-5cef-b9d8-819c7294c437:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/daemon.rs:67:9: replace HeldSwap::drains -> bool with true",
+        "why": "Tests check draining after swap_hold_max elapses or pass drain directly to Stalls, so returning true for a held swap before swap_hold_max may survive.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/daemon.rs:67:13: replace - with + in HeldSwap::drains",
+        "why": "If a test holds a swap from since == 0 then now + since equals now - since, and if since > 0 it stays >= swap_hold_max immediately whenever pre-bound non-draining is untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 43
+}
