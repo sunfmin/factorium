@@ -104,9 +104,10 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
 /// How long the read of the directory as a run ends is held: a tick that took as long waited for it.
 const HELD: Duration = Duration::from_secs(3);
 
-/// Sizing each new entry as a run ends took 218 s on a large new tree; the tick that waited for
-/// it held up every line, and doctor called the daemon hung (factorium#904). Both reads are the
-/// run's own: no tick waits for them, and what the run left is filed once they end.
+/// Sizing each new entry as a run ends took 218 s on a large new tree (daemon.log, 2026-12-15
+/// 17:23:31Z); the tick that waited for it held up every line, and doctor called the daemon hung.
+/// Both reads are the run's own: no tick waits for them, and what the run left is filed once they
+/// end.
 #[tokio::test]
 async fn a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick() {
     at_once!(async {

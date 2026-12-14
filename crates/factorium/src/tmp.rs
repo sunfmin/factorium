@@ -15,9 +15,10 @@ use factorium_host::Host;
 
 use crate::{Answer, App};
 
-/// A measured run's start: its checkout, its label, and the run user's entries then. Both reads of the directory are the run's own, made in its task beside the ticks: as it
-/// ends, each new entry is sized, everything under it, and a large new tree took 218 s, every line
-/// held up behind the tick that waited for it (factorium#904).
+/// A measured run's start: its checkout, its label, and the run user's entries then. Both reads
+/// of the directory are the run's own, made in its task beside the ticks: as it ends, each new
+/// entry is sized, everything under it, and on 2026-12-15 that took 218 s of one tick (daemon.log,
+/// the tick of 17:23:31Z), every line held up behind it.
 pub(crate) struct Measure {
     checkout: String,
     what: String,
