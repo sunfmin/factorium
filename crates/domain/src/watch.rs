@@ -2,7 +2,8 @@
 //! each finding is an episode while it stands, and an episode starts a
 //! round — a brief, a bound, and the report the watch files — and, still
 //! standing `round_again` after one ended, another, at most `rounds_max`:
-//! then it is unresolved. One round runs at a time.
+//! then it is unresolved. One only the owner can mend starts one round, none
+//! again. One round runs at a time.
 
 use std::collections::BTreeMap;
 
@@ -33,6 +34,9 @@ pub struct Episode {
     /// It starts no round ([`Found::quiet`]).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
+    /// It starts one round, none again ([`Found::owner`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub owner: bool,
 }
 
 /// How an episode's round ended: when (ms), and what the watch reported;
@@ -48,18 +52,25 @@ impl Watch {
     /// they are the owner's.
     pub fn unresolved(&self, rounds_max: u32) -> impl Iterator<Item = (&String, &Episode)> {
         let running = self.round.as_ref().map(|r| &r.episode);
-        self.episodes.iter().filter(move |(k, e)| e.ended.is_some() && e.rounds >= rounds_max && running != Some(*k))
+        self.episodes
+            .iter()
+            .filter(move |(k, e)| e.ended.is_some() && e.rounds >= e.max(rounds_max) && running != Some(*k))
     }
 }
 
 impl Episode {
+    /// The rounds it starts at most: one if it is the owner's alone.
+    fn max(&self, rounds_max: u32) -> u32 {
+        if self.owner { rounds_max.min(1) } else { rounds_max }
+    }
+
     /// It is due a round now: none started yet, or its last ended `again`
     /// ago (ms) with rounds left.
     fn due(&self, now: i64, again: i64, rounds_max: u32) -> bool {
         match &self.ended {
             _ if self.quiet => false,
             _ if self.round.is_none() => true,
-            Some(e) => now - e.at >= again && self.rounds < rounds_max,
+            Some(e) => now - e.at >= again && self.rounds < self.max(rounds_max),
             None => false,
         }
     }
@@ -213,8 +224,9 @@ impl Aggregate for Watches {
                 kept(&mut s.unclosed, (terminal, why));
             }
             WatchEvent::Looked { at } => s.last_look = at,
-            WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard, quiet }, at } => {
-                s.episodes.insert(key, Episode { what, fix, opened_at: at, heard, quiet, ..Episode::default() });
+            WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard, quiet, owner }, at } => {
+                let e = Episode { what, fix, opened_at: at, heard, quiet, owner, ..Episode::default() };
+                s.episodes.insert(key, e);
             }
             WatchEvent::EpisodeHeard { key, heard } => {
                 if let Some(e) = s.episodes.get_mut(&key) {
@@ -301,12 +313,17 @@ pub struct Found {
     /// A doctor line the watch has nothing to do for: its episode starts no round.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
+    /// Only the owner can mend it, as its fix says: its episode starts one
+    /// round, which tells him, and none again while it stands; doctor shows
+    /// it unresolved meanwhile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owner: bool,
 }
 
 impl Found {
     /// A finding the watch starts rounds for, nothing said of it yet.
     pub fn new(key: String, what: String, fix: impl Into<String>) -> Found {
-        Found { key, what, fix: fix.into(), heard: Vec::new(), quiet: false }
+        Found { key, what, fix: fix.into(), heard: Vec::new(), quiet: false, owner: false }
     }
 }
 
