@@ -96,7 +96,7 @@ async fn an_issue_not_before_a_time_starts_on_the_first_tick_at_it() {
 /// `--undo` is refused.
 #[tokio::test]
 async fn a_time_is_set_changed_and_undone_on_an_existing_issue() {
-    use crate::manual::cli::Cli;
+    use crate::cli::Cli;
     use clap::Parser;
     let w = World::new();
     w.checkout("web").await;

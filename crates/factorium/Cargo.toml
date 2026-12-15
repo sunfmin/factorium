@@ -16,6 +16,20 @@ name = "factorium"
 path = "src/main.rs"
 test = false
 
+# The scenarios are four crates over one fixture, so no one rustc holds them
+# all (docs/adr/0032); `scenarios` itself, tests/scenarios/main.rs, cargo finds.
+[[test]]
+name = "scenarios_worker"
+path = "tests/scenarios/main_worker.rs"
+
+[[test]]
+name = "scenarios_owner"
+path = "tests/scenarios/main_owner.rs"
+
+[[test]]
+name = "scenarios_host"
+path = "tests/scenarios/main_host.rs"
+
 [dependencies]
 factorium-domain.workspace = true
 factum.workspace = true

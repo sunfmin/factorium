@@ -2,7 +2,7 @@
 //! daemon's beside its ticks), then its finish: the tag, the formula's install and its binary's
 //! proof (the daemon's beside its ticks too); recorded once, done or failed, as its finish ended.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::line::{self, Lines, next_version};
@@ -25,18 +25,15 @@ use crate::{Answer, App, LineDir, fail};
 pub(crate) struct Finishing {
     /// As recorded failed: its commit the base.
     cut: line::Cut,
-    /// The formula it installs, if the repo declares one, and when its install started.
-    install: Option<(String, i64)>,
     pub(crate) end: Task<Finished>,
 }
 
 /// How a cut's finish ended: made at the tagged commit, its formula installed (if any) and the
-/// newer version, another cut's, its install found in its place (if any), or failed why; the keg
-/// its install left, if it left one; and how the global sync after an install ended.
+/// newer version, another cut's, its install found in its place (if any), or failed why; and how
+/// the global sync after an install ended.
 #[derive(Clone)]
 pub(crate) struct Finished {
     made: Result<(String, Option<String>, Option<String>), String>,
-    keg: Option<PathBuf>,
     synced: Synced,
 }
 
@@ -53,14 +50,14 @@ fn finish(
     prove: impl Fn(&Path) -> Result<(), String>,
 ) -> Finished {
     if let Err(e) = git.tag_pushed(version, &tagged) {
-        return Finished { made: Err(format!("tagging failed: {e}")), keg: None, synced: None };
+        return Finished { made: Err(format!("tagging failed: {e}")), synced: None };
     }
-    let Some(formula) = formula else { return Finished { made: Ok((tagged, None, None)), keg: None, synced: None } };
+    let Some(formula) = formula else { return Finished { made: Ok((tagged, None, None)), synced: None } };
     // The daemon's own formula: it sees the new link once the tick that records the cut ends.
     let up = host.brew().upgrade(&formula, version);
     let keg = host.brew().keg(&formula, version);
     let newer = match up {
-        Err(e) => return Finished { made: Err(format!("installing {formula} failed: {e}")), keg, synced: None },
+        Err(e) => return Finished { made: Err(format!("installing {formula} failed: {e}")), synced: None },
         Ok(newer) => newer,
     };
     // Proven on its keg's binary, whatever the link names, as a refused one is linked back.
@@ -77,7 +74,7 @@ fn finish(
     // The tap brew's clone holds moved with the install: its agent tools reach this host's global
     // file, whether or not the binary proves.
     let synced = Some(Rolesmith(host.programs()).sync_global());
-    Finished { made: made.map(|()| (tagged, Some(formula), newer)), keg, synced }
+    Finished { made: made.map(|()| (tagged, Some(formula), newer)), synced }
 }
 
 /// A cut takes one turn for all its steps in the flight's work dir; one of a base a version is
@@ -154,21 +151,16 @@ impl App {
             Ok(tagged) => tagged,
             Err(e) => return Ok(Stage::Record(Record::Cut(cut, Err(format!("tagging failed: {e}")), None))),
         };
-        // A gate red as the install runs is judged by it from now on ([`App::spoilt`]).
-        let install = formula.as_ref().map(|f| (f.clone(), self.install_started(f)));
         // The checkout's own git: the tag is its, and the work dir goes once this returns.
         let (host, git, prove) = (self.host.clone(), self.host.git(&c.path), self.prover());
         let end = Task::blocking(move || finish(host.as_ref(), &git, (&version, tagged), formula, prove));
-        Ok(Stage::Finishing(Finishing { cut, install, end }))
+        Ok(Stage::Finishing(Finishing { cut, end }))
     }
 
     pub(super) async fn cut_finished(&self, f: Finishing) -> Record {
-        let Finishing { mut cut, install, end } = f;
-        let panicked = |e| Finished { made: Err(format!("its finish panicked: {e}")), keg: None, synced: None };
+        let Finishing { mut cut, end } = f;
+        let panicked = |e| Finished { made: Err(format!("its finish panicked: {e}")), synced: None };
         let finished = end.result().await.unwrap_or_else(panicked);
-        if let Some((formula, from)) = install {
-            self.install_ended(&formula, from, finished.keg.as_deref());
-        }
         let made = finished.made.map(|(tagged, installed, newer)| {
             cut.superseded = newer;
             (tagged, installed)

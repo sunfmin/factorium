@@ -14,9 +14,9 @@ use factorium_domain::tmp::Entry;
 use crate::procs;
 use crate::shell::{Programs, System};
 
-/// How long `lsof` may take to list the run user's open files (1 s on a host of 1,600
-/// processes); past it no entry reads as held.
-const LSOF_LIMIT: Duration = Duration::from_secs(60);
+/// How long `lsof` may take to list the run user's open files: 1 s on a host of 1,600
+/// processes, 60 s on a loaded one (2026-12-15).
+const LSOF_LIMIT: Duration = Duration::from_secs(120);
 
 /// The directory and the host's processes as a run starts.
 pub struct Before {
@@ -35,28 +35,28 @@ impl Before {
     }
 
     /// As the run ends: how many entries the run user has in `dir`, and the new ones the run
-    /// answers for, each with its size: not one a live process of another run holds.
+    /// answers for, each with its size: not one a live process of another run holds. Where the
+    /// holders cannot be read in time, it answers for none: a leak shows again at a later run.
     pub fn new_since(&self, dir: &Path) -> (u64, Vec<Entry>) {
         let all: Vec<_> = mine(dir).collect();
         let count = all.len() as u64;
         let mut new: Vec<_> = all.into_iter().filter(|(name, _)| !self.names.contains(name)).collect();
         if !new.is_empty() {
-            let held = self.held_by_others(dir);
+            let Some(held) = self.held_by_others(dir) else { return (count, Vec::new()) };
             // One removed while the holders were read was not left.
             new.retain(|(name, path)| !held.contains(name) && path.symlink_metadata().is_ok());
         }
         (count, new.into_iter().map(|(name, path)| Entry { bytes: size(&path), name }).collect())
     }
 
-    /// The entries of `dir` a process of another run has open, or a file under them, or works in.
-    fn held_by_others(&self, dir: &Path) -> HashSet<String> {
+    /// The entries of `dir` a process of another run has open, or a file under them, or works in;
+    /// `None` when `lsof` had not listed them by [`LSOF_LIMIT`].
+    fn held_by_others(&self, dir: &Path) -> Option<HashSet<String>> {
         let mut held = HashSet::new();
         // `lsof` names a file by its real path.
-        let Ok(dir) = dir.canonicalize() else { return held };
+        let Ok(dir) = dir.canonicalize() else { return Some(held) };
         let user = uid().to_string();
-        let Some(said) = System.run_within("lsof", &["-nPw", "-u", &user, "-F", "pn"], LSOF_LIMIT) else {
-            return held;
-        };
+        let said = System.run_within("lsof", &["-nPw", "-u", &user, "-F", "pn"], LSOF_LIMIT)?;
         let (parents, mut others) = (procs::parents(), false);
         for line in said.out.lines() {
             if let Some(pid) = line.strip_prefix('p') {
@@ -68,7 +68,7 @@ impl Before {
                 held.insert(name.as_os_str().to_string_lossy().into());
             }
         }
-        held
+        Some(held)
     }
 
     /// Whether `pid` or a process it descends from ran before this run started. A process this run

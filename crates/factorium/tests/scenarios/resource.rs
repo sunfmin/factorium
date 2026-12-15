@@ -473,7 +473,7 @@ async fn a_release_while_own_commands_run_inside_the_hold_keeps_its_slot_until_t
 
 #[tokio::test]
 async fn settings_declares_reads_and_removes_a_named_resource() {
-    use crate::manual::cli::Cli;
+    use crate::cli::Cli;
     use clap::Parser;
     use serde_json::json;
 

@@ -888,3 +888,51 @@ async fn a_store_that_refuses_the_discards_comment_fails_the_tick() {
     w.disk_refuses("IssueCommented", false);
     assert!(!old.exists(), "it was removed before the comment");
 }
+
+#[tokio::test]
+async fn the_tick_discards_an_orphaned_worktree_gone_from_disk_that_holds_nothing() {
+    let w = World::new();
+    let old = left_behind(&w, |_| ()).await;
+    let live = worktree(&worker(&w.app).await);
+    std::fs::remove_dir_all(&old).unwrap();
+    let did = w.tick().await;
+    assert_eq!(did.discarded.len(), 1, "{:?}", did.discarded);
+    assert_eq!(did.discarded[0]["abandoned"], "factorium/web-1-1-abandoned", "{:?}", did.discarded);
+    let keys = w.finding_keys().await;
+    assert!(!keys.iter().any(|k| k.starts_with("worktree:")), "{keys:?}");
+    let listed = w.git(&w.dir.join("repos/web"), &["worktree", "list", "--porcelain"]).unwrap();
+    assert!(!listed.contains("factorium/web-1-1"), "git forgets it: {listed}");
+    assert!(live.exists() && listed.contains("refs/heads/factorium/web-1-2"), "the other stays: {listed}");
+    assert!(w.tick().await.discarded.is_empty(), "nothing is left to retry");
+}
+
+#[tokio::test]
+async fn discarding_a_worktree_gone_from_disk_keeps_its_commits_and_the_other_worktrees_records() {
+    let w = World::new();
+    w.working(CLAUDE, "t").await;
+    let repo = w.dir.join("repos").join("web");
+    let tip = w.remote_tip("web", "proving");
+    let add = |name: &str| {
+        let at = w.dir.join("worktrees").join(name);
+        w.git(&repo, &["worktree", "add", "--quiet", "-b", name, &at.to_string_lossy(), &tip]).unwrap();
+        at
+    };
+    // Another's, gone from disk too (a volume not mounted): its record is not this discard's to drop.
+    let (gone, other) = (add("factorium/web-1-0"), add("other"));
+    w.commit(&gone, "mine.txt", "work");
+    let held = w.git(&gone, &["rev-parse", "HEAD"]).unwrap();
+    let listed_as = gone.canonicalize().unwrap();
+    std::fs::remove_dir_all(&gone).unwrap();
+    std::fs::remove_dir_all(&other).unwrap();
+
+    assert!(w.tick().await.discarded.is_empty(), "it holds a commit: the tick leaves it");
+    assert!(orphan_finding(&w, &listed_as).await.is_some(), "doctor names it");
+    let done = w.app.discard_orphaned(&gone).await.unwrap();
+    assert_eq!(done["discarded"], json!(gone), "{done}");
+    assert_eq!(done["abandoned"], "factorium/web-1-0-abandoned", "{done}");
+    assert_eq!(w.git(&repo, &["rev-parse", "factorium/web-1-0-abandoned"]).unwrap(), held);
+    let listed = w.git(&repo, &["worktree", "list", "--porcelain"]).unwrap();
+    assert!(!listed.contains("factorium/web-1-0"), "git forgets it: {listed}");
+    assert!(listed.contains("refs/heads/other"), "the other's record stays: {listed}");
+    assert!(listed.contains("refs/heads/factorium/web-1-1"), "the live one's stays: {listed}");
+}

@@ -1,13 +1,9 @@
 //! The manual: every `--help` is agent-help's, assembled from the command
 //! line's doc comments, and nothing in it names what is not there.
 
-// The command line itself, as the binary compiles it; scenarios that read
-// what a command's own arguments decide run its `answer` here.
-#[allow(dead_code)]
-#[path = "../../src/cli.rs"]
-pub(crate) mod cli;
-
 use clap::CommandFactory;
+
+use crate::cli;
 
 #[test]
 fn the_manual_is_whole() {
@@ -320,9 +316,9 @@ fn the_help_says_what_agents_read_the_source_for() {
 /// naming the topics there are.
 #[test]
 fn help_answers_topics_and_commands_from_the_binary() {
-    let dir = crate::binary::Dir::new();
+    let dir = crate::fixture::Dir::new();
     let said = |args: &[&str]| {
-        let out = crate::binary::bin(&dir).args(args).output().unwrap();
+        let out = crate::fixture::bin(&dir).args(args).output().unwrap();
         (out.status.code(), String::from_utf8(out.stdout).unwrap())
     };
     let (code, topic) = said(&["help", "factorium-toml"]);

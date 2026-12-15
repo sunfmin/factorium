@@ -147,7 +147,7 @@ async fn an_issue_that_lands_while_waited_on_is_answered_within_one_poll_of_the_
 
     // This answer has a code but no `ok`. The binary must still exit 0.
     let args = ["--db", w.db.to_str().unwrap(), "issue", "wait", "web", "1", "--timeout", "0s"];
-    let (ok, printed) = crate::binary::run(&crate::binary::Dir::new(), &args);
+    let (ok, printed) = crate::fixture::run(&crate::fixture::Dir::new(), &args);
     assert!(ok, "{printed}");
     assert_eq!(printed, answer);
 }
