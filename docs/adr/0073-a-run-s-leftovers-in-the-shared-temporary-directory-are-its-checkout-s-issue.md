@@ -47,6 +47,7 @@ measured on the host that day.
   process that ran before the run started, or descends from one that did, is
   not the run's. A daemon the run left behind descends from none, its parent
   gone: what it holds stays the run's.
+- Where `lsof` takes over two minutes, nothing is charged.
 - What another session of the same checkout left, or uses without holding it at
   that moment, is still charged: the issue's worker tells.
 - A worker's own `worker exclusive` runs and a cut are not measured.
