@@ -66,6 +66,10 @@ pub trait Host: Send + Sync {
     fn tmp(&self) -> std::path::PathBuf {
         if cfg!(target_os = "macos") { "/private/tmp".into() } else { "/tmp".into() }
     }
+    /// The entries of `dir` each process of this user has open, or a file under them, or works in.
+    fn holders(&self, dir: &std::path::Path) -> tmp::Holders {
+        tmp::holders(self.programs(), dir)
+    }
 }
 
 impl dyn Host + '_ {

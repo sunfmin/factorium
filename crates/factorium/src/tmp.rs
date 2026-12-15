@@ -9,11 +9,11 @@ use std::path::Path;
 use factorium_domain::declared;
 use factorium_domain::heavy::Asker;
 use factorium_domain::issue::Author;
-use factorium_domain::tmp::{self, Entry, Leftovers, RecordLeft, Run, TITLE, tmp_id};
+use factorium_domain::tmp::{self, Leftovers, RecordLeft, Run, TITLE, tmp_id};
 use factorium_domain::tracker;
 use factorium_domain::watch::Found;
 use factorium_host::Host;
-use factorium_host::tmp::Before;
+use factorium_host::tmp::{Before, Since};
 
 use crate::{Answer, App};
 
@@ -30,7 +30,7 @@ pub(crate) struct Measure {
 }
 
 /// What a measured run's end read: the directory, as its issue names it, and the new entries
-/// still there that no other run holds, each sized; which of them are the run's is the app's to
+/// still there, each sized, but those another run holds; which of them are the run's is the app's to
 /// tell ([`App::tmp_after`]).
 pub(crate) struct Measured {
     dir: String,
@@ -39,8 +39,7 @@ pub(crate) struct Measured {
     what: String,
     at: i64,
     before: u64,
-    after: u64,
-    new: Vec<Entry>,
+    since: Since,
 }
 
 impl Measure {
@@ -57,29 +56,34 @@ impl Measure {
     pub(crate) fn end(self, host: &dyn Host, at: i64) -> Measured {
         let Measure { checkout, declared, what, start } = self;
         let dir = host.tmp();
-        let (after, new) = start.new_since(&dir);
+        let since = start.since(host, &dir);
         let dir = dir.to_string_lossy().into_owned();
-        Measured { dir, checkout, declared, what, at, before: start.count(), after, new }
+        Measured { dir, checkout, declared, what, at, before: start.count(), since }
     }
 }
 
 impl App {
     /// Records and files on its checkout what a run left, as its end measured it: of the new
     /// entries, those its checkout's name or a prefix it declares ties to it ([`tmp::of`]), but one
-    /// whose maker still runs, in progress. A run not measured, or that left nothing, does nothing.
+    /// whose maker still runs, in progress. One whose entries' holders could not be read is recorded as
+    /// not judged, and files nothing. A run not measured, or that left nothing, does nothing.
     pub(crate) async fn tmp_after(&self, measured: Option<Measured>) -> Answer<()> {
-        let Some(Measured { dir, checkout, declared, what, at, before, after, mut new }) = measured else {
+        let Some(Measured { dir, checkout, declared, what, at, before, since }) = measured else {
             return Ok(());
         };
         let listed = self.listed().await?;
         let listed: Vec<&str> = listed.iter().map(|c| c.name.as_str()).collect();
+        let Since { count: after, mut new, unjudged } = since;
         new.retain(|e| tmp::of(&e.name, &checkout, &declared, &listed));
         let left = tmp::left(&dir, &new, |pid| self.host.alive(pid));
         if left.is_empty() {
             return Ok(());
         }
-        let run = Run { checkout, what, at, before, after, left };
+        let run = Run { checkout, what, at, before, after, left, unjudged };
         self.submit::<RecordLeft>(run.clone()).await?;
+        if run.unjudged.is_some() {
+            return Ok(());
+        }
         self.file_left(&dir, &run).await
     }
 

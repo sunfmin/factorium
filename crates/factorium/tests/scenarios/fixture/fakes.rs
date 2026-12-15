@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use factorium::host::tmp::Holders;
 use factorium::host::{Clock, Followed, Git, Host, ManualClock, Proc, Programs, Reading, Said, SessionRan};
 
 /// A call may re-enter the program. Take the hook and drop the lock before running it.
@@ -92,6 +93,9 @@ pub struct FakeHost {
     /// Runs each time the shared temporary directory is named for a read, as a measured run's
     /// start and end read it: one that blocks stands for a read that takes minutes.
     pub reading_tmp: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// What `lsof` answers of the shared temporary directory, read as a measured run ends: each
+    /// process and the entry it holds, or why it cannot be told. Unset, no process holds any.
+    pub holders: Mutex<Option<Arc<dyn Fn() -> Holders + Send + Sync>>>,
     /// Programs not found on PATH.
     pub missing: Mutex<Vec<String>>,
     /// Every program run, as `program args…`, oldest first.
@@ -118,6 +122,7 @@ impl FakeHost {
             procs: Mutex::default(),
             reading_procs: Mutex::default(),
             reading_tmp: Mutex::default(),
+            holders: Mutex::default(),
             missing: Mutex::default(),
             ran: Mutex::default(),
             gone: Mutex::default(),
@@ -214,6 +219,10 @@ impl Host for FakeHost {
             during();
         }
         self.root.join("tmp")
+    }
+    fn holders(&self, _: &Path) -> Holders {
+        let answer = self.holders.lock().unwrap().clone();
+        answer.map_or_else(|| Ok(Vec::new()), |answer| answer())
     }
 }
 
