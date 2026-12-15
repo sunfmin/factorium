@@ -24,8 +24,14 @@ nobody can tell whether it still holds.
 - An issue can wait until a time too, met on the first tick at or after
   that time, as a met block is.
 - A tick admits one start per reading, of the ready issues unblocked and
-  untaken: urgent first; then the fewest live workers in its checkout,
+  untaken: urgent first; then those that start ahead, a promotion's mutants
+  issue and one filed `--ahead`; then the fewest live workers in its checkout,
   ready longest, checkout, number.
+- `issue add --ahead` is for an issue whose answer is worth less each hour,
+  as a cut's QA trial, which waited hours behind older ready issues. It
+  reserves no slot and passes no cap: a slot held for such issues would
+  stand empty between them; this only starts the others a little later
+  (the owner chose it). `worker file` has none.
 - A worker whose issue the watch blocks (on issues, or until a time) is parked: once it is idle (it waits, for any reason, is in a wait it declared, or sits at its prompt, its turn ended), the first tick that finds everything its issue waits for met, before it went idle or after, sends it back to work as `watch restart` does, told which blockers were met at which landing, and to merge the proving tip before it gates again.
 
 ## Consequences

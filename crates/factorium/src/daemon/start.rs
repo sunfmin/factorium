@@ -88,8 +88,9 @@ impl App {
                 .collect();
             let claim = issue.claim.as_ref().map(ToString::to_string);
             let by_window = start::may_wait(&issue);
+            let mutants = factorium_domain::mutants::owed(&issue.tasks);
             let (on, not_before) = (issue.on, issue.not_before);
-            ready.push(start::Ready { row: r, on, claim, blockers, not_before, by_window });
+            ready.push(start::Ready { row: r, on, claim, blockers, not_before, by_window, mutants });
         }
         let window = settings.tasks_window(self.host.offset_min(self.now()));
         if window.is_some() && ready.iter().any(|r| r.by_window) {

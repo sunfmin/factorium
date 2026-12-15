@@ -446,7 +446,7 @@ fn worker_brief(
          decision or something you lack, run `factorium worker escalate \"what you need\"` and stop.\n",
         cheap_steps()
     ));
-    if let Some(at) = held_at.filter(|_| !mutants::ahead(&i.tasks)) {
+    if let Some(at) = held_at.filter(|_| !mutants::owed(&i.tasks)) {
         b.push_str(&format!(
             "\nThis checkout's slimfit holds the record of mutants at `{at}` (`slimfit.toml`, `[check] \
              mutants_target`): pick and run no mutants before `done`; the promotion's mutants issue picks and runs \

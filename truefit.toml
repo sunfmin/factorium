@@ -1874,9 +1874,15 @@ source = "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-
 check = ["test a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_for"]
 
 [[promise]]
+name = "filed-ahead-takes-the-next-slot-under-the-cap"
+says = "It holds an issue filed `--ahead`, which only takes the next free slot"
+source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:25"
+check = ["test an_issue_filed_ahead_takes_the_next_free_slot_behind_the_urgent_and_never_passes_the_cap"]
+
+[[promise]]
 name = "capped-names-only-held-issues"
-says = "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or one that starts ahead."
-source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:58"
+says = "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or a promotion's mutants issue."
+source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:60"
 check = ["test at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits, a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_issue_starts"]
 
 [[promise]]

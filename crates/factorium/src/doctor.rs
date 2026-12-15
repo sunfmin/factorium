@@ -144,7 +144,10 @@ impl App {
             .map(|(issue, at)| json!({ "issue": issue, "until": at, "utc": factorium_domain::when::utc(at) }))
             .collect();
         let ready: Vec<Value> = (verdicts.all.iter())
-            .map(|v| json!({ "issue": v.ready.issue(), "urgent": v.ready.row.urgent, "holds": v.holds }))
+            .map(|v| {
+                let row = &v.ready.row;
+                json!({ "issue": v.ready.issue(), "urgent": row.urgent, "ahead": row.ahead, "holds": v.holds })
+            })
             .collect();
         let mut declared = Vec::new();
         for w in self.rows(tracker::workers(Some(worker::Status::Working), false)).await? {

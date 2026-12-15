@@ -89,6 +89,8 @@ pub struct Issue {
     pub on: On,
     /// The owner's urgent mark ([`urgent_first`]): kept after it closes, as a record.
     pub urgent: bool,
+    /// It was filed to start ahead of the ordinary ones ([`Issue::starts_ahead`]).
+    pub ahead: bool,
     /// The issue of another host it was moved from (`issue take`), as
     /// `<host> <checkout>#<n>`: the one a second take of it answers.
     pub moved_from: Option<String>,
@@ -100,6 +102,20 @@ pub struct Issue {
 /// lands next.
 pub fn urgent_first<T>(items: &mut [T], urgent: impl Fn(&T) -> bool) {
     items.sort_by_key(|i| !urgent(i));
+}
+
+/// Whether an issue starts ahead of the ordinary ones, behind the urgent:
+/// one `filed` so (`issue add --ahead`), or a promotion's mutants issue.
+/// Only the latter passes its checkout's cap ([`crate::start`]).
+pub fn starts_ahead(filed: bool, tasks: &[Task]) -> bool {
+    filed || crate::mutants::owed(tasks)
+}
+
+impl Issue {
+    /// [`starts_ahead`], of this one.
+    pub fn starts_ahead(&self) -> bool {
+        starts_ahead(self.ahead, &self.tasks)
+    }
 }
 
 /// The urgent issues of `issues` that halt the host (`web#3`):
@@ -475,6 +491,9 @@ pub enum IssueEvent {
         /// Marked urgent by the owner from the start.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         urgent: bool,
+        /// Filed to start ahead of the ordinary ones ([`starts_ahead`]).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        ahead: bool,
         /// What it was filed from, if from an issue; none on an issue opened
         /// before it was kept, whose title and body say it ([`Filed::read`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -611,9 +630,19 @@ impl Aggregate for Issues {
         let standing = event.standing();
         match event {
             IssueEvent::IssueOpened {
-                checkout, number, title, body, tasks, on, decided, urgent, moved_from, ..
+                checkout,
+                number,
+                title,
+                body,
+                tasks,
+                on,
+                decided,
+                urgent,
+                ahead,
+                moved_from,
+                ..
             } => {
-                *s = Issue { checkout, number, title, body, tasks, on, decided, urgent, ..Issue::default() };
+                *s = Issue { checkout, number, title, body, tasks, on, decided, urgent, ahead, ..Issue::default() };
                 s.moved_from = moved_from.map(|m| *m);
             }
             IssueEvent::UrgentMarked { urgent } => s.urgent = urgent,
@@ -684,6 +713,8 @@ pub struct Open {
     pub on: On,
     /// The numbers for the Decided records its body holds, in order.
     pub decided: Vec<u64>,
+    /// It starts ahead of the ordinary ones (`issue add --ahead`, [`Issue::starts_ahead`]).
+    pub ahead: bool,
     /// What it is filed from, if from an issue.
     pub filed: Option<Filed>,
     /// The issue of another host it is moved from (`issue take`).
@@ -722,6 +753,7 @@ command!(OpenIssue, "issue.open", Issues, Open, |p| issue_id(&p.checkout, p.numb
         decided,
         // The owner marks it urgent once it is filed (`issue edit --urgent`).
         urgent: false,
+        ahead: p.ahead,
         filed: p.filed.clone().map(Box::new),
         moved_from: p.moved_from.clone().map(Box::new),
     }];

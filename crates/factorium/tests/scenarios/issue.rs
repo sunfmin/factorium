@@ -30,6 +30,7 @@ fn the_last_wait_for_a_person_names_when_and_who() {
         on: On::default(),
         decided: Vec::new(),
         urgent: false,
+        ahead: false,
         filed: None,
         moved_from: None,
     };
