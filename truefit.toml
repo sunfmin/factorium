@@ -692,7 +692,7 @@ name = "heavy-starts"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyStarts.cfg"
 limit = 120
-commit = "509a1168bc2a760802ad7d744141563242d8cbed"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::gate" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -816,7 +816,7 @@ name = "heavy-resources"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyResources.cfg"
 limit = 120
-commit = "02e013e94ab7a7d985ee72f81da0e1f72da3f40a"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
@@ -851,7 +851,7 @@ name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyEnds.cfg"
 limit = 120
-commit = "509a1168bc2a760802ad7d744141563242d8cbed"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
   { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::heavy (first session), App::run_held, App::look_at (NoteRun)" },
@@ -883,7 +883,7 @@ name = "heavy-rules"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRules.cfg"
 limit = 60
-commit = "439cf8a8800509af4cad971fb2cbfca14a1ed431"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   { action = "NoteRules", file = "crates/domain/src/heavy.rs", function = "NoteRules" },
   { action = "NoteRules", file = "crates/factorium/src/heavy.rs", function = "App::note_rules" },
@@ -939,7 +939,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "8d1731f6145fef494ef1110563bbde4014e7de35"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -980,6 +980,8 @@ covers = [
   { action = "CutMake", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base, App::cut_ran, App::cut_finished, App::cut_recorded" },
   { action = "CutMake", file = "crates/factorium/src/line/moves.rs", function = "Ticket::step (Stage::Cut, Stage::Gating, Stage::Finishing), Flight::drive (a record kept on a store failure)" },
   { action = "CutMake", file = "crates/domain/src/line.rs", function = "RecordCut" },
+  { action = "CutLeave", file = "crates/factorium/src/line/cut.rs", function = "App::cut_left, App::left_lately" },
+  { action = "CutLeave", file = "crates/domain/src/line.rs", function = "LeaveCut" },
   { action = "Die", file = "crates/factorium/src/daemon/process.rs", function = "App::run, App::daemon_start (clear_stacks)" },
   { action = "Die", file = "crates/factorium/src/line/stack.rs", function = "App::clear_stacks" },
   { action = "Fail", file = "crates/factorium/src/daemon.rs", function = "App::tick" },
@@ -1007,7 +1009,7 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "87f4a531f87a62200274794e761ce0a809da6a9d"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
   { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
@@ -1035,7 +1037,7 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "6187571bbc0aebdf1efff611672927225535a0a4"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
@@ -1077,7 +1079,7 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "85c86756672356a30c98f2419135378561af3660"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
   { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion (Git::merge of the base)" },
@@ -1116,7 +1118,7 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "0152e4fe0f22bc947c40daa9d8b80aa0a3c093b4"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   # App::still_asked keeps heavy queue positions across a fetch. It leaves
   # the line's asks (workers requesting a landing) and every other trace field unchanged.
@@ -1145,7 +1147,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "dab12067e6f0febc92eb1712ec85ea34eb3571e7"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
@@ -1567,7 +1569,7 @@ check = ["test checkout_edit_names_or_clears_the_default_and_a_worker_then_start
 name = "issue-role-wins"
 says = "an issue's own role always wins over it"
 source = "docs/adr/0008-roles-and-waiting-issues.md:25"
-check = ["test an_issue_s_own_role_wins_over_its_checkout_s_default"]
+check = ["test a_checkout_s_default_role_is_its_workers_unless_their_issue_names_its_own"]
 
 [[promise]]
 name = "stale-holds-none"
@@ -1796,15 +1798,15 @@ check = ["test a_branch_that_merged_the_red_tip_and_conflicts_on_a_newer_one_is_
 name = "no-tick-waits-for-typing"
 says = "And no tick waits for its typing at all"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:29"
-check = ["test a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once, a_held_message_tried_again_adds_no_backend_window_to_watching_workers"]
-why = "factorium has no `truefit sim`, and no model has the outboxes; the tick hands each note to an outbox and returns, and on.rs times ticks telling seven busy workers under a 3 s Orca window (under 1 s, each typed once), a retry of two missed in one window, and a tick that tries three missed again under one window (the retry typed beside it)"
+check = ["test a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is_its_retry, a_held_message_tried_again_adds_no_backend_window_to_watching_workers"]
+why = "factorium has no `truefit sim`, and no model has the outboxes; the tick hands each note to an outbox and returns, and on.rs ticks while five workers are told under one backend window (the three busy typed once, each queued), retries the two missed in one window, and a tick that tries three missed again under one window (the retry typed beside it)"
 
 [[promise]]
 name = "typing-beside-ends-before-retry-or-swap"
 says = "A session typed at beside the ticks is not tried again by a look until that ended; the daemon lets it end before it stops, and swaps to a new binary only once none runs"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:30"
-check = ["test a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once, no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks"]
-why = "factorium has no `truefit sim`, and no model has the outboxes; on.rs ticks again while seven are typed (none typed twice) and holds the restart until the typing's outcome is recorded"
+check = ["test a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is_its_retry, no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks"]
+why = "factorium has no `truefit sim`, and no model has the outboxes; on.rs ticks again while five are typed (none typed twice) and holds the restart until the typing's outcome is recorded"
 
 [[promise]]
 name = "spent-stores-nothing"
@@ -1816,7 +1818,7 @@ check = ["test two_issues_one_green_after_a_wait_one_red_twice_on_a_conflict_ans
 name = "urgent-only-the-owners"
 says = "Urgent is the owner's mark on an issue, never a worker's: `worker file` cannot set it."
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:14"
-check = ["test a_worker_cannot_file_an_issue_urgent"]
+check = ["test the_owner_alone_marks_an_issue_urgent_by_an_edit_and_files_one_ahead"]
 
 [[promise]]
 name = "urgent-start-held-only-by-floors"

@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use crate::needs::{GateLack, Lacking};
 use crate::settings::{Setting, Settings, Time};
 use crate::watch::Found;
+use crate::when::minutes;
 use crate::{command, id};
 
 pub fn daemon_id() -> factum_core::Uuid {
@@ -81,7 +82,7 @@ impl HeldSwap {
         format!(
             "the daemon drains for its swap to factorium {}, held {} min by {}",
             self.links,
-            (now - self.since) / 60_000,
+            minutes(now - self.since),
             self.by.join(", ")
         )
     }
@@ -511,7 +512,7 @@ impl Seen {
                 format!(
                     "a daemon tick took {} s, past half the hang bound, {} min ago; it spent {} s in {}{}",
                     slow.took_ms / 1000,
-                    (now - slow.at) / 60_000,
+                    minutes(now - slow.at),
                     slow.longest.ms / 1000,
                     slow.longest.step,
                     slow.error.as_ref().map(|e| format!("; the tick failed: {e}")).unwrap_or_default()
@@ -563,7 +564,7 @@ impl Seen {
                      held {} min, waits for {}; its findings are {}'s meanwhile, and may be stale",
                     h.runs,
                     h.links,
-                    held / 60_000,
+                    minutes(held),
                     h.by.join(", "),
                     h.runs
                 ),

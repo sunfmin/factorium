@@ -1001,7 +1001,7 @@ fn behind(next: &Entry, e: &Entry, now: i64, order: queue::Order) -> String {
 
 /// `ms` as the owner reads a hold: `5 min`, `90 s`, `2 h 40 min`.
 fn span(ms: i64) -> String {
-    let min = ms / 60_000;
+    let min = crate::when::minutes(ms);
     match (min, min / 60, min % 60) {
         (0, _, _) => format!("{} s", ms / 1000),
         (m, 0, _) => format!("{m} min"),

@@ -10,6 +10,7 @@ use factorium_domain::start::Reading;
 use factorium_domain::start::{self, Kind, Reason, Until, Verdicts};
 use factorium_domain::tracker::{self, WorkerRow};
 use factorium_domain::watch::{Found, Held, NoteAdmission, Watch};
+use factorium_domain::when::minutes;
 use factum::Value;
 use serde_json::json;
 
@@ -151,7 +152,7 @@ impl App {
         let kind = w.held_kind.map_or("admission".into(), |k| k.name());
         Some(Found::new(
             format!("held:{kind}"),
-            format!("admission held for {} min: {why}", (now - since) / 60_000),
+            format!("admission held for {} min: {why}", minutes(now - since)),
             "find what holds the resource: a hot process, a full disk; free it",
         ))
     }

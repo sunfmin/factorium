@@ -369,14 +369,6 @@ impl Notices {
         self.replacing.iter().filter_map(|(k, shown)| self.needs_update(k, shown).map(|s| (k, s, shown)))
     }
 
-    /// The tell message `id` is, if one is.
-    pub fn told(&self, id: &str) -> Option<&Tell> {
-        self.cards().find_map(|(_, s)| match &s.notice {
-            Notice::Tell(t) if s.message_id == id => Some(t),
-            _ => None,
-        })
-    }
-
     /// The cards sent, with the keys their replacements use.
     pub fn cards(&self) -> impl Iterator<Item = (&Key, &Sent)> {
         self.sent.iter().filter(|(_, s)| s.notice.card())
@@ -702,7 +694,7 @@ command!(QueueReplace, "notice.replace", NoticeLog, Show, |_p| notices_id(), |s,
 pub fn findings(failing: &BTreeMap<Key, Failing>, s: &crate::settings::Settings, now: i64, f: &mut Vec<Found>) {
     use crate::settings::Time;
     for (key, failing) in failing {
-        let (min, listener) = ((now - failing.since) / 60_000, key.listener());
+        let (min, listener) = (crate::when::minutes(now - failing.since), key.listener());
         if now - failing.since < s.ms(if listener { Time::ListenBound } else { Time::NoticeBound }) {
             continue;
         }

@@ -281,7 +281,7 @@ command!(CloseChat, "owner_chat.close", OwnerChat, Close, |_p| owner_chat_id(), 
 
 /// Doctor's finding of the owner chat's last turn, `failed`, until one goes well.
 pub fn finding(failed: &Failed, now: i64) -> Found {
-    let (min, why) = ((now - failed.at) / 60_000, &failed.why);
+    let (min, why) = (crate::when::minutes(now - failed.at), &failed.why);
     Found::new(
         "owner_chat".into(),
         format!("the owner chat's last turn failed {min} min ago, and he was told: {why}"),

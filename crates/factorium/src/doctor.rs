@@ -99,18 +99,13 @@ impl App {
     /// the question its body asks, why, when it started waiting and who left
     /// it so.
     async fn asks(&self) -> Answer<Vec<Value>> {
-        let asks = self.ask_notices(&mut Default::default()).await?.into_iter().map(|a| {
-            json!({
-                "issue": a.issue,
-                "title": a.title,
-                "question": a.question,
-                "why": a.why,
-                "since": a.since,
-                "utc": factorium_domain::when::utc(a.since),
-                "by": a.by,
-            })
-        });
-        Ok(asks.collect())
+        let asks = self.ask_notices(&mut Default::default()).await?;
+        let shown = |a: &factorium_domain::notice::Ask| {
+            let mut v = json!(a);
+            v["utc"] = json!(factorium_domain::when::utc(a.since));
+            v
+        };
+        Ok(asks.iter().map(shown).collect())
     }
 
     /// The rest of the operator's view. Only an operator marks reports seen.

@@ -15,6 +15,7 @@ use crate::heavy::{Entry, LineJob, Queue};
 use crate::issue::IssueRef;
 use crate::settings::{Settings, Time};
 use crate::watch::Found;
+use crate::when::minutes;
 use crate::worker::Status;
 use crate::{command, line_id, no};
 
@@ -521,7 +522,7 @@ impl Aggregate for Lines {
         s.apply(event)
     }
 
-    /// "3": the line keeps when it last moved.
+    /// "4": it keeps its latest cut's commit.
     fn code() -> &'static str {
         "4"
     }
@@ -796,10 +797,6 @@ pub struct Stalls<'a> {
     pub drain: Option<&'a HeldSwap>,
 }
 
-fn min(ms: i64) -> i64 {
-    ms / 60_000
-}
-
 const UNQUEUE: &str = "if an entry of the heavy queue (doctor's `heavy`) does not move — its owner no longer asks for it, \
                    or it runs past the hold bound — take it off with `factorium unqueue <entry>`; an owner still \
                    alive queues again behind the rest";
@@ -826,7 +823,7 @@ impl Stalls<'_> {
                 format!(
                     "the heavy queue has started nothing for {} min: {} waiting and {running}; its oldest, {}, \
                      does not start{first}",
-                    min(waited),
+                    minutes(waited),
                     q.waiting().count(),
                     e.named()
                 ),
@@ -863,7 +860,7 @@ impl Stalls<'_> {
                 format!("landing:{id}"),
                 format!(
                     "{checkout}#{number} has waited {} min to land and is not stacked while {}",
-                    min(now - since),
+                    minutes(now - since),
                     swap.draining(now)
                 ),
                 "nothing: the next tick after the swap stacks it; if the swap stays held, its finding \
@@ -877,8 +874,8 @@ impl Stalls<'_> {
             format!(
                 "{checkout}#{number} has waited {} min to land, no fast gate of {checkout} runs or waits in the heavy \
                  queue, and its line has not moved for {} min",
-                min(now - since),
-                min(now - moved)
+                minutes(now - since),
+                minutes(now - moved)
             ),
             "a tick asks for the landing's gate: read in daemon.log whether the daemon ticks and what its ticks say \
              of this checkout, and fix what stops them; the next tick gates the landing",
@@ -899,7 +896,7 @@ impl Stalls<'_> {
         // What waits first in the queue, named so the watch can take it off.
         let oldest = q.oldest(now);
         let head = oldest.map_or(String::new(), |e| {
-            let ago = min(now - e.queued_at);
+            let ago = minutes(now - e.queued_at);
             format!("; the heavy queue's oldest waiting is {}, queued {ago} min ago", e.named())
         });
         let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
@@ -916,8 +913,8 @@ impl Stalls<'_> {
                     "{checkout}#{} landed {} min ago and is not promoted, past the promotion bound of {} min, and \
                      no promotion runs{head}",
                     o.number,
-                    min(now - owed.since),
-                    min(owed.bound)
+                    minutes(now - owed.since),
+                    minutes(owed.bound)
                 ),
                 format!("{UNQUEUE}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
             ));
@@ -935,8 +932,8 @@ impl Stalls<'_> {
                 format!(
                     "{checkout}: what landed {} min ago is promoted and not cut, past the cut bound of {} min, and \
                      no cut runs{head}",
-                    min(now - owed.since),
-                    min(owed.bound)
+                    minutes(now - owed.since),
+                    minutes(owed.bound)
                 ),
                 format!("{UNQUEUE}; then the next tick cuts, or `factorium cut {checkout}` cuts now"),
             ));

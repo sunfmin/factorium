@@ -9,7 +9,7 @@
 
 use factorium_domain::decided::{self, labeled};
 use factorium_domain::issue::{self, Filed, IssueRef};
-use factorium_domain::notice::{self, Act, Key, Notice, NoticeLog, Notices, Reply, Sent, Step};
+use factorium_domain::notice::{self, Act, Key, Notice, NoticeLog, Notices, Reply, Sent, Shown, Step};
 use factorium_domain::settings::Settings;
 use serde_json::{Value, json};
 
@@ -213,14 +213,12 @@ impl App {
 
     /// The card `sent` is as what it shows stands now.
     async fn card_now(&self, feishu: &Feishu<'_>, sent: &Sent) -> Answer<Value> {
-        if let Notice::Ask(a) = &sent.notice {
-            let history = self.history(&a.issue).await?;
-            return Ok(feishu.ask_now(a, history.outcome(a.since)));
-        }
-        if let Notice::Digest(d) = &sent.notice {
-            return Ok(feishu.digest(d, &self.overruled_on(d).await?));
-        }
-        Ok(json!({ "body": { "elements": [] } }))
+        let shown = match &sent.notice {
+            Notice::Ask(a) => self.history(&a.issue).await?.outcome(a.since).cloned().map(Shown::Outcome),
+            Notice::Digest(d) => Some(Shown::Overruled(self.overruled_on(d).await?)),
+            _ => return Ok(json!({ "body": { "elements": [] } })),
+        };
+        Ok(feishu.card(&sent.notice, shown.as_ref()))
     }
 
     /// The owner's message `m`, handled once: as the text of the card it quotes, never as a
@@ -233,17 +231,18 @@ impl App {
             return Ok(None);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+        let mut card = m.quoted.iter().find_map(|q| log.card(q));
+        let mut unkept = UNQUOTED;
         // A tell quoted (ADR 0045) is the owner chat's, its prompt carrying the quoted text first.
-        let told = m.quoted.iter().find_map(|q| log.told(q));
-        if let Some(t) = told {
+        if let Some(Sent { notice: Notice::Tell(t), .. }) = card {
             m.text = format!("{TOLD}{}\n\n{}", t.text.trim(), m.text.trim());
+            (card, unkept) = (None, NO_CHAT);
         }
-        let card = m.quoted.iter().find_map(|q| log.card(q)).filter(|_| told.is_none());
         let text = m.text.trim();
         let answered = match card {
             None => match Box::pin(self.chat_kept(feishu, &m)).await? {
                 Some(kept) => return Ok(Some(kept)),
-                None => Err(if told.is_some() { NO_CHAT } else { UNQUOTED }.to_string()),
+                None => Err(unkept.to_string()),
             },
             Some(Sent { notice: Notice::Ask(a), .. }) => {
                 self.act(Act::CommentReady, &a.issue.to_string(), Some(text), None).await?
