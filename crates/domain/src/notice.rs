@@ -369,14 +369,6 @@ impl Notices {
         self.replacing.iter().filter_map(|(k, shown)| self.needs_update(k, shown).map(|s| (k, s, shown)))
     }
 
-    /// The tell message `id` is, if one is.
-    pub fn told(&self, id: &str) -> Option<&Tell> {
-        self.cards().find_map(|(_, s)| match &s.notice {
-            Notice::Tell(t) if s.message_id == id => Some(t),
-            _ => None,
-        })
-    }
-
     /// The cards sent, with the keys their replacements use.
     pub fn cards(&self) -> impl Iterator<Item = (&Key, &Sent)> {
         self.sent.iter().filter(|(_, s)| s.notice.card())

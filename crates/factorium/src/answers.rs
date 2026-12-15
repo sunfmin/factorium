@@ -233,17 +233,18 @@ impl App {
             return Ok(None);
         }
         let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+        let mut card = m.quoted.iter().find_map(|q| log.card(q));
+        let mut unkept = UNQUOTED;
         // A tell quoted (ADR 0045) is the owner chat's, its prompt carrying the quoted text first.
-        let told = m.quoted.iter().find_map(|q| log.told(q));
-        if let Some(t) = told {
+        if let Some(Sent { notice: Notice::Tell(t), .. }) = card {
             m.text = format!("{TOLD}{}\n\n{}", t.text.trim(), m.text.trim());
+            (card, unkept) = (None, NO_CHAT);
         }
-        let card = m.quoted.iter().find_map(|q| log.card(q)).filter(|_| told.is_none());
         let text = m.text.trim();
         let answered = match card {
             None => match Box::pin(self.chat_kept(feishu, &m)).await? {
                 Some(kept) => return Ok(Some(kept)),
-                None => Err(if told.is_some() { NO_CHAT } else { UNQUOTED }.to_string()),
+                None => Err(unkept.to_string()),
             },
             Some(Sent { notice: Notice::Ask(a), .. }) => {
                 self.act(Act::CommentReady, &a.issue.to_string(), Some(text), None).await?
