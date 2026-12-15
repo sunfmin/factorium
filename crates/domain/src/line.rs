@@ -318,6 +318,8 @@ pub enum Phase {
     Listing,
     /// A green promotion's pushes.
     Pushing,
+    /// A cut's `wait` for its release made elsewhere, off the heavy queue.
+    Releasing,
     /// A cut's tag, install and proof.
     Finishing,
 }

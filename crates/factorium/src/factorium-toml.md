@@ -19,7 +19,8 @@ truefit = "no real system to tie to yet"
 ffmpeg = "ffmpeg -hide_banner -filters | grep -q ' drawtext ' || { echo 'brew install ffmpeg-full' >&2; exit 1; }"
 
 [cut]
-steps = ["./release.sh $FACTORIUM_VERSION"]
+steps = ["./release.sh build $FACTORIUM_VERSION"]
+wait = "./release.sh publish $FACTORIUM_VERSION"
 formula = "me/tap/web"
 limit = 1800
 
@@ -33,7 +34,7 @@ resources = ["web-mac"]
 
 Every table and key is optional, but `steps` in a `[cut]`; a repo without the file has every default. A key not listed here, or a value of another type, is an error naming it: `factorium checkout show <checkout>` reads the file at the base as last fetched, and answers that error.
 
-A command is one string, a shell line run by `sh -c` at the root of a tree checked out for it; to run several, join them with `&&` or call a script. A limit is a whole number of seconds, counted from the command's start, not while it waits in the heavy queue; past it the command is ended and is red. It is wall-clock time, never stretched for a loaded host: set it well over the slowest green run measured under load. A command is also ended, red, once it has run while another waited for the host longer than the setting `hold_bound`, {const:HOLD_BOUND} s by default, whatever its limit: keep a limit within that.
+A command is one string, a shell line run by `sh -c` at the root of a tree checked out for it; to run several, join them with `&&` or call a script. A limit is a whole number of seconds, counted from the command's start, not while it waits in the heavy queue; past it the command is ended and is red. It is wall-clock time, never stretched for a loaded host: set it well over the slowest green run measured under load. A command is also ended, red, once it has run while another waited for the host longer than the setting `hold_bound`, {const:HOLD_BOUND} s by default, whatever its limit: keep a limit within that. `[cut]`'s `wait` alone is in no queue, and only its limit ends it.
 
 What a command prints, stdout and stderr together, is read whole: no size, line or width is cut. An answer's `tail` is its last {const:TAIL_LINES} lines. A gate's whole output, green or red, is also kept in a file, `gates/<checkout>/<ms>-<fast or slow>-<commit>.log` beside the store, the newest {const:OUTPUTS_KEPT} runs of each checkout; a red's message ends with its path.
 
@@ -66,8 +67,9 @@ How a version is made from the base; without this table the repo is never cut. V
 A checkout whose root `Cargo.toml` pins another checkout by git `rev` is filed one issue to move the pin when it falls behind: to that one's latest cut where it declares `[cut]` (nothing before its first), else to its base's tip. So with a `[cut]`, a library's landings reach its dependents only once they are cut.
 
 - `steps` (a list of commands, required): run in order, the version (`v0.1.1`) in the environment as `FACTORIUM_VERSION`. The first red one fails the cut.
+- `wait` (a command, none by default): run once every step passed, in the same tree with the same `FACTORIUM_VERSION`, for the part of a cut that only waits for a release made elsewhere: it pushes the version's tag, starts the remote run and waits for it. It is not in the heavy queue: it holds neither the host nor anyone up, and `hold_bound` does not count it, so do no work of the host's in it (build in `steps`). Red, it fails the cut as a step does, and takes its tag back first. Ended by its limit with its tag still on origin, the cut has not failed: the version is waited for as one another host tagged, until `formula_bound`. A daemon that stops ends it, with 2 s to exit, and the next one finds the tag the same way, or, without one, cuts again. So on TERM leave the tag and the remote run, or take back both.
 - `formula` (a string, none by default): the Homebrew formula the steps publish, as `brew` names it (`me/tap/web`), installed or upgraded on this host to the version once it is tagged. An install that finds a newer version of it in its place (another cut's, installed first) is superseded: the cut is made, its answer names that version as `superseded`, and it is no failure. Without it (an app, a library) the cut ends at the tag, and nothing is installed. Once it is installed, factorium runs `rolesmith source update && rolesmith sync --global`, so the tap's agent tools reach this host's global agent file.
-- `limit` (seconds, {const:SLOW_LIMIT} by default): the limit of each step.
+- `limit` (seconds, {const:SLOW_LIMIT} by default): the limit of each step, and of `wait`, counted from its own start.
 
 ## `[idle]`
 

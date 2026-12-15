@@ -28,7 +28,7 @@ use crate::beside::{Task, Work};
 use crate::daemon::contained;
 use crate::data::Data;
 use crate::gate::At;
-use crate::heavy::{Done, Running, Took, Turn};
+use crate::heavy::{Done, OffQueue, Running, Took, Turn};
 use crate::lock::{self, Taken};
 use crate::{Answer, App, LineDir};
 
@@ -158,6 +158,7 @@ pub(super) enum Stage {
     Cut,
     Queued,
     Gating(Box<Running>, After),
+    Releasing(OffQueue, Cutting),
     Pushing(PromotionPush),
     Finishing(Finishing),
     Record(Record),
@@ -176,6 +177,7 @@ impl Flight {
         Some(match &self.stage {
             Stage::Listing { task, .. } => task.end(),
             Stage::Gating(run, _) => run.run.end(),
+            Stage::Releasing(off, _) => off.end(),
             Stage::Pushing(p) => p.end.end(),
             Stage::Finishing(f) => f.end.end(),
             _ => return None,
@@ -316,7 +318,7 @@ impl Ticket {
                 let (job, key) = cut.job(c, bound_at, here);
                 let turn = if self.waited { Turn::Wait } else { Turn::Beside { key: Some(key), yields: false } };
                 match app.heavy(job, turn, settings).await? {
-                    Took::Ran(done) => Ok(app.cut_ran(c, here, cut, &done.rans)),
+                    Took::Ran(done) => Ok(app.cut_ran(c, here, cut, &done.rans, settings)),
                     Took::Beside(run) => Ok(Stage::Gating(run, After::Cut(cut))),
                     Took::Waits => Ok(Stage::Queued),
                 }
@@ -328,7 +330,7 @@ impl Ticket {
                     Err(e) => return Ok(Stage::Wait(format!("a move of {} ended while it ran: {e}", c.name))),
                 };
                 match after {
-                    After::Cut(cut) => Ok(app.cut_ran(c, here, cut, &done.rans)),
+                    After::Cut(cut) => Ok(app.cut_ran(c, here, cut, &done.rans, settings)),
                     After::Promote(p) => {
                         if let Some(why) = app.spoilt(&here.dir, &done) {
                             return Ok(Stage::Wait(why));
@@ -336,6 +338,10 @@ impl Ticket {
                         Ok(Stage::Record(Record::Gate(p, done)))
                     }
                 }
+            }
+            Stage::Releasing(off, cut) => {
+                let rans = app.off_queue_ran(off).await;
+                Ok(app.cut_ran(c, self.here.as_ref().expect("a cut has a work dir"), cut, &rans, settings))
             }
             Stage::Pushing(p) => Ok(app.promotion_pushed(p).await),
             Stage::Finishing(f) => Ok(Stage::Record(app.cut_finished(f).await)),
@@ -388,6 +394,7 @@ impl Flight {
                 Err(e) => break Err(e),
             };
             match self.stage {
+                Stage::Releasing(..) => ticket.at(Phase::Releasing, app.now()),
                 Stage::Pushing(_) => ticket.at(Phase::Pushing, app.now()),
                 Stage::Finishing(_) => ticket.at(Phase::Finishing, app.now()),
                 _ => {}
@@ -438,9 +445,11 @@ impl App {
     }
 
     pub(crate) async fn stop_flights(&self) {
-        for f in self.beside_take::<Box<Flight>>(|f| matches!(f.stage, Stage::Gating(..))) {
-            if let Stage::Gating(run, _) = f.stage {
-                self.stop_turn(*run).await;
+        for f in self.beside_take::<Box<Flight>>(|f| matches!(f.stage, Stage::Gating(..) | Stage::Releasing(..))) {
+            match f.stage {
+                Stage::Gating(run, _) => self.stop_turn(*run).await,
+                Stage::Releasing(off, _) => self.stop_off_queue(off).await,
+                _ => unreachable!("taken by its stage"),
             }
         }
     }

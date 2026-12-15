@@ -2418,6 +2418,34 @@ why = "The install of a version found tagged runs no git at all, so no order of 
 why_forever = true
 
 [[promise]]
+name = "cut-wait-in-no-queue"
+says = "The wait is in no queue: it holds no resource and no one up, so `hold_bound` does not count it. The cut's `limit`, from the wait's start, bounds it."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:17"
+check = ["test a_cut_waiting_past_the_hold_bound_for_its_release_holds_no_one_up_and_is_made, a_cut_whose_wait_is_ended_by_its_limit_leaves_a_version_the_next_ticks_wait_for"]
+why = "The wait never enters the queue's records, so no order of the queue's events can end it or wait for it."
+why_forever = true
+
+[[promise]]
+name = "cut-steps-stay-under-the-hold-bound"
+says = "The steps stay in the queue, under the hold bound: a cut that hangs while it uses the host is still ended."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:20"
+check = ["test a_cut_whose_step_hangs_holding_others_up_past_the_hold_bound_is_ended"]
+
+[[promise]]
+name = "cut-wait-out-of-time-is-no-failed-cut"
+says = "A wait ended by its limit with the version's tag still on origin is no failed cut: its release may yet be made. The version is left as one another host tagged (ADR 0076), asked for across ticks, a finding past `formula_bound`."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:22"
+check = ["test a_cut_whose_wait_is_ended_by_its_limit_leaves_a_version_the_next_ticks_wait_for"]
+why = "One cut of a checkout runs at a time under its lock, and the tag is read from origin after the wait's every process ended."
+why_forever = true
+
+[[promise]]
+name = "cut-wait-ends-with-the-daemon"
+says = "A daemon that stops ends the wait, as nothing else could: the next tick finds the tag and waits for it the same way, or cuts again."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:26"
+check = ["test a_daemon_that_ends_ends_its_cuts_wait"]
+
+[[promise]]
 name = "left-version-refused-install-tried-again"
 says = "A refused install of a version found tagged is also tried again each minute, and is a finding, naming the refusal, only past the bound."
 source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:35"

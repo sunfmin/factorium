@@ -89,7 +89,7 @@ Each command's `--help` says how it works; the ADRs say why.
   until `worker release` or its worker ends.
 - **In flight**: a checkout's promotion or cut from its lock taken until
   it is recorded, in a phase: gating, listing (its mutants), pushing,
-  finishing (a cut's tag, install, proof). Its lock says the phase: the
+  releasing (a cut's `wait`), finishing (a cut's tag, install, proof). Its lock says the phase: the
   tick and doctor read one answer. One queued is not in flight.
 - **Verdict**: whether a ready issue starts now, or what holds it, each
   reason of a kind (claim, blocker, not before, cap, kit, role, memory,
