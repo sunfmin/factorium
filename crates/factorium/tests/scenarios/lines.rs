@@ -18,7 +18,7 @@ fn repo() -> (PathBuf, PathBuf) {
     std::fs::create_dir_all(dir.join("crates/web/src")).unwrap();
     std::fs::create_dir_all(&stubs).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for script in ["gate.sh", "checks.sh", "lines.sh", "slow.sh", "run-tmp.sh"] {
+    for script in ["gate.sh", "checks.sh", "lines.sh", "slow.sh", "run-tmp.sh", "cache-rustc.sh"] {
         std::fs::copy(root.join(script), dir.join(script)).unwrap();
     }
     std::fs::create_dir_all(dir.join("packaging")).unwrap();
@@ -120,6 +120,56 @@ exit "$RESULT"
             assert!(!path.exists(), "{line} left {path:?}");
             assert_eq!(std::fs::read_to_string(parent.join("keep")).unwrap(), "another run");
         }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_cache_started_by_checks_or_idle_still_compiles_after_cleanup() {
+    let (dir, stubs) = repo();
+    // A cold server keeps its first client's TMPDIR. Each compile, even a
+    // different client's, needs to make a directory there.
+    std::fs::write(
+        stubs.join("rustc-sccache"),
+        r#"#!/bin/sh
+set -eu
+test "$1" = rustc
+if [ ! -f server ]; then echo "$TMPDIR" > server; fi
+scratch=$(mktemp -d "$(cat server)/sccache.XXXXXX")
+rmdir "$scratch"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        stubs.join("cargo"),
+        r#"#!/bin/sh
+case "$*" in
+    *"config get build.rustc-wrapper"*) printf '"%s/stubs/rustc-sccache"\n' "$PWD" ;;
+    clippy*--target*) exit 0 ;;
+    clippy*|test*) echo "$TMPDIR" >> runs; exec "${RUSTC_WRAPPER-$PWD/stubs/rustc-sccache}" rustc ;;
+esac
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        stubs.join("truefit"),
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'truefit 0.1.44'; else cargo test --workspace -- --list; fi\n",
+    )
+    .unwrap();
+    sh(&dir, &stubs, "chmod +x stubs/rustc-sccache");
+    let config = factorium_domain::declared::read(Some(include_str!("../../../../factorium.toml"))).unwrap();
+    for line in [config.gate.fast, config.idle.unwrap().tasks.unwrap()] {
+        for start in ["cold", "warm"] {
+            sh(&dir, &stubs, &format!("unset RUSTC_WRAPPER; {line}"));
+            let runs = std::fs::read_to_string(dir.join("runs")).unwrap();
+            std::fs::remove_file(dir.join("runs")).unwrap();
+            for run in runs.lines() {
+                assert!(!Path::new(run).exists(), "{start} {line} left {run}");
+            }
+            assert!(dir.join("server").exists(), "{start} {line} bypassed the cache");
+            sh(&dir, &stubs, "rustc-sccache rustc");
+        }
+        std::fs::remove_file(dir.join("server")).unwrap();
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -39,3 +39,27 @@ measured on the host that day.
 - What any other process of the user left is still charged: the issue's
   worker tells, and closes one that is not its checkout's.
 - A worker's own `worker exclusive` runs and a cut are not measured.
+
+## Factorium's own runs
+
+A server keeps its first client's `TMPDIR`. `cache-rustc.sh` restores the
+outer parent for Cargo's sccache calls, even in nested checks. Fixtures
+stay under `run-tmp.sh`'s cleanup.
+
+On sccache 0.18.0 the second build exited 254 at `0ba031fb`. With the
+fix, two misses and one hit. Measure in `sh -e` from the repo.
+
+```sh
+d=$(mktemp -d /tmp/cache.XXXXXX)
+export SCCACHE_SERVER_UDS="$d/socket" SCCACHE_DIR="$d/cache" RUSTC_WRAPPER=sccache
+trap 'sccache --stop-server >/dev/null; rm -rf "$d"' EXIT
+build() {
+    "$RUSTC_WRAPPER" "$(rustup which rustc)" --crate-name a --crate-type lib --emit=dep-info,link --out-dir "$d" "$d/a.rs"
+}
+echo 'pub fn f() {}' > "$d/a.rs"
+(. ./run-tmp.sh; build)
+echo 'pub fn g() {}' >> "$d/a.rs"
+build
+build
+sccache --show-stats
+```
