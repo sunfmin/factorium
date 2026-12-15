@@ -520,6 +520,50 @@ fn a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands() {
     }
 }
 
+/// A worker reads a setting, as a tool run in its session does (frictionfit
+/// reads `owner_chat_dir` on each scan), and sets none, not even by an empty
+/// value, which unsets a text one. The binary and the guard hook agree.
+#[test]
+fn a_worker_reads_the_settings_and_sets_none() {
+    let dir = Dir::new();
+    let worker = ("FACTORIUM_WORKER", WORKER);
+    assert!(run(&dir, &["settings", "owner_chat_dir", "/kept"]).0);
+    let (ok, all) = run_with(&dir, &[worker], &["settings"]);
+    assert!(ok && all.is_array(), "{all}");
+    let (ok, one) = run_with(&dir, &[worker], &["settings", "owner_chat_dir"]);
+    assert_eq!((ok, &one["value"]), (true, &json!("/kept")), "{one}");
+    for line in [
+        "factorium settings",
+        "factorium settings owner_chat_dir",
+        "factorium settings 'owner_chat_dir' 2>/dev/null | jq -r .value",
+        "dir=\"$(factorium settings owner_chat_dir 2>&1)\"",
+        "factorium settings > all.json",
+    ] {
+        let (code, said) = guard_shell(line, Some(worker));
+        assert_eq!(code, Some(0), "{line}: {said}");
+    }
+    for (write, line) in [
+        (&["owner_chat_dir", "/x"][..], "factorium settings owner_chat_dir /x"),
+        (&["owner_chat_dir", ""], "factorium settings owner_chat_dir \"\""),
+        (&["owner_chat_dir", ""], "factorium settings owner_chat_dir '' 2>/dev/null"),
+        (&["owner_chat_dir", "/x"], "factorium settings owner_chat_dir $(echo /x)"),
+        (&["owner_chat_dir", "/x"], "factorium settings owner_chat_dir `echo /x`"),
+        (&["--resource", "gpu"], "factorium settings --resource gpu"),
+        (&["--resource", "gpu", "--slots", "1"], "factorium settings --resource gpu --slots 1"),
+        (&["--resource=gpu", "--remove"], "factorium settings --resource=gpu --remove"),
+    ] {
+        let (ok, answer) = run_with(&dir, &[worker], &[&["settings"], write].concat());
+        assert_eq!((ok, &answer["error"]["code"]), (false, &json!("guarded")), "{write:?}: {answer}");
+        let (code, said) = guard_shell(line, Some(worker));
+        assert_eq!(code, Some(2), "{line}: {said}");
+        for why in [answer["error"]["message"].as_str().unwrap(), &said] {
+            assert!(why.contains("`settings <name>`"), "names the read: {why}");
+        }
+    }
+    assert_eq!(run(&dir, &["settings", "owner_chat_dir"]).1["value"], json!("/kept"));
+    assert_eq!(run(&dir, &["settings", "--resource", "gpu"]).1["resources"], json!({}));
+}
+
 #[test]
 fn neither_the_watch_nor_a_worker_stops_the_daemon() {
     let dir = Dir::new();
@@ -575,11 +619,9 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     ] {
         assert_eq!(hook(help, true), Some(0), "{help}");
     }
-    for owner in [
-        "factorium settings",
-        "factorium settings owner_chat_dir /x",
-        "factorium worker exclusive -- x && factorium settings -- --help",
-    ] {
+    for owner in
+        ["factorium settings owner_chat_dir /x", "factorium worker exclusive -- x && factorium settings -- --help"]
+    {
         assert_eq!(hook(owner, true), Some(2), "{owner}");
     }
     assert_eq!(hook("git push origin HEAD", true), Some(2));
@@ -589,6 +631,8 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     assert_eq!(hook("FOO=1 /usr/local/bin/factorium promote web", true), Some(2));
     assert_eq!(hook("make | env X=1 factorium cut web", true), Some(2));
     assert_eq!(hook("git -C ../web push", true), Some(2));
+    assert_eq!(hook("git -C \"$(pwd)\" push", true), Some(2), "a substitution is a word");
+    assert_eq!(hook("$(true) factorium issue close web 1", true), Some(2), "one before the command may be empty");
     assert_eq!(as_role("factorium stop && factorium run", Some(("FACTORIUM_WATCH", "1"))), Some(2), "it refuses");
     // A word with `=` assigns only with a name before it: `--x=1` is the command run.
     assert_eq!(hook("--x=1 factorium issue close web 1", true), Some(0));

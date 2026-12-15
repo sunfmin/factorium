@@ -123,7 +123,7 @@ fn main() -> ExitCode {
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("a tokio runtime");
     let caller = Caller::here();
     let (top, sub) = matches.subcommand().map_or(("", ""), |(top, m)| (top, m.subcommand_name().unwrap_or("")));
-    let answer = caller.may_run(top, sub);
+    let answer = caller.may_run(top, sub, cli.command.sets());
     match answer.and_then(|()| runtime.block_on(run(cli, caller))) {
         Ok(_) if stream => ExitCode::SUCCESS,
         Ok(answer) => {

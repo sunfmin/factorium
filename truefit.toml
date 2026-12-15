@@ -2122,21 +2122,27 @@ check = ["test a_tasks_issue_is_held_at_noon_and_starts_at_midnight_after_the_ot
 [[promise]]
 name = "guard-every-write"
 says = "every write stays guarded"
-source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:27"
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:20"
 check = ["test the_guard_hook_refuses_a_worker_an_owner_command_and_a_push"]
 
 [[promise]]
 name = "worker-checkout-writes-guarded"
 says = "every other `checkout` command stays guarded"
-source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:36"
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:30"
 check = ["test a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands, the_guard_hook_refuses_a_worker_an_owner_command_and_a_push"]
 
 [[promise]]
 name = "worker-reads-change-nothing"
 says = "They change nothing"
-source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:31"
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:27"
 kept = "spent.rs compares the store before and after `spent`, but no test does so for `doctor`, `workers` and `changes`; one that does is owed"
 kept_until = "2027-01-31"
+
+[[promise]]
+name = "worker-settings-writes-guarded"
+says = "A setting given a value, even `\"\"`, or any flag stays guarded."
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:33"
+check = ["test a_worker_reads_the_settings_and_sets_none"]
 
 [[promise]]
 name = "none-only-with-a-listed-likeliest"
