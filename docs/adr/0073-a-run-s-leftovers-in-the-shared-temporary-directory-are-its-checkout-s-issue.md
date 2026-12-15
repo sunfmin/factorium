@@ -33,16 +33,20 @@ measured on the host that day.
 
 ## Consequences
 
-- The directory keeps no maker, and every session of the user writes there. At
-  first a run was charged with every new entry, whoever made it. On 2026-12-15
-  that blamed tide-cli's gate for `tide-xcode-hostbuild.<pid>.*` of four
-  tide-xcode gates, slimfit's and pstack-cli's for a bizkernel landing's
-  `sccache*`, and another's for `x`, a file some session's `> /tmp/x` wrote.
-  Each was an issue whose worker only found that its checkout made nothing.
-- A run whose entries carry neither its checkout's name nor a declared prefix
-  is charged with nothing: a repo that names them otherwise (bizkernel's `bk-`)
-  declares it. An undeclared leak is missed, rather than another's blamed.
+- The directory keeps no maker, and every session of the user writes there.
+  Charged with every new entry, a run was blamed for others': on 2026-12-15
+  slimfit's and pstack-cli's gates for a bizkernel landing's `sccache*`, another
+  for `x`, which some session's `> /tmp/x` wrote.
+- A repo that names its entries otherwise (bizkernel's `bk-`) declares it. An
+  undeclared leak is missed, rather than another's blamed.
 - A tied entry named `<…>.<pid>.<random>` whose pid still runs is in progress,
-  not left. One that another session of the same checkout made beside the run,
-  and that names no live pid, is still charged: the issue's worker tells.
+  not left.
+- Another worker's scratch directory may be named as the gate names its own:
+  `bk-72pg.*`, a Postgres running in it. So an entry held as the run ends (it,
+  or a file under it, open or a working directory, as `lsof` lists them) by a
+  process that ran before the run started, or descends from one that did, is
+  not the run's. A daemon the run left behind descends from none, its parent
+  gone: what it holds stays the run's.
+- What another session of the same checkout left, or uses without holding it at
+  that moment, is still charged: the issue's worker tells.
 - A worker's own `worker exclusive` runs and a cut are not measured.

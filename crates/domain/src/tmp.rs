@@ -3,12 +3,14 @@
 //! there are read as the run starts and as it ends, and the new ones still
 //! there that a name ties to the run's checkout ([`of`]) are what it left,
 //! told by their names' prefixes, but the reports `sample` and `spindump`
-//! write there, any session's, and an entry whose name carries the pid of a
+//! write there, any session's, an entry whose name carries the pid of a
 //! process still running (another run in progress: the run's own have ended
-//! as it ends). Each is recorded against the run's checkout, a doctor
-//! finding and an issue of that checkout, one open at a time; the growth
-//! measured names what filled the disk beside admission's disk line (ADR
-//! 0073). factorium removes nothing there: the leak is the repo's to fix. How the directory is read
+//! as it ends), and one a live process of another run holds, which the host
+//! leaves out as it reads. Each is recorded against the run's checkout, a
+//! doctor finding and an issue of that checkout, one open at a time; the
+//! growth measured names what filled the disk beside admission's disk line
+//! (ADR 0073). factorium removes nothing there: the leak is the repo's to
+//! fix. How the directory is read
 //! is the host's (`factorium_host::tmp`).
 
 use std::collections::BTreeSet;

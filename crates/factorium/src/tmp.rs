@@ -4,7 +4,6 @@
 //! recorded ([`factorium_domain::tmp`]), and filed on its checkout, one open
 //! issue at a time, each later run that leaves some a comment on it.
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use factorium_domain::declared;
@@ -14,11 +13,12 @@ use factorium_domain::tmp::{self, Entry, Leftovers, RecordLeft, Run, TITLE, tmp_
 use factorium_domain::tracker;
 use factorium_domain::watch::Found;
 use factorium_host::Host;
+use factorium_host::tmp::Before;
 
 use crate::{Answer, App};
 
 /// A measured run's start: its checkout, the prefixes its tree declares (`tmp_prefixes`), its
-/// label, and the run user's entries then. Both reads of the directory are the run's own, made in
+/// label, and the directory then. Both reads of the directory are the run's own, made in
 /// its task beside the ticks: as it ends, each new entry is sized, everything under it, and on
 /// 2026-12-15 that took 218 s of one tick (daemon.log, the tick of 17:23:31Z), every line held up
 /// behind it.
@@ -26,11 +26,12 @@ pub(crate) struct Measure {
     checkout: String,
     declared: Vec<String>,
     what: String,
-    names: BTreeSet<String>,
+    start: Before,
 }
 
 /// What a measured run's end read: the directory, as its issue names it, and the new entries
-/// still there, each sized; which of them are the run's is the app's to tell ([`App::tmp_after`]).
+/// still there that no other run holds, each sized; which of them are the run's is the app's to
+/// tell ([`App::tmp_after`]).
 pub(crate) struct Measured {
     dir: String,
     checkout: String,
@@ -49,17 +50,16 @@ impl Measure {
         let checkout = tmp::measured(asker)?.into();
         let text = std::fs::read_to_string(at.join(declared::FILE)).ok();
         let declared = declared::read(text.as_deref()).map(|d| d.tmp_prefixes).unwrap_or_default();
-        let names = factorium_host::tmp::names(&host.tmp());
-        Some(Measure { checkout, declared, what: what.into(), names })
+        Some(Measure { checkout, declared, what: what.into(), start: Before::read(&host.tmp()) })
     }
 
     /// Reads it again as the run ends `at`, sizing each new entry. It blocks, as [`Self::start`].
     pub(crate) fn end(self, host: &dyn Host, at: i64) -> Measured {
-        let Measure { checkout, declared, what, names } = self;
+        let Measure { checkout, declared, what, start } = self;
         let dir = host.tmp();
-        let (after, new) = factorium_host::tmp::new_since(&dir, &names);
+        let (after, new) = start.new_since(&dir);
         let dir = dir.to_string_lossy().into_owned();
-        Measured { dir, checkout, declared, what, at, before: names.len() as u64, after, new }
+        Measured { dir, checkout, declared, what, at, before: start.count(), after, new }
     }
 }
 
