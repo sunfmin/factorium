@@ -424,7 +424,8 @@ impl App {
                 if landings.is_empty() || !git.is_ancestor(&pin.rev, to.commit()) {
                     continue;
                 }
-                let (title, body) = bump::issue(&d.name, &pin.rev, &to, &landings);
+                let formula = declared.cut.as_ref().and_then(|c| c.formula.as_deref());
+                let (title, body) = bump::issue(&d.name, &pin.rev, &to, &landings, formula);
                 filed.push(self.issue_add(&c.name, &title, &body, false, &[]).await?);
             }
         }

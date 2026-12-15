@@ -68,6 +68,7 @@ async fn a_pin_behind_its_checkouts_base_gets_one_bump_issue() {
     assert_eq!(issue["title"], format!("Bump lib to its base tip ({second})"));
     let body = issue["body"].as_str().unwrap();
     assert!(body.contains("write a") && body.contains("1 landing(s)") && body.contains(&first), "{body}");
+    assert!(!body.contains("--help"), "lib installs no program: {body}");
 
     moves(&w, &lib, "b");
     assert!(w.tick().await.bumped.is_empty(), "one is open");
@@ -89,8 +90,10 @@ async fn a_pin_of_a_checkout_that_cuts_is_bumped_to_its_latest_cut_alone() {
     let app = w.checkout("app").await;
     w.kit().await;
     let url = w.git(&lib, &["remote", "get-url", "origin"]).unwrap();
-    // lib cuts, and installs no formula.
-    w.commit(&lib, "factorium.toml", "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"true\"]\n");
+    // lib cuts, and installs its program by a formula of another name than the checkout's.
+    let toml = "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"true\"]\nformula = \"me/tap/libtool\"\n";
+    w.commit(&lib, "factorium.toml", toml);
+    w.host.programs.brew.lock().unwrap().tap.insert("me/tap/libtool".into(), "0.1.0".into());
     for branch in ["main", "proving"] {
         w.git(&lib, &["push", "-q", "origin", &format!("HEAD:refs/heads/{branch}")]).unwrap();
         w.git(&lib, &["fetch", "-q", "origin", branch]).unwrap();
@@ -127,6 +130,8 @@ async fn a_pin_of_a_checkout_that_cuts_is_bumped_to_its_latest_cut_alone() {
         body.contains("2 landing(s)") && body.contains(&start) && body.contains(&format!("Move the pin to {commit}")),
         "{body}"
     );
+    let manual = "If `libtool --help` lists a topic on moving its pin (a `bump`), run it first and follow its steps.";
+    assert!(body.contains(manual), "{body}");
 
     // Bumped, and closed: another landing on lib, no cut, files none.
     pin(&w, &app, &url, commit);
