@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "doctor reads the guard's kills of the last 24 h (`memguard::RUN_READ`) and keeps the run that stands: its last kill within the last hour, each other within an hour of the one after it.",
+  "source": "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md:22"
+}
