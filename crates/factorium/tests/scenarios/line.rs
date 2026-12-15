@@ -542,9 +542,11 @@ async fn a_cut_whose_version_the_lock_holder_installs_is_made() {
 async fn a_cut_whose_install_finds_a_newer_cut_installed_is_superseded_not_failed() {
     let w = World::new();
     let remote = w.dir.join("remotes/web.git");
+    w.installed("web");
+    // The superseded keg is still on disk. Its binary must never run against the database.
+    crate::fixture::program(&w.dir.join("brew/Cellar/web/0.1.0/bin/factorium"), crate::fixture::OPENS);
     {
         let mut brew = w.host.programs.brew.lock().unwrap();
-        brew.installed.insert("web".into(), "0.0.9".into());
         // The first `brew update` sees the tap as it was; by the next, another cut tagged v0.1.1.
         brew.behind = 1;
         brew.during = Some(Box::new(move || {
@@ -560,6 +562,7 @@ async fn a_cut_whose_install_finds_a_newer_cut_installed_is_superseded_not_faile
         (&json!("v0.1.0"), &json!(null), &json!("v0.1.1"))
     );
     assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.1");
+    assert!(proved(&w, "web", "0.1.0").is_empty(), "the superseded binary was run");
     assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
 }
 

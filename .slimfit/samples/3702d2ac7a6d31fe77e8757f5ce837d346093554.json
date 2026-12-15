@@ -1,0 +1,49 @@
+{
+  "tip": "3702d2ac7a6d31fe77e8757f5ce837d346093554",
+  "from": "0ba031fb91c7cccdf4cad52ca797e5b083261242",
+  "pool": 56,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/cut.rs:103:5: replace tagged_on -> Answer<Result<(String, String), Option<String>>> with Answer::from_iter([Ok((String::new(), \"xyzzy\".into()))])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:103:5: replace tagged_on -> Answer<Result<(String, String), Option<String>>> with Answer::from_iter([Ok((\"xyzzy\".into(), String::new()))])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:113:9: replace App::cut_base -> Answer<Option<(Git, Cutting)>> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:513:9: replace App::carry -> Answer<Progress> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:113:9: replace App::cut_base -> Answer<Option<(Git, Cutting)>> with Answer::new(None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:233:9: replace App::cut_read_back -> Answer<Option<Value>> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/brew.rs:58:9: replace Brew<'_>::upgrade -> Result<Option<String>, String> with Ok(Some(\"xyzzy\".into()))",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:113:9: replace App::cut_base -> Answer<Option<(Git, Cutting)>> with Answer::from(Some((Default::default(), Default::default())))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:233:9: replace App::cut_read_back -> Answer<Option<Value>> with Answer::new(None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:513:9: replace App::carry -> Answer<Progress> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
