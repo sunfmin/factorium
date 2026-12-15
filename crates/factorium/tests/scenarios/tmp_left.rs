@@ -411,18 +411,26 @@ fn an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover()
 
 #[test]
 fn growth_sums_the_runs_of_the_last_two_days_and_the_disk_line_names_the_largest() {
-    let run = |checkout: &str, at, bytes| Run {
+    let run = |checkout: &str, what: &str, at, bytes| Run {
         checkout: checkout.into(),
+        what: what.into(),
         at,
         left: vec![Left { pattern: format!("/private/tmp/{checkout}.*"), entries: 1, bytes }],
         ..Run::default()
     };
+    let unjudged = |checkout: &str, what: &str, at| Run {
+        unjudged: Some("lsof timed out".into()),
+        ..run(checkout, what, at, 1 << 20)
+    };
     let s = Leftovers {
         runs: vec![
-            run("old", 0, 9 << 30),
-            run("web", SHOWN, 1 << 30),
-            run("web", SHOWN + 1, 1 << 30),
-            run("cli", SHOWN, 1 << 20),
+            // At the exact SHOWN boundary (now - at == SHOWN): excluded from both growth and unjudged.
+            run("old", "old gate", 2, 9 << 30),
+            unjudged("stale", "stale unjudged", 2),
+            run("web", "first gate of web", SHOWN, 1 << 30),
+            run("web", "last gate of web", SHOWN + 1, 1 << 30),
+            unjudged("web", "unjudged of web", SHOWN + 1),
+            run("cli", "gate of cli", SHOWN, 1 << 20),
         ],
     };
     let disk = s.beside_disk("disk: 13.1 GiB free, under the floor of 20 GiB", SHOWN + 2);
@@ -433,6 +441,9 @@ fn growth_sums_the_runs_of_the_last_two_days_and_the_disk_line_names_the_largest
     );
     let mut f = Vec::new();
     s.findings(SHOWN + 2, &mut f);
-    assert_eq!(f.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), ["tmp:cli", "tmp:web"]);
+    assert_eq!(f.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), ["tmp:cli", "tmp:web", "tmp:unjudged:web"]);
+    assert!(f[0].what.contains("the last: `gate of cli` left "), "{}", f[0].what);
+    assert!(f[1].what.contains("the last: `last gate of web` left "), "{}", f[1].what);
+    assert!(f[2].what.contains("`unjudged of web` ended beside new "), "{}", f[2].what);
     assert_eq!(Leftovers::default().beside_disk("disk", 0), "disk");
 }
