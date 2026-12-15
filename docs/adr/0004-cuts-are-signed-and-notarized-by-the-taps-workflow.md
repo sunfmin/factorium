@@ -24,24 +24,29 @@ factorium holds no signing secret and no release workflow.
   (`packaging/release.sh build`). Its version is Cargo.toml's: the cut
   commits it and the tag goes on that commit, so
   `build` at the tag only checks Cargo.toml says the tag's version.
-- **The cut waits** for the tap's run it dispatched, bounded. A run GitHub
+- **The cut waits** for the tap's run it dispatched, bounded, in `[cut]`'s
+  `wait`, off the heavy queue (ADR 0077). A run GitHub
   never gave a runner says nothing of the commit: it is dispatched again on
   the same tag and build while the bound leaves time. Any other red run fails
   the cut. The tag the cut pushed is taken away when it ends.
-- **The bound holds one lost run and a green one, not two lost**
-  (`packaging/release.sh` has the numbers). To hold two, the heavy queue's
-  hold bound would have to rise with it, for every command on the host. A cut
-  that loses two runs fails, and is tried once more (ADR 0039).
+- **The bound is on waiting for a runner**, and holds two lost runs and the
+  wait of a third (`packaging/release.sh` has the numbers); past it the cut
+  fails, and is tried once more (ADR 0039). A run that has its runner is
+  never cancelled for time: a try anew would queue again. Only `[cut] limit`
+  ends its wait.
+- **Ended by TERM** (that limit, a daemon that stops), the wait leaves its tag
+  and the run that is out, and the version is waited for; with no run out yet,
+  it takes the tag back.
 - **factorium cuts itself.** The daemon running the cut is the factorium
-  being released, and the step is one heavy job inside `[cut] limit` and
-  the heavy queue's hold bound (factorium.toml says the numbers).
-  Only after the step passes does the daemon tag, `brew upgrade` and prove
+  being released. The build is one heavy job, inside the heavy queue's hold
+  bound; it and the wait each have `[cut] limit` (factorium.toml).
+  Only after the wait passes does the daemon tag, `brew upgrade` and prove
   the new binary before switching to it. A cut that fails leaves the old
   daemon running.
 
 ## Consequences
 
-- A cut takes the CI run's minutes, and holds the cut's heavy turn while it
-  waits.
+- A cut takes the CI run's minutes, and holds the checkout's cut lock, not
+  the host, while it waits.
 - A cut needs no tap token on the host: only `gh` logged in as a user who
   may push factorium and dispatch the tap's workflow.

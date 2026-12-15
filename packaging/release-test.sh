@@ -1,15 +1,19 @@
 #!/bin/sh
-# Checks `release.sh cut` without building or publishing (gate.sh runs it):
-# cargo, lipo, rustup, sleep, date and gh are faked, origin is a bare repo here.
-# The cut commits the version, dispatches the tap's workflow, waits for that
-# run through failing `gh` calls, dispatches it again when GitHub never gave it
-# a runner, and fails with its annotations and log when it fails otherwise; a
-# tag it pushed is gone from origin when it ends, after the run it left
-# unfinished is cancelled, and a tag origin already had on HEAD stays.
-# `release-test.sh lost` checks only the lost run's dispatch again (cargo's
-# test `a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag`).
+# Checks a cut without building or publishing (gate.sh runs it): factorium.toml's
+# `[cut]` steps, then its `wait`, as factorium runs them. cargo, lipo, rustup,
+# sleep, date and gh are faked, origin is a bare repo here.
+# The step commits the version and builds, and touches neither origin nor GitHub.
+# The wait dispatches the tap's workflow, waits for that run through failing
+# `gh` calls, dispatches it again when GitHub never gave it a runner, and fails
+# with its annotations and log when it fails otherwise; a tag it pushed is gone
+# from origin when it ends by itself, after the run it left without a runner is
+# cancelled, and a tag origin already had on HEAD stays. Ended by TERM, it
+# leaves the tag and its run, or neither.
+# `release-test.sh lost` checks only the lost run's dispatch again, and
+# `release-test.sh term` only TERM (cargo's tests in
+# crates/factorium/tests/scenarios/release.rs).
 set -eu
-case "${1-}" in "" | lost) ;; *) echo "release-test: no case '$1'" >&2; exit 2 ;; esac
+case "${1-}" in "" | lost | term) ;; *) echo "release-test: no case '$1'" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
@@ -43,7 +47,17 @@ EOF
 printf '#!/bin/sh\n' >"$t/bin/rustup"
 # Time is $FAKE_GH.clock: `date +%s` reads it and `sleep` moves it, four times as
 # far as asked, so a cut waits its real limit in few polls and no time.
-printf '#!/bin/sh\necho $(($(cat "$FAKE_GH.clock") + 4 * $1)) >"$FAKE_GH.clock"\n' >"$t/bin/sleep"
+cat >"$t/bin/sleep" <<'EOF'
+#!/bin/sh
+echo $(($(cat "$FAKE_GH.clock") + 4 * $1)) >"$FAKE_GH.clock"
+[ "$TERM_AT" != sleep ] || term
+EOF
+cat >"$t/bin/term" <<'EOF'
+#!/bin/sh
+echo TERM >>"$FAKE_GH.calls"
+# To the script and to what runs `term`: factorium sends it to the whole session.
+kill -TERM "$(cat "$FAKE_GH.pid")" "$PPID"
+EOF
 printf '#!/bin/sh\ncat "$FAKE_GH.clock"\n' >"$t/bin/date"
 # gh: answers as GitHub does, --jq applied by jq. `workflow run` makes run
 # <n+1>, which goes as the next word of $RUNS says, the last one again for
@@ -53,10 +67,13 @@ printf '#!/bin/sh\ncat "$FAKE_GH.clock"\n' >"$t/bin/date"
 #   lost     GitHub gives it no runner, and fails it 1024s after
 #   stopped  someone cancels it in the queue, 60s after
 #   nojobs   it fails at once, with no job
-#   queued   it never ends
+#   slow     it has a runner, and ends green 1200s after
+#   queued   it never has a runner, nor ends
 # The first $VIEW_FAILS reads of a run's state, and the first $JOBS_FAILS of
 # its jobs, fail with the error's body on stdout, as `gh api` does. `run cancel`
-# is recorded with what origin's tag is on then.
+# is recorded with what origin's tag is on then; a DELETE of the tag takes it
+# off origin. $TERM_AT is when the wait is sent TERM: as its tag is `pushed`, as
+# its run is `dispatched`, or at its first `sleep`.
 cat >"$t/bin/gh" <<'EOF'
 #!/bin/sh
 s=$FAKE_GH
@@ -67,6 +84,7 @@ of() {
     read -r kind at <"$s.run$1"
     case $kind in
     ok) takes=413 conclusion=success ;;
+    slow) takes=1200 conclusion=success ;;
     red) takes=60 conclusion=failure ;;
     lost) takes=1024 conclusion=failure ;;
     stopped) takes=60 conclusion=cancelled ;;
@@ -90,6 +108,7 @@ case "$1 $2" in
     read -r kind rest <"$s.plan"
     [ -z "$rest" ] || echo "$rest" >"$s.plan"
     echo "$kind $(cat "$s.clock")" >"$s.run$n"
+    [ "$TERM_AT" != dispatched ] || term
     ;;
 "run list") n=$(cat "$s.n"); [ "$n" = 0 ] || echo "$n" ;;
 "run view")
@@ -99,6 +118,11 @@ case "$1 $2" in
     echo "{\"status\": \"$status\", \"conclusion\": \"$conclusion\"}" | jq -r "$jq"
     ;;
 "run cancel") echo "cancel $3 tag=$(git ls-remote "$FAKE_ORIGIN" refs/tags/v1.2.3 | cut -f1)" >>"$s.calls" ;;
+"api -X")
+    [ "$3 $4" = "DELETE repos/sunfmin/factorium/git/refs/tags/v1.2.3" ] || exit 1
+    git -C "$FAKE_ORIGIN" update-ref -d refs/tags/v1.2.3
+    echo "tag gone" >>"$s.calls"
+    ;;
 "api repos/sunfmin/homebrew-tap/actions/runs/"*/jobs)
     if fails jobs "$JOBS_FAILS"; then
         echo '{"message": "Server Error", "status": "500"}'
@@ -108,7 +132,7 @@ case "$1 $2" in
     of "$r"
     case $kind in
     nojobs) echo '{"jobs": []}' ;;
-    lost | stopped) echo "{\"jobs\": [{\"id\": 90$r, \"runner_id\": 0, \"steps\": []}]}" ;;
+    lost | stopped | queued) echo "{\"jobs\": [{\"id\": 90$r, \"runner_id\": 0, \"steps\": []}]}" ;;
     *) echo "{\"jobs\": [{\"id\": 90$r, \"runner_id\": 7, \"steps\": [{\"name\": \"Build\"}]}]}" ;;
     esac | jq -r "$jq"
     ;;
@@ -127,6 +151,7 @@ cat >"$t/origin.git/hooks/post-receive" <<'EOF'
 while read -r _ new _; do
     case "$new" in *[!0]*) echo "tag pushed" ;; *) echo "tag gone" ;; esac >>"$FAKE_GH.calls"
 done
+[ "$TERM_AT" != pushed ] || term
 EOF
 chmod +x "$t/origin.git/hooks/post-receive"
 cd "$t/repo"
@@ -135,14 +160,26 @@ printf 'dist/\ntarget/\n' >.gitignore
 git add . && git commit -q -m one
 git remote add origin "$t/origin.git"
 
-# run_cut <how its runs go> [<HTTP 500s on their state>] [<on their jobs>]: the
-# cut, at release.sh's own limit.
+# declared <key>: the command [cut]'s `steps` (its one) or `wait` is in factorium.toml.
+declared() {
+    sed -n '/^\[cut\]/,/^\[idle\]/s/^'"$1"' = \[*"\([^"]*\)"\]*$/\1/p' "$here/../factorium.toml"
+}
+# run_as_declared <key>: that command, as factorium runs it; its sh is the
+# script by then, the pid TERM goes to.
+run_as_declared() {
+    PATH="$t/bin:$PATH" FACTORIUM_VERSION=v1.2.3 \
+        sh -c "echo \$\$ >'$t/gh.pid'; exec $(declared "$1")" >>"$t/out" 2>&1
+}
+# run_cut <how its runs go> [<HTTP 500s on their state>] [<on their jobs>]
+# [<when TERM comes>]: the step, then the wait, at release.sh's own limit.
 run_cut() {
-    rm -f "$t/gh.views" "$t/gh.jobs" "$t/gh.calls"
+    rm -f "$t/gh.views" "$t/gh.jobs" "$t/gh.calls" "$t/out"
     echo "$1" >"$t/gh.plan"
     echo 1000 >"$t/gh.clock"
-    PATH="$t/bin:$PATH" VIEW_FAILS="${2:-0}" JOBS_FAILS="${3:-0}" \
-        packaging/release.sh cut v1.2.3 >"$t/out" 2>&1
+    export VIEW_FAILS="${2:-0}" JOBS_FAILS="${3:-0}" TERM_AT="${4:-}"
+    run_as_declared steps || fail "the step fails"
+    [ "$(sort -u "$t/gh.calls")" = build ] || fail "the step did more than build: '$(cat "$t/gh.calls")'"
+    run_as_declared wait
 }
 # called <n> <pattern> <what>: the cut made <n> calls that match.
 called() {
@@ -165,11 +202,32 @@ lost() {
     done
 }
 
+# TERM, which a wait past [cut]'s limit or of a daemon that stops gets 2 s before
+# KILL: one whose run is out leaves it and the tag, with no call more; one that
+# has no run yet takes the tag back, in one call.
+term() {
+    for at in pushed dispatched sleep; do
+        ! run_cut queued 0 0 "$at" || fail "a wait ended by TERM ($at) passes"
+        after=$(sed '1,/^TERM$/d' "$t/gh.calls")
+        case "$at" in
+        sleep)
+            [ -z "$after" ] || fail "TERM while the run is out did: '$after'"
+            [ -n "$(tagged)" ] || fail "TERM while the run is out took its tag"
+            git push -q origin :refs/tags/v1.2.3
+            ;;
+        *)
+            [ "$after" = "tag gone" ] || fail "TERM before the run is out ($at) did: '$after'"
+            [ -z "$(tagged)" ] || fail "TERM before the run is out ($at) left its tag"
+            ;;
+        esac
+    done
+}
+
 export FAKE_GH="$t/gh" FAKE_ORIGIN="$t/origin.git"
 echo 0 >"$t/gh.n"
-if [ "${1-}" = lost ]; then
-    lost
-    echo "release-test lost: ok"
+if [ -n "${1-}" ]; then
+    "$1"
+    echo "release-test $1: ok"
     exit
 fi
 run_cut ok || fail "a run that succeeds fails the cut"
@@ -205,15 +263,24 @@ for kind in red stopped nojobs; do
 done
 
 lost
+term
+
+# Two lost runs and a green one are within the limit; and a run that has a
+# runner as the limit passes is waited for, not cancelled.
+run_cut "lost lost ok" || fail "two lost runs, then a green one, fail the cut"
+run_cut "lost lost slow" || fail "a run being built as the limit passes fails the cut"
+[ $(($(cat "$t/gh.clock") - 1000)) -gt 3000 ] || fail "the slow run ended before the limit: it proves nothing"
+called 3 '^workflow run' "dispatches of two lost runs and a slow one"
+called 0 '^cancel' "cancels of a run being built"
 
 # Runs never given a runner: the cut gives up inside [cut]'s limit, names the
-# lost one, and cancels the one still queued before the tag goes.
+# lost ones, and cancels the one still queued before the tag goes.
 if run_cut lost; then fail "a cut whose every run is lost passes"; fi
 limit=$(sed -n '/^\[cut\]/,/^\[idle\]/s/^limit = //p' "$here/../factorium.toml")
 [ $(($(cat "$t/gh.clock") - 1000)) -lt "$limit" ] || fail "the cut gave up after [cut]'s limit, ${limit}s"
 n=$(cat "$t/gh.n")
-called 2 '^workflow run' "dispatches inside the limit"
-grep -q "run $n of .* still 'queued '.*; GitHub gave no runner to run $((n - 1))\$" "$t/out" \
+called 3 '^workflow run' "dispatches inside the limit"
+grep -q "run $n of .* still 'queued '.*; GitHub gave no runner to run $((n - 2)) $((n - 1))\$" "$t/out" \
     || fail "the cut does not name the run that got no runner"
 [ "$(tail -n2 "$t/gh.calls" | sed 's/tag=[0-9a-f]\{40\}$/tagged/')" = "cancel $n tagged
 tag gone" ] || fail "the queued run was not cancelled before the tag went: '$(cat "$t/gh.calls")'"

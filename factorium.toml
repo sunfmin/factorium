@@ -16,13 +16,15 @@ slow_limit = 1800
 regenerated = [".slimfit/baseline.json", ".truefit/models/*.json", ".docfit/baseline.json"]
 
 [cut]
-# The host's build, then the tap's release.yml run that signs, notarizes and
-# publishes (docs/adr/0004). release.sh waits at most RELEASE_WAIT_LIMIT
-# (1700s) from its start: inside this limit, and inside the heavy queue's
-# hold bound (1800s), past which a cut holding others up is ended.
+# The host's build; then, off the heavy queue, the tap's release.yml run that
+# signs, notarizes and publishes (docs/adr/0004, docs/adr/0077). The limit is
+# each one's: release.sh gives up on a runner RELEASE_WAIT_LIMIT (3000s) into the
+# wait, and a run that has one by then gets 1500s more. The build is
+# ended sooner, by the heavy queue's hold bound (1800s), if it holds others up.
 steps = ["packaging/release.sh cut $FACTORIUM_VERSION"]
+wait = "packaging/release.sh publish $FACTORIUM_VERSION"
 formula = "sunfmin/tap/factorium"
-limit = 1800
+limit = 4500
 
 # No steps: nothing here is too slow for the gates (slow.sh is the release
 # build and the models; a promotion that runs gate.sh before them runs
