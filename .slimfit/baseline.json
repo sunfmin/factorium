@@ -1535,6 +1535,36 @@
       "test": "factorium::scenarios_owner::wait::a_change_between_the_first_read_and_the_first_poll_is_not_missed",
       "hash": "da4536d2a1562518",
       "reason": "A close between the initial snapshot and the first 20 ms poll must answer immediately with its reason. The two-issue waiter must still sleep after its first change and needs a landing there."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_another_brew_installed_as_it_ran_runs_again_and_promotes",
+      "hash": "dcaf55f9280adb66",
+      "reason": "Another brew, not factorium's cut, moves the program: the red is put down to the links and locks Homebrew leaves, which the cut's test never reads."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes",
+      "hash": "c410d4ea7c48dd86",
+      "reason": "The opposite verdict of the other: an install of factorium's own cut explains the red, so the gate runs again and promotes; with nobody installing it stays red."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_unlinked_that_nobody_installs_is_red",
+      "hash": "f7b175451a63cb38",
+      "reason": "The only check that a missing program with no install to blame is a real red. The other test promotes and cuts with every gate green."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_swap_held_by_a_cut_past_its_bound_still_stacks_landings",
+      "hash": "979fb0c4b8e8087b",
+      "reason": "A cut holding the swap must not hold landings back; the other test asserts that line moves holding it do. Opposite outcomes of one bound."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over",
+      "hash": "cadaac7f254b78c2",
+      "reason": "Checks that the hold keeps its start when a newer version is linked mid-drain. The other ends the hold, so its clock is gone and cannot show that."
     }
   ],
   "kept_files": [
