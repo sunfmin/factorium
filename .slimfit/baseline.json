@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 28697,
-      "test_lines": 31817,
-      "tests": 1010,
+      "prod_lines": 28707,
+      "test_lines": 31834,
+      "tests": 1011,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17944,
+      "covered_lines": 17949,
       "uncovered_lines": 107
     }
   },
@@ -80,6 +80,13 @@
       "from": 0.0,
       "to": 3.0,
       "reason": "In open_files_raised, <= only sets an equal limit to itself, and in per_process_most, || and >= give the same result as the original for a successful read of the positive kern.maxfilesperproc count or a failed lookup that leaves the initialized zero untouched."
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 1.0,
+      "reason": "On macOS, std::fs::Metadata::created() always reads stat.st_birthtime and returns Ok, so made()'s ctime fallback (needed only on Linux filesystems without birth time) is unreachable through the real-file edge tests (ADR 0032)."
     }
   ],
   "kept": [
@@ -1756,8 +1763,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 302,
-      "test_seconds": 902.935
+      "uncovered_lines": 304,
+      "test_seconds": 816.355
     }
   }
 }
