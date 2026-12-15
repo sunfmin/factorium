@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 28062,
-      "test_lines": 30738,
-      "tests": 979,
+      "prod_lines": 28168,
+      "test_lines": 30874,
+      "tests": 983,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17549,
+      "covered_lines": 17615,
       "uncovered_lines": 107
     }
   },
@@ -73,6 +73,13 @@
       "from": 0.0,
       "to": 1.0,
       "reason": "notify_goals: a goal already told done is re-read under the mutant, but QueueNotices drops any key already queued or sent, so no notice changes; the guard only spares the reads"
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 3.0,
+      "reason": "In open_files_raised, <= only sets an equal limit to itself, and in per_process_most, || and >= give the same result as the original for a successful read of the positive kern.maxfilesperproc count or a failed lookup that leaves the initialized zero untouched."
     }
   ],
   "kept": [
@@ -513,12 +520,6 @@
       "test": "factorium::scenarios::pick::a_second_agent_that_answers_prose_twice_hands_the_question_to_the_next_harness",
       "hash": "b275ff4ab43ba707",
       "reason": "holds prose answered twice, or a failure on the second ask, handing the question to Claude Code with fell_back recorded; the other's agent answers JSON the second time"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::pick::an_opus_worker_s_mutants_are_picked_on_codex_grok_or_agy_and_the_record_names_it_and_its_model",
-      "hash": "83d8be8468aeccff",
-      "reason": "holds the picker on codex, grok or agy succeeding, the answer naming harness, model and tokens, its user dir holding only its login; the other's picker fails"
     },
     {
       "suite": "rust",
@@ -1773,8 +1774,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 296,
-      "test_seconds": 862.34
+      "uncovered_lines": 297,
+      "test_seconds": 899.972
     }
   }
 }
