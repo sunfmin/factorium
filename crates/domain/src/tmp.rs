@@ -4,7 +4,9 @@
 //! there are what it left, told by their names' prefixes, but the reports
 //! `sample` and `spindump` write there, any session's, and an entry whose
 //! name carries the pid of a process still running (another checkout's gate
-//! in progress: the run's own have ended as it ends), and one named for
+//! in progress: the run's own have ended as it ends), one some process
+//! still holds, a file open under it or its working directory in it ([`held`]:
+//! another run's in progress, whatever its name), and one named for
 //! another listed checkout ([`of_another`]). Each is recorded
 //! against the run's checkout, a doctor finding and an issue of that
 //! checkout, one open at a time; the growth measured names what filled the
@@ -118,11 +120,24 @@ pub fn of_another(name: &str, checkout: &str, listed: &[&str]) -> bool {
     listed.iter().filter(names).max_by_key(|c| c.len()).is_some_and(|c| *c != checkout)
 }
 
+/// The entries of a directory that `open`, the paths processes hold (a file open, a working
+/// directory), lie in or under, the directory spelled any way of `dirs` (`/private/tmp`, `/tmp`):
+/// a bizkernel gate's `bk-gate.*`, its Postgres's data and socket in it, while that gate runs.
+pub fn held<'a>(dirs: &[&str], open: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+    let entry = |path: &'a str| {
+        let dir = dirs.iter().find_map(|d| path.strip_prefix(d.trim_end_matches('/'))?.strip_prefix('/'));
+        dir.and_then(|rest| rest.split('/').next()).filter(|n| !n.is_empty())
+    };
+    open.into_iter().filter_map(entry).map(str::to_string).collect()
+}
+
 /// What a run left in `dir`, its `new` entries by prefix, the largest first: but the
-/// [`report`]s, and those whose [`maker`] is `running` as the run ends, another run's in progress.
-pub fn left(dir: &str, new: &[Entry], running: impl Fn(u32) -> bool) -> Vec<Left> {
+/// [`report`]s, those whose [`maker`] is `running` as the run ends, and those [`held`] as it
+/// ends, another run's in progress. `held` is asked only of an entry none of the others excuse.
+pub fn left(dir: &str, new: &[Entry], running: impl Fn(u32) -> bool, held: impl Fn(&str) -> bool) -> Vec<Left> {
     let pattern = |e: &Entry| format!("{}/{}*", dir.trim_end_matches('/'), prefix(&e.name));
-    let new = new.iter().filter(|e| !report(&e.name) && !maker(&e.name).is_some_and(&running));
+    let excused = |e: &&Entry| report(&e.name) || maker(&e.name).is_some_and(&running) || held(&e.name);
+    let new = new.iter().filter(|e| !excused(e));
     let by = summed(new.map(|e| ((), Left { pattern: pattern(e), entries: 1, bytes: e.bytes })));
     by.into_iter().map(|(_, l)| l).collect()
 }

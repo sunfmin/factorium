@@ -2,7 +2,7 @@
 //! entries read as it starts and as it ends; the new ones left are a finding and an issue of
 //! its checkout naming their prefix, and doctor's disk line names the largest growth measured.
 
-use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, of_another, prefix, report};
+use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, held, left, maker, of_another, prefix, report};
 use serde_json::Value;
 
 use crate::fixture::{CLAUDE, GIB, STUCK, World, worker};
@@ -124,6 +124,30 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             assert!(filed(&w).await.is_empty(), "neither is the gate's leftover");
             assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
         },
+        async {
+            // bizkernel's gate beside it makes `bk-gate.*`, naming neither its checkout nor its
+            // pid, and its Postgres (here this process) holds a file in it as web's gate ends.
+            let w = World::new();
+            let entry = w.dir.join("tmp/bk-gate.hBMTJR");
+            std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
+            let pid_file = entry.join("postmaster.pid");
+            let gate =
+                format!("mkdir {} && while [ ! -e {} ]; do sleep 0.02; done", entry.display(), pid_file.display());
+            let postgres = std::thread::spawn(move || {
+                loop {
+                    match std::fs::File::create(&pid_file) {
+                        Ok(open) => return open,
+                        Err(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                    }
+                }
+            });
+            landed(&w, &gate).await;
+            let open = postgres.join().unwrap();
+            assert!(filed(&w).await.is_empty(), "in use, it is not web's leftover: {:?}", filed(&w).await);
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+            assert!(entry.exists(), "it was there as the gate ended");
+            drop(open);
+        },
     );
 }
 
@@ -153,12 +177,12 @@ fn a_run_left_the_new_entries_by_prefix_the_largest_first() {
         Entry { name: "web.Qq22Rr".into(), bytes: 1 << 20 },
         Entry { name: "cli-Pp33Ss".into(), bytes: 3 << 20 },
     ];
-    let by = left("/private/tmp/", &after, |_| false);
+    let by = left("/private/tmp/", &after, |_| false, |_| false);
     assert_eq!(
         by.iter().map(Left::line).collect::<Vec<_>>(),
         ["/private/tmp/cli-* 1 entries, 3.0 MiB", "/private/tmp/web.* 2 entries, 2.0 MiB"]
     );
-    assert!(left("/private/tmp", &[], |_| false).is_empty());
+    assert!(left("/private/tmp", &[], |_| false, |_| false).is_empty());
 }
 
 #[test]
@@ -188,10 +212,10 @@ fn a_report_sample_or_spindump_writes_of_any_process_is_no_runs_leftover() {
         Entry { name: "web.Zz11Yy".into(), bytes: 1 << 10 },
     ];
     assert_eq!(
-        left("/private/tmp", &new, |_| false).iter().map(Left::line).collect::<Vec<_>>(),
+        left("/private/tmp", &new, |_| false, |_| false).iter().map(Left::line).collect::<Vec<_>>(),
         ["/private/tmp/web.* 1 entries, 1.0 KiB"]
     );
-    assert!(left("/private/tmp", &new[..1], |_| false).is_empty(), "a report alone files nothing");
+    assert!(left("/private/tmp", &new[..1], |_| false, |_| false).is_empty(), "a report alone files nothing");
 }
 
 #[test]
@@ -205,10 +229,30 @@ fn an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover()
         Entry { name: "tide-xcode-hostbuild.78175.Ab12Cd".into(), bytes: 37 << 30 },
         Entry { name: "web-test.6185.Zz11Yy".into(), bytes: 1 << 10 },
     ];
-    let lines =
-        |running: fn(u32) -> bool| left("/private/tmp", &new, running).iter().map(Left::line).collect::<Vec<_>>();
+    let lines = |running: fn(u32) -> bool| {
+        left("/private/tmp", &new, running, |_| false).iter().map(Left::line).collect::<Vec<_>>()
+    };
     assert_eq!(lines(|pid| pid == 78175), ["/private/tmp/web-test.6185.* 1 entries, 1.0 KiB"]);
     assert_eq!(lines(|_| false).len(), 2, "a maker that ended left it");
+}
+
+#[test]
+fn an_entry_a_process_holds_is_another_runs_in_progress_and_no_leftover() {
+    // What a bizkernel gate's Postgres holds: its data, its socket under `/tmp`, a working directory.
+    let open = [
+        "/private/tmp/bk-gate.hBMTJR/data/base/1/1259",
+        "/tmp/bk-gate.hBMTJR/.s.PGSQL.47167",
+        "/tmp/bk-sock.Ab12Cd",
+        "/private/tmp/",
+        "/private/tmpfs/web.Zz11Yy",
+        "/Users/a/private/tmp/web.Zz11Yy",
+    ];
+    let names = held(&["/private/tmp/", "/tmp"], open);
+    assert_eq!(names.iter().collect::<Vec<_>>(), ["bk-gate.hBMTJR", "bk-sock.Ab12Cd"]);
+    let new =
+        [Entry { name: "bk-gate.hBMTJR".into(), bytes: 1 << 30 }, Entry { name: "web.Zz11Yy".into(), bytes: 1 << 10 }];
+    let by = left("/private/tmp", &new, |_| false, |n| names.contains(n));
+    assert_eq!(by.iter().map(Left::line).collect::<Vec<_>>(), ["/private/tmp/web.* 1 entries, 1.0 KiB"]);
 }
 
 #[test]

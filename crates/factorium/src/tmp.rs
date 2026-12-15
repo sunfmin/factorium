@@ -31,9 +31,10 @@ impl App {
     }
 
     /// Reads the directory as entry `id`'s run ends: what it left, recorded and filed on its
-    /// checkout. An entry whose maker still runs is in progress, and one named for another listed
-    /// checkout is that one's ([`tmp::of_another`]): neither is this run's. A run not measured, or
-    /// that left nothing, does nothing.
+    /// checkout. An entry whose maker still runs, or that a process still holds, is in progress
+    /// ([`tmp::left`]), and one named for another listed checkout is that one's
+    /// ([`tmp::of_another`]): none is this run's. Who holds what is read only when some entry
+    /// would be charged otherwise. A run not measured, or that left nothing, does nothing.
     pub(crate) async fn tmp_after(&self, id: Uuid) -> Answer<()> {
         let Some(Before { checkout, what, names }) = self.memory.lock().unwrap().tmp.remove(&id) else {
             return Ok(());
@@ -43,7 +44,9 @@ impl App {
         let listed = self.listed().await?;
         let listed: Vec<&str> = listed.iter().map(|c| c.name.as_str()).collect();
         new.retain(|e| !tmp::of_another(&e.name, &checkout, &listed));
-        let left = tmp::left(&dir.to_string_lossy(), &new, |pid| self.host.alive(pid));
+        let held = std::cell::OnceCell::new();
+        let held = |name: &str| held.get_or_init(|| factorium_host::tmp::held(&dir)).contains(name);
+        let left = tmp::left(&dir.to_string_lossy(), &new, |pid| self.host.alive(pid), held);
         if left.is_empty() {
             return Ok(());
         }
