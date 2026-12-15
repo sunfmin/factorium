@@ -1984,6 +1984,15 @@
       "function": "Top::answer (closure)",
       "hash": "f7f4d013fa3d8f6a",
       "reason": "One line of the binary's command dispatch, run only in the spawned binary, whose coverage is not recorded. What a hold decides is asserted through App::worker_hold in the resource and down scenarios; a test of this line alone would only run it."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/beside.rs",
+      "start": 172,
+      "end": 176,
+      "function": "Work::what (closure)",
+      "hash": "90ccf75b0cd21a2a",
+      "reason": "Each line is the literal name of one kind of work beside the ticks (typing, an upgrade, a repair, sending, a missed delivery), which doctor shows for what holds a swap. That path is asserted with the landing gate and the promotion; a test of these would restate the literals, deciding nothing."
     }
   ],
   "kept_mutants": [
