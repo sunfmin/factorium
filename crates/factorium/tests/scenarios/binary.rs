@@ -32,7 +32,7 @@ fn the_default_database_is_under_xdg_data_home_else_under_home_s_local_share() {
 }
 
 #[test]
-fn the_owner_marks_an_issue_urgent_by_an_edit_either_way() {
+fn the_owner_alone_marks_an_issue_urgent_by_an_edit_and_files_one_ahead() {
     let dir = Dir::new();
     sh(
         &dir.0,
@@ -47,45 +47,27 @@ fn the_owner_marks_an_issue_urgent_by_an_edit_either_way() {
     assert_eq!(run(&dir, &["issue", "edit", "web", "2", "--urgent"]).1["urgent"], json!(true));
     let (_, list) = run(&dir, &["issue", "list", "web"]);
     assert_eq!((list[0]["urgent"].clone(), list[1]["urgent"].clone()), (json!(false), json!(true)), "{list}");
-}
-
-#[test]
-fn an_issue_is_filed_to_start_ahead_by_issue_add_alone() {
-    let dir = Dir::new();
-    sh(
-        &dir.0,
-        "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
-    );
-    assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
     let (ok, filed) = run(&dir, &["issue", "add", "web", "QA trial", "--body-file", "body", "--ahead"]);
     assert_eq!((ok, filed["ahead"].clone()), (true, json!(true)), "{filed}");
-    assert_eq!(run(&dir, &["issue", "show", "web", "1", "--brief"]).1["ahead"], json!(true));
-    let worker = bin(&dir)
-        .args(["worker", "file", "web", "Now", "--body-file", "-", "--ahead"])
-        .env("FACTORIUM_WORKER", "1")
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&worker.stderr);
-    assert_eq!(worker.status.code(), Some(2), "{said}");
-    assert!(said.contains("unexpected argument '--ahead'"), "{said}");
+    assert_eq!(run(&dir, &["issue", "show", "web", "3", "--brief"]).1["ahead"], json!(true));
+    // Both are the owner's: `worker file` has neither.
+    for mark in ["--ahead", "--urgent"] {
+        let worker = bin(&dir)
+            .args(["worker", "file", "web", "Now", "--body-file", "-", mark])
+            .env("FACTORIUM_WORKER", "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&worker.stderr);
+        assert_eq!(worker.status.code(), Some(2), "{said}");
+        assert!(said.contains(&format!("unexpected argument '{mark}'")), "{said}");
+    }
 }
 
-/// Urgent is the owner's mark: `worker file` has no `--urgent`.
+/// A comment's author is who wrote it: `issue comment` from the watch's
+/// session is the watch's, from the owner's the owner's. So is a record made in one, which the
+/// owner overrules, as one an issue's body holds.
 #[test]
-fn a_worker_cannot_file_an_issue_urgent() {
-    let dir = Dir::new();
-    let out = bin(&dir)
-        .args(["worker", "file", "web", "Now", "--body-file", "-", "--urgent"])
-        .env("FACTORIUM_WORKER", "1")
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{said}");
-    assert!(said.contains("unexpected argument '--urgent'"), "{said}");
-}
-
-#[test]
-fn the_owner_overrules_a_decided_record_from_the_cli() {
+fn a_comment_and_a_record_are_by_whoever_s_session_writes_them_and_the_owner_overrules_one() {
     let dir = Dir::new();
     sh(
         &dir.0,
@@ -94,29 +76,16 @@ fn the_owner_overrules_a_decided_record_from_the_cli() {
     assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
     std::fs::write(dir.0.join("decided"), "Decided (s, for Felix): keep v1\nUndo: use v2").unwrap();
     assert!(run(&dir, &["issue", "add", "web", "API", "--body-file", "decided"]).0);
-    let (ok, said) = run(&dir, &["decided", "D1", "--overrule", "use v2"]);
-    assert_eq!((ok, said["commented"].clone()), (true, json!("web#1")), "{said}");
-    assert_eq!(run(&dir, &["decided", "D1"]).1["overruled"][0]["text"], json!("use v2"));
-}
-
-/// A comment's author is who wrote it: `issue comment` from the watch's
-/// session is the watch's, from the owner's the owner's.
-#[test]
-fn issue_comment_is_by_whoever_s_session_runs_it() {
-    let dir = Dir::new();
-    sh(
-        &dir.0,
-        "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
-    );
-    assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
-    assert!(run(&dir, &["issue", "add", "web", "API", "--body-file", "body"]).0);
     let record = "Decided (watch, for Felix): parked it\nUndo: unpark";
     assert!(run_with(&dir, &[("FACTORIUM_WATCH", "1")], &["issue", "comment", "web", "1", record]).0);
     let (ok, shown) = run(&dir, &["issue", "comment", "web", "1", "go on"]);
     assert!(ok, "{shown}");
     let by: Vec<_> = shown["comments"].as_array().unwrap().iter().map(|c| c["by"].clone()).collect();
     assert_eq!(by, [json!("watch"), json!("owner")], "{shown}");
-    assert_eq!(run(&dir, &["decided", "D1"]).1["who"], json!("watch"));
+    assert_eq!(run(&dir, &["decided", "D2"]).1["who"], json!("watch"));
+    let (ok, said) = run(&dir, &["decided", "D1", "--overrule", "use v2"]);
+    assert_eq!((ok, said["commented"].clone()), (true, json!("web#1")), "{said}");
+    assert_eq!(run(&dir, &["decided", "D1"]).1["overruled"][0]["text"], json!("use v2"));
 }
 
 #[test]
@@ -1292,18 +1261,27 @@ fn zombies_of(parent: u32) -> Vec<u32> {
         .collect()
 }
 
-/// A daemon swaps to a new binary by `exec`, as the same pid: what the image
-/// before it started and was still running (its two listeners, a gate) are
-/// its children still, with no handle left to wait on them. Here a shell
-/// starts two children and execs the daemon: each is reaped as it ends, never
-/// left a zombie of the daemon (80 of them stood under one on 2026-12-07).
+/// What the daemon takes from the process that execs it. Its children: a swap to a new binary
+/// leaves it, the same pid, those the image before it started and was still running (two
+/// listeners, a gate), with no handle left to wait on them; each is reaped as it ends, never
+/// left its zombie (80 of them stood under one on 2026-12-07). And its open-files limit:
+/// launchd's soft 256, which a tick's parallel fetches and backend calls ran past (`Too many
+/// open files` stopped a landing on 2026-12-15). Its first tick's `ps` inherits the hard limit,
+/// capped on macOS at `kern.maxfilesperproc`. An uncapped "unlimited" would also pass a check
+/// for more than 256.
 #[test]
-fn children_a_daemon_inherits_through_an_exec_are_reaped_once_they_end() {
+fn a_daemon_reaps_the_children_it_inherits_and_raises_its_soft_open_files_limit() {
     let dir = Dir::new();
     assert!(run(&dir, &["settings", "tick_every", "600"]).0);
     counting_ps(&dir);
-    let mut shell = in_shell(&dir, r#"sleep 0 & sleep 0 & exec "$F" run"#);
-    let mut daemon = Daemon::spawn(shell.stdout(Stdio::null()).stderr(Stdio::null()));
+    let stub = dir.0.join("stubs/ps");
+    let seen = dir.0.join("stubs/ps.nofile");
+    // Its limit first: a call is counted once its limit is written.
+    let counts = std::fs::read_to_string(&stub).unwrap();
+    let limit_too = counts.replacen('\n', &format!("\nulimit -n >> '{}'\n", seen.display()), 1);
+    std::fs::write(&stub, limit_too).unwrap();
+    let line = r#"ulimit -H -n > hard && ulimit -S -n 256 && { sleep 0 & sleep 0 & exec "$F" run; }"#;
+    let mut daemon = Daemon::spawn(in_shell(&dir, line).stdout(Stdio::null()).stderr(Stdio::null()));
     until_tick(&dir, &mut daemon, 1);
     // A child the daemon itself waits on is a zombie for a moment at most: the
     // look is taken again until one finds none.
@@ -1312,26 +1290,6 @@ fn children_a_daemon_inherits_through_an_exec_are_reaped_once_they_end() {
         assert!(std::time::Instant::now() < until, "zombies of the daemon: {:?}", zombies_of(daemon.id()));
         std::thread::sleep(crate::fixture::LOOK);
     }
-    assert!(run(&dir, &["stop"]).0);
-    ended_in_order(&dir, daemon);
-}
-
-/// launchd starts the daemon with a soft open-files limit of 256, which a
-/// tick's parallel fetches and backend calls ran past (`Too many open
-/// files` stopped a landing on 2026-12-15). Its first tick's `ps` inherits
-/// the hard limit, capped on macOS at `kern.maxfilesperproc`. An uncapped
-/// "unlimited" would also pass a check for more than 256.
-#[test]
-fn the_daemon_raises_its_soft_open_files_limit_past_launchds_256() {
-    let dir = Dir::new();
-    assert!(run(&dir, &["settings", "tick_every", "600"]).0);
-    counting_ps(&dir);
-    let seen = dir.0.join("stubs/ps.nofile");
-    let ps = format!("#!/bin/sh\nulimit -n >> '{}'\nexec /bin/ps \"$@\"\n", seen.display());
-    std::fs::write(dir.0.join("stubs/ps"), ps).unwrap();
-    let mut shell = in_shell(&dir, r#"ulimit -H -n > hard && ulimit -S -n 256 && exec "$F" run"#);
-    let mut daemon = Daemon::spawn(shell.stdout(Stdio::null()).stderr(Stdio::null()));
-    within(120, &mut daemon, "a tick's ps", || std::fs::read_to_string(&seen).is_ok_and(|s| s.ends_with('\n')));
     assert!(run(&dir, &["stop"]).0);
     ended_in_order(&dir, daemon);
     let said = std::fs::read_to_string(&seen).unwrap();
