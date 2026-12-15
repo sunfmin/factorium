@@ -20,7 +20,7 @@ case "${1:-}" in
   trace)
     scenario=${2:-kept::a_worktree_s_life_from_start_to_close_is_a_behaviour_of_its_model}
     file=${3:-models/worktrees-run.jsonl}
-    FACTORIUM_KEPT_TRACE="$PWD/$file" cargo test -q -p factorium --test scenarios -- --exact "$scenario" >&2 || true
+    FACTORIUM_KEPT_TRACE="$PWD/$file" cargo test -q -p factorium --test scenarios_worker -- --exact "$scenario" >&2 || true
     truefit model worktrees-run --trace "$file" | jq '.trace | del(.output)'
     ;;
   broken)

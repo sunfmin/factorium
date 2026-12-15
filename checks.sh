@@ -30,6 +30,16 @@ export PATH
         echo "checks.sh: tests under src/ never run. Move them to crates/factorium/tests/scenarios or the effect crate's tests/" >&2
         exit 1
     fi
+    # A scenario file in no crate's root never runs; in two, it runs twice.
+    for f in crates/factorium/tests/scenarios/*.rs; do
+        [ -e "$f" ] || continue
+        name=$(basename "$f" .rs)
+        case "$name" in main* | fixture) continue ;; esac
+        if [ "$(cat crates/factorium/tests/scenarios/main*.rs | grep -c "^mod $name;")" -ne 1 ]; then
+            echo "checks.sh: $f is to be a \`mod\` of exactly one of crates/factorium/tests/scenarios/main*.rs" >&2
+            exit 1
+        fi
+    done
     cargo fmt --all --check
     # Where cargo-mutants is installed, flag exclusions left behind by a
     # rename or deletion. List only, without excluding the rules we check.
