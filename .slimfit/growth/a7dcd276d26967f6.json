@@ -1,0 +1,10 @@
+{
+  "tree": "1ebb4b38b1609719d152bd7a0c550a8b85808fe2+2cda5aa8f881a3f6",
+  "lines": 36,
+  "serves": "factorium#921",
+  "considered": "procs::list and in_session (no parent walk, and unreadable environments on macOS), the maker pid in an entry's name (a worker's mktemp name has none); reap_inherited's ps parsing is reused as procs::parents, and the directory's names and new_since folded into Before",
+  "reviewer": "codex:01a2783d-d8fd-7132-ae4c-28ea3cc0aac8:default",
+  "author": "claude-code:40214f36-6799-5f92-b79d-ded3acc66ee2:opus",
+  "cut": "In crates/host/src/tmp.rs, fold holders into held_by_others: check ancestry once per lsof PID record and collect entry names directly into the set, dropping the intermediate Vec of PID/name pairs and its filtering pass.",
+  "answer": "Done: holders is folded into held_by_others, ancestry checked once per pid record, names collected straight into the set."
+}

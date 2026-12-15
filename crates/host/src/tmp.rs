@@ -50,9 +50,25 @@ impl Before {
 
     /// The entries of `dir` a process of another run has open, or a file under them, or works in.
     fn held_by_others(&self, dir: &Path) -> HashSet<String> {
-        let holders = holders(dir);
-        let parents = procs::parents();
-        holders.into_iter().filter(|(pid, _)| self.of_another_run(*pid, &parents)).map(|(_, name)| name).collect()
+        let mut held = HashSet::new();
+        // `lsof` names a file by its real path.
+        let Ok(dir) = dir.canonicalize() else { return held };
+        let user = uid().to_string();
+        let Some(said) = System.run_within("lsof", &["-nPw", "-u", &user, "-F", "pn"], LSOF_LIMIT) else {
+            return held;
+        };
+        let (parents, mut others) = (procs::parents(), false);
+        for line in said.out.lines() {
+            if let Some(pid) = line.strip_prefix('p') {
+                others = pid.parse().is_ok_and(|pid| self.of_another_run(pid, &parents));
+            } else if others
+                && let Some(under) = line.strip_prefix('n').and_then(|path| Path::new(path).strip_prefix(&dir).ok())
+                && let Some(name) = under.components().next()
+            {
+                held.insert(name.as_os_str().to_string_lossy().into());
+            }
+        }
+        held
     }
 
     /// Whether `pid` or a process it descends from ran before this run started. A process this run
@@ -62,28 +78,6 @@ impl Before {
             .take_while(|p| *p > 1)
             .any(|p| self.running.contains(&p))
     }
-}
-
-/// Each of the run user's processes with an entry of `dir`, or a file under one, open or as its
-/// working directory: its pid and the entry's name.
-fn holders(dir: &Path) -> Vec<(u32, String)> {
-    // `lsof` names a file by its real path.
-    let Ok(dir) = dir.canonicalize() else { return Vec::new() };
-    let user = uid().to_string();
-    let Some(said) = System.run_within("lsof", &["-nPw", "-u", &user, "-F", "pn"], LSOF_LIMIT) else {
-        return Vec::new();
-    };
-    let (mut pid, mut holders) = (0, Vec::new());
-    for line in said.out.lines() {
-        if let Some(p) = line.strip_prefix('p') {
-            pid = p.parse().unwrap_or(0);
-        } else if let Some(under) = line.strip_prefix('n').and_then(|path| Path::new(path).strip_prefix(&dir).ok())
-            && let Some(name) = under.components().next()
-        {
-            holders.push((pid, name.as_os_str().to_string_lossy().into()));
-        }
-    }
-    holders
 }
 
 /// The run user's entries of `dir`: each name and path.
