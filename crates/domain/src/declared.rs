@@ -37,13 +37,15 @@ pub struct Gate {
     pub left_out: BTreeMap<String, String>,
     /// Held besides `host`, all at once ([`Gate::holds`]).
     pub resources: Vec<String>,
+    /// What it needs of the host, by name: the command that checks it ([`crate::needs::GateLack`]).
+    pub needs: BTreeMap<String, String>,
 }
 
 impl Default for Gate {
     fn default() -> Gate {
-        let (regenerated, left_out, resources) = (Vec::new(), BTreeMap::new(), Vec::new());
+        let (regenerated, left_out, resources, needs) = (Vec::new(), BTreeMap::new(), Vec::new(), BTreeMap::new());
         let slow_limit = slow_limit();
-        Gate { fast: "true".into(), fast_limit: 600, slow: None, slow_limit, regenerated, left_out, resources }
+        Gate { fast: "true".into(), fast_limit: 600, slow: None, slow_limit, regenerated, left_out, resources, needs }
     }
 }
 

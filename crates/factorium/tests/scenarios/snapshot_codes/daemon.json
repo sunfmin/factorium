@@ -12,6 +12,7 @@
     "upgrade": { "at": 1000, "failed": "brew refused" },
     "roles": { "rust-cli": { "lacks": [ { "kind": "program", "name": "flux", "reason": "not on PATH", "fix": "rolesmith tool install" } ], "failed": "would not install" } },
     "failed": [ { "checkout": "web", "kind": "landing", "error": "factorium-rex worktree create: no path" } ],
-    "global_sync": "`rolesmith sync --global` failed: a link at ~/.claude/CLAUDE.md"
+    "global_sync": "`rolesmith sync --global` failed: a link at ~/.claude/CLAUDE.md",
+    "gate_lacks": { "web": [ { "name": "ffmpeg", "said": "exit 1: run `brew install ffmpeg-full`" } ] }
   }
 }

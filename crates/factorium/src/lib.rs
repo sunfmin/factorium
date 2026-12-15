@@ -16,6 +16,7 @@ mod duplicates;
 mod feishu;
 mod follows;
 mod gate;
+mod gate_needs;
 mod goals;
 mod heavy;
 mod idle;
@@ -241,6 +242,7 @@ fn model() -> Model {
         .command::<daemon::NoteSwapHeld>()
         .command::<daemon::NoteUpgrade>()
         .command::<daemon::NoteGlobalSync>()
+        .command::<daemon::NoteGateLacks>()
         .command::<daemon::NoteRole>()
         .aggregate::<watch::Watches>()
         .command::<watch::StartWatch>()
@@ -325,6 +327,8 @@ struct Memory {
     /// Each role directory its last check found ready ([`needs`]): when it began, on what stamp.
     /// A start reads it, never rolesmith.
     roles: std::collections::BTreeMap<String, (i64, needs::Stamp)>,
+    /// What the gates waiting to start need of the host, as last checked ([`gate_needs`]).
+    gate_needs: std::collections::BTreeMap<gate_needs::Tree, gate_needs::Checked>,
 }
 
 /// The host's clock, as the engine reads it.

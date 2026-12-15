@@ -18,6 +18,7 @@ mod bump;
 mod daemon;
 mod finish;
 mod fits;
+mod gate_needs;
 mod idle;
 mod in_line;
 mod line;
