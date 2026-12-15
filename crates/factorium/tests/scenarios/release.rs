@@ -56,17 +56,35 @@ fn build_at_a_tag_only_checks_cargo_toml_says_its_version() {
     assert!(log.contains("build --release"), "{log}");
 }
 
-/// ADR 0004: a run GitHub never gave a runner is dispatched again on the same
-/// tag and build. `packaging/release-test.sh lost` holds the fakes (gh, cargo,
-/// origin) and asserts it: a lost run, then a green one, dispatch twice on the
-/// tag, build once and leave no tag on origin.
-#[test]
-fn a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag() {
+/// `packaging/release-test.sh <case>`, which holds the fakes (gh, cargo, origin) and asserts it.
+fn release_test(case: &str) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let out = Command::new("sh").args(["packaging/release-test.sh", "lost"]).current_dir(&root).output().unwrap();
+    let out = Command::new("sh").args(["packaging/release-test.sh", case]).current_dir(&root).output().unwrap();
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{said}");
-    assert!(String::from_utf8_lossy(&out.stdout).contains("release-test lost: ok"), "{said}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("release-test {case}: ok")), "{said}");
+}
+
+/// ADR 0004: a run GitHub never gave a runner is dispatched again on the same
+/// tag and build: a lost run, then a green one, dispatch twice on the tag,
+/// build once and leave no tag on origin.
+#[test]
+fn a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag() {
+    release_test("lost");
+}
+
+/// ADR 0004: TERM as the run is waited for leaves it and the tag; before there
+/// is a run, it takes the tag back.
+#[test]
+fn a_cut_s_wait_ended_by_term_leaves_its_tag_and_its_run_or_neither() {
+    release_test("term");
+}
+
+/// ADR 0004: the wait's bound is on a runner: a run that has one as it passes is
+/// waited for, and the cut is made.
+#[test]
+fn a_run_being_built_as_the_wait_for_a_runner_is_up_is_not_cancelled() {
+    release_test("building");
 }
 
 /// factorium holds no signing secret and no release workflow, and signs

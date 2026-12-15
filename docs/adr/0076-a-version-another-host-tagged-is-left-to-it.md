@@ -22,8 +22,8 @@ and failed again: a finding, with nothing wrong in the repo.
   installs the version once it is there. A wait inside one try would hold
   the checkout's cut lock, and a daemon's swap, for as long as a release takes.
 - It is a finding only past the setting `formula_bound`, from when this host
-  first saw the tag. The default, 90 minutes, is longer than a release run
-  and its repeat at their limits (two runs of 1700 s and `cut_retry` between).
+  first saw the tag. The default, 90 minutes, is longer than a cut may wait
+  for its release (`[cut] limit` in factorium.toml).
 - factorium never pushes a tag it found: a release that fails takes its tag
   back, and a tag put back would stop that host's next try. Once the tag is
   gone, the version is nobody's, and the next tick cuts it here.

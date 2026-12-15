@@ -1683,8 +1683,8 @@ check = ["test build_at_a_tag_only_checks_cargo_toml_says_its_version"]
 
 [[promise]]
 name = "tag-only-after-signed-run"
-says = "Only after the step passes does the daemon tag"
-source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:32"
+says = "Only after the wait passes does the daemon tag"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:43"
 check = ["test a_failed_cut_is_a_finding_and_waits_for_a_new_promotion"]
 
 [[promise]]
@@ -2316,8 +2316,20 @@ check = ["test an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_ti
 [[promise]]
 name = "tap-run-without-runner-dispatched-again"
 says = "it is dispatched again on the same tag and build while the bound leaves time"
-source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:27"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:29"
 check = ["test a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag"]
+
+[[promise]]
+name = "tap-run-with-a-runner-not-cancelled"
+says = "A run that has its runner is never cancelled for time"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:34"
+check = ["test a_run_being_built_as_the_wait_for_a_runner_is_up_is_not_cancelled"]
+
+[[promise]]
+name = "tap-run-and-its-tag-left-together-on-term"
+says = "the wait leaves its tag and the run that is out, and the version is waited for; with no run out yet, it takes the tag back"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:37"
+check = ["test a_cut_s_wait_ended_by_term_leaves_its_tag_and_its_run_or_neither"]
 
 [[promise]]
 name = "a-checkouts-error-is-its-own"
