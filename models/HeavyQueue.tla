@@ -368,8 +368,8 @@ Entry(t, yields, bound) == [Absent EXCEPT !.in = TRUE, !.queued_at = t,
 \* (heavy.queue): a waiter (kind "wait") or idle work ("beside"), under
 \* rules r; a worker's or a program's entry yields; a line move's (a gate,
 \* a cut) has a bound or none. It asks for `a`: its resources, all at once
-\* (idle work and a line move ask for "host", a gate with the resources its
-\* [gate] names besides); a worker's hold (`worker
+\* (idle work and a line move ask for "host", with the resources the repo's
+\* [idle] or [gate] names besides); a worker's hold (`worker
 \* hold`) declares how long it holds, asks for named ones alone, and may
 \* name its window. A line move may be a landing's gate (`lands`). A
 \* worker's entry (one that yields) or a landing's gate is marked urgent
@@ -528,14 +528,18 @@ NoteRun(i) ==
 \* `look_at`, each poll, on the host's reading (`busy`): the running i must
 \* end once unqueued, once it is halted (above), once it holds others up
 \* past the hold bound, or (idle work) once anything else asking for "host"
-\* is queued or the host is busy; its steps are then ended, whole.
+\* is queued, one waits for a named resource it holds, or the host is busy
+\* (`Queue::ends`); its steps are then ended, whole.
+WaitsOn(i, t) ==
+    \E j \in Waiting \ {i} : ~Outside(j, t) /\ \E r \in (Res(i) \cap Res(j)) \ {"host"} :
+        ~Covered(j, r) /\ Cardinality(Holders(r)) >= Slots
 Look(i) ==
     /\ waiter[i].phase = "runs" /\ waiter[i].stop = ""
     /\ \E t \in Times, other \in BOOLEAN, busy \in Levels :
         LET why == IF ~q[i].in THEN "unqueued"
                    ELSE IF Halted(i, busy, t) /\ Bug # "no_halt" THEN "halted"
                    ELSE IF Overheld(i, t) /\ Bug # "no_held" THEN "held"
-                   ELSE IF waiter[i].kind = "beside" /\ (other \/ \E j \in Present \ {i} : "host" \in Res(j)) THEN "gaveway"
+                   ELSE IF waiter[i].kind = "beside" /\ (other \/ WaitsOn(i, t) \/ \E j \in Present \ {i} : "host" \in Res(j)) THEN "gaveway"
                    ELSE IF Bug = "line_cuts_short" /\ \E j \in Waiting : Overdue(j, t) THEN "gaveway"
                    ELSE ""
         IN /\ now' = t
