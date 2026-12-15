@@ -785,12 +785,9 @@ impl App {
     }
 
     /// The guard's run of kills is one finding however many (ADR 0074).
-    pub(crate) fn memguard_findings(&self, queue: &Queue, s: &Settings, f: &mut Vec<Found>) {
+    pub(crate) fn memguard_finding(&self, queue: &Queue, s: &Settings) -> Option<Found> {
         let now = self.now();
-        let bound = s.get(factorium_domain::settings::Setting::MemoryUsedMaxMib);
-        match self.host.memguard().kills(now - memguard::RUN_READ, now, self.host.offset_min(now)) {
-            Ok(kills) => memguard::findings(&kills, None, now, bound, queue, f),
-            Err(why) => memguard::findings(&[], Some(&why), now, bound, queue, f),
-        }
+        let kills = self.host.memguard().kills(now - memguard::RUN_READ, now, self.host.offset_min(now));
+        memguard::finding(&kills, now, s.get(factorium_domain::settings::Setting::MemoryUsedMaxMib), queue)
     }
 }

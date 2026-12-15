@@ -105,31 +105,23 @@ pub const RUN_READ: i64 = 24 * 3_600_000;
 /// The run of `kills` that stands at `now`, oldest first: its last kill in
 /// the last [`KILL_SHOWN`], each other within [`KILL_SHOWN`] of the one after
 /// it; empty for none.
-pub fn run(kills: &[Kill], now: i64) -> Vec<Kill> {
-    let mut sorted: Vec<&Kill> = kills.iter().collect();
+fn run(kills: &[Kill], now: i64) -> Vec<Kill> {
+    let mut sorted = kills.to_vec();
     sorted.sort_by_key(|k| k.at);
-    if !sorted.last().is_some_and(|k| now - k.at <= KILL_SHOWN) {
-        return Vec::new();
-    }
-    let mut start = sorted.len() - 1;
-    while start > 0 && sorted[start].at - sorted[start - 1].at <= KILL_SHOWN {
-        start -= 1;
-    }
-    sorted[start..].iter().map(|k| (*k).clone()).collect()
+    let last = sorted.chunk_by(|a, b| b.at - a.at <= KILL_SHOWN).next_back();
+    last.filter(|r| r.iter().any(|k| now - k.at <= KILL_SHOWN)).unwrap_or_default().to_vec()
 }
 
-/// How often the run's rate doubled: the most kills in an hour of it, over
-/// those of its first hour, as a power of two (floored; 0 for none).
+/// How often the rate of `run`, which holds a kill, doubled: the most kills
+/// in an hour of it, over those of its first hour, as a power of two (floored).
 fn doublings(run: &[Kill]) -> u32 {
-    let Some(first) = run.first() else { return 0 };
-    let in_first = run.iter().filter(|k| k.at < first.at + KILL_SHOWN).count();
-    let in_hour_to = |end: i64| run.iter().filter(|k| k.at <= end && k.at > end - KILL_SHOWN).count();
-    let peak = run.iter().map(|k| in_hour_to(k.at)).max().unwrap_or(0);
-    (peak / in_first.max(1)).max(1).ilog2()
+    let in_hour_from = |from: i64| run.iter().filter(|k| (from..from + KILL_SHOWN).contains(&k.at)).count();
+    let peak = run.iter().map(|k| in_hour_from(k.at)).max().unwrap_or(1);
+    (peak / in_hour_from(run[0].at)).ilog2()
 }
 
-/// Doctor's findings of the guard: that its log could not be read, for
-/// `unread_why`; and one finding for the run of `kills` that stands at `now`
+/// Doctor's finding of the guard: that its log could not be read, and why,
+/// for `kills` an `Err`; or one finding for the run of `kills` that stands at `now`
 /// (ADR 0074), however many it holds: its first kill, its count, and each
 /// process it killed (one however often named, ADR 0065), with the heavy
 /// commands of `queue` that ran then and run still. It is the owner's, one
@@ -137,37 +129,29 @@ fn doublings(run: &[Kill]) -> u32 {
 /// change opens a new one: the kinds of process killed, the doublings of its
 /// rate, and `bound`, the setting `memory_used_max_mib`. It is quiet (no
 /// round) while it touches no heavy command and names no factorium process.
-pub fn findings(
-    kills: &[Kill],
-    unread_why: Option<&str>,
-    now: i64,
-    bound: u64,
-    queue: &crate::heavy::Queue,
-    f: &mut Vec<Found>,
-) {
-    if let Some(why) = unread_why {
-        f.push(Found {
-            owner: true,
-            ..Found::new(
+pub fn finding(kills: &Result<Vec<Kill>, String>, now: i64, bound: u64, queue: &crate::heavy::Queue) -> Option<Found> {
+    let kills = match kills {
+        Ok(kills) => kills,
+        Err(why) => {
+            let found = Found::new(
                 "memguard:unread".into(),
                 format!("{}; reds name no kill of it while this lasts", unread(why)),
                 "access to the host's log is the owner's to give (a user in admin reads it); factorium does not get \
                  round it. This clears at the first read that goes well",
-            )
-        });
-    }
+            );
+            return Some(Found { owner: true, ..found });
+        }
+    };
     let run = run(kills, now);
-    let (Some(first), Some(last)) = (run.first(), run.last()) else { return };
-    let mut kinds: Vec<&str> = run.iter().map(Kill::program).collect();
-    kinds.sort_unstable();
-    kinds.dedup();
-    let mut key = format!("memguard:kills:{}", kinds.join(","));
-    match doublings(&run) {
-        0 => {}
-        n => key.push_str(&format!(":rate{}x", 1u64 << n.min(63))),
+    let (first, last) = (run.first()?, run.last()?);
+    let kinds: std::collections::BTreeSet<&str> = run.iter().map(Kill::program).collect();
+    let mut key = format!("memguard:kills:{}", Vec::from_iter(kinds).join(","));
+    let rate = 1u64 << doublings(&run);
+    if rate > 1 {
+        key += &format!(":rate{rate}x");
     }
     if bound > 0 {
-        key.push_str(&format!(":bound{bound}"));
+        key += &format!(":bound{bound}");
     }
     let ran = queue.running().filter(|e| e.started_at.is_some_and(|t| t <= last.at));
     let ran: Vec<String> = ran.map(|e| format!("`{}`", e.ask.what.chars().take(80).collect::<String>())).collect();
@@ -191,7 +175,7 @@ pub fn findings(
          ignores the signal), not factorium's",
     );
     let touches = !ran.is_empty() || run.iter().any(|k| k.command.contains("factorium"));
-    f.push(Found { quiet: !touches, owner: true, ..found });
+    Some(Found { quiet: !touches, owner: true, ..found })
 }
 
 /// That the guard's kills could not be read, and `why`: a red and doctor say
