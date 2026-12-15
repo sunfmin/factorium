@@ -15,6 +15,9 @@ resources = ["web-mac"]
 [gate.left_out]
 truefit = "no real system to tie to yet"
 
+[gate.needs]
+ffmpeg = "ffmpeg -hide_banner -filters | grep -q ' drawtext ' || { echo 'brew install ffmpeg-full' >&2; exit 1; }"
+
 [cut]
 steps = ["./release.sh $FACTORIUM_VERSION"]
 formula = "me/tap/web"
@@ -25,6 +28,7 @@ steps = ["./soak.sh"]
 tasks = "slimfit --version && slimfit next --all"
 every = 86400
 limit = 7200
+resources = ["web-mac"]
 ```
 
 Every table and key is optional, but `steps` in a `[cut]`; a repo without the file has every default. A key not listed here, or a value of another type, is an error naming it: `factorium checkout show <checkout>` reads the file at the base as last fetched, and answers that error.
@@ -49,6 +53,7 @@ Which of them a check belongs in follows from its time, measured under load: in 
 - `regenerated` (a list of paths, none by default): the records the gate itself rewrites (a baseline, a generated file), each a git glob from the root: `*` stays within a directory, `**/` crosses them. It may match nothing yet. A landing whose only conflicts are in them is not red: it takes proving's copy of each, with the branch's entries in any top-level JSON array whose key starts with `kept` added, and lands them as its gate left them. Name no file written by hand: the branch's side of it would be lost.
 - `resources` (a list of names, none by default): the host's named resources each gate holds besides the host itself, such as a device one run uses at a time. Each is declared on the host first (`factorium settings --resource <name> --slots <n>`); a gate naming one the host lacks is red.
 - `left_out` (a table, `[gate.left_out]`, empty by default): each fit whose config is at the root and that the gate leaves out on purpose, `<fit> = "<why>"`, the fit one of {const:FITS}. A fit configured, not called by the gate and not here is a finding of `factorium doctor`; a gate that makes truefit's older `truefit contract` and not `truefit check` calls it, and doctor names that quietly (`factorium checkout show --help`).
+- `needs` (a table, `[gate.needs]`, empty by default): what the gate needs of the host that its tree does not bring (a program, a version of it, a licence), `<name> = "<check>"`, the check a command that exits 0 where the host has it and otherwise says how to fix it: its last {const:SAID_LINES} lines are what `factorium doctor` shows. Before each gate, landing's or promotion's, every check runs at the root of the gate's tree, outside the heavy queue, so make it take seconds: past {const:CHECK_LIMIT_S} s it is ended and has failed. One that fails is the host's lack, not a red: the gate is not run, its landing or promotion waits, doctor names it with what the check said (`need:<checkout>:<name>`, a finding for the watch), and it is checked again about every {const:RECHECK_S} s until it passes, when the gate starts. Run by hand (`factorium worker gate`, `factorium promote`) the gate is refused instead, `host_lacks`. A device one run uses at a time is one of `resources`, not a need. `[cut]` and `[idle]` check none of them.
 
 ## `[cut]`
 
@@ -68,3 +73,4 @@ Work run on the base's tip only while the host is idle; without this table there
 - `tasks` (a command, none by default): the tasks line, run after the steps, whose printed tasks are filed as one issue, a list. Tasks of several tools are one line joined with `&&`.
 - `every` (seconds, {const:EVERY} by default): at most one run per this, from the last run's start.
 - `limit` (seconds, {const:SLOW_LIMIT} by default): the limit of the steps and the tasks line together.
+- `resources` (a list of names, none by default): the host's named resources the run holds besides the host itself, the tasks line run alone too, as `[gate]`'s `resources`; a run naming one the host lacks is red. While one is held or down the daemon starts no such run and asks again each tick, keeping it no place in the queue, and other checkouts' idle work goes on; `factorium idle` waits in the queue. The daemon's run on an idle host ends, unrecorded, once another waits for a resource it holds.

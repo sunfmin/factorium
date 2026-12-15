@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "On a host without it every landing of the checkout was red inside the gate: each worker was sent back to mend a change with nothing wrong in it, and nothing said what the host lacked.",
+  "source": "docs/adr/0075-a-gate-declares-what-it-needs-of-the-host.md:9"
+}

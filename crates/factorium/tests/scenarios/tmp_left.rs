@@ -189,6 +189,8 @@ async fn an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_
                 w.holds(&other)
             );
             let mut command = std::process::Command::new("sh").args(["-c", &script]).spawn().unwrap();
+            let pid = command.id();
+            holding(&w, move || pid);
             landed(&w, &format!("touch {}/release; {}", runs.display(), w.holds(&gate))).await;
             assert_eq!(std::fs::read_dir(w.dir.join("tmp")).unwrap().count(), 1, "the entry is still there");
             assert!(command.try_wait().unwrap().is_none(), "and the command that made it still runs");
@@ -203,11 +205,68 @@ async fn an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_
             let dir = w.dir.display();
             let daemon = w.dir.join("daemon");
             let held = w.holds(&daemon);
-            landed(&w, &format!("cd $(mktemp -d {dir}/tmp/web-test.XXXXXX) && {{ ({held}) > log 2>&1 & }}")).await;
+            let pid = daemon.join("pid");
+            let at = pid.clone();
+            holding(&w, move || std::fs::read_to_string(&at).unwrap().trim().parse().unwrap());
+            landed(
+                &w,
+                &format!(
+                    "cd $(mktemp -d {dir}/tmp/web-test.XXXXXX) && {{ ({held}) > log 2>&1 & echo $! > {pid}; }}",
+                    pid = pid.display()
+                ),
+            )
+            .await;
             crate::fixture::until_file(&daemon.join("started")).await;
             assert_eq!(filed(&w).await.len(), 1, "what the gate's own daemon holds is the gate's");
         },
     );
+}
+
+/// Every entry of `w`'s shared temporary directory is held by the process `by` answers.
+fn holding(w: &World, by: impl Fn() -> u32 + Send + Sync + 'static) {
+    let tmp = w.dir.join("tmp");
+    *w.host.holders.lock().unwrap() = Some(Arc::new(move || {
+        let names = std::fs::read_dir(&tmp).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
+        Ok(names.map(|name| (by(), name)).collect())
+    }));
+}
+
+/// On a host at load 258 `lsof` passed its limit: who holds what is unknown then, not "nobody", so
+/// the run is charged with nothing, and one finding says it was not judged, and why.
+#[tokio::test]
+async fn a_run_whose_entries_holders_cannot_be_read_is_charged_with_nothing_and_said_once_not_judged() {
+    at_once!(async {
+        let w = World::new();
+        let tmp = w.dir.join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        *w.host.holders.lock().unwrap() = Some(Arc::new(|| Err("lsof did not answer within 120 s".into())));
+        // The second is no checkout's, whoever holds it.
+        let gate = format!("mktemp -d {0}/web-test.XXXXXX && mktemp -d {0}/other.XXXXXX", tmp.display());
+        landed(&w, &gate).await;
+        assert!(filed(&w).await.is_empty(), "unknown is not nobody: {:?}", filed(&w).await);
+        w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
+        w.tick().await;
+        w.done(&worker(&w.app).await, "b", "x").await;
+        lands(&w).await;
+        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 4, "both runs left theirs");
+
+        assert!(filed(&w).await.is_empty(), "nor the second: {:?}", filed(&w).await);
+        assert!(w.finding("tmp:web").await.is_none(), "nor is it what web's runs left");
+        let said = w.findings().await;
+        let said: Vec<&Value> = said.iter().filter(|f| f["key"].as_str().unwrap().starts_with("tmp:")).collect();
+        assert_eq!(said.len(), 1, "said once for both runs: {said:?}");
+        assert_eq!((&said[0]["key"], &said[0]["quiet"]), (&"tmp:unjudged:web".into(), &true.into()));
+        let what = said[0]["what"].as_str().unwrap();
+        assert!(what.contains("fast gate of web") && what.contains("lsof did not answer within 120 s"), "{what}");
+        assert!(what.contains("/web-test.* 1 entries") && !what.contains("/other."), "{what}");
+
+        // Nor is it growth measured.
+        w.host.reading.lock().unwrap().disk_free = 13 * GIB;
+        w.checkout("api").await;
+        w.app.issue_add("api", "c", "body", false, &[]).await.unwrap();
+        let d = w.doctor().await;
+        assert_eq!(d["unstarted"][0], "disk: 13.0 GiB free, under the floor of 20 GiB", "{d}");
+    });
 }
 
 /// How long a run's read of the directory is held at most: a tick that took as long waited for it.

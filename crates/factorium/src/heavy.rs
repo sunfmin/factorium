@@ -116,10 +116,14 @@ impl<'a> Job<'a> {
         Job { resources, ..Job::new(asker, what, dir, &[], Duration::ZERO, Priority::Normal) }
     }
     /// `checkout`'s idle work: its `steps` in its clone `dir`, all within `limit` s on the app's
-    /// clock, in the background.
-    pub(crate) fn idle(checkout: &str, dir: &'a Path, steps: &'a [String], limit: u64) -> Self {
+    /// clock, holding `resources` (none: the host), in the background.
+    pub(crate) fn idle(checkout: &str, dir: &'a Path, steps: &'a [String], limit: u64, resources: Vec<String>) -> Self {
         let (asker, what) = (Asker::Idle { checkout: checkout.into() }, factorium_domain::idle::job(checkout));
-        Job { whole: true, ..Job::new(asker, what, dir, steps, Duration::from_secs(limit), Priority::Background) }
+        Job {
+            whole: true,
+            resources,
+            ..Job::new(asker, what, dir, steps, Duration::from_secs(limit), Priority::Background)
+        }
     }
     /// The job, its cost learned as the command `costs_as`.
     pub(crate) fn costs_as(self, costs_as: String) -> Self {
