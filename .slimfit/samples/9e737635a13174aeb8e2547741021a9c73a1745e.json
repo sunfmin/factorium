@@ -1,0 +1,34 @@
+{
+  "tip": "9e737635a13174aeb8e2547741021a9c73a1745e",
+  "from": "957107ab1828f3fc0197415f3b296811056a1ded",
+  "pool": 32,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/tmp.rs:42:66: delete ! in Before::new_since",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/procs.rs:116:67: replace == with != in reap_inherited",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:34:9: replace Before::count -> u64 with 1",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:99:5: replace uid -> u32 with 0",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:46:39: delete ! in Before::new_since",
+        "outcome": "killed"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

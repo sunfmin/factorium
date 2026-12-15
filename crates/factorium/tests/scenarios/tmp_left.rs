@@ -83,6 +83,7 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
                 said.iter().any(|c| c.contains(&format!("Again: `fast gate of web` left {pattern} 1 entries"))),
                 "{said:?}"
             );
+            assert!(said.iter().any(|c| c.contains("entries 2 as it started, 3 as it ended")), "{said:?}");
             let all = w.app.issue_list(Some("web"), true).await.unwrap();
             let titled = all.as_array().unwrap().iter().filter(|i| i["title"] == TITLE).count();
             assert_eq!(titled, 1, "no second issue, its landing closed or not: {all}");
