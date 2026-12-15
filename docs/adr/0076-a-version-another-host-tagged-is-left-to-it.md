@@ -33,4 +33,4 @@ and failed again: a finding, with nothing wrong in the repo.
 - A host whose own cut died after its tag waits the same way: the tag does
   not say who made it.
 - A refused install of a version found tagged is also tried again each
-  minute, and named only in the finding past the bound.
+  minute, and is a finding, naming the refusal, only past the bound.

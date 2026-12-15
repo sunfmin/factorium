@@ -225,17 +225,26 @@ async fn a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_
     let before = updates();
     w.tick().await;
     assert_eq!(updates(), before, "asked again within the minute");
-    quiet_for(&w, 29).await;
+    let dirs = || w.host.ran.lock().unwrap().iter().filter(|r| r.contains("worktree create")).count();
+    let held = (w.recorded("HeavyQueued"), dirs());
+    quiet_for(&w, 14).await;
+    // Homebrew refuses the install: tried again each minute all the same.
+    w.host.programs.fault("upgrade-refused", true);
+    let before = updates();
+    quiet_for(&w, 15).await;
+    assert_eq!(updates(), before + 15, "once a minute");
+    assert_eq!((w.recorded("HeavyQueued"), dirs()), held, "it took a heavy turn or a work dir");
     w.advance(1);
     w.tick().await;
     let found = w.findings().await;
     assert_eq!(found.len(), 1, "{found:?}");
     let what = found[0]["what"].as_str().unwrap();
-    for said in ["v0.1.0 is tagged on origin", &theirs, &since, "its formula is not", "not 0.1.0"] {
+    for said in ["v0.1.0 is tagged on origin", &theirs, &since, "its formula is not", "curl"] {
         assert!(what.contains(said), "it says `{said}`: {what}");
     }
     assert_eq!(runs(&w.dir), 1);
     // Come late, it is installed, and the finding clears.
+    w.host.programs.fault("upgrade-refused", false);
     w.host.programs.brew.lock().unwrap().behind = 0;
     w.advance(1);
     w.tick().await;
@@ -248,7 +257,19 @@ async fn a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_
 async fn a_version_whose_tag_the_other_host_took_back_is_cut_here() {
     let w = World::new();
     another_host_tags_as_it_cuts(&w, "true").await;
-    w.git(&w.dir.join("remotes/web.git"), &["tag", "-d", "v0.1.0"]).unwrap();
+    let remote = w.dir.join("remotes/web.git");
+    w.advance(1);
+    // Taken back once fetched: the tick that still finds it does not push it again.
+    w.app.fetch_before_tick().await.unwrap();
+    w.git(&remote, &["tag", "-d", "v0.1.0"]).unwrap();
+    let asked = w.host.brewed().len();
+    w.tick_alone().await;
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its install ends");
+    assert!(w.host.brewed().len() > asked, "that tick found the tag");
+    assert_eq!(w.git(&remote, &["tag", "--list", "v*"]).unwrap().trim(), "", "pushed again");
+    // The tick that records it, and the next that asks, a minute later.
+    w.tick().await;
+    assert_eq!(runs(&w.dir), 1);
     w.advance(1);
     w.tick().await;
     assert_eq!(runs(&w.dir), 2, "its steps run again");

@@ -2382,3 +2382,33 @@ name = "memguard-every-kill-still-shown"
 says = "A red still names each kill of its own run (ADR 0056), and doctor still shows every kill of the run, now in one finding."
 source = "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md:43"
 check = ["test a_red_run_names_each_kill_the_guard_made_as_it_ran_and_none_from_before, a_run_of_kills_is_one_finding_and_one_round_until_something_changes"]
+
+[[promise]]
+name = "left-version-waited-across-ticks"
+says = "A version left is waited for across ticks: each asks Homebrew once, at most once a minute, holding neither the heavy queue nor a work dir, and installs the version once it is there."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:20"
+check = ["test a_version_another_host_tagged_is_left_to_it_and_installed_once_its_formula_comes, a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound"]
+why = "One cut of a checkout runs at a time under its lock, across processes, and each ask is one whole run of it: it reads origin's tags and Homebrew again, so no order of asks changes what the next one finds."
+why_forever = true
+
+[[promise]]
+name = "left-version-finding-past-formula-bound"
+says = "It is a finding only past the setting `formula_bound`, from when this host first saw the tag."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:24"
+check = ["test a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound"]
+
+[[promise]]
+name = "found-tag-never-pushed"
+says = "factorium never pushes a tag it found: a release that fails takes its tag back, and a tag put back would stop that host's next try."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:27"
+check = ["test a_version_whose_tag_the_other_host_took_back_is_cut_here"]
+why = "The install of a version found tagged runs no git at all, so no order of the other host's taking its tag back and this host's install can push it."
+why_forever = true
+
+[[promise]]
+name = "left-version-refused-install-tried-again"
+says = "A refused install of a version found tagged is also tried again each minute, and is a finding, naming the refusal, only past the bound."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:35"
+check = ["test a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound"]
+why = "One cut of a checkout runs at a time under its lock, and each try reads origin's tags and Homebrew again: a refusal before it changes nothing it does."
+why_forever = true
