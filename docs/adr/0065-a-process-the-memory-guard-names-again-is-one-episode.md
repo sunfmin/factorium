@@ -1,6 +1,6 @@
 # 65. A process the memory guard names again is one episode
 
-Status: accepted. Amends [ADR 0056](0056-a-red-names-the-host-s-memory-guard-s-kills.md)
+Status: accepted. Amends [ADR 0056](0056-a-red-names-the-host-s-memory-guard-s-kills.md); amended by [ADR 0074](0074-the-memory-guard-s-run-of-kills-is-one-finding.md)
 
 ## Context
 

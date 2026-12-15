@@ -2358,3 +2358,15 @@ source = "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-
 check = ["test a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_clean_gate_none, a_run_left_the_new_entries_by_prefix_the_largest_first"]
 why = "One run reads the directory at its own start and its own end, in the one process that runs its steps; the order of other runs changes neither read. What another run leaves while it runs is charged to this one by design (ADR 0073's consequences), so no interleaving is left to search."
 why_forever = true
+
+[[promise]]
+name = "memguard-run-is-one-finding"
+says = "doctor reads the guard's kills of the last 24 h (`memguard::RUN_READ`) and keeps the run that stands: its last kill within the last hour, each other within an hour of the one after it."
+source = "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md:22"
+check = ["test doctor_shows_the_run_of_kills_standing_with_what_it_killed, a_run_of_kills_is_one_finding_and_one_round_until_something_changes"]
+
+[[promise]]
+name = "memguard-every-kill-still-shown"
+says = "A red still names each kill of its own run (ADR 0056), and doctor still shows every kill of the run, now in one finding."
+source = "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md:43"
+check = ["test a_red_run_names_each_kill_the_guard_made_as_it_ran_and_none_from_before, a_run_of_kills_is_one_finding_and_one_round_until_something_changes"]

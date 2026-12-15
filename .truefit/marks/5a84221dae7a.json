@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A run longer than the 24 h read loses its oldest kills from the finding; a kind seen only there leaves the key, and the change opens a round.",
+  "source": "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md:41",
+  "why": "a stated limit of the 24 h read, not a guarantee the system keeps"
+}
