@@ -29,6 +29,11 @@ use crate::{Answer, App, Refusal};
 /// On the app's clock: a scenario moves it.
 const POLL: u64 = 500;
 
+/// How long a tick waits for the first session of the run it started: mostly some 10 ms, but a
+/// measured run reads the shared temporary directory first ([`Measure::start`]), which held
+/// ticks for up to 979 s on 2026-12-14. Real time, as that read is.
+const FIRST_SESSION: Duration = Duration::from_secs(1);
+
 /// A heavy command: its steps run in `dir` one after another, each under `limit`, until one fails.
 /// Idle work's `limit` is the whole run's, on the app's clock. Its kind's constructor picks
 /// its priority (docs/adr/0010-admission-and-the-heavy-queue.md), limit and env.
@@ -373,8 +378,9 @@ impl App {
             let mut run = self.run_steps(id, &job, yields, settings);
             // Started, it is the tick's [`App::beside`]'s: no tick's asks end it.
             self.memory.lock().unwrap().queued.remove(&id);
-            // Its first session noted before this answers: an unqueue from then on ends it.
-            if let Some(session) = run.sessions.recv().await {
+            // Its first session noted before this answers: an unqueue from then on ends it. One
+            // that starts later than [`FIRST_SESSION`] is noted by a later tick's [`App::look_at`].
+            if let Ok(Some(session)) = tokio::time::timeout(FIRST_SESSION, run.sessions.recv()).await {
                 self.submit::<NoteRun>(Runs { id, session }).await?;
             }
             return Ok(Took::Beside(Box::new(run)));
