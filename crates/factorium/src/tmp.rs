@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use factorium_domain::heavy::Asker;
 use factorium_domain::issue::Author;
-use factorium_domain::tmp::{self, Leftovers, RecordLeft, Run, TITLE, tmp_id};
+use factorium_domain::tmp::{self, Entry, Leftovers, RecordLeft, Run, TITLE, tmp_id};
 use factorium_domain::tracker;
 use factorium_domain::watch::Found;
 use factorium_host::Host;
@@ -25,10 +25,16 @@ pub(crate) struct Measure {
     names: BTreeSet<String>,
 }
 
-/// What a measured run left: the directory, as its issue names it, and the run.
+/// What a measured run's end read: the directory, as its issue names it, and the new entries
+/// still there, each sized; which of them are the run's is the app's to tell ([`App::tmp_after`]).
 pub(crate) struct Measured {
     dir: String,
-    run: Run,
+    checkout: String,
+    what: String,
+    at: i64,
+    before: u64,
+    after: u64,
+    new: Vec<Entry>,
 }
 
 impl Measure {
@@ -40,22 +46,31 @@ impl Measure {
         Some(Measure { checkout, what: what.into(), names })
     }
 
-    /// Reads it again as the run ends `at`: what it left, if anything. It blocks, as [`Self::start`].
-    pub(crate) fn end(self, host: &dyn Host, at: i64) -> Option<Measured> {
+    /// Reads it again as the run ends `at`, sizing each new entry. It blocks, as [`Self::start`].
+    pub(crate) fn end(self, host: &dyn Host, at: i64) -> Measured {
         let Measure { checkout, what, names } = self;
         let dir = host.tmp();
         let (after, new) = factorium_host::tmp::new_since(&dir, &names);
         let dir = dir.to_string_lossy().into_owned();
-        let left = tmp::left(&dir, &new);
-        let run = Run { checkout, what, at, before: names.len() as u64, after, left };
-        (!run.left.is_empty()).then_some(Measured { dir, run })
+        Measured { dir, checkout, what, at, before: names.len() as u64, after, new }
     }
 }
 
 impl App {
-    /// Records and files on its checkout what a run left, as its end measured it.
+    /// Records and files on its checkout what a run left, as its end measured it. An entry whose
+    /// maker still runs is in progress, and one named for another listed checkout is that one's
+    /// ([`tmp::of_another`]): neither is this run's. A run not measured, or that left nothing,
+    /// does nothing.
     pub(crate) async fn tmp_after(&self, measured: Option<Measured>) -> Answer<()> {
-        let Some(Measured { dir, run }) = measured else { return Ok(()) };
+        let Some(Measured { dir, checkout, what, at, before, after, mut new }) = measured else { return Ok(()) };
+        let listed = self.listed().await?;
+        let listed: Vec<&str> = listed.iter().map(|c| c.name.as_str()).collect();
+        new.retain(|e| !tmp::of_another(&e.name, &checkout, &listed));
+        let left = tmp::left(&dir, &new, |pid| self.host.alive(pid));
+        if left.is_empty() {
+            return Ok(());
+        }
+        let run = Run { checkout, what, at, before, after, left };
         self.submit::<RecordLeft>(run.clone()).await?;
         self.file_left(&dir, &run).await
     }

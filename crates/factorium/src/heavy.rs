@@ -735,7 +735,7 @@ impl App {
                 };
                 rans.push(ran);
             }
-            (rans, measure.and_then(|m| m.end(&*host, clock.now())))
+            (rans, measure.map(|m| m.end(&*host, clock.now())))
         });
         Running { id, yields, deadline, hold_ms, why: None, stop, sessions, run }
     }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
-use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, prefix};
+use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, of_another, prefix, report};
 use serde_json::Value;
 
 use crate::fixture::{CLAUDE, GIB, STUCK, World, worker};
@@ -98,6 +98,36 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             let d = w.doctor().await;
             assert_eq!(d["unstarted"][0], "disk: 13.0 GiB free, under the floor of 20 GiB", "nothing measured: {d}");
         },
+        async {
+            // Beside web's gate, api's gate makes entries named for it, to remove them later:
+            // they are not web's leftovers.
+            let w = World::new();
+            w.checkout("api").await;
+            let tmp = w.dir.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            let made = ["api-test.Ab12Cd", "api.Xy34Zw"];
+            let gate = made.map(|n| format!("mkdir {}/{n}", tmp.display())).join(" && ");
+            landed(&w, &gate).await;
+            assert!(filed(&w).await.is_empty(), "nothing of web's left: {:?}", filed(&w).await);
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+        },
+        async {
+            // In its window another session `sample`s a process, and another checkout's gate, still
+            // running (the host answers this process alive), makes an entry named with its pid.
+            let w = World::new();
+            let tmp = w.dir.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            let (dir, pid) = (tmp.display(), std::process::id());
+            landed(
+                &w,
+                &format!(
+                    "echo x > {dir}/factorium_2026-12-15_022718_v1ME.sample.txt && mktemp -d {dir}/other-gate.{pid}.XXXXXX"
+                ),
+            )
+            .await;
+            assert!(filed(&w).await.is_empty(), "neither is the gate's leftover");
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+        },
     );
 }
 
@@ -157,6 +187,16 @@ async fn a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick() {
 }
 
 #[test]
+fn an_entry_names_the_checkout_it_is_of() {
+    let listed = ["tide", "tide-cli", "tide-xcode"];
+    assert!(of_another("tide-xcode-hostbuild.1.Ab", "tide-cli", &listed));
+    assert!(!of_another("tide-cli-x.Ab12Cd", "tide-cli", &listed), "its own, the longest name");
+    assert!(!of_another("tide-x.Ab12Cd", "tide", &listed), "the checkout's own");
+    assert!(!of_another("tidelike.Ab12Cd", "tide-cli", &listed), "no checkout's name and a separator");
+    assert!(!of_another("web-test.Ab12Cd", "tide-cli", &listed), "no listed checkout's");
+}
+
+#[test]
 fn a_prefix_is_the_name_short_of_its_random_tail() {
     assert_eq!(prefix("tide-xcode-project.Ab12Cd"), "tide-xcode-project.");
     assert_eq!(prefix("mattpocock-cli-x7Yq9Z"), "mattpocock-cli-");
@@ -172,12 +212,62 @@ fn a_run_left_the_new_entries_by_prefix_the_largest_first() {
         Entry { name: "web.Qq22Rr".into(), bytes: 1 << 20 },
         Entry { name: "cli-Pp33Ss".into(), bytes: 3 << 20 },
     ];
-    let by = left("/private/tmp/", &after);
+    let by = left("/private/tmp/", &after, |_| false);
     assert_eq!(
         by.iter().map(Left::line).collect::<Vec<_>>(),
         ["/private/tmp/cli-* 1 entries, 3.0 MiB", "/private/tmp/web.* 2 entries, 2.0 MiB"]
     );
-    assert!(left("/private/tmp", &[]).is_empty());
+    assert!(left("/private/tmp", &[], |_| false).is_empty());
+}
+
+#[test]
+fn a_report_sample_or_spindump_writes_of_any_process_is_no_runs_leftover() {
+    // The watch's `sample` of the daemon, written to /tmp in the window of a gate of another repo.
+    for name in [
+        "factorium_2026-12-15_022718_v1ME.sample.txt",
+        "bash_2026-12-14_185759_sRtL.sample.txt",
+        "ruby_812.spindump.txt",
+        "spindump.txt",
+    ] {
+        assert!(report(name), "{name}");
+    }
+    for name in [
+        "web.sample.txt",
+        "web_2026-12-15_0227_v1ME.sample.txt",
+        "x_2026-1-15_022718_v1ME.sample.txt",
+        "web_2026-12-15_022718_.sample.txt",
+        "web_2026-12-15_022718_v1-ME.sample.txt",
+        ".spindump.txt",
+        "web-test.Ab12Cd",
+    ] {
+        assert!(!report(name), "{name}");
+    }
+    let new = [
+        Entry { name: "factorium_2026-12-15_022718_v1ME.sample.txt".into(), bytes: 198 << 10 },
+        Entry { name: "web.Zz11Yy".into(), bytes: 1 << 10 },
+    ];
+    assert_eq!(
+        left("/private/tmp", &new, |_| false).iter().map(Left::line).collect::<Vec<_>>(),
+        ["/private/tmp/web.* 1 entries, 1.0 KiB"]
+    );
+    assert!(left("/private/tmp", &new[..1], |_| false).is_empty(), "a report alone files nothing");
+}
+
+#[test]
+fn an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover() {
+    // tide-xcode's landing gates' entries, read as a gate of kith-and-kin ends.
+    assert_eq!(maker("tide-xcode-hostbuild.78175.Ab12Cd"), Some(78175));
+    for name in ["web-test.Ab12Cd", "web.12x.Ab12", "web..Ab12", "78175.Ab12Cd", "a.99999999999.b"] {
+        assert_eq!(maker(name), None, "{name}");
+    }
+    let new = [
+        Entry { name: "tide-xcode-hostbuild.78175.Ab12Cd".into(), bytes: 37 << 30 },
+        Entry { name: "web-test.6185.Zz11Yy".into(), bytes: 1 << 10 },
+    ];
+    let lines =
+        |running: fn(u32) -> bool| left("/private/tmp", &new, running).iter().map(Left::line).collect::<Vec<_>>();
+    assert_eq!(lines(|pid| pid == 78175), ["/private/tmp/web-test.6185.* 1 entries, 1.0 KiB"]);
+    assert_eq!(lines(|_| false).len(), 2, "a maker that ended left it");
 }
 
 #[test]

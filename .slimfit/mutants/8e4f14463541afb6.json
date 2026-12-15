@@ -1,0 +1,7 @@
+{
+  "tree": "70821ec2389680f6f67fae31e6769f04eb07627a+d1fba762150c532c",
+  "picker": "agy:899c2f33-866d-42cc-b830-673788e29004:default",
+  "author": "codex:23e76851-5ba7-51d2-8ab8-a8afb0a51c0a:default",
+  "none": "The four Answer constructor replacements on App::tmp_after cannot build (Answer<()> is a Result alias), and the four viable mutants (three in of_another and deleting ! in App::tmp_after) are all directly contradicted by the new unit and scenario tests in tmp_left.rs.",
+  "added_lines": 8
+}

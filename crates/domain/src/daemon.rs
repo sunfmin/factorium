@@ -501,8 +501,9 @@ impl Seen {
                     slow.longest.step,
                     slow.error.as_ref().map(|e| format!("; the tick failed: {e}")).unwrap_or_default()
                 ),
-                "find what that step waits for (a child process, the network, a lock: `sample` the daemon while it \
-                 runs) and move it beside the ticks, as the lines' gates are; twice as slow reads as a hung daemon",
+                "find what that step waits for (a child process, the network, a lock: `sample <pid> 3 -file \
+                 \"$TMPDIR/factorium.sample.txt\"` while it runs, which writes nothing to /tmp) and move it \
+                 beside the ticks, as the lines' gates are; twice as slow reads as a hung daemon",
             ));
         }
         if let Some(r) = &d.rolled_back {
@@ -603,7 +604,8 @@ pub fn no_daemon(why: &str, service: Option<&str>, log: &str) -> Found {
     let fix = match service {
         Some(target) => format!(
             "launchd has the service loaded and no daemon runs: read `launchctl print {target}` (its last exit) and \
-             {log}; a hung one: `sample` its pid, then `factorium stop` and `factorium service install`"
+             {log}; a hung one: `sample <pid> 3 -file \"$TMPDIR/factorium.sample.txt\"`, then `factorium stop` and \
+             `factorium service install`"
         ),
         None => format!(
             "`factorium service install` from a shell whose PATH finds its programs; if launchd lists it \
