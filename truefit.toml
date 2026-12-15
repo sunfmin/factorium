@@ -2418,6 +2418,14 @@ why = "The install of a version found tagged runs no git at all, so no order of 
 why_forever = true
 
 [[promise]]
+name = "cut-wait-runs-once-the-steps-pass"
+says = "A cut may declare a `wait`, one command run once its steps pass, in their work dir, for the part that only waits for a release made elsewhere."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:15"
+check = ["test a_cut_waiting_past_the_hold_bound_for_its_release_holds_no_one_up_and_is_made, a_cut_whose_step_hangs_holding_others_up_past_the_hold_bound_is_ended"]
+why = "One flight owns a cut from its steps to its record, under the checkout's cut lock: it starts the wait only as it reads how the steps ended."
+why_forever = true
+
+[[promise]]
 name = "cut-wait-in-no-queue"
 says = "The wait is in no queue: it holds no resource and no one up, so `hold_bound` does not count it. The cut's `limit`, from the wait's start, bounds it."
 source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:17"
@@ -2430,6 +2438,8 @@ name = "cut-steps-stay-under-the-hold-bound"
 says = "The steps stay in the queue, under the hold bound: a cut that hangs while it uses the host is still ended."
 source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:20"
 check = ["test a_cut_whose_step_hangs_holding_others_up_past_the_hold_bound_is_ended"]
+why = "Only the part that left the queue is new: a cut's steps run as the same queue entry as before, whose end past the hold bound models/HeavyQueue.tla models (its Hold); the scenario holds that the steps are still that entry."
+why_forever = true
 
 [[promise]]
 name = "cut-wait-out-of-time-is-no-failed-cut"
