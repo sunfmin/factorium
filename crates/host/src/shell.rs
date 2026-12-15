@@ -63,7 +63,7 @@ impl Priority {
 }
 
 /// How many of its last lines a run keeps.
-const TAIL_LINES: usize = 60;
+pub const TAIL_LINES: usize = 60;
 
 /// The heavy entry a waiter that execs the installed binary keeps: its own,
 /// never a step's.

@@ -70,6 +70,7 @@ pub use duplicates::Distinct;
 pub use factorium_domain::goal::Part;
 pub use factorium_host as host;
 pub use feishu::Feishu;
+pub use gate::OUTPUTS_KEPT;
 pub use goals::Share;
 pub use heavy::Exclusive;
 pub use session::{Caller, DB_ENV};

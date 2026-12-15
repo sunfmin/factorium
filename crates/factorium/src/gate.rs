@@ -47,7 +47,7 @@ pub(crate) struct Gated {
 }
 
 /// How many gate runs' whole outputs a checkout keeps, the newest.
-pub(crate) const OUTPUTS_KEPT: usize = 20;
+pub const OUTPUTS_KEPT: usize = 20;
 
 impl Gated {
     /// Why it is red: the tail of its run, the host's readings as it ran, and the file that keeps all of it.

@@ -100,7 +100,8 @@ impl App {
              and idle step of {c} starts and as it ends; the new ones still there named for {c} (`{c}-`, `.` or \
              `_`), or with a prefix its factorium.toml declares (`tmp_prefixes`), are what the run left. Left there, \
              they fill the disk until admission's floor holds every worker (factorium ADR 0073). Each later run that \
-             leaves some is a comment here.\n\n## What to do\n\nMake every \
+             leaves some is a comment here. `factorium doctor --help` has the rule whole, and how to tell whose an entry \
+             is.\n\n## What to do\n\nMake every \
              step of {c}'s gate and idle work remove what it makes in {dir}: make temporary files under `$TMPDIR` \
              with a guard that removes them as it ends, and never under a fixed `/tmp` path left behind. Remove \
              the leftovers named here once nothing runs that uses them.\n\n## Acceptance\n\n- [ ] A run of the gate \

@@ -166,6 +166,7 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             let shown = w.app.issue_show("web", issues[0]["number"].as_u64().unwrap()).await.unwrap();
             let body = shown["body"].as_str().unwrap();
             assert!(body.contains("/wb-gate.* 1 entries") && !body.contains("bk-gate"), "{body}");
+            assert!(body.contains("`factorium doctor --help`"), "{body}");
         },
     );
 }
