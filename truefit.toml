@@ -1818,7 +1818,7 @@ check = ["test two_issues_one_green_after_a_wait_one_red_twice_on_a_conflict_ans
 name = "urgent-only-the-owners"
 says = "Urgent is the owner's mark on an issue, never a worker's: `worker file` cannot set it."
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:14"
-check = ["test a_worker_cannot_file_an_issue_urgent"]
+check = ["test the_owner_alone_marks_an_issue_urgent_by_an_edit_and_files_one_ahead"]
 
 [[promise]]
 name = "urgent-start-held-only-by-floors"
