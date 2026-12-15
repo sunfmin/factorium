@@ -736,7 +736,7 @@ pub enum WorkerCmd {
     /// Refused (`unseen_comments`), with `--no-landing` too, while your issue has a comment for you that you have not seen (the owner's, the watch's; never your own): the refusal holds their texts. Act on them, then run done again: what it showed counts as seen.
     #[command(verbatim_doc_comment)]
     Done {
-        /// Finishes without a landing, for an issue whose work changes no code (a publish, an upload, a measurement): your issue closes with this evidence (what you did, how you verified it) as its reason, no gate runs, and your session ends. Refused while your branch has commits of its own: those land.
+        /// Finishes without a landing, for an issue whose work changes no code (a publish, an upload, a measurement): your issue closes with this evidence (what you did, how you verified it) as its reason, no gate runs, and your session ends. Refused (`has_commits`) while your branch has commits of its own, on neither origin's proving nor its base branch: those land. Commits of those two you merged, as a message told you to, are not your own.
         #[arg(long, value_name = "EVIDENCE", verbatim_doc_comment)]
         no_landing: Option<String>,
     },
