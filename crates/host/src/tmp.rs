@@ -1,8 +1,9 @@
 //! The run user's entries in the host's shared temporary directory, read
 //! for what a run leaves there ([`factorium_domain::tmp`]): their names as
-//! a run starts, cheap; and, as it ends, the size of each new one, everything
-//! under it, links not followed, but those a process holds. An entry of another user is not this host
-//! user's runs' to answer for. A directory that cannot be read reads empty.
+//! a run starts, cheap; and, as it ends, the size of each new one no process
+//! holds, everything under it, links not followed. An entry of another user
+//! is not this host user's runs' to answer for. A directory that cannot be
+//! read reads empty.
 
 use std::collections::BTreeSet;
 use std::path::Path;
