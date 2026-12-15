@@ -708,7 +708,7 @@ impl App {
         let via = terminal_group(&job.asker).map(|group| (settings.backend().to_owned(), group, job.what.clone()));
         let (host, asker, what) = (self.host.clone(), job.asker.clone(), job.what.clone());
         let run = Task::blocking(move || {
-            let measure = Measure::start(&*host, &asker, &what);
+            let measure = Measure::start(&*host, &asker, &what, &dir);
             let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.now() >= d);
             let (started, mut rans) = (|s| session.send(s).unwrap_or(()), Vec::<Ran>::new());
             while rans.len() < steps.len() && rans.last().is_none_or(|r| r.ok) {

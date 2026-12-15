@@ -1,15 +1,14 @@
 //! What a gate, a landing's gate or idle work leaves in the host's shared
 //! temporary directory (`/private/tmp` on macOS): the run user's entries
 //! there are read as the run starts and as it ends, and the new ones still
-//! there are what it left, told by their names' prefixes, but the reports
-//! `sample` and `spindump` write there, any session's, and an entry whose
-//! name carries the pid of a process still running (another checkout's gate
-//! in progress: the run's own have ended as it ends), and one named for
-//! another listed checkout ([`of_another`]). Each is recorded
-//! against the run's checkout, a doctor finding and an issue of that
-//! checkout, one open at a time; the growth measured names what filled the
-//! disk beside admission's disk line (ADR 0073). factorium removes
-//! nothing there: the leak is the repo's to fix. How the directory is read
+//! there that a name ties to the run's checkout ([`of`]) are what it left,
+//! told by their names' prefixes, but the reports `sample` and `spindump`
+//! write there, any session's, and an entry whose name carries the pid of a
+//! process still running (another run in progress: the run's own have ended
+//! as it ends). Each is recorded against the run's checkout, a doctor
+//! finding and an issue of that checkout, one open at a time; the growth
+//! measured names what filled the disk beside admission's disk line (ADR
+//! 0073). factorium removes nothing there: the leak is the repo's to fix. How the directory is read
 //! is the host's (`factorium_host::tmp`).
 
 use std::collections::BTreeSet;
@@ -110,12 +109,14 @@ pub fn maker(name: &str) -> Option<u32> {
     pid.bytes().all(|b| b.is_ascii_digit()).then(|| pid.parse().ok())?
 }
 
-/// Whether `name` is of a checkout of `listed` other than `checkout`: the longest listed name it
-/// starts with, a `-`, `.` or `_` after it (`tide-xcode-hostbuild.…` is `tide-xcode`'s). That
-/// checkout's own runs answer for it, not a run of `checkout` beside them.
-pub fn of_another(name: &str, checkout: &str, listed: &[&str]) -> bool {
+/// Whether `name` is `checkout`'s: it starts with a prefix `checkout` declares (`tmp_prefixes`,
+/// an empty one none), or the longest name of `listed` it starts with, a `-`, `.` or `_` after it,
+/// is `checkout` (`tide-xcode-hostbuild.…` is `tide-xcode`'s, not `tide`'s). Nothing else ties an
+/// entry to a run: the directory keeps no maker, and every session of the user writes there.
+pub fn of(name: &str, checkout: &str, declared: &[String], listed: &[&str]) -> bool {
     let names = |c: &&&str| name.strip_prefix(**c).is_some_and(|t| t.starts_with(['-', '.', '_']));
-    listed.iter().filter(names).max_by_key(|c| c.len()).is_some_and(|c| *c != checkout)
+    declared.iter().any(|p| !p.is_empty() && name.starts_with(p.as_str()))
+        || listed.iter().filter(names).max_by_key(|c| c.len()).is_some_and(|c| *c == checkout)
 }
 
 /// What a run left in `dir`, its `new` entries by prefix, the largest first: but the

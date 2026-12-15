@@ -2,6 +2,7 @@ How a repo says what gates it, cuts it and runs while the host is idle: every ke
 
 ```toml
 cache = ["node_modules"]
+tmp_prefixes = ["wb-"]
 
 [gate]
 fast = "./gate.sh"
@@ -35,6 +36,7 @@ A command inherits the environment of whoever runs it. The daemon runs the landi
 Each is read from the commit it is about: the gate from the tree it gates (so a landing that changes `fast` is gated by its own), `regenerated` from what a branch is merged onto, `[cut]` and `[idle]` from the base's tip.
 
 - `cache` (a list of directories, none by default): build caches kept from one landing, promotion, cut or idle run to the next, each of which runs in a tree of its own; `target` is always kept. Each is relative to the root; an absolute one, or one holding `..`, is ignored. It belongs to no table: write it above the first `[table]`.
+- `tmp_prefixes` (a list of strings, none by default): what the names of the entries its gates and idle work make in the host's shared temporary directory start with, where that is not the checkout's name and a `-`, `.` or `_`. A new entry there is charged to a run only by one of these (`factorium doctor --help`); an empty one is ignored. Declare one no other repo's entries start with. It belongs to no table, as `cache`.
 
 ## `[gate]`
 

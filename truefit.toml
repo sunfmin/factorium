@@ -2356,8 +2356,14 @@ name = "tmp-leftovers-measured"
 says = "Each gate, landing gate and idle step the heavy queue runs is measured: the run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps start, their names only, and as it ends; the new ones still there, each sized with everything under it, are what it left, grouped by their names' prefixes."
 source = "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:17"
 check = ["test a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_clean_gate_none, a_run_left_the_new_entries_by_prefix_the_largest_first"]
-why = "One run reads the directory at its own start and its own end, in the one process that runs its steps; the order of other runs changes neither read. What another run leaves while it runs is charged to this one by design (ADR 0073's consequences), so no interleaving is left to search."
+why = "One run reads the directory at its own start and its own end, in the one process that runs its steps; the order of other runs changes neither read. What another checkout's run leaves while it runs is told apart by its name alone, whatever the order, so no interleaving is left to search."
 why_forever = true
+
+[[promise]]
+name = "tmp-leftover-tied-to-its-checkout"
+says = "A new entry is charged to a run only when its name ties it to the run's checkout: the checkout's name with a `-`, `.` or `_` after it, the longest listed name that fits, or a prefix the checkout declares (`tmp_prefixes` in its factorium.toml)."
+source = "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:21"
+check = ["test a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_clean_gate_none, an_entry_is_a_checkouts_by_its_name_or_a_prefix_it_declares"]
 
 [[promise]]
 name = "memguard-run-is-one-finding"

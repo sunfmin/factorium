@@ -18,6 +18,10 @@ measured on the host that day.
   run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps
   start, their names only, and as it ends; the new ones still there, each sized
   with everything under it, are what it left, grouped by their names' prefixes.
+- A new entry is charged to a run only when its name ties it to the run's
+  checkout: the checkout's name with a `-`, `.` or `_` after it, the longest
+  listed name that fits, or a prefix the checkout declares (`tmp_prefixes` in its
+  factorium.toml). One tied to no run is no checkout's finding.
 - What a run left is recorded (the stream `tmp`), a quiet doctor finding
   `tmp:<checkout>` for two days after, and filed on its checkout: one open issue
   of a fixed title, each later run that leaves some a comment on it, as
@@ -29,13 +33,16 @@ measured on the host that day.
 
 ## Consequences
 
-- A run beside others could be charged with what any of them made while it ran.
-  Such charges were seen on 2026-12-15: tide-cli's gate was charged with
-  `tide-xcode-hostbuild.<pid>.*` of four tide-xcode gates still running, so
-  two kinds of entry are not a run's: one named `<…>.<pid>.<random>` whose pid
-  still runs, in progress, not left; and one named for another listed checkout
-  (`<checkout>-`, `.` or `_`, the longest listed name), which that checkout's
-  own runs answer for.
-- What any other process of the user left is still charged: the issue's
-  worker tells, and closes one that is not its checkout's.
+- The directory keeps no maker, and every session of the user writes there. At
+  first a run was charged with every new entry, whoever made it. On 2026-12-15
+  that blamed tide-cli's gate for `tide-xcode-hostbuild.<pid>.*` of four
+  tide-xcode gates, slimfit's and pstack-cli's for a bizkernel landing's
+  `sccache*`, and another's for `x`, a file some session's `> /tmp/x` wrote.
+  Each was an issue whose worker only found that its checkout made nothing.
+- A run whose entries carry neither its checkout's name nor a declared prefix
+  is charged with nothing: a repo that names them otherwise (bizkernel's `bk-`)
+  declares it. An undeclared leak is missed, rather than another's blamed.
+- A tied entry named `<…>.<pid>.<random>` whose pid still runs is in progress,
+  not left. One that another session of the same checkout made beside the run,
+  and that names no live pid, is still charged: the issue's worker tells.
 - A worker's own `worker exclusive` runs and a cut are not measured.
