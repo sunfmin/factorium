@@ -1329,9 +1329,9 @@ fn children_a_daemon_inherits_through_an_exec_are_reaped_once_they_end() {
 
 /// launchd starts the daemon with a soft open-files limit of 256, which a
 /// tick's parallel fetches and backend calls ran past (`Too many open
-/// files` stopped a landing on 2026-12-15): it raises its own to the hard limit at start, and
-/// what it starts inherits that. Here it is started under a soft 256 and its
-/// `ps`, a child of each tick, writes the limit it was started with.
+/// files` stopped a landing on 2026-12-15). Its first tick's `ps` inherits
+/// the hard limit, capped on macOS at `kern.maxfilesperproc`. An uncapped
+/// "unlimited" would also pass a check for more than 256.
 #[test]
 fn the_daemon_raises_its_soft_open_files_limit_past_launchds_256() {
     let dir = Dir::new();
@@ -1340,14 +1340,26 @@ fn the_daemon_raises_its_soft_open_files_limit_past_launchds_256() {
     let seen = dir.0.join("stubs/ps.nofile");
     let ps = format!("#!/bin/sh\nulimit -n >> '{}'\nexec /bin/ps \"$@\"\n", seen.display());
     std::fs::write(dir.0.join("stubs/ps"), ps).unwrap();
-    let mut shell = in_shell(&dir, r#"ulimit -S -n 256 && exec "$F" run"#);
+    let mut shell = in_shell(&dir, r#"ulimit -H -n > hard && ulimit -S -n 256 && exec "$F" run"#);
     let mut daemon = Daemon::spawn(shell.stdout(Stdio::null()).stderr(Stdio::null()));
     within(120, &mut daemon, "a tick's ps", || std::fs::read_to_string(&seen).is_ok_and(|s| s.ends_with('\n')));
     assert!(run(&dir, &["stop"]).0);
     ended_in_order(&dir, daemon);
     let said = std::fs::read_to_string(&seen).unwrap();
-    let limit = said.lines().next().unwrap();
-    assert!(limit == "unlimited" || limit.parse::<u64>().unwrap() > 256, "the soft limit its child had: {said}");
+    let files = |s: &str| match s.trim() {
+        "unlimited" => u64::MAX,
+        n => n.parse::<u64>().unwrap(),
+    };
+    let want = files(&std::fs::read_to_string(dir.0.join("hard")).unwrap());
+    #[cfg(target_os = "macos")]
+    let want = {
+        let cap = Command::new("/usr/sbin/sysctl").args(["-n", "kern.maxfilesperproc"]).output().unwrap();
+        assert!(cap.status.success(), "{cap:?}");
+        want.min(files(std::str::from_utf8(&cap.stdout).unwrap()))
+    };
+    let limit = files(said.lines().next().unwrap());
+    assert!(limit > 256, "the soft limit its child had: {said}");
+    assert_eq!(limit, want, "the soft limit its child had: {said}");
 }
 
 /// Until the daemon [`ticking`] on `dir` starts its tick number `ticks`,
