@@ -117,12 +117,12 @@ fn worker_s_help_names_the_owner_commands_a_worker_runs() {
         let lines = if subs.is_empty() { vec![name.to_owned()] } else { subs };
         for line in lines {
             let (command, sub) = line.split_once(' ').unwrap_or((line.as_str(), ""));
-            if worker.may_run(command, sub).is_ok() {
+            if worker.may_run(command, sub, false).is_ok() {
                 allowed.push(line);
             }
         }
     }
-    for line in ["spent", "doctor", "issue show", "issue list"] {
+    for line in ["spent", "doctor", "settings", "issue show", "issue list"] {
         assert!(allowed.iter().any(|a| a == line), "the guard refuses a worker `{line}`: {allowed:?}");
     }
     for line in &allowed {
@@ -130,7 +130,7 @@ fn worker_s_help_names_the_owner_commands_a_worker_runs() {
     }
     let refused = |line: &str| -> bool {
         let (command, sub) = line.split_once(' ').unwrap_or((line, ""));
-        worker.may_run(command, sub).is_err()
+        worker.may_run(command, sub, false).is_err()
     };
     assert!(refused("issue comment") && refused("issue close"), "a worker writes only its own issue");
 }

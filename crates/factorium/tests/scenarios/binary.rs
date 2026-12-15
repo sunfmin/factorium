@@ -619,10 +619,9 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     ] {
         assert_eq!(hook(help, true), Some(0), "{help}");
     }
-    for owner in [
-        "factorium settings owner_chat_dir /x",
-        "factorium worker exclusive -- x && factorium settings -- --help",
-    ] {
+    for owner in
+        ["factorium settings owner_chat_dir /x", "factorium worker exclusive -- x && factorium settings -- --help"]
+    {
         assert_eq!(hook(owner, true), Some(2), "{owner}");
     }
     assert_eq!(hook("git push origin HEAD", true), Some(2));

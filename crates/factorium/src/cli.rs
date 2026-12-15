@@ -21,7 +21,7 @@ use factum::Uuid;
 /// Who runs a command, its group in the manual: the person who owns the
 /// host runs every command but `worker`, `watch` and the hook's `guard`;
 /// a worker runs `issue show`, `issue list`, `checkout list`, `spent`,
-/// `doctor`, `workers` and `changes` too, as `worker --help` says.
+/// `doctor`, `workers`, `changes` and `settings [<name>]` too, as `worker --help` says.
 const OWNER: &str = "Run by the owner";
 
 /// The manual: clap's command tree, each command's text read from its doc
@@ -263,6 +263,8 @@ pub enum Top {
     ///
     /// With `--resource <name>`, the host's named resources instead (a device every checkout's workers share): with `--slots`, declares it (how many hold it at once; 1 is a mutex) and `--note` (what it is); with `--remove`, takes it away. A resource that can die under its holders (Docker in a VM) declares `--probe`, a shell line run each tick before the lines ask for their gates, exit 0 when it is up (`docker info`), and `--repair`, a shell line that brings it back (`colima stop --force; colima start`): a probe failing (or past 10 s) makes it down, and every heavy command and gate asking for it waits (`waits for docker, which is down: …`) instead of starting, until a tick's probe finds it up; its repair runs beside the ticks (at most 600 s), once in a down episode, once 3 probes in a row have failed (one a tick; a probe that passes in between makes it up and starts the count again), while an entry waiting in the heavy queue asks for it (a gate, a worker's command or hold, `heavy run`; one waiting for its daily window does not count until it opens) and no running entry holds it; or, with nobody asking, once it has been down the setting `down_bound` and no running entry holds it, since work that does not ask (an idle run, a worker's own test run) may need it too. Within that bound and with nobody asking it stays down quietly, its probes still run and counted, so one turned off by hand (`colima stop`) for longer than the bound is repaired: take its `--probe` away to keep it off; factorium never stops one that is up. A command that uses such a resource should ask for it (`worker exclusive --resource <name>`, a gate's `resources`): it then waits while the resource is down, and its asking repairs it without waiting for the bound. While an entry so asks for it or holds it, or it has been down past `down_bound`, doctor names it (`resource:<name>:down`): since when, what the probe said, its repair's state (waiting for failed probes, with how many so far, on the next tick or on a holder, running, or ran and still down) and how many wait; daemon.log's tick lines carry `probed`: down, up, repairing, repaired. Answers every resource declared. A change of slots applies from the next ask for it. `host`, the machine's load by the room rule, is never declared.
     ///
+    /// A worker runs `settings` and `settings <name>` too, reads that change nothing, so a tool run in a worker (frictionfit) reads a setting; with a value, even `""`, or any flag, it is refused to it (`guarded`).
+    ///
     /// ## The settings
     ///
     /// Each with its default, which the host's owner may have changed:
@@ -308,7 +310,7 @@ pub enum Top {
     },
     /// A worker's commands.
     ///
-    /// A worker runs these and, of the owner's, only the reads that change nothing: the tracker's, `issue show` and `issue list`, the list of repos', `checkout list`, and the host's, `spent`, `doctor`, `workers` and `changes`; and any command's help (`help <command>`, `<command> --help`). Every other command is refused to it (`guarded`): a worker writes only its own issue, through these (`worker comment`, `worker file`), never another's.
+    /// A worker runs these and, of the owner's, only the reads that change nothing: the tracker's, `issue show` and `issue list`, the list of repos', `checkout list`, the host's, `spent`, `doctor`, `workers` and `changes`, and the settings', `settings` and `settings <name>` (no value, no flag); and any command's help (`help <command>`, `<command> --help`). Every other command is refused to it (`guarded`): a worker writes only its own issue, through these (`worker comment`, `worker file`), never another's.
     #[command(subcommand, next_help_heading = "Run by a worker", verbatim_doc_comment)]
     Worker(WorkerCmd),
     /// The watch's commands. The watch runs every owner command too, but `stop`.
@@ -910,6 +912,12 @@ pub enum WatchCmd {
 }
 
 impl Top {
+    /// Whether it is `settings` with more than a setting's name, which
+    /// [`Caller::may_run`] keeps from a worker. Each other flag of it needs `--resource`.
+    pub fn sets(&self) -> bool {
+        matches!(self, Top::Settings { value, resource, .. } if value.is_some() || resource.is_some())
+    }
+
     /// Answers the command by its one [`App`] call, as `caller` runs it.
     /// `run` and `guard` are the process's own: `main.rs` answers them.
     pub async fn answer(self, app: &App, caller: &Caller) -> Answer {

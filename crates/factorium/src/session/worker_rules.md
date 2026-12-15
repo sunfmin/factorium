@@ -116,5 +116,6 @@ Your brief (the file you were handed) says what the issue is.
   file` among them), and its reads that change nothing: of the tracker,
   `issue show` and `issue list`; of the repos on the list, `checkout
   list`; of the host, `spent`, `doctor`,
-  `workers` and `changes`; and any command's help, `factorium help
+  `workers` and `changes`; of the settings, `settings` and `settings
+  <name>`, with no value and no flag; and any command's help, `factorium help
   <command>` or `factorium <command> --help`.
