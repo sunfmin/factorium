@@ -1,0 +1,9 @@
+{
+  "tree": "e309c420d2266b74b7a98e366834a374c0bd4e29+d1fba762150c532c",
+  "lines": 80,
+  "serves": "factorium#55",
+  "considered": "Shared one keychain setup across the terminal and ask paths. Launch describes files without preparing them, and the security command alone cannot distinguish an unlocked login keychain from one still locked after exit 51.",
+  "reviewer": "agy:3637e06e-bd81-4bc6-a226-8ec7a4fcc348:default",
+  "author": "codex:f3c643bf-e1c0-51f5-992a-25123c3411d4:default",
+  "as_is": "Only 6 production lines wire the module and two call sites; keychain.rs is already minimal, with each part required (HOME-login gate, canonical host-home and symlink/hardlink guards, File::lock serialization, one shared closure for the five required /usr/bin/security subcommands, and the 3-symbol Security/CoreFoundation FFI check since /usr/bin/security has no non-prompting unlock-status query)."
+}

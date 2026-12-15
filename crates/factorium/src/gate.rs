@@ -62,8 +62,9 @@ impl Gated {
 
 impl App {
     /// Runs what `gating` runs of `checkout` on `at` in `here`, unless that tree's `kind` gate
-    /// is green already, and answers it; or, [`At::Beside`], not its turn yet (ask again next
-    /// tick), or started beside the ticks.
+    /// is green already, and answers it; or, [`At::Beside`], not its turn yet or the host lacks
+    /// what it needs (ask again next tick), or started beside the ticks. By hand, a host that
+    /// lacks what it needs is refused, `host_lacks`.
     pub(crate) async fn gate(
         &self,
         checkout: &str,
@@ -90,6 +91,11 @@ impl App {
         if let Err(m) = settings.slots(&holds) {
             let ran = Ran::failed(format!("factorium.toml's [gate] resources: {m}"));
             return Ok(Took::Ran(Gated { green: false, tree, recorded: false, ran: Some(ran), ..Gated::default() }));
+        }
+        // What it needs of the host: lacking, no gate runs and nothing is red.
+        let by_hand = !matches!(at, At::Beside { .. });
+        if !self.gate_needs_met(checkout, &tree, &here.dir, &gate.needs, by_hand).await? {
+            return Ok(Took::Waits);
         }
         let steps = [cmd];
         let (gate, checkout_) = (heavy::LineJob::Gate(kind), checkout.to_string());
@@ -167,62 +173,19 @@ impl App {
     }
 }
 
-/// An install of a cut's `formula` this process ran, on the app's clock: Homebrew unlinks the keg
-/// before it links the new one, so a gate that runs one of its `programs` in between finds it
-/// missing, whatever its tree holds. `to`: none while it runs beside the ticks.
-pub(crate) struct Installed {
-    pub formula: String,
-    pub programs: Vec<String>,
-    pub from: i64,
-    pub to: Option<i64>,
-}
-
-/// How many installs are kept to judge a gate's red by, the newest.
-const INSTALLS_KEPT: usize = 16;
-
 impl App {
-    /// Notes an install of `formula` that starts now, the programs of each keg Homebrew has of it
-    /// its own: a gate red as it runs is judged by it before it ends. Answers when it started.
-    pub(crate) fn install_started(&self, formula: &str) -> i64 {
-        let (programs, from) = (self.host.brew().programs(formula), self.now());
-        let mut m = self.memory.lock().unwrap();
-        m.installs.push_back(Installed { formula: formula.into(), programs, from, to: None });
-        let past = m.installs.len().saturating_sub(INSTALLS_KEPT);
-        m.installs.drain(..past);
-        from
-    }
-
-    /// Notes the install of `formula` started at `from` ended now, its keg `keg`: each program in
-    /// its `bin` is its own too.
-    pub(crate) fn install_ended(&self, formula: &str, from: i64, keg: Option<&Path>) {
-        let bin = keg.and_then(|k| std::fs::read_dir(k.join("bin")).ok());
-        let more: Vec<String> =
-            bin.into_iter().flatten().flatten().map(|p| p.file_name().to_string_lossy().into_owned()).collect();
-        let now = self.now();
-        let mut m = self.memory.lock().unwrap();
-        if let Some(i) = m.installs.iter_mut().find(|i| i.formula == formula && i.from == from) {
-            i.to = Some(i.to.unwrap_or(now));
-            for p in more {
-                if !i.programs.contains(&p) {
-                    i.programs.push(p);
-                }
-            }
-        }
-    }
-
     /// Why the red of a gate that ran in `dir` as `done` is an install's, not its tree's: its red
-    /// step, or a log it names ([`logs`]), says a program an install ran while it ran is missing.
-    /// It is run again, not recorded.
+    /// step, or a log it names ([`logs`]), says a program is missing that Homebrew linked anew since
+    /// it started, or is installing now, whoever ran it: a cut's steps publish its formula, so
+    /// another brew may install it before factorium does. It is run again, not recorded.
     pub(crate) fn spoilt(&self, dir: &Path, done: &Done) -> Option<String> {
         let red = done.rans.last().filter(|r| !r.ok && !r.timed_out)?;
-        let (started, now) = (done.started_at?, self.now());
         let logged = logs(dir, &red.said);
-        let m = self.memory.lock().unwrap();
-        let during = m.installs.iter().filter(|i| i.from <= now && started <= i.to.unwrap_or(now));
-        let program = during.flat_map(|i| &i.programs).find(|p| missing(&red.said, p) || missing(&logged, p))?;
+        let relinked = self.host.brew().relinked(done.started_at?);
+        let program = relinked.iter().find(|p| missing(&red.said, p) || missing(&logged, p))?;
         Some(format!(
-            "its gate found `{program}` missing as factorium installed it (Homebrew unlinks the keg before \
-             it links the new one): it runs again"
+            "its gate found `{program}` missing as Homebrew installed it (it unlinks the keg before it links \
+             the new one): it runs again"
         ))
     }
 }

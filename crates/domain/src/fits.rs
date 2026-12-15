@@ -24,19 +24,30 @@ pub struct Fit {
     /// Whether its calls count only as commands of their own (see [`runs`]);
     /// otherwise any uncommented line holding a call's text counts.
     strict: bool,
+    /// Whether a worker runs its check before it hands in; otherwise, as it
+    /// runs every test, it is left to the landing.
+    pub before_done: bool,
 }
 
 /// Every fit factorium looks for.
 pub const FITS: [Fit; 3] = [
-    Fit { name: "slimfit", config: "slimfit.toml", call: "slimfit check", legacy: None, strict: false },
+    Fit {
+        name: "slimfit",
+        config: "slimfit.toml",
+        call: "slimfit check",
+        legacy: None,
+        strict: false,
+        before_done: false,
+    },
     Fit {
         name: "truefit",
         config: "truefit.toml",
         call: "truefit check",
         legacy: Some(("truefit contract", "the stand-ins' cases alone, not their coverage or the promises")),
         strict: true,
+        before_done: true,
     },
-    Fit { name: "docfit", config: "docfit.toml", call: "docfit check", legacy: None, strict: false },
+    Fit { name: "docfit", config: "docfit.toml", call: "docfit check", legacy: None, strict: false, before_done: true },
 ];
 
 /// Where the gate's own commands are written, as a finding names it.

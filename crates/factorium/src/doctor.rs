@@ -72,7 +72,7 @@ impl App {
             f.extend(self.kept_findings(&checkouts).await?);
             f.extend(self.work_dir_findings(&checkouts, s.backend()));
             f.extend(sessions);
-            self.memguard_findings(&load.queue, f);
+            f.extend(self.memguard_finding(&load.queue, s));
             self.tmp_findings(f).await?;
 
             let Some(mut view) = view else { return Ok(Some(Value::Null)) };
@@ -144,7 +144,10 @@ impl App {
             .map(|(issue, at)| json!({ "issue": issue, "until": at, "utc": factorium_domain::when::utc(at) }))
             .collect();
         let ready: Vec<Value> = (verdicts.all.iter())
-            .map(|v| json!({ "issue": v.ready.issue(), "urgent": v.ready.row.urgent, "holds": v.holds }))
+            .map(|v| {
+                let row = &v.ready.row;
+                json!({ "issue": v.ready.issue(), "urgent": row.urgent, "ahead": row.ahead, "holds": v.holds })
+            })
             .collect();
         let mut declared = Vec::new();
         for w in self.rows(tracker::workers(Some(worker::Status::Working), false)).await? {

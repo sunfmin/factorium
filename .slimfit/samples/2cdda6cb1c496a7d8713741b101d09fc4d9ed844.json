@@ -1,0 +1,49 @@
+{
+  "tip": "2cdda6cb1c496a7d8713741b101d09fc4d9ed844",
+  "from": "966eab733d79cef35d92ec8d5ffccc01b2065fe1",
+  "pool": 93,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/tmp.rs:80:9: replace App::file_left -> Answer<()> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:678:9: replace App::run_held -> Answer<(Answer<Vec<Ran>>, Option<Measured>)> with Answer::from((Answer::from(vec![Default::default()]), None))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:678:9: replace App::run_held -> Answer<(Answer<Vec<Ran>>, Option<Measured>)> with Answer::from_iter([(Answer::new(vec![]), Some(Default::default()))])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:678:9: replace App::run_held -> Answer<(Answer<Vec<Ran>>, Option<Measured>)> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:51:9: replace Measure::end -> Measured with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:678:9: replace App::run_held -> Answer<(Answer<Vec<Ran>>, Option<Measured>)> with Answer::from((Answer::new(vec![]), Some(Default::default())))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:678:9: replace App::run_held -> Answer<(Answer<Vec<Ran>>, Option<Measured>)> with Answer::from_iter([(Answer::from_iter([vec![]]), None)])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:585:9: replace App::ended -> Answer<Done> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:331:9: replace App::heavy -> Answer<Took<Done>> with Answer::new(Took::new(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:65:9: replace App::tmp_after -> Answer<()> with Answer::new()",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

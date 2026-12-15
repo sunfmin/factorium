@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use factorium::host::Clock;
 use serde_json::json;
 
 use crate::fixture::{STUCK, World, id, until_file, worker};
@@ -114,4 +115,162 @@ async fn a_promotion_by_hand_left_uncut_is_cut_by_the_daemon_at_the_cut_bound() 
     let t = w.tick().await;
     let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("cut at the bound: {:?}", t.lines));
     assert_eq!(cut["version"], "v0.1.0", "{cut}");
+}
+
+/// Seen 2026-12-14 on slimfit: another cut tagged slimfit's base v0.1.199, then this host's
+/// cut of that same base made v0.1.200 and ran its steps again, late, beside the other's
+/// v0.1.201. A base a version is already tagged on, or past, is not cut again: the cut installs
+/// that version, and runs no steps. Seen 2026-12-15 on dockhand: that version's release run was
+/// still queued at GitHub when the install gave up, and the cut was a finding. Its formula is
+/// waited for.
+#[tokio::test]
+async fn a_base_another_cut_tagged_is_finished_at_that_version_not_cut_again() {
+    let w = World::new();
+    w.two_at_work().await;
+    let dir = w.dir.join("long");
+    let toml = holding_cut(&w, &dir) + "formula = \"web\"\n";
+    w.done(&w.worker_on("web", 1).await, "factorium.toml", &toml).await;
+    assert_eq!(w.tick().await.landed.len(), 1);
+    assert_eq!(w.run().promote("web").await.unwrap()["promoted"], "web");
+    let remote = w.dir.join("remotes/web.git");
+    w.git(&remote, &["tag", "v0.1.0", "main"]).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("release"), "").unwrap();
+    w.host.programs.brew.lock().unwrap().behind = 1;
+    let early = w.run().cut("web").await.unwrap();
+    assert!(early["why"].as_str().is_some_and(|y| y.contains("v0.1.0 is tagged on origin")), "{early}");
+    assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
+    let cut = w.run().cut("web").await.unwrap();
+    assert_eq!((&cut["version"], &cut["failed"], &cut["installed"]), (&json!("v0.1.0"), &json!(null), &json!("web")));
+    assert_eq!(runs(&dir), 0, "no steps ran");
+    assert_eq!(w.git(&remote, &["tag", "--list", "v*"]).unwrap().trim(), "v0.1.0", "no newer version made");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
+}
+
+/// #1 of web landed, its base owed a cut whose step counts its runs, lets another host tag its
+/// own version commit of v0.1.0 on origin, then ends as `ends` says. Homebrew has web 0.0.9, and
+/// its tap nothing newer until the scenario says. Answers the other host's commit, once tagged.
+async fn another_host_tags_as_it_cuts(w: &World, ends: &str) -> String {
+    w.checkout("web").await;
+    w.kit().await;
+    {
+        let mut brew = w.host.programs.brew.lock().unwrap();
+        brew.installed.insert("web".into(), "0.0.9".into());
+        brew.behind = u32::MAX;
+    }
+    let remote = w.dir.join("remotes/web.git");
+    let other = format!(
+        "git -C {0} tag $FACTORIUM_VERSION $(git -C {0} -c user.name=o -c user.email=o@o commit-tree -p main -m other main^{{tree}})",
+        remote.display()
+    );
+    let step = format!("echo run >> {}/runs; {other} && {ends}", w.dir.display());
+    let toml = format!("[gate]\nfast = \"true\"\n\n[cut]\nsteps = [{step:?}]\nformula = \"web\"\n");
+    w.land_by_hand("web", "factorium.toml", &toml);
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    w.done(&worker(&w.app).await, "a", "x").await;
+    let t = w.tick().await;
+    assert!(t.lines.iter().all(|l| l["failed"].is_null()), "no failed cut: {:?}", t.lines);
+    assert_eq!(runs(&w.dir), 1, "its steps ran until the tag was seen");
+    w.git(&remote, &["rev-parse", "v0.1.0^{commit}"]).unwrap()
+}
+
+/// Ticks once a minute for `minutes`: no cut is recorded, made or failed, and nothing is found.
+async fn quiet_for(w: &World, minutes: i64) {
+    for minute in 1..=minutes {
+        w.advance(1);
+        let t = w.tick().await;
+        assert!(!t.lines.iter().any(|l| l["cut"] == "web"), "minute {minute}: {:?}", t.lines);
+        assert!(w.findings().await.is_empty(), "minute {minute}: {:?}", w.findings().await);
+    }
+}
+
+/// Seen 2026-12-15 on factorium: two hosts cut v0.1.365 at once. The other's tag was on origin 25
+/// min before its formula was in the tap; this host's cut failed at the tag, then failed again
+/// waiting 90 s for the formula. A version another host tagged is left to it, whether this
+/// host's step or its own tag met that tag, and installed once Homebrew has it.
+#[tokio::test]
+async fn a_version_another_host_tagged_is_left_to_it_and_installed_once_its_formula_comes() {
+    for ends in ["exit 1", "true"] {
+        let w = World::new();
+        let theirs = another_host_tags_as_it_cuts(&w, ends).await;
+        quiet_for(&w, 25).await;
+        let by_hand = w.run().cut("web").await.unwrap();
+        let why = by_hand["why"].as_str().unwrap_or_else(|| panic!("it waits: {by_hand}"));
+        assert!(why.contains("v0.1.0 is tagged on origin") && why.contains("not 0.1.0"), "{why}");
+        w.host.programs.brew.lock().unwrap().behind = 0;
+        w.advance(1);
+        let t = w.tick().await;
+        let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("installed: {:?}", t.lines));
+        assert_eq!((&cut["version"], &cut["commit"]), (&json!("v0.1.0"), &json!(theirs)), "{cut}");
+        assert_eq!((&cut["installed"], &cut["failed"]), (&json!("web"), &json!(null)), "{cut}");
+        assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
+        assert_eq!(runs(&w.dir), 1, "not built again");
+        assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
+    }
+}
+
+#[tokio::test]
+async fn a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound() {
+    let w = World::new();
+    w.app.settings_set(Some("formula_bound"), Some(1800)).await.unwrap();
+    // The promotion waits past its cut bound too: that is the same wait, no finding of its own.
+    w.app.settings_set(Some("cut_bound"), Some(600)).await.unwrap();
+    let theirs = another_host_tags_as_it_cuts(&w, "exit 1").await;
+    let since = factorium_domain::when::utc(w.clock.now());
+    // Homebrew is asked once a minute, not on every tick.
+    let updates = || w.host.brewed().iter().filter(|b| b.starts_with("update")).count();
+    w.advance(1);
+    w.tick().await;
+    let before = updates();
+    w.tick().await;
+    assert_eq!(updates(), before, "asked again within the minute");
+    let dirs = || w.host.ran.lock().unwrap().iter().filter(|r| r.contains("worktree create")).count();
+    let held = (w.recorded("HeavyQueued"), dirs());
+    quiet_for(&w, 14).await;
+    // Homebrew refuses the install: tried again each minute all the same.
+    w.host.programs.fault("upgrade-refused", true);
+    let before = updates();
+    quiet_for(&w, 15).await;
+    assert_eq!(updates(), before + 15, "once a minute");
+    assert_eq!((w.recorded("HeavyQueued"), dirs()), held, "it took a heavy turn or a work dir");
+    w.advance(1);
+    w.tick().await;
+    let found = w.findings().await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    let what = found[0]["what"].as_str().unwrap();
+    for said in ["v0.1.0 is tagged on origin", &theirs, &since, "its formula is not", "curl"] {
+        assert!(what.contains(said), "it says `{said}`: {what}");
+    }
+    assert_eq!(runs(&w.dir), 1);
+    // Come late, it is installed, and the finding clears.
+    w.host.programs.fault("upgrade-refused", false);
+    w.host.programs.brew.lock().unwrap().behind = 0;
+    w.advance(1);
+    w.tick().await;
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
+    assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
+}
+
+/// A release that fails takes its tag back: the version is nobody's, and this host's to cut.
+#[tokio::test]
+async fn a_version_whose_tag_the_other_host_took_back_is_cut_here() {
+    let w = World::new();
+    another_host_tags_as_it_cuts(&w, "true").await;
+    let remote = w.dir.join("remotes/web.git");
+    w.advance(1);
+    // Taken back once fetched: the tick that still finds it does not push it again.
+    w.app.fetch_before_tick().await.unwrap();
+    w.git(&remote, &["tag", "-d", "v0.1.0"]).unwrap();
+    let asked = w.host.brewed().len();
+    w.tick_alone().await;
+    tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("its install ends");
+    assert!(w.host.brewed().len() > asked, "that tick found the tag");
+    assert_eq!(w.git(&remote, &["tag", "--list", "v*"]).unwrap().trim(), "", "pushed again");
+    // The tick that records it, and the next that asks, a minute later.
+    w.tick().await;
+    assert_eq!(runs(&w.dir), 1);
+    w.advance(1);
+    w.tick().await;
+    assert_eq!(runs(&w.dir), 2, "its steps run again");
 }

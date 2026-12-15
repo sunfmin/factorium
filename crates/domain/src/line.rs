@@ -50,6 +50,10 @@ pub struct Line {
     pub cut: Option<Made>,
     /// The cut that failed, until a cut succeeds or a newer commit is promoted.
     pub cut_failed: Option<CutFailure>,
+    /// The version left to the host that tagged it, until a cut is made or fails here, or a
+    /// promotion moves the base.
+    #[serde(default)]
+    pub left: Option<Left>,
     /// Landings held, and why.
     pub held: Option<String>,
     /// When it last moved: a landing, a promotion or a cut, ms.
@@ -111,12 +115,35 @@ impl CutFailure {
     }
 }
 
+/// A version tagged on origin and not installed here: another host's cut under way, or one that
+/// failed there. The commit its tag is on, why it is not installed, and when its tag was first
+/// seen (ms).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Left {
+    pub version: String,
+    pub commit: String,
+    pub why: String,
+    pub since: i64,
+}
+
+impl Left {
+    /// What it waits for, as a cut by hand answers it and its finding says it.
+    pub fn said(&self) -> String {
+        let Left { version, commit, why, since } = self;
+        let seen = crate::when::utc(*since);
+        format!(
+            "{version} is tagged on origin, on {commit} (first seen {seen}), and its formula is not installed: {why}"
+        )
+    }
+}
+
 /// What happened on a line. A cut's `at`, a failed cut's `commit` (the base it
 /// was cut from), a promotion's `gated` and `by_hand` are none in those
 /// recorded before each was kept, and its `merged` in those that merged no
 /// base moved outside factorium; a cut's `base` (the base commit it was cut
 /// from) in those and in one read back. A made cut's `retried`: the why of
-/// the failed try it retried. `Unlisted`: a promotion's listing of its
+/// the failed try it retried; its `superseded`: the newer version, another cut's, its install
+/// found installed in its place. `Unlisted`: a promotion's listing of its
 /// mutants failed; `Relisted`: one succeeded, or the checkout holds no
 /// record at the base, so none is missed now. `Merging`: an outside tip or merge recorded
 /// before pushing. `landed` counts landings covered by a tip with no landing of its own.
@@ -146,12 +173,19 @@ pub enum LineEvent {
         at: Option<i64>,
         base: Option<String>,
         retried: Option<String>,
+        superseded: Option<String>,
     },
     CutFailed {
         version: String,
         why: String,
         commit: Option<String>,
         retry_from: Option<i64>,
+    },
+    CutLeft {
+        version: String,
+        commit: String,
+        why: String,
+        at: i64,
     },
     LandingsHeld {
         why: String,
@@ -190,7 +224,7 @@ impl Line {
                 if n == 0 {
                     s.uncut.push(Landing { number: OUTSIDE, commit: tip.clone(), at });
                 }
-                s.merging = None;
+                (s.merging, s.left) = (None, None);
                 s.uncut.extend(s.unpromoted.drain(..n));
                 // A newer commit on the base may hold the fix: its cut is owed again.
                 if s.cut_failed.as_ref().is_some_and(|f| f.commit.as_ref() != Some(&tip)) {
@@ -205,11 +239,16 @@ impl Line {
                 let n = base.and_then(|b| s.uncut.iter().position(|l| l.commit == b));
                 s.uncut.drain(..n.map_or(s.uncut.len(), |i| i + 1));
                 s.moved = s.moved.max(at);
-                (s.cut, s.cut_failed) = (Some(Made { version, commit }), None);
+                (s.cut, s.cut_failed, s.left) = (Some(Made { version, commit }), None, None);
             }
             LineEvent::CutFailed { version, why, commit, retry_from } => {
                 let earlier = commit.as_deref().and_then(|c| s.retrying(c)).map(|f| f.why.clone());
                 s.cut_failed = Some(CutFailure { version, why, commit, retry_from, earlier });
+                s.left = None;
+            }
+            LineEvent::CutLeft { version, commit, why, at } => {
+                let since = s.left.as_ref().filter(|l| l.version == version).map_or(at, |l| l.since);
+                (s.left, s.cut_failed) = (Some(Left { version, commit, why, since }), None);
             }
             LineEvent::LandingsHeld { why } => s.held = Some(why),
             LineEvent::LandingsReleased => s.held = None,
@@ -462,7 +501,7 @@ impl Line {
             return Ok(Due::Cut);
         }
         let settled = look.idle && self.unpromoted.is_empty() && !self.promoted_by_hand;
-        if !(look.by_hand || settled || owed.due()) {
+        if !(look.by_hand || settled || self.left.is_some() || owed.due()) {
             return Err(NotDue::Unsettled);
         }
         Ok(Due::Cut)
@@ -674,6 +713,9 @@ pub struct Cut {
     /// It failed in a step, before its tag: trying it again may hold.
     #[serde(default)]
     pub in_step: bool,
+    /// Made, and its install found this newer version, another cut's, installed in its place.
+    #[serde(default)]
+    pub superseded: Option<String>,
 }
 
 command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now| {
@@ -693,8 +735,28 @@ command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now
             at: Some(now.0),
             base: p.base.clone(),
             retried: p.base.as_deref().and_then(|b| s.retrying(b)).map(|f| f.why.clone()),
+            superseded: p.superseded.clone(),
         },
     }])
+});
+
+/// A cut that found its version's tag on origin, on the `commit` another host put it on, and its
+/// formula not installed, and why.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Leaving {
+    pub checkout: String,
+    pub version: String,
+    pub commit: String,
+    pub why: String,
+}
+
+// Seen again as it was, it is recorded once.
+command!(LeaveCut, "line.leave", Lines, Leaving, |p| line_id(&p.checkout), |s, p, now| {
+    let Leaving { version, commit, why, .. } = p.clone();
+    if s.left.as_ref().is_some_and(|l| (&l.version, &l.commit, &l.why) == (&version, &commit, &why)) {
+        return Ok(Vec::new());
+    }
+    Ok(vec![LineEvent::CutLeft { version, commit, why, at: now.0 }])
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -862,6 +924,8 @@ impl Stalls<'_> {
             && owed.overdue()
             && cuts
             && line.cut_failed.is_none()
+            // Another host's to make: its own finding, past the formula bound, says so.
+            && line.left.is_none()
             && !runs(Move::Cut)
         {
             f.push(Found::new(

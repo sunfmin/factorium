@@ -9,6 +9,22 @@
 //! each written once: a scenario file holds its tests and imports from no
 //! other scenario file.
 
+/// Runs each `async` block at once, each on a thread and runtime of its own,
+/// as [`fixture::each`] does.
+macro_rules! at_once {
+    ($($case:expr),+ $(,)?) => {
+        std::thread::scope(|s| {
+            let running = [$(s.spawn(|| $crate::fixture::block_on($case))),+];
+            for r in running {
+                if let Err(panic) = r.join() {
+                    std::panic::resume_unwind(panic);
+                }
+            }
+        })
+    };
+}
+
+mod binary;
 mod db;
 mod fakes;
 mod feishu;
@@ -23,6 +39,7 @@ mod steps;
 mod trace;
 mod world;
 
+pub use binary::*;
 pub use fakes::{FakeHost, backend::*, brew::link_bin, lark::OWNER};
 pub use feishu::*;
 pub use heavy::*;

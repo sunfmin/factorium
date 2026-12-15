@@ -1,0 +1,34 @@
+{
+  "tree": "f5046e300a4de9615b9e7acfc130859ec5a36334+da94e896e1b418a8",
+  "picker": "agy:c72a3799-4d40-4056-bf06-46d4b39c30a4:default",
+  "author": "agy:4f64d9b8-e51d-5580-841a-e2ba3977ef6f:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/tmp.rs:214:53: replace && with || in Leftovers::findings",
+        "why": "No test combines a judged run with a later unjudged run on the same checkout (or a judged run on another checkout) and checks tmp:<checkout>'s last-run line, so && and || agree on single-checkout judged runs.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:228:87: replace - with / in Leftovers::findings",
+        "why": "The unjudged-run scenario never advances the clock past SHOWN to verify that tmp:unjudged:<checkout> expires after two days, so now / r.at (~1) stays under SHOWN.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:228:94: replace < with <= in Leftovers::findings",
+        "why": "The unjudged-run scenario never tests the two-day SHOWN expiry boundary, so changing < to <= on the unjudged window goes unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:194:61: replace < with <= in Leftovers::growth",
+        "why": "Tests checking the two-day leftover growth window rarely probe the exact now - r.at == SHOWN boundary.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 79
+}

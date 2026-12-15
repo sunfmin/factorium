@@ -2,7 +2,11 @@
 //! entries read as it starts and as it ends; the new ones left are a finding and an issue of
 //! its checkout naming their prefix, and doctor's disk line names the largest growth measured.
 
-use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, of_another, prefix, report};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::time::{Duration, Instant};
+
+use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, of, prefix, report};
 use serde_json::Value;
 
 use crate::fixture::{CLAUDE, GIB, STUCK, World, worker};
@@ -11,8 +15,13 @@ const TITLE: &str = "Gates and idle runs leave entries in the shared temporary d
 
 /// A worker of `web` whose landing's fast gate runs `gate`, landed or red.
 async fn landed(w: &World, gate: &str) {
+    landed_declaring(w, "", gate).await;
+}
+
+/// As [`landed`], with `top` at the top of its factorium.toml.
+async fn landed_declaring(w: &World, top: &str, gate: &str) {
     w.working(CLAUDE, "a").await;
-    w.done(&worker(&w.app).await, "factorium.toml", &format!("[gate]\nfast = \"{gate}\"\n")).await;
+    w.done(&worker(&w.app).await, "factorium.toml", &format!("{top}[gate]\nfast = \"{gate}\"\n")).await;
     lands(w).await;
 }
 
@@ -79,6 +88,7 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
                 said.iter().any(|c| c.contains(&format!("Again: `fast gate of web` left {pattern} 1 entries"))),
                 "{said:?}"
             );
+            assert!(said.iter().any(|c| c.contains("entries 2 as it started, 3 as it ended")), "{said:?}");
             let all = w.app.issue_list(Some("web"), true).await.unwrap();
             let titled = all.as_array().unwrap().iter().filter(|i| i["title"] == TITLE).count();
             assert_eq!(titled, 1, "no second issue, its landing closed or not: {all}");
@@ -124,17 +134,205 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             assert!(filed(&w).await.is_empty(), "neither is the gate's leftover");
             assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
         },
+        async {
+            // While web's gate runs, this process, outside its tree, makes a file and a directory
+            // no checkout's name nor prefix begins, and holds neither: nothing ties them to web.
+            let w = World::new();
+            let (tmp, held) = (w.dir.join("tmp"), w.dir.join("held"));
+            std::fs::create_dir_all(&tmp).unwrap();
+            let (file, dir) = (tmp.join("x"), tmp.join("warren-bundle.86163.planted"));
+            let gate = w.holds(&held);
+            let another = async {
+                crate::fixture::until_file(&held.join("started")).await;
+                std::fs::write(&file, "x").unwrap();
+                std::fs::create_dir(&dir).unwrap();
+                std::fs::write(dir.join("f"), "x").unwrap();
+                std::fs::write(held.join("release"), "").unwrap();
+            };
+            tokio::join!(landed(&w, &gate), another);
+            assert!(file.exists() && dir.exists(), "both were there as the gate ended");
+            assert!(filed(&w).await.is_empty(), "neither is tied to web's gate: {:?}", filed(&w).await);
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+        },
+        async {
+            // A prefix web declares ties an entry to its run as its name does.
+            let w = World::new();
+            let tmp = w.dir.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            let gate = format!("mkdir {0}/wb-gate.Ab12Cd {0}/bk-gate.Ab12Cd", tmp.display());
+            landed_declaring(&w, "tmp_prefixes = [\"wb-\"]\n", &gate).await;
+            let issues = filed(&w).await;
+            assert_eq!(issues.len(), 1, "{issues:?}");
+            let shown = w.app.issue_show("web", issues[0]["number"].as_u64().unwrap()).await.unwrap();
+            let body = shown["body"].as_str().unwrap();
+            assert!(body.contains("/wb-gate.* 1 entries") && !body.contains("bk-gate"), "{body}");
+        },
     );
 }
 
+/// A worker's script beside a gate of its own checkout copied the gate's naming: its scratch
+/// directory, a Postgres running in it, was charged to the gate, and removed by its own trap later.
+#[tokio::test]
+async fn an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_one_its_own_daemon_holds_is() {
+    at_once!(
+        async {
+            let w = World::new();
+            std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
+            let dir = w.dir.display();
+            // Another worker's command, running before the gate: once the gate runs it makes its
+            // entry and works in it, and the gate ends only then.
+            let [runs, gate, other] = ["runs", "gate", "other"].map(|d| w.dir.join(d));
+            let script = format!(
+                "({}) && cd $(mktemp -d {dir}/tmp/web-test.XXXXXX) && touch {}/release && {}",
+                w.holds(&runs),
+                gate.display(),
+                w.holds(&other)
+            );
+            let mut command = std::process::Command::new("sh").args(["-c", &script]).spawn().unwrap();
+            let pid = command.id();
+            holding(&w, move || pid);
+            landed(&w, &format!("touch {}/release; {}", runs.display(), w.holds(&gate))).await;
+            assert_eq!(std::fs::read_dir(w.dir.join("tmp")).unwrap().count(), 1, "the entry is still there");
+            assert!(command.try_wait().unwrap().is_none(), "and the command that made it still runs");
+            assert!(filed(&w).await.is_empty(), "the gate left nothing: {:?}", filed(&w).await);
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+            std::fs::write(other.join("release"), "").unwrap();
+            command.wait().unwrap();
+        },
+        async {
+            let w = World::new();
+            std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
+            let dir = w.dir.display();
+            let daemon = w.dir.join("daemon");
+            let held = w.holds(&daemon);
+            let pid = daemon.join("pid");
+            let at = pid.clone();
+            holding(&w, move || std::fs::read_to_string(&at).unwrap().trim().parse().unwrap());
+            landed(
+                &w,
+                &format!(
+                    "cd $(mktemp -d {dir}/tmp/web-test.XXXXXX) && {{ ({held}) > log 2>&1 & echo $! > {pid}; }}",
+                    pid = pid.display()
+                ),
+            )
+            .await;
+            crate::fixture::until_file(&daemon.join("started")).await;
+            assert_eq!(filed(&w).await.len(), 1, "what the gate's own daemon holds is the gate's");
+        },
+    );
+}
+
+/// Every entry of `w`'s shared temporary directory is held by the process `by` answers.
+fn holding(w: &World, by: impl Fn() -> u32 + Send + Sync + 'static) {
+    let tmp = w.dir.join("tmp");
+    *w.host.holders.lock().unwrap() = Some(Arc::new(move || {
+        let names = std::fs::read_dir(&tmp).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
+        Ok(names.map(|name| (by(), name)).collect())
+    }));
+}
+
+/// On a host at load 258 `lsof` passed its limit: who holds what is unknown then, not "nobody", so
+/// the run is charged with nothing, and one finding says it was not judged, and why.
+#[tokio::test]
+async fn a_run_whose_entries_holders_cannot_be_read_is_charged_with_nothing_and_said_once_not_judged() {
+    at_once!(async {
+        let w = World::new();
+        let tmp = w.dir.join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        *w.host.holders.lock().unwrap() = Some(Arc::new(|| Err("lsof did not answer within 120 s".into())));
+        // The second is no checkout's, whoever holds it.
+        let gate = format!("mktemp -d {0}/web-test.XXXXXX && mktemp -d {0}/other.XXXXXX", tmp.display());
+        landed(&w, &gate).await;
+        assert!(filed(&w).await.is_empty(), "unknown is not nobody: {:?}", filed(&w).await);
+        w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
+        w.tick().await;
+        w.done(&worker(&w.app).await, "b", "x").await;
+        lands(&w).await;
+        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 4, "both runs left theirs");
+
+        assert!(filed(&w).await.is_empty(), "nor the second: {:?}", filed(&w).await);
+        assert!(w.finding("tmp:web").await.is_none(), "nor is it what web's runs left");
+        let said = w.findings().await;
+        let said: Vec<&Value> = said.iter().filter(|f| f["key"].as_str().unwrap().starts_with("tmp:")).collect();
+        assert_eq!(said.len(), 1, "said once for both runs: {said:?}");
+        assert_eq!((&said[0]["key"], &said[0]["quiet"]), (&"tmp:unjudged:web".into(), &true.into()));
+        let what = said[0]["what"].as_str().unwrap();
+        assert!(what.contains("fast gate of web") && what.contains("lsof did not answer within 120 s"), "{what}");
+        assert!(what.contains("/web-test.* 1 entries") && !what.contains("/other."), "{what}");
+
+        // Nor is it growth measured.
+        w.host.reading.lock().unwrap().disk_free = 13 * GIB;
+        w.checkout("api").await;
+        w.app.issue_add("api", "c", "body", false, &[]).await.unwrap();
+        let d = w.doctor().await;
+        assert_eq!(d["unstarted"][0], "disk: 13.0 GiB free, under the floor of 20 GiB", "{d}");
+    });
+}
+
+/// How long a run's read of the directory is held at most: a tick that took as long waited for it.
+const HELD: Duration = Duration::from_secs(10);
+
+/// Sizing each new entry as a run ends took 218 s on a large new tree (daemon.log, 2026-12-15
+/// 17:23:31Z), and the read before a gate's first step 151 s (04:28:43Z); the tick that waited for
+/// either held up every line, and doctor called the daemon hung. Both reads are the run's own: no
+/// tick waits for them, and what the run left is filed once they end.
+#[tokio::test]
+async fn a_slow_read_of_the_directory_as_a_gate_starts_or_ends_holds_up_no_tick() {
+    at_once!(async {
+        let w = World::new();
+        // The run's reads so far, and how many of them may end: the first before its first step
+        // starts, the second, which sizes each new entry, after its last.
+        let (reads, may_end) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (r, m) = (reads.clone(), may_end.clone());
+        *w.host.reading_tmp.lock().unwrap() = Some(Arc::new(move || {
+            let (from, nth) = (Instant::now(), r.fetch_add(1, SeqCst) + 1);
+            while nth > m.load(SeqCst) && from.elapsed() < HELD {
+                std::thread::sleep(crate::fixture::LOOK);
+            }
+        }));
+        let tmp = w.dir.join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let gate = format!("d=$(mktemp -d {}/web-test.XXXXXX) && echo x > $d/f", tmp.display());
+        w.working(CLAUDE, "a").await;
+        w.done(&worker(&w.app).await, "factorium.toml", &format!("[gate]\nfast = \"{gate}\"\n")).await;
+
+        for nth in [1, 2] {
+            // Ticks until the run is at its `nth` read, held, and three more.
+            crate::fixture::bounded("the gate's read", async {
+                let mut after = 0;
+                while after < 3 {
+                    let from = Instant::now();
+                    let t = w.tick_alone().await;
+                    assert!(from.elapsed() < HELD, "a tick waited for read {nth}: {:?}", from.elapsed());
+                    assert!(t.landed.is_empty(), "the gate's end is its second read's, at {nth}: {:?}", t.landed);
+                    if reads.load(SeqCst) >= nth {
+                        after += 1;
+                    }
+                    tokio::time::sleep(crate::fixture::LOOK).await;
+                }
+            })
+            .await;
+            may_end.store(nth, SeqCst);
+        }
+        lands(&w).await;
+        let issues = filed(&w).await;
+        assert_eq!(issues.len(), 1, "what the gate left is filed once its read ends: {issues:?}");
+    });
+}
+
 #[test]
-fn an_entry_names_the_checkout_it_is_of() {
+fn an_entry_is_a_checkouts_by_its_name_or_a_prefix_it_declares() {
     let listed = ["tide", "tide-cli", "tide-xcode"];
-    assert!(of_another("tide-xcode-hostbuild.1.Ab", "tide-cli", &listed));
-    assert!(!of_another("tide-cli-x.Ab12Cd", "tide-cli", &listed), "its own, the longest name");
-    assert!(!of_another("tide-x.Ab12Cd", "tide", &listed), "the checkout's own");
-    assert!(!of_another("tidelike.Ab12Cd", "tide-cli", &listed), "no checkout's name and a separator");
-    assert!(!of_another("web-test.Ab12Cd", "tide-cli", &listed), "no listed checkout's");
+    let named = |name, checkout| of(name, checkout, &[], &listed);
+    assert!(named("tide-cli-x.Ab12Cd", "tide-cli"), "its own, the longest name");
+    assert!(named("tide-x.Ab12Cd", "tide") && named("tide.Ab12Cd", "tide") && named("tide_x", "tide"));
+    assert!(!named("tide-xcode-hostbuild.1.Ab", "tide-cli"), "another's");
+    assert!(!named("tide-xcode-hostbuild.1.Ab", "tide"), "another's, whose name is the longer");
+    assert!(!named("tidelike.Ab12Cd", "tide"), "no separator after the name");
+    assert!(!named("sccacheoluw49", "tide-cli"), "no checkout's");
+    let declared = ["td-".to_string(), String::new()];
+    assert!(of("td-gate.Ab12Cd", "tide-cli", &declared, &listed), "a prefix it declares");
+    assert!(!of("sccacheoluw49", "tide-cli", &declared, &listed), "an empty prefix declares none");
 }
 
 #[test]
@@ -213,18 +411,26 @@ fn an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover()
 
 #[test]
 fn growth_sums_the_runs_of_the_last_two_days_and_the_disk_line_names_the_largest() {
-    let run = |checkout: &str, at, bytes| Run {
+    let run = |checkout: &str, what: &str, at, bytes| Run {
         checkout: checkout.into(),
+        what: what.into(),
         at,
         left: vec![Left { pattern: format!("/private/tmp/{checkout}.*"), entries: 1, bytes }],
         ..Run::default()
     };
+    let unjudged = |checkout: &str, what: &str, at| Run {
+        unjudged: Some("lsof timed out".into()),
+        ..run(checkout, what, at, 1 << 20)
+    };
     let s = Leftovers {
         runs: vec![
-            run("old", 0, 9 << 30),
-            run("web", SHOWN, 1 << 30),
-            run("web", SHOWN + 1, 1 << 30),
-            run("cli", SHOWN, 1 << 20),
+            // At the exact SHOWN boundary (now - at == SHOWN): excluded from both growth and unjudged.
+            run("old", "old gate", 2, 9 << 30),
+            unjudged("stale", "stale unjudged", 2),
+            run("web", "first gate of web", SHOWN, 1 << 30),
+            run("web", "last gate of web", SHOWN + 1, 1 << 30),
+            unjudged("web", "unjudged of web", SHOWN + 1),
+            run("cli", "gate of cli", SHOWN, 1 << 20),
         ],
     };
     let disk = s.beside_disk("disk: 13.1 GiB free, under the floor of 20 GiB", SHOWN + 2);
@@ -235,6 +441,9 @@ fn growth_sums_the_runs_of_the_last_two_days_and_the_disk_line_names_the_largest
     );
     let mut f = Vec::new();
     s.findings(SHOWN + 2, &mut f);
-    assert_eq!(f.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), ["tmp:cli", "tmp:web"]);
+    assert_eq!(f.iter().map(|f| f.key.as_str()).collect::<Vec<_>>(), ["tmp:cli", "tmp:web", "tmp:unjudged:web"]);
+    assert!(f[0].what.contains("the last: `gate of cli` left "), "{}", f[0].what);
+    assert!(f[1].what.contains("the last: `last gate of web` left "), "{}", f[1].what);
+    assert!(f[2].what.contains("`unjudged of web` ended beside new "), "{}", f[2].what);
     assert_eq!(Leftovers::default().beside_disk("disk", 0), "disk");
 }

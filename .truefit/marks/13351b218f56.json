@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`checks.sh` refuses a scenario file that is not in exactly one of the crates: in none, it would never run.",
+  "source": "docs/adr/0032-tests-only-at-the-outermost-layer.md:20",
+  "why": "how factorium's own tests are laid out, not what factorium does for a user; checks.sh holds it"
+}

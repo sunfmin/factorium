@@ -49,11 +49,21 @@ impl Brew<'_> {
     }
 
     /// Installs or upgrades `formula` to `version` (a tag such as `v0.1.1`);
-    /// answers what brew printed, or why Homebrew has not that version, or
-    /// does not link it, once done. Another brew holding the formula's lock
-    /// is waited for: once it frees, the version installed is what counts,
-    /// whoever installed it.
-    pub fn upgrade(&self, formula: &str, version: &str) -> Result<String, String> {
+    /// answers none, or the newer version (a tag such as `v0.1.2`) Homebrew
+    /// has in its place (another cut's, installed first: nothing waits for an
+    /// older one), or why Homebrew has not that version, or does not link it.
+    /// Another brew holding the formula's lock is waited for: once it frees,
+    /// the version installed is what counts, whoever installed it.
+    pub fn upgrade(&self, formula: &str, version: &str) -> Result<Option<String>, String> {
+        self.upgrade_within(&TAP_WAITS, formula, version)
+    }
+
+    /// [`Brew::upgrade`] in one try, for a caller that tries again itself.
+    pub fn upgrade_once(&self, formula: &str, version: &str) -> Result<Option<String>, String> {
+        self.upgrade_within(&TAP_WAITS[..1], formula, version)
+    }
+
+    fn upgrade_within(&self, waits: &[u64], formula: &str, version: &str) -> Result<Option<String>, String> {
         let upgrade = || {
             let _ = self.brew(&["update", "--quiet"]);
             self.install_newest(formula)
@@ -62,23 +72,23 @@ impl Brew<'_> {
         // the upgrade has nothing to do and succeeds. Wait, backing off, up
         // to a bound before it fails.
         let (mut waited, mut locked) = (0, None);
-        for wait in TAP_WAITS {
+        for &wait in waits {
             if wait > 0 {
                 self.0.clock().wait(wait * 1000);
                 waited += wait;
             }
-            let said = match upgrade() {
-                Err(e) if e.contains("has already locked") => {
-                    locked = Some(e);
-                    String::new()
-                }
+            match upgrade() {
+                Err(e) if e.contains("has already locked") => locked = Some(e),
                 said => {
                     locked = None;
-                    said?
+                    said?;
                 }
-            };
+            }
             if self.has(formula, version) {
-                return self.linked(formula, version).map(|()| said);
+                return self.linked(formula, version).map(|()| None);
+            }
+            if let Some(newer) = newer(&self.listed(formula), version) {
+                return Ok(Some(newer));
             }
         }
         match locked {
@@ -135,18 +145,30 @@ impl Brew<'_> {
         Some((keg, version))
     }
 
-    /// The programs of every keg of `formula` Homebrew has in its cellar: what an install of it
-    /// unlinks as it runs.
-    pub fn programs(&self, formula: &str) -> Vec<String> {
-        let Ok(cellar) = self.brew(&["--cellar", formula]) else { return Vec::new() };
-        let kegs = std::fs::read_dir(cellar.trim()).into_iter().flatten().flatten();
-        let mut names: Vec<_> = kegs
-            .flat_map(|k| std::fs::read_dir(k.path().join("bin")).into_iter().flatten().flatten())
-            .map(|p| p.file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        names.dedup();
-        names
+    /// The programs an install, whoever ran it, took off PATH at some time since `since` (ms since
+    /// the epoch): Homebrew unlinks a formula's keg before it links the new one. Each whose link in
+    /// `<brew --prefix>/bin` was made since then; and, as an install still runs (it holds the
+    /// formula's lock), each of the formula's kegs' that has no link now.
+    pub fn relinked(&self, since: i64) -> Vec<String> {
+        let Ok(prefix) = self.brew(&["--prefix"]) else { return Vec::new() };
+        let prefix = Path::new(prefix.trim());
+        let bin = prefix.join("bin");
+        let made = |link: &Path| {
+            let m = std::fs::symlink_metadata(link).ok().filter(std::fs::Metadata::is_symlink)?;
+            Some(m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64)
+        };
+        let mut programs = entries(&bin);
+        programs.retain(|p| made(&bin.join(p)).is_some_and(|at| at >= since));
+        let locks = prefix.join("var/homebrew/locks");
+        for lock in entries(&locks) {
+            let Some(formula) = lock.strip_suffix(".formula.lock").filter(|_| crate::held(&locks.join(&lock))) else {
+                continue;
+            };
+            let cellar = prefix.join("Cellar").join(formula);
+            let kegs = entries(&cellar).into_iter().flat_map(|keg| entries(&cellar.join(keg).join("bin")));
+            programs.extend(kegs.filter(|p| made(&bin.join(p)).is_none()));
+        }
+        programs
     }
 
     /// Links `keg` (canonical, `<cellar>/<formula>/<version>`) back in
@@ -280,6 +302,12 @@ impl Brew<'_> {
     }
 }
 
+/// The names in the directory `dir`: none where it cannot be read.
+fn entries(dir: &Path) -> Vec<String> {
+    let read = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    read.map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+}
+
 /// A keg's version as its numbers in order, to compare: `0.1.80_1` is `[0, 1, 80, 1]`.
 fn numbers(version: &str) -> Vec<u64> {
     version.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
@@ -289,6 +317,14 @@ fn numbers(version: &str) -> Vec<u64> {
 fn names(listed: &str, version: &str) -> bool {
     let want = version.strip_prefix('v').unwrap_or(version);
     listed.split_whitespace().skip(1).any(|v| v == want)
+}
+
+/// The newest version `brew list --versions` output names past `version` (its leading v
+/// aside), as a tag.
+fn newer(listed: &str, version: &str) -> Option<String> {
+    let mine = numbers(version);
+    let newest = listed.split_whitespace().skip(1).max_by_key(|v| numbers(v))?;
+    (numbers(newest) > mine).then(|| format!("v{newest}"))
 }
 
 /// Why a cut's install failed: Homebrew still has another version.

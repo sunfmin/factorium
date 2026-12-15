@@ -171,8 +171,7 @@ async fn a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_bus
         std::fs::write(dir.join("release"), "").unwrap();
         w.gone(line).await;
         // With nothing running, the waiter starts whatever the CPU and the load.
-        let ran = async { tokio::join!(next, w.poll(1)).0 };
-        assert_eq!(ran.await.unwrap()["ok"], true);
+        assert_eq!(w.polled(next).await.unwrap()["ok"], true);
     };
     let ran = async { tokio::join!(holder.worker_exclusive(None, &dir, line), body) };
     let (held, ()) = tokio::time::timeout(STUCK, ran).await.expect("both commands end");
@@ -294,7 +293,7 @@ async fn settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_th
     let w = World::new();
     let all = w.app.settings_set(None, None).await.unwrap();
     let all = all.as_array().unwrap();
-    assert_eq!(all.len(), 44, "every setting is listed, the text ones among them");
+    assert_eq!(all.len(), 45, "every setting is listed, the text ones among them");
     let unsaid: Vec<_> = all.iter().filter(|s| s["what"].as_str().is_none_or(str::is_empty)).collect();
     assert!(unsaid.is_empty(), "every setting says what it bounds: {unsaid:?}");
     let held = all.iter().find(|s| s["name"] == "held_for").unwrap();

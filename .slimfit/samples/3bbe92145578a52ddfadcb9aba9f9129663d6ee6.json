@@ -1,0 +1,37 @@
+{
+  "tip": "3bbe92145578a52ddfadcb9aba9f9129663d6ee6",
+  "from": "140a7e74523b88a3e5b475a4e864cc4efd68ec3b",
+  "pool": 19,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/cut.rs:131:9: replace App::cut_ran -> Answer<Stage> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/brew.rs:144:9: replace Brew<'_>::relinked -> Vec<String> with vec![\"xyzzy\".into()]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:131:9: replace App::cut_ran -> Answer<Stage> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/brew.rs:144:9: replace Brew<'_>::relinked -> Vec<String> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/brew.rs:144:9: replace Brew<'_>::relinked -> Vec<String> with vec![String::new()]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:179:70: replace || with && in App::spoilt",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:176:47: delete ! in App::spoilt",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

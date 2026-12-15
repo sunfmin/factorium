@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
-use factorium::host::Said;
+use factorium::host::{Clock, Said};
 
 use super::{During, FakeHost, StandIn, git_of};
 
@@ -55,7 +55,7 @@ impl FakeBrew {
         }
     }
 
-    fn answer(&mut self, root: &Path, args: &[&str], keeps_keg: bool) -> Said {
+    fn answer(&mut self, root: &Path, args: &[&str], keeps_keg: bool, at: i64) -> Said {
         let text =
             |ok: bool, out: String| Said { ok, out, err: if ok { String::new() } else { "Error: No such keg".into() } };
         let formula = args.last().copied().unwrap_or_default().to_string();
@@ -97,7 +97,7 @@ impl FakeBrew {
                 self.locked -= 1;
                 if let Some(v) = self.tap.get(&formula).filter(|_| self.holder_installs).cloned() {
                     self.installed.insert(formula.clone(), v.clone());
-                    link(root, &formula, &v, Keg::Cleaned, self.fresh.get(&formula));
+                    link(root, &formula, &v, Keg::Cleaned, self.fresh.get(&formula), at);
                 }
                 let cellar = root.join("brew/Cellar").join(&formula);
                 let err = format!(
@@ -118,7 +118,7 @@ impl FakeBrew {
                         (false, true) => Keg::Kept,
                         (false, false) => Keg::Cleaned,
                     };
-                    link(root, &formula, v, before, self.fresh.get(&formula));
+                    link(root, &formula, v, before, self.fresh.get(&formula), at);
                 }
                 text(true, format!("==> {} {formula}\n", args[0]))
             }
@@ -131,7 +131,7 @@ impl FakeBrew {
             ["--cellar", _] => text(true, format!("{}\n", root.join("brew/Cellar").join(&formula).display())),
             ["link", "--overwrite", _] => {
                 if !self.relink_fails {
-                    link_bin(root, &formula);
+                    link_bin(root, &formula, at);
                 }
                 text(true, String::new())
             }
@@ -155,7 +155,7 @@ enum Keg {
 /// in the cellar, its binaries copied from the version before (or from `fresh`, with none
 /// before), the opt link moved to it, and PATH's links to its binaries; the keg before as
 /// `before` says.
-fn link(root: &Path, formula: &str, v: &str, before: Keg, fresh: Option<&PathBuf>) {
+fn link(root: &Path, formula: &str, v: &str, before: Keg, fresh: Option<&PathBuf>, at: i64) {
     let cellar = root.join("brew/Cellar").join(formula);
     let opt = root.join("brew/opt").join(formula);
     let was = opt.canonicalize().ok();
@@ -166,7 +166,7 @@ fn link(root: &Path, formula: &str, v: &str, before: Keg, fresh: Option<&PathBuf
     std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(cellar.join(v), &opt).unwrap();
     if before != Keg::Stale {
-        link_bin(root, formula);
+        link_bin(root, formula, at);
     }
     if let Some(was) = was.filter(|w| before != Keg::Kept && *w != cellar.join(v).canonicalize().unwrap()) {
         std::fs::remove_dir_all(was).unwrap();
@@ -174,8 +174,8 @@ fn link(root: &Path, formula: &str, v: &str, before: Keg, fresh: Option<&PathBuf
 }
 
 /// Links PATH's `bin/<name>` to each binary of the keg `formula`'s opt link
-/// follows, relative as Homebrew links them, over what was there.
-pub fn link_bin(root: &Path, formula: &str) {
+/// follows, relative as Homebrew links them, over what was there, each made `at` (the scenario's clock).
+pub fn link_bin(root: &Path, formula: &str, at: i64) {
     let Ok(keg) = root.join("brew/opt").join(formula).canonicalize() else { return };
     let bin = root.join("brew/bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -185,8 +185,16 @@ pub fn link_bin(root: &Path, formula: &str) {
         let link = bin.join(program.file_name());
         let _ = std::fs::remove_file(&link);
         let to = Path::new("../Cellar").join(kept).join("bin").join(program.file_name());
-        std::os::unix::fs::symlink(to, link).unwrap();
+        std::os::unix::fs::symlink(to, &link).unwrap();
+        made_at(&link, at);
     }
+}
+
+/// Dates the link at `link` itself, not what it names, `at` (ms since the epoch).
+fn made_at(link: &Path, at: i64) {
+    let at = format!("{}.{:03}Z", factorium_domain::when::utc(at).trim_end_matches('Z'), at % 1000);
+    let dated = Command::new("touch").args(["-h", "-d", &at]).arg(link).status().unwrap();
+    assert!(dated.success(), "dating {} {at}", link.display());
 }
 
 impl FakeHost {
@@ -209,6 +217,6 @@ impl StandIn for Mutex<FakeBrew> {
             }
         }
         let keeps_keg = env.contains(&("HOMEBREW_NO_INSTALL_CLEANUP", "1"));
-        self.lock().unwrap().answer(&host.root, args, keeps_keg)
+        self.lock().unwrap().answer(&host.root, args, keeps_keg, host.clock.now())
     }
 }

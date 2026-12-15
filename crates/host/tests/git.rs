@@ -208,3 +208,36 @@ fn a_branch_merges_when_every_conflict_is_in_a_regenerated_path_and_not_when_one
     assert!(no.git.is_some() && no.files.is_empty(), "{no}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn worktree_remove_drops_a_gone_worktrees_record_and_errors_only_on_an_existing_failure() {
+    let (home, dir) = scratch("worktree-remove");
+    let git = Git::new(&home, dir.join("repo"));
+    git.init("one").unwrap();
+    let one = head(&git);
+    let add = |name: &str| {
+        let at = dir.join(name);
+        git.run(&["worktree", "add", "--quiet", "-b", name, &at.to_string_lossy(), &one]).unwrap();
+        at
+    };
+    let live = add("live");
+    let gone = add("gone");
+    let other = add("other");
+    git.worktree_remove(&live).unwrap();
+    assert!(!live.exists());
+    // One already gone from disk loses only its own record, leaving another gone one's intact.
+    let gone_real = gone.canonicalize().unwrap();
+    std::fs::remove_dir_all(&gone).unwrap();
+    std::fs::remove_dir_all(&other).unwrap();
+    git.worktree_remove(&gone_real).unwrap();
+    let listed = git.worktrees().unwrap();
+    assert!(!listed.iter().any(|(_, b)| b.as_deref() == Some("gone")), "{listed:?}");
+    assert!(listed.iter().any(|(_, b)| b.as_deref() == Some("other")), "{listed:?}");
+    // A missing path git holds no record of is already removed.
+    git.worktree_remove(&gone_real).unwrap();
+    // An existing directory that is not a worktree refuses rather than being swallowed.
+    let stray = dir.join("stray");
+    std::fs::create_dir(&stray).unwrap();
+    assert!(git.worktree_remove(&stray).is_err(), "existing non-worktree must error");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

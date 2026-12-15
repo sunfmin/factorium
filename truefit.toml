@@ -1874,9 +1874,21 @@ source = "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-
 check = ["test a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_for"]
 
 [[promise]]
+name = "filed-ahead-takes-the-next-slot-under-the-cap"
+says = "It holds an issue filed `--ahead`, which only takes the next free slot"
+source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:25"
+check = ["test an_issue_filed_ahead_takes_the_next_free_slot_behind_the_urgent_and_never_passes_the_cap"]
+
+[[promise]]
+name = "filed-ahead-reserves-no-slot-passes-no-cap"
+says = "It reserves no slot and passes no cap"
+source = "docs/adr/0020-an-issue-waits-with-a-why.md:31"
+check = ["test an_issue_filed_ahead_takes_the_next_free_slot_behind_the_urgent_and_never_passes_the_cap"]
+
+[[promise]]
 name = "capped-names-only-held-issues"
-says = "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or one that starts ahead."
-source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:58"
+says = "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or a promotion's mutants issue."
+source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:60"
 check = ["test at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits, a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_issue_starts"]
 
 [[promise]]
@@ -1971,6 +1983,12 @@ name = "binary-proven-once-swapped-once-passed"
 says = "Each binary is proven once on the host, processes taking turns on its lock; a tick only starts it, beside the ticks, and swaps once it passed."
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:16"
 check = ["test a_swaps_proof_of_a_slow_binary_runs_beside_the_ticks, a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on"]
+
+[[promise]]
+name = "held-swap-outlives-a-newer-link"
+says = "A newer version linked meanwhile keeps the count and the drain; only a swap, or none left to swap to, ends them."
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:20"
+check = ["test a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over, a_held_swap_ends_once_no_newer_version_is_linked"]
 
 [[promise]]
 name = "newer-tracker-left-until-nothing-takes-over"
@@ -2353,8 +2371,56 @@ check = ["test a_comment_a_like_command_a_real_run_next_or_a_promise_alone_runs_
 
 [[promise]]
 name = "tmp-leftovers-measured"
-says = "Each gate, landing gate and idle step the heavy queue runs is measured: the run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps start, their names only, and as it ends; the new ones still there, made at or after its start (birth time, else ctime) whatever the start's names missed, each sized with everything under it, are what it left, grouped by their names' prefixes."
+says = "Each gate, landing gate and idle step the heavy queue runs is measured: the run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps start, their names only, and as it ends; the new ones still there, made at or after its start, each sized with everything under it, are what it left, grouped by their names' prefixes."
 source = "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:17"
 check = ["test a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_clean_gate_none, a_run_left_the_new_entries_by_prefix_the_largest_first, an_entry_made_before_the_run_is_not_its_even_when_the_start_listing_lacks_it"]
-why = "One run reads the directory at its own start and its own end, in the one process that runs its steps; the order of other runs changes neither read. What another run leaves while it runs is charged to this one by design (ADR 0073's consequences), so no interleaving is left to search."
+why = "One run reads the directory at its own start and its own end, in the one process that runs its steps; the order of other runs changes neither read. What another checkout's run leaves while it runs is told apart by its name alone, whatever the order, so no interleaving is left to search."
+why_forever = true
+
+[[promise]]
+name = "tmp-leftover-tied-to-its-checkout"
+says = "A new entry is charged to a run only when its name ties it to the run's checkout: the checkout's name with a `-`, `.` or `_` after it, the longest listed name that fits, or a prefix the checkout declares (`tmp_prefixes` in its factorium.toml)."
+source = "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:22"
+check = ["test a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_clean_gate_none, an_entry_is_a_checkouts_by_its_name_or_a_prefix_it_declares"]
+
+[[promise]]
+name = "memguard-run-is-one-finding"
+says = "doctor reads the guard's kills of the last 24 h (`memguard::RUN_READ`) and keeps the run that stands: its last kill within the last hour, each other within an hour of the one after it."
+source = "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md:22"
+check = ["test doctor_shows_the_run_of_kills_standing_with_what_it_killed, a_run_of_kills_is_one_finding_and_one_round_until_something_changes"]
+
+[[promise]]
+name = "memguard-every-kill-still-shown"
+says = "A red still names each kill of its own run (ADR 0056), and doctor still shows every kill of the run, now in one finding."
+source = "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md:43"
+check = ["test a_red_run_names_each_kill_the_guard_made_as_it_ran_and_none_from_before, a_run_of_kills_is_one_finding_and_one_round_until_something_changes"]
+
+[[promise]]
+name = "left-version-waited-across-ticks"
+says = "A version left is waited for across ticks: each asks Homebrew once, at most once a minute, holding neither the heavy queue nor a work dir, and installs the version once it is there."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:20"
+check = ["test a_version_another_host_tagged_is_left_to_it_and_installed_once_its_formula_comes, a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound"]
+why = "One cut of a checkout runs at a time under its lock, across processes, and each ask is one whole run of it: it reads origin's tags and Homebrew again, so no order of asks changes what the next one finds."
+why_forever = true
+
+[[promise]]
+name = "left-version-finding-past-formula-bound"
+says = "It is a finding only past the setting `formula_bound`, from when this host first saw the tag."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:24"
+check = ["test a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound"]
+
+[[promise]]
+name = "found-tag-never-pushed"
+says = "factorium never pushes a tag it found: a release that fails takes its tag back, and a tag put back would stop that host's next try."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:27"
+check = ["test a_version_whose_tag_the_other_host_took_back_is_cut_here"]
+why = "The install of a version found tagged runs no git at all, so no order of the other host's taking its tag back and this host's install can push it."
+why_forever = true
+
+[[promise]]
+name = "left-version-refused-install-tried-again"
+says = "A refused install of a version found tagged is also tried again each minute, and is a finding, naming the refusal, only past the bound."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:35"
+check = ["test a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound"]
+why = "One cut of a checkout runs at a time under its lock, and each try reads origin's tags and Homebrew again: a refusal before it changes nothing it does."
 why_forever = true

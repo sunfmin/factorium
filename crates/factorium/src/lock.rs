@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+pub(crate) use factorium_host::held;
+
 /// Takes the lock on `path` and writes `text` in it, unless it is held:
 /// then answers what the file says (empty if it says nothing). A file
 /// removed while it was being taken is taken again at its path, so two
@@ -37,13 +39,6 @@ pub(crate) fn take(path: &Path, text: &str) -> Result<std::fs::File, Taken> {
             }
         }
     }
-}
-
-/// Whether another holds the lock on `path`. A shared lock is tried and let
-/// go at once, never taken over a holder; a file not there is not held.
-pub(crate) fn held(path: &Path) -> bool {
-    let Ok(f) = std::fs::File::open(path) else { return false };
-    matches!(f.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 /// Why a lock was not taken.

@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The repo could say it only in a comment.",
+  "source": "docs/adr/0075-a-gate-declares-what-it-needs-of-the-host.md:11"
+}

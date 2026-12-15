@@ -13,6 +13,7 @@ pub mod follow;
 pub mod git;
 pub mod launchctl;
 pub mod lightbox;
+pub mod lock;
 pub mod memguard;
 pub mod procs;
 pub mod proof;
@@ -32,6 +33,7 @@ pub use follow::{Followed, Printed};
 pub use git::{Git, Lag, NoMerge};
 pub use launchctl::Launchctl;
 pub use lightbox::Lightbox;
+pub use lock::held;
 pub use memguard::Memguard;
 pub use procs::Proc;
 pub use reading::Reading;
@@ -63,6 +65,10 @@ pub trait Host: Send + Sync {
     /// ([`factorium_domain::tmp`]): `/private/tmp` on macOS, `/tmp` elsewhere.
     fn tmp(&self) -> std::path::PathBuf {
         if cfg!(target_os = "macos") { "/private/tmp".into() } else { "/tmp".into() }
+    }
+    /// The entries of `dir` each process of this user has open, or a file under them, or works in.
+    fn holders(&self, dir: &std::path::Path) -> tmp::Holders {
+        tmp::holders(self.programs(), dir)
     }
 }
 

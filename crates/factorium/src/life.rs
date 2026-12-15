@@ -22,7 +22,7 @@ use factum::Uuid;
 use serde_json::json;
 
 use crate::kept::{Resumed, WorkerBranch};
-use crate::session::{Pick, Role};
+use crate::session::{Pick, Role, cheap_steps};
 use crate::{Answer, App, Refusal, Want, fail};
 
 /// Why a worker ends.
@@ -434,7 +434,7 @@ fn worker_brief(
     b.push_str(&format!(
         "\n## How you finish\n\nYou work in this worktree on the branch `{branch}`, {made}. Commit your work on \
          it. Before `done`, run the gate's steps that are cheap and cover the whole repo, as the repo's gate \
-         lists them (for factorium `./lines.sh`, fmt, clippy, `truefit contract`, `docfit check`), and the \
+         lists them ({}), and the \
          tests of the crates you touched, through `factorium worker exclusive -- <command>`; the tests under \
          slimfit, builds and anything else slow are the landing's gate's. When the work is committed and \
          those pass, run `factorium worker done`: factorium merges your branch onto the proving branch and runs the repo's fast gate there, the \
@@ -443,9 +443,10 @@ fn worker_brief(
          `factorium worker comment --text \"…\"`: it calls no one, so go on. Before a long wait on a background \
          command of your own (a download), run `factorium worker waiting --why \"<what>\" --until <45m|2h>`, or \
          you are reported silent 30 min after your turn ends. If you cannot go on without a \
-         decision or something you lack, run `factorium worker escalate \"what you need\"` and stop.\n"
+         decision or something you lack, run `factorium worker escalate \"what you need\"` and stop.\n",
+        cheap_steps()
     ));
-    if let Some(at) = held_at.filter(|_| !mutants::ahead(&i.tasks)) {
+    if let Some(at) = held_at.filter(|_| !mutants::owed(&i.tasks)) {
         b.push_str(&format!(
             "\nThis checkout's slimfit holds the record of mutants at `{at}` (`slimfit.toml`, `[check] \
              mutants_target`): pick and run no mutants before `done`; the promotion's mutants issue picks and runs \

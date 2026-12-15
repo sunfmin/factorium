@@ -33,7 +33,7 @@ acts on what it read while another changed it removes the wrong thing.
   ready ends it, worktree kept.
 - An open issue owns one worktree: its last started attempt's. A worker's
   worktree no open issue owns is a doctor finding, fixed by `discard`,
-  which removes it the same way.
+  which removes it the same way; of one gone from disk, its branch's commits are kept.
 - A git worktree registered inside a worker's worktree (slimfit's
   comparison worktree) goes first when it holds no work; one that holds
   work is kept, and the removal around it changes nothing.

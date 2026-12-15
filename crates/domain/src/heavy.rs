@@ -671,6 +671,11 @@ impl Queue {
         }
     }
 
+    /// Whether each named resource of `slots` is up with a slot free.
+    pub fn free(&self, slots: &BTreeMap<String, u64>) -> bool {
+        slots.iter().all(|(name, n)| !self.down.contains_key(name) && (self.holders(name).count() as u64) < *n)
+    }
+
     /// Why the waiting `e` is passed over in every queue at `now`, if it
     /// is: it waits under replaced rules (factorium#241), for a full
     /// resource, or for its window. Urgent issues pass none over
@@ -891,9 +896,13 @@ impl Queue {
     /// command not urgent holding what an urgent entry waits for with no
     /// room for it by the host's reading `at`, taken as [`Queue::may_start`]
     /// takes it, while urgent issues halt the queue; held past `bound`; or
-    /// one that `yields` with anything else asking for the host.
+    /// one that `yields` with anything else asking for the host, or waiting
+    /// for a named resource it holds.
     pub fn ends(&self, id: Uuid, now: i64, bound: i64, yields: bool, at: &Reading) -> Option<Ends> {
         let room = self.room(at);
+        let held = self.entry(id).map(Entry::asks).unwrap_or_default();
+        let waits = |e: &Entry| e.started_at.is_none() && !e.outside(now);
+        let wants = |e: &Entry| waits(e) && held.iter().any(|r| e.asks_for(r) && self.full(e, r));
         if !self.holds(id) {
             Some(Ends::Unqueued)
         } else if self.running().any(|e| e.ask.id == id && self.halted(e, &room)) {
@@ -901,7 +910,8 @@ impl Queue {
         } else if self.overheld(id, now, bound) {
             Some(Ends::Held)
         } else {
-            (yields && self.entries.iter().any(|e| e.ask.id != id && e.asks_for(HOST))).then_some(Ends::GaveWay)
+            (yields && self.entries.iter().any(|e| e.ask.id != id && (e.asks_for(HOST) || wants(e))))
+                .then_some(Ends::GaveWay)
         }
     }
 }

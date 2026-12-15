@@ -1,6 +1,7 @@
 //! The host's processes, as `ps` lists them, each with the worker it runs
 //! for: the `FACTORIUM_WORKER` its environment holds.
 
+use std::collections::HashMap;
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -52,6 +53,56 @@ fn parse(line: &str) -> Option<Proc> {
     Some(Proc { pid, ppid, cpu, rss_kib, command, worker, zombie })
 }
 
+/// Raises this process's soft open-files limit to its hard one, capped on
+/// macOS at `kern.maxfilesperproc` (a soft limit above it is refused), and
+/// never lowers it: what it starts inherits it. launchd starts a service with
+/// a soft limit of 256, which a daemon's tick of parallel fetches and backend
+/// calls ran past (`Too many open files`, 2026-12-15). A limit it cannot
+/// read or raise is left as it was.
+#[allow(unsafe_code)]
+pub fn open_files_raised() {
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit writes only `limit`.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return;
+    }
+    let want = per_process_most().map_or(limit.rlim_max, |most| limit.rlim_max.min(most));
+    if limit.rlim_cur < want {
+        limit.rlim_cur = want;
+        // SAFETY: setrlimit only reads `limit`.
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) };
+    }
+}
+
+/// The most open files the kernel lets one process have: `kern.maxfilesperproc`
+/// on macOS; elsewhere the hard limit says it.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn per_process_most() -> Option<libc::rlim_t> {
+    let (mut most, mut len) = (0 as libc::c_int, size_of::<libc::c_int>());
+    // SAFETY: sysctlbyname writes at most `len` bytes into `most`, and `len`.
+    let read = unsafe {
+        libc::sysctlbyname(c"kern.maxfilesperproc".as_ptr(), (&raw mut most).cast(), &mut len, std::ptr::null_mut(), 0)
+    };
+    (read == 0 && most > 0).then_some(most as libc::rlim_t)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn per_process_most() -> Option<libc::rlim_t> {
+    None
+}
+
+/// Every process on the host, any user's, with its parent.
+pub fn parents() -> HashMap<u32, u32> {
+    // The system ps, not one first on PATH: a test counts the ticks by that one.
+    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return HashMap::new() };
+    let row = |line: &str| {
+        let mut words = line.split_whitespace();
+        Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?))
+    };
+    String::from_utf8_lossy(&out.stdout).lines().filter_map(row).collect()
+}
+
 /// Reaps every child this process has as it calls this, each on a thread of
 /// its own that waits for it to end: called first thing by a process that
 /// `exec`ed into being, before it starts any child itself, since then every
@@ -62,15 +113,7 @@ fn parse(line: &str) -> Option<Proc> {
 #[allow(unsafe_code)]
 pub fn reap_inherited() {
     let me = std::process::id();
-    // The system ps, not one first on PATH: a test counts the ticks by that one.
-    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return };
-    let said = String::from_utf8_lossy(&out.stdout);
-    let children = said.lines().filter_map(|line| {
-        let mut words = line.split_whitespace();
-        let pid: libc::pid_t = words.next()?.parse().ok()?;
-        (words.next()?.parse() == Ok(me)).then_some(pid)
-    });
-    for pid in children {
+    for pid in parents().into_iter().filter(|(_, parent)| *parent == me).map(|(pid, _)| pid as libc::pid_t) {
         // SAFETY: waitpid writes only the status it is handed; `pid` is a
         // child of this process no handle of its own waits on.
         std::thread::spawn(move || unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) });

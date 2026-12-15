@@ -1,0 +1,41 @@
+{
+  "tip": "96ee802b194108aa010b5c4fef786d79a25ee5ba",
+  "from": "84b5b7723c53e1b7e353928d670b7bf487ac95f4",
+  "pool": 8,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/git.rs:531:9: replace Git::keep_work -> Result<(), String> with Ok(())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:384:9: replace App::abandon -> Answer<Abandoned> with Answer::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:384:9: replace App::abandon -> Answer<Abandoned> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:384:9: replace App::abandon -> Answer<Abandoned> with Answer::from(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:67:5: replace real -> PathBuf with Default::default()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:384:9: replace App::abandon -> Answer<Abandoned> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/git.rs:532:12: delete ! in Git::keep_work",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/git.rs:416:9: replace Git::worktree_remove -> Result<(), String> with Ok(())",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

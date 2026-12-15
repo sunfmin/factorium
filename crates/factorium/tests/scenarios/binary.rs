@@ -8,83 +8,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-pub(crate) struct Dir(pub(crate) PathBuf);
-
-impl Dir {
-    pub(crate) fn new() -> Dir {
-        let d = std::env::temp_dir().join("factorium-binary").join(uuid::Uuid::now_v7().to_string());
-        std::fs::create_dir_all(&d).unwrap();
-        Dir(d)
-    }
-}
-
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-pub(crate) fn sh(dir: &Path, line: &str) {
-    let ok = Command::new("sh")
-        .args(["-c", line])
-        .current_dir(dir)
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "t@t")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@t")
-        .status()
-        .unwrap();
-    assert!(ok.success(), "{line}");
-}
-
-/// The programs through which the binary reaches the host's own service,
-/// sessions and log, each a stub with the exit code beside it, so no test
-/// stops, opens or reads the real ones (a test's `stop` once booted out the
-/// host's daemon): each fails but `log`, a log with no memory guard kills,
-/// so a red's tail is its command's whatever the host's log holds or
-/// refuses.
-const HOST_PROGRAMS: [(&str, u8); 6] =
-    [("launchctl", 1), ("factorium-orca", 1), ("factorium-rex", 1), ("stablehand", 1), ("brew", 1), ("log", 0)];
-
-/// The binary on `dir`'s database (`XDG_DATA_HOME`) and an empty `HOME` (a
-/// fresh host), in no role, with [`HOST_PROGRAMS`] stubbed out, run in `dir`.
-pub(crate) fn bin(dir: &Dir) -> Command {
-    let stubs = dir.0.join("stubs");
-    if !stubs.exists() {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::create_dir_all(&stubs).unwrap();
-        for (p, code) in HOST_PROGRAMS {
-            std::fs::write(stubs.join(p), format!("#!/bin/sh\nexit {code}\n")).unwrap();
-            std::fs::set_permissions(stubs.join(p), std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-    }
-    let path = format!("{}:{}", stubs.display(), std::env::var("PATH").unwrap_or_default());
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_factorium"));
-    cmd.env("XDG_DATA_HOME", dir.0.join("data")).env_remove("FACTORIUM_DB").env("PATH", path);
-    cmd.env("HOME", dir.0.join("home")).env_remove("FACTORIUM_WORKER").env_remove("FACTORIUM_WATCH");
-    // In `dir`, beside a file `body` an issue's body is read from (`--body-file body`).
-    std::fs::write(dir.0.join("body"), "body").unwrap();
-    cmd.current_dir(&dir.0);
-    cmd
-}
-
-/// Runs [`bin`] with `env` added; answers its exit success and its printed
-/// JSON.
-fn run_with(dir: &Dir, env: &[(&str, &str)], args: &[&str]) -> (bool, Value) {
-    let mut cmd = bin(dir);
-    cmd.args(args);
-    for (k, v) in env {
-        cmd.env(k, v);
-    }
-    let out = cmd.output().unwrap();
-    let text = String::from_utf8(out.stdout).unwrap();
-    let json = serde_json::from_str(&text).unwrap_or_else(|e| panic!("not JSON ({e}): {text:?}"));
-    (out.status.success(), json)
-}
-
-pub(crate) fn run(dir: &Dir, args: &[&str]) -> (bool, Value) {
-    run_with(dir, &[], args)
-}
+use crate::fixture::{Dir, bin, run, run_with, sh};
 
 /// With no `--db`, the database is the file `FACTORIUM_DB` names, else it
 /// lives under `XDG_DATA_HOME`, else under `HOME`'s `.local/share` (a Mac's
@@ -123,6 +47,27 @@ fn the_owner_marks_an_issue_urgent_by_an_edit_either_way() {
     assert_eq!(run(&dir, &["issue", "edit", "web", "2", "--urgent"]).1["urgent"], json!(true));
     let (_, list) = run(&dir, &["issue", "list", "web"]);
     assert_eq!((list[0]["urgent"].clone(), list[1]["urgent"].clone()), (json!(false), json!(true)), "{list}");
+}
+
+#[test]
+fn an_issue_is_filed_to_start_ahead_by_issue_add_alone() {
+    let dir = Dir::new();
+    sh(
+        &dir.0,
+        "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
+    );
+    assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
+    let (ok, filed) = run(&dir, &["issue", "add", "web", "QA trial", "--body-file", "body", "--ahead"]);
+    assert_eq!((ok, filed["ahead"].clone()), (true, json!(true)), "{filed}");
+    assert_eq!(run(&dir, &["issue", "show", "web", "1", "--brief"]).1["ahead"], json!(true));
+    let worker = bin(&dir)
+        .args(["worker", "file", "web", "Now", "--body-file", "-", "--ahead"])
+        .env("FACTORIUM_WORKER", "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&worker.stderr);
+    assert_eq!(worker.status.code(), Some(2), "{said}");
+    assert!(said.contains("unexpected argument '--ahead'"), "{said}");
 }
 
 /// Urgent is the owner's mark: `worker file` has no `--urgent`.
@@ -1325,6 +1270,41 @@ fn children_a_daemon_inherits_through_an_exec_are_reaped_once_they_end() {
     }
     assert!(run(&dir, &["stop"]).0);
     ended_in_order(&dir, daemon);
+}
+
+/// launchd starts the daemon with a soft open-files limit of 256, which a
+/// tick's parallel fetches and backend calls ran past (`Too many open
+/// files` stopped a landing on 2026-12-15). Its first tick's `ps` inherits
+/// the hard limit, capped on macOS at `kern.maxfilesperproc`. An uncapped
+/// "unlimited" would also pass a check for more than 256.
+#[test]
+fn the_daemon_raises_its_soft_open_files_limit_past_launchds_256() {
+    let dir = Dir::new();
+    assert!(run(&dir, &["settings", "tick_every", "600"]).0);
+    counting_ps(&dir);
+    let seen = dir.0.join("stubs/ps.nofile");
+    let ps = format!("#!/bin/sh\nulimit -n >> '{}'\nexec /bin/ps \"$@\"\n", seen.display());
+    std::fs::write(dir.0.join("stubs/ps"), ps).unwrap();
+    let mut shell = in_shell(&dir, r#"ulimit -H -n > hard && ulimit -S -n 256 && exec "$F" run"#);
+    let mut daemon = Daemon::spawn(shell.stdout(Stdio::null()).stderr(Stdio::null()));
+    within(120, &mut daemon, "a tick's ps", || std::fs::read_to_string(&seen).is_ok_and(|s| s.ends_with('\n')));
+    assert!(run(&dir, &["stop"]).0);
+    ended_in_order(&dir, daemon);
+    let said = std::fs::read_to_string(&seen).unwrap();
+    let files = |s: &str| match s.trim() {
+        "unlimited" => u64::MAX,
+        n => n.parse::<u64>().unwrap(),
+    };
+    let want = files(&std::fs::read_to_string(dir.0.join("hard")).unwrap());
+    #[cfg(target_os = "macos")]
+    let want = {
+        let cap = Command::new("/usr/sbin/sysctl").args(["-n", "kern.maxfilesperproc"]).output().unwrap();
+        assert!(cap.status.success(), "{cap:?}");
+        want.min(files(std::str::from_utf8(&cap.stdout).unwrap()))
+    };
+    let limit = files(said.lines().next().unwrap());
+    assert!(limit > 256, "the soft limit its child had: {said}");
+    assert_eq!(limit, want, "the soft limit its child had: {said}");
 }
 
 /// Until the daemon [`ticking`] on `dir` starts its tick number `ticks`,

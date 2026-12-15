@@ -53,6 +53,7 @@ impl Host for TestHost<'_> {
 struct Stale {
     root: std::path::PathBuf,
     relinks: bool,
+    first_version: Mutex<Option<&'static str>>,
     ran: Mutex<Vec<String>>,
 }
 
@@ -67,7 +68,7 @@ impl Stale {
         std::os::unix::fs::symlink("../Cellar/factorium/0.1.81", root.join("opt/factorium")).unwrap();
         std::fs::create_dir_all(root.join("bin")).unwrap();
         std::os::unix::fs::symlink("../Cellar/factorium/0.1.80_1/bin/factorium", root.join("bin/factorium")).unwrap();
-        Stale { root, relinks, ran: Mutex::default() }
+        Stale { root, relinks, first_version: Mutex::default(), ran: Mutex::default() }
     }
 }
 
@@ -76,7 +77,10 @@ impl Programs for Stale {
         self.ran.lock().unwrap().push(format!("{program} {}", args.join(" ")));
         let ok = |out: String| Said { ok: true, out, err: String::new() };
         match (program, args) {
-            ("brew", ["list", "--versions", _]) => ok("factorium 0.1.81\n".into()),
+            ("brew", ["list", "--versions", _]) => {
+                let version = self.first_version.lock().unwrap().take().unwrap_or("0.1.81");
+                ok(format!("factorium {version}\n"))
+            }
             ("brew", ["--cellar", _]) => ok(format!("{}\n", self.root.join("Cellar/factorium").display())),
             ("brew", ["--prefix"]) => ok(format!("{}\n", self.root.display())),
             ("brew", ["link", "--overwrite", _]) if self.relinks => {
@@ -96,6 +100,17 @@ fn the_v0_1_81_cut_relinks_path_onto_its_keg() {
     Brew(&TestHost::new(&brew)).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap();
     let links = brew.ran.lock().unwrap().iter().filter(|r| r.starts_with("brew link")).count();
     assert_eq!(links, 1, "relinked once");
+    let on_path = brew.root.join("bin/factorium").canonicalize().unwrap();
+    assert_eq!(on_path, brew.root.join("Cellar/factorium/0.1.81/bin/factorium").canonicalize().unwrap());
+}
+
+#[test]
+fn the_requested_version_arriving_between_listings_still_needs_its_link_checked() {
+    let brew = Stale::new("arriving", true);
+    // Another brew finishes installing 0.1.81 just after the first listing.
+    *brew.first_version.lock().unwrap() = Some("0.1.80_1");
+    let superseded = Brew(&TestHost::new(&brew)).upgrade("sunfmin/tap/factorium", "v0.1.81").unwrap();
+    assert_eq!(superseded, None);
     let on_path = brew.root.join("bin/factorium").canonicalize().unwrap();
     assert_eq!(on_path, brew.root.join("Cellar/factorium/0.1.81/bin/factorium").canonicalize().unwrap());
 }

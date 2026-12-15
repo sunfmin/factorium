@@ -1,13 +1,9 @@
 //! The manual: every `--help` is agent-help's, assembled from the command
 //! line's doc comments, and nothing in it names what is not there.
 
-// The command line itself, as the binary compiles it; scenarios that read
-// what a command's own arguments decide run its `answer` here.
-#[allow(dead_code)]
-#[path = "../../src/cli.rs"]
-pub(crate) mod cli;
-
 use clap::CommandFactory;
+
+use crate::cli;
 
 #[test]
 fn the_manual_is_whole() {
@@ -297,10 +293,14 @@ fn the_help_says_what_agents_read_the_source_for() {
         (manual.index().unwrap(), r#"{"error": {"code": "…", "message": "…"}}"#),
         (command(&["issue", "add"]), "Answers it as `issue show` does"),
         (command(&["worker", "gate"]), "factorium help factorium-toml"),
+        (command(&["worker", "gate"]), "`recorded: true` and `ran: false`"),
+        (command(&["worker", "gate"]), "compare snapshots"),
+        (command(&["doctor"]), "landing gates, promotion gates and idle runs"),
+        (command(&["doctor"]), "`worker gate` and `worker exclusive` are never measured for leftovers"),
         (command(&["run"]), "`moves`"),
         (command(&["run"]), "A worker whose work landed ends inside the tick, in the move `the landings of web`"),
         (command(&["doctor"]), "for 60 min at most"),
-        (command(&["doctor"]), "(`memguard:<pid>:<program>`), for 60 min."),
+        (command(&["doctor"]), "(`memguard:kills:<kinds>`"),
         (command(&["watch", "next"]), "no command closes one"),
         (toml.clone(), "never stretched"),
         (toml.clone(), "`hold_bound`, 1800 s by default"),
@@ -316,9 +316,9 @@ fn the_help_says_what_agents_read_the_source_for() {
 /// naming the topics there are.
 #[test]
 fn help_answers_topics_and_commands_from_the_binary() {
-    let dir = crate::binary::Dir::new();
+    let dir = crate::fixture::Dir::new();
     let said = |args: &[&str]| {
-        let out = crate::binary::bin(&dir).args(args).output().unwrap();
+        let out = crate::fixture::bin(&dir).args(args).output().unwrap();
         (out.status.code(), String::from_utf8(out.stdout).unwrap())
     };
     let (code, topic) = said(&["help", "factorium-toml"]);

@@ -4,11 +4,12 @@
 use std::collections::BTreeMap;
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::{Daemons, daemon_id};
+use factorium_domain::daemon::{Daemon, Daemons, daemon_id};
 use factorium_domain::heavy::Queue;
 use factorium_domain::idle::{Idle, Idles, Run, idle_id};
 use factorium_domain::issue::{self, IssueRef, Status};
 use factorium_domain::line::{self, Line, Lines, Stalls};
+use factorium_domain::needs::{self, GateLack};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::stack::{Stack, Stacks, stack_id};
 use factorium_domain::watch::Found;
@@ -36,8 +37,9 @@ fn stuck_base(c: &Checkout, git: &Git) -> Option<Found> {
 }
 
 /// Where the landing of `worker` (as doctor names it) is in its checkout's stack, if it is:
-/// its depth, what it merged onto, its merge, and its gate's state, as the queue holds it.
-fn stacked(stack: &Stack, worker: Uuid, queue: &Queue) -> Value {
+/// its depth, what it merged onto, its merge, and its gate's state, as the queue holds it, or
+/// what its host `lacks` that it waits for.
+fn stacked(stack: &Stack, worker: Uuid, queue: &Queue, lacks: &[GateLack]) -> Value {
     let Some(at) = stack.layers.iter().position(|l| l.worker == worker) else { return Value::Null };
     let layer = &stack.layers[at];
     let entry = queue.entries.iter().find(|e| e.ask.asker.lands() && e.ask.asker.of() == Some(layer.worker));
@@ -47,13 +49,16 @@ fn stacked(stack: &Stack, worker: Uuid, queue: &Queue) -> Value {
         (_, Some(_), _) => "red, told once the gates below it are green".into(),
         (None, None, Some(e)) if e.started_at.is_some() => "its gate runs".into(),
         (None, None, Some(e)) if let Some(r) = queue.full_for(e) => format!("its gate waits for {r}"),
+        (None, None, None) if !lacks.is_empty() => {
+            format!("its gate waits for what this host lacks: {}", needs::named(lacks))
+        }
         (None, None, _) => "its gate waits its turn in the heavy queue".into(),
     };
     json!({ "depth": at + 1, "on": layer.on, "merge": layer.merged, "gate": gate })
 }
 
 /// The line's last failures, until cleared, retried or disabled here.
-fn failures(c: &Checkout, line: &Line, work: &Idle, s: &Settings, f: &mut Vec<Found>) {
+fn failures(c: &Checkout, line: &Line, work: &Idle, (s, now): (&Settings, i64), f: &mut Vec<Found>) {
     let checkout = &c.name;
     f.extend(line.unlisted.as_ref().map(|u| mutants::unlisted(checkout, u)));
     if let Some((tip, why)) = &line.red {
@@ -82,6 +87,16 @@ fn failures(c: &Checkout, line: &Line, work: &Idle, s: &Settings, f: &mut Vec<Fo
              holds; the next promotion of a newer commit owes the cut again, or a cut by hand tries it now",
         ));
     }
+    let bound = s.ms(Time::FormulaBound);
+    if let Some(left) = line.left.as_ref().filter(|l| now - l.since > bound) {
+        f.push(Found::new(
+            format!("cut:{checkout}:{}", left.version),
+            format!("{checkout}: past the formula bound of {} min, {}", bound / 60_000, left.said()),
+            "read how the release that tagged it ended, on the host that cut it: run it again on that tag, or, if it \
+             is given up, delete the tag from origin, and the next tick cuts the version here; once Homebrew has the \
+             formula, a tick installs it and this clears",
+        ));
+    }
 }
 
 impl App {
@@ -96,7 +111,8 @@ impl App {
     ) -> Answer<Vec<Found>> {
         let now = self.now();
         // As the daemon's last good tick recorded it: doctor's process drains nothing.
-        let held = self.state::<Daemons>(daemon_id()).await?.held;
+        let Daemon { held, gate_lacks, .. } = self.state::<Daemons>(daemon_id()).await?;
+        let lacks = |checkout: &str| gate_lacks.get(checkout).map_or(&[][..], Vec::as_slice);
         let drain = held.as_ref().filter(|h| h.holds_landings(now, s));
         let stalls = Stalls { queue, settings: s, now, drain };
         let mut moves = Vec::new();
@@ -116,7 +132,7 @@ impl App {
             }
             f.extend(stuck_base(c, &git));
             let work = self.state::<Idles>(idle_id(checkout)).await?;
-            failures(c, &line, &work, s, f);
+            failures(c, &line, &work, (s, now), f);
             // Doctor reports the open issue's time window. Only a promotion
             // asks stablehand whether it can start a worker in that window.
             let wait = match line.awaited {
@@ -126,7 +142,10 @@ impl App {
                 _ => None,
             };
             let flight = super::in_flight(&self.data(), checkout);
-            stalls.moves(checkout, &line, cuts, wait.is_some(), &flight, &mut moves);
+            // A need of its gate the host lacks holds its promotion and its landings: that is
+            // its own finding, not a stall.
+            let waits = wait.is_some() || !lacks(checkout).is_empty();
+            stalls.moves(checkout, &line, cuts, waits, &flight, &mut moves);
             if view.is_some() {
                 idle.push(json!({ "checkout": checkout, "last": work.last }));
                 if let Some(why) = &line.held {
@@ -160,13 +179,16 @@ impl App {
             let current = lines.get(&w.checkout);
             let line = current.map(|(line, _)| line);
             let green = current.and_then(|(_, stack)| stack.green_at());
-            found.extend(stalls.landing(&w.worker.to_string(), &issue, w.state.since, line, green));
+            let lacks = lacks(&w.checkout);
+            if lacks.is_empty() {
+                found.extend(stalls.landing(&w.worker.to_string(), &issue, w.state.since, line, green));
+            }
             if view.is_some() {
                 let same = asks.iter().filter(|(o, _)| o.checkout == w.checkout);
                 let place = same.clone().position(|(o, _)| o.worker == w.worker).map_or(0, |i| i + 1);
                 let stack = match current {
-                    Some((_, stack)) => stacked(stack, w.worker, queue),
-                    None => stacked(&self.state::<Stacks>(stack_id(&w.checkout)).await?, w.worker, queue),
+                    Some((_, stack)) => stacked(stack, w.worker, queue, lacks),
+                    None => stacked(&self.state::<Stacks>(stack_id(&w.checkout)).await?, w.worker, queue, lacks),
                 };
                 let mut row = json!({ "worker": w.worker, "issue": issue, "place": place, "of": same.count(), "urgent": urgent, "stack": stack });
                 if let Some(swap) = drain.filter(|_| row["stack"].is_null()) {

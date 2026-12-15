@@ -1,0 +1,44 @@
+{
+  "tip": "7b6671108aa2de60dbbbfe6d4556903ab49bdb5f",
+  "from": "d67c3eb0920c794281fef7dc493900b66b42bb41",
+  "pool": 38,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/idle.rs:126:5: replace filed -> bool with true",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/tracker.rs:311:13: delete match arm \"issue\" in <impl Projection for Tracker>::project",
+        "outcome": "killed",
+        "at": "15:13"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:320:9: replace App::brief -> Answer<serde_json::Value> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:964:25: delete field ahead from struct factorium_domain::issue::Open expression in Top::answer",
+        "outcome": "killed",
+        "at": "50:25"
+      },
+      {
+        "name": "crates/factorium/src/daemon/start.rs:68:9: replace App::verdicts -> Answer<Verdicts> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "8:9"
+      },
+      {
+        "name": "crates/domain/src/start.rs:385:5: replace capped -> bool with true",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:111:5: replace starts_ahead -> bool with true",
+        "outcome": "killed",
+        "at": "2:5"
+      }
+    ]
+  }
+}

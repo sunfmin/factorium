@@ -5,9 +5,11 @@
 //! `truefit contract` runs its older, narrower check, which doctor names
 //! without starting the watch.
 
+use factorium_domain::fits::FITS;
+use factorium_harness::RULES;
 use serde_json::{Value, json};
 
-use crate::fixture::World;
+use crate::fixture::{CLAUDE, World};
 
 /// Commits each of `files` (path, text) to `web`'s base by hand.
 fn base_holds(w: &World, files: &[(&str, &str)]) {
@@ -290,5 +292,29 @@ async fn a_comment_a_like_command_a_real_run_next_or_a_promise_alone_runs_no_tru
         truefit_gated_by(&w, &format!("#!/bin/sh\ncargo test\n{line}\n")).await;
         assert_eq!(shown(&w, "truefit").await["state"], "unrun", "{line}");
         assert_eq!(truefit_findings(&w).await.len(), 1, "{line}");
+    }
+}
+
+/// The fits' calls `text` names among the checks to run before `done`.
+fn told_before_done(text: &str) -> Vec<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (_, checks) = text.split_once("as the repo's gate lists them (").unwrap_or_else(|| panic!("no checks: {text}"));
+    let (checks, _) = checks.split_once(')').unwrap();
+    let named = checks.split('`').skip(1).step_by(2);
+    named.filter(|c| FITS.iter().any(|f| c.split(' ').next() == Some(f.name))).map(str::to_owned).collect()
+}
+
+/// Told truefit's older check, workers handed in promises they had not
+/// marked, and each landing went red on them. slimfit's check runs every
+/// test: it is the landing's.
+#[tokio::test]
+async fn a_worker_is_told_to_run_the_fits_own_checks_before_it_hands_in() {
+    let w = World::new();
+    w.working(CLAUDE, "t").await;
+    let own: Vec<&str> = FITS.iter().filter(|f| f.name != "slimfit").map(|f| f.call).collect();
+    let rules = w.data().root().join("role/worker").join(RULES);
+    for file in [rules, w.data().brief("web-1-1")] {
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(told_before_done(&text), own, "{}", file.display());
     }
 }

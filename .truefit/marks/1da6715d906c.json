@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "For factorium's own cut that is the installed version too, not the one the daemon runs: workers run the installed one, a daemon Homebrew did not install would never meet it, and the drain ([ADR 0030](0030-the-daemon-runs-only-a-binary-proven-on-this-host.md)) bounds how long the two differ.",
+  "source": "docs/adr/0020-an-issue-waits-with-a-why.md:18",
+  "why": "why @cut is met by the installed version; that it is met only once a cut holds the landing is the promise of the sentence before"
+}
