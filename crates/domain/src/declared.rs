@@ -43,16 +43,9 @@ pub struct Gate {
 
 impl Default for Gate {
     fn default() -> Gate {
-        Gate {
-            fast: "true".into(),
-            fast_limit: 600,
-            slow: None,
-            slow_limit: slow_limit(),
-            regenerated: Vec::new(),
-            left_out: BTreeMap::new(),
-            resources: Vec::new(),
-            needs: BTreeMap::new(),
-        }
+        let (regenerated, left_out, resources, needs) = (Vec::new(), BTreeMap::new(), Vec::new(), BTreeMap::new());
+        let slow_limit = slow_limit();
+        Gate { fast: "true".into(), fast_limit: 600, slow: None, slow_limit, regenerated, left_out, resources, needs }
     }
 }
 

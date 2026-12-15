@@ -41,7 +41,7 @@ pub(crate) fn said(ran: &Ran, limit: Duration) -> String {
 }
 
 /// `line` run by the shell in `dir`, ended past `limit`: to run on a blocking thread.
-fn shell(dir: &std::path::Path, line: String, limit: Duration) -> impl FnOnce() -> Ran + Send + 'static {
+pub(crate) fn shell(dir: &std::path::Path, line: String, limit: Duration) -> impl FnOnce() -> Ran + Send + 'static {
     let dir = dir.to_path_buf();
     move || factorium_host::run(&dir, &line, &[], limit, Priority::Normal, &|_| {}, &|| false)
 }

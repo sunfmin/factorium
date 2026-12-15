@@ -11,10 +11,9 @@ use std::time::Duration;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Daemons, GateLacks, NoteGateLacks, daemon_id};
 use factorium_domain::needs::{CHECK_LIMIT_S, GateLack, RECHECK_S};
-use factorium_host::Priority;
 
 use crate::beside::{Task, Work};
-use crate::probe::said;
+use crate::probe::{said, shell};
 use crate::{Answer, App, Refusal};
 
 /// A checkout and the tree its gate runs on: the checks are that tree's own.
@@ -39,9 +38,7 @@ pub(crate) struct GateCheck {
 /// Runs each check of `needs` in `dir`: those that fail, with what each said. Blocks.
 fn check(dir: &Path, needs: &BTreeMap<String, String>) -> Vec<GateLack> {
     let limit = Duration::from_secs(CHECK_LIMIT_S);
-    let ran = needs
-        .iter()
-        .map(|(name, line)| (name, factorium_host::run(dir, line, &[], limit, Priority::Normal, &|_| {}, &|| false)));
+    let ran = needs.iter().map(|(name, line)| (name, shell(dir, line.clone(), limit)()));
     ran.filter(|(_, ran)| !ran.ok).map(|(name, ran)| GateLack { name: name.clone(), said: said(&ran, limit) }).collect()
 }
 
