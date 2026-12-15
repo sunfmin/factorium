@@ -36,6 +36,14 @@ measured on the host that day.
   still runs, in progress, not left; and one named for another listed checkout
   (`<checkout>-`, `.` or `_`, the longest listed name), which that checkout's
   own runs answer for.
-- What any other process of the user left is still charged: the issue's
-  worker tells, and closes one that is not its checkout's.
+- Neither tells another worker's scratch directory named as the gate names its
+  own: on 2026-12-15 bizkernel's gate was charged with `bk-72pg.*`, a Postgres
+  running in it, of a worker's `worker exclusive` command still going. So an
+  entry held as the run ends (it, or a file under it, open or a working
+  directory, as `lsof` lists them) by a process that ran before the run
+  started, or descends from one that did, is not the run's. A daemon the run
+  left behind descends from none, its parent gone: what it holds stays the run's.
+- What any other process of the user left, or uses without holding it at that
+  moment, is still charged: the issue's worker tells, and closes one that is
+  not its checkout's.
 - A worker's own `worker exclusive` runs and a cut are not measured.

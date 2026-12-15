@@ -5,7 +5,8 @@
 //! `sample` and `spindump` write there, any session's, and an entry whose
 //! name carries the pid of a process still running (another checkout's gate
 //! in progress: the run's own have ended as it ends), and one named for
-//! another listed checkout ([`of_another`]). Each is recorded
+//! another listed checkout ([`of_another`]), and one a live process of
+//! another run holds, which the host leaves out as it reads. Each is recorded
 //! against the run's checkout, a doctor finding and an issue of that
 //! checkout, one open at a time; the growth measured names what filled the
 //! disk beside admission's disk line (ADR 0073). factorium removes
