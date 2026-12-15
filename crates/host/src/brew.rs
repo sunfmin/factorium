@@ -136,18 +136,30 @@ impl Brew<'_> {
         Some((keg, version))
     }
 
-    /// The programs of every keg of `formula` Homebrew has in its cellar: what an install of it
-    /// unlinks as it runs.
-    pub fn programs(&self, formula: &str) -> Vec<String> {
-        let Ok(cellar) = self.brew(&["--cellar", formula]) else { return Vec::new() };
-        let kegs = std::fs::read_dir(cellar.trim()).into_iter().flatten().flatten();
-        let mut names: Vec<_> = kegs
-            .flat_map(|k| std::fs::read_dir(k.path().join("bin")).into_iter().flatten().flatten())
-            .map(|p| p.file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        names.dedup();
-        names
+    /// The programs an install, whoever ran it, took off PATH at some time since `since` (ms since
+    /// the epoch): Homebrew unlinks a formula's keg before it links the new one. Each whose link in
+    /// `<brew --prefix>/bin` was made since then; and, as an install still runs (it holds the
+    /// formula's lock), each of the formula's kegs' that has no link now.
+    pub fn relinked(&self, since: i64) -> Vec<String> {
+        let Ok(prefix) = self.brew(&["--prefix"]) else { return Vec::new() };
+        let prefix = Path::new(prefix.trim());
+        let bin = prefix.join("bin");
+        let made = |link: &Path| {
+            let m = std::fs::symlink_metadata(link).ok().filter(std::fs::Metadata::is_symlink)?;
+            Some(m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64)
+        };
+        let mut programs = entries(&bin);
+        programs.retain(|p| made(&bin.join(p)).is_some_and(|at| at >= since));
+        let locks = prefix.join("var/homebrew/locks");
+        for lock in entries(&locks) {
+            let Some(formula) = lock.strip_suffix(".formula.lock").filter(|_| crate::held(&locks.join(&lock))) else {
+                continue;
+            };
+            let cellar = prefix.join("Cellar").join(formula);
+            let kegs = entries(&cellar).into_iter().flat_map(|keg| entries(&cellar.join(keg).join("bin")));
+            programs.extend(kegs.filter(|p| made(&bin.join(p)).is_none()));
+        }
+        programs
     }
 
     /// Links `keg` (canonical, `<cellar>/<formula>/<version>`) back in
@@ -279,6 +291,12 @@ impl Brew<'_> {
         let bin = Path::new(prefix.trim()).join("bin").join(me.file_name()?);
         (bin.canonicalize().ok()?.parent()?.parent()?.parent()? == kegs).then_some(bin)
     }
+}
+
+/// The names in the directory `dir`: none where it cannot be read.
+fn entries(dir: &Path) -> Vec<String> {
+    let read = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    read.map(|e| e.file_name().to_string_lossy().into_owned()).collect()
 }
 
 /// A keg's version as its numbers in order, to compare: `0.1.80_1` is `[0, 1, 80, 1]`.
