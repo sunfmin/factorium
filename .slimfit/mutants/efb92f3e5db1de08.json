@@ -1,0 +1,7 @@
+{
+  "tree": "13b08ff64854550d81f2c7bd72750656f031e0c2+d1fba762150c532c",
+  "picker": "grok:01a27b45-4bd9-76d1-ad34-ece86479902c:grok-4.7-build",
+  "author": "claude-code:09c1e2d8-5545-5b99-af8b-c5b2127da4e5:opus",
+  "none": "The scenarios already pin the bump title and body, the leftovers issue text, and the rendered help, and they check the new formula sentence both present and absent, so each listed whole-function replacement is caught.",
+  "added_lines": 18
+}
