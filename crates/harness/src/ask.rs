@@ -115,6 +115,8 @@ impl Harness {
             path.parent().map(std::fs::create_dir_all).transpose().map_err(io)?;
             std::fs::write(path, text).map_err(io)?;
         }
+        #[cfg(target_os = "macos")]
+        self.prepare_keychain(user_home, fresh).map_err(io)?;
         Ok(())
     }
 

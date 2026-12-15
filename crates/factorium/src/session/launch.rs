@@ -572,6 +572,8 @@ impl App {
         for kept in &launched.kept {
             keep(kept).map_err(io)?;
         }
+        #[cfg(target_os = "macos")]
+        pick.harness.prepare_keychain(start.user_home, start.home.path()).map_err(io)?;
         let terminal = self.host.backend(backend).open(at, title, &launched.line, group).map_err(fail("backend"))?;
         Ok((terminal, launched.typed))
     }

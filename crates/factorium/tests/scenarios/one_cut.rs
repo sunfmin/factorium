@@ -115,3 +115,27 @@ async fn a_promotion_by_hand_left_uncut_is_cut_by_the_daemon_at_the_cut_bound() 
     let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("cut at the bound: {:?}", t.lines));
     assert_eq!(cut["version"], "v0.1.0", "{cut}");
 }
+
+/// Seen 2026-12-14 on slimfit: another cut tagged slimfit's base v0.1.199, then this host's
+/// cut of that same base made v0.1.200 and ran its steps again, late, beside the other's
+/// v0.1.201. A base a version is already tagged on, or past, is not cut again: the cut finishes
+/// that version, its tag and install, and runs no steps.
+#[tokio::test]
+async fn a_base_another_cut_tagged_is_finished_at_that_version_not_cut_again() {
+    let w = World::new();
+    w.two_at_work().await;
+    let dir = w.dir.join("long");
+    let toml = holding_cut(&w, &dir) + "formula = \"web\"\n";
+    w.done(&w.worker_on("web", 1).await, "factorium.toml", &toml).await;
+    assert_eq!(w.tick().await.landed.len(), 1);
+    assert_eq!(w.run().promote("web").await.unwrap()["promoted"], "web");
+    let remote = w.dir.join("remotes/web.git");
+    w.git(&remote, &["tag", "v0.1.0", "main"]).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("release"), "").unwrap();
+    let cut = w.run().cut("web").await.unwrap();
+    assert_eq!((&cut["version"], &cut["failed"], &cut["installed"]), (&json!("v0.1.0"), &json!(null), &json!("web")));
+    assert_eq!(runs(&dir), 0, "no steps ran");
+    assert_eq!(w.git(&remote, &["tag", "--list", "v*"]).unwrap().trim(), "v0.1.0", "no newer version made");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
+}

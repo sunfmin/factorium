@@ -1,0 +1,41 @@
+{
+  "tip": "70821ec2389680f6f67fae31e6769f04eb07627a",
+  "from": "e93e938da4387c5e9a861ae154257a0779031b54",
+  "pool": 8,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/tmp.rs:117:5: replace of_another -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:117:5: replace of_another -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:38:9: replace App::tmp_after -> Answer<()> with Answer::new(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:45:24: delete ! in App::tmp_after",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:38:9: replace App::tmp_after -> Answer<()> with Answer::from(())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:118:76: replace != with == in of_another",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:38:9: replace App::tmp_after -> Answer<()> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:38:9: replace App::tmp_after -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

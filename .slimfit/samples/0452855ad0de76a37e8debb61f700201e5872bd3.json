@@ -1,0 +1,29 @@
+{
+  "tip": "0452855ad0de76a37e8debb61f700201e5872bd3",
+  "from": "86dc6f36686976353ada413ab31b42366b0d0e3d",
+  "pool": 10,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/procs.rs:63:5: replace open_files_raised with ()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/procs.rs:69:23: replace < with == in open_files_raised",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/procs.rs:69:23: replace < with > in open_files_raised",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/procs.rs:86:11: replace == with != in per_process_most",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/procs.rs:65:68: replace != with == in open_files_raised",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

@@ -116,7 +116,8 @@ impl CutFailure {
 /// recorded before each was kept, and its `merged` in those that merged no
 /// base moved outside factorium; a cut's `base` (the base commit it was cut
 /// from) in those and in one read back. A made cut's `retried`: the why of
-/// the failed try it retried. `Unlisted`: a promotion's listing of its
+/// the failed try it retried; its `superseded`: the newer version, another cut's, its install
+/// found installed in its place. `Unlisted`: a promotion's listing of its
 /// mutants failed; `Relisted`: one succeeded, or the checkout holds no
 /// record at the base, so none is missed now. `Merging`: an outside tip or merge recorded
 /// before pushing. `landed` counts landings covered by a tip with no landing of its own.
@@ -146,6 +147,7 @@ pub enum LineEvent {
         at: Option<i64>,
         base: Option<String>,
         retried: Option<String>,
+        superseded: Option<String>,
     },
     CutFailed {
         version: String,
@@ -674,6 +676,9 @@ pub struct Cut {
     /// It failed in a step, before its tag: trying it again may hold.
     #[serde(default)]
     pub in_step: bool,
+    /// Made, and its install found this newer version, another cut's, installed in its place.
+    #[serde(default)]
+    pub superseded: Option<String>,
 }
 
 command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now| {
@@ -693,6 +698,7 @@ command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now
             at: Some(now.0),
             base: p.base.clone(),
             retried: p.base.as_deref().and_then(|b| s.retrying(b)).map(|f| f.why.clone()),
+            superseded: p.superseded.clone(),
         },
     }])
 });
