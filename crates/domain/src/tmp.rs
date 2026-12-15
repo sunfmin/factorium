@@ -211,13 +211,8 @@ impl Leftovers {
         let checkouts: BTreeSet<&str> = growth.iter().map(|(c, _)| *c).collect();
         for c in checkouts {
             let of: Vec<String> = growth.iter().filter(|(d, _)| *d == c).map(|(_, l)| l.line()).collect();
-            let last = self
-                .runs
-                .iter()
-                .rev()
-                .find(|r| r.checkout == c && r.unjudged.is_none())
-                .map(Run::line)
-                .unwrap_or_default();
+            let judged = |r: &&Run| r.checkout == c && r.unjudged.is_none();
+            let last = self.runs.iter().rfind(judged).map(Run::line).unwrap_or_default();
             let found = Found::new(
                 format!("tmp:{c}"),
                 format!("{c}'s gates and idle runs left, in the last two days: {}; the last: {last}", of.join("; ")),
@@ -236,10 +231,7 @@ impl Leftovers {
         for (c, (last, why)) in unjudged {
             let found = Found::new(
                 format!("tmp:unjudged:{c}"),
-                format!(
-                    "what {c}'s run left was not judged, as who holds it could not be read: {why}; {}",
-                    last.line()
-                ),
+                format!("what {c}'s run left is not judged, as who holds it is unknown: {why}; {}", last.line()),
                 "nothing: the run is charged with none of it, since another run may hold it; a leak shows again at a \
                  run that is judged. Where it comes back, see why `lsof` does not answer: a host under heavy load",
             );
