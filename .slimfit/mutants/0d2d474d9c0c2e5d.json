@@ -1,0 +1,34 @@
+{
+  "tree": "0452855ad0de76a37e8debb61f700201e5872bd3+bfb6b8ed0cee4ef8",
+  "picker": "agy:02d31e3e-c9a3-41ad-bba0-1a27d466f900:default",
+  "author": "codex:a122faef-6d73-5029-bffc-8c8f2fe6ea85:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/host/src/procs.rs:69:23: replace < with <= in open_files_raised",
+        "why": "The scenario test starts from a soft limit of 256 below want and never checks the equal-limit boundary where <= redundantly calls setrlimit.",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/procs.rs:81:5: replace per_process_most -> Option<libc::rlim_t> with None",
+        "why": "If the test host's hard limit is already at or below kern.maxfilesperproc (or on non-macOS), omitting the cap still raises the soft limit past 256.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/procs.rs:86:16: replace && with || in per_process_most",
+        "why": "No test simulates sysctlbyname failing or returning a non-positive value, so both sides are true in the live test and || behaves identically.",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/procs.rs:86:24: replace > with >= in per_process_most",
+        "why": "The live kernel reports a positive kern.maxfilesperproc, so no test exercises the zero boundary where >= would return Some(0).",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 26
+}

@@ -37,7 +37,7 @@ measured on the host that day.
 - One named `<…>.<pid>.<random>` whose pid still runs: in progress, not left.
 - One a process of the run user still holds, a file open under it or its
   working directory in it, whatever its name: in progress too. `lsof` lists
-  them once, only when an entry would be charged otherwise.
+  them once as the run ends, only when an entry is new.
 - One named for another listed checkout (`<checkout>-`, `.` or `_`, the longest
   listed name), which that checkout's own runs answer for.
 - A process a run itself leaves behind, still holding its entry as the run

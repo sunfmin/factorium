@@ -21,23 +21,27 @@ pub fn names(dir: &Path) -> BTreeSet<String> {
     mine(dir).map(|(name, _)| name).collect()
 }
 
-/// The run user's entries in `dir` not in `before`, each with its size.
+/// How many entries the run user has in `dir`, and those not in `before` that no process holds
+/// ([`held`]), each with its size. Who holds what is read once, before any is sized, and only
+/// when one is new: one in use is another run's in progress, and sizing it would be for nothing.
 pub fn new_since(dir: &Path, before: &BTreeSet<String>) -> (u64, Vec<Entry>) {
     let (mut all, mut new) = (0, Vec::new());
     for (name, path) in mine(dir) {
         all += 1;
         if !before.contains(&name) {
-            new.push(Entry { bytes: size(&path), name });
+            new.push((name, path));
         }
     }
-    (all, new)
+    let held = if new.is_empty() { BTreeSet::new() } else { held(dir) };
+    new.retain(|(name, _)| !held.contains(name));
+    (all, new.into_iter().map(|(name, path)| Entry { bytes: size(&path), name }).collect())
 }
 
 /// The names of `dir`'s entries a process of the run user holds, a file open under one or its
 /// working directory in it, as `lsof` lists them ([`tmp::held`]), `dir` spelled as given, as
 /// resolved, and `/tmp` where that resolves to it (macOS lists `/tmp/…` and `/private/tmp/…`).
 /// A listing that cannot run, or runs past [`HELD_WITHIN`], holds none.
-pub fn held(dir: &Path) -> BTreeSet<String> {
+fn held(dir: &Path) -> BTreeSet<String> {
     let uid = uid().to_string();
     let args = ["-n", "-P", "-w", "-u", &uid, "-Fn"];
     // lsof answers 1 when some file could not be read, its list of the rest printed all the same.

@@ -132,12 +132,10 @@ pub fn held<'a>(dirs: &[&str], open: impl IntoIterator<Item = &'a str>) -> BTree
 }
 
 /// What a run left in `dir`, its `new` entries by prefix, the largest first: but the
-/// [`report`]s, those whose [`maker`] is `running` as the run ends, and those [`held`] as it
-/// ends, another run's in progress. `held` is asked only of an entry none of the others excuse.
-pub fn left(dir: &str, new: &[Entry], running: impl Fn(u32) -> bool, held: impl Fn(&str) -> bool) -> Vec<Left> {
+/// [`report`]s, and those whose [`maker`] is `running` as the run ends, another run's in progress.
+pub fn left(dir: &str, new: &[Entry], running: impl Fn(u32) -> bool) -> Vec<Left> {
     let pattern = |e: &Entry| format!("{}/{}*", dir.trim_end_matches('/'), prefix(&e.name));
-    let excused = |e: &&Entry| report(&e.name) || maker(&e.name).is_some_and(&running) || held(&e.name);
-    let new = new.iter().filter(|e| !excused(e));
+    let new = new.iter().filter(|e| !report(&e.name) && !maker(&e.name).is_some_and(&running));
     let by = summed(new.map(|e| ((), Left { pattern: pattern(e), entries: 1, bytes: e.bytes })));
     by.into_iter().map(|(_, l)| l).collect()
 }

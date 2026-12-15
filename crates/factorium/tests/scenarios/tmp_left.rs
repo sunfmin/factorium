@@ -2,6 +2,10 @@
 //! entries read as it starts and as it ends; the new ones left are a finding and an issue of
 //! its checkout naming their prefix, and doctor's disk line names the largest growth measured.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::time::{Duration, Instant};
+
 use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, held, left, maker, of_another, prefix, report};
 use serde_json::Value;
 
@@ -133,7 +137,7 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             let (made, hold) = (entry.clone(), w.dir.join("hold"));
             let gate = format!("mkdir {} && {}", entry.display(), w.holds(&hold));
             let postgres = std::thread::spawn(move || {
-                let from = std::time::Instant::now();
+                let from = Instant::now();
                 while !hold.join("started").exists() {
                     assert!(from.elapsed() < STUCK, "the gate makes its entry");
                     std::thread::sleep(crate::fixture::LOOK);
@@ -150,6 +154,61 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             drop(open);
         },
     );
+}
+
+/// How long the read of the directory as a run ends is held: a tick that took as long waited for it.
+const HELD: Duration = Duration::from_secs(3);
+
+/// Sizing each new entry as a run ends took 218 s on a large new tree (daemon.log, 2026-12-15
+/// 17:23:31Z); the tick that waited for it held up every line, and doctor called the daemon hung.
+/// Both reads are the run's own: no tick waits for them, and what the run left is filed once they
+/// end.
+#[tokio::test]
+async fn a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick() {
+    at_once!(async {
+        let w = World::new();
+        let (reads, held) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(true)));
+        let (r, h) = (reads.clone(), held.clone());
+        // The second read, the one that sizes each new entry, takes until released.
+        *w.host.reading_tmp.lock().unwrap() = Some(Arc::new(move || {
+            let from = Instant::now();
+            if r.fetch_add(1, SeqCst) >= 1 {
+                while h.load(SeqCst) && from.elapsed() < HELD {
+                    std::thread::sleep(crate::fixture::LOOK);
+                }
+            }
+        }));
+        let tmp = w.dir.join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let gate = format!("d=$(mktemp -d {}/web-test.XXXXXX) && echo x > $d/f", tmp.display());
+        w.working(CLAUDE, "a").await;
+        w.done(&worker(&w.app).await, "factorium.toml", &format!("[gate]\nfast = \"{gate}\"\n")).await;
+
+        // Ticks while the gate runs and its end's read is held, and three more.
+        crate::fixture::bounded("the read as the gate ends", async {
+            let mut after = 0;
+            while after < 3 {
+                let from = Instant::now();
+                let t = w.tick_alone().await;
+                assert!(from.elapsed() < HELD, "a tick waited for the read of the directory: {:?}", from.elapsed());
+                assert!(
+                    t.landed.is_empty(),
+                    "the gate's end is its read's, {} reads: {:?}",
+                    reads.load(SeqCst),
+                    t.landed
+                );
+                if reads.load(SeqCst) >= 2 {
+                    after += 1;
+                }
+                tokio::time::sleep(crate::fixture::LOOK).await;
+            }
+        })
+        .await;
+        held.store(false, SeqCst);
+        lands(&w).await;
+        let issues = filed(&w).await;
+        assert_eq!(issues.len(), 1, "what the gate left is filed once its read ends: {issues:?}");
+    });
 }
 
 #[test]
@@ -178,12 +237,12 @@ fn a_run_left_the_new_entries_by_prefix_the_largest_first() {
         Entry { name: "web.Qq22Rr".into(), bytes: 1 << 20 },
         Entry { name: "cli-Pp33Ss".into(), bytes: 3 << 20 },
     ];
-    let by = left("/private/tmp/", &after, |_| false, |_| false);
+    let by = left("/private/tmp/", &after, |_| false);
     assert_eq!(
         by.iter().map(Left::line).collect::<Vec<_>>(),
         ["/private/tmp/cli-* 1 entries, 3.0 MiB", "/private/tmp/web.* 2 entries, 2.0 MiB"]
     );
-    assert!(left("/private/tmp", &[], |_| false, |_| false).is_empty());
+    assert!(left("/private/tmp", &[], |_| false).is_empty());
 }
 
 #[test]
@@ -213,10 +272,10 @@ fn a_report_sample_or_spindump_writes_of_any_process_is_no_runs_leftover() {
         Entry { name: "web.Zz11Yy".into(), bytes: 1 << 10 },
     ];
     assert_eq!(
-        left("/private/tmp", &new, |_| false, |_| false).iter().map(Left::line).collect::<Vec<_>>(),
+        left("/private/tmp", &new, |_| false).iter().map(Left::line).collect::<Vec<_>>(),
         ["/private/tmp/web.* 1 entries, 1.0 KiB"]
     );
-    assert!(left("/private/tmp", &new[..1], |_| false, |_| false).is_empty(), "a report alone files nothing");
+    assert!(left("/private/tmp", &new[..1], |_| false).is_empty(), "a report alone files nothing");
 }
 
 #[test]
@@ -230,15 +289,14 @@ fn an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover()
         Entry { name: "tide-xcode-hostbuild.78175.Ab12Cd".into(), bytes: 37 << 30 },
         Entry { name: "web-test.6185.Zz11Yy".into(), bytes: 1 << 10 },
     ];
-    let lines = |running: fn(u32) -> bool| {
-        left("/private/tmp", &new, running, |_| false).iter().map(Left::line).collect::<Vec<_>>()
-    };
+    let lines =
+        |running: fn(u32) -> bool| left("/private/tmp", &new, running).iter().map(Left::line).collect::<Vec<_>>();
     assert_eq!(lines(|pid| pid == 78175), ["/private/tmp/web-test.6185.* 1 entries, 1.0 KiB"]);
     assert_eq!(lines(|_| false).len(), 2, "a maker that ended left it");
 }
 
 #[test]
-fn an_entry_a_process_holds_is_another_runs_in_progress_and_no_leftover() {
+fn a_process_holds_the_entry_its_open_path_lies_in_however_the_directory_is_spelled() {
     // What a bizkernel gate's Postgres holds: its data, its socket under `/tmp`, a working directory.
     let open = [
         "/private/tmp/bk-gate.hBMTJR/data/base/1/1259",
@@ -250,10 +308,6 @@ fn an_entry_a_process_holds_is_another_runs_in_progress_and_no_leftover() {
     ];
     let names = held(&["/private/tmp/", "/tmp"], open);
     assert_eq!(names.iter().collect::<Vec<_>>(), ["bk-gate.hBMTJR", "bk-sock.Ab12Cd"]);
-    let new =
-        [Entry { name: "bk-gate.hBMTJR".into(), bytes: 1 << 30 }, Entry { name: "web.Zz11Yy".into(), bytes: 1 << 10 }];
-    let by = left("/private/tmp", &new, |_| false, |n| names.contains(n));
-    assert_eq!(by.iter().map(Left::line).collect::<Vec<_>>(), ["/private/tmp/web.* 1 entries, 1.0 KiB"]);
 }
 
 #[test]
