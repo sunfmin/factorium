@@ -1118,7 +1118,7 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "0152e4fe0f22bc947c40daa9d8b80aa0a3c093b4"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   # App::still_asked keeps heavy queue positions across a fetch. It leaves
   # the line's asks (workers requesting a landing) and every other trace field unchanged.
