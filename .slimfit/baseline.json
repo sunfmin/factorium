@@ -1947,6 +1947,14 @@
       "commits_90d": 37,
       "commits_total": 37,
       "reason": "Worker start owns the claim, opening, rollback, early comments and last check for an owner stop. End and failed start share finish and its ordered session, spending, issue and worktree cleanup. Restart recovery and tick completion have different preconditions. Moving them out would expose that ordering to the daemon and the issue commands. The kept scenarios already drive the races through App."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/work.rs",
+      "prod_lines": 222,
+      "commits_90d": 55,
+      "commits_total": 55,
+      "reason": "Deep enough: each public function is one worker command, taking a worker's id and answering JSON, and hides the live check, the session, the comments it must read first and the refusals. `live` and `owe` are its two shared steps, each in one place. It changes often because worker commands do, not because callers reach into it."
     }
   ],
   "kept_spans": [
