@@ -5,7 +5,7 @@
 //! land while its promotion's gate or its cut runs, no second promotion or cut starts beside the
 //! first, and its landings stack (docs/adr/0019-stacked-landing-gates.md).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -693,48 +693,99 @@ async fn a_swap_held_by_a_cut_past_its_bound_still_stacks_landings() {
     assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
 }
 
-/// A landing holds the swap through two versions of the link. Each proven version gets
-/// its own time before draining, and twice that time before a watch round.
-#[tokio::test]
-async fn a_swap_held_by_a_landing_starts_its_clock_again_when_the_link_changes() {
+/// A world whose swap to 0.1.0 is held past twice `swap_hold_max` by #1's landing gate, which
+/// ends once `dir/release` is there: the daemon drains, and #2 is done and not stacked.
+async fn drains_for_a_swap() -> (World, PathBuf, PathBuf) {
     let w = World::new();
-    w.running_as(&w.app, "factorium");
+    let link = w.running_as(&w.app, "factorium");
     w.app.settings_set(Some("swap_hold_max"), Some(60)).await.unwrap();
     let dir = w.dir.join("gate");
     declares(&w, &dir, "[gate]\nfast = \"{long}\"\n").await;
     w.tick_stacked().await;
     until_file(&dir.join("started")).await;
-
-    // Prove each link before its first good tick. A tick with a proof still pending
-    // would clear the old hold even if the daemon never compared the two versions.
-    let link = async |version: &str| {
-        w.links_version("factorium", version, crate::fixture::OPENS);
-        let failed = Err(factorium::Refusal::new("internal", "a failed tick"));
-        crate::fixture::bounded("the linked binary proves", async {
-            while w.app.after(&failed).is_none() {
-                tokio::time::sleep(LOOK).await;
-            }
-        })
-        .await;
-        assert_eq!(w.tick_alone().await.restart, None, "the landing still runs");
-    };
-    link("0.1.0").await;
-    w.clock.advance(119_999);
+    w.links_newer("factorium", crate::fixture::OPENS);
+    swap_named(&w, "0.1.0").await;
     let first = "daemon:swap-held:0.1.0";
+    w.clock.advance(119_999);
     assert_eq!(w.finding(first).await.unwrap()["quiet"], true);
     w.clock.advance(1);
     assert_eq!(w.tick_alone().await.restart, None);
     assert!(w.finding(first).await.unwrap().get("quiet").is_none(), "twice the bound");
-
-    link("0.1.1").await;
-    assert!(w.finding(first).await.is_none());
     done_while_it_runs(&w, 2, &["b"]).await;
     w.tick_stacked().await;
-    let held = w.finding("daemon:swap-held:0.1.1").await.unwrap();
-    assert_eq!(held["quiet"], true, "the new link has its full bound");
-    let what = held["what"].as_str().unwrap();
+    assert!(!holds_by(&w, "0.1.0").await.contains("web#2"), "#2 is not stacked");
+    (w, dir, link)
+}
+
+/// Ticks until doctor names the swap to `version` held.
+async fn swap_named(w: &World, version: &str) {
+    let named = async {
+        while w.finding(&format!("daemon:swap-held:{version}")).await.is_none() {
+            assert_eq!(w.tick_alone().await.restart, None, "the landing still runs");
+            tokio::time::sleep(LOOK).await;
+        }
+    };
+    crate::fixture::bounded("the linked binary proves, and its swap is held", named).await;
+}
+
+/// What doctor says of the held swap to `version`.
+async fn holds_by(w: &World, version: &str) -> String {
+    let held = w.finding(&format!("daemon:swap-held:{version}")).await.expect("the swap is held");
+    held["what"].as_str().unwrap().to_string()
+}
+
+/// A newer version linked while the swap to a first is held past its bound (on 2026-12-15 two
+/// hosts cut factorium six times in five hours) ends neither the hold's count nor the drain, its
+/// proof running or ended: no landing is stacked, and the daemon swaps to it once the gate ended.
+#[tokio::test]
+async fn a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over() {
+    let (w, dir, link) = drains_for_a_swap().await;
+    let proof = w.dir.join("proof");
+    let proves = format!("#!/bin/sh\n({}) && echo '{{\"findings\": []}}'\n", w.holds(&proof));
+    w.links_version("factorium", "0.1.1", &proves);
+    assert_eq!(w.tick_alone().await.restart, None);
+    until_file(&proof.join("started")).await;
+    w.tick_stacked().await;
+    let what = holds_by(&w, "0.1.0").await;
     assert!(what.contains("the landing gate of web#1"), "{what}");
-    assert!(what.contains("the landing gate of web#2"), "another landing starts before the bound: {what}");
+    assert!(what.contains("the proof of the version linked since"), "{what}");
+    assert!(!what.contains("web#2"), "it drains on while the newer one is proven: {what}");
+
+    std::fs::write(proof.join("release"), "").unwrap();
+    swap_named(&w, "0.1.1").await;
+    w.tick_stacked().await;
+    assert!(w.finding("daemon:swap-held:0.1.0").await.is_none(), "only the newest is named");
+    let held = w.finding("daemon:swap-held:0.1.1").await.unwrap();
+    assert!(held.get("quiet").is_none(), "held since the first newer version: {held}");
+    let what = held["what"].as_str().unwrap();
+    assert!(what.contains("the landing gate of web#1") && !what.contains("web#2"), "it drains on: {what}");
+
+    std::fs::write(dir.join("release"), "").unwrap();
+    let swapped = crate::fixture::bounded("once the gate ended, the daemon swaps", async {
+        loop {
+            crate::fixture::bounded("what runs ends", w.app.held_ended()).await;
+            if let Some(restart) = w.tick_alone().await.restart {
+                return restart;
+            }
+        }
+    })
+    .await;
+    assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
+    assert!(link.canonicalize().unwrap().to_string_lossy().contains("/0.1.1/"), "the newest");
+}
+
+/// No newer version linked any more ends the hold and the drain: landings stack again.
+#[tokio::test]
+async fn a_held_swap_ends_once_no_newer_version_is_linked() {
+    let (w, dir, _) = drains_for_a_swap().await;
+    w.links_version("factorium", "0.0.9", crate::fixture::OPENS);
+    assert_eq!(w.tick_alone().await.restart, None);
+    assert!(w.finding("daemon:swap-held:0.1.0").await.is_none());
+    w.tick_stacked().await;
+    let gates = queued_of_web(&w).await;
+    let doctor = w.doctor().await;
+    assert!(doctor["landing"].as_array().unwrap().iter().all(|l| l.get("held").is_none()), "{doctor}");
+    assert_eq!(gates.len(), 2, "#2 is gated too: {gates:?}");
     std::fs::write(dir.join("release"), "").unwrap();
     crate::fixture::bounded("both gates end", w.app.held_ended()).await;
 }
