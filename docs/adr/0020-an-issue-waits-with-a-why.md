@@ -15,7 +15,7 @@ nobody can tell whether it still holds.
 - `issue add` makes an issue, ready unless it says otherwise, with the
   issues it waits for recorded with it, so no tick sees it ready without
   them.
-- One of another checkout is met once it is closed (landed); `<checkout>#N@cut` is met only once a cut of that checkout holds its landing, and installed it where its `[cut]` names a formula, for a tool used from another repo.
+- One of another checkout is met once it is closed (landed); `<checkout>#N@cut` is met only once a cut of that checkout holds its landing, and installed it where its `[cut]` names a formula, for a tool used from another repo. For factorium's own cut that is the installed version too, not the one the daemon runs: workers run the installed one, a daemon Homebrew did not install would never meet it, and the drain ([ADR 0030](0030-the-daemon-runs-only-a-binary-proven-on-this-host.md)) bounds how long the two differ.
 - Every block says why: `--blocked-by` and `issue block --by` are refused without `--why <text>`, kept with the block.
   Each `--blocked-by` takes the `--why` after it, so an issue filed with several blocks keeps a reason for each; one `--why` with one `--blocked-by` is its reason wherever it stands.
   A block made before whys were asked for reads "(no reason given)".

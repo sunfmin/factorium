@@ -52,9 +52,9 @@ pub struct Refused {
 pub struct HeldSwap {
     /// The version the daemon runs.
     pub runs: String,
-    /// The version Homebrew links, proven.
+    /// The newest version Homebrew linked, proven.
     pub links: String,
-    /// Since when the swap was due and held (ms).
+    /// Since when a swap, to this version or to one linked before it, was due and held (ms).
     pub since: i64,
     /// What holds it, as the last tick saw it.
     pub by: Vec<String>,
@@ -559,8 +559,8 @@ impl Seen {
             let mut found = Found::new(
                 format!("daemon:swap-held:{}", h.links),
                 format!(
-                    "the daemon runs factorium {} while Homebrew links {}, proven here, {} min since: its swap waits \
-                     for {}; its findings are {}'s meanwhile, and may be stale",
+                    "the daemon runs factorium {} while Homebrew links {}, proven here: its swap to a newer version, \
+                     held {} min, waits for {}; its findings are {}'s meanwhile, and may be stale",
                     h.runs,
                     h.links,
                     held / 60_000,
