@@ -411,13 +411,15 @@ impl Git {
         pushed
     }
 
-    /// Removes the worktree at `path`; one already gone is removed.
+    /// Removes the worktree at `path`; of one already gone, git's record, and no other's.
     pub fn worktree_remove(&self, path: &Path) -> Result<(), String> {
+        let remove = || self.run(&["worktree", "remove", "--force", &path.to_string_lossy()]).map(drop);
         if !path.exists() {
-            let _ = self.run(&["worktree", "prune"]);
+            // Refused where git holds no record of it: it is removed.
+            let _ = remove();
             return Ok(());
         }
-        self.run(&["worktree", "remove", "--force", &path.to_string_lossy()]).map(|_| ())
+        remove()
     }
 
     /// The worktrees git holds of this repo, other than its own, each with
@@ -522,15 +524,20 @@ impl Git {
         made
     }
 
-    /// Keep the worker's commits and uncommitted changes on `branch` before its removal (ADR 0021).
-    /// A previous removal may have failed after creating the branch at an earlier HEAD.
-    pub fn keep_work(&self, path: &Path, branch: &str, message: &str) -> Result<(), String> {
+    /// Keep the commits and uncommitted changes of the worktree at `path`, on `branch`, as `kept`
+    /// before its removal (ADR 0021); one gone from disk has only its branch's commits.
+    /// A previous removal may have failed after creating `kept` at an earlier HEAD.
+    pub fn keep_work(&self, path: &Path, branch: &str, kept: &str, message: &str) -> Result<(), String> {
+        let keep = |sha: &str| self.run(&["branch", "--no-track", "--force", kept, sha]).map(drop);
+        if !path.exists() {
+            return keep(&self.sha(&format!("refs/heads/{branch}"))?);
+        }
         let tree = self.at(path);
         if tree.dirty()? {
             tree.run(&["add", "-A"])?;
             tree.run(&["commit", "--quiet", "--no-verify", "-m", message])?;
         }
-        self.run(&["branch", "--no-track", "--force", branch, &tree.sha("HEAD")?]).map(drop)
+        keep(&tree.sha("HEAD")?)
     }
 
     /// The tip of `branch` on origin, without fetching it; `None`: origin has none.
