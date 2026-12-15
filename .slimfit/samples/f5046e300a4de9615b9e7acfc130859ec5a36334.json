@@ -1,0 +1,42 @@
+{
+  "tip": "f5046e300a4de9615b9e7acfc130859ec5a36334",
+  "from": "3bbe92145578a52ddfadcb9aba9f9129663d6ee6",
+  "pool": 32,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/tmp.rs:194:9: replace Leftovers::growth -> Vec<(&str, Left)> with vec![(\"\", Default::default())]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:194:69: replace && with || in Leftovers::growth",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/lib.rs:71:9: replace Host::holders -> tmp::Holders with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:194:54: replace - with / in Leftovers::growth",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:228:94: replace < with == in Leftovers::findings",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:52:9: replace Before::since -> Since with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:228:94: replace < with > in Leftovers::findings",
+        "outcome": "killed"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
