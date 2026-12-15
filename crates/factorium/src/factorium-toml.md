@@ -35,6 +35,10 @@ Every table and key is optional, but `steps` in a `[cut]`; a repo without the fi
 
 A command is one string, a shell line run by `sh -c` at the root of a tree checked out for it; to run several, join them with `&&` or call a script. A limit is a whole number of seconds, counted from the command's start, not while it waits in the heavy queue; past it the command is ended and is red. It is wall-clock time, never stretched for a loaded host: set it well over the slowest green run measured under load. A command is also ended, red, once it has run while another waited for the host longer than the setting `hold_bound`, {const:HOLD_BOUND} s by default, whatever its limit: keep a limit within that.
 
+What a command prints, stdout and stderr together, is read whole: no size, line or width is cut. An answer's `tail` is its last {const:TAIL_LINES} lines. A gate's whole output, green or red, is also kept in a file, `gates/<checkout>/<ms>-<fast or slow>-<commit>.log` beside the store, the newest {const:OUTPUTS_KEPT} runs of each checkout; a red's message ends with its path.
+
+The tree a command runs in, like a worker's worktree, has no git submodule checked out: factorium runs no `git submodule`. A repo that needs one runs `git submodule update --init` in the command itself, before what reads it.
+
 A command inherits the environment of whoever runs it. The daemon runs the landings' gates, and its promotions, cuts and idle work, with the `PATH` `factorium service install` was run with, and without `FACTORIUM_WORKER`, which a worker's session has: so under `factorium worker gate` a step may run only the factorium commands a worker may (`factorium worker --help`), where the landing's gate is not held to them.
 
 Each is read from the commit it is about: the gate from the tree it gates (so a landing that changes `fast` is gated by its own), `regenerated` from what a branch is merged onto, `[cut]` and `[idle]` from the base's tip.
