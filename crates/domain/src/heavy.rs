@@ -422,6 +422,10 @@ pub struct Queue {
     /// entry asking for one is passed over until it is up again.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub down: BTreeMap<String, Down>,
+    /// The version the daemon drains to swap to, while that holds landings
+    /// ([`crate::daemon::HeldSwap::holds_landings`]): a landing's gate is passed over until it swapped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swap: Option<String>,
 }
 
 /// A named resource down: its probe failed (`settings --resource --probe`).
@@ -644,6 +648,11 @@ impl Queue {
         e.started_at.is_none().then(|| e.asks().into_iter().find_map(down)).flatten()
     }
 
+    /// The version whose swap the waiting `e` waits for, if it does: a landing's gate, while the daemon drains.
+    pub fn swap_for(&self, e: &Entry) -> Option<&str> {
+        self.swap.as_deref().filter(|_| e.started_at.is_none() && e.ask.asker.lands())
+    }
+
     /// The waiting entries that need the named resource `name` at `now`: those asking for it, but
     /// one outside its window. A down one is repaired only for them.
     pub fn asking(&self, name: &str, now: i64) -> impl Iterator<Item = &Entry> {
@@ -677,8 +686,8 @@ impl Queue {
     }
 
     /// Why the waiting `e` is passed over in every queue at `now`, if it
-    /// is: it waits under replaced rules (factorium#241), for a full
-    /// resource, or for its window. Urgent issues pass none over
+    /// is: it waits under replaced rules (factorium#241), for the daemon's
+    /// swap, for a down or full resource, or for its window. Urgent issues pass none over
     /// (ADR 0015, 2026-11-27): the line puts their entries first, and with none
     /// of them waiting the rest start by the ordinary order and room.
     fn passed_over(&self, e: &Entry, now: i64) -> Option<Holds> {
@@ -687,6 +696,9 @@ impl Queue {
                 Held::Stale,
                 format!("it asks under the rules of {}, which {} replaced", e.ask.rules, self.rules),
             ));
+        }
+        if let Some(to) = self.swap_for(e) {
+            return Some((Held::Swap, format!("waits for the daemon's swap to factorium {to}")));
         }
         if let Some((name, d)) = self.down_for(e) {
             return Some((Held::Down, format!("waits for {name}, which is down: {}", d.why)));
@@ -1101,6 +1113,8 @@ pub enum HeavyEvent {
     HeavyHalted(Halt),
     /// The named resources down now, as the tick's probes found them: none, all are up.
     HeavyDown(Downs),
+    /// The version the daemon drains to swap to, holding landings, or none, as it changed.
+    HeavySwap(Option<String>),
     /// A waiting entry's issue was marked urgent, or no longer, since it was queued.
     HeavyMarked { id: Uuid, urgent: bool },
 }
@@ -1167,6 +1181,7 @@ impl Aggregate for Heavy {
             HeavyEvent::HeavyRules(Rules { version }) => s.rules = version,
             HeavyEvent::HeavyHalted(Halt { by, workers }) => (s.halt, s.halt_for) = (by, workers),
             HeavyEvent::HeavyDown(Downs { down }) => s.down = down,
+            HeavyEvent::HeavySwap(to) => s.swap = to,
             HeavyEvent::HeavyMarked { id, urgent } => s.change(id, |e| e.ask.urgent = urgent),
             // Recorded only of one that waits.
             HeavyEvent::HeavyHeld { id, at, kind, why } => s.change(id, |e| e.held.push(HeldFrom { at, kind, why })),
@@ -1416,6 +1431,11 @@ pub struct Downs {
 
 command!(NoteDown, "heavy.down", Heavy, Downs, |_p| queue_id(), |s, p, _now| {
     crate::only(s.down != p.down, HeavyEvent::HeavyDown(p.clone()))
+});
+
+// The version whose swap landings' gates wait for, or `None`: the daemon drains for none, or a cut holds it.
+command!(NoteSwapDrain, "heavy.swap", Heavy, Option<String>, |_p| queue_id(), |s, p, _now| {
+    crate::only(s.swap != *p, HeavyEvent::HeavySwap(p.clone()))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

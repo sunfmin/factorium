@@ -236,6 +236,7 @@ fn model() -> Model {
         .command::<heavy::NoteRules>()
         .command::<heavy::NoteHalt>()
         .command::<heavy::NoteDown>()
+        .command::<heavy::NoteSwapDrain>()
         .aggregate::<daemon::Daemons>()
         .command::<daemon::StartDaemon>()
         .command::<daemon::NoteTick>()

@@ -72,7 +72,8 @@ impl HeldSwap {
         now - self.since >= s.ms(Time::SwapHoldMax)
     }
 
-    /// Draining with no cut among what holds it: the daemon stacks no landing until it swapped.
+    /// Draining with no cut among what holds it: the daemon stacks no landing, and starts no
+    /// stacked one's gate, until it swapped.
     pub fn holds_landings(&self, now: i64, s: &Settings) -> bool {
         self.drains(now, s) && !self.cut
     }
@@ -570,7 +571,8 @@ impl Seen {
                 ),
                 format!(
                     "held past `swap_hold_max` ({} s), the daemon starts no new line move, upgrade, notice or chat \
-                     listing, nor stacks a landing while no cut holds it, until what holds it ended, and swaps; none \
+                     listing, nor, while no cut holds it, stacks a landing or starts a waiting landing gate (it \
+                     keeps its place, and starts after the swap), until what holds it ended, and swaps; none \
                      running is ended. Held past twice that, find \
                      why what it names does not end (its gate's log, doctor's heavy queue)",
                     bound / 1000

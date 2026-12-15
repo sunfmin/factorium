@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::daemon::{HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, Refused, RolledBack, Swap};
+use factorium_domain::heavy::NoteSwapDrain;
 use factorium_domain::settings::{Setting, Settings};
 use factorium_domain::tracker::TRACKER;
 use factum::codes;
@@ -127,6 +128,10 @@ impl crate::App {
             held
         };
         let link = link.filter(|_| held.is_none());
+        // Every asker reads it in the queue: a landing's gate that waits starts after the swap, and
+        // holds up nothing behind it meanwhile.
+        let drains = held.as_ref().filter(|h| h.holds_landings(now, settings)).map(|h| h.links.clone());
+        self.submit::<NoteSwapDrain>(drains).await?;
         self.submit::<NoteSwapHeld>(held).await?;
         Ok(link)
     }

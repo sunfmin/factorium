@@ -410,6 +410,7 @@ impl Projection for Tracker {
                     | HeavyEvent::HeavyMarked { .. }
                     | HeavyEvent::HeavyHalted(_)
                     | HeavyEvent::HeavyDown(_)
+                    | HeavyEvent::HeavySwap(_)
                     | HeavyEvent::HeavyReleasing { .. } => Vec::new(),
                 }
             }
