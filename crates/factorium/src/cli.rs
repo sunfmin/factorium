@@ -159,7 +159,13 @@ pub enum Top {
     ///
     /// ## What a run leaves in the shared temporary directory
     ///
-    /// Each gate, landing gate and idle step factorium runs is measured: the run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps start and as it ends, and the new ones still there are what it left, told by their names' prefixes (`web-test.Ab12Cd` is `web-test.*`). What a run left is recorded, a quiet finding `tmp:<checkout>` naming each prefix, its entries and their size, and filed on its checkout: one open issue titled "Gates and idle runs leave entries in the shared temporary directory", each later run that leaves some a comment on it. An entry named `<…>.<pid>.<random>` whose pid still runs is in progress, not left; one named for another checkout on the list (`<checkout>-`, `.` or `_`, the longest listed name) is that checkout's own runs' to answer for, not this run's. A run beside others may still be charged with what another process made as it ran; the issue's worker tells. factorium removes nothing there. While the disk is under its floor (`disk_floor_gib`), the disk's line in `unstarted` names the largest growth measured over the last two days: the checkout, the prefix, its entries and their size.
+    /// factorium measures landing gates, promotion gates and idle runs, including runs of the `tasks` line alone. It compares the run user's entries in `/private/tmp` (`/tmp` off macOS) at the start and end of each run. It groups new entries still there at the end by prefix (`web-test.Ab12Cd` is `web-test.*`).
+    ///
+    /// A gate that reuses a recorded green has no run to measure. Cuts, `worker gate` and `worker exclusive` are never measured for leftovers, even when they run. To verify cleanup yourself, compare snapshots of the directory before and after the command.
+    ///
+    /// Leftovers appear as a quiet finding `tmp:<checkout>` naming each prefix, its entries and their size. factorium opens one issue on the checkout titled "Gates and idle runs leave entries in the shared temporary directory" and adds a comment for each later run that leaves something.
+    ///
+    /// An entry named `<…>.<pid>.<random>` whose pid still runs is in progress, not left; one named for another checkout on the list (`<checkout>-`, `.` or `_`, the longest listed name) is that checkout's own runs' to answer for, not this run's. A run beside others may still be charged with what another process made as it ran; the issue's worker tells. factorium removes nothing there. While the disk is under its floor (`disk_floor_gib`), the disk's line in `unstarted` names the largest growth measured over the last two days: the checkout, the prefix, its entries and their size.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Doctor,
     /// Answers what changed in the store after a cursor, `{"changes": [...], "cursor"}`, as agent-cli's `help database` says of a store that is an append-only log: the store is factum's log, and each event committed to it, in commit order, is one change. Each answers `cursor` (where it sits in the log), `at` (ms) and `utc` (when it was decided), `kind` (what it is of: `issue`, `goal`, `worker`, `checkout`, `line`, `stack`, `idle`, `heavy`, `settings`, `daemon`, `watch`, …), `id` (the uuid of that thing's stream), `event` (its type: `IssueOpened`, `IssueCommented`, …) and `data` (as recorded); and, beside them, what factorium's other answers name that thing by: an issue's `checkout` and `number`, a worker's `worker` (its id) with its `checkout` and `number`, a checkout's own streams' (`checkout`, `line`, `stack`, `idle`) `checkout`, so a caller maps no uuid. The answer's `cursor` is the last change's (or, with none, where the read ended): pass it to `--since` next. A cursor is opaque: pass back the one an answer gave, as it is, never made or compared; one factorium did not hand out is refused `bad_cursor`, its fix to take `changes --limit 0`'s. The log is never pruned, so no cursor expires: any cursor handed out reads on from where it stood.
@@ -701,7 +707,13 @@ impl ShareArgs {
 
 #[derive(Subcommand)]
 pub enum WorkerCmd {
-    /// Runs the repo's fast gate on your worktree, through the queue. Answers how it ran, with `load`: the host's reading at its start and end (`start_load`, `end_load`; `waited_out`), as `issue show --steps` has them.
+    /// Runs the repo's fast gate on your worktree through the queue, unless it can reuse a recorded green.
+    ///
+    /// If your worktree is clean and this checkout already has a green fast gate recorded for the tree at `HEAD`, the answer says `green: true`, `recorded: true` and `ran: false`. The gate did not run again. For a dirty worktree, factorium neither reuses nor records a result.
+    ///
+    /// When the gate runs, the answer omits `ran` and includes `took_ms`, `tail`, `timed_out` and `load`, the host's readings at the start and end (`start_load`, `end_load` and `waited_out`), as `issue show --steps` has them.
+    ///
+    /// Neither `worker gate` nor `worker exclusive` automatically reports leftovers, even when the command runs. Silence on the issue does not prove cleanup. To verify it, compare snapshots of your entries in `/private/tmp` (`/tmp` off macOS) before and after a fresh run. See `factorium doctor --help` for which runs are measured.
     ///
     /// The gate is `fast` of the `[gate]` in your worktree's factorium.toml, ended and red past its `fast_limit`: each key, and how its environment differs from the landing's, is in [`factorium help factorium-toml`](help:factorium-toml).
     #[command(verbatim_doc_comment)]
