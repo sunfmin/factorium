@@ -1,0 +1,10 @@
+{
+  "tree": "8bc5595ec05d7c3821871e0eecebd2fcc8093b75+d1fba762150c532c",
+  "lines": 52,
+  "serves": "a cut that only waits for its release made elsewhere holds no one up in the heavy queue",
+  "considered": "the queue's Running and run_steps, the idle work's whole-run limit, and a left version's wait across ticks: all three reused",
+  "reviewer": "codex:01a27b51-87b3-7ed2-8cb1-814863584437:default",
+  "author": "claude-code:9760f826-98be-5a59-9dd3-be3c0d2f29cf:opus",
+  "cut": "In crates/factorium/src/heavy.rs, store the shared Steps handle inside Running and use it directly for off-queue jobs, deleting the mirrored fields, field-by-field transfer and OffQueue wrapper. In crates/factorium/src/line/cut.rs, store the declared Cut inside Cutting and delete the four mirrored configuration fields and their field-by-field initialization.",
+  "answer": "Both cuts made as named: the net growth fell from 74 lines to 52"
+}

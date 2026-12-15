@@ -1,13 +1,15 @@
 //! The cut: a version from the base tip, its steps in one heavy turn (the
-//! daemon's beside its ticks), then its finish: the tag, the formula's install and its binary's
+//! daemon's beside its ticks), its wait for a release made elsewhere, off the
+//! queue, then its finish: the tag, the formula's install and its binary's
 //! proof (the daemon's beside its ticks too); recorded once, done or failed, as its finish ended.
 
 use std::path::Path;
 
 use factorium_domain::checkout::Checkout;
+use factorium_domain::declared::Cut;
 use factorium_domain::line::{self, Lines, NotDue, next_version};
 use factorium_domain::line_id;
-use factorium_domain::settings::Time;
+use factorium_domain::settings::{Settings, Time};
 use serde_json::{Value, json};
 
 use factorium_host::{Git, Host, Ran, Rolesmith};
@@ -56,12 +58,16 @@ const LEFT_EVERY_MS: i64 = 60_000;
 
 /// The tag of a cut whose steps ended as `steps`: `version` pushed at `head`, the commit they
 /// left. Where either fails and origin's tag is on another commit, another host tagged the version
-/// meanwhile: it is left to that one. Blocks, as [`install`].
-fn tag(git: &Git, version: &str, head: &str, steps: Result<(), String>) -> Result<(), Unmade> {
+/// meanwhile: it is left to that one. So is a version whose release the cut waited for until its
+/// time was `up`, its tag still on origin: the release may yet be made. Blocks, as [`install`].
+fn tag(git: &Git, version: &str, head: &str, steps: Result<(), String>, up: bool) -> Result<(), Unmade> {
     let pushed = steps.and_then(|()| git.tag_pushed(version, head).map_err(|e| format!("tagging failed: {e}")));
     pushed.map_err(|why| match git.origin_tag(version) {
         Ok(Some(commit)) if commit != head => {
             Unmade::Left { commit, why: "another host tagged it while this one cut it".into() }
+        }
+        Ok(Some(commit)) if up => {
+            Unmade::Left { commit, why: "the cut's `limit` ended its wait for the release".into() }
         }
         _ => Unmade::Failed(why),
     })
@@ -113,15 +119,13 @@ fn install(
 pub(super) struct Cutting {
     version: String,
     base: String,
-    steps: Vec<String>,
-    limit: u64,
-    formula: Option<String>,
+    cut: Cut,
     pub(super) tagged: Option<String>,
 }
 
 impl Cutting {
     pub(super) fn job<'a>(&'a self, c: &Checkout, bound: Option<i64>, here: &'a Git) -> (Job<'a>, String) {
-        let job = Job::cut(&c.name, bound, &here.dir, &self.steps, &self.version, self.limit);
+        let job = Job::cut(&c.name, bound, &here.dir, &self.cut.steps, &self.version, self.cut.limit);
         (job, format!("cut:{}:{}:{}", c.name, self.version, self.base))
     }
 }
@@ -162,7 +166,7 @@ impl App {
             Ok((v, at)) => (v, Some(at)),
             Err(last) => (next_version(last.as_deref()), None),
         };
-        Ok(Some(Cutting { version, base, steps: cut.steps, limit: cut.limit, formula: cut.formula, tagged }))
+        Ok(Some(Cutting { version, base, cut, tagged }))
     }
 
     /// The work dir the steps of `cutting` run in.
@@ -178,18 +182,32 @@ impl App {
 
     /// Installs the version `cutting` found tagged at `tagged`.
     pub(super) fn cut_found(&self, c: &Checkout, cutting: Cutting, tagged: String) -> Stage {
-        let Cutting { version, base, formula, .. } = cutting;
+        let Cutting { version, base, cut: Cut { formula, .. }, .. } = cutting;
         let cut = cut_of(c, &version, base, false);
         let (host, prove) = (self.host.clone(), self.prover());
         let end = Task::blocking(move || install(host.as_ref(), (&version, tagged, true), formula, prove));
         Stage::Finishing(Finishing { cut, end })
     }
 
-    /// Once the steps in `here` pass, tag and install. Every failure is recorded the same way.
-    pub(super) fn cut_ran(&self, c: &Checkout, here: &Git, cutting: Cutting, rans: &[Ran]) -> Stage {
-        let Cutting { version, base, steps, formula, .. } = cutting;
+    /// Once the steps in `here` pass, wait for the release, if the cut declares one, as its one
+    /// step left; then tag and install. Every failure is recorded the same way.
+    pub(super) fn cut_ran(
+        &self,
+        c: &Checkout,
+        here: &Git,
+        mut cutting: Cutting,
+        rans: &[Ran],
+        settings: &Settings,
+    ) -> Stage {
         // Each step in turn; the first that fails is why the cut failed.
         let red = rans.last().filter(|r| !r.ok);
+        if let Some(wait) = cutting.cut.wait.take_if(|_| red.is_none()) {
+            cutting.cut.steps = vec![wait];
+            let off = self.start_steps(&Job::release(cutting.job(c, None, here).0), settings, false);
+            return Stage::Releasing(off, cutting);
+        }
+        let Cutting { version, base, cut: Cut { steps, formula, .. }, .. } = cutting;
+        let up = red.is_some_and(|r| r.timed_out);
         let ended = red.map_or(Ok(()), |ran| Err(format!("step `{}` failed:\n{}", steps[rans.len() - 1], ran.tail)));
         let cut = cut_of(c, &version, base, red.is_some());
         let head = match here.sha("HEAD") {
@@ -201,7 +219,7 @@ impl App {
         };
         // The checkout's own git: the tag is its, and the work dir goes once this returns.
         let (host, git, prove) = (self.host.clone(), self.host.git(&c.path), self.prover());
-        let end = Task::blocking(move || match tag(&git, &version, &head, ended) {
+        let end = Task::blocking(move || match tag(&git, &version, &head, ended, up) {
             Ok(()) => install(host.as_ref(), (&version, head, false), formula, prove),
             Err(why) => Finished::unmade(why),
         });

@@ -57,6 +57,8 @@ fn slow_limit() -> u64 {
 #[serde(deny_unknown_fields)]
 pub struct Cut {
     pub steps: Vec<String>,
+    /// Run once the steps pass, off the heavy queue: a release made elsewhere.
+    pub wait: Option<String>,
     pub formula: Option<String>,
     #[serde(default = "slow_limit")]
     pub limit: u64,

@@ -108,7 +108,7 @@ impl App {
                 Work::StackMerge(m) if matches(&m.checkout) => motion.merges.push(m.end.end().clone()),
                 Work::StackPush(p) if matches(&p.checkout) => motion.other.push(p.end.end().clone()),
                 Work::Heavy(b) if b.of::<Landing>().is_some_and(|g| matches(&g.checkout)) => {
-                    motion.other.push(b.0.run.end().clone());
+                    motion.other.push(b.0.steps.run.end().clone());
                 }
                 _ => {}
             }

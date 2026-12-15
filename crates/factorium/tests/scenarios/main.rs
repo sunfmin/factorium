@@ -15,6 +15,7 @@ mod fixture;
 mod base;
 mod beside;
 mod bump;
+mod cut_wait;
 mod daemon;
 mod finish;
 mod fits;

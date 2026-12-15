@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A repo gains this only once it splits its script in two: the build in `steps`, the tag, the dispatch and its wait in `wait`.",
+  "source": "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:35"
+}

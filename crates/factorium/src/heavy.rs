@@ -46,7 +46,7 @@ pub(crate) struct Job<'a> {
     steps: &'a [String],
     env: Vec<(String, String)>,
     limit: Duration,
-    /// `limit` is the whole run's, on the app's clock: idle work's.
+    /// `limit` is the whole run's, on the app's clock: idle work's, and a cut's wait.
     whole: bool,
     priority: Priority,
     /// The resources it asks for, all at once (none: the host).
@@ -92,6 +92,11 @@ impl<'a> Job<'a> {
         let asker = Asker::Line { checkout: checkout.into(), job: LineJob::Cut, bound_at };
         let what = LineJob::Cut.label(checkout);
         Job { env, ..Job::new(asker, what, dir, steps, Duration::from_secs(limit), Priority::Background) }
+    }
+    /// The wait of a cut for its release, its job otherwise `cut`'s: off the queue
+    /// ([`App::start_steps`]), its limit on the app's clock.
+    pub(crate) fn release(cut: Self) -> Self {
+        Job { whole: true, ..cut }
     }
     /// A command run by hand for `asker` (`worker exclusive`, `heavy run`), its cost learned as
     /// `costs_as`, within four hold bounds of `hold_ms`, a minute at least: at a gate's priority,
@@ -203,13 +208,20 @@ impl Beside {
 }
 
 /// A job's steps running on a thread of their own, as entry `id`: beside
-/// the ticks, within `deadline` on the app's clock; ended once it must, `why`.
+/// the ticks; ended once it must, `why`.
 pub(crate) struct Running {
     id: Uuid,
     yields: bool,
-    deadline: Option<i64>,
     hold_ms: i64,
     why: Option<Ends>,
+    pub(crate) steps: StepsRun,
+}
+
+/// A job's steps on a thread of their own, within `deadline` on the app's clock, ended once `stop`.
+/// By itself, a job off the queue, a cut's wait for its release: it uses nothing of the host and
+/// holds no one up, so no hold bound ends it.
+pub(crate) struct StepsRun {
+    deadline: Option<i64>,
     stop: Arc<AtomicBool>,
     sessions: tokio::sync::mpsc::UnboundedReceiver<u32>,
     pub(crate) run: Task<(Vec<Ran>, Option<Measured>)>,
@@ -384,7 +396,7 @@ impl App {
             self.memory.lock().unwrap().queued.remove(&id);
             // Its first session noted before this answers: an unqueue from then on ends it. One
             // that starts later than [`FIRST_SESSION`] is noted by a later tick's [`App::look_at`].
-            if let Ok(Some(session)) = tokio::time::timeout(FIRST_SESSION, run.sessions.recv()).await {
+            if let Ok(Some(session)) = tokio::time::timeout(FIRST_SESSION, run.steps.sessions.recv()).await {
                 self.submit::<NoteRun>(Runs { id, session }).await?;
             }
             return Ok(Took::Beside(Box::new(run)));
@@ -493,7 +505,7 @@ impl App {
     /// A tick checks even a turn that still runs, to note sessions and end it when unqueued.
     pub(crate) async fn ready(&self, r: &mut Running, busy: bool) -> Answer<bool> {
         self.look_at(r, busy).await?;
-        Ok(r.why.is_some() || r.run.is_ended())
+        Ok(r.why.is_some() || r.steps.run.is_ended())
     }
 
     /// Takes a completed or interrupted turn off the queue.
@@ -510,7 +522,7 @@ impl App {
 
     pub(crate) async fn stop_turn(&self, mut r: Running) {
         let _ = self.look_at(&mut r, true).await;
-        r.stop.store(true, Ordering::Relaxed);
+        r.steps.stop.store(true, Ordering::Relaxed);
         let _ = self.collect_turn(r).await;
     }
 
@@ -688,7 +700,7 @@ impl App {
         let mut r = self.run_steps(id, job, false, settings);
         loop {
             tokio::select! {
-                session = r.sessions.recv() => match session {
+                session = r.steps.sessions.recv() => match session {
                     Some(session) => self.submit::<NoteRun>(Runs { id, session }).await?,
                     None => break,
                 },
@@ -710,7 +722,34 @@ impl App {
     /// Starts `job`'s steps as the started entry `id`, one after another until one fails, each
     /// within the job's limit or, idle work's, all within it on the app's clock. One that `yields` gives way.
     fn run_steps(&self, id: Uuid, job: &Job<'_>, yields: bool, settings: &Settings) -> Running {
-        let hold_ms = settings.ms(Time::HoldBound);
+        let steps = self.start_steps(job, settings, true);
+        Running { id, yields, hold_ms: settings.ms(Time::HoldBound), why: None, steps }
+    }
+
+    /// How the steps of `off`, off the queue, ran, once they ended.
+    pub(crate) async fn off_queue_ran(&self, off: StepsRun) -> Vec<Ran> {
+        let StepsRun { deadline, run, .. } = off;
+        let mut rans = run.result().await.map_or_else(|e| vec![Ran::failed(e.to_string())], |(rans, _)| rans);
+        self.past_deadline(&mut rans, deadline);
+        rans
+    }
+
+    /// Ends `off`, every process it started with it.
+    pub(crate) async fn stop_off_queue(&self, off: StepsRun) {
+        off.stop.store(true, Ordering::Relaxed);
+        self.off_queue_ran(off).await;
+    }
+
+    /// The last of `rans`, failed past `deadline`, ran out of its time.
+    fn past_deadline(&self, rans: &mut [Ran], deadline: Option<i64>) {
+        if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
+            last.timed_out |= deadline.is_some_and(|d| self.now() >= d);
+        }
+    }
+
+    /// Starts `job`'s steps on a thread of their own, what they leave in the shared temporary
+    /// directory read if `measured`.
+    pub(crate) fn start_steps(&self, job: &Job<'_>, settings: &Settings, measured: bool) -> StepsRun {
         let deadline = job.whole.then(|| self.now().saturating_add(job.limit.as_millis() as i64));
         let (stop, (session, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
         let (dir, steps, env, priority) = (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
@@ -718,7 +757,7 @@ impl App {
         let via = terminal_group(&job.asker).map(|group| (settings.backend().to_owned(), group, job.what.clone()));
         let (host, asker, what) = (self.host.clone(), job.asker.clone(), job.what.clone());
         let run = Task::blocking(move || {
-            let measure = Measure::start(&*host, &asker, &what, &dir);
+            let measure = measured.then(|| Measure::start(&*host, &asker, &what, &dir)).flatten();
             let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.now() >= d);
             let (started, mut rans) = (|s| session.send(s).unwrap_or(()), Vec::<Ran>::new());
             while rans.len() < steps.len() && rans.last().is_none_or(|r| r.ok) {
@@ -747,13 +786,13 @@ impl App {
             }
             (rans, measure.map(|m| m.end(&*host, clock.now())))
         });
-        Running { id, yields, deadline, hold_ms, why: None, stop, sessions, run }
+        StepsRun { deadline, stop, sessions, run }
     }
 
     /// Notes the sessions `r`'s steps started in, and ends the one running
     /// once `r` must end: unqueued, held past the hold bound, or giving way.
     async fn look_at(&self, r: &mut Running, busy: bool) -> Answer<()> {
-        while let Ok(session) = r.sessions.try_recv() {
+        while let Ok(session) = r.steps.sessions.try_recv() {
             self.submit::<NoteRun>(Runs { id: r.id, session }).await?;
         }
         let q = self.state::<Heavy>(queue_id()).await?;
@@ -762,27 +801,29 @@ impl App {
         let ends = q.ends(r.id, self.now(), r.hold_ms, r.yields, &at);
         let ends = ends.or((r.yields && busy).then_some(Ends::GaveWay));
         // Steps that ended on their own keep how they ran: the halt cuts nothing that ended.
-        let ends = ends.filter(|e| *e != Ends::Halted || !r.run.is_ended());
+        let ends = ends.filter(|e| *e != Ends::Halted || !r.steps.run.is_ended());
         r.why = r.why.or(ends);
-        r.stop.store(r.why.is_some(), Ordering::Relaxed);
+        r.steps.stop.store(r.why.is_some(), Ordering::Relaxed);
         Ok(())
     }
 
     /// How `r`'s steps ran, once they ended: ended held, the last one's tail
     /// says so; past its deadline, it `timed_out`.
     async fn ran(&self, r: Running) -> (Answer<Vec<Ran>>, Option<Measured>) {
-        let (mut rans, measured) = match r.run.result().await {
+        let (mut rans, measured) = match r.steps.run.result().await {
             Ok(ended) => ended,
             Err(e) => return (Err(Refusal::new("internal", e.to_string())), None),
         };
-        if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
-            if r.why == Some(Ends::Held) {
-                last.tail = format!("{}\nended: {} of {}s", last.tail, Ends::Held, r.hold_ms / 1000);
-            } else if r.why == Some(Ends::Halted) {
-                last.tail = format!("{}\nended: {}", last.tail, Ends::Halted);
-            } else if r.deadline.is_some_and(|d| self.now() >= d) {
-                last.timed_out = true;
+        let ended = match r.why {
+            Some(Ends::Held) => format!("{} of {}s", Ends::Held, r.hold_ms / 1000),
+            Some(Ends::Halted) => Ends::Halted.to_string(),
+            _ => {
+                self.past_deadline(&mut rans, r.steps.deadline);
+                return (Ok(rans), measured);
             }
+        };
+        if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
+            last.tail = format!("{}\nended: {ended}", last.tail);
         }
         (Ok(rans), measured)
     }
