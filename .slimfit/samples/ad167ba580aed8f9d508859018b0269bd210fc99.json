@@ -1,0 +1,29 @@
+{
+  "tip": "ad167ba580aed8f9d508859018b0269bd210fc99",
+  "from": "599cdd0cc9b14a4b75f880eb9c57eff063358e06",
+  "pool": 24,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/tmp.rs:88:85: delete ! in report",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:107:5: replace maker -> Option<u32> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:107:5: replace maker -> Option<u32> with Some(0)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:88:5: replace report -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:88:31: replace || with && in report",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
