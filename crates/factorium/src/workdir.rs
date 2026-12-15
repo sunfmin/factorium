@@ -398,6 +398,12 @@ impl App {
         }
     }
 
+    /// The work dir at `dir` of `checkout`'s job of `kind`, which the process this one replaced
+    /// made, is this one's: its caches go back to its `slot`'s.
+    pub(crate) fn work_dir_adopted(&self, kind: LineDir, checkout: &str, slot: usize, dir: &Path) {
+        CACHES.lock().unwrap().insert(dir.to_path_buf(), self.data().cache(kind, checkout, slot));
+    }
+
     /// Ends the work dir at `dir` of `checkout`'s job of `kind` ([`App::work_dir_ending`]).
     pub(crate) fn work_dir_done(&self, backend: &str, kind: LineDir, checkout: &str, dir: &Path) -> Result<(), String> {
         self.work_dir_ending(backend, kind, checkout, dir, &mut |_| ())

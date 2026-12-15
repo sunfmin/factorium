@@ -48,6 +48,9 @@ fn stacked(stack: &Stack, worker: Uuid, queue: &Queue, lacks: &[GateLack]) -> Va
         (Some(_), _, _) => "green, waits for the gates below it".into(),
         (_, Some(_), _) => "red, told once the gates below it are green".into(),
         (None, None, Some(e)) if e.started_at.is_some() => "its gate runs".into(),
+        (None, None, Some(e)) if let Some(to) = queue.swap_for(e) => {
+            format!("its gate waits for the daemon's swap to factorium {to}")
+        }
         (None, None, Some(e)) if let Some(r) = queue.full_for(e) => format!("its gate waits for {r}"),
         (None, None, None) if !lacks.is_empty() => {
             format!("its gate waits for what this host lacks: {}", needs::named(lacks))
