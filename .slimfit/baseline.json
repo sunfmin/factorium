@@ -1733,6 +1733,15 @@
       "function": "panicked",
       "hash": "67a55414bc292405",
       "reason": "The checks run in a blocking task. A check that fails or times out is an ordinary result, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still count as a lack, or the gate would start unchecked."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/cli.rs",
+      "start": 1145,
+      "end": 1147,
+      "function": "Top::answer (closure)",
+      "hash": "f7f4d013fa3d8f6a",
+      "reason": "One line of the binary's command dispatch, run only in the spawned binary, whose coverage is not recorded. What a hold decides is asserted through App::worker_hold in the resource and down scenarios; a test of this line alone would only run it."
     }
   ],
   "kept_mutants": [
