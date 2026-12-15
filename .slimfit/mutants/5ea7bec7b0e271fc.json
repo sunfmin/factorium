@@ -1,0 +1,22 @@
+{
+  "tree": "96ee802b194108aa010b5c4fef786d79a25ee5ba+0b411b5db6850109",
+  "picker": "agy:ae132403-c8d3-4769-af39-59aa4198e982:default",
+  "author": "agy:b75a8a9f-e123-5dfa-ad31-66390cbd1879:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/kept.rs:68:9: delete match arm (Some(above), Some(name)) in real",
+        "why": "The new tests do not create a symlinked ancestor, so falling back to path.to_path_buf() matches canonicalized paths whenever the tempdir has no symlink components.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/git.rs:417:12: delete ! in Git::worktree_remove",
+        "why": "Both branches run the same remove closure and differ only in error handling, so inverting the guard survives unless tests cover a failing remove on an existing path or an unregistered missing path.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 14
+}
