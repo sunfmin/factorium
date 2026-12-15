@@ -1,0 +1,21 @@
+{
+  "tree": "957107ab1828f3fc0197415f3b296811056a1ded+d1fba762150c532c",
+  "picker": "codex:01a27874-40cf-7cd0-afeb-6777e0265589:default",
+  "author": "claude-code:dbf06ed9-52fc-522d-a595-6cc97697b9e8:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:218:5: replace terminal_group -> Option<String> with None",
+        "why": "The revised scenario checks tick responsiveness and eventual landing, so it could miss losing the terminal group needed to cancel a gate after its first session arrives late.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/tmp_left.rs:142: a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick"
+    ]
+  },
+  "added_lines": 2
+}
