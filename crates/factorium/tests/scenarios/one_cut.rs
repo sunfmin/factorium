@@ -191,23 +191,32 @@ async fn quiet_for(w: &World, minutes: i64) {
 /// host's step or its own tag met that tag, and installed once Homebrew has it.
 #[tokio::test]
 async fn a_version_another_host_tagged_is_left_to_it_and_installed_once_its_formula_comes() {
-    for ends in ["exit 1", "true"] {
-        let w = World::new();
-        let theirs = another_host_tags_as_it_cuts(&w, ends).await;
-        quiet_for(&w, 25).await;
-        let by_hand = w.run().cut("web").await.unwrap();
-        let why = by_hand["why"].as_str().unwrap_or_else(|| panic!("it waits: {by_hand}"));
-        assert!(why.contains("v0.1.0 is tagged on origin") && why.contains("not 0.1.0"), "{why}");
-        w.host.programs.brew.lock().unwrap().behind = 0;
-        w.advance(1);
-        let t = w.tick().await;
-        let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("installed: {:?}", t.lines));
-        assert_eq!((&cut["version"], &cut["commit"]), (&json!("v0.1.0"), &json!(theirs)), "{cut}");
-        assert_eq!((&cut["installed"], &cut["failed"]), (&json!("web"), &json!(null)), "{cut}");
-        assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
-        assert_eq!(runs(&w.dir), 1, "not built again");
-        assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
-    }
+    let w = World::new();
+    let theirs = another_host_tags_as_it_cuts(&w, "true").await;
+    quiet_for(&w, 25).await;
+    waited_for_by_hand(&w).await;
+    installed_late(&w, &theirs).await;
+}
+
+/// A cut by hand of the version the other host tagged waits for its formula, and says so.
+async fn waited_for_by_hand(w: &World) {
+    let by_hand = w.run().cut("web").await.unwrap();
+    let why = by_hand["why"].as_str().unwrap_or_else(|| panic!("it waits: {by_hand}"));
+    assert!(why.contains("v0.1.0 is tagged on origin") && why.contains("not 0.1.0"), "{why}");
+}
+
+/// Homebrew has the formula now: the next tick installs the version on their commit `theirs`,
+/// building nothing, and nothing is found.
+async fn installed_late(w: &World, theirs: &str) {
+    w.host.programs.brew.lock().unwrap().behind = 0;
+    w.advance(1);
+    let t = w.tick().await;
+    let cut = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("installed: {:?}", t.lines));
+    assert_eq!((&cut["version"], &cut["commit"]), (&json!("v0.1.0"), &json!(theirs)), "{cut}");
+    assert_eq!((&cut["installed"], &cut["failed"]), (&json!("web"), &json!(null)), "{cut}");
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
+    assert_eq!(runs(&w.dir), 1, "not built again");
+    assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
 }
 
 #[tokio::test]
@@ -245,11 +254,8 @@ async fn a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_
     assert_eq!(runs(&w.dir), 1);
     // Come late, it is installed, and the finding clears.
     w.host.programs.fault("upgrade-refused", false);
-    w.host.programs.brew.lock().unwrap().behind = 0;
-    w.advance(1);
-    w.tick().await;
-    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
-    assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
+    waited_for_by_hand(&w).await;
+    installed_late(&w, &theirs).await;
 }
 
 /// A release that fails takes its tag back: the version is nobody's, and this host's to cut.
