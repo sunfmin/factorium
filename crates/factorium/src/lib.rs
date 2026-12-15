@@ -203,6 +203,7 @@ fn model() -> Model {
         .command::<line::RecordLanding>()
         .command::<line::Promote>()
         .command::<line::RecordCut>()
+        .command::<line::LeaveCut>()
         .command::<line::HoldLandings>()
         .command::<line::AwaitMutants>()
         .command::<line::RecordListing>()
@@ -309,6 +310,8 @@ struct Memory {
     /// When each checkout's fetch was collected (ms), and the error that refuses tip reads
     /// until its next successful fetch.
     last_fetch: std::collections::BTreeMap<String, (i64, Option<String>)>,
+    /// When each checkout's version left to another host was last asked of Homebrew (ms).
+    left_at: std::collections::BTreeMap<String, i64>,
     /// The listeners for the owner's answers on Feishu, by the event each hears ([`listeners`]).
     listeners: std::collections::BTreeMap<&'static str, listeners::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).

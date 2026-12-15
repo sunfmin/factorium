@@ -53,7 +53,7 @@ fn stacked(stack: &Stack, worker: Uuid, queue: &Queue) -> Value {
 }
 
 /// The line's last failures, until cleared, retried or disabled here.
-fn failures(c: &Checkout, line: &Line, work: &Idle, s: &Settings, f: &mut Vec<Found>) {
+fn failures(c: &Checkout, line: &Line, work: &Idle, (s, now): (&Settings, i64), f: &mut Vec<Found>) {
     let checkout = &c.name;
     f.extend(line.unlisted.as_ref().map(|u| mutants::unlisted(checkout, u)));
     if let Some((tip, why)) = &line.red {
@@ -80,6 +80,16 @@ fn failures(c: &Checkout, line: &Line, work: &Idle, s: &Settings, f: &mut Vec<Fo
             format!("{checkout}: cutting {version} failed{first}: {why}"),
             "fix the step that failed (an issue if it is the repo's); each tick reads it back and clears this once it \
              holds; the next promotion of a newer commit owes the cut again, or a cut by hand tries it now",
+        ));
+    }
+    let bound = s.ms(Time::FormulaBound);
+    if let Some(left) = line.left.as_ref().filter(|l| now - l.since > bound) {
+        f.push(Found::new(
+            format!("cut:{checkout}:{}", left.version),
+            format!("{checkout}: past the formula bound of {} min, {}", bound / 60_000, left.said()),
+            "read how the release that tagged it ended, on the host that cut it: run it again on that tag, or, if it \
+             is given up, delete the tag from origin, and the next tick cuts the version here; once Homebrew has the \
+             formula, a tick installs it and this clears",
         ));
     }
 }
@@ -116,7 +126,7 @@ impl App {
             }
             f.extend(stuck_base(c, &git));
             let work = self.state::<Idles>(idle_id(checkout)).await?;
-            failures(c, &line, &work, s, f);
+            failures(c, &line, &work, (s, now), f);
             // Doctor reports the open issue's time window. Only a promotion
             // asks stablehand whether it can start a worker in that window.
             let wait = match line.awaited {
