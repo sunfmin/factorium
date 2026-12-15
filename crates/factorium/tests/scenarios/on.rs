@@ -244,48 +244,28 @@ async fn checkout_as(w: &World, name: &str, role: &str) {
 }
 
 #[tokio::test]
-async fn a_checkout_s_default_role_is_the_role_of_a_worker_whose_issue_names_none() {
-    let w = World::new();
-    w.kit_of(&[CLAUDE]).await;
-    let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
-    checkout_as(&w, "web", &ios).await;
-    assert_eq!(w.app.checkout_list().await.unwrap()[0]["role"], json!(ios), "checkout list answers it");
-    w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
-    let shown = w.app.issue_show("web", 1).await.unwrap();
-    assert_eq!((shown["role"].clone(), shown["role_from"].clone()), (json!(ios), json!("checkout")), "{shown}");
-
-    w.tick().await;
-    let start = w.data().root().join("role/issues/web-1-1");
-    assert!(std::fs::read_to_string(start.join(RULES)).unwrap().ends_with("You are the ios-app-coder.\n"));
-    assert_eq!(std::fs::read_to_string(start.join(SKILLS).join("xcode/SKILL.md")).unwrap(), "xcode\n");
-}
-
-#[tokio::test]
-async fn an_issue_s_own_role_wins_over_its_checkout_s_default() {
+async fn a_checkout_s_default_role_is_its_workers_unless_their_issue_names_its_own() {
     let w = World::new();
     w.kit_of(&[CLAUDE]).await;
     let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
     let docs = role_at(&w, "docs", "You are the writer.\n", "prose");
     checkout_as(&w, "web", &ios).await;
-    w.app
-        .issue_add_on(
-            "web",
-            "Write it up",
-            "body",
-            None,
-            &[],
-            On { role: Some(docs.clone()), account: None, model: None },
-        )
-        .await
-        .unwrap();
-    let shown = w.app.issue_show("web", 1).await.unwrap();
-    assert_eq!((shown["role"].clone(), shown["role_from"].clone()), (json!(docs), json!("issue")), "{shown}");
+    assert_eq!(w.app.checkout_list().await.unwrap()[0]["role"], json!(ios), "checkout list answers it");
+    w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
+    let own = On { role: Some(docs.clone()), account: None, model: None };
+    w.app.issue_add_on("web", "Write it up", "body", None, &[], own).await.unwrap();
+    for (n, role, from) in [(1, &ios, "checkout"), (2, &docs, "issue")] {
+        let shown = w.app.issue_show("web", n).await.unwrap();
+        assert_eq!((shown["role"].clone(), shown["role_from"].clone()), (json!(role), json!(from)), "{shown}");
+        w.tick().await;
+    }
 
-    w.tick().await;
-    let start = w.data().root().join("role/issues/web-1-1");
-    assert!(std::fs::read_to_string(start.join(RULES)).unwrap().ends_with("You are the writer.\n"));
-    assert!(start.join(SKILLS).join("prose/SKILL.md").is_file());
-    assert!(!start.join(SKILLS).join("xcode").exists(), "the default's skills are not linked");
+    let start = |n: u64| w.data().root().join(format!("role/issues/web-{n}-1"));
+    assert!(std::fs::read_to_string(start(1).join(RULES)).unwrap().ends_with("You are the ios-app-coder.\n"));
+    assert_eq!(std::fs::read_to_string(start(1).join(SKILLS).join("xcode/SKILL.md")).unwrap(), "xcode\n");
+    assert!(std::fs::read_to_string(start(2).join(RULES)).unwrap().ends_with("You are the writer.\n"));
+    assert!(start(2).join(SKILLS).join("prose/SKILL.md").is_file());
+    assert!(!start(2).join(SKILLS).join("xcode").exists(), "the default's skills are not linked");
 }
 
 #[tokio::test]
@@ -505,45 +485,6 @@ async fn finish_typing(w: &World, terminals: usize) {
     crate::fixture::bounded("typing in one window", w.app.held_ended()).await;
 }
 
-/// factorium#311: a rolesmith sync that rewrote skills every live worker shares held two ticks
-/// 28 s and 38 s telling 5 and 7 of them, as the tick waited for every try's outcome and the backend
-/// holds a try for a busy agent's whole window. The tick gives each its note and goes on; the
-/// typing runs beside the ticks, and each is typed at once, its delivery recorded.
-#[tokio::test]
-async fn a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once() {
-    let w = World::new();
-    w.kit_of(&[CLAUDE]).await;
-    w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
-    // Seven on one checkout: past its default cap of live workers.
-    w.app.settings_set(Some("workers_per_checkout"), Some(7)).await.unwrap();
-    let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
-    checkout_as(&w, "web", &ios).await;
-    for n in 1..=7 {
-        w.app.issue_add("web", &format!("Build part {n}"), "body", false, &[]).await.unwrap();
-        w.tick().await;
-    }
-    let mut handles = Vec::new();
-    for n in 1..=7 {
-        let handle = w.worker_on("web", n).await["terminal"].as_str().unwrap().to_string();
-        w.set_busy(&handle, true, false);
-        handles.push(handle);
-    }
-    *w.host.programs.backend.window_ms.lock().unwrap() = Some(WINDOW_MS);
-
-    std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
-    let told = w.tick_alone().await.roles;
-    let words: Vec<_> = told.iter().map(|t| t["delivery"].clone()).collect();
-    assert_eq!(words, vec![json!("queued"); 7], "each is queued while it is typed: {told:?}");
-
-    // The next tick, while they are typed still, types none of them again, and waits on none.
-    w.tick_alone().await;
-    finish_typing(&w, 7).await;
-    for (n, handle) in (1..=7).zip(&handles) {
-        assert_eq!(role_outcomes(&w, n).await, vec![json!("queued")], "worker {n}: told once, its delivery recorded");
-        assert_eq!(w.terminal(handle).sent.iter().filter(|s| s.contains("your role changed")).count(), 1);
-    }
-}
-
 /// daemon.log, 2026-11-27 01:59 JST, v0.1.134: a tick spent 20.4 s of 26.6 s watching 8 workers, its screen reads
 /// given 5 s each and read at once: the rest was the retry of what their sessions held, typed in
 /// the tick, each try waiting out the backend's window for a turn that does not start. Held messages are
@@ -615,7 +556,9 @@ async fn no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks() {
 /// factorium#281: on 0.1.98 the step that told 5 workers their role changed
 /// took 28.1 s, two of them missed, each waited out a grace after the backend's
 /// window. A notice missed waits for the next look instead, and that look
-/// is one window too.
+/// is one window too. factorium#311: a rolesmith sync that rewrote skills every live worker
+/// shares held two ticks 28 s and 38 s, each waiting for every try's outcome. The tick gives each
+/// its note and goes on: the typing runs beside the ticks, and a tick meanwhile types none again.
 #[tokio::test]
 async fn a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is_its_retry() {
     let w = World::new();
@@ -639,7 +582,11 @@ async fn a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is
     *w.host.programs.backend.window_ms.lock().unwrap() = Some(WINDOW_MS);
 
     std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
-    assert_eq!(w.tick_alone().await.roles.len(), 5);
+    let told = w.tick_alone().await.roles;
+    let queued: Vec<_> = told.iter().map(|t| t["delivery"].clone()).collect();
+    assert_eq!(queued, vec![json!("queued"); 5], "each is queued while it is typed: {told:?}");
+    // The next tick, while they are typed still, types none of them again, and waits on none.
+    w.tick_alone().await;
     finish_typing(&w, 5).await;
     let mut words = Vec::new();
     for n in 1..=5 {

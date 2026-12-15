@@ -1685,6 +1685,90 @@
       "test": "factorium::scenarios_host::binary::the_default_database_is_under_xdg_data_home_else_under_home_s_local_share",
       "hash": "4129555b964a1b93",
       "reason": "The order of the variables that place the store, in process. The other checks a refused cursor."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::an_issue_s_worker_starts_as_its_role_on_its_account_and_its_time_and_tokens_are_read_back",
+      "hash": "46986036afa2abd9",
+      "reason": "Role, account, time and tokens of an issue from filing to landing. The other cuts a formula and syncs the global file."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::word_that_its_role_changed_an_idle_worker_takes_as_a_paste_is_submitted_and_it_works_on",
+      "hash": "92db194cf71c6caa",
+      "reason": "The word is taken as a paste and found later in the session file, so it is typed once. In the other a dialog takes it and it is typed again."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::an_issue_whose_account_is_used_up_waits_behind_those_that_can_start",
+      "hash": "14edbc58b10d1ab3",
+      "reason": "Which issue starts when one names a used-up account, and why admission holds. The other checks a limit stablehand refuses to record."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::a_held_message_tried_again_adds_no_backend_window_to_watching_workers",
+      "hash": "767af93c7ec02110",
+      "reason": "The retry of held messages runs beside the tick while the window is held open. The other types once, with nothing held."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks",
+      "hash": "f327ad2e8a022f8b",
+      "reason": "A restart waits while a note is being typed. The other has no newer binary and asks for no restart."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::a_worker_whose_role_changes_under_it_is_told_once_which_files_changed",
+      "hash": "bc0d355d14c8dce6",
+      "reason": "Which files changed are named, once each, skills then rules. The other has no role and is told nothing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::word_that_its_role_changed_an_unknown_dialog_takes_is_typed_again_on_the_next_look_and_its_worker_works_on",
+      "hash": "0669f73901084add",
+      "reason": "Typed again while a dialog takes it, and not once taken. The other checks when a quiet worker counts as silent."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::each_attempt_answers_the_role_it_started_with_and_a_hash_of_what_that_role_gave_it",
+      "hash": "1fef2cabd8cea7df",
+      "reason": "The hash of what a role gave, pinned to its value, differs between attempts. The other never reads the hash."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::a_live_worker_keeps_the_role_it_started_with_and_the_next_attempt_takes_the_edited_one",
+      "hash": "f22d4074f53a266c",
+      "reason": "An edit reaches the next attempt and not the live worker. The other has no role to edit."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::an_attempt_with_no_role_answers_null_for_its_role_and_hash",
+      "hash": "7182a3f50260998a",
+      "reason": "Null for role and hash, with no word when the worker rules change. The other is about which backend reaches old sessions."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::no_role_takes_the_role_away_and_a_missing_or_relative_dir_is_refused_as_at_add",
+      "hash": "c2ad59cd74485fad",
+      "reason": "An edit that removes an issue's role, and the refusals that change nothing. The other edits the checkout's default."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::a_lost_word_whose_wait_the_disk_refuses_fails_and_is_not_dropped",
+      "hash": "d8be356327215ac4",
+      "reason": "A disk error while recording the wait is passed on. The other never loses a word."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::an_issue_filed_with_no_role_is_edited_to_name_one_and_its_next_worker_starts_as_it",
+      "hash": "6f9d2b7c33cad7b4",
+      "reason": "The edit naming a role is commented and reaches the brief and the worker. The other names the checkout's role and takes it away."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::checkout_edit_names_or_clears_the_default_and_a_worker_then_starts_with_factorium_s_rules_alone",
+      "hash": "9c217b72b1813a1a",
+      "reason": "The default role set, cleared and refused on the checkout. The other checks what the fixture keeps of each tick."
     }
   ],
   "kept_files": [
