@@ -429,7 +429,14 @@ async fn an_opus_worker_s_mutants_are_picked_on_codex_grok_or_agy_and_the_record
         (Harness::Agy, "gemini-4-neon-high", "HOME"),
     ];
     crate::fixture::each(&cases, |(other, model, user_dir)| async move {
-        let (w, wk, picker) = beside(*other, model, "", PICKS, PICKS).await;
+        let keychain = cfg!(target_os = "macos") && *other == Harness::Agy;
+        let check = if keychain {
+            r#"default=$(/usr/bin/security default-keychain | cut -d '"' -f 2)
+               test "$default" -ef "$HOME/Library/Keychains/login.keychain-db" || exit 1"#
+        } else {
+            ""
+        };
+        let (w, wk, picker) = beside(*other, model, check, PICKS, PICKS).await;
         assert_eq!(wk["harness"], "claude-code");
         let answer = w.app.worker_pick_mutants(id(&wk), None).await.unwrap();
 
@@ -447,7 +454,14 @@ async fn an_opus_worker_s_mutants_are_picked_on_codex_grok_or_agy_and_the_record
         let names: Vec<&str> = env.lines().filter_map(|l| l.split_once('=')).map(|(n, _)| n).collect();
         let theirs = ["HOME", "PATH", "PWD", "SHLVL", "_", "OLDPWD", user_dir];
         assert!(names.iter().all(|n| theirs.contains(n)), "{names:?}");
-        let held: Vec<String> = picker.user_dir().lines().map(String::from).collect();
+        let mut held: Vec<String> = picker.user_dir().lines().map(String::from).collect();
+        if keychain {
+            // security may leave a lock file and a preference for the default.
+            held.retain(|p| {
+                !p.starts_with("Library/Keychains/.fl") && p != "Library/Preferences/com.apple.security.plist"
+            });
+            assert_eq!(held.pop().as_deref(), Some("Library/Keychains/login.keychain-db"));
+        }
         let expected: Vec<&str> = match other {
             Harness::Grok => vec!["auth.json", "config.toml"],
             Harness::Agy => {
