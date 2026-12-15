@@ -183,7 +183,7 @@ impl Feishu<'_> {
                 Ok(String::new())
             }
             _ => {
-                let card = self.card(notice).to_string();
+                let card = self.card(notice, None).to_string();
                 let args =
                     ["im", "+messages-send", "--as", "bot", "--user-id", self.owner, "--msg-type", "interactive"];
                 let out = self.call(&[&args[..], &["--content", &card, "--idempotency-key", key]].concat())?;
@@ -192,15 +192,9 @@ impl Feishu<'_> {
         }
     }
 
-    /// Replaces card `sent` by one showing `shown`: an ask's by what became of it, a digest
-    /// part's by its records overruled. A card of another kind is never replaced.
+    /// Replaces card `sent` by one showing `shown`.
     pub fn replace(&self, sent: &Sent, shown: &Shown) -> Result<(), String> {
-        let card = match (&sent.notice, shown) {
-            (Notice::Ask(a), Shown::Outcome(o)) => self.settled(a, o),
-            (Notice::Digest(d), Shown::Overruled(overruled)) => self.digest(d, overruled),
-            _ => return Err(format!("no replacement of this card shows {shown:?}")),
-        };
-        self.patch(&sent.message_id, &card)
+        self.patch(&sent.message_id, &self.card(&sent.notice, Some(shown)))
     }
 
     /// Puts reaction `emoji` (an `emoji_type`, e.g. `OnIt`) on message `id`.
@@ -230,11 +224,6 @@ impl Feishu<'_> {
         self.programs.follow(LARK, &["event", "consume", key, "--as", "bot"])
     }
 
-    /// The card of ask `a` as its issue stands now: `outcome`, once it stopped waiting.
-    pub fn ask_now(&self, a: &Ask, outcome: Option<&Outcome>) -> Value {
-        outcome.map_or_else(|| self.ask(a), |o| self.settled(a, o))
-    }
-
     pub fn patch(&self, id: &str, card: &Value) -> Result<(), String> {
         let data = json!({ "content": card.to_string() }).to_string();
         let path = format!("/open-apis/im/v1/messages/{id}");
@@ -259,11 +248,19 @@ impl Feishu<'_> {
         })
     }
 
-    fn card(&self, notice: &Notice) -> Value {
+    /// The card of `notice`, showing `shown` of it now: what became of an ask, the records of a
+    /// digest part overruled. A card of another kind shows what it was sent with.
+    pub fn card(&self, notice: &Notice, shown: Option<&Shown>) -> Value {
         match notice {
-            Notice::Ask(a) => self.ask(a),
+            Notice::Ask(a) => match shown {
+                Some(Shown::Outcome(o)) => self.settled(a, o),
+                _ => self.ask(a),
+            },
             Notice::Human(h) => self.human(h),
-            Notice::Digest(d) => self.digest(d, &[]),
+            Notice::Digest(d) => match shown {
+                Some(Shown::Overruled(overruled)) => self.digest(d, overruled),
+                _ => self.digest(d, &[]),
+            },
             Notice::Tell(t) => tell(t),
             Notice::Inbox(i) => self.inbox(i),
             Notice::Look(l) => self.look(l),
@@ -303,7 +300,7 @@ impl Feishu<'_> {
     }
 
     /// The card of digest part `d`, the records `overruled` marked so.
-    pub fn digest(&self, d: &Digest, overruled: &[String]) -> Value {
+    fn digest(&self, d: &Digest, overruled: &[String]) -> Value {
         let mut els = Vec::new();
         let mut checkout = "";
         for e in &d.entries {
