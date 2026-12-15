@@ -1327,6 +1327,29 @@ fn children_a_daemon_inherits_through_an_exec_are_reaped_once_they_end() {
     ended_in_order(&dir, daemon);
 }
 
+/// launchd starts the daemon with a soft open-files limit of 256, which a
+/// tick's parallel fetches and backend calls ran past (`Too many open
+/// files` stopped a landing on 2026-12-15): it raises its own to the hard limit at start, and
+/// what it starts inherits that. Here it is started under a soft 256 and its
+/// `ps`, a child of each tick, writes the limit it was started with.
+#[test]
+fn the_daemon_raises_its_soft_open_files_limit_past_launchds_256() {
+    let dir = Dir::new();
+    assert!(run(&dir, &["settings", "tick_every", "600"]).0);
+    counting_ps(&dir);
+    let seen = dir.0.join("stubs/ps.nofile");
+    let ps = format!("#!/bin/sh\nulimit -n >> '{}'\nexec /bin/ps \"$@\"\n", seen.display());
+    std::fs::write(dir.0.join("stubs/ps"), ps).unwrap();
+    let mut shell = in_shell(&dir, r#"ulimit -S -n 256 && exec "$F" run"#);
+    let mut daemon = Daemon::spawn(shell.stdout(Stdio::null()).stderr(Stdio::null()));
+    within(120, &mut daemon, "a tick's ps", || std::fs::read_to_string(&seen).is_ok_and(|s| s.ends_with('\n')));
+    assert!(run(&dir, &["stop"]).0);
+    ended_in_order(&dir, daemon);
+    let said = std::fs::read_to_string(&seen).unwrap();
+    let limit = said.lines().next().unwrap();
+    assert!(limit == "unlimited" || limit.parse::<u64>().unwrap() > 256, "the soft limit its child had: {said}");
+}
+
 /// Until the daemon [`ticking`] on `dir` starts its tick number `ticks`,
 /// however long a loaded host takes it there: no deadline, as a starved
 /// daemon at background priority is slow, not stuck (factorium#183). One
