@@ -55,6 +55,15 @@ impl Brew<'_> {
     /// Another brew holding the formula's lock is waited for: once it frees,
     /// the version installed is what counts, whoever installed it.
     pub fn upgrade(&self, formula: &str, version: &str) -> Result<Option<String>, String> {
+        self.upgrade_within(&TAP_WAITS, formula, version)
+    }
+
+    /// [`Brew::upgrade`] in one try, for a caller that tries again itself.
+    pub fn upgrade_once(&self, formula: &str, version: &str) -> Result<Option<String>, String> {
+        self.upgrade_within(&TAP_WAITS[..1], formula, version)
+    }
+
+    fn upgrade_within(&self, waits: &[u64], formula: &str, version: &str) -> Result<Option<String>, String> {
         let upgrade = || {
             let _ = self.brew(&["update", "--quiet"]);
             self.install_newest(formula)
@@ -63,7 +72,7 @@ impl Brew<'_> {
         // the upgrade has nothing to do and succeeds. Wait, backing off, up
         // to a bound before it fails.
         let (mut waited, mut locked) = (0, None);
-        for wait in TAP_WAITS {
+        for &wait in waits {
             if wait > 0 {
                 self.0.clock().wait(wait * 1000);
                 waited += wait;

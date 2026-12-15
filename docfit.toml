@@ -80,5 +80,6 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md" = "adr"
 "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md" = "adr"
 "docs/adr/0075-a-gate-declares-what-it-needs-of-the-host.md" = "adr"
+"docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md" = "adr"
 "GLOSSARY.md" = "glossary"
 "skills/factorium/SKILL.md" = "skill"

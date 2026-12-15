@@ -112,6 +112,7 @@ pub(super) enum Record {
     Red(line::Promotion, Value),
     Pushed(line::Promotion, Option<Loads>, Synced),
     Cut(line::Cut, Result<(String, Option<String>), String>, Synced),
+    Left(line::Leaving),
     Filed(line::Await, Value),
 }
 
@@ -136,6 +137,7 @@ impl Record {
             }
             Self::Pushed(p, load, synced) => app.record_push(p.clone(), *load, synced.clone()).await?,
             Self::Cut(cut, made, synced) => app.cut_recorded(cut.clone(), made.clone(), synced.clone()).await?,
+            Self::Left(left) => return Ok(Stage::Wait(app.cut_left(left.clone()).await?)),
             Self::Filed(issue, did) => {
                 app.submit::<line::AwaitMutants>(issue.clone()).await?;
                 did.clone()
@@ -303,18 +305,18 @@ impl Ticket {
                 }
             }
             Stage::Cut => {
-                let Some((here, cut)) = app.cut_base(c, &self.backend)? else {
+                let Some(mut cut) = app.cut_base(c)? else {
                     return Ok(Stage::Wait("the repo declares no cut".into()));
                 };
-                let here = self.here.insert(here);
-                // A version already tagged takes no steps: it is only finished.
-                if cut.tagged.is_some() {
-                    return app.cut_ran(c, here, cut, Vec::new());
+                // A version already tagged takes no steps: it is only installed.
+                if let Some(tagged) = cut.tagged.take() {
+                    return Ok(app.cut_found(c, cut, tagged));
                 }
+                let here = self.here.insert(app.cut_dir(c, &cut, &self.backend)?);
                 let (job, key) = cut.job(c, bound_at, here);
                 let turn = if self.waited { Turn::Wait } else { Turn::Beside { key: Some(key), yields: false } };
                 match app.heavy(job, turn, settings).await? {
-                    Took::Ran(done) => app.cut_ran(c, here, cut, done.rans),
+                    Took::Ran(done) => Ok(app.cut_ran(c, here, cut, &done.rans)),
                     Took::Beside(run) => Ok(Stage::Gating(run, After::Cut(cut))),
                     Took::Waits => Ok(Stage::Queued),
                 }
@@ -326,7 +328,7 @@ impl Ticket {
                     Err(e) => return Ok(Stage::Wait(format!("a move of {} ended while it ran: {e}", c.name))),
                 };
                 match after {
-                    After::Cut(cut) => app.cut_ran(c, here, cut, done.rans),
+                    After::Cut(cut) => Ok(app.cut_ran(c, here, cut, &done.rans)),
                     After::Promote(p) => {
                         if let Some(why) = app.spoilt(&here.dir, &done) {
                             return Ok(Stage::Wait(why));
@@ -561,7 +563,10 @@ impl App {
                 }
                 Stage::Record(Record::Mutants { tip, base, answer: None })
             }
-            Ok(Due::Cut) => Stage::Cut,
+            Ok(Due::Cut) => match l.left.filter(|_| !waited && self.left_lately(&c.name)) {
+                Some(left) => return Ok(Progress::Wait(left.said())),
+                None => Stage::Cut,
+            },
         };
         let f = Box::new(Flight { ticket, stage });
         f.drive(self, live, settings, &mut |_| ()).await
