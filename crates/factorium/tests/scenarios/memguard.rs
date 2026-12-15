@@ -354,9 +354,6 @@ async fn past_memory_used_max_no_heavy_command_starts_even_alone() {
     tokio::select! { r = &mut waiter => panic!("it ran past the bound: {r:?}"), _ = held => {} }
     assert_eq!(w.run().heavy_depth().await.unwrap()["running"], 0, "nothing runs");
     w.host.reading.lock().unwrap().memory_used_mib = 61_440;
-    let ran = tokio::time::timeout(STUCK, async {
-        let (ran, ()) = tokio::join!(waiter, w.poll(1));
-        ran
-    });
-    assert_eq!(ran.await.expect("it starts under the bound").unwrap()["ok"], true);
+    let ran = tokio::time::timeout(STUCK, w.polled(waiter)).await;
+    assert_eq!(ran.expect("it starts under the bound").unwrap()["ok"], true);
 }

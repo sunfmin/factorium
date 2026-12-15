@@ -171,8 +171,7 @@ async fn a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_bus
         std::fs::write(dir.join("release"), "").unwrap();
         w.gone(line).await;
         // With nothing running, the waiter starts whatever the CPU and the load.
-        let ran = async { tokio::join!(next, w.poll(1)).0 };
-        assert_eq!(ran.await.unwrap()["ok"], true);
+        assert_eq!(w.polled(next).await.unwrap()["ok"], true);
     };
     let ran = async { tokio::join!(holder.worker_exclusive(None, &dir, line), body) };
     let (held, ()) = tokio::time::timeout(STUCK, ran).await.expect("both commands end");
