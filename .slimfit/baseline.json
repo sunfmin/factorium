@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 28290,
-      "test_lines": 31160,
-      "tests": 991,
+      "prod_lines": 28267,
+      "test_lines": 31231,
+      "tests": 994,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17689,
+      "covered_lines": 17675,
       "uncovered_lines": 107
     }
   },
@@ -334,12 +334,6 @@
       "test": "factorium::scenarios::beside::a_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_its_worker_is_not_told_red",
       "hash": "3604899b85e3e7b1",
       "reason": "Setups conflict: the other is a promotion's slow gate (asserts the base moves to #2's tip, never recorded red); this is a landing's fast gate and asserts its worker is not told red and the gate runs again. Folding them would make one gate both a landing's and a promotion's."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes",
-      "hash": "ad9e6205448ce3c7",
-      "reason": "No assertion maps: line's idle-cut test asserts a cut waits until all landed is promoted; this asserts a promotion's slow gate red on a program a cut installed as it ran is not recorded red and runs again."
     },
     {
       "suite": "rust",
@@ -688,12 +682,6 @@
       "test": "factorium::scenarios::path::a_landing_that_takes_provings_copy_of_a_regenerated_record_keeps_both_sides_kept_entries",
       "hash": "5f2c001e521cc288",
       "reason": "Checks merging kept entries from both proving and branch copies of a regenerated JSON record while keeping proving's measured field; work_dirs checks trash sweep on failed work-dir deletion."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::path::an_issue_goes_from_ready_to_landed_promoted_and_cut",
-      "hash": "f26761069f14a182",
-      "reason": "Core end-to-end happy path checking worker start, brief, worker_gate caching, landing, worktree and branch cleanup, promotion, v0.1.0 cut, and exact Homebrew call sequence; terminals only checks terminal close."
     },
     {
       "suite": "rust",
@@ -1774,8 +1762,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 302,
-      "test_seconds": 875.792
+      "uncovered_lines": 301,
+      "test_seconds": 717.46
     }
   }
 }
