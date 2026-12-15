@@ -12,7 +12,7 @@ use serde_json::Value;
 use factorium::Tick;
 use factorium::host::Clock;
 
-use crate::fixture::{LOOK, STUCK, World, link_bin, until_file, worker};
+use crate::fixture::{LOOK, STUCK, WorkerCommands, World, link_bin, until_file, worker};
 
 /// `web`, whose proving declares `toml` (`{long}` a command that holds until
 /// `dir/release`), and a kit; #1 done with a change. Answers #1's worker.
@@ -788,4 +788,103 @@ async fn a_held_swap_ends_once_no_newer_version_is_linked() {
     assert_eq!(gates.len(), 2, "#2 is gated too: {gates:?}");
     std::fs::write(dir.join("release"), "").unwrap();
     crate::fixture::bounded("both gates end", w.app.held_ended()).await;
+}
+
+/// The landing gates web has in the heavy queue that wait: each one's id and place.
+async fn gates_waiting(w: &World) -> Vec<(Value, Value)> {
+    let waits = |e: &Value| e["what"] == "fast gate of web" && e["started_at"].is_null();
+    w.heavy().await.into_iter().filter(waits).map(|e| (e["id"].clone(), e["queued_at"].clone())).collect()
+}
+
+/// Where `issue`'s landing is in its stack, as `doctor` says it.
+fn stack_of<'a>(doctor: &'a Value, issue: &str) -> &'a Value {
+    let row = doctor["landing"].as_array().unwrap().iter().find(|l| l["issue"] == issue);
+    &row.unwrap_or_else(|| panic!("{issue} waits to land: {doctor}"))["stack"]
+}
+
+/// A swap held past `swap_hold_max` by a landing's gate, two more landings stacked on it whose
+/// gates wait their turn (on 2026-12-16 a dozen such, started one after another, held a swap for
+/// 52 min): neither starts though the host has room, a worker's command does, and the daemon
+/// swaps once the one running ended. The new daemon finds both with their places and their
+/// merges, and gates each once.
+#[tokio::test]
+async fn landing_gates_queued_as_the_daemon_drains_wait_for_its_swap_and_start_after_it_in_their_places() {
+    let w = World::new();
+    let link = w.running_as(&w.app, "factorium");
+    w.app.settings_set(Some("swap_hold_max"), Some(60)).await.unwrap();
+    let (dir, ran) = (w.dir.join("gate"), w.dir.join("ran"));
+    let fast = format!(
+        "if test -e c; then echo c >> {0}; elif test -e b; then echo b >> {0}; else {{long}}; fi",
+        ran.display()
+    );
+    declares(&w, &dir, &format!("[gate]\nfast = \"{fast}\"\n")).await;
+    w.tick_stacked().await;
+    until_file(&dir.join("started")).await;
+    // No room beside #1's gate: those of #2 and #3 queue.
+    w.host.reading.lock().unwrap().cpu_busy = 99;
+    done_while_it_runs(&w, 2, &["b"]).await;
+    w.advance(1);
+    done_while_it_runs(&w, 3, &["c"]).await;
+    w.tick_stacked().await;
+    let queued = gates_waiting(&w).await;
+    assert_eq!(queued.len(), 2, "both stacked, their gates wait");
+    w.links_newer("factorium", crate::fixture::OPENS);
+    swap_named(&w, "0.1.0").await;
+    w.advance(2);
+    assert_eq!(w.tick_alone().await.restart, None, "#1's gate runs: the swap waits");
+
+    // Room again, as the daemon drains.
+    w.host.reading.lock().unwrap().cpu_busy = 10;
+    assert_eq!(w.tick_alone().await.restart, None);
+    assert_eq!(gates_waiting(&w).await, queued, "neither starts");
+    let doctor = w.doctor().await;
+    for issue in ["web#2", "web#3"] {
+        assert_eq!(
+            stack_of(&doctor, issue)["gate"],
+            "its gate waits for the daemon's swap to factorium 0.1.0",
+            "{doctor}"
+        );
+    }
+    let cli = w.run();
+    let by_hand = crate::fixture::bounded("a command by hand", cli.worker_exclusive(None, &w.dir, "echo on")).await;
+    assert_eq!(by_hand.unwrap()["ok"], true, "commands behind them go on");
+    std::fs::write(dir.join("release"), "").unwrap();
+    let mut landed = Vec::new();
+    let swapped = crate::fixture::bounded("once #1's gate ended, the daemon swaps", async {
+        loop {
+            crate::fixture::bounded("what runs ends", w.app.held_ended()).await;
+            let t = w.tick_alone().await;
+            landed.extend(t.landed);
+            if let Some(restart) = t.restart {
+                return restart;
+            }
+        }
+    })
+    .await;
+    assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
+    assert_eq!(landed.iter().map(|l| &l["landed"]).collect::<Vec<_>>(), ["web#1"], "what ran landed");
+    assert!(!ran.exists(), "no other gate started before the swap");
+
+    // The swap: a new process, the same pid, none of the old one's memory.
+    let new = w.run();
+    new.daemon_start().await.unwrap();
+    assert_eq!(gates_waiting(&w).await, queued, "both in their places");
+    let after = w.doctor().await;
+    for issue in ["web#2", "web#3"] {
+        let (was, is) = (stack_of(&doctor, issue), stack_of(&after, issue));
+        assert_eq!(is["merge"], was["merge"], "{issue} is stacked as it was: {after}");
+    }
+    let mut landed = Vec::new();
+    crate::fixture::bounded("both land under the new daemon", async {
+        while landed.len() < 2 {
+            landed.extend(new.tick().await.unwrap().landed);
+            crate::fixture::bounded("what runs ends", new.held_ended()).await;
+        }
+    })
+    .await;
+    assert_eq!(landed.iter().map(|l| &l["landed"]).collect::<Vec<_>>(), ["web#2", "web#3"]);
+    let mut gated: Vec<_> = std::fs::read_to_string(&ran).unwrap().lines().map(str::to_string).collect();
+    gated.sort();
+    assert_eq!(gated, ["b", "c"], "each gated once");
+    assert_eq!(w.recorded("Stacked"), 3, "none stacked again");
 }

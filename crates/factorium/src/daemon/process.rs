@@ -6,6 +6,7 @@
 //! run next ([`App::after`]).
 
 use factorium_domain::daemon::{self, Start, StartDaemon};
+use factorium_domain::heavy::NoteSwapDrain;
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::watch::Found;
 use serde_json::{Value, json};
@@ -46,9 +47,10 @@ impl App {
         // Waiters of older binaries no longer start once this one runs.
         self.note_rules().await?;
         self.adopt_queued().await?;
+        // This process holds no swap back yet: the one before it drained for its own.
+        self.submit::<NoteSwapDrain>(None::<String>).await?;
         // Before the first read of the tracker's rows: one a rollback left newer is rebuilt.
         self.settle().await?;
-        // The landing gates its stacks waited for ran in the process this one replaces.
         self.clear_stacks().await?;
         let freed = self.free_unstarted(settings.backend()).await?;
         let stopped = self.stop_left().await?;
