@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use factorium_domain::fits::FITS;
 use factorium_domain::issue::{Author, On};
 use factorium_domain::kit::{Ask, Choice, Kit, Kits, Picked, kit_id};
 use factorium_domain::outbox::Sender;
@@ -32,7 +33,8 @@ const WORKER_ENV: &str = "FACTORIUM_WORKER";
 const WATCH_ENV: &str = "FACTORIUM_WATCH";
 /// The title of the watch's terminal; a worker's is `<checkout>#<n>`.
 pub(crate) const WATCH_TITLE: &str = "factorium watch";
-/// The rules every worker is given, beside the repo's own.
+/// The rules every worker is given, beside the repo's own, but for the
+/// steps it runs before it hands in ([`worker_rules`]).
 const WORKER_RULES: &str = include_str!("worker_rules.md");
 /// The rules the watch is given; its brief too.
 const WATCH_RULES: &str = include_str!("watch_rules.md");
@@ -642,7 +644,7 @@ fn role_dir(dir: &Path, role: Option<&Path>) -> std::io::Result<Option<RoleRead>
     let skills = dir.join(factorium_harness::SKILLS);
     let Some(role) = role else {
         std::fs::create_dir_all(&skills)?;
-        return std::fs::write(dir.join(RULES), WORKER_RULES).map(|()| None);
+        return std::fs::write(dir.join(RULES), worker_rules()).map(|()| None);
     };
     std::fs::create_dir_all(skills.parent().expect("a parent"))?;
     let _ = std::fs::remove_file(&skills).or_else(|_| std::fs::remove_dir_all(&skills));
@@ -654,11 +656,22 @@ fn role_dir(dir: &Path, role: Option<&Path>) -> std::io::Result<Option<RoleRead>
     read_role(role).map(Some)
 }
 
+/// The example, in a worker's rules and its brief, of a gate's cheap steps
+/// to run before it hands in: factorium's own, the fits' by their calls.
+pub(crate) fn cheap_steps() -> String {
+    let fits = FITS.iter().filter(|f| f.before_done).map(|f| format!(", `{}`", f.call));
+    format!("for factorium `./lines.sh`, fmt, clippy{}", fits.collect::<String>())
+}
+
+fn worker_rules() -> String {
+    WORKER_RULES.replace("{cheap_steps}", &cheap_steps())
+}
+
 /// Writes the rules of a worker's session in `dir`: the worker's, then
 /// `role`'s own, as they are now.
 fn write_role_rules(dir: &Path, role: &Path) -> std::io::Result<()> {
     let own = std::fs::read_to_string(role.join(RULES)).unwrap_or_default();
-    std::fs::write(dir.join(RULES), format!("{WORKER_RULES}\n# Your role ({})\n\n{own}", role.display()))
+    std::fs::write(dir.join(RULES), format!("{}\n# Your role ({})\n\n{own}", worker_rules(), role.display()))
 }
 
 /// What role directory `role` holds now: a hash of its rules and of every
