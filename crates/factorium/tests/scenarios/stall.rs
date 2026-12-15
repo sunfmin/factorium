@@ -11,7 +11,7 @@ use factorium::host::Proc;
 use factorium_domain::declared::Kind;
 use factorium_domain::heavy::{Ask, Asker, Entry, LineJob, Queue};
 use factorium_domain::issue::IssueRef;
-use factorium_domain::line::Stalls;
+use factorium_domain::line::{Landing, Line, Stalls};
 use factum::Uuid;
 use serde_json::Value;
 
@@ -601,4 +601,18 @@ fn a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept() {
     assert!(held.ends_with(", held: cpu: 99% busy"), "{held}");
     let unsaid = what("");
     assert!(!unsaid.contains("held:"), "{unsaid}");
+}
+
+/// An overdue promotion's finding says how long the queue's oldest has waited, not when it came.
+#[test]
+fn an_overdue_promotion_names_the_queues_oldest_and_how_long_it_has_waited() {
+    let waiting = Entry { queued_at: 17 * 60_000, ..gate("api", Kind::Fast, None) };
+    let queue = Queue { entries: vec![waiting], rules: "0.2.0".into(), ..Queue::default() };
+    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 90 * 60_000, drain: None };
+    let landed = Landing { number: 2, commit: "a".into(), at: 0 };
+    let mut found = Vec::new();
+    stalls.moves("web", &Line { unpromoted: vec![landed], ..Line::default() }, false, false, &[], &mut found);
+    let what = &found[0].what;
+    assert!(what.contains("web#2 landed 90 min ago and is not promoted"), "{what}");
+    assert!(what.ends_with(", queued 73 min ago"), "{what}");
 }
