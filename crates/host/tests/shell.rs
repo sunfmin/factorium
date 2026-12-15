@@ -76,6 +76,18 @@ fn alive_answers_for_live_processes_and_another_user_s_and_not_for_a_reaped_one(
     assert!(!alive(pid), "a reaped child is gone");
 }
 
+/// A file this process holds open is among the paths its user's processes hold.
+#[test]
+fn the_open_paths_hold_a_file_this_process_has_open() {
+    let path = std::env::temp_dir().join(format!("factorium-host-open-{}", std::process::id()));
+    let file = std::fs::File::create(&path).unwrap();
+    let open = factorium_host::procs::open_paths().expect("lsof answers in time");
+    let real = path.canonicalize().unwrap().to_string_lossy().into_owned();
+    assert!(open.contains(&real), "{real} among {} paths", open.len());
+    drop(file);
+    std::fs::remove_file(&path).unwrap();
+}
+
 #[test]
 fn a_program_run_within_a_limit_answers_in_time_or_is_ended_at_it() {
     use std::time::{Duration, Instant};

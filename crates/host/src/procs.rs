@@ -2,8 +2,11 @@
 //! for: the `FACTORIUM_WORKER` its environment holds.
 
 use std::process::Command;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+
+use crate::shell::{Programs, System};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Proc {
@@ -161,6 +164,26 @@ fn session_of(pid: u32) -> Option<u32> {
     // SAFETY: getsid reads the kernel's process table; no memory is shared.
     let sid = unsafe { libc::getsid(pid) };
     u32::try_from(sid).ok()
+}
+
+/// This process's user.
+#[allow(unsafe_code)]
+pub(crate) fn uid() -> u32 {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    unsafe { libc::getuid() }
+}
+
+/// How long `lsof` may list what this user's processes hold: 0.2 s on a quiet host, 60 s on a
+/// loaded one, waiting in the kernel (2026-12-15).
+const OPEN_WITHIN: Duration = Duration::from_secs(120);
+
+/// The paths this user's processes hold: each file and socket open, each working directory, as
+/// `lsof` lists them. `None` when it had not by [`OPEN_WITHIN`]; none on a host without `lsof`.
+pub fn open_paths() -> Option<Vec<String>> {
+    let uid = uid().to_string();
+    // lsof answers 1 when some file could not be read, its list of the rest printed all the same.
+    let said = System.run_within("lsof", &["-n", "-P", "-w", "-u", &uid, "-Fn"], OPEN_WITHIN)?;
+    Some(said.out.lines().filter_map(|l| l.strip_prefix('n')).map(String::from).collect())
 }
 
 /// Whether `pid` lives (a zombie not yet reaped counts): asked of the kernel

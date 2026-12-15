@@ -49,6 +49,8 @@ pub trait Host: Send + Sync {
     fn processes(&self) -> Vec<Proc>;
     /// Whether process `pid` is alive.
     fn alive(&self, pid: u32) -> bool;
+    /// The paths this user's processes hold open ([`procs::open_paths`]).
+    fn open_paths(&self) -> Option<Vec<String>>;
     /// The user's home, where harnesses keep their sessions and git its config.
     fn home(&self) -> std::path::PathBuf;
     /// The app's one clock.
@@ -127,6 +129,10 @@ impl Host for Machine {
 
     fn alive(&self, pid: u32) -> bool {
         procs::alive(pid)
+    }
+
+    fn open_paths(&self) -> Option<Vec<String>> {
+        procs::open_paths()
     }
 
     fn home(&self) -> std::path::PathBuf {

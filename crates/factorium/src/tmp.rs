@@ -51,7 +51,7 @@ impl Measure {
     pub(crate) fn end(self, host: &dyn Host, at: i64) -> Measured {
         let Measure { checkout, what, names } = self;
         let dir = host.tmp();
-        let (after, new) = factorium_host::tmp::new_since(&dir, &names);
+        let (after, new) = factorium_host::tmp::new_since(&dir, &names, || host.open_paths());
         let dir = dir.to_string_lossy().into_owned();
         Measured { dir, checkout, what, at, before: names.len() as u64, after, new }
     }

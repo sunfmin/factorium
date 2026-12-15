@@ -130,28 +130,23 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
         },
         async {
             // bizkernel's gate beside it makes `bk-gate.*`, naming neither its checkout nor its
-            // pid, and its Postgres (here this process) holds a file in it as web's gate ends.
+            // pid, and its Postgres holds a file in it as web's gate ends.
             let w = World::new();
             let entry = w.dir.join("tmp/bk-gate.hBMTJR");
             std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
-            let (made, hold) = (entry.clone(), w.dir.join("hold"));
-            let gate = format!("mkdir {} && {}", entry.display(), w.holds(&hold));
-            let postgres = std::thread::spawn(move || {
-                let from = Instant::now();
-                while !hold.join("started").exists() {
-                    assert!(from.elapsed() < STUCK, "the gate makes its entry");
-                    std::thread::sleep(crate::fixture::LOOK);
-                }
-                let open = std::fs::File::create(made.join("postmaster.pid")).unwrap();
-                std::fs::write(hold.join("release"), "").unwrap();
-                open
-            });
-            landed(&w, &gate).await;
-            let open = postgres.join().unwrap();
+            *w.host.open.lock().unwrap() = Some(vec![format!("{}/data/base/1/1259", entry.display())]);
+            landed(&w, &format!("mkdir {}", entry.display())).await;
+            assert!(entry.exists(), "it was there as the gate ended");
             assert!(filed(&w).await.is_empty(), "in use, it is not web's leftover: {:?}", filed(&w).await);
             assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
-            assert!(entry.exists(), "it was there as the gate ended");
-            drop(open);
+        },
+        async {
+            // The host cannot tell in time what is held: nothing is charged on a guess.
+            let w = World::new();
+            std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
+            *w.host.open.lock().unwrap() = None;
+            landed(&w, &format!("mkdir {}/web-test.Ab12Cd", w.dir.join("tmp").display())).await;
+            assert!(filed(&w).await.is_empty(), "unknown is not left: {:?}", filed(&w).await);
         },
     );
 }
