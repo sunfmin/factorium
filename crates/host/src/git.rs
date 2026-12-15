@@ -564,9 +564,10 @@ impl Git {
         Ok(changed.lines().chain(untracked.lines()).map(str::to_string).collect())
     }
 
-    /// The commits of `head` not in `base`.
-    pub fn ahead(&self, base: &str, head: &str) -> Result<u64, String> {
-        self.run(&["rev-list", "--count", &format!("{base}..{head}")])?.parse().map_err(|e| format!("{e}"))
+    /// How many commits of `head` are in none of `bases`.
+    pub fn ahead(&self, bases: &[&str], head: &str) -> Result<u64, String> {
+        let args = [&["rev-list", "--count", head, "--not"], bases].concat();
+        self.run(&args)?.parse().map_err(|e| format!("{e}"))
     }
 
     /// Origin's tags that look like versions, newest by version first, as

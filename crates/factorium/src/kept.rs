@@ -469,7 +469,7 @@ fn drop_nested(git: &Git, free: Vec<PathBuf>) -> Answer<()> {
 /// read is held; a worktree gone from disk holds only its branch's commits.
 /// Changes matching a glob pathspec in `regenerated` count as none.
 fn holds_own(git: &Git, path: &Path, branch: &str, tip: Option<&str>, regenerated: &[String]) -> bool {
-    let committed = tip.is_none_or(|tip| !matches!(git.ahead(tip, branch), Ok(0)));
+    let committed = tip.is_none_or(|tip| !matches!(git.ahead(&[tip], branch), Ok(0)));
     committed || path.exists() && git.at(path).dirty_besides(regenerated).unwrap_or(true)
 }
 
