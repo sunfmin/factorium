@@ -65,7 +65,7 @@ CONSTANTS
     Daemons,    \* the daemons that run at once (the code: one; two the lock rules out)
     MaxDones,   \* how often each worker runs `worker done`
     MaxDeaths,  \* how often a process dies or a tick fails
-    MaxLost,    \* how many pushes' answers are lost
+    MaxLost,    \* how many pushes' answers are lost, or cuts left to another host
     EndSplit,   \* the worker's end recorded before its issue's close, as two steps
     Regenerates, \* a merge may take records its gate regenerates from the copy below
     Outside,    \* either branch may move outside factorium, once
@@ -109,7 +109,7 @@ VARIABLES
     cutting,     \* cutting[d]: daemon d's cut in flight
     lock,        \* who holds the promotion lock ("": none)
     deaths,      \* processes that died, and ticks that failed
-    lost,        \* pushes whose answer was lost
+    lost,        \* pushes whose answer was lost, and cuts left to another host
     failing,     \* the daemon's tick failed on a refused command
     told,        \* of each red told, the gates below its layer as it left
     ends,        \* ends[w]: how often the code ended worker w landed
@@ -523,7 +523,20 @@ CutRead(d) ==
 
 \* Its steps, the tag and the install, in one heavy turn beside the ticks;
 \* recorded once (line.cut, CutMade): the promotions up to the base it read
-\* are cut, one made while it ran is owed its own.
+\* are cut, one made while it ran is owed its own. A base another cut tagged
+\* a version on, or past, takes no steps: that version is installed and
+\* recorded the same way. A version another host tagged, its formula not
+\* there yet, is left to it (line.leave, CutLeft): nothing is cut, what was
+\* owed still is, and a tick tries again. `lost` bounds how often, as
+\* doctor's finding past the formula bound does.
+CutLeave(d) ==
+    /\ cutting[d].pc = "read" /\ ~InTick(d)
+    /\ lost < MaxLost /\ lost' = lost + 1
+    /\ cutting' = [cutting EXCEPT ![d] = IdleC]
+    /\ uncut' = IF Bug = "left_cut" THEN <<>> ELSE uncut
+    /\ UNCHANGED <<outside, merging, proving, base, fast, slow, status, asks, dones, closed, unpromoted,
+                   promoted, red, cuts, stack, push, promotion, lock, deaths, failing, told, ends>>
+
 CutMake(d) ==
     /\ cutting[d].pc = "read" /\ ~InTick(d)
     /\ cutting' = [cutting EXCEPT ![d] = IdleC]
@@ -590,7 +603,7 @@ Daemon(d) ==
     \/ LandClose(d) \/ StackLanded(d) \/ StackStale(d) \/ StackRed(d) \/ TellRed(d)
     \/ LandSweep(d)
     \/ PromRead(d) \/ PromMerge(d) \/ PromGate(d) \/ PromMerging(d) \/ PromProving(d) \/ PromPush(d) \/ PromRecord(d)
-    \/ CutRead(d) \/ CutMake(d)
+    \/ CutRead(d) \/ CutMake(d) \/ CutLeave(d)
 
 \* `factorium promote`, once someone runs it: its steps to the end.
 Promoting(p) == PromMerge(p) \/ PromGate(p) \/ PromMerging(p) \/ PromProving(p) \/ PromPush(p) \/ PromRecord(p)
@@ -698,6 +711,7 @@ BrokenVariants == [
     red_untold     |-> "LandingMoves",       \* a red layer leaves the stack untold: gated again
     unswept        |-> "LandedCloses",       \* no tick closes an issue its landed worker holds
     cut_clears     |-> "PromotedCut",        \* a cut records every promotion cut, one made while it ran too
+    left_cut       |-> "PromotedCut",        \* a version left to another host counts as cut
     no_base_lease  |-> "OutsideKept",        \* the base pushed requiring no tip: a move outside is lost
     merge_ungated  |-> "ProvingOnlyGated",   \* a base merged onto the tip is pushed to proving, its fast gate unrecorded
     outside_alone  |-> "OutsideCut",         \* an outside move is promoted only once something lands

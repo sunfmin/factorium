@@ -939,7 +939,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "8d1731f6145fef494ef1110563bbde4014e7de35"
+commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -980,6 +980,8 @@ covers = [
   { action = "CutMake", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base, App::cut_ran, App::cut_finished, App::cut_recorded" },
   { action = "CutMake", file = "crates/factorium/src/line/moves.rs", function = "Ticket::step (Stage::Cut, Stage::Gating, Stage::Finishing), Flight::drive (a record kept on a store failure)" },
   { action = "CutMake", file = "crates/domain/src/line.rs", function = "RecordCut" },
+  { action = "CutLeave", file = "crates/factorium/src/line/cut.rs", function = "App::cut_left, App::left_lately" },
+  { action = "CutLeave", file = "crates/domain/src/line.rs", function = "LeaveCut" },
   { action = "Die", file = "crates/factorium/src/daemon/process.rs", function = "App::run, App::daemon_start (clear_stacks)" },
   { action = "Die", file = "crates/factorium/src/line/stack.rs", function = "App::clear_stacks" },
   { action = "Fail", file = "crates/factorium/src/daemon.rs", function = "App::tick" },
