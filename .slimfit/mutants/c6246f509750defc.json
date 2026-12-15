@@ -1,0 +1,22 @@
+{
+  "tree": "7b6671108aa2de60dbbbfe6d4556903ab49bdb5f+d1fba762150c532c",
+  "picker": "grok:01a279ef-0696-75f0-90c8-4fedd1b0d6e2:grok-4.7-build",
+  "author": "claude-code:12a3bf4b-819b-5a97-a0f8-be614a5fd666:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/life.rs:449:42: delete ! in worker_brief",
+        "why": "Deleting ! only swaps the mutants_target warning between a mutants issue and any other, and that branch runs only when held_at is set, which the ahead, cap, and flag tests leave unset.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/idle.rs:126:29: replace && with || in filed",
+        "why": "A non-empty, non-owed task list stays idle under ||, and a mutants issue is already scheduled by starts_ahead, so the flip shows up only for an empty task list under the tasks window.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 50
+}
