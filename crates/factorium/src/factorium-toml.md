@@ -50,12 +50,12 @@ Which of them a check belongs in follows from its time, measured under load: in 
 
 ## `[cut]`
 
-How a version is made from the base; without this table the repo is never cut. Versions are origin's tags: the highest `v<major>.<minor>.<patch>` with its patch number plus one, `v0.1.0` first; for a new minor or major, push its tag by hand, and the next cut goes on from it. Once every step passes, factorium tags the commit the steps leave checked out and pushes the tag, so a step that writes the version into a file commits it, and no step needs to tag; a step that does push the version's tag must put it on that same commit, or the cut fails.
+How a version is made from the base; without this table the repo is never cut. Versions are origin's tags: the highest `v<major>.<minor>.<patch>` with its patch number plus one, `v0.1.0` first; for a new minor or major, push its tag by hand, and the next cut goes on from it. Once every step passes, factorium tags the commit the steps leave checked out and pushes the tag, so a step that writes the version into a file commits it, and no step needs to tag; a step that does push the version's tag must put it on that same commit, or the cut fails. A base the highest tag is already on, or past (another cut's), is not cut again as an older version: its cut runs no step and finishes that version, its tag and its install.
 
 A checkout whose root `Cargo.toml` pins another checkout by git `rev` is filed one issue to move the pin when it falls behind: to that one's latest cut where it declares `[cut]` (nothing before its first), else to its base's tip. So with a `[cut]`, a library's landings reach its dependents only once they are cut.
 
 - `steps` (a list of commands, required): run in order, the version (`v0.1.1`) in the environment as `FACTORIUM_VERSION`. The first red one fails the cut.
-- `formula` (a string, none by default): the Homebrew formula the steps publish, as `brew` names it (`me/tap/web`), installed or upgraded on this host to the version once it is tagged. Without it (an app, a library) the cut ends at the tag, and nothing is installed. Once it is installed, factorium runs `rolesmith source update && rolesmith sync --global`, so the tap's agent tools reach this host's global agent file.
+- `formula` (a string, none by default): the Homebrew formula the steps publish, as `brew` names it (`me/tap/web`), installed or upgraded on this host to the version once it is tagged. An install that finds a newer version of it in its place (another cut's, installed first) is superseded: the cut is made, its answer names that version as `superseded`, and it is no failure. Without it (an app, a library) the cut ends at the tag, and nothing is installed. Once it is installed, factorium runs `rolesmith source update && rolesmith sync --global`, so the tap's agent tools reach this host's global agent file.
 - `limit` (seconds, {const:SLOW_LIMIT} by default): the limit of each step.
 
 ## `[idle]`
