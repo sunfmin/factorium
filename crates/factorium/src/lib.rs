@@ -318,7 +318,8 @@ struct Memory {
     /// The linked binary not swapped to, as its proof failed, or none, and the version linked;
     /// for the tick to record.
     refusal: Option<factorium_domain::daemon::Swap>,
-    /// The linked binary (canonical) whose swap is held, and since when (ms) ([`swap`]).
+    /// The newest linked binary proven (canonical), its swap held, and since when a swap to it or
+    /// to one linked before it is (ms) ([`swap`]).
     held_swap: Option<(PathBuf, i64)>,
     /// Whether that swap was held past `swap_hold_max`: no new work a restart waits for starts.
     draining: bool,
