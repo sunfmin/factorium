@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 28707,
-      "test_lines": 31834,
+      "prod_lines": 28718,
+      "test_lines": 31850,
       "tests": 1011,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17949,
+      "covered_lines": 17957,
       "uncovered_lines": 107
     }
   },
@@ -884,21 +884,9 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::bump::a_pin_of_a_checkout_that_cuts_is_bumped_to_its_latest_cut_alone",
-      "hash": "91419f88f2715923",
-      "reason": "A dependent waits for a tag and an old open bump to close, then targets the cut commit and ignores later uncut promotions. Manual cuts check authorship without a dependent."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::bump::a_pass_reads_each_checkouts_origin_at_most_once_however_many_pin",
       "hash": "9e1e7e9e4d4a8fe7",
       "reason": "Four unrelated pins and a trace of one quiet pass bound origin reads by checkout count. A two-checkout bump cannot expose pairwise growth."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::bump::a_pin_behind_its_checkouts_base_gets_one_bump_issue",
-      "hash": "571b43f5d14cfe0b",
-      "reason": "The base ancestry test suppresses diverged pins and keeps one issue on further advances. Flux compares installed revisions and retargets the issue."
     },
     {
       "suite": "rust",
@@ -1763,8 +1751,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 304,
-      "test_seconds": 816.355
+      "uncovered_lines": 303,
+      "test_seconds": 738.474
     }
   }
 }
