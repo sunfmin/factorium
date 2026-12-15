@@ -1,0 +1,37 @@
+{
+  "tip": "3d312c1648c096f0735b6c56398caedcdf8c39b6",
+  "from": "e0d22fe972f43ed3e30a06011cbf6c63daebde5a",
+  "pool": 47,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/memguard.rs:154:13: replace += with -= in finding",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/memguard.rs:103:30: replace * with +",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/memguard.rs:112:42: replace - with + in run",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:38:9: replace App::diagnose_since -> Answer<Option<Value>> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/domain/src/memguard.rs:118:70: replace + with - in doublings",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/memguard.rs:153:14: replace > with < in finding",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/memguard.rs:159:45: replace - with / in finding",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
