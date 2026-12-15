@@ -1,0 +1,45 @@
+{
+  "tree": "7230dcc7f5ccc20c780a03410c2bf160e41ff3fc+d1fba762150c532c",
+  "picker": "agy:2af30b7a-41f1-4ac6-9808-90b36bf63947:gemini-4-neon-high",
+  "author": "claude-code:febdfd71-c761-5670-b224-624b938ada61:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/swap.rs:198:9: replace crate::App::prune with ()",
+        "why": "Skipping old-proof pruning during swap leaves stale proof files behind without changing swap outcomes or findings checked by the rewritten multi-version swap tests.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:147:9: replace Work::holds_restart -> bool with true",
+        "why": "Treating every beside task as holding a restart may go unnoticed unless a test verifies that non-holding work (such as a fetch) does not block a ready swap.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:186:9: replace Work::dir -> Option<&Path> with None",
+        "why": "Hiding an active beside task's working directory only fails if a test checks workdir/leftover cleanup while beside work is still in flight.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:222:5: replace terminal_group -> Option<String> with None",
+        "why": "Returning no terminal group can survive under headless test hosts unless a test explicitly sets and asserts a non-empty terminal group.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:121:5: replace placed_as -> bool with true",
+        "why": "Always reporting a workdir as already placed skips the mismatch branch, which tests starting from fresh directories may never exercise.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/beside.rs:699: a_swap_held_by_a_landing_starts_its_clock_again_when_the_link_changes"
+    ]
+  },
+  "added_lines": 222
+}
