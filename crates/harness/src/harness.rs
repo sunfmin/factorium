@@ -153,6 +153,8 @@ mod claude_code;
 mod codex;
 mod dsh;
 mod grok;
+#[cfg(target_os = "macos")]
+mod keychain;
 mod kimi;
 mod pi;
 mod seen;

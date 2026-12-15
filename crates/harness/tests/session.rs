@@ -23,6 +23,53 @@ fn scratch(name: &str) -> std::path::PathBuf {
     dir
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_session_never_configures_the_host_s_keychain_through_a_link() {
+    let root = scratch("linked-keychain");
+    let user = root.join("user");
+    std::fs::create_dir_all(user.join("Library/Keychains")).unwrap();
+    let alias = root.join("alias");
+    std::os::unix::fs::symlink(&user, &alias).unwrap();
+    assert!(Harness::Agy.prepare_keychain(&user, &alias).is_err());
+    for link in [
+        "Library/Keychains",
+        "Library/Preferences",
+        "Library/Preferences/com.apple.security.plist",
+        "Library/Keychains/login.keychain-db",
+    ] {
+        let home = root.join(std::path::Path::new(link).file_name().unwrap());
+        let at = home.join(link);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(user.join(link), &at).unwrap();
+        assert!(Harness::Agy.prepare_keychain(&user, &home).is_err(), "{link}");
+    }
+    assert!(!user.join("Library/Preferences").exists());
+    assert!(!user.join("Library/Keychains/login.keychain-db").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_keychain_that_stays_locked_stops_the_start() {
+    let root = scratch("locked-keychain");
+    let home = root.join("kept");
+    let dir = home.join("Library/Keychains");
+    std::fs::create_dir_all(&dir).unwrap();
+    for args in [&["create-keychain", "-p", "test"][..], &["lock-keychain"]] {
+        let out = std::process::Command::new("/usr/bin/security")
+            .env("HOME", &home)
+            .args(args)
+            .arg(dir.join("login.keychain-db"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    let why = Harness::Agy.prepare_keychain(&root, &home).unwrap_err().to_string();
+    assert!(why.contains("unlock-keychain"), "{why}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Kimi Code's index names each worktree's session: the stand-in replaces
 /// this worktree's line and keeps the others, a line that is not JSON too,
 /// and its turn is read back through it.
