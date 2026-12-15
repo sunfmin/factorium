@@ -287,6 +287,7 @@ impl App {
         let lines = self.asking_once(self.lines(&checkouts, &mut live, &settings)).await?;
         (t.landed, t.lines, t.fetched, t.moves) = (lines.landed, lines.lines, lines.fetched, lines.moves);
         t.failed = lines.failed;
+        self.note_gate_lacks(&checkouts).await?;
         steps.begin("bumps", self.now());
         t.bumped = self.bumps(&checkouts).await?;
         steps.begin("reading the host", self.now());

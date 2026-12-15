@@ -62,8 +62,9 @@ impl Gated {
 
 impl App {
     /// Runs what `gating` runs of `checkout` on `at` in `here`, unless that tree's `kind` gate
-    /// is green already, and answers it; or, [`At::Beside`], not its turn yet (ask again next
-    /// tick), or started beside the ticks.
+    /// is green already, and answers it; or, [`At::Beside`], not its turn yet or the host lacks
+    /// what it needs (ask again next tick), or started beside the ticks. By hand, a host that
+    /// lacks what it needs is refused, `host_lacks`.
     pub(crate) async fn gate(
         &self,
         checkout: &str,
@@ -90,6 +91,11 @@ impl App {
         if let Err(m) = settings.slots(&holds) {
             let ran = Ran::failed(format!("factorium.toml's [gate] resources: {m}"));
             return Ok(Took::Ran(Gated { green: false, tree, recorded: false, ran: Some(ran), ..Gated::default() }));
+        }
+        // What it needs of the host: lacking, no gate runs and nothing is red.
+        let by_hand = !matches!(at, At::Beside { .. });
+        if !self.gate_needs_met(checkout, &tree, &here.dir, &gate.needs, by_hand).await? {
+            return Ok(Took::Waits);
         }
         let steps = [cmd];
         let (gate, checkout_) = (heavy::LineJob::Gate(kind), checkout.to_string());

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::BTreeMap;
 
-use crate::needs::Lacking;
+use crate::needs::{GateLack, Lacking};
 use crate::settings::{Setting, Settings, Time};
 use crate::watch::Found;
 use crate::{command, id};
@@ -219,7 +219,13 @@ pub struct Daemon {
     /// failed; `None`: it worked, or none ran.
     #[serde(default)]
     pub global_sync: Option<String>,
+    /// What this host lacks of what each checkout's gate needs, while a gate waits for it.
+    #[serde(default)]
+    pub gate_lacks: GateLacks,
 }
+
+/// What this host lacks of each checkout's `[gate.needs]`, by its name.
+pub type GateLacks = BTreeMap<String, Vec<GateLack>>;
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
@@ -252,6 +258,8 @@ pub enum DaemonEvent {
     CheckoutsFailed(Vec<Failed>),
     /// A `rolesmith sync --global` ended otherwise than the last: why it failed, or `None`.
     GlobalSynced(Option<String>),
+    /// What the checkouts' gates wait for the host to have changed: all of it now.
+    GateNeedsChecked(GateLacks),
 }
 
 pub struct Daemons;
@@ -283,6 +291,7 @@ impl Aggregate for Daemons {
             DaemonEvent::RoleChecked(RoleChecked { dir, lacking: None }) => _ = s.roles.remove(&dir),
             DaemonEvent::CheckoutsFailed(failed) => s.failed = failed,
             DaemonEvent::GlobalSynced(why) => s.global_sync = why,
+            DaemonEvent::GateNeedsChecked(lacks) => s.gate_lacks = lacks,
         }
     }
 }
@@ -390,6 +399,11 @@ command!(NoteRole, "daemon.role", Daemons, RoleChecked, |_p| daemon_id(), |s, p,
     crate::only(changed, DaemonEvent::RoleChecked(p.clone()))
 });
 
+// What the checks of the gates' needs found, of every checkout: kept only when it changed.
+command!(NoteGateLacks, "daemon.gate_lacks", Daemons, GateLacks, |_p| daemon_id(), |s, p, _now| {
+    crate::only(*p != s.gate_lacks, DaemonEvent::GateNeedsChecked(p.clone()))
+});
+
 /// What the daemon's own files say of it, as the process edge reads them:
 /// the live pid its pid file names, whether its lock is held, and when it
 /// last ticked (ms on its clock).
@@ -441,7 +455,7 @@ pub struct Seen {
 
 impl Seen {
     /// Doctor's findings of the daemon: what it could not find at start, a role
-    /// it lacks, its failing or slow ticks, each checkout it cannot carry on, a
+    /// it lacks, a gate's need this host lacks, its failing or slow ticks, each checkout it cannot carry on, a
     /// rollback, a swap refused, its zombies, an upgrade failed, a global sync failed.
     pub fn findings(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
         let d = &self.kept;
@@ -469,6 +483,7 @@ impl Seen {
                 ),
             ));
         }
+        f.extend(d.gate_lacks.iter().flat_map(|(checkout, lacks)| lacks.iter().map(|l| l.found(checkout))));
         if let Some(failing) = &d.failing
             && failing.ticks >= s.get(Setting::TickFailuresMax)
         {

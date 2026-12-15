@@ -14,6 +14,9 @@ resources = ["web-mac"]
 [gate.left_out]
 truefit = "no real system to tie to yet"
 
+[gate.needs]
+ffmpeg = "ffmpeg -hide_banner -filters | grep -q ' drawtext ' || { echo 'brew install ffmpeg-full' >&2; exit 1; }"
+
 [cut]
 steps = ["./release.sh $FACTORIUM_VERSION"]
 formula = "me/tap/web"
@@ -47,6 +50,7 @@ Which of them a check belongs in follows from its time, measured under load: in 
 - `regenerated` (a list of paths, none by default): the records the gate itself rewrites (a baseline, a generated file), each a git glob from the root: `*` stays within a directory, `**/` crosses them. It may match nothing yet. A landing whose only conflicts are in them is not red: it takes proving's copy of each, with the branch's entries in any top-level JSON array whose key starts with `kept` added, and lands them as its gate left them. Name no file written by hand: the branch's side of it would be lost.
 - `resources` (a list of names, none by default): the host's named resources each gate holds besides the host itself, such as a device one run uses at a time. Each is declared on the host first (`factorium settings --resource <name> --slots <n>`); a gate naming one the host lacks is red.
 - `left_out` (a table, `[gate.left_out]`, empty by default): each fit whose config is at the root and that the gate leaves out on purpose, `<fit> = "<why>"`, the fit one of {const:FITS}. A fit configured, not called by the gate and not here is a finding of `factorium doctor`; a gate that makes truefit's older `truefit contract` and not `truefit check` calls it, and doctor names that quietly (`factorium checkout show --help`).
+- `needs` (a table, `[gate.needs]`, empty by default): what the gate needs of the host that its tree does not bring (a program, a version of it, a licence), `<name> = "<check>"`, the check a command that exits 0 where the host has it and otherwise says how to fix it: its last {const:SAID_LINES} lines are what `factorium doctor` shows. Before each gate, landing's or promotion's, every check runs at the root of the gate's tree, outside the heavy queue, so make it take seconds: past {const:CHECK_LIMIT_S} s it is ended and has failed. One that fails is the host's lack, not a red: the gate is not run, its landing or promotion waits, doctor names it with what the check said (`need:<checkout>:<name>`, a finding for the watch), and it is checked again about every {const:RECHECK_S} s until it passes, when the gate starts. Run by hand (`factorium worker gate`, `factorium promote`) the gate is refused instead, `host_lacks`. A device one run uses at a time is one of `resources`, not a need. `[cut]` and `[idle]` check none of them.
 
 ## `[cut]`
 

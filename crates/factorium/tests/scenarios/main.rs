@@ -46,6 +46,7 @@ mod feishu_follows;
 mod finish;
 mod fits;
 mod fixtures;
+mod gate_needs;
 mod global_sync;
 mod goal;
 mod harnesses;
