@@ -641,3 +641,24 @@ async fn a_waiting_worker_s_done_is_refused_and_the_watch_s_next_look_rounds_it(
     w.tick().await;
     assert_eq!(w.app.watch_next().await.unwrap()["episodes"], json!({}));
 }
+
+/// An episode follows its finding's word: quiet, it starts no round; loud, it is due one at the
+/// next look; hushed before that round could start, it is due none.
+#[test]
+fn an_episode_whose_finding_turns_loud_is_due_its_round_at_the_next_look() {
+    use factorium_domain::watch::{Found, Look, LookNow, Watch, Watches};
+    use factum::{Aggregate, By, Command, Instant};
+    let look = |s: &mut Watch, at: i64, quiet: bool, ready: bool| {
+        let found = Found { quiet, ..Found::new("daemon:swap-held:2".into(), "held".into(), "wait") };
+        let p = Look { found: vec![found], bound: 1_000, again: 0, rounds_max: 3, ready };
+        let events = LookNow::decide(s, &p, &By::Principal("test".into()), Instant(at)).unwrap().events;
+        events.into_iter().for_each(|e| Watches::evolve(s, e));
+        s.round.as_ref().map(|r| r.n)
+    };
+    let mut s = Watch::default();
+    assert_eq!([look(&mut s, 1, true, true), look(&mut s, 2, true, true)], [None, None], "quiet");
+    assert_eq!(look(&mut s, 3, false, true), None, "loud from this look on");
+    let mut hushed = s.clone();
+    assert_eq!(look(&mut s, 4, false, true), Some(1));
+    assert_eq!([look(&mut hushed, 4, true, false), look(&mut hushed, 5, true, true)], [None, None], "hushed");
+}
