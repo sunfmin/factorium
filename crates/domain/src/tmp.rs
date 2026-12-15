@@ -1,10 +1,10 @@
 //! What a gate, a landing's gate or idle work leaves in the host's shared
 //! temporary directory (`/private/tmp` on macOS): the run user's entries
 //! there are read as the run starts and as it ends, and the new ones still
-//! there that a name ties to the run's checkout ([`of`]) are what it left,
-//! told by their names' prefixes, but the reports `sample` and `spindump`
-//! write there, any session's, an entry whose name carries the pid of a
-//! process still running (another run in progress: the run's own have ended
+//! there, made at or after its start, that a name ties to the run's checkout
+//! ([`of`]) are what it left, told by their names' prefixes, but the reports
+//! `sample` and `spindump` write there, any session's, an entry whose name carries the
+//! pid of a process still running (another run in progress: the run's own have ended
 //! as it ends), and one a live process of another run holds, which the host
 //! leaves out as it reads (where it cannot tell, the run is not judged: it
 //! is charged with nothing, and a finding says why). Each is recorded

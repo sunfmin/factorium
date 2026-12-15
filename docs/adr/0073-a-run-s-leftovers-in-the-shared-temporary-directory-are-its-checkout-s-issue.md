@@ -16,8 +16,9 @@ measured on the host that day.
 
 - Each gate, landing gate and idle step the heavy queue runs is measured: the
   run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps
-  start, their names only, and as it ends; the new ones still there, each sized
-  with everything under it, are what it left, grouped by their names' prefixes.
+  start, their names only, and as it ends; the new ones still there, made at or
+  after its start, each sized with everything under it, are what it left, grouped
+  by their names' prefixes.
 - A new entry is charged to a run only when its name ties it to the run's
   checkout: the checkout's name with a `-`, `.` or `_` after it, the longest
   listed name that fits, or a prefix the checkout declares (`tmp_prefixes` in its
@@ -45,8 +46,7 @@ measured on the host that day.
   `bk-72pg.*`, a Postgres running in it. So an entry held as the run ends (it,
   or a file under it, open or a working directory, as `lsof` lists them) by a
   process that ran before the run started, or descends from one that did, is
-  not the run's. A daemon the run left behind descends from none, its parent
-  gone: what it holds stays the run's.
+  not the run's. What a daemon the run left behind holds stays the run's.
 - Where `lsof` does not answer, unknown is not "nobody": nothing is charged,
   and a finding, `tmp:unjudged:<checkout>`, says why.
 - What another session of the same checkout left, or uses without holding it at

@@ -1,4 +1,5 @@
-//! Who holds the entries of a shared temporary directory, as the real `lsof` lists them.
+//! What a run left in a shared temporary directory, and who holds its entries, as the real
+//! `lsof` lists them.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -60,4 +61,22 @@ fn holders_lsof_does_not_tell_are_unknown_never_none() {
     let listed = Said { ok: false, out: "p7\nfcwd\nn/\n".into(), err: String::new() };
     assert_eq!(tmp::holders(&Lsof(Some(listed)), &dir), Ok(Vec::new()));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_entry_made_before_the_run_is_not_its_even_when_the_start_listing_lacks_it() {
+    let (dir, aside) = (dir("born"), dir("born-aside"));
+    std::fs::create_dir(aside.join("s-nSZJvQJf")).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    let start = tmp::Before::read(&dir);
+    // Moved in, it keeps its birth time, and the start's names lack it.
+    std::fs::rename(aside.join("s-nSZJvQJf"), dir.join("s-nSZJvQJf")).unwrap();
+    std::fs::create_dir(dir.join("web-test.Ab12Cd")).unwrap();
+
+    let since = start.since(&Machine::new(dir.clone()), &dir);
+    let names: Vec<&str> = since.new.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!((since.count, names), (2, vec!["web-test.Ab12Cd"]), "the older entry is not the run's");
+    for dir in [dir, aside] {
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

@@ -163,7 +163,7 @@ pub enum Top {
     ///
     /// ## What a run leaves in the shared temporary directory
     ///
-    /// factorium measures landing gates, promotion gates and idle runs, including runs of the `tasks` line alone. It compares the run user's entries in `/private/tmp` (`/tmp` off macOS) at the start and end of each run. It groups the run's new entries still there at the end by prefix (`web-test.Ab12Cd` is `web-test.*`).
+    /// factorium measures landing gates, promotion gates and idle runs, including runs of the `tasks` line alone. It compares the run user's entries in `/private/tmp` (`/tmp` off macOS) at the start and end of each run. An entry made before the run started (by its birth time, else its ctime) is never new, even if the start's listing missed it. It groups the run's new entries still there at the end by prefix (`web-test.Ab12Cd` is `web-test.*`).
     ///
     /// A gate that reuses a recorded green has no run to measure. Cuts, `worker gate` and `worker exclusive` are never measured for leftovers, even when they run. To verify cleanup yourself, compare snapshots of the directory before and after the command.
     ///

@@ -1,13 +1,15 @@
 //! The run user's entries in the host's shared temporary directory, read
 //! for what a run leaves there ([`factorium_domain::tmp`]): their names as
-//! a run starts, cheap; and, as it ends, the size of each new one, everything
-//! under it, links not followed. An entry of another user is not this host
-//! user's runs' to answer for, nor is one another run still uses. A
-//! directory that cannot be read reads empty.
+//! a run starts, cheap, with the time it started; and, as it ends, the size
+//! of each new one, everything under it, links not followed. An entry made
+//! before the start is not new, whatever the names say: a listing that missed
+//! it, cut short by a read error, cannot blame the run for it. An entry of
+//! another user is not this host user's runs' to answer for, nor is one
+//! another run still uses. A directory that cannot be read reads empty.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use factorium_domain::tmp::Entry;
 
@@ -33,13 +35,16 @@ pub struct Since {
 
 /// The directory and the host's processes as a run starts.
 pub struct Before {
+    at: SystemTime,
     names: BTreeSet<String>,
     running: HashSet<u32>,
 }
 
 impl Before {
     pub fn read(dir: &Path) -> Before {
-        Before { names: mine(dir).map(|(name, _)| name).collect(), running: procs::parents().into_keys().collect() }
+        let at = SystemTime::now();
+        let names = mine(dir).map(|(name, ..)| name).collect();
+        Before { at, names, running: procs::parents().into_keys().collect() }
     }
 
     /// How many entries the run user had.
@@ -47,24 +52,26 @@ impl Before {
         self.names.len() as u64
     }
 
-    /// As the run ends: the run user's entries in `host`'s directory since the run started.
+    /// As the run ends: the run user's entries in `host`'s directory since the run started, made at
+    /// or after its start and not in its names.
     pub fn since(&self, host: &dyn Host, dir: &Path) -> Since {
         let all: Vec<_> = mine(dir).collect();
         let count = all.len() as u64;
-        let mut new: Vec<_> = all.into_iter().filter(|(name, _)| !self.names.contains(name)).collect();
+        let mut new: Vec<_> =
+            all.into_iter().filter(|(name, _, made)| *made >= self.at && !self.names.contains(name)).collect();
         let mut unjudged = None;
         if !new.is_empty() {
             match host.holders(dir) {
                 Ok(holders) => {
                     let held = self.held_by_others(holders);
-                    new.retain(|(name, _)| !held.contains(name));
+                    new.retain(|(name, ..)| !held.contains(name));
                 }
                 Err(why) => unjudged = Some(why),
             }
             // One removed while the holders were read was not left.
-            new.retain(|(_, path)| path.symlink_metadata().is_ok());
+            new.retain(|(_, path, _)| path.symlink_metadata().is_ok());
         }
-        let new = new.into_iter().map(|(name, path)| Entry { bytes: size(&path), name }).collect();
+        let new = new.into_iter().map(|(name, path, _)| Entry { bytes: size(&path), name }).collect();
         Since { count, new, unjudged }
     }
 
@@ -110,12 +117,20 @@ pub fn holders(programs: &dyn Programs, dir: &Path) -> Holders {
     Ok(held)
 }
 
-/// The run user's entries of `dir`: each name and path.
-fn mine(dir: &Path) -> impl Iterator<Item = (String, std::path::PathBuf)> {
+/// The run user's entries of `dir`: each name, path and when it was made.
+fn mine(dir: &Path) -> impl Iterator<Item = (String, std::path::PathBuf, SystemTime)> {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    entries
-        .filter(|e| e.metadata().is_ok_and(|m| owned(&m)))
-        .map(|e| (e.file_name().to_string_lossy().into(), e.path()))
+    entries.filter_map(|e| {
+        let m = e.metadata().ok().filter(owned)?;
+        Some((e.file_name().to_string_lossy().into(), e.path(), made(&m)))
+    })
+}
+
+/// When the entry of `m` was made: its birth time, or where the file system keeps none, its ctime.
+fn made(m: &std::fs::Metadata) -> SystemTime {
+    use std::os::unix::fs::MetadataExt;
+    let ctime = || Duration::new(m.ctime().max(0) as u64, m.ctime_nsec().clamp(0, 999_999_999) as u32);
+    m.created().unwrap_or_else(|_| SystemTime::UNIX_EPOCH + ctime())
 }
 
 fn owned(m: &std::fs::Metadata) -> bool {
