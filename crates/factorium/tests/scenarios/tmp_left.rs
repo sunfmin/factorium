@@ -131,6 +131,46 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
     );
 }
 
+/// A worker's script beside a gate of its own checkout copied the gate's naming: its scratch
+/// directory, a Postgres running in it, was charged to the gate, and removed by its own trap later.
+#[tokio::test]
+async fn an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_one_its_own_daemon_holds_is() {
+    at_once!(
+        async {
+            let w = World::new();
+            std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
+            let dir = w.dir.display();
+            // Another worker's command, running before the gate: once the gate runs it makes its
+            // entry and works in it, and the gate ends only then.
+            let [runs, gate, other] = ["runs", "gate", "other"].map(|d| w.dir.join(d));
+            let script = format!(
+                "({}) && cd $(mktemp -d {dir}/tmp/web-test.XXXXXX) && touch {}/release && {}",
+                w.holds(&runs),
+                gate.display(),
+                w.holds(&other)
+            );
+            let mut command = std::process::Command::new("sh").args(["-c", &script]).spawn().unwrap();
+            landed(&w, &format!("touch {}/release; {}", runs.display(), w.holds(&gate))).await;
+            assert_eq!(std::fs::read_dir(w.dir.join("tmp")).unwrap().count(), 1, "the entry is still there");
+            assert!(command.try_wait().unwrap().is_none(), "and the command that made it still runs");
+            assert!(filed(&w).await.is_empty(), "the gate left nothing: {:?}", filed(&w).await);
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+            std::fs::write(other.join("release"), "").unwrap();
+            command.wait().unwrap();
+        },
+        async {
+            let w = World::new();
+            std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
+            let dir = w.dir.display();
+            let daemon = w.dir.join("daemon");
+            let held = w.holds(&daemon);
+            landed(&w, &format!("cd $(mktemp -d {dir}/tmp/web-test.XXXXXX) && {{ ({held}) > log 2>&1 & }}")).await;
+            crate::fixture::until_file(&daemon.join("started")).await;
+            assert_eq!(filed(&w).await.len(), 1, "what the gate's own daemon holds is the gate's");
+        },
+    );
+}
+
 /// How long a run's read of the directory is held at most: a tick that took as long waited for it.
 const HELD: Duration = Duration::from_secs(10);
 
