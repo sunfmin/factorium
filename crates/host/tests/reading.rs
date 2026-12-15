@@ -1,4 +1,4 @@
-//! The CPU's ticks, as the host's reading takes its busy share from them.
+//! The host's CPU ticks and shared temporary directory.
 
 use std::time::{Duration, Instant};
 
@@ -35,4 +35,17 @@ fn the_shared_temporary_directory_is_the_hosts() {
     let tmp = factorium_host::Machine::new(std::env::temp_dir()).tmp();
     let want = if cfg!(target_os = "macos") { "/private/tmp" } else { "/tmp" };
     assert_eq!(tmp, std::path::Path::new(want));
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn the_directory_count_excludes_other_users_entries() {
+    use std::os::unix::fs::MetadataExt;
+
+    // A system directory gives an unprivileged run other users' entries without chown.
+    let dir = std::path::Path::new("/bin");
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let mine = std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.metadata().unwrap().uid() == uid).count();
+    assert_eq!(factorium_host::tmp::Before::read(dir).count(), mine as u64);
 }
