@@ -9,11 +9,11 @@
 # from origin when it ends by itself, after the run it left without a runner is
 # cancelled, and a tag origin already had on HEAD stays. Ended by TERM, it
 # leaves the tag and its run, or neither.
-# `release-test.sh lost` checks only the lost run's dispatch again, and
-# `release-test.sh term` only TERM (cargo's tests in
-# crates/factorium/tests/scenarios/release.rs).
+# `release-test.sh lost` checks only the lost run's dispatch again, `term` only
+# TERM, and `building` only a run being built as the limit passes (cargo's tests
+# in crates/factorium/tests/scenarios/release.rs).
 set -eu
-case "${1-}" in "" | lost | term) ;; *) echo "release-test: no case '$1'" >&2; exit 2 ;; esac
+case "${1-}" in "" | lost | term | building) ;; *) echo "release-test: no case '$1'" >&2; exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
@@ -223,6 +223,16 @@ term() {
     done
 }
 
+# Two lost runs and a green one are within the limit; and a run that has a
+# runner as the limit passes is waited for, not cancelled.
+building() {
+    run_cut "lost lost ok" || fail "two lost runs, then a green one, fail the cut"
+    run_cut "lost lost slow" || fail "a run being built as the limit passes fails the cut"
+    [ $(($(cat "$t/gh.clock") - 1000)) -gt 3000 ] || fail "the slow run ended before the limit: it proves nothing"
+    called 3 '^workflow run' "dispatches of two lost runs and a slow one"
+    called 0 '^cancel' "cancels of a run being built"
+}
+
 export FAKE_GH="$t/gh" FAKE_ORIGIN="$t/origin.git"
 echo 0 >"$t/gh.n"
 if [ -n "${1-}" ]; then
@@ -264,14 +274,7 @@ done
 
 lost
 term
-
-# Two lost runs and a green one are within the limit; and a run that has a
-# runner as the limit passes is waited for, not cancelled.
-run_cut "lost lost ok" || fail "two lost runs, then a green one, fail the cut"
-run_cut "lost lost slow" || fail "a run being built as the limit passes fails the cut"
-[ $(($(cat "$t/gh.clock") - 1000)) -gt 3000 ] || fail "the slow run ended before the limit: it proves nothing"
-called 3 '^workflow run' "dispatches of two lost runs and a slow one"
-called 0 '^cancel' "cancels of a run being built"
+building
 
 # Runs never given a runner: the cut gives up inside [cut]'s limit, names the
 # lost ones, and cancels the one still queued before the tag goes.

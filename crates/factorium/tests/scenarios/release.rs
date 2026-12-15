@@ -80,6 +80,13 @@ fn a_cut_s_wait_ended_by_term_leaves_its_tag_and_its_run_or_neither() {
     release_test("term");
 }
 
+/// ADR 0004: the wait's bound is on a runner: a run that has one as it passes is
+/// waited for, and the cut is made.
+#[test]
+fn a_run_being_built_as_the_wait_for_a_runner_is_up_is_not_cancelled() {
+    release_test("building");
+}
+
 /// factorium holds no signing secret and no release workflow, and signs
 /// nothing: the tap's `release` workflow signs and notarizes (docs/adr/0004).
 /// No packaging script nor workflow of this repo calls a signing or
