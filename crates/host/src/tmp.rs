@@ -11,12 +11,25 @@ use std::time::Duration;
 
 use factorium_domain::tmp::Entry;
 
-use crate::procs;
-use crate::shell::{Programs, System};
+use crate::shell::Programs;
+use crate::{Host, procs};
 
 /// How long `lsof` may take to list the run user's open files: 1 s on a host of 1,600
 /// processes, 60 s on a loaded one (2026-12-15).
 const LSOF_LIMIT: Duration = Duration::from_secs(120);
+
+/// Each process and the entry it holds; or why that cannot be told, which is not "nobody".
+pub type Holders = Result<Vec<(u32, String)>, String>;
+
+/// The directory as a run ends.
+pub struct Since {
+    /// How many entries the run user has there.
+    pub count: u64,
+    /// The new ones, each with its size, but those a live process of another run holds.
+    pub new: Vec<Entry>,
+    /// Why `new` may hold another run's: the holders could not be read.
+    pub unjudged: Option<String>,
+}
 
 /// The directory and the host's processes as a run starts.
 pub struct Before {
@@ -34,41 +47,31 @@ impl Before {
         self.names.len() as u64
     }
 
-    /// As the run ends: how many entries the run user has in `dir`, and the new ones the run
-    /// answers for, each with its size: not one a live process of another run holds. Where the
-    /// holders cannot be read in time, it answers for none: a leak shows again at a later run.
-    pub fn new_since(&self, dir: &Path) -> (u64, Vec<Entry>) {
+    /// As the run ends: the run user's entries in `host`'s directory since the run started.
+    pub fn since(&self, host: &dyn Host, dir: &Path) -> Since {
         let all: Vec<_> = mine(dir).collect();
         let count = all.len() as u64;
         let mut new: Vec<_> = all.into_iter().filter(|(name, _)| !self.names.contains(name)).collect();
+        let mut unjudged = None;
         if !new.is_empty() {
-            let Some(held) = self.held_by_others(dir) else { return (count, Vec::new()) };
+            match host.holders(dir) {
+                Ok(holders) => {
+                    let held = self.held_by_others(holders);
+                    new.retain(|(name, _)| !held.contains(name));
+                }
+                Err(why) => unjudged = Some(why),
+            }
             // One removed while the holders were read was not left.
-            new.retain(|(name, path)| !held.contains(name) && path.symlink_metadata().is_ok());
+            new.retain(|(_, path)| path.symlink_metadata().is_ok());
         }
-        (count, new.into_iter().map(|(name, path)| Entry { bytes: size(&path), name }).collect())
+        let new = new.into_iter().map(|(name, path)| Entry { bytes: size(&path), name }).collect();
+        Since { count, new, unjudged }
     }
 
-    /// The entries of `dir` a process of another run has open, or a file under them, or works in;
-    /// `None` when `lsof` had not listed them by [`LSOF_LIMIT`].
-    fn held_by_others(&self, dir: &Path) -> Option<HashSet<String>> {
-        let mut held = HashSet::new();
-        // `lsof` names a file by its real path.
-        let Ok(dir) = dir.canonicalize() else { return Some(held) };
-        let user = uid().to_string();
-        let said = System.run_within("lsof", &["-nPw", "-u", &user, "-F", "pn"], LSOF_LIMIT)?;
-        let (parents, mut others) = (procs::parents(), false);
-        for line in said.out.lines() {
-            if let Some(pid) = line.strip_prefix('p') {
-                others = pid.parse().is_ok_and(|pid| self.of_another_run(pid, &parents));
-            } else if others
-                && let Some(under) = line.strip_prefix('n').and_then(|path| Path::new(path).strip_prefix(&dir).ok())
-                && let Some(name) = under.components().next()
-            {
-                held.insert(name.as_os_str().to_string_lossy().into());
-            }
-        }
-        Some(held)
+    /// The entries of `holders` a process of another run holds.
+    fn held_by_others(&self, holders: Vec<(u32, String)>) -> HashSet<String> {
+        let parents = procs::parents();
+        holders.into_iter().filter(|(pid, _)| self.of_another_run(*pid, &parents)).map(|(_, name)| name).collect()
     }
 
     /// Whether `pid` or a process it descends from ran before this run started. A process this run
@@ -78,6 +81,33 @@ impl Before {
             .take_while(|p| *p > 1)
             .any(|p| self.running.contains(&p))
     }
+}
+
+/// The entries of `dir` each process of the run user has open, or a file under them, or works in,
+/// as `lsof` lists them; why it cannot be told where it does not answer by [`LSOF_LIMIT`], or
+/// lists nothing, this process's own files among it.
+pub fn holders(programs: &dyn Programs, dir: &Path) -> Holders {
+    // `lsof` names a file by its real path.
+    let dir = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
+    let user = uid().to_string();
+    let Some(said) = programs.run_within("lsof", &["-nPw", "-u", &user, "-F", "pn"], LSOF_LIMIT) else {
+        return Err(format!("lsof did not answer within {} s", LSOF_LIMIT.as_secs()));
+    };
+    if said.out.is_empty() {
+        return Err(format!("lsof listed nothing: {}", said.err.trim()));
+    }
+    let (mut held, mut pid) = (Vec::new(), None);
+    for line in said.out.lines() {
+        if let Some(p) = line.strip_prefix('p') {
+            pid = p.parse().ok();
+        } else if let Some(pid) = pid
+            && let Some(under) = line.strip_prefix('n').and_then(|path| Path::new(path).strip_prefix(&dir).ok())
+            && let Some(name) = under.components().next()
+        {
+            held.push((pid, name.as_os_str().to_string_lossy().into()));
+        }
+    }
+    Ok(held)
 }
 
 /// The run user's entries of `dir`: each name and path.

@@ -6,14 +6,15 @@
 //! write there, any session's, an entry whose name carries the pid of a
 //! process still running (another run in progress: the run's own have ended
 //! as it ends), and one a live process of another run holds, which the host
-//! leaves out as it reads. Each is recorded against the run's checkout, a
-//! doctor finding and an issue of that checkout, one open at a time; the
-//! growth measured names what filled the disk beside admission's disk line
-//! (ADR 0073). factorium removes nothing there: the leak is the repo's to
-//! fix. How the directory is read
-//! is the host's (`factorium_host::tmp`).
+//! leaves out as it reads (where it cannot tell, the run is not judged: it
+//! is charged with nothing, and a finding says why). Each is recorded
+//! against the run's checkout, a doctor finding and an issue of that
+//! checkout, one open at a time; the growth measured names what filled the
+//! disk beside admission's disk line (ADR 0073). factorium removes nothing
+//! there: the leak is the repo's to fix. How the directory is read is the
+//! host's (`factorium_host::tmp`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
@@ -153,7 +154,7 @@ pub fn size(bytes: u64) -> String {
 }
 
 /// What one run left: its checkout, its label (`fast gate of web`), when it ended, the run
-/// user's entries in the directory as it started and as it ended, and what it left.
+/// user's entries in the directory as it started and as it ended, and what it left, if judged.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
     pub checkout: String,
@@ -162,30 +163,35 @@ pub struct Run {
     pub before: u64,
     pub after: u64,
     pub left: Vec<Left>,
+    /// Why `left` is not the run's to answer for: who holds its entries could not be read, so
+    /// another run's may be among them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unjudged: Option<String>,
 }
 
 impl Run {
-    /// One line: what ran, and each prefix it left.
+    /// One line: what ran, and each prefix it left, or that was new as it ended.
     pub fn line(&self) -> String {
         let left: Vec<String> = self.left.iter().map(Left::line).collect();
         let (what, before, after) = (&self.what, self.before, self.after);
+        let left_or_new = if self.unjudged.is_some() { "ended beside new" } else { "left" };
         format!(
-            "`{what}` left {} (the run user's entries {before} as it started, {after} as it ended)",
+            "`{what}` {left_or_new} {} (the run user's entries {before} as it started, {after} as it ended)",
             left.join("; ")
         )
     }
 }
 
-/// The runs that left something, the newest last.
+/// The runs that left something, or may have, not judged; the newest last.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Leftovers {
     pub runs: Vec<Run>,
 }
 
 impl Leftovers {
-    /// What the runs of the last [`SHOWN`] before `now` left, by checkout and prefix, the most bytes first.
+    /// What the judged runs of the last [`SHOWN`] before `now` left, by checkout and prefix, the most bytes first.
     pub fn growth(&self, now: i64) -> Vec<(&str, Left)> {
-        let recent = self.runs.iter().filter(|r| now - r.at < SHOWN);
+        let recent = self.runs.iter().filter(|r| now - r.at < SHOWN && r.unjudged.is_none());
         summed(recent.flat_map(|r| r.left.iter().map(|l| (r.checkout.as_str(), l.clone()))))
     }
 
@@ -198,13 +204,20 @@ impl Leftovers {
     }
 
     /// Doctor's findings: a checkout whose runs left something in the last [`SHOWN`], quiet (its
-    /// issue carries the work, the watch has none), naming each prefix and the last run.
+    /// issue carries the work, the watch has none), naming each prefix and the last run; and one
+    /// with runs not judged since, quiet too, naming the last and why.
     pub fn findings(&self, now: i64, f: &mut Vec<Found>) {
         let growth = self.growth(now);
         let checkouts: BTreeSet<&str> = growth.iter().map(|(c, _)| *c).collect();
         for c in checkouts {
             let of: Vec<String> = growth.iter().filter(|(d, _)| *d == c).map(|(_, l)| l.line()).collect();
-            let last = self.runs.iter().rev().find(|r| r.checkout == c).map(Run::line).unwrap_or_default();
+            let last = self
+                .runs
+                .iter()
+                .rev()
+                .find(|r| r.checkout == c && r.unjudged.is_none())
+                .map(Run::line)
+                .unwrap_or_default();
             let found = Found::new(
                 format!("tmp:{c}"),
                 format!("{c}'s gates and idle runs left, in the last two days: {}; the last: {last}", of.join("; ")),
@@ -213,6 +226,22 @@ impl Leftovers {
                      factorium removes nothing there; what is left fills the disk until admission's floor holds \
                      every worker"
                 ),
+            );
+            f.push(Found { quiet: true, ..found });
+        }
+        // The last of each checkout: a later one's takes its place.
+        let unjudged: BTreeMap<&str, (&Run, &str)> = (self.runs.iter().filter(|r| now - r.at < SHOWN))
+            .filter_map(|r| Some((r.checkout.as_str(), (r, r.unjudged.as_deref()?))))
+            .collect();
+        for (c, (last, why)) in unjudged {
+            let found = Found::new(
+                format!("tmp:unjudged:{c}"),
+                format!(
+                    "what {c}'s run left was not judged, as who holds it could not be read: {why}; {}",
+                    last.line()
+                ),
+                "nothing: the run is charged with none of it, since another run may hold it; a leak shows again at a \
+                 run that is judged. Where it comes back, see why `lsof` does not answer: a host under heavy load",
             );
             f.push(Found { quiet: true, ..found });
         }

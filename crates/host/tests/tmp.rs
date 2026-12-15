@@ -1,0 +1,63 @@
+//! Who holds the entries of a shared temporary directory, as the real `lsof` lists them.
+
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use factorium_host::shell::Said;
+use factorium_host::{Host, Machine, Programs, tmp};
+
+fn dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("factorium-host-tmp-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn an_entry_is_held_by_the_process_that_works_in_it_or_has_a_file_under_it_open() {
+    let dir = dir("held");
+    for name in ["worked-in", "open-under", "free"] {
+        std::fs::create_dir(dir.join(name)).unwrap();
+    }
+    // It works in its entry until its stdin closes, as this test ends however it does.
+    let mut works = Command::new("cat").current_dir(dir.join("worked-in")).stdin(Stdio::piped()).spawn().unwrap();
+    let open = std::fs::File::create(dir.join("open-under/f")).unwrap();
+
+    let mut held = Machine::new(dir.clone()).holders(&dir).expect("the real lsof's answer");
+    held.sort();
+    held.dedup();
+    let mut want = vec![(works.id(), "worked-in".to_string()), (std::process::id(), "open-under".to_string())];
+    want.sort();
+    assert_eq!(held, want);
+
+    drop((open, works.stdin.take()));
+    works.wait().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `lsof` as it answers within its limit: `None` is past it.
+struct Lsof(Option<Said>);
+
+impl Programs for Lsof {
+    fn run(&self, _: &str, _: &[&str]) -> Said {
+        unreachable!("lsof runs under a limit")
+    }
+    fn run_within(&self, program: &str, _: &[&str], _: Duration) -> Option<Said> {
+        assert_eq!(program, "lsof");
+        self.0.clone()
+    }
+}
+
+#[test]
+fn holders_lsof_does_not_tell_are_unknown_never_none() {
+    let dir = dir("unknown");
+    let late = tmp::holders(&Lsof(None), &dir).unwrap_err();
+    assert_eq!(late, "lsof did not answer within 120 s");
+    let missing = Said { ok: false, out: String::new(), err: "lsof: not found\n".into() };
+    assert_eq!(tmp::holders(&Lsof(Some(missing)), &dir).unwrap_err(), "lsof listed nothing: lsof: not found");
+    // It exits 1 for what it could not read beside what it lists.
+    let listed = Said { ok: false, out: "p7\nfcwd\nn/\n".into(), err: String::new() };
+    assert_eq!(tmp::holders(&Lsof(Some(listed)), &dir), Ok(Vec::new()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
