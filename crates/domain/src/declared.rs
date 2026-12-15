@@ -71,6 +71,23 @@ pub struct Idle {
     pub every: u64,
     #[serde(default = "slow_limit")]
     pub limit: u64,
+    /// Held besides `host`, all at once ([`Idle::holds`]).
+    #[serde(default)]
+    pub resources: Vec<String>,
+}
+
+impl Idle {
+    /// What its run asks the heavy queue for: [`holds`].
+    pub fn holds(&self) -> Vec<String> {
+        holds(&self.resources)
+    }
+}
+
+/// What a run naming `resources` asks the heavy queue for, all at once:
+/// `host` and them; none named is `host` alone.
+fn holds(resources: &[String]) -> Vec<String> {
+    let host = (!resources.is_empty()).then(|| crate::heavy::HOST.to_string());
+    host.into_iter().chain(resources.iter().cloned()).collect()
 }
 
 /// `[idle] every`'s default.
@@ -128,11 +145,9 @@ impl Gating {
 }
 
 impl Gate {
-    /// What each of its gates asks the heavy queue for, all at once: `host`
-    /// and its `resources`; none named is `host` alone.
+    /// What each of its gates asks the heavy queue for: [`holds`].
     pub fn holds(&self) -> Vec<String> {
-        let host = (!self.resources.is_empty()).then(|| crate::heavy::HOST.to_string());
-        host.into_iter().chain(self.resources.iter().cloned()).collect()
+        holds(&self.resources)
     }
 
     /// The command and limit `gating` runs. The slow steps are what `slow`

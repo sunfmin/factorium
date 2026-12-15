@@ -25,6 +25,7 @@ steps = ["./soak.sh"]
 tasks = "slimfit --version && slimfit next --all"
 every = 86400
 limit = 7200
+resources = ["web-mac"]
 ```
 
 Every table and key is optional, but `steps` in a `[cut]`; a repo without the file has every default. A key not listed here, or a value of another type, is an error naming it: `factorium checkout show <checkout>` reads the file at the base as last fetched, and answers that error.
@@ -68,3 +69,4 @@ Work run on the base's tip only while the host is idle; without this table there
 - `tasks` (a command, none by default): the tasks line, run after the steps, whose printed tasks are filed as one issue, a list. Tasks of several tools are one line joined with `&&`.
 - `every` (seconds, {const:EVERY} by default): at most one run per this, from the last run's start.
 - `limit` (seconds, {const:SLOW_LIMIT} by default): the limit of the steps and the tasks line together.
+- `resources` (a list of names, none by default): the host's named resources the run holds besides the host itself, the tasks line run alone too, as `[gate]`'s `resources`; a run naming one the host lacks is red. While one is held or down the daemon starts no such run and asks again each tick, keeping it no place in the queue, and other checkouts' idle work goes on; `factorium idle` waits in the queue. The daemon's run on an idle host ends, unrecorded, once another waits for a resource it holds.
