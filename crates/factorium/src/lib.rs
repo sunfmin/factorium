@@ -322,9 +322,6 @@ struct Memory {
     draining: bool,
     /// Draining with no cut holding the swap ([`factorium_domain::daemon::HeldSwap::holds_landings`]): no landing is stacked.
     holds_landings: bool,
-    /// The newest installs of a cut's formula this process ran ([`gate::Installed`]): a gate red
-    /// on one of their programs missing as it ran is run again.
-    installs: std::collections::VecDeque<gate::Installed>,
     /// Each role directory its last check found ready ([`needs`]): when it began, on what stamp.
     /// A start reads it, never rolesmith.
     roles: std::collections::BTreeMap<String, (i64, needs::Stamp)>,

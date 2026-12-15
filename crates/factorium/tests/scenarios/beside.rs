@@ -10,6 +10,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use factorium::Tick;
+use factorium::host::Clock;
 
 use crate::fixture::{LOOK, STUCK, World, link_bin, until_file, worker};
 
@@ -342,7 +343,7 @@ fn links_tool(w: &World) {
     let opt = w.dir.join("brew/opt/web");
     std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(bin.parent().unwrap(), &opt).unwrap();
-    link_bin(&w.dir, "web");
+    link_bin(&w.dir, "web", w.clock.now());
     w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
 }
 
@@ -462,25 +463,82 @@ async fn a_gate_red_on_a_program_no_cut_installed_as_it_ran_is_red_though_one_in
     assert_eq!(runs(&g), 2, "red on `tool` after its install, its gate ran once more");
 }
 
+/// #2's promotion gate, holding in `g`, as the cut of #1 runs its steps, held in `dir`: `tool`
+/// installed, the gate, once released, red on it as [`red_once`] has it. Answers #2's tip.
+async fn promotes_as_a_cut_runs(w: &World, dir: &Path, g: &Path) -> String {
+    links_tool(w);
+    let slow = red_once(w, g, &not_found("tool"));
+    let toml =
+        format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n");
+    declares(w, dir, &toml).await;
+    assert_eq!(lands_alone(w).await.landed[0]["landed"], "web#1");
+    tick_until(w, &dir.join("started")).await;
+    done_while_it_runs(w, 2, &["b"]).await;
+    let two = land_while_it_runs(w, 1).await[0]["commit"].as_str().expect("#2 lands").to_string();
+    tick_until(w, &g.join("started")).await;
+    two
+}
+
 /// The same for a promotion's slow gate: not recorded red, it is gated again and the base moves.
 #[tokio::test]
 async fn a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes() {
     let w = World::new();
-    links_tool(&w);
     let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
-    let slow = red_once(&w, &g, &not_found("tool"));
-    let toml =
-        format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n");
-    declares(&w, &dir, &toml).await;
-    assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
-    tick_until(&w, &dir.join("started")).await;
-    done_while_it_runs(&w, 2, &["b"]).await;
-    let two = land_while_it_runs(&w, 1).await[0]["commit"].as_str().expect("#2 lands").to_string();
-    tick_until(&w, &g.join("started")).await;
+    let two = promotes_as_a_cut_runs(&w, &dir, &g).await;
     installs_under(&w, &dir, &g).await;
     let lines = ticks_until(&w, "#2's tip is promoted", || w.remote_tip("web", "main") == two).await;
     assert!(lines.iter().all(|l| l["red"].is_null()), "never recorded red: {lines:?}");
     assert_eq!(runs(&g), 2, "its gate ran again");
+}
+
+/// A cut's steps publish its formula before they end, so another brew (a worker's, a role's) may
+/// install it while the cut still runs, factorium's own install not begun. A promotion's gate red
+/// on the program missing then is that install's too, whether it has ended as the red is judged
+/// or still runs: its link gone, the formula's lock held.
+#[tokio::test]
+async fn a_promotions_gate_red_on_a_program_another_brew_installed_as_it_ran_runs_again_and_promotes() {
+    for ends_first in [true, false] {
+        let w = World::new();
+        let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+        let two = promotes_as_a_cut_runs(&w, &dir, &g).await;
+        let locks = w.dir.join("brew/var/homebrew/locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        let lock = std::fs::File::create(locks.join("web.formula.lock")).unwrap();
+        lock.lock().unwrap();
+        std::fs::remove_file(w.dir.join("brew/bin/tool")).unwrap();
+        let installed = || {
+            link_bin(&w.dir, "web", w.clock.now());
+            lock.unlock().unwrap();
+        };
+        if ends_first {
+            installed();
+        }
+        std::fs::write(g.join("release"), "").unwrap();
+        let judged = || runs(&g) == 2 || w.recorded("PromotionRed") == 1;
+        ticks_until(&w, "its red is judged", judged).await;
+        assert_eq!(w.recorded("PromotionRed"), 0, "never recorded red, the install ended first: {ends_first}");
+        if !ends_first {
+            installed();
+        }
+        ticks_until(&w, "#2's tip is promoted", || w.remote_tip("web", "main") == two).await;
+        assert_eq!(runs(&g), 2, "its gate ran again");
+        std::fs::write(dir.join("release"), "").unwrap();
+        ticks_until(&w, "the cut is made", || w.recorded("CutMade") >= 1).await;
+    }
+}
+
+/// A promotion's gate red on a program whose link is gone, no brew installing it, is recorded red.
+#[tokio::test]
+async fn a_promotions_gate_red_on_a_program_unlinked_that_nobody_installs_is_red() {
+    let w = World::new();
+    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    promotes_as_a_cut_runs(&w, &dir, &g).await;
+    std::fs::remove_file(w.dir.join("brew/bin/tool")).unwrap();
+    std::fs::write(g.join("release"), "").unwrap();
+    ticks_until(&w, "its red is recorded", || w.recorded("PromotionRed") == 1).await;
+    assert_eq!(runs(&g), 1, "its gate ran once");
+    std::fs::write(dir.join("release"), "").unwrap();
+    ticks_until(&w, "the cut is made", || w.recorded("CutMade") >= 1).await;
 }
 
 /// A move of `web`, `kind`, whose work dir cannot be made fails each try: doctor names it. Once
