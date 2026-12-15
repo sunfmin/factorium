@@ -61,8 +61,13 @@ impl WorkerBranch {
     }
 }
 
+/// `path` with its links resolved, as git lists a worktree: of one gone from disk, those of what
+/// is left above it.
 fn real(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    path.canonicalize().unwrap_or_else(|_| match (path.parent(), path.file_name()) {
+        (Some(above), Some(name)) => real(above).join(name),
+        _ => path.to_path_buf(),
+    })
 }
 
 /// The branch an abandoned attempt on `branch` is kept as.
@@ -364,7 +369,7 @@ impl App {
     }
 
     /// Abandons attempt `st`, keeping all its worktree holds: uncommitted
-    /// changes are committed, its branch is kept as `<branch>-abandoned`,
+    /// changes are committed (one gone from disk has none), its branch is kept as `<branch>-abandoned`,
     /// which a comment says as `why` does (a close's comes first; a closed
     /// issue takes no other), and the worktree goes, with its terminals.
     /// Refused, before anything changes, while a nested worktree in it
@@ -395,7 +400,7 @@ impl App {
         }
         self.unworked(path).await?;
         let message = format!("Uncommitted work of {}, kept at {at}", st.branch);
-        git.keep_work(path, &kept, &message).map_err(fail("git"))?;
+        git.keep_work(path, &st.branch, &kept, &message).map_err(fail("git"))?;
         self.unworked(path).await?;
         if self.started_in(path).await? != before {
             let why = format!("a worker started in {} since its abandon began: run it again", st.worktree);
