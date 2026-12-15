@@ -1,0 +1,49 @@
+{
+  "tip": "957107ab1828f3fc0197415f3b296811056a1ded",
+  "from": "72272ea5a75c13d7db16fb63698d67c003b9b6b8",
+  "pool": 13,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::from_iter([Took::from(Default::default())])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::new(Took::from_iter([Default::default()]))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::new()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::from(Took::from_iter([Default::default()]))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::from(Took::new(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::from_iter([Took::new(Default::default())])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::from_iter([Took::from_iter([Default::default()])])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::new(Took::new())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::from_iter([Took::new()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::new(Took::from(Default::default()))",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

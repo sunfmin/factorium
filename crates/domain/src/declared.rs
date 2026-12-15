@@ -15,6 +15,9 @@ pub const FILE: &str = "factorium.toml";
 pub struct Declared {
     #[serde(default)]
     pub cache: Vec<String>,
+    /// What its runs' entries in the shared temporary directory are named with, beside its name ([`crate::tmp::of`]).
+    #[serde(default)]
+    pub tmp_prefixes: Vec<String>,
     #[serde(default)]
     pub gate: Gate,
     pub cut: Option<Cut>,

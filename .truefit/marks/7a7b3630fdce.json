@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The directory keeps no maker, and every session of the user writes there.",
+  "source": "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:36"
+}
