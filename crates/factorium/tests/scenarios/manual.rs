@@ -304,7 +304,7 @@ fn the_help_says_what_agents_read_the_source_for() {
         (command(&["run"]), "`moves`"),
         (command(&["run"]), "A worker whose work landed ends inside the tick, in the move `the landings of web`"),
         (command(&["doctor"]), "for 60 min at most"),
-        (command(&["doctor"]), "(`memguard:<pid>:<program>`), for 60 min."),
+        (command(&["doctor"]), "(`memguard:kills:<kinds>`"),
         (command(&["watch", "next"]), "no command closes one"),
         (toml.clone(), "never stretched"),
         (toml.clone(), "`hold_bound`, 1800 s by default"),

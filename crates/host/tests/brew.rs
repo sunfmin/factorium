@@ -35,9 +35,6 @@ impl Host for TestHost<'_> {
     fn alive(&self, _: u32) -> bool {
         unreachable!()
     }
-    fn open_paths(&self) -> Option<Vec<String>> {
-        unreachable!()
-    }
     fn home(&self) -> PathBuf {
         unreachable!()
     }

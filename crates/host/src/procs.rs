@@ -1,12 +1,10 @@
 //! The host's processes, as `ps` lists them, each with the worker it runs
 //! for: the `FACTORIUM_WORKER` its environment holds.
 
+use std::collections::HashMap;
 use std::process::Command;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-
-use crate::shell::{Programs, System};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Proc {
@@ -94,6 +92,17 @@ fn per_process_most() -> Option<libc::rlim_t> {
     None
 }
 
+/// Every process on the host, any user's, with its parent.
+pub fn parents() -> HashMap<u32, u32> {
+    // The system ps, not one first on PATH: a test counts the ticks by that one.
+    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return HashMap::new() };
+    let row = |line: &str| {
+        let mut words = line.split_whitespace();
+        Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?))
+    };
+    String::from_utf8_lossy(&out.stdout).lines().filter_map(row).collect()
+}
+
 /// Reaps every child this process has as it calls this, each on a thread of
 /// its own that waits for it to end: called first thing by a process that
 /// `exec`ed into being, before it starts any child itself, since then every
@@ -104,15 +113,7 @@ fn per_process_most() -> Option<libc::rlim_t> {
 #[allow(unsafe_code)]
 pub fn reap_inherited() {
     let me = std::process::id();
-    // The system ps, not one first on PATH: a test counts the ticks by that one.
-    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return };
-    let said = String::from_utf8_lossy(&out.stdout);
-    let children = said.lines().filter_map(|line| {
-        let mut words = line.split_whitespace();
-        let pid: libc::pid_t = words.next()?.parse().ok()?;
-        (words.next()?.parse() == Ok(me)).then_some(pid)
-    });
-    for pid in children {
+    for pid in parents().into_iter().filter(|(_, parent)| *parent == me).map(|(pid, _)| pid as libc::pid_t) {
         // SAFETY: waitpid writes only the status it is handed; `pid` is a
         // child of this process no handle of its own waits on.
         std::thread::spawn(move || unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) });
@@ -157,6 +158,12 @@ pub fn signal_session(session: u32, signal: libc::c_int) -> usize {
     sent
 }
 
+/// Whether the process that leads `pid`'s session lives: not for what a run left behind in its
+/// own session, once the run has ended.
+pub fn session_lives(pid: u32) -> bool {
+    session_of(pid).is_some_and(alive)
+}
+
 /// The session `pid` is in, if it lives.
 #[allow(unsafe_code)]
 fn session_of(pid: u32) -> Option<u32> {
@@ -164,26 +171,6 @@ fn session_of(pid: u32) -> Option<u32> {
     // SAFETY: getsid reads the kernel's process table; no memory is shared.
     let sid = unsafe { libc::getsid(pid) };
     u32::try_from(sid).ok()
-}
-
-/// This process's user.
-#[allow(unsafe_code)]
-pub(crate) fn uid() -> u32 {
-    // SAFETY: getuid has no preconditions and cannot fail.
-    unsafe { libc::getuid() }
-}
-
-/// How long `lsof` may list what this user's processes hold: 0.2 s on a quiet host, 60 s on a
-/// loaded one, waiting in the kernel (2026-12-15).
-const OPEN_WITHIN: Duration = Duration::from_secs(120);
-
-/// The paths this user's processes hold: each file and socket open, each working directory, as
-/// `lsof` lists them. `None` when it had not by [`OPEN_WITHIN`]; none on a host without `lsof`.
-pub fn open_paths() -> Option<Vec<String>> {
-    let uid = uid().to_string();
-    // lsof answers 1 when some file could not be read, its list of the rest printed all the same.
-    let said = System.run_within("lsof", &["-n", "-P", "-w", "-u", &uid, "-Fn"], OPEN_WITHIN)?;
-    Some(said.out.lines().filter_map(|l| l.strip_prefix('n')).map(String::from).collect())
 }
 
 /// Whether `pid` lives (a zombie not yet reaped counts): asked of the kernel

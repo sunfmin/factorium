@@ -1,0 +1,49 @@
+{
+  "tip": "29d353858693547250292a5eb5a93f4b3a8f53cf",
+  "from": "0ba031fb91c7cccdf4cad52ca797e5b083261242",
+  "pool": 99,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/cut.rs:103:5: replace tagged_on -> Answer<Result<(String, String), Option<String>>> with Answer::from(Ok((String::new(), String::new())))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:571:9: replace App::open_terminal -> Answer<(String, Option<String>)> with Answer::from_iter([(\"xyzzy\".into(), Some(String::new()))])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:103:5: replace tagged_on -> Answer<Result<(String, String), Option<String>>> with Answer::from(Ok((String::new(), \"xyzzy\".into())))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/harness/src/harness/keychain.rs:33:57: replace && with || in Harness::prepare_keychain",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/brew.rs:300:22: replace > with == in newer",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:542:21: replace && with || in App::carry",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:571:9: replace App::open_terminal -> Answer<(String, Option<String>)> with Answer::from((String::new(), Some(String::new())))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:166:9: replace App::cut_finished -> Record with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:571:9: replace App::open_terminal -> Answer<(String, Option<String>)> with Answer::new((\"xyzzy\".into(), None))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:285:9: replace Ticket::step -> Answer<Stage> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}

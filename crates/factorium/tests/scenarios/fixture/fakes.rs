@@ -99,8 +99,6 @@ pub struct FakeHost {
     /// While set, this process reads as gone too: what a later process sees
     /// of one of its runs that died.
     pub gone: Mutex<bool>,
-    /// The paths processes hold open; `None`, the host could not tell in time.
-    pub open: Mutex<Option<Vec<String>>>,
     /// How far the host's local time is ahead of UTC, seconds.
     pub utc_offset: Mutex<i64>,
     /// The app's one clock: only the scenario moves it.
@@ -123,7 +121,6 @@ impl FakeHost {
             missing: Mutex::default(),
             ran: Mutex::default(),
             gone: Mutex::default(),
-            open: Mutex::new(Some(Vec::new())),
             utc_offset: Mutex::new(0),
             clock,
             root: root.to_path_buf(),
@@ -198,9 +195,6 @@ impl Host for FakeHost {
     }
     fn alive(&self, pid: u32) -> bool {
         pid == std::process::id() && !*self.gone.lock().unwrap()
-    }
-    fn open_paths(&self) -> Option<Vec<String>> {
-        self.open.lock().unwrap().clone()
     }
     fn home(&self) -> PathBuf {
         home(&self.root)

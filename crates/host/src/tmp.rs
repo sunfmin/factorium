@@ -1,54 +1,86 @@
 //! The run user's entries in the host's shared temporary directory, read
 //! for what a run leaves there ([`factorium_domain::tmp`]): their names as
-//! a run starts, cheap; and, as it ends, the size of each new one no process
-//! holds, everything under it, links not followed. An entry of another user
-//! is not this host user's runs' to answer for. A directory that cannot be
-//! read reads empty.
+//! a run starts, cheap; and, as it ends, the size of each new one, everything
+//! under it, links not followed. An entry of another user is not this host
+//! user's runs' to answer for, nor is one another run still uses. A
+//! directory that cannot be read reads empty.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::time::Duration;
 
-use factorium_domain::tmp::{self, Entry};
+use factorium_domain::tmp::Entry;
 
-/// The names of the run user's entries in `dir`.
-pub fn names(dir: &Path) -> BTreeSet<String> {
-    mine(dir).map(|(name, _)| name).collect()
+use crate::procs;
+use crate::shell::{Programs, System};
+
+/// How long `lsof` may take to list the run user's open files: 1 s on a host of 1,600
+/// processes, 60 s on a loaded one (2026-12-15).
+const LSOF_LIMIT: Duration = Duration::from_secs(120);
+
+/// The directory and the host's processes as a run starts.
+pub struct Before {
+    names: BTreeSet<String>,
+    running: HashSet<u32>,
 }
 
-/// How many entries the run user has in `dir`, and those not in `before` that no process holds
-/// ([`tmp::held`]), each with its size. `open`, the paths processes hold, is read once, before any
-/// is sized, and only when one is new: one in use is another run's in progress. Where it cannot
-/// tell (`None`), none is answered: what a run leaves, its next run leaves again.
-pub fn new_since(
-    dir: &Path,
-    before: &BTreeSet<String>,
-    open: impl FnOnce() -> Option<Vec<String>>,
-) -> (u64, Vec<Entry>) {
-    let (mut all, mut new) = (0, Vec::new());
-    for (name, path) in mine(dir) {
-        all += 1;
-        if !before.contains(&name) {
-            new.push((name, path));
+impl Before {
+    pub fn read(dir: &Path) -> Before {
+        Before { names: mine(dir).map(|(name, _)| name).collect(), running: procs::parents().into_keys().collect() }
+    }
+
+    /// How many entries the run user had.
+    pub fn count(&self) -> u64 {
+        self.names.len() as u64
+    }
+
+    /// As the run ends: how many entries the run user has in `dir`, and the new ones the run
+    /// answers for, each with its size: not one a live process of another run holds. Where the
+    /// holders cannot be read in time, it answers for none: a leak shows again at a later run.
+    pub fn new_since(&self, dir: &Path) -> (u64, Vec<Entry>) {
+        let all: Vec<_> = mine(dir).collect();
+        let count = all.len() as u64;
+        let mut new: Vec<_> = all.into_iter().filter(|(name, _)| !self.names.contains(name)).collect();
+        if !new.is_empty() {
+            let Some(held) = self.held_by_others(dir) else { return (count, Vec::new()) };
+            // One removed while the holders were read was not left.
+            new.retain(|(name, path)| !held.contains(name) && path.symlink_metadata().is_ok());
         }
+        (count, new.into_iter().map(|(name, path)| Entry { bytes: size(&path), name }).collect())
     }
-    if new.is_empty() {
-        return (all, Vec::new());
-    }
-    let Some(open) = open() else { return (all, Vec::new()) };
-    let dirs = spelled(dir);
-    let dirs: Vec<&str> = dirs.iter().map(String::as_str).collect();
-    let held = tmp::held(&dirs, open.iter().map(String::as_str));
-    new.retain(|(name, _)| !held.contains(name));
-    (all, new.into_iter().map(|(name, path)| Entry { bytes: size(&path), name }).collect())
-}
 
-/// `dir` as given, as resolved, and `/tmp` where that resolves to it: `lsof` on macOS lists both
-/// `/tmp/…` and `/private/tmp/…`.
-fn spelled(dir: &Path) -> Vec<String> {
-    let real = dir.canonicalize().ok();
-    let tmp = Path::new("/tmp");
-    let alias = (real.is_some() && tmp.canonicalize().ok() == real).then_some(tmp);
-    [Some(dir), real.as_deref(), alias].into_iter().flatten().map(|d| d.to_string_lossy().into_owned()).collect()
+    /// The entries of `dir` a process of another run has open, or a file under them, or works in;
+    /// `None` when `lsof` had not listed them by [`LSOF_LIMIT`].
+    fn held_by_others(&self, dir: &Path) -> Option<HashSet<String>> {
+        let mut held = HashSet::new();
+        // `lsof` names a file by its real path.
+        let Ok(dir) = dir.canonicalize() else { return Some(held) };
+        let user = uid().to_string();
+        let said = System.run_within("lsof", &["-nPw", "-u", &user, "-F", "pn"], LSOF_LIMIT)?;
+        let (parents, mut others) = (procs::parents(), false);
+        for line in said.out.lines() {
+            if let Some(pid) = line.strip_prefix('p') {
+                others = pid.parse().is_ok_and(|pid| self.of_another_run(pid, &parents));
+            } else if others
+                && let Some(under) = line.strip_prefix('n').and_then(|path| Path::new(path).strip_prefix(&dir).ok())
+                && let Some(name) = under.components().next()
+            {
+                held.insert(name.as_os_str().to_string_lossy().into());
+            }
+        }
+        Some(held)
+    }
+
+    /// Whether `pid` or a process it descends from ran before this run started, or its session's
+    /// leader still lives. Neither is so of a job this run left behind: its parent ended, it is
+    /// pid 1's child, and the run led its session. A daemon that leads its own (`pg_ctl start`)
+    /// tells no one's run, so it reads as another's.
+    fn of_another_run(&self, pid: u32, parents: &HashMap<u32, u32>) -> bool {
+        let descends = std::iter::successors(Some(pid), |p| parents.get(p).copied())
+            .take_while(|p| *p > 1)
+            .any(|p| self.running.contains(&p));
+        descends || procs::session_lives(pid)
+    }
 }
 
 /// The run user's entries of `dir`: each name and path.
@@ -59,15 +91,15 @@ fn mine(dir: &Path) -> impl Iterator<Item = (String, std::path::PathBuf)> {
         .map(|e| (e.file_name().to_string_lossy().into(), e.path()))
 }
 
-#[cfg(unix)]
 fn owned(m: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
-    m.uid() == crate::procs::uid()
+    m.uid() == uid()
 }
 
-#[cfg(not(unix))]
-fn owned(_: &std::fs::Metadata) -> bool {
-    true
+#[allow(unsafe_code)]
+fn uid() -> u32 {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    unsafe { libc::getuid() }
 }
 
 /// The bytes of `path` and everything under it, links not followed.

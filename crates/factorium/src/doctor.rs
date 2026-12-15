@@ -72,7 +72,7 @@ impl App {
             f.extend(self.kept_findings(&checkouts).await?);
             f.extend(self.work_dir_findings(&checkouts, s.backend()));
             f.extend(sessions);
-            self.memguard_findings(&load.queue, f);
+            f.extend(self.memguard_finding(&load.queue, s));
             self.tmp_findings(f).await?;
 
             let Some(mut view) = view else { return Ok(Some(Value::Null)) };

@@ -1,0 +1,34 @@
+{
+  "tree": "29d353858693547250292a5eb5a93f4b3a8f53cf+d1fba762150c532c",
+  "picker": "codex:01a27756-4f65-70e2-a7f2-677d05fd7e4f:default",
+  "author": "claude-code:9daefee3-8606-51bf-8c13-838dbc4afc6d:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/harness/src/harness/keychain.rs:33:70: replace > with < in Harness::prepare_keychain",
+        "why": "Ordinary files and symlinks behave as before, so the missing hard-link rejection needs a fixture with two names for the same file.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/harness/src/harness/keychain.rs:36:27: replace match guard e.kind() != io::ErrorKind::NotFound with false in Harness::prepare_keychain",
+        "why": "The fixtures cover missing paths and readable link metadata, leaving permission errors during metadata lookup untested.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/harness/src/harness/keychain.rs:66:5: replace unlocked -> bool with false",
+        "why": "The restart scenario can pass through ordinary command success, so only a run that unlocks successfully while reporting exit 51 exposes the missing fallback.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/brew.rs:72:27: replace match guard e.contains(\"has already locked\") with true in Brew<'_>::upgrade",
+        "why": "An ordinary install refusal can still surface the same error after retries, so the test needs to observe the extra waits or attempts.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 149
+}

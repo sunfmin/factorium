@@ -31,19 +31,23 @@ measured on the host that day.
 
 - A run beside others could be charged with what any of them made while it ran.
   Such charges were seen on 2026-12-15: tide-cli's gate was charged with
-  `tide-xcode-hostbuild.<pid>.*` of four tide-xcode gates still running, and
-  slimfit's with `bk-gate.*` of a bizkernel gate still running, its Postgres in
-  it. So three kinds of entry are not a run's, each of the next three.
-- One named `<…>.<pid>.<random>` whose pid still runs: in progress, not left.
-- One a process of the run user still holds, a file open under it or its
-  working directory in it, whatever its name: in progress too. `lsof` lists
-  them once as the run ends, only when an entry is new; where it
-  cannot tell within two minutes, nothing is charged: a leak shows again at the
-  next run.
-- One named for another listed checkout (`<checkout>-`, `.` or `_`, the longest
-  listed name), which that checkout's own runs answer for.
-- A process a run itself leaves behind, still holding its entry as the run
-  ends, excuses that entry too: `lsof` does not say whose run started it.
-- What any other process of the user left is still charged: the issue's
-  worker tells, and closes one that is not its checkout's.
+  `tide-xcode-hostbuild.<pid>.*` of four tide-xcode gates still running, so
+  two kinds of entry are not a run's: one named `<…>.<pid>.<random>` whose pid
+  still runs, in progress, not left; and one named for another listed checkout
+  (`<checkout>-`, `.` or `_`, the longest listed name), which that checkout's
+  own runs answer for.
+- Neither tells another worker's scratch directory named as the gate names its
+  own: on 2026-12-15 bizkernel's gate was charged with `bk-72pg.*`, a Postgres
+  running in it, of a worker's `worker exclusive` command still going. So an
+  entry held as the run ends (it, or a file under it, open or a working
+  directory, as `lsof` lists them) by a process that ran before the run
+  started, or descends from one that did, is not the run's. A job the run
+  left behind descends from none, its parent gone: what it holds stays the run's.
+- Nor is one held by a process whose session's leader lives, as a Postgres
+  `pg_ctl` started: slimfit's gate was charged with a later bizkernel gate's
+  `bk-gate.*`. The price: such a daemon of the run's own excuses its entry too.
+- Where `lsof` takes over two minutes, nothing is charged.
+- What any other process of the user left, or uses without holding it at that
+  moment, is still charged: the issue's worker tells, and closes one that is
+  not its checkout's.
 - A worker's own `worker exclusive` runs and a cut are not measured.

@@ -162,6 +162,11 @@ pub enum WatchEvent {
     EpisodeClosed {
         key: String,
     },
+    /// An open episode's finding turned quiet, or loud ([`Found::quiet`]).
+    EpisodeQuiet {
+        key: String,
+        quiet: bool,
+    },
     RoundStarted {
         n: u64,
         episode: String,
@@ -234,6 +239,11 @@ impl Aggregate for Watches {
                 }
             }
             WatchEvent::EpisodeClosed { key } => _ = s.episodes.remove(&key),
+            WatchEvent::EpisodeQuiet { key, quiet } => {
+                if let Some(e) = s.episodes.get_mut(&key) {
+                    e.quiet = quiet;
+                }
+            }
             WatchEvent::RoundStarted { n, episode, at } => {
                 if let Some(e) = s.episodes.get_mut(&episode) {
                     (e.round, e.rounds) = (Some(n), e.rounds + 1);
@@ -343,7 +353,9 @@ pub struct Look {
     pub ready: bool,
 }
 
-// A look: episodes open for new findings and close for gone ones; a round
+// A look: episodes open for new findings and close for gone ones, and an
+// open one turns quiet or loud as its finding does (loud, it is due its round
+// at the next look); a round
 // past its bound ends; and, with none running, the oldest episode due a
 // round starts one, once the watch's session can take it: one never
 // rounded first, then one still standing `again` after its round ended.
@@ -353,10 +365,14 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
     for f in &p.found {
         match s.episodes.get(&f.key) {
             None => ev.push(WatchEvent::EpisodeOpened { found: f.clone(), at: now.0 }),
-            Some(e) if e.heard != f.heard => {
-                ev.push(WatchEvent::EpisodeHeard { key: f.key.clone(), heard: f.heard.clone() })
+            Some(e) => {
+                if e.heard != f.heard {
+                    ev.push(WatchEvent::EpisodeHeard { key: f.key.clone(), heard: f.heard.clone() });
+                }
+                if e.quiet != f.quiet {
+                    ev.push(WatchEvent::EpisodeQuiet { key: f.key.clone(), quiet: f.quiet });
+                }
             }
-            Some(_) => {}
         }
     }
     let gone: Vec<&String> = s.episodes.keys().filter(|k| !p.found.iter().any(|f| &f.key == *k)).collect();

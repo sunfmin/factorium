@@ -3,10 +3,10 @@
 //! its checkout naming their prefix, and doctor's disk line names the largest growth measured.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
-use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, held, left, maker, of_another, prefix, report};
+use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, of_another, prefix, report};
 use serde_json::Value;
 
 use crate::fixture::{CLAUDE, GIB, STUCK, World, worker};
@@ -128,49 +128,89 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             assert!(filed(&w).await.is_empty(), "neither is the gate's leftover");
             assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
         },
+    );
+}
+
+/// A worker's script beside a gate of its own checkout copied the gate's naming: its scratch
+/// directory, a Postgres running in it, was charged to the gate, and removed by its own trap later.
+#[tokio::test]
+async fn an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_one_its_own_daemon_holds_is() {
+    at_once!(
         async {
-            // bizkernel's gate beside it makes `bk-gate.*`, naming neither its checkout nor its
-            // pid, and its Postgres holds a file in it as web's gate ends.
             let w = World::new();
-            let entry = w.dir.join("tmp/bk-gate.hBMTJR");
             std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
-            *w.host.open.lock().unwrap() = Some(vec![format!("{}/data/base/1/1259", entry.display())]);
-            landed(&w, &format!("mkdir {}", entry.display())).await;
-            assert!(entry.exists(), "it was there as the gate ended");
-            assert!(filed(&w).await.is_empty(), "in use, it is not web's leftover: {:?}", filed(&w).await);
+            let dir = w.dir.display();
+            // Another worker's command, running before the gate: once the gate runs it makes its
+            // entry and works in it, and the gate ends only then.
+            let [runs, gate, other] = ["runs", "gate", "other"].map(|d| w.dir.join(d));
+            let script = format!(
+                "({}) && cd $(mktemp -d {dir}/tmp/web-test.XXXXXX) && touch {}/release && {}",
+                w.holds(&runs),
+                gate.display(),
+                w.holds(&other)
+            );
+            let mut command = std::process::Command::new("sh").args(["-c", &script]).spawn().unwrap();
+            landed(&w, &format!("touch {}/release; {}", runs.display(), w.holds(&gate))).await;
+            assert_eq!(std::fs::read_dir(w.dir.join("tmp")).unwrap().count(), 1, "the entry is still there");
+            assert!(command.try_wait().unwrap().is_none(), "and the command that made it still runs");
+            assert!(filed(&w).await.is_empty(), "the gate left nothing: {:?}", filed(&w).await);
             assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+            std::fs::write(other.join("release"), "").unwrap();
+            command.wait().unwrap();
         },
         async {
-            // The host cannot tell in time what is held: nothing is charged on a guess.
+            // Another checkout's gate, begun after web's, starts its Postgres as `pg_ctl` does: in a
+            // session of its own, its parent gone. Its entry names neither its checkout nor a pid.
             let w = World::new();
             std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
-            *w.host.open.lock().unwrap() = None;
-            landed(&w, &format!("mkdir {}/web-test.Ab12Cd", w.dir.join("tmp").display())).await;
-            assert!(filed(&w).await.is_empty(), "unknown is not left: {:?}", filed(&w).await);
+            let dir = w.dir.display();
+            let [runs, gate, postgres] = ["runs", "gate", "postgres"].map(|d| w.dir.join(d));
+            let serve = format!("touch {}/release; {}", gate.display(), w.holds(&postgres));
+            let script = format!(
+                "({}) && cd $(mktemp -d {dir}/tmp/bk-gate.XXXXXX) && \
+                 exec perl -MPOSIX -e 'fork and exit; setsid; exec @ARGV' sh -c '{serve}'",
+                w.holds(&runs),
+            );
+            let mut other = std::process::Command::new("sh").args(["-c", &script]).spawn().unwrap();
+            landed(&w, &format!("touch {}/release; {}", runs.display(), w.holds(&gate))).await;
+            assert!(other.wait().unwrap().success(), "what started the daemon has ended");
+            assert_eq!(std::fs::read_dir(w.dir.join("tmp")).unwrap().count(), 1, "the entry is still there");
+            assert!(filed(&w).await.is_empty(), "in use, it is not web's leftover: {:?}", filed(&w).await);
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+            std::fs::write(postgres.join("release"), "").unwrap();
+        },
+        async {
+            let w = World::new();
+            std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
+            let dir = w.dir.display();
+            let daemon = w.dir.join("daemon");
+            let held = w.holds(&daemon);
+            landed(&w, &format!("cd $(mktemp -d {dir}/tmp/web-test.XXXXXX) && {{ ({held}) > log 2>&1 & }}")).await;
+            crate::fixture::until_file(&daemon.join("started")).await;
+            assert_eq!(filed(&w).await.len(), 1, "what the gate's own daemon holds is the gate's");
         },
     );
 }
 
-/// How long the read of the directory as a run ends is held: a tick that took as long waited for it.
-const HELD: Duration = Duration::from_secs(3);
+/// How long a run's read of the directory is held at most: a tick that took as long waited for it.
+const HELD: Duration = Duration::from_secs(10);
 
 /// Sizing each new entry as a run ends took 218 s on a large new tree (daemon.log, 2026-12-15
-/// 17:23:31Z); the tick that waited for it held up every line, and doctor called the daemon hung.
-/// Both reads are the run's own: no tick waits for them, and what the run left is filed once they
-/// end.
+/// 17:23:31Z), and the read before a gate's first step 151 s (04:28:43Z); the tick that waited for
+/// either held up every line, and doctor called the daemon hung. Both reads are the run's own: no
+/// tick waits for them, and what the run left is filed once they end.
 #[tokio::test]
-async fn a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick() {
+async fn a_slow_read_of_the_directory_as_a_gate_starts_or_ends_holds_up_no_tick() {
     at_once!(async {
         let w = World::new();
-        let (reads, held) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(true)));
-        let (r, h) = (reads.clone(), held.clone());
-        // The second read, the one that sizes each new entry, takes until released.
+        // The run's reads so far, and how many of them may end: the first before its first step
+        // starts, the second, which sizes each new entry, after its last.
+        let (reads, may_end) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (r, m) = (reads.clone(), may_end.clone());
         *w.host.reading_tmp.lock().unwrap() = Some(Arc::new(move || {
-            let from = Instant::now();
-            if r.fetch_add(1, SeqCst) >= 1 {
-                while h.load(SeqCst) && from.elapsed() < HELD {
-                    std::thread::sleep(crate::fixture::LOOK);
-                }
+            let (from, nth) = (Instant::now(), r.fetch_add(1, SeqCst) + 1);
+            while nth > m.load(SeqCst) && from.elapsed() < HELD {
+                std::thread::sleep(crate::fixture::LOOK);
             }
         }));
         let tmp = w.dir.join("tmp");
@@ -179,27 +219,24 @@ async fn a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick() {
         w.working(CLAUDE, "a").await;
         w.done(&worker(&w.app).await, "factorium.toml", &format!("[gate]\nfast = \"{gate}\"\n")).await;
 
-        // Ticks while the gate runs and its end's read is held, and three more.
-        crate::fixture::bounded("the read as the gate ends", async {
-            let mut after = 0;
-            while after < 3 {
-                let from = Instant::now();
-                let t = w.tick_alone().await;
-                assert!(from.elapsed() < HELD, "a tick waited for the read of the directory: {:?}", from.elapsed());
-                assert!(
-                    t.landed.is_empty(),
-                    "the gate's end is its read's, {} reads: {:?}",
-                    reads.load(SeqCst),
-                    t.landed
-                );
-                if reads.load(SeqCst) >= 2 {
-                    after += 1;
+        for nth in [1, 2] {
+            // Ticks until the run is at its `nth` read, held, and three more.
+            crate::fixture::bounded("the gate's read", async {
+                let mut after = 0;
+                while after < 3 {
+                    let from = Instant::now();
+                    let t = w.tick_alone().await;
+                    assert!(from.elapsed() < HELD, "a tick waited for read {nth}: {:?}", from.elapsed());
+                    assert!(t.landed.is_empty(), "the gate's end is its second read's, at {nth}: {:?}", t.landed);
+                    if reads.load(SeqCst) >= nth {
+                        after += 1;
+                    }
+                    tokio::time::sleep(crate::fixture::LOOK).await;
                 }
-                tokio::time::sleep(crate::fixture::LOOK).await;
-            }
-        })
-        .await;
-        held.store(false, SeqCst);
+            })
+            .await;
+            may_end.store(nth, SeqCst);
+        }
         lands(&w).await;
         let issues = filed(&w).await;
         assert_eq!(issues.len(), 1, "what the gate left is filed once its read ends: {issues:?}");
@@ -288,21 +325,6 @@ fn an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover()
         |running: fn(u32) -> bool| left("/private/tmp", &new, running).iter().map(Left::line).collect::<Vec<_>>();
     assert_eq!(lines(|pid| pid == 78175), ["/private/tmp/web-test.6185.* 1 entries, 1.0 KiB"]);
     assert_eq!(lines(|_| false).len(), 2, "a maker that ended left it");
-}
-
-#[test]
-fn a_process_holds_the_entry_its_open_path_lies_in_however_the_directory_is_spelled() {
-    // What a bizkernel gate's Postgres holds: its data, its socket under `/tmp`, a working directory.
-    let open = [
-        "/private/tmp/bk-gate.hBMTJR/data/base/1/1259",
-        "/tmp/bk-gate.hBMTJR/.s.PGSQL.47167",
-        "/tmp/bk-sock.Ab12Cd",
-        "/private/tmp/",
-        "/private/tmpfs/web.Zz11Yy",
-        "/Users/a/private/tmp/web.Zz11Yy",
-    ];
-    let names = held(&["/private/tmp/", "/tmp"], open);
-    assert_eq!(names.iter().collect::<Vec<_>>(), ["bk-gate.hBMTJR", "bk-sock.Ab12Cd"]);
 }
 
 #[test]
