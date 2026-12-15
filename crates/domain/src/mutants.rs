@@ -15,12 +15,13 @@ use crate::line::{Awaited, Listing, ListingFailed, Unlisted};
 use crate::watch::Found;
 
 /// The task kind of a promotion's mutants issue: it starts ahead of the
-/// ordinary ones ([`ahead`]), and one is open per checkout at a time.
+/// ordinary ones ([`crate::issue::starts_ahead`]), past its checkout's cap,
+/// and one is open per checkout at a time.
 pub const KIND: &str = "promotion-mutants";
 
-/// Whether an issue filed for `tasks` starts ahead of the ordinary ones,
-/// behind the urgent: a promotion's mutants issue, which the base waits for.
-pub fn ahead(tasks: &[Task]) -> bool {
+/// Whether an issue filed for `tasks` is a promotion's mutants issue, which
+/// the base waits for.
+pub fn owed(tasks: &[Task]) -> bool {
     tasks.iter().any(|t| t.kind == KIND)
 }
 

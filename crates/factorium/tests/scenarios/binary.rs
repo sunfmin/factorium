@@ -49,6 +49,27 @@ fn the_owner_marks_an_issue_urgent_by_an_edit_either_way() {
     assert_eq!((list[0]["urgent"].clone(), list[1]["urgent"].clone()), (json!(false), json!(true)), "{list}");
 }
 
+#[test]
+fn an_issue_is_filed_to_start_ahead_by_issue_add_alone() {
+    let dir = Dir::new();
+    sh(
+        &dir.0,
+        "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
+    );
+    assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
+    let (ok, filed) = run(&dir, &["issue", "add", "web", "QA trial", "--body-file", "body", "--ahead"]);
+    assert_eq!((ok, filed["ahead"].clone()), (true, json!(true)), "{filed}");
+    assert_eq!(run(&dir, &["issue", "show", "web", "1", "--brief"]).1["ahead"], json!(true));
+    let worker = bin(&dir)
+        .args(["worker", "file", "web", "Now", "--body-file", "-", "--ahead"])
+        .env("FACTORIUM_WORKER", "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&worker.stderr);
+    assert_eq!(worker.status.code(), Some(2), "{said}");
+    assert!(said.contains("unexpected argument '--ahead'"), "{said}");
+}
+
 /// Urgent is the owner's mark: `worker file` has no `--urgent`.
 #[test]
 fn a_worker_cannot_file_an_issue_urgent() {
