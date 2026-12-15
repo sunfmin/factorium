@@ -158,12 +158,6 @@ pub fn signal_session(session: u32, signal: libc::c_int) -> usize {
     sent
 }
 
-/// Whether the process that leads `pid`'s session lives: not for what a run left behind in its
-/// own session, once the run has ended.
-pub fn session_lives(pid: u32) -> bool {
-    session_of(pid).is_some_and(alive)
-}
-
 /// The session `pid` is in, if it lives.
 #[allow(unsafe_code)]
 fn session_of(pid: u32) -> Option<u32> {

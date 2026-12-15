@@ -71,15 +71,12 @@ impl Before {
         Some(held)
     }
 
-    /// Whether `pid` or a process it descends from ran before this run started, or its session's
-    /// leader still lives. Neither is so of a job this run left behind: its parent ended, it is
-    /// pid 1's child, and the run led its session. A daemon that leads its own (`pg_ctl start`)
-    /// tells no one's run, so it reads as another's.
+    /// Whether `pid` or a process it descends from ran before this run started. A process this run
+    /// left behind does not: its parent ended, it is pid 1's child.
     fn of_another_run(&self, pid: u32, parents: &HashMap<u32, u32>) -> bool {
-        let descends = std::iter::successors(Some(pid), |p| parents.get(p).copied())
+        std::iter::successors(Some(pid), |p| parents.get(p).copied())
             .take_while(|p| *p > 1)
-            .any(|p| self.running.contains(&p));
-        descends || procs::session_lives(pid)
+            .any(|p| self.running.contains(&p))
     }
 }
 

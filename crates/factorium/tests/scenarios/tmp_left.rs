@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
-use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, of_another, prefix, report};
+use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, of, prefix, report};
 use serde_json::Value;
 
 use crate::fixture::{CLAUDE, GIB, STUCK, World, worker};
@@ -15,8 +15,13 @@ const TITLE: &str = "Gates and idle runs leave entries in the shared temporary d
 
 /// A worker of `web` whose landing's fast gate runs `gate`, landed or red.
 async fn landed(w: &World, gate: &str) {
+    landed_declaring(w, "", gate).await;
+}
+
+/// As [`landed`], with `top` at the top of its factorium.toml.
+async fn landed_declaring(w: &World, top: &str, gate: &str) {
     w.working(CLAUDE, "a").await;
-    w.done(&worker(&w.app).await, "factorium.toml", &format!("[gate]\nfast = \"{gate}\"\n")).await;
+    w.done(&worker(&w.app).await, "factorium.toml", &format!("{top}[gate]\nfast = \"{gate}\"\n")).await;
     lands(w).await;
 }
 
@@ -83,6 +88,7 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
                 said.iter().any(|c| c.contains(&format!("Again: `fast gate of web` left {pattern} 1 entries"))),
                 "{said:?}"
             );
+            assert!(said.iter().any(|c| c.contains("entries 2 as it started, 3 as it ended")), "{said:?}");
             let all = w.app.issue_list(Some("web"), true).await.unwrap();
             let titled = all.as_array().unwrap().iter().filter(|i| i["title"] == TITLE).count();
             assert_eq!(titled, 1, "no second issue, its landing closed or not: {all}");
@@ -128,6 +134,39 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             assert!(filed(&w).await.is_empty(), "neither is the gate's leftover");
             assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
         },
+        async {
+            // While web's gate runs, this process, outside its tree, makes a file and a directory
+            // no checkout's name nor prefix begins, and holds neither: nothing ties them to web.
+            let w = World::new();
+            let (tmp, held) = (w.dir.join("tmp"), w.dir.join("held"));
+            std::fs::create_dir_all(&tmp).unwrap();
+            let (file, dir) = (tmp.join("x"), tmp.join("warren-bundle.86163.planted"));
+            let gate = w.holds(&held);
+            let another = async {
+                crate::fixture::until_file(&held.join("started")).await;
+                std::fs::write(&file, "x").unwrap();
+                std::fs::create_dir(&dir).unwrap();
+                std::fs::write(dir.join("f"), "x").unwrap();
+                std::fs::write(held.join("release"), "").unwrap();
+            };
+            tokio::join!(landed(&w, &gate), another);
+            assert!(file.exists() && dir.exists(), "both were there as the gate ended");
+            assert!(filed(&w).await.is_empty(), "neither is tied to web's gate: {:?}", filed(&w).await);
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+        },
+        async {
+            // A prefix web declares ties an entry to its run as its name does.
+            let w = World::new();
+            let tmp = w.dir.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            let gate = format!("mkdir {0}/wb-gate.Ab12Cd {0}/bk-gate.Ab12Cd", tmp.display());
+            landed_declaring(&w, "tmp_prefixes = [\"wb-\"]\n", &gate).await;
+            let issues = filed(&w).await;
+            assert_eq!(issues.len(), 1, "{issues:?}");
+            let shown = w.app.issue_show("web", issues[0]["number"].as_u64().unwrap()).await.unwrap();
+            let body = shown["body"].as_str().unwrap();
+            assert!(body.contains("/wb-gate.* 1 entries") && !body.contains("bk-gate"), "{body}");
+        },
     );
 }
 
@@ -157,27 +196,6 @@ async fn an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_
             assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
             std::fs::write(other.join("release"), "").unwrap();
             command.wait().unwrap();
-        },
-        async {
-            // Another checkout's gate, begun after web's, starts its Postgres as `pg_ctl` does: in a
-            // session of its own, its parent gone. Its entry names neither its checkout nor a pid.
-            let w = World::new();
-            std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
-            let dir = w.dir.display();
-            let [runs, gate, postgres] = ["runs", "gate", "postgres"].map(|d| w.dir.join(d));
-            let serve = format!("touch {}/release; {}", gate.display(), w.holds(&postgres));
-            let script = format!(
-                "({}) && cd $(mktemp -d {dir}/tmp/bk-gate.XXXXXX) && \
-                 exec perl -MPOSIX -e 'fork and exit; setsid; exec @ARGV' sh -c '{serve}'",
-                w.holds(&runs),
-            );
-            let mut other = std::process::Command::new("sh").args(["-c", &script]).spawn().unwrap();
-            landed(&w, &format!("touch {}/release; {}", runs.display(), w.holds(&gate))).await;
-            assert!(other.wait().unwrap().success(), "what started the daemon has ended");
-            assert_eq!(std::fs::read_dir(w.dir.join("tmp")).unwrap().count(), 1, "the entry is still there");
-            assert!(filed(&w).await.is_empty(), "in use, it is not web's leftover: {:?}", filed(&w).await);
-            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
-            std::fs::write(postgres.join("release"), "").unwrap();
         },
         async {
             let w = World::new();
@@ -244,13 +262,18 @@ async fn a_slow_read_of_the_directory_as_a_gate_starts_or_ends_holds_up_no_tick(
 }
 
 #[test]
-fn an_entry_names_the_checkout_it_is_of() {
+fn an_entry_is_a_checkouts_by_its_name_or_a_prefix_it_declares() {
     let listed = ["tide", "tide-cli", "tide-xcode"];
-    assert!(of_another("tide-xcode-hostbuild.1.Ab", "tide-cli", &listed));
-    assert!(!of_another("tide-cli-x.Ab12Cd", "tide-cli", &listed), "its own, the longest name");
-    assert!(!of_another("tide-x.Ab12Cd", "tide", &listed), "the checkout's own");
-    assert!(!of_another("tidelike.Ab12Cd", "tide-cli", &listed), "no checkout's name and a separator");
-    assert!(!of_another("web-test.Ab12Cd", "tide-cli", &listed), "no listed checkout's");
+    let named = |name, checkout| of(name, checkout, &[], &listed);
+    assert!(named("tide-cli-x.Ab12Cd", "tide-cli"), "its own, the longest name");
+    assert!(named("tide-x.Ab12Cd", "tide") && named("tide.Ab12Cd", "tide") && named("tide_x", "tide"));
+    assert!(!named("tide-xcode-hostbuild.1.Ab", "tide-cli"), "another's");
+    assert!(!named("tide-xcode-hostbuild.1.Ab", "tide"), "another's, whose name is the longer");
+    assert!(!named("tidelike.Ab12Cd", "tide"), "no separator after the name");
+    assert!(!named("sccacheoluw49", "tide-cli"), "no checkout's");
+    let declared = ["td-".to_string(), String::new()];
+    assert!(of("td-gate.Ab12Cd", "tide-cli", &declared, &listed), "a prefix it declares");
+    assert!(!of("sccacheoluw49", "tide-cli", &declared, &listed), "an empty prefix declares none");
 }
 
 #[test]
