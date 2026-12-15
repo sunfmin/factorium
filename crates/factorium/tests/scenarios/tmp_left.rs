@@ -3,7 +3,7 @@
 //! its checkout naming their prefix, and doctor's disk line names the largest growth measured.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 use factorium_domain::tmp::{Entry, Left, Leftovers, Run, SHOWN, left, maker, of_another, prefix, report};
@@ -171,26 +171,25 @@ async fn an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_
     );
 }
 
-/// How long the read of the directory as a run ends is held: a tick that took as long waited for it.
-const HELD: Duration = Duration::from_secs(3);
+/// How long a run's read of the directory is held at most: a tick that took as long waited for it.
+const HELD: Duration = Duration::from_secs(10);
 
 /// Sizing each new entry as a run ends took 218 s on a large new tree (daemon.log, 2026-12-15
-/// 17:23:31Z); the tick that waited for it held up every line, and doctor called the daemon hung.
-/// Both reads are the run's own: no tick waits for them, and what the run left is filed once they
-/// end.
+/// 17:23:31Z), and the read before a gate's first step 151 s (04:28:43Z); the tick that waited for
+/// either held up every line, and doctor called the daemon hung. Both reads are the run's own: no
+/// tick waits for them, and what the run left is filed once they end.
 #[tokio::test]
-async fn a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick() {
+async fn a_slow_read_of_the_directory_as_a_gate_starts_or_ends_holds_up_no_tick() {
     at_once!(async {
         let w = World::new();
-        let (reads, held) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(true)));
-        let (r, h) = (reads.clone(), held.clone());
-        // The second read, the one that sizes each new entry, takes until released.
+        // The run's reads so far, and how many of them may end: the first before its first step
+        // starts, the second, which sizes each new entry, after its last.
+        let (reads, may_end) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (r, m) = (reads.clone(), may_end.clone());
         *w.host.reading_tmp.lock().unwrap() = Some(Arc::new(move || {
-            let from = Instant::now();
-            if r.fetch_add(1, SeqCst) >= 1 {
-                while h.load(SeqCst) && from.elapsed() < HELD {
-                    std::thread::sleep(crate::fixture::LOOK);
-                }
+            let (from, nth) = (Instant::now(), r.fetch_add(1, SeqCst) + 1);
+            while nth > m.load(SeqCst) && from.elapsed() < HELD {
+                std::thread::sleep(crate::fixture::LOOK);
             }
         }));
         let tmp = w.dir.join("tmp");
@@ -199,27 +198,24 @@ async fn a_slow_read_of_the_directory_as_a_gate_ends_holds_up_no_tick() {
         w.working(CLAUDE, "a").await;
         w.done(&worker(&w.app).await, "factorium.toml", &format!("[gate]\nfast = \"{gate}\"\n")).await;
 
-        // Ticks while the gate runs and its end's read is held, and three more.
-        crate::fixture::bounded("the read as the gate ends", async {
-            let mut after = 0;
-            while after < 3 {
-                let from = Instant::now();
-                let t = w.tick_alone().await;
-                assert!(from.elapsed() < HELD, "a tick waited for the read of the directory: {:?}", from.elapsed());
-                assert!(
-                    t.landed.is_empty(),
-                    "the gate's end is its read's, {} reads: {:?}",
-                    reads.load(SeqCst),
-                    t.landed
-                );
-                if reads.load(SeqCst) >= 2 {
-                    after += 1;
+        for nth in [1, 2] {
+            // Ticks until the run is at its `nth` read, held, and three more.
+            crate::fixture::bounded("the gate's read", async {
+                let mut after = 0;
+                while after < 3 {
+                    let from = Instant::now();
+                    let t = w.tick_alone().await;
+                    assert!(from.elapsed() < HELD, "a tick waited for read {nth}: {:?}", from.elapsed());
+                    assert!(t.landed.is_empty(), "the gate's end is its second read's, at {nth}: {:?}", t.landed);
+                    if reads.load(SeqCst) >= nth {
+                        after += 1;
+                    }
+                    tokio::time::sleep(crate::fixture::LOOK).await;
                 }
-                tokio::time::sleep(crate::fixture::LOOK).await;
-            }
-        })
-        .await;
-        held.store(false, SeqCst);
+            })
+            .await;
+            may_end.store(nth, SeqCst);
+        }
         lands(&w).await;
         let issues = filed(&w).await;
         assert_eq!(issues.len(), 1, "what the gate left is filed once its read ends: {issues:?}");
