@@ -37,6 +37,16 @@ fn the_shared_temporary_directory_is_the_hosts() {
     assert_eq!(tmp, std::path::Path::new(want));
 }
 
+/// The directories a program is looked for in are PATH's, in its order: what the host runs by name
+/// is the first of them that holds it.
+#[test]
+fn the_machine_looks_for_programs_where_path_does() {
+    let dirs = factorium_host::Machine::new(std::env::temp_dir()).path();
+    let found = dirs.iter().map(|d| d.join("sh")).find(|p| p.is_file()).expect("sh is on PATH");
+    let said = std::process::Command::new("which").arg("sh").output().unwrap();
+    assert_eq!(found.as_os_str().to_str(), Some(String::from_utf8_lossy(&said.stdout).trim()));
+}
+
 #[test]
 #[allow(unsafe_code)]
 fn the_directory_count_excludes_other_users_entries() {
