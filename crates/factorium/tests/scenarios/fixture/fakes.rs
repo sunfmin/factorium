@@ -89,6 +89,9 @@ pub struct FakeHost {
     pub procs: Mutex<Vec<Proc>>,
     /// Runs each time the processes are read, as every tick does.
     pub reading_procs: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Runs each time the shared temporary directory is named for a read, as a measured run's
+    /// start and end read it: one that blocks stands for a read that takes minutes.
+    pub reading_tmp: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Programs not found on PATH.
     pub missing: Mutex<Vec<String>>,
     /// Every program run, as `program args…`, oldest first.
@@ -114,6 +117,7 @@ impl FakeHost {
             reading: Mutex::new(reading),
             procs: Mutex::default(),
             reading_procs: Mutex::default(),
+            reading_tmp: Mutex::default(),
             missing: Mutex::default(),
             ran: Mutex::default(),
             gone: Mutex::default(),
@@ -205,6 +209,10 @@ impl Host for FakeHost {
         vec![self.root.join("brew/bin")]
     }
     fn tmp(&self) -> PathBuf {
+        let during = self.reading_tmp.lock().unwrap().clone();
+        if let Some(during) = during {
+            during();
+        }
         self.root.join("tmp")
     }
 }

@@ -328,8 +328,6 @@ struct Memory {
     /// Each role directory its last check found ready ([`needs`]): when it began, on what stamp.
     /// A start reads it, never rolesmith.
     roles: std::collections::BTreeMap<String, (i64, needs::Stamp)>,
-    /// Each measured run's start, by its heavy entry, until it ends ([`tmp`]).
-    tmp: std::collections::BTreeMap<Uuid, tmp::Before>,
 }
 
 /// The host's clock, as the engine reads it.
