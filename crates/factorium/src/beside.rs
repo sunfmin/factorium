@@ -112,7 +112,7 @@ macro_rules! kinds {
 }
 
 kinds! {
-    Heavy(crate::heavy::Beside) => |b| Some(&b.0.run.ended),
+    Heavy(crate::heavy::Beside) => |b| Some(&b.0.steps.run.ended),
     // A checkout's promotion or cut in flight, whatever its phase: [`crate::line::Flight`].
     Move(Box<crate::line::Flight>) => |f| f.ended(),
     Fetch(crate::line::Fetching) => |f| Some(&f.end.ended),

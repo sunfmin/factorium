@@ -28,7 +28,7 @@ use crate::beside::{Task, Work};
 use crate::daemon::contained;
 use crate::data::Data;
 use crate::gate::At;
-use crate::heavy::{Done, OffQueue, Running, Took, Turn};
+use crate::heavy::{Done, Running, StepsRun, Took, Turn};
 use crate::lock::{self, Taken};
 use crate::{Answer, App, LineDir};
 
@@ -158,7 +158,7 @@ pub(super) enum Stage {
     Cut,
     Queued,
     Gating(Box<Running>, After),
-    Releasing(OffQueue, Cutting),
+    Releasing(StepsRun, Cutting),
     Pushing(PromotionPush),
     Finishing(Finishing),
     Record(Record),
@@ -176,8 +176,8 @@ impl Flight {
     pub(crate) fn ended(&self) -> Option<&watch::Receiver<()>> {
         Some(match &self.stage {
             Stage::Listing { task, .. } => task.end(),
-            Stage::Gating(run, _) => run.run.end(),
-            Stage::Releasing(off, _) => off.end(),
+            Stage::Gating(run, _) => run.steps.run.end(),
+            Stage::Releasing(off, _) => off.run.end(),
             Stage::Pushing(p) => p.end.end(),
             Stage::Finishing(f) => f.end.end(),
             _ => return None,
