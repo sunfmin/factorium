@@ -130,16 +130,17 @@ async fn a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_cle
             let w = World::new();
             let entry = w.dir.join("tmp/bk-gate.hBMTJR");
             std::fs::create_dir_all(w.dir.join("tmp")).unwrap();
-            let pid_file = entry.join("postmaster.pid");
-            let gate =
-                format!("mkdir {} && while [ ! -e {} ]; do sleep 0.02; done", entry.display(), pid_file.display());
+            let (made, hold) = (entry.clone(), w.dir.join("hold"));
+            let gate = format!("mkdir {} && {}", entry.display(), w.holds(&hold));
             let postgres = std::thread::spawn(move || {
-                loop {
-                    match std::fs::File::create(&pid_file) {
-                        Ok(open) => return open,
-                        Err(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
-                    }
+                let from = std::time::Instant::now();
+                while !hold.join("started").exists() {
+                    assert!(from.elapsed() < STUCK, "the gate makes its entry");
+                    std::thread::sleep(crate::fixture::LOOK);
                 }
+                let open = std::fs::File::create(made.join("postmaster.pid")).unwrap();
+                std::fs::write(hold.join("release"), "").unwrap();
+                open
             });
             landed(&w, &gate).await;
             let open = postgres.join().unwrap();
