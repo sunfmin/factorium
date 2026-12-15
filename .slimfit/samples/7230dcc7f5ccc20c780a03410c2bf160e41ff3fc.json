@@ -1,0 +1,49 @@
+{
+  "tip": "7230dcc7f5ccc20c780a03410c2bf160e41ff3fc",
+  "from": "e1de9834b9168d6325bed4a35b325383901f0494",
+  "pool": 124,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/findings.rs:112:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from(vec![])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:62:5: replace failures with ()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:170:9: replace App::cut_dir -> Answer<Git> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/brew.rs:58:9: replace Brew<'_>::upgrade -> Result<Option<String>, String> with Ok(Some(String::new()))",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:503:63: replace && with || in Line::cut",
+        "outcome": "killed",
+        "at": "12:63"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:112:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:91:69: replace > with == in failures",
+        "outcome": "killed",
+        "at": "31:69"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:224:45: replace < with <= in App::left_lately",
+        "outcome": "killed",
+        "at": "3:45"
+      }
+    ]
+  }
+}
