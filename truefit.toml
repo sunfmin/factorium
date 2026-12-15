@@ -1569,7 +1569,7 @@ check = ["test checkout_edit_names_or_clears_the_default_and_a_worker_then_start
 name = "issue-role-wins"
 says = "an issue's own role always wins over it"
 source = "docs/adr/0008-roles-and-waiting-issues.md:25"
-check = ["test an_issue_s_own_role_wins_over_its_checkout_s_default"]
+check = ["test a_checkout_s_default_role_is_its_workers_unless_their_issue_names_its_own"]
 
 [[promise]]
 name = "stale-holds-none"
@@ -1798,14 +1798,14 @@ check = ["test a_branch_that_merged_the_red_tip_and_conflicts_on_a_newer_one_is_
 name = "no-tick-waits-for-typing"
 says = "And no tick waits for its typing at all"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:29"
-check = ["test a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once, a_held_message_tried_again_adds_no_backend_window_to_watching_workers"]
+check = ["test a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is_its_retry, a_held_message_tried_again_adds_no_backend_window_to_watching_workers"]
 why = "factorium has no `truefit sim`, and no model has the outboxes; the tick hands each note to an outbox and returns, and on.rs times ticks telling seven busy workers under a 3 s Orca window (under 1 s, each typed once), a retry of two missed in one window, and a tick that tries three missed again under one window (the retry typed beside it)"
 
 [[promise]]
 name = "typing-beside-ends-before-retry-or-swap"
 says = "A session typed at beside the ticks is not tried again by a look until that ended; the daemon lets it end before it stops, and swaps to a new binary only once none runs"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:30"
-check = ["test a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once, no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks"]
+check = ["test a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is_its_retry, no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks"]
 why = "factorium has no `truefit sim`, and no model has the outboxes; on.rs ticks again while seven are typed (none typed twice) and holds the restart until the typing's outcome is recorded"
 
 [[promise]]
