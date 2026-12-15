@@ -8,6 +8,7 @@
 //! another run still uses. A directory that cannot be read reads empty.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -62,9 +63,10 @@ impl Before {
         let mut unjudged = None;
         if !new.is_empty() {
             match host.holders(dir) {
-                Ok(holders) => {
-                    let held = self.held_by_others(holders);
-                    new.retain(|(name, ..)| !held.contains(name));
+                Ok(mut holders) => {
+                    let parents = procs::parents();
+                    holders.retain(|(pid, _)| self.of_another_run(*pid, &parents));
+                    new.retain(|(name, ..)| !holders.iter().any(|(_, held)| held == name));
                 }
                 Err(why) => unjudged = Some(why),
             }
@@ -73,12 +75,6 @@ impl Before {
         }
         let new = new.into_iter().map(|(name, path, _)| Entry { bytes: size(&path), name }).collect();
         Since { count, new, unjudged }
-    }
-
-    /// The entries of `holders` a process of another run holds.
-    fn held_by_others(&self, holders: Vec<(u32, String)>) -> HashSet<String> {
-        let parents = procs::parents();
-        holders.into_iter().filter(|(pid, _)| self.of_another_run(*pid, &parents)).map(|(_, name)| name).collect()
     }
 
     /// Whether `pid` or a process it descends from ran before this run started. A process this run
@@ -121,21 +117,15 @@ pub fn holders(programs: &dyn Programs, dir: &Path) -> Holders {
 fn mine(dir: &Path) -> impl Iterator<Item = (String, std::path::PathBuf, SystemTime)> {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
     entries.filter_map(|e| {
-        let m = e.metadata().ok().filter(owned)?;
+        let m = e.metadata().ok().filter(|m| m.uid() == uid())?;
         Some((e.file_name().to_string_lossy().into(), e.path(), made(&m)))
     })
 }
 
 /// When the entry of `m` was made: its birth time, or where the file system keeps none, its ctime.
 fn made(m: &std::fs::Metadata) -> SystemTime {
-    use std::os::unix::fs::MetadataExt;
     let ctime = || Duration::new(m.ctime().max(0) as u64, m.ctime_nsec().clamp(0, 999_999_999) as u32);
     m.created().unwrap_or_else(|_| SystemTime::UNIX_EPOCH + ctime())
-}
-
-fn owned(m: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    m.uid() == uid()
 }
 
 #[allow(unsafe_code)]

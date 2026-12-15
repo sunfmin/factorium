@@ -33,6 +33,16 @@ impl Brew<'_> {
         self.0.programs().run("brew", args).result("brew", args)
     }
 
+    /// Homebrew's own prefix, which its links are under.
+    fn prefix(&self) -> Result<PathBuf, String> {
+        Ok(self.brew(&["--prefix"])?.trim().into())
+    }
+
+    /// Where `formula`'s keg of `version` (a tag such as `v0.1.1`) is, if Homebrew has it.
+    fn keg_dir(&self, formula: &str, version: &str) -> Result<PathBuf, String> {
+        Ok(Path::new(self.brew(&["--cellar", formula])?.trim()).join(bare(version)))
+    }
+
     /// `brew <verb> <formula>`, an install or upgrade, keeping the keg before.
     pub fn install(&self, action: Action, formula: &str) -> Result<String, String> {
         let verb = match action {
@@ -130,8 +140,7 @@ impl Brew<'_> {
     /// Homebrew has it: what a cut of that version proves and keeps,
     /// whatever the links name.
     pub fn keg(&self, formula: &str, version: &str) -> Option<PathBuf> {
-        let cellar = self.brew(&["--cellar", formula]).ok()?;
-        Path::new(cellar.trim()).join(version.strip_prefix('v').unwrap_or(version)).canonicalize().ok()
+        self.keg_dir(formula, version).ok()?.canonicalize().ok()
     }
 
     /// The keg Homebrew links `formula` to (its opt link, canonical) and that keg's version,
@@ -139,7 +148,7 @@ impl Brew<'_> {
     /// Homebrew's own prefix: `brew --prefix <formula>` loads the formula, 0.53 s against 0.045 s,
     /// and a tick asks this.
     pub fn linked_keg(&self, formula: &str) -> Option<(PathBuf, String)> {
-        let opt = Path::new(self.brew(&["--prefix"]).ok()?.trim()).join("opt").join(formula.rsplit('/').next()?);
+        let opt = self.prefix().ok()?.join("opt").join(formula.rsplit('/').next()?);
         let keg = opt.canonicalize().ok()?;
         let version = keg.file_name()?.to_str()?.to_string();
         Some((keg, version))
@@ -150,8 +159,7 @@ impl Brew<'_> {
     /// `<brew --prefix>/bin` was made since then; and, as an install still runs (it holds the
     /// formula's lock), each of the formula's kegs' that has no link now.
     pub fn relinked(&self, since: i64) -> Vec<String> {
-        let Ok(prefix) = self.brew(&["--prefix"]) else { return Vec::new() };
-        let prefix = Path::new(prefix.trim());
+        let Ok(prefix) = self.prefix() else { return Vec::new() };
         let bin = prefix.join("bin");
         let made = |link: &Path| {
             let m = std::fs::symlink_metadata(link).ok().filter(std::fs::Metadata::is_symlink)?;
@@ -178,7 +186,7 @@ impl Brew<'_> {
     /// why, naming the link, when one is not moved.
     pub fn link_back(&self, keg: &Path) -> Result<(), String> {
         let name = keg.parent().and_then(Path::file_name).ok_or_else(|| format!("{} is no keg", keg.display()))?;
-        let prefix = PathBuf::from(self.brew(&["--prefix"])?.trim());
+        let prefix = self.prefix()?;
         // Relative, as Homebrew links: `up` levels from the link's dir to the prefix.
         let rel = keg.strip_prefix(prefix.canonicalize().unwrap_or_default()).unwrap_or(keg).to_path_buf();
         let to = |up: usize, rest: &Path| (0..up).fold(PathBuf::new(), |p, _| p.join("..")).join(&rel).join(rest);
@@ -208,7 +216,7 @@ impl Brew<'_> {
     pub fn prune(&self, keg: &Path) -> Result<(), String> {
         let Some(kegs) = keg.parent() else { return Ok(()) };
         let name = kegs.file_name().unwrap_or_default();
-        let prefix = PathBuf::from(self.brew(&["--prefix"])?.trim());
+        let prefix = self.prefix()?;
         if prefix.join("opt").join(name).canonicalize().ok().as_deref() != Some(keg) {
             return Ok(());
         }
@@ -242,9 +250,9 @@ impl Brew<'_> {
         if left.is_empty() {
             return Ok(());
         }
-        let v = version.strip_prefix('v').unwrap_or(version);
         Err(format!(
-            "Homebrew has {formula} {v} in its cellar, but {} after `brew link --overwrite {formula}`{said}",
+            "Homebrew has {formula} {} in its cellar, but {} after `brew link --overwrite {formula}`{said}",
+            bare(version),
             left.join("; ")
         ))
     }
@@ -252,13 +260,14 @@ impl Brew<'_> {
     /// Each program in `formula`'s keg of `version` whose PATH link does not
     /// resolve into that keg, as `` `<link>` points to `<target>` ``.
     fn unlinked(&self, formula: &str, version: &str) -> Result<Vec<String>, String> {
-        let cellar = self.brew(&["--cellar", formula])?;
-        let keg = Path::new(cellar.trim()).join(version.strip_prefix('v').unwrap_or(version));
-        let Ok(programs) = std::fs::read_dir(keg.join("bin")) else { return Ok(Vec::new()) };
-        let bin = Path::new(self.brew(&["--prefix"])?.trim()).join("bin");
-        let keg = keg.canonicalize().unwrap_or(keg);
-        let mut names: Vec<_> = programs.flatten().map(|p| p.file_name()).collect();
+        let keg = self.keg_dir(formula, version)?;
+        let mut names = entries(&keg.join("bin"));
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
         names.sort();
+        let bin = self.prefix()?.join("bin");
+        let keg = keg.canonicalize().unwrap_or(keg);
         let stale = |name| {
             let link = bin.join(name);
             let into = link.canonicalize().is_ok_and(|to| to.starts_with(&keg));
@@ -308,6 +317,11 @@ fn entries(dir: &Path) -> Vec<String> {
     read.map(|e| e.file_name().to_string_lossy().into_owned()).collect()
 }
 
+/// A version's tag as Homebrew names the version: its leading v aside.
+fn bare(version: &str) -> &str {
+    version.strip_prefix('v').unwrap_or(version)
+}
+
 /// A keg's version as its numbers in order, to compare: `0.1.80_1` is `[0, 1, 80, 1]`.
 fn numbers(version: &str) -> Vec<u64> {
     version.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
@@ -315,8 +329,7 @@ fn numbers(version: &str) -> Vec<u64> {
 
 /// Whether `brew list --versions` output names `version` (its leading v aside).
 fn names(listed: &str, version: &str) -> bool {
-    let want = version.strip_prefix('v').unwrap_or(version);
-    listed.split_whitespace().skip(1).any(|v| v == want)
+    listed.split_whitespace().skip(1).any(|v| v == bare(version))
 }
 
 /// The newest version `brew list --versions` output names past `version` (its leading v
@@ -331,8 +344,5 @@ fn newer(listed: &str, version: &str) -> Option<String> {
 fn stale(formula: &str, version: &str, listed: &str, waited: u64) -> String {
     let listed = listed.trim();
     let has = if listed.is_empty() { "nothing".to_string() } else { format!("`{listed}`") };
-    format!(
-        "Homebrew has {has} of {formula}, not {}, after brew update and upgrade for {waited}s",
-        version.strip_prefix('v').unwrap_or(version)
-    )
+    format!("Homebrew has {has} of {formula}, not {}, after brew update and upgrade for {waited}s", bare(version))
 }
