@@ -98,7 +98,7 @@ impl App {
                 let waits = if waits.is_empty() { "无".to_string() } else { waits.join("、") };
                 format!(
                     "{on} 在你回复 {} 分钟后还没有 worker 接手：状态 {}，未满足的等待：{waits}",
-                    bound / 60_000,
+                    when::minutes(bound),
                     factorium_domain::named(i.status)
                 )
             }

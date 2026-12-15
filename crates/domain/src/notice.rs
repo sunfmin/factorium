@@ -694,7 +694,7 @@ command!(QueueReplace, "notice.replace", NoticeLog, Show, |_p| notices_id(), |s,
 pub fn findings(failing: &BTreeMap<Key, Failing>, s: &crate::settings::Settings, now: i64, f: &mut Vec<Found>) {
     use crate::settings::Time;
     for (key, failing) in failing {
-        let (min, listener) = ((now - failing.since) / 60_000, key.listener());
+        let (min, listener) = (crate::when::minutes(now - failing.since), key.listener());
         if now - failing.since < s.ms(if listener { Time::ListenBound } else { Time::NoticeBound }) {
             continue;
         }

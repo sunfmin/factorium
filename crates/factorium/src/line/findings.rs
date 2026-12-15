@@ -91,7 +91,7 @@ fn failures(c: &Checkout, line: &Line, work: &Idle, (s, now): (&Settings, i64), 
     if let Some(left) = line.left.as_ref().filter(|l| now - l.since > bound) {
         f.push(Found::new(
             format!("cut:{checkout}:{}", left.version),
-            format!("{checkout}: past the formula bound of {} min, {}", bound / 60_000, left.said()),
+            format!("{checkout}: past the formula bound of {} min, {}", when::minutes(bound), left.said()),
             "read how the release that tagged it ended, on the host that cut it: run it again on that tag, or, if it \
              is given up, delete the tag from origin, and the next tick cuts the version here; once Homebrew has the \
              formula, a tick installs it and this clears",

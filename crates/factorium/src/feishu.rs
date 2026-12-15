@@ -408,8 +408,11 @@ fn cause(c: &Cause) -> String {
         Cause::Circled { on, through } => format!("在等 {on}，{on} 和 {through} 互相等"),
         Cause::Uncut { checkout, why } => format!("{checkout} 发不出新版本（{why}）"),
         Cause::Long { ms, longest, landings } => {
-            let min = |ms: &i64| ms / 60_000;
-            format!("已经做了 {} 分钟，最近 {landings} 次最长的也只用了 {} 分钟", min(ms), min(longest))
+            format!(
+                "已经做了 {} 分钟，最近 {landings} 次最长的也只用了 {} 分钟",
+                when::minutes(*ms),
+                when::minutes(*longest)
+            )
         }
     }
 }

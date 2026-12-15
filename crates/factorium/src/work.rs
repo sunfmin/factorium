@@ -213,7 +213,7 @@ impl App {
         self.submit::<w::DeclareWait>(w::Declare { worker, why: why.into(), for_ms }).await?;
         let wk = self.state::<Workers>(worker).await?;
         let d = wk.wait.declared().expect("a wait just declared");
-        let mins = (d.until - d.at) / 60_000;
+        let mins = factorium_domain::when::minutes(d.until - d.at);
         let text = format!("waits {mins} min for: {why}");
         self.note(&st.checkout, st.number, Author::Worker(worker), &text).await?;
         let said = "Not found silent before then. Past it, the watch is told what you said.";

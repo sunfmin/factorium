@@ -6,6 +6,7 @@ use factum_core::Uuid;
 use super::{GivenBack, HOST, PROBES_BEFORE_REPAIR, Queue, Repair};
 use crate::settings::{Settings, Time};
 use crate::watch::Found;
+use crate::when::minutes;
 
 /// How long a resource given back because its holder died stays a finding, ms.
 pub const GIVEN_BACK_SHOWN: i64 = 3_600_000;
@@ -49,7 +50,6 @@ impl Seen<'_> {
     /// keeps a give-back only until then).
     pub fn resources(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
         let q = self.queue;
-        let min = |ms: i64| ms / 60_000;
         let unqueue = "read its worker's terminal and issue; if it no longer holds it for anyone, take it off with \
                        `factorium unqueue <entry>`: the resource goes to the next waiting for it";
         let all = q.resources(now, s.order());
@@ -64,7 +64,9 @@ impl Seen<'_> {
             let why = if let Some((_, gone)) = self.holders_gone.iter().find(|(id, _)| *id == e.ask.id) {
                 Some(format!("and {gone}; the next tick gives it back"))
             } else {
-                e.until().filter(|u| now > *u).map(|u| format!("past the time it declared, by {} min", min(now - u)))
+                e.until()
+                    .filter(|u| now > *u)
+                    .map(|u| format!("past the time it declared, by {} min", minutes(now - u)))
             };
             if let Some(why) = why {
                 f.push(Found::new(
@@ -89,10 +91,10 @@ impl Seen<'_> {
                 }
                 (None, Some(_)) if !held => "its repair starts at the next tick".to_string(),
                 (None, Some(_)) => format!("its repair waits, as {} holds it and may be using it", q.held_by(name)),
-                (Some(Repair { at, ended: None }), _) => format!("its repair runs, for {} min", min(now - at)),
+                (Some(Repair { at, ended: None }), _) => format!("its repair runs, for {} min", minutes(now - at)),
                 (Some(Repair { at, ended: Some((ok, said)) }), _) => {
                     let how = if *ok { "exited 0".to_string() } else { format!("failed, {said}") };
-                    format!("its repair ran {} min ago and {how}, and it is still down", min(now - at))
+                    format!("its repair ran {} min ago and {how}, and it is still down", minutes(now - at))
                 }
             };
             f.push(Found::new(
@@ -100,7 +102,7 @@ impl Seen<'_> {
                 format!(
                     "{name} is down since {} ({} min): its probe `{probe}` failed, {}; {repair}; {waiting} waiting for it",
                     crate::when::utc(d.since),
-                    min(now - d.since),
+                    minutes(now - d.since),
                     d.why
                 ),
                 "nothing that asks for it starts until a tick's probe finds it up. While its repair runs, or waits for \
@@ -117,7 +119,7 @@ impl Seen<'_> {
                 format!(
                     "{} was given back {} min ago: its holder `{}` (entry {}){worker} held it, and {}",
                     g.resource,
-                    min(now - g.at),
+                    minutes(now - g.at),
                     g.what,
                     g.entry,
                     g.why

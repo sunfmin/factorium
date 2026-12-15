@@ -11,6 +11,7 @@ use factum_core::{Event, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{Setting, Settings, Time};
+use crate::when::minutes;
 use crate::worker::{Behind, Limit, Status, Waiting, Worker, WorkerEvent, Workers};
 use crate::{command, no};
 
@@ -149,7 +150,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
         Sight::Quota(..) | Sight::Limit { .. } => return Vec::new(),
         Sight::Stopped(said) => return wait(format!("its harness stopped: {said}")),
         Sight::Down(why) if now - started > UP_BOUND_MS => {
-            let after = (now - started) / 60_000;
+            let after = minutes(now - started);
             return wait(format!("its harness is not up {after} min after it started: {why}"));
         }
         Sight::Down(_) => return Vec::new(),
@@ -205,7 +206,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
         (None, None) => None,
     };
     if let Some(t) = quiet_since.filter(|t| now - t > s.ms(Time::SilentBound)) {
-        let mins = (now - t) / 60_000;
+        let mins = minutes(now - t);
         events.extend(wait(format!(
             "hung for {mins} min: its turn is open, its processes use next to no CPU and its screen has not changed"
         )));
@@ -222,9 +223,9 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
             && now - idle_since > s.ms(Time::SilentBound)
             && declared.is_none_or(|d| now > d.until)
         {
-            let mins = (now - idle_since) / 60_000;
+            let mins = minutes(now - idle_since);
             let past = declared.map_or(String::new(), |d| {
-                format!(", past the {} min wait it declared for: {}", (d.until - d.at) / 60_000, d.why)
+                format!(", past the {} min wait it declared for: {}", minutes(d.until - d.at), d.why)
             });
             events.extend(wait(format!("silent for {mins} min without `factorium worker done`{past}")));
         }
