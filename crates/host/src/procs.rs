@@ -1,6 +1,7 @@
 //! The host's processes, as `ps` lists them, each with the worker it runs
 //! for: the `FACTORIUM_WORKER` its environment holds.
 
+use std::collections::HashMap;
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -91,6 +92,17 @@ fn per_process_most() -> Option<libc::rlim_t> {
     None
 }
 
+/// Every process on the host, any user's, with its parent.
+pub fn parents() -> HashMap<u32, u32> {
+    // The system ps, not one first on PATH: a test counts the ticks by that one.
+    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return HashMap::new() };
+    let row = |line: &str| {
+        let mut words = line.split_whitespace();
+        Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?))
+    };
+    String::from_utf8_lossy(&out.stdout).lines().filter_map(row).collect()
+}
+
 /// Reaps every child this process has as it calls this, each on a thread of
 /// its own that waits for it to end: called first thing by a process that
 /// `exec`ed into being, before it starts any child itself, since then every
@@ -101,15 +113,7 @@ fn per_process_most() -> Option<libc::rlim_t> {
 #[allow(unsafe_code)]
 pub fn reap_inherited() {
     let me = std::process::id();
-    // The system ps, not one first on PATH: a test counts the ticks by that one.
-    let Ok(out) = Command::new("/bin/ps").args(["-ax", "-o", "pid=,ppid="]).output() else { return };
-    let said = String::from_utf8_lossy(&out.stdout);
-    let children = said.lines().filter_map(|line| {
-        let mut words = line.split_whitespace();
-        let pid: libc::pid_t = words.next()?.parse().ok()?;
-        (words.next()?.parse() == Ok(me)).then_some(pid)
-    });
-    for pid in children {
+    for pid in parents().into_iter().filter(|(_, parent)| *parent == me).map(|(pid, _)| pid as libc::pid_t) {
         // SAFETY: waitpid writes only the status it is handed; `pid` is a
         // child of this process no handle of its own waits on.
         std::thread::spawn(move || unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) });
