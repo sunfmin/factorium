@@ -82,6 +82,15 @@ async fn cuts_held_for_an_issue_a_person_moves_start_none_and_open_no_round_unti
     let shown = w.app.issue_show("web", 4).await.unwrap();
     let held = shown["waits"][0]["held"].as_str().unwrap_or_default();
     assert!(held.contains("web#2") && held.contains(why), "{shown}");
+    // A wait for an issue's landing, not its cut, names no hold.
+    let landing = Blocker::Across(Across { checkout: "web".into(), number: 2, cut: false, why: None });
+    w.app.issue_add("web", "d", "body", false, &[Wait::new(landing, "needs the certificate")]).await.unwrap();
+    let shown = w.app.issue_show("web", 5).await.unwrap();
+    assert_eq!(shown["waits"][0].get("held"), None, "{shown}");
+    // A goal over what waits for the held cut says why it does not move.
+    w.app.goal_add("b installed", "b, installed", &["web#3".parse().unwrap()]).await.unwrap();
+    let g = w.run().goal_show(1).await.unwrap();
+    assert!(g["stuck"][0]["why"].as_str().is_some_and(|s| s.contains("web#2")), "{g}");
 
     // The issue closed, the next tick owes the cut again, and it starts.
     w.app.issue_close("web", 2, "the certificate is installed").await.unwrap();

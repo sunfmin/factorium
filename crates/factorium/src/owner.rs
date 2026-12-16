@@ -7,15 +7,15 @@ use std::path::Path;
 use factorium_domain::checkout::{
     Add, AddCheckout, NameCheckoutRole, NameRole, Named, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
 };
-use factorium_domain::issue::{IssueRef, Status};
+use factorium_domain::issue::{IssueRef, Issues, Status};
 use factorium_domain::kit::*;
 use factorium_domain::line::{CutsHold, Hold, HoldCuts, HoldLandings, Lines};
-use factorium_domain::line_id;
 use factorium_domain::settings::{
     Declare, DeclareResource, Resource, Set, SetSetting, SetText, SetTextValue, Setting, Text,
 };
 use factorium_domain::tracker::{self, shown};
 use factorium_domain::{fits, heavy};
+use factorium_domain::{issue_id, line_id};
 use factorium_harness::Harness;
 use factum::Uuid;
 use serde_json::json;
@@ -224,10 +224,9 @@ impl App {
     /// closed or gone): its cut is owed again from this tick. Whether it released them.
     pub(crate) async fn release_cuts(&self, checkout: &str) -> Answer<bool> {
         let Some(h) = self.state::<Lines>(line_id(checkout)).await?.cuts_held else { return Ok(false) };
-        match self.issue(&h.on.checkout, h.on.number).await {
-            Ok(i) if i.status == Status::WaitingForHuman => return Ok(false),
-            Err(e) if e.of_store() => return Err(e),
-            _ => {}
+        // One never filed reads as a ready one, and releases them too.
+        if self.state::<Issues>(issue_id(&h.on.checkout, h.on.number)).await?.status == Status::WaitingForHuman {
+            return Ok(false);
         }
         self.submit::<HoldCuts>(CutsHold { checkout: checkout.into(), on: None }).await?;
         Ok(true)
