@@ -6,7 +6,8 @@
 # The wait dispatches the tap's workflow, waits for that run through failing
 # `gh` calls, dispatches it again when GitHub never gave it a runner, and fails
 # with its annotations and log when it fails otherwise; a tag it pushed is gone
-# from origin when it ends by itself, after the run it left without a runner is
+# from origin when it ends by itself, after a run it left without a runner, or
+# one GitHub made though its dispatch failed, is
 # cancelled, and a tag origin already had on HEAD stays. Ended by TERM, it
 # leaves the tag and its run, or neither.
 # `release-test.sh lost` checks only the lost run's dispatch again, `term` only
@@ -69,6 +70,7 @@ printf '#!/bin/sh\ncat "$FAKE_GH.clock"\n' >"$t/bin/date"
 #   nojobs   it fails at once, with no job
 #   slow     it has a runner, and ends green 1200s after
 #   queued   it never has a runner, nor ends
+#   unanswered  as queued, and `workflow run` fails, its answer lost
 # The first $VIEW_FAILS reads of a run's state, and the first $JOBS_FAILS of
 # its jobs, fail with the error's body on stdout, as `gh api` does. `run cancel`
 # is recorded with what origin's tag is on then; a DELETE of the tag takes it
@@ -89,7 +91,7 @@ of() {
     lost) takes=1024 conclusion=failure ;;
     stopped) takes=60 conclusion=cancelled ;;
     nojobs) takes=0 conclusion=failure ;;
-    queued) takes=999999 ;;
+    queued | unanswered) takes=999999 ;;
     esac
     status=completed
     [ $(($(cat "$s.clock") - at)) -ge "$takes" ] || status=queued conclusion=
@@ -109,6 +111,10 @@ case "$1 $2" in
     [ -z "$rest" ] || echo "$rest" >"$s.plan"
     echo "$kind $(cat "$s.clock")" >"$s.run$n"
     [ "$TERM_AT" != dispatched ] || term
+    [ "$kind" != unanswered ] || {
+        echo "HTTP 502: Server Error" >&2
+        exit 1
+    }
     ;;
 "run list") n=$(cat "$s.n"); [ "$n" = 0 ] || echo "$n" ;;
 "run view")
@@ -193,6 +199,12 @@ called() {
     [ "$found" -eq "$1" ] || fail "$3: $found, not $1"
 }
 fail() { echo "release-test: $*" >&2; cat "$t/out" >&2; exit 1; }
+# cancelled_first <what>: the cut ended by cancelling its newest run, <what>,
+# while its tag was there, then taking the tag away.
+cancelled_first() {
+    [ "$(tail -n2 "$t/gh.calls" | sed 's/tag=[0-9a-f]\{40\}$/tagged/')" = "cancel $(cat "$t/gh.n") tagged
+tag gone" ] || fail "$1 was not cancelled before the tag went: '$(cat "$t/gh.calls")'"
+}
 tagged() { git ls-remote "$t/origin.git" refs/tags/v1.2.3 | cut -f1; }
 # A run GitHub never gave a runner is dispatched again on the same tag and
 # build, though the first reads of its jobs answer an error's body.
@@ -293,8 +305,7 @@ n=$(cat "$t/gh.n")
 called 3 '^workflow run' "dispatches inside the limit"
 grep -q "run $n of .* still 'queued '.*; GitHub gave no runner to run $((n - 2)) $((n - 1))\$" "$t/out" \
     || fail "the cut does not name the run that got no runner"
-[ "$(tail -n2 "$t/gh.calls" | sed 's/tag=[0-9a-f]\{40\}$/tagged/')" = "cancel $n tagged
-tag gone" ] || fail "the queued run was not cancelled before the tag went: '$(cat "$t/gh.calls")'"
+cancelled_first "the queued run"
 
 # GitHub answering HTTP 500 while the run goes on ends nothing.
 run_cut ok 2 || fail "two HTTP 500s from gh run view fail the cut"
@@ -307,6 +318,14 @@ grep -q "still 'queued '" "$t/out" || fail "the cut does not say the run is stil
 grep -Eq "^cancel [0-9]+ tag=[0-9a-f]{40}$" "$t/gh.calls" \
     || fail "the run was not cancelled before the tag went: '$(cat "$t/gh.calls")'"
 [ -z "$(tagged)" ] || fail "the tag of a cut past its limit is still on origin"
+
+# A dispatch that fails though GitHub made its run, the first or one after a
+# lost run, fails the cut, which cancels that run before the tag goes.
+for goes in unanswered "lost unanswered"; do
+    if run_cut "$goes"; then fail "a dispatch that fails ($goes) passes the cut"; fi
+    called "$(echo "$goes" | wc -w)" '^workflow run' "dispatches up to the one that failed ($goes)"
+    cancelled_first "the run of a dispatch that failed ($goes)"
+done
 
 # factorium's tag step, after the cut: it tags HEAD and pushes the tag. Then a
 # cut run again finds it there, and leaves it.
