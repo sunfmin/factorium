@@ -1,0 +1,34 @@
+{
+  "tree": "9d0b1d1916870eb46119f28ed71f9a8704efe525+5d8d99974739a33e",
+  "picker": "codex:01a27c18-0571-7b81-ad26-77ef8cd7a541:default",
+  "author": "claude-code:bc4800ac-1b70-526b-9e21-354ada8a9db0:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/workdir.rs:407:9: replace App::work_dir_adopted with ()",
+        "why": "The restart scenario checks that the adopted gates land, but never checks that their caches return to the original slots.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:578:50: replace && with || in App::clear_stacks",
+        "why": "The restart uses the same PID, so it may miss adoption of a matching landing gate still owned by a different process.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:578:73: replace && with || in App::clear_stacks",
+        "why": "Both waiting layers have matching queue entries, so the test may miss an unrelated landing gate being accepted as a layer's own.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:583:34: replace && with || in App::clear_stacks",
+        "why": "The scenario preserves a stack with both gates still queued, leaving untested whether a stack is cleared when only one of its waiting gates remains queued.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 51
+}

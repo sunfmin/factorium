@@ -806,7 +806,7 @@ fn stack_of<'a>(doctor: &'a Value, issue: &str) -> &'a Value {
 /// gates wait their turn (on 2026-12-16 a dozen such, started one after another, held a swap for
 /// 52 min): neither starts though the host has room, a worker's command does, and the daemon
 /// swaps once the one running ended. The new daemon finds both with their places and their
-/// merges, and gates each once.
+/// merges, gates each once, and puts each one's build cache back in the slot it came from.
 #[tokio::test]
 async fn landing_gates_queued_as_the_daemon_drains_wait_for_its_swap_and_start_after_it_in_their_places() {
     let w = World::new();
@@ -814,7 +814,8 @@ async fn landing_gates_queued_as_the_daemon_drains_wait_for_its_swap_and_start_a
     w.app.settings_set(Some("swap_hold_max"), Some(60)).await.unwrap();
     let (dir, ran) = (w.dir.join("gate"), w.dir.join("ran"));
     let fast = format!(
-        "if test -e c; then echo c >> {0}; elif test -e b; then echo b >> {0}; else {{long}}; fi",
+        "keep() {{ echo $1 >> {0}; mkdir -p target; touch target/$1; }}; \
+         if test -e c; then keep c; elif test -e b; then keep b; else {{long}}; fi",
         ran.display()
     );
     declares(&w, &dir, &format!("[gate]\nfast = \"{fast}\"\n")).await;
@@ -887,4 +888,37 @@ async fn landing_gates_queued_as_the_daemon_drains_wait_for_its_swap_and_start_a
     gated.sort();
     assert_eq!(gated, ["b", "c"], "each gated once");
     assert_eq!(w.recorded("Stacked"), 3, "none stacked again");
+    for (slot, built) in [(1, "b"), (2, "c")] {
+        let kept = w.data().cache(factorium::LineDir::Landing, "web", slot).join("target").join(built);
+        assert!(kept.is_file(), "{built}'s build is back in its slot: {}", kept.display());
+    }
+}
+
+/// A daemon that starts as the bottom landing's gate ran, its process gone with the one before,
+/// and the one above it still waits its turn: that one's place keeps no stack, as the merge it
+/// stands on has no gate left to prove it. Both are let go, to be stacked again.
+#[tokio::test]
+async fn a_daemon_started_anew_lets_go_a_stack_with_one_gate_that_ran_though_another_still_waits() {
+    let w = World::new();
+    let dir = w.dir.join("gate");
+    declares(&w, &dir, "[gate]\nfast = \"{long}\"\n").await;
+    w.tick_stacked().await;
+    until_file(&dir.join("started")).await;
+    // No room beside #1's gate: #2's queues.
+    w.host.reading.lock().unwrap().cpu_busy = 99;
+    done_while_it_runs(&w, 2, &["b"]).await;
+    w.tick_stacked().await;
+    assert_eq!(gates_waiting(&w).await.len(), 1, "#2's gate waits, #1's runs");
+    let before = w.doctor().await;
+    for issue in ["web#1", "web#2"] {
+        assert!(stack_of(&before, issue).is_object(), "{issue} is stacked: {before}");
+    }
+
+    w.run().daemon_start().await.unwrap();
+    let after = w.doctor().await;
+    for issue in ["web#1", "web#2"] {
+        assert!(stack_of(&after, issue)["merge"].is_null(), "{issue} is let go: {after}");
+    }
+    std::fs::write(dir.join("release"), "").unwrap();
+    crate::fixture::bounded("#1's gate ends", w.app.held_ended()).await;
 }
