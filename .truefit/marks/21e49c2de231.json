@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "A server left running does: `sccache`'s, its `TMPDIR` removed, fails every compile (`Failed to create temp dir`). bizkernel starts it with `/tmp`; bizkernel-moonbit, which did not, is to.",
+  "source": "docs/adr/0078-each-run-has-a-tmpdir-of-its-own.md:38"
+}

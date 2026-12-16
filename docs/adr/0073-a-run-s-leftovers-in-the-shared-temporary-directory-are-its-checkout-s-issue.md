@@ -1,6 +1,6 @@
 # 73. A run's leftovers in the shared temporary directory are its checkout's issue
 
-Status: accepted
+Status: accepted; a run's `$TMPDIR` is its own: ADR 0078
 
 ## Context
 
@@ -39,7 +39,7 @@ measured on the host that day.
   slimfit's and pstack-cli's gates for a bizkernel landing's `sccache*`, another
   for `x`, which some session's `> /tmp/x` wrote.
 - A repo that names its entries otherwise (bizkernel's `bk-`) declares it. An
-  undeclared leak is missed, rather than another's blamed.
+  undeclared leak is missed, not another's blamed.
 - A tied entry named `<…>.<pid>.<random>` whose pid still runs is in progress,
   not left.
 - Another worker's scratch directory may be named as the gate names its own:
@@ -51,4 +51,4 @@ measured on the host that day.
   and a finding, `tmp:unjudged:<checkout>`, says why.
 - What another session of the same checkout left, or uses without holding it at
   that moment, is still charged: the issue's worker tells.
-- A worker's own `worker exclusive` runs and a cut are not measured.
+- `worker exclusive` and a cut are not measured.

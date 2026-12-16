@@ -2404,6 +2404,14 @@ why = "One run reads the directory at its own start and its own end, in the one 
 why_forever = true
 
 [[promise]]
+name = "run-tmpdir-in-no-crowded-directory"
+says = "It is `tmp/<pid>-<n>` in the data directory, as what counts is that no directory above it is crowded (none has over 100 entries), so never inside the user's `$TMPDIR` or `/private/tmp`; and the path is shorter than the user's own, as a Unix socket's holds 104 bytes on macOS."
+source = "docs/adr/0078-each-run-has-a-tmpdir-of-its-own.md:26"
+check = ["test every_gate_cut_and_idle_run_has_a_tmpdir_of_its_own_gone_once_it_ends, a_command_by_hand_has_its_own_tmpdir_green_red_ended_by_its_limit_or_beside_another, a_tmpdir_whose_run_died_is_swept_and_a_worker_s_goes_with_its_worktree"]
+why = "Where a run's directory is made is one path from the data directory, the same whatever else runs. Two runs' names differ by the maker's pid and a counter, and a directory already there is never taken: creating one is the file system's one step, so no interleaving is left to search."
+why_forever = true
+
+[[promise]]
 name = "tmp-leftover-tied-to-its-checkout"
 says = "A new entry is charged to a run only when its name ties it to the run's checkout: the checkout's name with a `-`, `.` or `_` after it, the longest listed name that fits, or a prefix the checkout declares (`tmp_prefixes` in its factorium.toml)."
 source = "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:22"

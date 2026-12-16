@@ -102,8 +102,9 @@ impl App {
              they fill the disk until admission's floor holds every worker (factorium ADR 0073). Each later run that \
              leaves some is a comment here. `factorium doctor --help` has the rule whole, and how to tell whose an entry \
              is.\n\n## What to do\n\nMake every \
-             step of {c}'s gate and idle work remove what it makes in {dir}: make temporary files under `$TMPDIR` \
-             with a guard that removes them as it ends, and never under a fixed `/tmp` path left behind. Remove \
+             step of {c}'s gate and idle work make its temporary files under `$TMPDIR`, and none under a fixed `/tmp` \
+             path: each run's `TMPDIR` is a directory of its own, which factorium removes as the run ends, however it \
+             ends. What must be in {dir} all the same, remove with a guard as the step ends. Remove \
              the leftovers named here once nothing runs that uses them.\n\n## Acceptance\n\n- [ ] A run of the gate \
              leaves nothing new in {dir}: factorium files no comment here after it.\n"
         );

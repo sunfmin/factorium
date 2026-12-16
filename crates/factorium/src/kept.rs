@@ -53,11 +53,16 @@ impl WorkerBranch {
         format!("factorium/{}", self.worker())
     }
 
+    /// The attempt whose worktree and session are named `name` ([`WorkerBranch::worker`]), if one's are.
+    pub fn named(name: &str) -> Option<WorkerBranch> {
+        let mut parts = name.rsplitn(3, '-');
+        let (attempt, number) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+        Some(WorkerBranch { checkout: parts.next()?.into(), number, attempt })
+    }
+
     /// The worker's branch of `checkout` that `branch` is, if it is one.
     pub fn parse(checkout: &str, branch: &str) -> Option<WorkerBranch> {
-        let rest = branch.strip_prefix("factorium/")?.strip_prefix(checkout)?.strip_prefix('-')?;
-        let (number, attempt) = rest.split_once('-')?;
-        Some(WorkerBranch { checkout: checkout.into(), number: number.parse().ok()?, attempt: attempt.parse().ok()? })
+        WorkerBranch::named(branch.strip_prefix("factorium/")?).filter(|w| w.checkout == checkout)
     }
 }
 
@@ -224,6 +229,17 @@ impl App {
     pub(crate) async fn worked_in(&self, worktree: &Path) -> Answer<bool> {
         let at = real(worktree);
         Ok(self.live_workers().await?.iter().any(|w| real(Path::new(&w.worktree)) == at))
+    }
+
+    /// Whether the attempt `of` still uses what is its session's: it has not ended, or its worktree
+    /// is still there; or, not recorded started, its issue is taken by it.
+    pub(crate) async fn worker_uses(&self, of: &WorkerBranch) -> Answer<bool> {
+        let id = worker_id(&of.checkout, of.number, of.attempt);
+        let worker = self.state::<Workers>(id).await?;
+        Ok(match worker.started {
+            Some(st) => worker.status != factorium_domain::worker::Status::Ended || Path::new(&st.worktree).exists(),
+            None => self.state::<Issues>(issue_id(&of.checkout, of.number)).await?.worker == Some(id),
+        })
     }
 
     /// The workers ever recorded started in `worktree`, ended or not.

@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "It is `tmp/<pid>-<n>` in the data directory, as what counts is that no directory above it is crowded (none has over 100 entries), so never inside the user's `$TMPDIR` or `/private/tmp`; and the path is shorter than the user's own, as a Unix socket's holds 104 bytes on macOS.",
+  "source": "docs/adr/0078-each-run-has-a-tmpdir-of-its-own.md:26"
+}

@@ -33,6 +33,7 @@ mod manual;
 mod memguard;
 mod moved;
 mod on;
+mod own_tmp;
 mod picked;
 mod place;
 mod program;

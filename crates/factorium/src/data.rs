@@ -107,6 +107,19 @@ impl Data {
         self.0.join("trash")
     }
 
+    /// Where each run has its own `TMPDIR` ([`factorium_host::Scratch`]), and each worker's session
+    /// ([`Data::worker_tmp`]): absolute, as programs read it from any directory. Its path is short,
+    /// as a Unix socket's, made under one, holds 104 bytes on macOS.
+    pub fn tmp(&self) -> PathBuf {
+        let at = self.0.join("tmp");
+        std::path::absolute(&at).unwrap_or(at)
+    }
+
+    /// The `TMPDIR` of the worker session `name`, there as long as its worktree.
+    pub fn worker_tmp(&self, name: &str) -> PathBuf {
+        self.tmp().join(name)
+    }
+
     /// The build caches the line's jobs keep across their work dirs.
     pub fn caches(&self) -> PathBuf {
         self.0.join("cache")
