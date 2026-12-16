@@ -116,17 +116,34 @@ async fn a_tmpdir_whose_run_died_is_swept_and_a_worker_s_goes_with_its_worktree(
     // A start that failed left a worker's: no attempt holds it.
     let failed = w.data().worker_tmp("web-1-7");
     std::fs::create_dir_all(&failed).unwrap();
-    // Not factorium's to judge.
-    let other = w.data().tmp().join("notes");
-    std::fs::create_dir_all(&other).unwrap();
+    // Not factorium's to judge: no run's name, one that starts as a run's does too.
+    let others = ["123-notes", "notes"].map(|name| w.data().tmp().join(name));
+    others.iter().for_each(|other| std::fs::create_dir_all(other).unwrap());
     let t = w.tick().await;
     assert!(!dead.exists() && !failed.exists(), "{t:?}");
-    assert!(its.exists() && other.exists(), "{t:?}");
+    assert!(its.exists() && others.iter().all(|other| other.exists()), "{t:?}");
 
     w.done(&wk, "a.txt", "a\n").await;
     for _ in 0..3 {
         w.tick().await;
     }
     assert!(!worktree(&wk).exists());
-    assert_eq!(left(&w), [other], "the worker's went with its worktree");
+    let mut left = left(&w);
+    left.sort();
+    assert_eq!(left, others, "the worker's went with its worktree");
+}
+
+#[tokio::test]
+async fn an_ended_worker_s_tmpdir_stays_as_long_as_its_kept_worktree() {
+    let w = World::new();
+    let tree = worktree(&w.working(crate::fixture::CLAUDE, "a").await);
+    let its = w.data().worker_tmp("web-1-1");
+    w.app.issue_wait_for_human("web", 1, "later").await.unwrap();
+    let t = w.tick().await;
+    assert!(w.workers().await.is_empty(), "its worker ended");
+    assert!(tree.exists() && its.exists(), "{t:?}");
+
+    w.app.issue_close("web", 1, "not needed").await.unwrap();
+    let t = w.tick().await;
+    assert!(!tree.exists() && !its.exists(), "{t:?}");
 }
