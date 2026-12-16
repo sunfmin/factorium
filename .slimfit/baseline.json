@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 28958,
-      "test_lines": 32230,
-      "tests": 1023,
+      "prod_lines": 28964,
+      "test_lines": 32249,
+      "tests": 1024,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18123,
+      "covered_lines": 18128,
       "uncovered_lines": 107
     }
   },
@@ -389,12 +389,6 @@
       "test": "factorium::scenarios::idle::a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_the_base",
       "hash": "f44dd735d0b5e1d0",
       "reason": "No assertion maps: path's regenerated-records test asserts conflict handling; this is the regression for a red idle run staying a finding after its fix was promoted: it runs again once the base moves."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::idle::a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_red",
-      "hash": "abeac0246719914f",
-      "reason": "No assertion maps: idle by hand asserts the one-issue rule for a run by hand; this asserts a tasks issue closed by hand holds nothing back and a tool answering no tasks is red."
     },
     {
       "suite": "rust",
@@ -1769,6 +1763,12 @@
       "test": "factorium::scenarios_host::on::checkout_edit_names_or_clears_the_default_and_a_worker_then_starts_with_factorium_s_rules_alone",
       "hash": "9c217b72b1813a1a",
       "reason": "The default role set, cleared and refused on the checkout. The other checks what the fixture keeps of each tick."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_red",
+      "hash": "07993d061dc1b827",
+      "reason": "No assertion maps: idle by hand asserts the one-issue rule for a run by hand; this asserts a tasks issue closed by hand holds nothing back, a tool answering no tasks is red, and a green run's tail quotes no stdout."
     }
   ],
   "kept_files": [
@@ -2020,8 +2020,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 304,
-      "test_seconds": 784.271
+      "uncovered_lines": 305,
+      "test_seconds": 771.382
     }
   }
 }
