@@ -47,7 +47,7 @@ impl App {
             let mut waits = Vec::new();
             if wait.parked() {
                 for w in self.blockers(&on).await?.into_iter().filter(|w| w.met.is_none()) {
-                    waits.push(w.unmet());
+                    waits.push(json!({"on": w.on, "why": w.why}));
                 }
                 if view.is_some() && !waits.is_empty() {
                     parked.push(json!({"worker": id, "issue": issue, "why": why, "waits_for": waits}));

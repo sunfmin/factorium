@@ -256,7 +256,7 @@ pub enum Top {
     /// Holds a checkout's landings (`--why`), or releases them (`--release`); with `--cuts`, its cuts instead, for an issue that waits for a person (`--by`). Answers `checkout`, `held`, the why its landings are held for, or null once released, and `cuts`, its cuts' hold (`on`, the issue; `why`; `since`, ms), or null.
     ///
     /// Cuts held, its landings and promotions go on, and a cut is still owed, but no cut of it starts by itself; `factorium cut <checkout>` by hand still tries. Hold them when a cut fails in a way only a person can mend (a certificate, a licence this host lacks) and an issue left to them says so: a failed cut is then no finding (`cut:`), nor is one overdue (`uncut:`), so neither opens a round of the watch's; doctor lists the hold in `cuts_held` (`checkout`, `on`, `why`, `since`, `utc`), beside that issue in `asks`. An issue blocked on `<checkout>#N@cut` names the hold in its unmet wait (`held`), and a goal that does not move for it names it too. Once the issue is readied or closed (or is gone), the next tick releases the hold and owes the cut again, a failed one too (its line says `cuts_released`); `--cuts --release` releases it at once. Holding again replaces the issue and the why. Refused `not_waiting` for an issue that does not wait for a person.
-    #[command(next_help_heading = OWNER, verbatim_doc_comment)]
+    #[command(next_help_heading = OWNER, group = clap::ArgGroup::new("cut_what").args(["by", "release"]), verbatim_doc_comment)]
     Hold {
         checkout: String,
         #[arg(long, required_unless_present_any = ["release", "by"])]
@@ -264,11 +264,11 @@ pub enum Top {
         #[arg(long)]
         release: bool,
         /// Holds or releases its cuts, not its landings: `--by` and `--why`, or `--release`.
-        #[arg(long, verbatim_doc_comment)]
+        #[arg(long, requires = "cut_what", verbatim_doc_comment)]
         cuts: bool,
-        /// The issue its cuts are held for, one that waits for a person: `N` of the checkout or `<checkout>#N`; `--why` is required with it.
-        #[arg(long, value_name = "[CHECKOUT#]N", requires_all = ["cuts", "why"], conflicts_with = "release", verbatim_doc_comment)]
-        by: Option<Blocker>,
+        /// The issue its cuts are held for, one that waits for a person; `--why` is required with it.
+        #[arg(long, value_name = "CHECKOUT#N", value_parser = IssueRef::parse, requires_all = ["cuts", "why"], conflicts_with = "release", verbatim_doc_comment)]
+        by: Option<IssueRef>,
     },
     /// The kit: the checkouts pinned to one engine. The engine, model and account a session starts on are stablehand's pick (`stablehand pick`), walking its order (`stablehand order show`), and so is the command each engine starts with (`stablehand command set|show`), followed by factorium's own arguments: an engine stablehand keeps none for starts on its bare program with its stock arguments. With stablehand missing or failing, claude-code alone starts, by `claude --dangerously-skip-permissions`, on the host user's own login.
     #[command(subcommand, next_help_heading = OWNER, verbatim_doc_comment)]
@@ -1090,18 +1090,7 @@ impl Top {
             Top::Hold { checkout, why, release, cuts: false, .. } => {
                 app.hold(&checkout, if release { None } else { why.as_deref() }).await
             }
-            Top::Hold { by: None, release: false, .. } => {
-                Err(Refusal::new("no_issue", "--cuts needs `--by <issue> --why <why>`, or `--release`"))
-            }
-            Top::Hold { checkout, why, by, .. } => {
-                let on = match by.map(|b| b.of(&checkout)) {
-                    None => None,
-                    Some(Blocker::Here(n)) => Some(IssueRef::new(&checkout, n)),
-                    Some(Blocker::Across(a)) if !a.cut => Some(IssueRef::new(&a.checkout, a.number)),
-                    Some(_) => return Err(Refusal::new("bad_issue", "--by names an issue, `N` or `<checkout>#N`")),
-                };
-                app.hold_cuts(&checkout, on.map(|on| (on, why.as_deref().unwrap_or_default()))).await
-            }
+            Top::Hold { checkout, why, by, .. } => app.hold_cuts(&checkout, by.zip(why)).await,
             Top::Kit(k) => match k {
                 KitCmd::Show => app.kit().await,
                 KitCmd::Pin { checkout, harness } => app.kit_pin(&checkout, harness.as_deref()).await,

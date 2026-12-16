@@ -3,8 +3,12 @@
 //! host) failed the same way at each promotion, each failure a finding and a round of the watch's
 //! with nothing to do, some 30 rounds in all.
 
-use factorium_domain::issue::{Across, Blocker, IssueRef, Wait};
+use clap::Parser;
+use factorium::Answer;
+use factorium_domain::issue::{Across, Blocker, Wait};
 use serde_json::{Value, json};
+
+use crate::cli::Cli;
 
 use crate::fixture::{World, findings, refused, worker};
 
@@ -24,6 +28,12 @@ async fn failed_twice(w: &World) {
     assert!(w.tick().await.lines.iter().any(|l| l["cut"] == "web"), "its retry ran");
 }
 
+/// `factorium hold web <args>`, as the owner runs it.
+async fn hold(w: &World, args: &[&str]) -> Answer {
+    let line = ["factorium", "hold", "web"].iter().chain(args);
+    Box::pin(Cli::try_parse_from(line).unwrap().command.answer(&w.app, &factorium::Caller::Owner)).await
+}
+
 fn cut_findings(d: &Value) -> Vec<&Value> {
     let key = |f: &&Value| f["key"].as_str().is_some_and(|k| k.starts_with("cut:") || k.starts_with("uncut:"));
     findings(d).iter().filter(key).collect()
@@ -38,8 +48,9 @@ async fn cuts_held_for_an_issue_a_person_moves_start_none_and_open_no_round_unti
     w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     let why = "no Developer ID certificate on this host";
     // Only for an issue that waits for a person: a ready one would release it at the next tick.
-    refused(w.app.hold_cuts("web", Some((IssueRef::new("web", 3), why))).await, "not_waiting");
-    let held = w.app.hold_cuts("web", Some((IssueRef::new("web", 2), why))).await.unwrap();
+    assert!(Cli::try_parse_from(["factorium", "hold", "web", "--cuts"]).is_err(), "--cuts names --by or --release");
+    refused(hold(&w, &["--cuts", "--by", "web#3", "--why", why]).await, "not_waiting");
+    let held = hold(&w, &["--cuts", "--by", "web#2", "--why", why]).await.unwrap();
     assert_eq!(
         (&held["cuts"]["on"], &held["cuts"]["why"], &held["held"]),
         (&json!("web#2"), &json!(why), &json!(null))

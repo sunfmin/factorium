@@ -32,17 +32,6 @@ pub(crate) struct Waited {
     pub held: Option<String>,
 }
 
-impl Waited {
-    /// As a wait not met is shown: what, why, and `held` when it is.
-    pub fn unmet(self) -> serde_json::Value {
-        let mut shown = json!({ "on": self.on, "why": self.why });
-        if let Some(held) = self.held {
-            shown["held"] = json!(held);
-        }
-        shown
-    }
-}
-
 /// The characters of the last comment's text a brief answers.
 const BRIEF_TEXT: usize = 300;
 
@@ -337,7 +326,7 @@ impl App {
         };
         let doing = held.as_ref().map(|wk| json!({ "status": wk.status, "why": wk.why, "since": wk.since }));
         let waits = self.blockers(i).await?.into_iter().filter(|w| w.met.is_none());
-        let waits: Vec<_> = waits.map(|w| w.unmet()).collect();
+        let waits: Vec<_> = waits.map(|w| json!({ "on": w.on, "why": w.why })).collect();
         let last = i.comments.last().map(|c| {
             let mut shown = note(c);
             if c.text.chars().count() > BRIEF_TEXT {
@@ -694,10 +683,8 @@ impl App {
                 Ok(i) => Some(i.reason.unwrap_or_else(|| "closed".into()) + if a.cut { ", in a cut" } else { "" }),
                 Err(_) => Some("gone".into()),
             };
-            let held = match met {
-                None if a.cut => self.state::<Lines>(line_id(&a.checkout)).await?.cuts_held,
-                _ => None,
-            };
+            let held =
+                if met.is_none() && a.cut { self.state::<Lines>(line_id(&a.checkout)).await?.cuts_held } else { None };
             let held = held.map(|h| format!("{}: {}", a.checkout, h.said()));
             all.push(Waited { on, why: Some(a.why().into()), met, held });
         }

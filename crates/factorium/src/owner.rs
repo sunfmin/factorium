@@ -211,20 +211,14 @@ impl App {
     /// `factorium hold --cuts`: holds `checkout`'s cuts for issue `on`, for `why`, while it
     /// waits for a person; `None` releases them. Refused for an issue that does not wait for
     /// one: the tick would release the hold at once.
-    pub async fn hold_cuts(&self, checkout: &str, on: Option<(IssueRef, &str)>) -> Answer {
+    pub async fn hold_cuts(&self, checkout: &str, on: Option<(IssueRef, String)>) -> Answer {
         self.checkout(checkout).await?;
-        if let Some((on, _)) = &on {
-            let i = self.issue(&on.checkout, on.number).await?;
-            if i.status != Status::WaitingForHuman {
-                let why = format!(
-                    "{on} does not wait for a person: cuts are held only for an issue only a person can move, and \
-                     released once it is readied or closed. Leave {on} to a person first (`issue wait-for-human`), \
-                     or let the cut fail and fix it"
-                );
-                return Err(Refusal::new("not_waiting", why));
-            }
+        if let Some((on, _)) = &on
+            && self.issue(&on.checkout, on.number).await?.status != Status::WaitingForHuman
+        {
+            let why = format!("{on} does not wait for a person, and the next tick would release a hold for it");
+            return Err(Refusal::new("not_waiting", why));
         }
-        let on = on.map(|(on, why)| (on, why.to_owned()));
         self.submit::<HoldCuts>(CutsHold { checkout: checkout.into(), on }).await?;
         let l = self.state::<Lines>(line_id(checkout)).await?;
         Ok(json!({ "checkout": checkout, "held": l.held, "cuts": l.cuts_held }))
