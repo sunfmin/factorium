@@ -69,9 +69,9 @@ pub(crate) struct Removing {
 /// of a daemon in the same process removes them.
 static HELD: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-/// The cache of each work dir this process made, by its path: where its
+/// The cache of each work dir an app made, by its path: where its
 /// caches go back to when its job ends.
-static CACHES: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
+pub(crate) type Caches = std::sync::Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>;
 
 /// The file in a cache that keeps each tracked file's content id and mtime,
 /// as the last job of its kind left them: path to `[id, mtime ns]`.
@@ -145,6 +145,7 @@ pub(crate) struct Dirs {
     data: crate::data::Data,
     pub(crate) backend: String,
     ticks: bool,
+    caches: Caches,
 }
 
 impl Dirs {
@@ -230,7 +231,7 @@ impl Dirs {
         let here = self.host.git(&c.path).at(&path);
         here.detached(rev).map_err(fail("git"))?;
         let cache = self.data.cache(kind, &c.name, slot);
-        CACHES.lock().unwrap().insert(path.clone(), cache.clone());
+        self.caches.lock().unwrap().insert(path.clone(), cache.clone());
         restore_mtimes(&here, &cache);
         for dir in cached(&path) {
             let (kept, there) = (cache.join(&dir), path.join(&dir));
@@ -251,7 +252,7 @@ impl Dirs {
 
     /// What of the end of the work dir at `dir` of `checkout`'s job of `kind` is quick: its
     /// tracked files' mtimes kept and its caches moved back out, to its slot's (slot 0's for one
-    /// this process did not make), the slot's previous copy renamed into the trash
+    /// this app neither made nor adopted), the slot's previous copy renamed into the trash
     /// ([`Dirs::trash`]), then the work dir renamed into the data directory's trash.
     /// Each part, as it ends, is told to `parts`. Answers the rest,
     /// which takes as long as its files are many: its worktree removed through the backend and its
@@ -259,7 +260,7 @@ impl Dirs {
     /// removed through the backend where it is, by the rest.
     fn set_aside(&self, kind: LineDir, checkout: &str, dir: &Path, parts: &mut (dyn FnMut(&str) + Send)) -> Ending {
         HELD.lock().unwrap().remove(dir);
-        let cache = CACHES.lock().unwrap().remove(dir).unwrap_or_else(|| self.data.cache(kind, checkout, 0));
+        let cache = self.caches.lock().unwrap().remove(dir).unwrap_or_else(|| self.data.cache(kind, checkout, 0));
         if dir.is_dir() {
             keep_mtimes(&self.host.git(dir), &cache);
             parts("its files' mtimes kept");
@@ -346,11 +347,13 @@ impl Ending {
 impl App {
     /// What makes and ends the work dirs, for a job's thread.
     pub(crate) fn dirs(&self, backend: &str) -> Dirs {
+        let m = self.memory.lock().unwrap();
         Dirs {
             host: self.host.clone(),
             data: self.data(),
             backend: backend.into(),
-            ticks: self.memory.lock().unwrap().ticks,
+            ticks: m.ticks,
+            caches: m.caches.clone(),
         }
     }
 
@@ -401,7 +404,8 @@ impl App {
     /// The work dir at `dir` of `checkout`'s job of `kind`, which the process this one replaced
     /// made, is this one's: its caches go back to its `slot`'s.
     pub(crate) fn work_dir_adopted(&self, kind: LineDir, checkout: &str, slot: usize, dir: &Path) {
-        CACHES.lock().unwrap().insert(dir.to_path_buf(), self.data().cache(kind, checkout, slot));
+        let cache = self.data().cache(kind, checkout, slot);
+        self.memory.lock().unwrap().caches.lock().unwrap().insert(dir.to_path_buf(), cache);
     }
 
     /// Ends the work dir at `dir` of `checkout`'s job of `kind` ([`App::work_dir_ending`]).

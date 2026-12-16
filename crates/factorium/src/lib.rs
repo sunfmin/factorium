@@ -301,6 +301,8 @@ struct Memory {
     /// The work dirs this process made that a job asked for since the last sweep
     /// ([`workdir`]): the sweep leaves them.
     work_dirs: std::collections::BTreeSet<PathBuf>,
+    /// The cache each work dir this app made or adopted goes back to ([`workdir`]).
+    caches: workdir::Caches,
     /// Whether this app ticks (the daemon's): the work dirs it makes are asked for tick by tick,
     /// not held until their job ends.
     ticks: bool,

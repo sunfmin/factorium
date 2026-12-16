@@ -1,0 +1,59 @@
+{
+  "tip": "9d0b1d1916870eb46119f28ed71f9a8704efe525",
+  "from": "929154cd312bf286d19e903a1ccf7ff6123114c2",
+  "pool": 31,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/stack.rs:576:9: replace App::clear_stacks -> Answer<()> with Answer::from(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:576:9: replace App::clear_stacks -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/tracker.rs:298:9: replace <impl Projection for Tracker>::project -> Result<Vec<RowOp>, String> with Ok(vec![])",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:102:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::from(Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:102:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::from_iter([None])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:578:43: replace == with != in App::clear_stacks",
+        "outcome": "killed",
+        "at": "4:43"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:653:9: replace Queue::swap_for -> Option<&str> with Some(\"xyzzy\")",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:51:34: replace match guard let Some(to) = queue.swap_for(e) with true in stacked",
+        "outcome": "unviable",
+        "at": "10:34"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:694:9: replace Queue::passed_over -> Option<Holds> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:43:5: replace stacked -> Value with Default::default()",
+        "outcome": "killed",
+        "at": "2:5"
+      }
+    ]
+  }
+}
