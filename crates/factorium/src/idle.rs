@@ -98,10 +98,17 @@ impl App {
             Ok((n, Some(r))) => (false, format!("step `{}` failed:\n{}", steps[n - 1], r.tail)),
         };
         let mut filed = Filed::default();
-        if let (true, Some(out)) = (green, tasks) {
-            match self.file_tasks(&checkout, &tip, &out).await? {
-                Ok(did) => filed = did,
-                Err(why) => (green, tail) = (false, why),
+        if let Some(out) = tasks {
+            if green {
+                match self.file_tasks(&checkout, &tip, &out).await? {
+                    Ok(did) => filed = did,
+                    Err(why) => (green, tail) = (false, why),
+                }
+            }
+            // A tool may say why it failed on stdout, which went to `out`: none if the line never ran.
+            let said = std::fs::read_to_string(&out).unwrap_or_default();
+            if !green && !said.is_empty() {
+                tail = format!("{tail}\nthe tasks line's stdout ended:\n{}", factorium_host::shell::tail(&said));
             }
         }
         let run = Run { tip: tip.clone(), at, green, took_ms, tail: tail.clone() };

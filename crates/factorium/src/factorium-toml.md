@@ -79,8 +79,8 @@ A checkout whose root `Cargo.toml` pins another checkout by git `rev` is filed o
 
 Work run on the base's tip only while the host is idle; without this table there is none. When it runs, and what its tasks line prints, is `factorium idle --help`.
 
-- `steps` (a list of commands, none by default): commands too slow for any gate (a soak), run in order; the first red one ends the run, red.
-- `tasks` (a command, none by default): the tasks line, run after the steps, whose printed tasks are filed as one issue, a list. Tasks of several tools are one line joined with `&&`.
+- `steps` (a list of commands, none by default): commands too slow for any gate (a soak), run in order; the first red one ends the run, red. Nothing `tasks` needs goes here: an overdue run skips the steps.
+- `tasks` (a command, none by default): the tasks line, run after the steps, or alone in a fresh clone when overdue, so it does itself what it needs (installs packages, runs a scan it reads); its printed tasks are filed as one issue, a list. Tasks of several tools are one line joined with `&&`.
 - `every` (seconds, {const:EVERY} by default): at most one run per this, from the last run's start.
 - `limit` (seconds, {const:SLOW_LIMIT} by default): the limit of the steps and the tasks line together.
 - `resources` (a list of names, none by default): the host's named resources the run holds besides the host itself, the tasks line run alone too, as `[gate]`'s `resources`; a run naming one the host lacks is red. While one is held or down the daemon starts no such run and asks again each tick, keeping it no place in the queue, and other checkouts' idle work goes on; `factorium idle` waits in the queue. The daemon's run on an idle host ends, unrecorded, once another waits for a resource it holds.

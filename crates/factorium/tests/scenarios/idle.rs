@@ -320,6 +320,28 @@ async fn a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_r
     assert!(run["tail"].as_str().unwrap().contains("listing no `tasks`"), "{run}");
 }
 
+/// A tool says why it failed on either stream: a red tasks line's `tail`,
+/// and so the finding, holds the end of both.
+#[tokio::test]
+async fn a_red_tasks_line_leaves_the_error_it_answered_in_its_tail() {
+    let w = World::new();
+    let (web, out, err) = (w.checkout("web").await, w.dir.join("out"), w.dir.join("err"));
+    // From files: the tail names the line too, which would hold what it echoes.
+    std::fs::write(&out, r#"{"error": ["no node_modules"]}"#).unwrap();
+    std::fs::write(&err, "exit status: 0").unwrap();
+    let line = format!("cat '{}' >&2; cat '{}'; exit 2", err.display(), out.display());
+    w.land_by_hand("web", "factorium.toml", &format!("[idle]\ntasks = {line:?}\nevery = 60\nlimit = 60\n"));
+    w.git(&web, &["fetch", "-q", "origin"]).unwrap();
+    w.tick().await;
+    let run = ended(&w).await;
+    assert_eq!(run["green"], false, "{run}");
+    let found = w.finding(&format!("idle:web:{}", w.remote_tip("web", "main"))).await.expect("a finding");
+    for said in [&run["tail"], &found["what"]] {
+        let said = said.as_str().unwrap();
+        assert!(said.contains(r#"{"error": ["no node_modules"]}"#) && said.contains("exit status: 0"), "{said}");
+    }
+}
+
 /// A task whose issue landed is held back while its landing is on proving
 /// but not in the tip a run reads; the first run whose tip holds it, after
 /// the promotion, files it again if the tool still lists it.
