@@ -39,8 +39,8 @@
 #                             run's annotations, and names the runs that got
 #                             no runner when it gives up. It takes its tag
 #                             back as it ends, but on TERM leaves the tag and
-#                             the run that goes on; with no run yet, it takes
-#                             the tag back then too
+#                             the run that goes on; with no run yet, or a
+#                             red one, it takes the tag back then too
 #   release.sh dry            what the gate runs: build at the version
 #                             Cargo.toml says, check the formula, publish
 #                             nothing
@@ -206,8 +206,8 @@ push_tag() {
     fi
 }
 
-# What the tag on origin has: `none` (no run yet, or only lost or cancelled
-# ones), a run that is `out`, or one that `ended`.
+# What the tag on origin has: `none` (no run yet, or only red or cancelled
+# ones: nothing will publish it), a run that is `out`, or one that ended `green`.
 release=none
 
 # untag: takes the tag off origin, in one call: TERM leaves 2 s for it.
@@ -351,9 +351,9 @@ while :; do
     state=$(gh run view "$run" -R "$TAP" --json status,conclusion --jq '.status + " " + .conclusion') ||
         state="unknown (gh run view failed)"
     case "$state" in
-    "completed success") release=ended && break ;;
+    "completed success") release=green && break ;;
     completed*)
-        release=ended
+        release=none
         until jobs=$(run_jobs "$run"); do
             in_time || break
             sleep 5
