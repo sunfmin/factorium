@@ -1,0 +1,54 @@
+{
+  "tip": "447626c71e3d466a9658e3cb90d67b7b462ed662",
+  "from": "3dd4dc56b29fee056ab1f95f339d61d70734654b",
+  "pool": 74,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/launch.rs:170:9: replace Caller::may_run_line -> Answer<()> with Answer::from(())",
+        "outcome": "unviable",
+        "at": "5:9"
+      },
+      {
+        "name": "crates/factorium/src/session/shell.rs:22:9: replace Frame::word -> &mut String with Box::leak(Box::new(String::new()))",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:472:5: replace holds_own -> bool with false",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:109:9: replace Caller::may_run -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:110:22: replace > with == in App::worker_done",
+        "outcome": "killed",
+        "at": "16:22"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:185:48: replace > with < in Caller::may_run_line",
+        "outcome": "killed",
+        "at": "20:48"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:382:9: replace App::bumps -> Answer<Vec<Value>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:96:9: replace App::worker_done -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:185:48: replace > with >= in Caller::may_run_line",
+        "outcome": "killed",
+        "at": "20:48"
+      }
+    ]
+  }
+}

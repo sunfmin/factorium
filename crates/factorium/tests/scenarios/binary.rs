@@ -676,6 +676,13 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     ] {
         assert_eq!(hook(command, true), Some(2), "{command}");
     }
+    // Escapes keep the char (or join lines across `\n`), and `#` starts a comment
+    // only at the start of a word (so `# ; git push` is ignored, while `a#b; git push` runs).
+    let caller = factorium::Caller::Worker(None);
+    assert!(caller.may_run_line("echo ok # ; git push").is_ok());
+    for command in ["git \\push", "git \\\npush", "# don't\ngit push", "echo a#b; git push", "echo ''#; git push"] {
+        assert_eq!(caller.may_run_line(command).unwrap_err().code, "guarded", "{command}");
+    }
 }
 
 /// The guard hook's answer to the shell `line` of a Claude Code session of
