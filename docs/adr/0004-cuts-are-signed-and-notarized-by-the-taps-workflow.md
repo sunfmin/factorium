@@ -36,7 +36,7 @@ factorium holds no signing secret and no release workflow.
   ends its wait.
 - **Ended by TERM** (that limit, a daemon that stops), the wait leaves its tag
   and the run that is out, and the version is waited for; with no run out yet,
-  it takes the tag back.
+  or its run ended red, it takes the tag back.
 - **factorium cuts itself.** The daemon running the cut is the factorium
   being released. The build is one heavy job, inside the heavy queue's hold
   bound; it and the wait each have `[cut] limit` (factorium.toml).

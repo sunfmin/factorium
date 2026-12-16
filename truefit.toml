@@ -2327,7 +2327,7 @@ check = ["test a_run_being_built_as_the_wait_for_a_runner_is_up_is_not_cancelled
 
 [[promise]]
 name = "tap-run-and-its-tag-left-together-on-term"
-says = "the wait leaves its tag and the run that is out, and the version is waited for; with no run out yet, it takes the tag back"
+says = "the wait leaves its tag and the run that is out, and the version is waited for; with no run out yet, or its run ended red, it takes the tag back"
 source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:37"
 check = ["test a_cut_s_wait_ended_by_term_leaves_its_tag_and_its_run_or_neither"]
 

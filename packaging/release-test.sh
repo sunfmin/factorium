@@ -73,7 +73,7 @@ printf '#!/bin/sh\ncat "$FAKE_GH.clock"\n' >"$t/bin/date"
 # its jobs, fail with the error's body on stdout, as `gh api` does. `run cancel`
 # is recorded with what origin's tag is on then; a DELETE of the tag takes it
 # off origin. $TERM_AT is when the wait is sent TERM: as its tag is `pushed`, as
-# its run is `dispatched`, or at its first `sleep`.
+# its run is `dispatched`, at its first `sleep`, or as the log of its `red` run is read.
 cat >"$t/bin/gh" <<'EOF'
 #!/bin/sh
 s=$FAKE_GH
@@ -112,7 +112,13 @@ case "$1 $2" in
     ;;
 "run list") n=$(cat "$s.n"); [ "$n" = 0 ] || echo "$n" ;;
 "run view")
-    case "$*" in *--log-failed*) echo "the run's failed log"; exit ;; esac
+    case "$*" in
+    *--log-failed*)
+        echo "the run's failed log"
+        [ "$TERM_AT" != red ] || term
+        exit
+        ;;
+    esac
     ! fails views "$VIEW_FAILS" || exit 1
     of "$3"
     echo "{\"status\": \"$status\", \"conclusion\": \"$conclusion\"}" | jq -r "$jq"
@@ -204,10 +210,12 @@ lost() {
 
 # TERM, which a wait past [cut]'s limit or of a daemon that stops gets 2 s before
 # KILL: one whose run is out leaves it and the tag, with no call more; one that
-# has no run yet takes the tag back, in one call.
+# has no run yet, or whose run ended red, takes the tag back, in one call.
 term() {
-    for at in pushed dispatched sleep; do
-        ! run_cut queued 0 0 "$at" || fail "a wait ended by TERM ($at) passes"
+    for at in pushed dispatched sleep red; do
+        goes=queued
+        [ "$at" != red ] || goes=red
+        ! run_cut "$goes" 0 0 "$at" || fail "a wait ended by TERM ($at) passes"
         after=$(sed '1,/^TERM$/d' "$t/gh.calls")
         case "$at" in
         sleep)
@@ -216,8 +224,8 @@ term() {
             git push -q origin :refs/tags/v1.2.3
             ;;
         *)
-            [ "$after" = "tag gone" ] || fail "TERM before the run is out ($at) did: '$after'"
-            [ -z "$(tagged)" ] || fail "TERM before the run is out ($at) left its tag"
+            [ "$after" = "tag gone" ] || fail "TERM with no run out ($at) did: '$after'"
+            [ -z "$(tagged)" ] || fail "TERM with no run out ($at) left its tag"
             ;;
         esac
     done
