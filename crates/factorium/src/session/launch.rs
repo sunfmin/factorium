@@ -17,6 +17,7 @@ use factorium_domain::outbox::Sender;
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{NoteRoleTold, RoleRead, Route, TellRole, Workers};
 use factorium_harness::{Call, Harness, Kept, RULES, Start};
+use factorium_host::TMPDIR;
 use factum::{Uuid, Value};
 use serde_json::json;
 
@@ -463,13 +464,15 @@ impl App {
                     Some(_) => self.data().issue_role(name),
                 };
                 role_read = role_dir(&dir, role.map(Path::new)).map_err(io)?;
+                let tmp = self.data().worker_tmp(name);
+                std::fs::create_dir_all(&tmp).map_err(io)?;
                 (
                     dir,
                     worktree.to_path_buf(),
                     path,
                     title.to_string(),
                     format!("factorium:{checkout}"),
-                    vec![(WORKER_ENV, id.to_string())],
+                    vec![(WORKER_ENV, id.to_string()), (TMPDIR, tmp.to_string_lossy().into_owned())],
                 )
             }
             Role::Watch => {

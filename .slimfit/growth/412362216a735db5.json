@@ -1,0 +1,10 @@
+{
+  "tree": "9d1ea367cc32283782e7d1af2c5760fa9f48da3e+e928ca5162746aa0",
+  "lines": 126,
+  "serves": "factorium#959",
+  "considered": "mktemp and a trap in each gate (run-tmp.sh), tempfile's TempDir (no lock, no read-only delete), the trash and Removing that workdir.rs has (reused), WorkerBranch (reused)",
+  "reviewer": "codex:01a27d26-a9b5-7983-94ca-50b29729a23c:default",
+  "author": "claude-code:30ee831a-153b-50b3-8a60-8a370cebbc93:opus",
+  "cut": "In crates/factorium/src/kept.rs, share the worker number and attempt parsing between WorkerBranch::parse and WorkerBranch::named, retaining the checkout check. In crates/host/src/scratch.rs and crates/factorium/src/workdir.rs, replace scratch::left’s separate directory scan and Vec with a per-entry run-name and lock check inside sweep_tmp’s existing scan, holding the lock through the move to trash.",
+  "answer": "Both done: parse asks named and keeps the checkout check; left judges one entry and sweep_tmp's one scan holds its lock through the move"
+}

@@ -45,6 +45,7 @@ use factorium_host::{Changes, Git, Listed};
 use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
+use crate::kept::WorkerBranch;
 use crate::{Answer, App, LineDir, Refusal, fail};
 
 /// How the comment of every work dir factorium makes ends, before the pid
@@ -554,6 +555,39 @@ impl App {
         found
     }
 
+    /// Moves into the trash each `TMPDIR` nothing uses any more: a run's whose process died before
+    /// it removed it, and a worker's session's once its worktree is gone; and deletes them beside
+    /// the ticks, what they hold not writable too. Answers each.
+    async fn sweep_tmp(&self, backend: &str) -> Vec<Value> {
+        let (dirs, tmp) = (self.dirs(backend), self.data().tmp());
+        let aside = |dir: &Path| match dirs.trash(dir) {
+            Ok(trash) => {
+                let at = trash.clone();
+                let run = Task::blocking(move || {
+                    factorium_host::scratch::remove(&at).map_err(|e| format!("{}: {e}", at.display()))
+                });
+                self.beside_add(Work::Removing(Removing { dir: None, trash, run }));
+                json!({ "tmp": dir, "removed": true })
+            }
+            Err(e) => json!({ "tmp": dir, "error": e.to_string() }),
+        };
+        let mut did = Vec::new();
+        for entry in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {
+            let dir = entry.path();
+            // Its lock, held till it is moved.
+            let dead = factorium_host::scratch::left(&dir);
+            let unused = match WorkerBranch::named(&entry.file_name().to_string_lossy()) {
+                // Unread, it is used.
+                Some(of) => !self.worker_uses(&of).await.unwrap_or(true),
+                None => dead.is_some(),
+            };
+            if unused {
+                did.push(aside(&dir));
+            }
+        }
+        did
+    }
+
     /// The daemon's sweep, once a tick: each work dir factorium made whose
     /// job no longer runs is removed; one that holds commits found nowhere
     /// else is kept, its comment saying so, for doctor to name. A job runs
@@ -570,6 +604,7 @@ impl App {
                 did.push(json!({ "work_dir": dir, "trash": trash, "error": e }));
             }
         }
+        did.extend(self.sweep_tmp(backend).await);
         let deleting: BTreeSet<PathBuf> =
             self.beside_find::<Removing, _>(|r| Some(r.trash.clone())).into_iter().collect();
         let left = std::fs::read_dir(self.data().trash()).into_iter().flatten().flatten().map(|e| e.path());

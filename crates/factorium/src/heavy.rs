@@ -17,7 +17,7 @@ use factorium_domain::heavy::{
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::worker::{Status, Workers};
 use factorium_domain::{memguard, tracker, watch::Found};
-use factorium_host::{PLACE, Priority, Ran, TerminalRun, run};
+use factorium_host::{PLACE, Priority, Ran, Scratch, TMPDIR, TerminalRun, run};
 use factum::Uuid;
 
 use crate::beside::{Task, Work};
@@ -747,16 +747,24 @@ impl App {
         }
     }
 
-    /// Starts `job`'s steps on a thread of their own, what they leave in the shared temporary
+    /// Starts `job`'s steps on a thread of their own, with one `TMPDIR` of the run's own for them
+    /// all, gone before this answers (ADR 0078); what they leave in the shared temporary
     /// directory read if `measured`.
     pub(crate) fn start_steps(&self, job: &Job<'_>, settings: &Settings, measured: bool) -> StepsRun {
         let deadline = job.whole.then(|| self.now().saturating_add(job.limit.as_millis() as i64));
         let (stop, (session, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
-        let (dir, steps, env, priority) = (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
+        let (dir, steps, mut env, priority) =
+            (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
         let (ended, clock, limit) = (stop.clone(), self.clock.clone(), deadline.map_or(job.limit, |_| Duration::MAX));
         let via = terminal_group(&job.asker).map(|group| (settings.backend().to_owned(), group, job.what.clone()));
         let (host, asker, what) = (self.host.clone(), job.asker.clone(), job.what.clone());
+        let tmp = self.data().tmp();
         let run = Task::blocking(move || {
+            let own = match Scratch::new(&tmp) {
+                Ok(own) => own,
+                Err(e) => return (vec![Ran::failed(format!("no TMPDIR made in {}: {e}", tmp.display()))], None),
+            };
+            env.push((TMPDIR.into(), own.path().to_string_lossy().into_owned()));
             let measure = measured.then(|| Measure::start(&*host, &asker, &what, &dir)).flatten();
             let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.now() >= d);
             let (started, mut rans) = (|s| session.send(s).unwrap_or(()), Vec::<Ran>::new());
@@ -784,6 +792,7 @@ impl App {
                 };
                 rans.push(ran);
             }
+            drop(own);
             (rans, measure.map(|m| m.end(&*host, clock.now())))
         });
         StepsRun { deadline, stop, sessions, run }

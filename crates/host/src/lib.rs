@@ -19,6 +19,7 @@ pub mod procs;
 pub mod proof;
 pub mod reading;
 pub mod rolesmith;
+pub mod scratch;
 pub mod shell;
 pub mod slimfit;
 pub mod stablehand;
@@ -38,6 +39,7 @@ pub use memguard::Memguard;
 pub use procs::Proc;
 pub use reading::Reading;
 pub use rolesmith::Rolesmith;
+pub use scratch::{Scratch, TMPDIR};
 pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, run};
 pub use slimfit::Slimfit;
 
