@@ -42,3 +42,19 @@ its 11 slow tests took 66 s.
 - A process a run leaves running keeps running, its `TMPDIR` gone.
 - The checks of `[gate.needs]`, probes and repairs keep the daemon's `TMPDIR`:
   they take seconds and build nothing.
+- Runs at once share no lock a tool keeps in `TMPDIR`: SwiftPM's, on a scratch
+  path and on its caches, `xcodebuild`'s for packages, `uv`'s. Two `swift build`s
+  of one scratch path, a `TMPDIR` each: one failed in 2 of 3 tries. Two resolves
+  into one empty cache: all passed, the cache skipped with a warning.
+- It is left so: no checkout was found, by grep and by the locks' names, whose
+  runs need that lock. A path two runs build in takes a lock of its checkout's.
+
+## Rejected
+
+No setting parts SwiftPM's locks from swift-driver's leftovers.
+
+- One swept `TMPDIR` for all: the crowd again, a sweep that guesses what is in
+  use. To take up once a lost lock breaks a checkout's build.
+- Wrappers of `swift`, `xcrun` and `xcodebuild` on `PATH`: they miss
+  absolute paths, and share the leftovers.
+- Links to known locks: two first uses at once make two.
