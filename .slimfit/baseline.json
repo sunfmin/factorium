@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 28964,
-      "test_lines": 32249,
-      "tests": 1024,
+      "prod_lines": 29094,
+      "test_lines": 32367,
+      "tests": 1027,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18128,
+      "covered_lines": 18205,
       "uncovered_lines": 107
     }
   },
@@ -140,12 +140,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::path::held_landings_wait_until_released",
-      "hash": "a7ddb034346faedb",
-      "reason": "it checks a held checkout lands nothing until released; the mutants test never holds"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::path::a_landing_with_a_conflict_outside_the_regenerated_records_is_red_naming_it",
       "hash": "0d4609499bef7fcf",
       "reason": "it checks a red names both README and rec/gen.json when regenerated records are declared; the plain no-merge red has no regenerated records to name"
@@ -257,12 +251,6 @@
       "test": "factorium::scenarios::line::a_cut_of_the_daemons_own_formula_asks_for_a_restart",
       "hash": "2d3e39cf756ef99b",
       "reason": "asserts the proof on a database copy, the old keg kept until the swap and removed after, and no restart for another formula; the relink test's stale_link fake removes the old keg, so folding them would change what 'kept for a link back' checks"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::line::a_checkout_is_idle_and_its_landings_unheld_whatever_another_checkout_s_workers_and_hold_do",
-      "hash": "96b342c491f16d8c",
-      "reason": "asserts per-checkout idleness and hold across two checkouts; the daemon tick test asserts only fetch and move timings on one checkout"
     },
     {
       "suite": "rust",
@@ -515,12 +503,6 @@
       "test": "factorium::scenarios::stall::a_worker_hung_in_an_open_turn_past_the_silent_bound_goes_to_the_watch_and_lands_once_restarted",
       "hash": "8fa668eeb83adadf",
       "reason": "holds a worker working while CPU or screen moves, hung only past 30 idle minutes with a finding, landing after the watch restarts it"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::stall::a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_a_tick_gates_it",
-      "hash": "101d11b6c5abe748",
-      "reason": "holds a landing with no gate asked a finding only past the bound, none while its checkout is held, cleared once landed; the terminal test checks none"
     },
     {
       "suite": "rust",
@@ -1118,12 +1100,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::queue::a_daemon_swapped_in_place_ends_its_queued_job_no_longer_due",
-      "hash": "f79c6725fcdaff22",
-      "reason": "The swapped daemon loses memory but keeps its pid. Its first fetch must preserve the queued gate until the second tick. The uninterrupted daemon must drop the gate immediately on hold. The same pending gate cannot do both."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::queue::a_brew_upgrade_with_nothing_to_upgrade_never_enters_the_queue",
       "hash": "314838041a6c7665",
       "reason": "The brew probe must bypass the queue entirely for current formulae and enqueue the other forms. Those extra waiters would change the exact head and memory history the stall scenario asserts."
@@ -1658,12 +1634,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::binary::a_heavy_command_whose_process_died_holds_nothing_up",
-      "hash": "5d06cf6753c34495",
-      "reason": "The asking process is killed and the next command still starts. The other checks how words are quoted."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::binary::a_test_killed_outright_leaves_no_daemon_behind",
       "hash": "b8122fa3d1c7adc8",
       "reason": "A test process killed with SIGKILL leaves no daemon. The other answers doctor on an unreadable store and starts none."
@@ -1978,15 +1948,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/cli.rs",
-      "start": 1145,
-      "end": 1147,
-      "function": "Top::answer (closure)",
-      "hash": "f7f4d013fa3d8f6a",
-      "reason": "One line of the binary's command dispatch, run only in the spawned binary, whose coverage is not recorded. What a hold decides is asserted through App::worker_hold in the resource and down scenarios; a test of this line alone would only run it."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/beside.rs",
       "start": 172,
       "end": 176,
@@ -2020,8 +1981,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 305,
-      "test_seconds": 771.382
+      "uncovered_lines": 306,
+      "test_seconds": 772.02
     }
   }
 }

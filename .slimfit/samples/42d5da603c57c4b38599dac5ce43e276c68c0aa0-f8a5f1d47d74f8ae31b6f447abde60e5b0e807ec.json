@@ -1,0 +1,49 @@
+{
+  "tip": "42d5da603c57c4b38599dac5ce43e276c68c0aa0",
+  "from": "f8a5f1d47d74f8ae31b6f447abde60e5b0e807ec",
+  "pool": 47,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/owner.rs:228:86: replace == with != in App::release_cuts",
+        "outcome": "killed",
+        "at": "4:86"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:678:9: replace App::blockers -> Answer<Vec<Waited>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:525:9: replace Line::cut -> Result<Due, NotDue> with Ok(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:465:9: replace Line::no_cut -> Option<String> with Some(\"xyzzy\".into())",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:1091:63: delete ! in Top::answer",
+        "outcome": "killed",
+        "at": "142:63"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:65:5: replace failures with ()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:150:5: replace model -> Model with Default::default()",
+        "outcome": "killed",
+        "at": "2:5"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
