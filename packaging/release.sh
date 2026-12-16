@@ -207,7 +207,8 @@ push_tag() {
 }
 
 # What the tag on origin has: `none` (no run yet, or only red or cancelled
-# ones: nothing will publish it), a run that is `out`, or one that ended `green`.
+# ones: nothing will publish it), one `asked` for that GitHub has not answered
+# (it may have made the run all the same), one that is `out`, or ended `green`.
 release=none
 
 # untag: takes the tag off origin, in one call: TERM leaves 2 s for it.
@@ -216,10 +217,11 @@ untag() {
         echo "release: could not take $tag off origin" >&2
 }
 
-# give_back: publish's end by itself, once it pushed the tag. A run still out
-# is cancelled first: without the tag it could only fail.
+# give_back: publish's end by itself, once it pushed the tag. A run still out,
+# or made by a dispatch that failed, is cancelled first: without the tag it
+# could only fail.
 give_back() {
-    if [ "$release" = out ]; then
+    if [ "$release" = asked ] || [ "$release" = out ]; then
         release=none
         [ -n "$run" ] || run=$(latest_run) || run=
         if [ -n "$run" ] && [ "$run" != "$before" ]; then
@@ -232,10 +234,11 @@ give_back() {
 
 # terminated: TERM, 2 s before KILL, from [cut]'s limit or a daemon that stops.
 # With its run the tag stays, and factorium waits for the version; with none, it
-# would wait for nothing, so the tag goes.
+# would wait for nothing, so the tag goes. One only asked for counts as none:
+# 2 s do not hold a look for it.
 terminated() {
     trap - EXIT
-    [ "$release" != none ] || untag
+    case "$release" in none | asked) untag ;; esac
     exit 143
 }
 
@@ -278,12 +281,12 @@ in_time() {
 # dispatch: runs the tap's release.yml on $tag; $run is its run, the newest
 # that is not $before.
 dispatch() {
-    release=none
+    release=asked run=''
     gh workflow run release.yml -R "$TAP" -f repo=factorium -f "tag=$tag" || {
         echo "release: could not dispatch release.yml on factorium $tag$lost" >&2
         exit 1
     }
-    release=out run=''
+    release=out
     while :; do
         found=$(latest_run) || found=
         [ -n "$found" ] && [ "$found" != "$before" ] && run=$found && break
