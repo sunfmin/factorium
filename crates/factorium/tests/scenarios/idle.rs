@@ -314,6 +314,7 @@ async fn a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_r
     std::fs::write(&answer, "{\"tasks\": []}").unwrap();
     let run = w.run().idle_now("web").await.unwrap();
     assert_eq!((run["green"].clone(), run["filed"].clone()), (json!(true), json!([])), "{run}");
+    assert_eq!(run["tail"], "", "a green run's tail quotes no stdout: {run}");
     std::fs::write(&answer, "{\"tasks\": []}\n{\"by\": \"truefit next --all\"}").unwrap();
     let run = w.run().idle_now("web").await.unwrap();
     assert_eq!(run["green"], false, "{run}");
