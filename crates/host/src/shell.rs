@@ -185,16 +185,39 @@ pub fn tail(said: &str) -> String {
 }
 
 /// Ends every process of session `session`, a run's: TERM, then KILL what
-/// is left once they had [`GRACE`] to exit. The one way a run is ended,
-/// whoever ends it: its limit, its stop (the hold bound, the host no longer
-/// idle), or an unqueue from another process.
+/// is left once they had [`GRACE`] to exit, and answers once they are gone
+/// (a killed one that will not go is waited for no longer than that again).
+/// The one way a run is ended, whoever ends it: its limit, its stop (the
+/// hold bound, the host no longer idle), an unqueue from another process, or
+/// whoever finds its waiter dead ([`end_left`]).
 pub fn end(session: u32) {
-    crate::procs::signal_session(session, libc::SIGTERM);
-    let deadline = Instant::now() + GRACE;
-    while Instant::now() < deadline && !crate::procs::in_session(session).is_empty() {
-        std::thread::sleep(Duration::from_millis(50));
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        crate::procs::signal_session(session, signal);
+        let deadline = Instant::now() + GRACE;
+        while !crate::procs::in_session(session).is_empty() {
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
-    crate::procs::signal_session(session, libc::SIGKILL);
+}
+
+/// Ends what is left of a run whose waiter died: session `session`, whose
+/// leader started at `began` ([`crate::procs::began`]), if it is that run's
+/// still. Nobody waited for the run, so its number may since be another's:
+/// one whose leader started at another time is left alone. Its leader gone,
+/// what is in it is the run's, as no process takes a number a live session
+/// has, unless the host started since.
+pub fn end_left(session: u32, began: Option<i64>) {
+    use crate::procs::began as start_of;
+    let own = match start_of(session) {
+        Some(leader) => began == Some(leader),
+        None => began.zip(start_of(1)).is_some_and(|(run, host)| run >= host),
+    };
+    if own {
+        end(session);
+    }
 }
 
 /// What a program answered: whether it succeeded, and what it printed on

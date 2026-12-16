@@ -51,6 +51,47 @@ fn a_run_that_ignores_term_is_killed_after_the_grace() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// What is left of a run whose waiter died is ended only while its session is the run's: not one
+/// whose number a process that started at another time has, nor one from before the host started.
+#[test]
+fn a_session_number_used_again_is_left_alone_and_a_runs_own_is_ended() {
+    use factorium_host::procs::{alive, began, in_session};
+    use factorium_host::shell::end_left;
+    let dir = std::env::temp_dir().join(format!("factorium-host-left-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let start = |line: &str| {
+        let (tell, told) = std::sync::mpsc::channel();
+        let (dir, line) = (dir.clone(), line.to_string());
+        let limit = std::time::Duration::from_secs(60);
+        let runs = std::thread::spawn(move || {
+            run(&dir, &line, &[], limit, Priority::Normal, &|s| tell.send(s).unwrap(), &|| false)
+        });
+        (told.recv().unwrap(), runs)
+    };
+    let (session, runs) = start("sleep 30; true");
+    let at = began(session).expect("it runs");
+    for other in [None, Some(at - 60), Some(at + 60)] {
+        end_left(session, other);
+        assert!(alive(session) && !runs.is_finished(), "another's, for {other:?}");
+    }
+    end_left(session, Some(at));
+    assert!(in_session(session).is_empty(), "the run's own");
+    assert!(!runs.join().unwrap().ok);
+
+    // Its leader gone, what it left in its session is still the run's.
+    let (session, runs) = start("sleep 30 & true");
+    runs.join().unwrap();
+    assert!(began(session).is_none() && in_session(session).len() == 1, "only what it left");
+    let boot = began(1).expect("pid 1 runs");
+    for other in [None, Some(boot - 60)] {
+        end_left(session, other);
+        assert_eq!(in_session(session).len(), 1, "from before the host started, for {other:?}");
+    }
+    end_left(session, Some(at));
+    assert!(in_session(session).is_empty(), "what the run left");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Ending a session never reaches launchd's nor the caller's own.
 #[test]
 fn no_session_but_a_runs_own_is_signalled() {

@@ -397,7 +397,7 @@ impl App {
             // Its first session noted before this answers: an unqueue from then on ends it. One
             // that starts later than [`FIRST_SESSION`] is noted by a later tick's [`App::look_at`].
             if let Ok(Some(session)) = tokio::time::timeout(FIRST_SESSION, run.steps.sessions.recv()).await {
-                self.submit::<NoteRun>(Runs { id, session }).await?;
+                self.note_run(id, session).await?;
             }
             return Ok(Took::Beside(Box::new(run)));
         }
@@ -545,12 +545,28 @@ impl App {
 
     /// Gives back each named resource whose holder is gone: a command's
     /// whose waiter died, as `alive` says of its pid, or a hold's whose
-    /// worker ended. On record, a finding for doctor (factorium#284).
+    /// worker ended. On record, a finding for doctor.
     pub(crate) async fn give_back(&self, q: &Queue, alive: impl Fn(u32) -> bool) -> Answer<()> {
         for (id, why) in self.gone_holders(q, alive).await? {
-            self.end_heavy(End { id, gone: Some(why.into()), ..End::default() }).await?;
+            if let Some(e) = q.running().find(|e| e.ask.id == id) {
+                self.end_gone(e, why, false).await?;
+            }
         }
         Ok(())
+    }
+
+    /// Takes `e`, whose holder is gone as `why` says, off the queue, its place kept if it `keeps`
+    /// and never started. What a started command still runs is ended first: what it holds is free
+    /// only once nothing it started runs.
+    async fn end_gone(&self, e: &Entry, why: &str, keeps: bool) -> Answer<()> {
+        let mut gone = e.started_at.is_some().then(|| why.to_string());
+        if let Some(session) = e.session {
+            let began = e.session_began;
+            let end = tokio::task::spawn_blocking(move || factorium_host::end_left(session, began));
+            end.await.map_err(|e| Refusal::new("internal", e.to_string()))?;
+            gone = Some(format!("{why}; its command, if it still ran, was ended with every process it started"));
+        }
+        self.end_heavy(End { id: e.ask.id, keeps, gone, ..End::default() }).await.map(drop)
     }
 
     /// Each running entry of `q` holding a named resource whose holder is gone, and why: a
@@ -627,8 +643,8 @@ impl App {
 
     /// Queues `id` if it is not, and asks once to start it: in the place its
     /// asker's entry for the same command had, if that left unstarted within
-    /// the keep bound. Entries of processes that died are forgotten first,
-    /// their places kept for their askers. One `queued` before that
+    /// the keep bound. Entries of processes that died leave first, what they
+    /// ran ended, their places kept for their askers. One `queued` before that
     /// the queue no longer holds was unqueued: refused as `unqueued`, not
     /// queued again.
     async fn take_turn(&self, id: Uuid, job: &Job<'_>, queued: bool) -> Answer<bool> {
@@ -642,8 +658,7 @@ impl App {
                 && !self.host.alive(e.ask.pid)
         };
         for e in q.entries.iter().filter(dead) {
-            let gone = e.started_at.is_some().then(|| "its waiter died".to_string());
-            self.end_heavy(End { id: e.ask.id, keeps: true, gone, ..End::default() }).await?;
+            self.end_gone(e, "its waiter died", true).await?;
         }
         if !q.holds(id) && queued {
             return Err(Refusal::new("unqueued", format!("`{}` was unqueued while it waited: it never ran", job.what)));
@@ -680,6 +695,12 @@ impl App {
         Ok(events.iter().any(|e| matches!(tracker::decode(e), Ok(HeavyEvent::HeavyStarted { .. }))))
     }
 
+    /// Notes that the started `id`'s step runs in `session`, and when that began.
+    async fn note_run(&self, id: Uuid, session: u32) -> Answer<()> {
+        let began = factorium_host::procs::began(session);
+        self.submit::<NoteRun>(Runs { id, session, began }).await
+    }
+
     /// The host's reading as the queue is asked with it, under `settings`.
     fn queue_reading(&self, settings: Settings) -> Reading {
         // Stamped before the host is read: a start after it is not in it.
@@ -701,7 +722,7 @@ impl App {
         loop {
             tokio::select! {
                 session = r.steps.sessions.recv() => match session {
-                    Some(session) => self.submit::<NoteRun>(Runs { id, session }).await?,
+                    Some(session) => self.note_run(id, session).await?,
                     None => break,
                 },
                 _ = self.clock.sleep(POLL) => self.look_at(&mut r, false).await?,
@@ -802,7 +823,7 @@ impl App {
     /// once `r` must end: unqueued, held past the hold bound, or giving way.
     async fn look_at(&self, r: &mut Running, busy: bool) -> Answer<()> {
         while let Ok(session) = r.steps.sessions.try_recv() {
-            self.submit::<NoteRun>(Runs { id: r.id, session }).await?;
+            self.note_run(r.id, session).await?;
         }
         let q = self.state::<Heavy>(queue_id()).await?;
         // The host's room, as a start reads it: an urgent entry with room starts, and cuts nothing short.

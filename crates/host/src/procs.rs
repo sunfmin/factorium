@@ -120,6 +120,16 @@ pub fn reap_inherited() {
     }
 }
 
+/// When `pid` started, seconds since the epoch, if it is there: asked of `ps`, which tells it of
+/// any user's process.
+pub fn began(pid: u32) -> Option<i64> {
+    let mut ps = Command::new("ps");
+    ps.args(["-o", "lstart=", "-p", &pid.to_string()]).env("TZ", "UTC").env("LC_ALL", "C");
+    let said = String::from_utf8_lossy(&ps.output().ok()?.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
+    let at = jiff::civil::DateTime::strptime("%a %b %d %H:%M:%S %Y", said).ok()?;
+    Some(at.to_zoned(jiff::tz::TimeZone::UTC).ok()?.timestamp().as_second())
+}
+
 /// The live processes of session `session`: what a run started in a
 /// session of its own, however its processes regrouped (`setpgid`) or were
 /// reparented since; only `setsid` leaves it. Zombies are left out: they

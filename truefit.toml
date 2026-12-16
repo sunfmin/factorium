@@ -2412,6 +2412,14 @@ why = "Where a run's directory is made is one path from the data directory, the 
 why_forever = true
 
 [[promise]]
+name = "dead-waiter-s-command-ended-first"
+says = "Whoever finds a started entry's holder gone, the tick or another's ask, ends what the entry's session still runs, by the one path of ADR 0010, and only then takes it off the queue."
+source = "docs/adr/0079-a-dead-waiter-s-command-is-ended-before-its-resource-is-free.md:15"
+check = ["test a_dead_holders_command_is_ended_and_its_resource_then_given_back, a_heavy_command_whose_process_died_holds_nothing_up, a_session_number_used_again_is_left_alone_and_a_runs_own_is_ended"]
+why = "Each finder ends the session and then takes the entry off, in one function, one after the other. Two that find it at once each end the same session first, which ending twice does not change, and the second takes off an entry already gone, which does nothing: whichever goes first, the entry leaves only after an ending, so no interleaving is left to search."
+why_forever = true
+
+[[promise]]
 name = "tmp-leftover-tied-to-its-checkout"
 says = "A new entry is charged to a run only when its name ties it to the run's checkout: the checkout's name with a `-`, `.` or `_` after it, the longest listed name that fits, or a prefix the checkout declares (`tmp_prefixes` in its factorium.toml)."
 source = "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:22"

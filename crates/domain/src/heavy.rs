@@ -179,6 +179,9 @@ pub struct Entry {
     /// every process the step started, wherever it moved, so ending the
     /// entry from another process ends them all.
     pub session: Option<u32>,
+    /// When that session's leader started, as [`Runs::began`] notes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_began: Option<i64>,
     /// A worker's hold given back while its own commands still ran inside
     /// it: it ends when the last of them ends, and covers no new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1177,7 +1180,9 @@ impl Aggregate for Heavy {
                 }
             }
             HeavyEvent::HeavyReleasing { id, gone } => s.change(id, |e| e.releasing = Some(Releasing { gone })),
-            HeavyEvent::HeavyRuns(Runs { id, session }) => s.change(id, |e| e.session = Some(session)),
+            HeavyEvent::HeavyRuns(Runs { id, session, began }) => {
+                s.change(id, |e| (e.session, e.session_began) = (Some(session), began));
+            }
             HeavyEvent::HeavyRules(Rules { version }) => s.rules = version,
             HeavyEvent::HeavyHalted(Halt { by, workers }) => (s.halt, s.halt_for) = (by, workers),
             HeavyEvent::HeavyDown(Downs { down }) => s.down = down,
@@ -1403,6 +1408,10 @@ command!(EndHeavy, "heavy.end", Heavy, End, |_p| queue_id(), |s, p, now| {
 pub struct Runs {
     pub id: Uuid,
     pub session: u32,
+    /// When the session's leader started, seconds since the epoch: with it, the session is told
+    /// from a later one of the same number. None: it had ended before it was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began: Option<i64>,
 }
 
 command!(NoteRun, "heavy.runs", Heavy, Runs, |_p| queue_id(), |s, p, _now| {
