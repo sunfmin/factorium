@@ -40,7 +40,7 @@ pub use procs::Proc;
 pub use reading::Reading;
 pub use rolesmith::Rolesmith;
 pub use scratch::{Scratch, TMPDIR};
-pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, run};
+pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, end_left, run};
 pub use slimfit::Slimfit;
 
 /// What the app asks of the machine beyond git and the shell.

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Leaving every leaderless session alone instead would free a resource its command's children still use.",
+  "source": "docs/adr/0079-a-dead-waiter-s-command-is-ended-before-its-resource-is-free.md:29",
+  "why": "Rejects the other choice; it promises nothing the system does."
+}

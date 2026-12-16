@@ -309,6 +309,8 @@ fn the_help_says_what_agents_read_the_source_for() {
         (command(&["issue", "show"]), "tag --contains <commit>"),
         (command(&["issue", "add"]), "runs no hook"),
         (command(&["worker", "exclusive"]), "refused `unqueued`"),
+        (command(&["worker", "exclusive"]), "Killing the process that waits for it"),
+        (command(&["heavy", "run"]), "Killing the process that waits for it"),
         (toml.clone(), "the newest 20 runs"),
         (toml.clone(), "its last 60 lines"),
         (toml.clone(), "git submodule update --init"),

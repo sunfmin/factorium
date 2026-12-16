@@ -835,6 +835,8 @@ pub enum WorkerCmd {
     ///
     /// It is ended the same way in three more cases: holding `host` past `hold_bound` while another waits for the host, its `tail` ending `ended: it held others up past the hold bound of <n>s`; running past four times `hold_bound`, which its `tail` does not say (compare `took_ms`); and unqueued (`factorium unqueue`), when the answer is refused `unqueued`, with its tail. To end a run factorium signals only the processes of that run's own session, never one it did not start.
     ///
+    /// Killing the process that waits for it (this `factorium`) ends the command too, with every process it started, but only once factorium finds that process dead (its next tick, or another's ask of the queue), and nothing answers how it ran: to stop one, run `factorium unqueue <entry>` (its id, as `doctor`'s `heavy` lists it), which ends it at once.
+    ///
     /// A resource is a named thing with a capacity rule, each with its own queue: `host`, the machine's load (the room rule: what is above), and those the owner declares in the host's settings (a device, a build host: `slots`, how many hold it at once). With `--resource` (repeat it), it holds those while it runs, granted all at once or not at all, and not `host` unless named: it waits for them alone, and commands asking for others run beside it. Only a command holding `host` is ended by the hold bound. Use a resource for a device or a host, never `issue block` on another issue only because both use the same device: only your command waits, not your issue. `doctor` and `workers` show who holds each resource and who waits for it.
     #[command(verbatim_doc_comment)]
     Exclusive {
@@ -871,6 +873,8 @@ pub enum WorkerCmd {
 #[derive(Subcommand)]
 pub enum HeavyCmd {
     /// Runs a heavy command once the machine has room, through the configured backend's `terminal run`, by the queue's rule, beside workers' and gates' (a line move past its bound, and a landing's fast gate, go ahead of it, as of a worker's), at a gate's priority. Answers `ok`, `code`, `took_ms`, `tail` and `load`, as `worker exclusive` does, and exits with its exit code. With `--resource`, it holds those resources instead, all at once, as `worker exclusive --resource` does. Its limit is four hold bounds (`hold_bound`), a minute at least. The command's `TMPDIR` is its own, removed once it ends, so a lock a tool keeps there (SwiftPM's) holds off no other run: a path two runs may build in needs a lock of its own ([`factorium help factorium-toml`](help:factorium-toml)).
+    ///
+    /// Killing the process that waits for it (this `factorium`) ends the command too, with every process it started, but only once factorium finds that process dead (its next tick, or another's ask of the queue), and nothing answers how it ran: to stop one, run `factorium unqueue <entry>` (its id, as `doctor`'s `heavy` lists it), which ends it at once.
     ///
     /// From inside a `[cut]` step (or any other line move's step), name the resource alone, never `host` (named, or by naming none): `factorium heavy run --resource ios-simulator -- <command>`. The move already holds `host` and runs on, and a `--resource` run waits only for a free slot of what it names. Asking for `host`, the step would wait for host room beside its own move's cost, and a move holding `host` while anything waits in host's queue past the hold bound is ended, so the step waits on its own cut. Its limit stays four hold bounds, not the cut's `limit`.
     #[command(verbatim_doc_comment)]

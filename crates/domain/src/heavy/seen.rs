@@ -62,7 +62,7 @@ impl Seen<'_> {
             let by = format!("`{}` (entry {}{worker})", e.ask.what, e.ask.id);
             let waiting: usize = all.iter().filter(|r| named.contains(&r.name.as_str())).map(|r| r.waiting.len()).sum();
             let why = if let Some((_, gone)) = self.holders_gone.iter().find(|(id, _)| *id == e.ask.id) {
-                Some(format!("and {gone}; the next tick gives it back"))
+                Some(format!("and {gone}; the next tick ends what it ran, if it still runs, and gives it back"))
             } else {
                 e.until()
                     .filter(|u| now > *u)

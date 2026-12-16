@@ -1039,7 +1039,7 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
     sh(&dir.0, "mkfifo go");
     let mut held = bin(&dir);
     // `running` once its last process is the one left waiting on the fifo.
-    let line = "perl -e 'alarm 20; open my $f, \">\", \"running\"; exec @ARGV' cat go";
+    let line = "perl -e 'alarm 20; open my $f, \">\", \"running\"; print $f $$; close $f; exec @ARGV' cat go";
     held.args(["worker", "exclusive", "--", "sh", "-c", line]).current_dir(&dir.0);
     let mut held = held.stdout(Stdio::null()).spawn().unwrap();
     let running = dir.0.join("running");
@@ -1059,7 +1059,10 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
     held.wait().unwrap();
 
     let mut next = bin(&dir);
-    next.args(["worker", "exclusive", "--", "true"]);
+    // Green only if nothing of the dead one's is left as it starts (a zombie has ended).
+    let pid = std::fs::read_to_string(&running).unwrap();
+    let left = format!("case $(ps -o stat= -p {pid}) in ''|Z*) ;; *) exit 1 ;; esac");
+    next.args(["worker", "exclusive", "--", "sh", "-c", &left]);
     let mut next = next.stdout(Stdio::null()).spawn().unwrap();
     let ended = loop {
         if let Some(status) = next.try_wait().unwrap() {
@@ -1071,13 +1074,7 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
         }
         std::thread::sleep(crate::fixture::LOOK);
     };
-    // The dead one's command is still waiting on the fifo.
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // O_NONBLOCK: never wait for a reader that is gone.
-        let _ = std::fs::OpenOptions::new().write(true).custom_flags(0x0004).open(dir.0.join("go"));
-    }
-    assert!(ended.is_some_and(|s| s.success()), "the dead one's entry held it up");
+    assert!(ended.is_some_and(|s| s.success()), "the dead one's entry held it up, or its command ran on beside it");
 }
 
 /// factorium#193: a waiter that gives up (killed while it waits, as a
