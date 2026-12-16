@@ -75,7 +75,7 @@ async fn a_landing_taken_back_takes_its_need_s_finding_with_it() {
     w.done(&wk, "factorium.toml", &toml).await;
     ticks(&w).await;
     assert!(w.finding("need:web:ffmpeg").await.is_some());
-    w.app.hold("web", Some("repairs")).await.unwrap();
+    w.app.hold("web", Some("repairs"), false, None).await.unwrap();
     w.advance(3);
     ticks(&w).await;
     assert_eq!(w.finding("need:web:ffmpeg").await, None, "no gate asks for it");

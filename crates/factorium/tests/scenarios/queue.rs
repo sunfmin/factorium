@@ -83,7 +83,7 @@ async fn a_queued_gate_no_longer_due_leaves_the_queue() {
         assert_eq!(w.tick().await.landed, Vec::<serde_json::Value>::new(), "the landing's gate waits its turn");
         assert_eq!(w.queued().await.len(), 2, "the busy command and the landing's gate");
         // Held, the landing is no longer asked for: its place goes.
-        w.app.hold("web", Some("by hand")).await.unwrap();
+        w.app.hold("web", Some("by hand"), false, None).await.unwrap();
         w.tick().await;
         assert_eq!(w.queued().await.len(), 1, "only the busy command");
     })
@@ -107,7 +107,7 @@ async fn a_daemon_swapped_in_place_ends_its_queued_job_no_longer_due() {
         // The swap: a new process, the same pid, none of the old one's memory.
         let swapped = w.run();
         swapped.daemon_start().await.unwrap();
-        w.app.hold("web", Some("by hand")).await.unwrap();
+        w.app.hold("web", Some("by hand"), false, None).await.unwrap();
         // Its first tick starts web's fetch, and judges web not: the gate keeps its place.
         swapped.tick().await.unwrap();
         assert_eq!(w.queued().await.len(), 2, "web is not judged while it fetches");

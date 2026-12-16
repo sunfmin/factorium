@@ -212,11 +212,7 @@ pub enum LineEvent {
         why: String,
     },
     LandingsReleased,
-    CutsHeld {
-        on: IssueRef,
-        why: String,
-        at: i64,
-    },
+    CutsHeld(CutsHeld),
     /// The hold of its cuts ended: a cut is owed again, a failed one too.
     CutsReleased,
     Awaited {
@@ -280,7 +276,7 @@ impl Line {
             }
             LineEvent::LandingsHeld { why } => s.held = Some(why),
             LineEvent::LandingsReleased => s.held = None,
-            LineEvent::CutsHeld { on, why, at } => s.cuts_held = Some(CutsHeld { on, why, since: at }),
+            LineEvent::CutsHeld(h) => s.cuts_held = Some(h),
             LineEvent::CutsReleased => (s.cuts_held, s.cut_failed) = (None, None),
             LineEvent::Awaited { number, at } => s.awaited = Some(Awaited { number, at }),
             LineEvent::Unlisted(mut u) => {
@@ -828,7 +824,8 @@ command!(
     |p| line_id(&p.checkout),
     |s, p, now| match (&p.on, &s.cuts_held) {
         (Some((_, why)), _) if why.trim().is_empty() => no("no_reason", "a hold needs a reason"),
-        (Some((on, why)), _) => Ok(vec![LineEvent::CutsHeld { on: on.clone(), why: why.clone(), at: now.0 }]),
+        (Some((on, why)), _) =>
+            Ok(vec![LineEvent::CutsHeld(CutsHeld { on: on.clone(), why: why.clone(), since: now.0 })]),
         (None, Some(_)) => Ok(vec![LineEvent::CutsReleased]),
         (None, None) => Ok(Vec::new()),
     }

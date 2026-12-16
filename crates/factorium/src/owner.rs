@@ -200,26 +200,22 @@ impl App {
         Ok(json!({ "resources": self.settings().await?.resources }))
     }
 
-    /// Holds a checkout's landings, or with `None` releases them.
-    pub async fn hold(&self, checkout: &str, why: Option<&str>) -> Answer {
+    /// `factorium hold`: holds `checkout`'s landings for `why` (`None` releases them); with
+    /// `cuts`, its cuts instead, for issue `by` while it waits for a person, else releases them.
+    /// A hold for an issue that does not wait for one is refused: the tick would release it.
+    pub async fn hold(&self, checkout: &str, why: Option<&str>, cuts: bool, by: Option<IssueRef>) -> Answer {
         self.checkout(checkout).await?;
-        self.submit::<HoldLandings>(Hold { checkout: checkout.into(), why: why.map(Into::into) }).await?;
-        let l = self.state::<Lines>(line_id(checkout)).await?;
-        Ok(json!({ "checkout": checkout, "held": l.held, "cuts": l.cuts_held }))
-    }
-
-    /// `factorium hold --cuts`: holds `checkout`'s cuts for issue `on`, for `why`, while it
-    /// waits for a person; `None` releases them. Refused for an issue that does not wait for
-    /// one: the tick would release the hold at once.
-    pub async fn hold_cuts(&self, checkout: &str, on: Option<(IssueRef, String)>) -> Answer {
-        self.checkout(checkout).await?;
-        if let Some((on, _)) = &on
+        if !cuts {
+            self.submit::<HoldLandings>(Hold { checkout: checkout.into(), why: why.map(Into::into) }).await?;
+        } else if let Some(on) = by.as_ref().filter(|_| why.is_some())
             && self.issue(&on.checkout, on.number).await?.status != Status::WaitingForHuman
         {
             let why = format!("{on} does not wait for a person, and the next tick would release a hold for it");
             return Err(Refusal::new("not_waiting", why));
+        } else {
+            let on = by.zip(why.map(String::from));
+            self.submit::<HoldCuts>(CutsHold { checkout: checkout.into(), on }).await?;
         }
-        self.submit::<HoldCuts>(CutsHold { checkout: checkout.into(), on }).await?;
         let l = self.state::<Lines>(line_id(checkout)).await?;
         Ok(json!({ "checkout": checkout, "held": l.held, "cuts": l.cuts_held }))
     }

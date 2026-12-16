@@ -1087,10 +1087,9 @@ impl Top {
                 }
                 HeavyCmd::Depth => app.heavy_depth().await,
             },
-            Top::Hold { checkout, why, release, cuts: false, .. } => {
-                app.hold(&checkout, if release { None } else { why.as_deref() }).await
+            Top::Hold { checkout, why, release, cuts, by } => {
+                app.hold(&checkout, why.as_deref().filter(|_| !release), cuts, by).await
             }
-            Top::Hold { checkout, why, by, .. } => app.hold_cuts(&checkout, by.zip(why)).await,
             Top::Kit(k) => match k {
                 KitCmd::Show => app.kit().await,
                 KitCmd::Pin { checkout, harness } => app.kit_pin(&checkout, harness.as_deref()).await,

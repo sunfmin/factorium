@@ -474,10 +474,10 @@ async fn held_landings_wait_until_released() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
     w.commit(&worktree(&wk), "f", "x");
-    w.app.hold("web", Some("the proving branch is being repaired")).await.unwrap();
+    w.app.hold("web", Some("the proving branch is being repaired"), false, None).await.unwrap();
     w.app.worker_done(id(&wk), None).await.unwrap();
     assert!(w.tick().await.landed.is_empty());
-    w.app.hold("web", None).await.unwrap();
+    w.app.hold("web", None, false, None).await.unwrap();
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
 }
 
