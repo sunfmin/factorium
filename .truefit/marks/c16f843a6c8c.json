@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Some cuts fail in a way only the owner can mend: calcgrid's needs a Developer ID certificate this host lacks, and zhiyuanwiki's needs a licensed database that is not on it.",
+  "source": "docs/adr/0080-a-cut-only-a-person-can-mend-is-held-for-their-issue.md:7",
+  "why": "history of why the decision was made, not a promise the system keeps"
+}

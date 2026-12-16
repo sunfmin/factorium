@@ -7,8 +7,9 @@ use std::path::Path;
 use factorium_domain::checkout::{
     Add, AddCheckout, NameCheckoutRole, NameRole, Named, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
 };
+use factorium_domain::issue::{IssueRef, Status};
 use factorium_domain::kit::*;
-use factorium_domain::line::{Hold, HoldLandings, Lines};
+use factorium_domain::line::{CutsHold, Hold, HoldCuts, HoldLandings, Lines};
 use factorium_domain::line_id;
 use factorium_domain::settings::{
     Declare, DeclareResource, Resource, Set, SetSetting, SetText, SetTextValue, Setting, Text,
@@ -204,7 +205,42 @@ impl App {
         self.checkout(checkout).await?;
         self.submit::<HoldLandings>(Hold { checkout: checkout.into(), why: why.map(Into::into) }).await?;
         let l = self.state::<Lines>(line_id(checkout)).await?;
-        Ok(json!({ "checkout": checkout, "held": l.held }))
+        Ok(json!({ "checkout": checkout, "held": l.held, "cuts": l.cuts_held }))
+    }
+
+    /// `factorium hold --cuts`: holds `checkout`'s cuts for issue `on`, for `why`, while it
+    /// waits for a person; `None` releases them. Refused for an issue that does not wait for
+    /// one: the tick would release the hold at once.
+    pub async fn hold_cuts(&self, checkout: &str, on: Option<(IssueRef, &str)>) -> Answer {
+        self.checkout(checkout).await?;
+        if let Some((on, _)) = &on {
+            let i = self.issue(&on.checkout, on.number).await?;
+            if i.status != Status::WaitingForHuman {
+                let why = format!(
+                    "{on} does not wait for a person: cuts are held only for an issue only a person can move, and \
+                     released once it is readied or closed. Leave {on} to a person first (`issue wait-for-human`), \
+                     or let the cut fail and fix it"
+                );
+                return Err(Refusal::new("not_waiting", why));
+            }
+        }
+        let on = on.map(|(on, why)| (on, why.to_owned()));
+        self.submit::<HoldCuts>(CutsHold { checkout: checkout.into(), on }).await?;
+        let l = self.state::<Lines>(line_id(checkout)).await?;
+        Ok(json!({ "checkout": checkout, "held": l.held, "cuts": l.cuts_held }))
+    }
+
+    /// Releases `checkout`'s cuts held for an issue that no longer waits for a person (readied,
+    /// closed or gone): its cut is owed again from this tick. Whether it released them.
+    pub(crate) async fn release_cuts(&self, checkout: &str) -> Answer<bool> {
+        let Some(h) = self.state::<Lines>(line_id(checkout)).await?.cuts_held else { return Ok(false) };
+        match self.issue(&h.on.checkout, h.on.number).await {
+            Ok(i) if i.status == Status::WaitingForHuman => return Ok(false),
+            Err(e) if e.of_store() => return Err(e),
+            _ => {}
+        }
+        self.submit::<HoldCuts>(CutsHold { checkout: checkout.into(), on: None }).await?;
+        Ok(true)
     }
 
     /// `factorium unqueue`: takes entry `id` off the heavy queue, waiting or

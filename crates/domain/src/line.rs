@@ -57,6 +57,10 @@ pub struct Line {
     pub left: Option<Left>,
     /// Landings held, and why.
     pub held: Option<String>,
+    /// Its cuts held for an issue that waits for a person, until that issue is readied or closed
+    /// (the tick releases them then) or the hold is released.
+    #[serde(default)]
+    pub cuts_held: Option<CutsHeld>,
     /// When it last moved: a landing, a promotion or a cut, ms.
     pub moved: Option<i64>,
     /// The last work asked for that a promotion waits for first, before its slow gate.
@@ -69,6 +73,22 @@ pub struct Line {
     /// A lost answer may leave the refs level with a cut still owed (models/Line.tla, OutsideCut).
     #[serde(default)]
     pub merging: Option<String>,
+}
+
+/// A checkout's cuts held for an issue only a person can move (a certificate, a licence the
+/// host lacks): the issue, why its cuts wait for it, and since when (ms).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutsHeld {
+    pub on: IssueRef,
+    pub why: String,
+    pub since: i64,
+}
+
+impl CutsHeld {
+    /// What it holds, in words.
+    pub fn said(&self) -> String {
+        format!("its cuts are held for {}, which waits for a person: {}", self.on, self.why)
+    }
 }
 
 /// A cut made: its version, and the commit it tagged.
@@ -192,6 +212,13 @@ pub enum LineEvent {
         why: String,
     },
     LandingsReleased,
+    CutsHeld {
+        on: IssueRef,
+        why: String,
+        at: i64,
+    },
+    /// The hold of its cuts ended: a cut is owed again, a failed one too.
+    CutsReleased,
     Awaited {
         number: u64,
         at: i64,
@@ -253,6 +280,8 @@ impl Line {
             }
             LineEvent::LandingsHeld { why } => s.held = Some(why),
             LineEvent::LandingsReleased => s.held = None,
+            LineEvent::CutsHeld { on, why, at } => s.cuts_held = Some(CutsHeld { on, why, since: at }),
+            LineEvent::CutsReleased => (s.cuts_held, s.cut_failed) = (None, None),
             LineEvent::Awaited { number, at } => s.awaited = Some(Awaited { number, at }),
             LineEvent::Unlisted(mut u) => {
                 // Missed again: the range runs from the first one's base.
@@ -354,6 +383,8 @@ pub enum NotDue {
         why: String,
     },
     NothingToCut,
+    /// Its cuts are held for an issue that waits for a person.
+    Held(CutsHeld),
     /// Cutting this version failed, and why; it tries once more at `retry_at` (ms), if
     /// it does, else a cut by hand, or the next promotion of a newer commit, tries again.
     CutFailed {
@@ -431,12 +462,14 @@ impl Line {
         self.unpromoted.iter().chain(&self.uncut).any(|l| l.number == number)
     }
 
-    /// Why what landed gets in no cut as things are, if so: its slow gate is red on the proving
-    /// tip, or its cut failed and is not tried again (`cut_retry`, ms, after a step failed).
+    /// Why what landed gets in no cut as things are, if so: its cuts are held for an issue, its
+    /// slow gate is red on the proving tip, or its cut failed and is not tried again (`cut_retry`,
+    /// ms, after a step failed).
     pub fn no_cut(&self, cut_retry: i64) -> Option<String> {
+        let held = self.cuts_held.as_ref().map(CutsHeld::said);
         let red = self.red.as_ref().map(|(tip, _)| format!("its slow gate is red on proving tip {tip}"));
         let failed = self.cut_failed.as_ref().filter(|f| f.retry_at(cut_retry).is_none());
-        red.or_else(|| failed.map(|f| format!("cutting {} failed", f.version)))
+        held.or(red).or_else(|| failed.map(|f| format!("cutting {} failed", f.version)))
     }
 
     /// What the line owes of `mv` at `now`: a promotion of its oldest
@@ -496,6 +529,9 @@ impl Line {
         let Some(owed) = self.owed(Move::Cut, look.now, &look.bounds) else {
             return Err(NotDue::NothingToCut);
         };
+        if let Some(h) = self.cuts_held.as_ref().filter(|_| !look.by_hand) {
+            return Err(NotDue::Held(h.clone()));
+        }
         if let Some(f) = self.cut_failed.as_ref().filter(|_| !look.by_hand) {
             let retry_at = f.retry_at(look.bounds.cut_retry);
             if retry_at.is_none_or(|at| look.now < at) {
@@ -573,6 +609,7 @@ pub fn why(not: NotDue) -> String {
         NotDue::Busy => "the checkout is busy and its oldest landing waits within the promotion bound less the hold bound".into(),
         NotDue::Red { tip, why } => format!("the slow gate is red on the proving tip {tip}: {why}"),
         NotDue::NothingToCut => "nothing promoted since the last cut".into(),
+        NotDue::Held(h) => format!("{}; `factorium cut` cuts by hand", h.said()),
         NotDue::CutFailed { version, why, retry_at: None } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
         NotDue::CutFailed { version, why, retry_at: Some(at) } => format!("cutting {version} failed in a step; it tries once more at {}: {why}", crate::when::utc(at)),
         NotDue::Unsettled => {
@@ -776,6 +813,27 @@ command!(HoldLandings, "line.hold", Lines, Hold, |p| line_id(&p.checkout), |s, p
     (None, None) => Ok(Vec::new()),
 });
 
+/// A checkout's cuts held for issue `on`, for `why`; `None` releases them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CutsHold {
+    pub checkout: String,
+    pub on: Option<(IssueRef, String)>,
+}
+
+command!(
+    HoldCuts,
+    "line.hold_cuts",
+    Lines,
+    CutsHold,
+    |p| line_id(&p.checkout),
+    |s, p, now| match (&p.on, &s.cuts_held) {
+        (Some((_, why)), _) if why.trim().is_empty() => no("no_reason", "a hold needs a reason"),
+        (Some((on, why)), _) => Ok(vec![LineEvent::CutsHeld { on: on.clone(), why: why.clone(), at: now.0 }]),
+        (None, Some(_)) => Ok(vec![LineEvent::CutsReleased]),
+        (None, None) => Ok(Vec::new()),
+    }
+);
+
 /// The next version after `last`: its patch number plus one; `v0.1.0` first.
 pub fn next_version(last: Option<&str>) -> String {
     let parse = |v: &str| -> Option<(u64, u64, u64)> {
@@ -923,6 +981,8 @@ impl Stalls<'_> {
             && owed.overdue()
             && cuts
             && line.cut_failed.is_none()
+            // Held for an issue a person moves: doctor's `cuts_held` names it.
+            && line.cuts_held.is_none()
             // Another host's to make: its own finding, past the formula bound, says so.
             && line.left.is_none()
             && !runs(Move::Cut)

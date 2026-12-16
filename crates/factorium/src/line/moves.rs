@@ -502,6 +502,10 @@ impl App {
         moves: &mut Steps,
         settings: &Settings,
     ) -> Answer<()> {
+        // Held for an issue a person has readied or closed since: its cut is owed again now.
+        if self.release_cuts(&c.name).await? {
+            pass.lines.push(serde_json::json!({ "checkout": c.name, "cuts_released": true }));
+        }
         for (mv, kind) in MOVES {
             // Draining for a swap: the move running ends, and none starts.
             if !self.runs(&c.name, kind) && !pass.carried.contains(&(c.name.clone(), kind)) && !self.draining() {
