@@ -207,6 +207,7 @@ fn model() -> Model {
         .command::<line::RecordCut>()
         .command::<line::LeaveCut>()
         .command::<line::HoldLandings>()
+        .command::<line::HoldCuts>()
         .command::<line::AwaitMutants>()
         .command::<line::RecordListing>()
         .command::<line::RecordMerge>()

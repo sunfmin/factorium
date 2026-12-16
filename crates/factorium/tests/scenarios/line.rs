@@ -949,11 +949,11 @@ async fn a_checkout_is_idle_and_its_landings_unheld_whatever_another_checkout_s_
     let t = w.tick().await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
     // web is held: api's landing is not.
-    w.app.hold("web", Some("repairs")).await.unwrap();
+    w.app.hold("web", Some("repairs"), false, None).await.unwrap();
     let api = w.worker_on("api", 1).await;
     w.done(&api, "a", "x").await;
     assert_eq!(w.tick().await.landed[0]["landed"], "api#1");
-    assert_eq!(w.app.hold("api", None).await.unwrap()["held"], json!(null));
+    assert_eq!(w.app.hold("api", None, false, None).await.unwrap()["held"], json!(null));
 }
 
 /// The app reads a worker before it asks to land it or end it; the worker

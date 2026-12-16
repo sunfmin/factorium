@@ -79,15 +79,23 @@ fn failures(c: &Checkout, line: &Line, work: &Idle, (s, now): (&Settings, i64), 
              passed, tries again",
         ));
     }
+    // Held for an issue a person moves, it is doctor's `cuts_held`, not a round of the watch's.
     if let Some(c @ line::CutFailure { version, why, .. }) = &line.cut_failed
         && c.retry_at(s.ms(Time::CutRetry)).is_none()
+        && line.cuts_held.is_none()
     {
         let first = c.earlier.as_ref().map_or(String::new(), |e| format!(" twice: first: {e}; then"));
         f.push(Found::new(
             format!("cut:{checkout}:{version}"),
             format!("{checkout}: cutting {version} failed{first}: {why}"),
-            "fix the step that failed (an issue if it is the repo's); each tick reads it back and clears this once it \
-             holds; the next promotion of a newer commit owes the cut again, or a cut by hand tries it now",
+            format!(
+                "fix the step that failed (an issue if it is the repo's); each tick reads it back and clears this once \
+                 it holds; the next promotion of a newer commit owes the cut again, or a cut by hand tries it now. If \
+                 only a person can mend it (a certificate, a licence this host lacks), leave it to them on an issue \
+                 (`issue wait-for-human`) and hold the cuts for it: `factorium hold {checkout} --cuts --by <issue> \
+                 --why <what it waits for>`: no cut then starts by itself, and this finding clears, until that issue is \
+                 readied or closed"
+            ),
         ));
     }
     let bound = s.ms(Time::FormulaBound);
@@ -120,8 +128,8 @@ impl App {
         let stalls = Stalls { queue, settings: s, now, drain };
         let mut moves = Vec::new();
         let mut lines = BTreeMap::new();
-        let (mut idle, mut promoted, mut holds, mut mutants, mut moving) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut idle, mut promoted, mut holds, mut mutants, mut moving, mut cuts_held) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for c in checkouts {
             let checkout = &c.name;
             let line = self.state::<Lines>(line_id(checkout)).await?;
@@ -153,6 +161,11 @@ impl App {
                 idle.push(json!({ "checkout": checkout, "last": work.last }));
                 if let Some(why) = &line.held {
                     holds.push((checkout, why.clone()));
+                }
+                if let Some(h) = &line.cuts_held {
+                    let utc = when::utc(h.since);
+                    cuts_held
+                        .push(json!({ "checkout": checkout, "on": h.on, "why": h.why, "since": h.since, "utc": utc }));
                 }
                 if line.promoted.is_some() {
                     promoted.push(json!({ "checkout": checkout, "tip": line.promoted, "gated": line.gated }));
@@ -204,6 +217,7 @@ impl App {
             v["idle"] = Value::Array(idle);
             v["promoted"] = Value::Array(promoted);
             v["holds"] = json!(holds);
+            v["cuts_held"] = Value::Array(cuts_held);
             v["mutants"] = Value::Array(mutants);
             v["moving"] = Value::Array(moving);
             v["landing"] = Value::Array(landing);

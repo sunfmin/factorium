@@ -140,9 +140,9 @@ async fn a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_
     assert!(what.contains("web#1 has waited 11 min to land"), "{found}");
     assert!(found["fix"].as_str().unwrap().contains("daemon.log"), "{found}");
     // Held, its landings wait by the operator's word, not by a stall.
-    w.app.hold("web", Some("repairs")).await.unwrap();
+    w.app.hold("web", Some("repairs"), false, None).await.unwrap();
     assert_eq!(w.finding(&key).await, None);
-    w.app.hold("web", None).await.unwrap();
+    w.app.hold("web", None, false, None).await.unwrap();
 
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1", "the line moves");
     assert_eq!(w.finding(&key).await, None);

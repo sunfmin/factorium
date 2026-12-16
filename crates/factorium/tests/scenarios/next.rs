@@ -116,7 +116,7 @@ async fn a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_is
     assert_eq!(start(&w).await.as_deref(), Some("app#1"));
     assert_eq!(start(&w).await.as_deref(), Some("app#2"));
     // One of its two in landing still counts: app is at its cap.
-    w.app.hold("app", Some("a landing waits")).await.unwrap();
+    w.app.hold("app", Some("a landing waits"), false, None).await.unwrap();
     w.done(&w.worker_on("app", 1).await, "one.txt", "one\n").await;
     w.tick().await;
     assert_eq!(w.worker_on("app", 1).await["status"], "landing");
