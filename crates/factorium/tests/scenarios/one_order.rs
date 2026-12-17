@@ -50,7 +50,7 @@ fn a_landings_gate_and_an_older_promotion_gate_on_two_shared_resources_do_not_wa
         [promotion.ask.id, landing.ask.id].into_iter().filter(|id| starts(&q, *id, now, order).is_ok()).collect();
     assert_eq!(started, [landing.ask.id], "{:?}", starts(&q, promotion.ask.id, now, order));
     // doctor shows the landing's gate first on both lines.
-    for r in q.resources(now, order).iter().filter(|r| r.name != "postgres") {
+    for r in q.resources(now, order, &Default::default()).iter().filter(|r| r.name != "postgres") {
         assert_eq!(r.waiting[0].entry, landing.ask.id, "{}", r.name);
         assert_eq!(r.waiting[0].why, None, "{}", r.name);
     }
@@ -107,8 +107,11 @@ fn on_random_queues_every_two_entries_stand_in_one_order_on_every_line_they_shar
         let entries: Vec<Entry> = (1..=2 + rng.below(10) as u128).map(|n| random(&mut rng, n)).collect();
         let slots = [("sim".to_string(), 1 + rng.below(2)), ("db".to_string(), 1)].into();
         let q = Queue { entries, slots, ..Queue::default() };
-        let lines: Vec<Vec<Uuid>> =
-            q.resources(now, ORDER).iter().map(|r| r.waiting.iter().map(|h| h.entry).collect()).collect();
+        let lines: Vec<Vec<Uuid>> = q
+            .resources(now, ORDER, &Default::default())
+            .iter()
+            .map(|r| r.waiting.iter().map(|h| h.entry).collect())
+            .collect();
         let place = |line: &[Uuid], id: Uuid| line.iter().position(|e| *e == id);
         for a in &lines {
             for b in &lines {

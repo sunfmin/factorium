@@ -268,8 +268,9 @@ impl App {
     /// The queue's depth: how many entries run and how many wait, each entry, oldest first, and
     /// the places kept for entries that left unstarted.
     pub async fn heavy_depth(&self) -> Answer {
-        let (q, order) = (self.state::<Heavy>(queue_id()).await?, self.settings().await?.order());
-        let (running, waiting, resources) = (q.running().count(), q.waiting().count(), q.resources(self.now(), order));
+        let (q, s) = (self.state::<Heavy>(queue_id()).await?, self.settings().await?);
+        let resources = q.resources(self.now(), s.order(), &s.resources);
+        let (running, waiting) = (q.running().count(), q.waiting().count());
         Ok(serde_json::json!({
             "running": running, "waiting": waiting, "entries": q.entries, "kept": q.left, "resources": resources
         }))

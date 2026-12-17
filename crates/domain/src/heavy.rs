@@ -721,13 +721,21 @@ impl Queue {
             .min_by_key(|e| (e.queued_at, e.ask.id))
     }
 
-    /// Each resource declared to it (`slots`), [`HOST`], and each other an
-    /// entry asks for: its rule, its holders and those waiting for it at
-    /// `now`, in the order they start by `order`, each with why it is not
-    /// next; then those passed over, oldest first, and why.
-    pub fn resources(&self, now: i64, order: queue::Order) -> Vec<Resource> {
+    /// Each resource the host's settings now declare (`declared`), [`HOST`],
+    /// and each other an entry asks for: its rule, its holders and those
+    /// waiting for it at `now`, in the order they start by `order`, each with
+    /// why it is not next; then those passed over, oldest first, and why. A
+    /// declared one's rule is the declaration's, not the queue's copy (`slots`),
+    /// which an ask carries: read from the copy, one declared since the last
+    /// ask was missing from `doctor` for minutes on 2026-12-17 though `settings --resource` answered it.
+    pub fn resources(
+        &self,
+        now: i64,
+        order: queue::Order,
+        declared: &BTreeMap<String, crate::settings::Resource>,
+    ) -> Vec<Resource> {
         let mut names: Vec<&str> = self.entries.iter().flat_map(Entry::asks).collect();
-        names.extend(self.slots.keys().map(String::as_str).chain([HOST]));
+        names.extend(declared.keys().map(String::as_str).chain([HOST]));
         names.sort();
         names.dedup();
         // The lines as they stand once a slot is free: waiting for a full one's holders is waiting in its line.
@@ -750,7 +758,8 @@ impl Queue {
                 over.iter().map(|e| Holding { why: self.passed_over(e, now).map(|(_, why)| why), ..Holding::from(*e) }),
             );
             let holders = self.holders(name).map(Holding::from).collect();
-            Resource { name: name.into(), rule: self.rule(name), holders, waiting }
+            let rule = declared.get(name).map_or_else(|| self.rule(name), |d| Rule::Slots(d.slots));
+            Resource { name: name.into(), rule, holders, waiting }
         };
         names.into_iter().map(resource).collect()
     }

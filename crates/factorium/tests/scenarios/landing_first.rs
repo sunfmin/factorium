@@ -77,7 +77,7 @@ fn a_landings_gate_queued_after_workers_starts_next_behind_an_urgent_entry_and_a
         q.may_start(a.ask.id, &room(now, u64::MAX), now).unwrap_err(),
         "waits for host behind `fast gate of web`, a landing's gate, until it has waited 5 min"
     );
-    let whys: Vec<_> = q.resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
+    let whys: Vec<_> = q.resources(now, ORDER, &Default::default())[0].waiting.iter().map(|h| h.why.clone()).collect();
     assert_eq!(whys[0], None, "{whys:?}");
     assert_eq!(whys[1].as_deref(), Some("behind `fast gate of web`, a landing's gate, until it has waited 5 min"));
     // A running entry is never cut short for it.
@@ -96,7 +96,11 @@ fn a_landings_gate_queued_after_workers_starts_next_behind_an_urgent_entry_and_a
         q.may_start(gate.ask.id, &room(now, u64::MAX), now).unwrap_err(),
         "waits for host behind `slow gate of web`, a line move past its bound"
     );
-    let whys: Vec<_> = without(late.ask.id).resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
+    let whys: Vec<_> = without(late.ask.id).resources(now, ORDER, &Default::default())[0]
+        .waiting
+        .iter()
+        .map(|h| h.why.clone())
+        .collect();
     assert_eq!(whys[1].as_deref(), Some("behind `4`, an urgent issue's"), "{whys:?}");
 }
 
@@ -111,7 +115,7 @@ fn a_workers_entry_waiting_past_the_landing_first_bound_starts_before_a_landings
     assert_eq!(ids(queue::line(&entries, now, ORDER)), [1, 4, 2]);
     let whys = |entries: &[Entry]| -> Vec<Option<String>> {
         let q = Queue { entries: entries.to_vec(), ..Queue::default() };
-        q.resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect()
+        q.resources(now, ORDER, &Default::default())[0].waiting.iter().map(|h| h.why.clone()).collect()
     };
     let said = whys(&entries);
     assert_eq!(said[1].as_deref(), Some("behind `1`, waiting past the landing-first bound"), "{said:?}");
