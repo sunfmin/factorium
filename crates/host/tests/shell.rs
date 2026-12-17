@@ -53,7 +53,7 @@ fn a_run_that_ignores_term_is_killed_after_the_grace() {
 
 /// A run that ignores TERM and keeps starting children, each in a process group of its own (as a
 /// TERMed swift-build starts compilers), is ended whole: what it starts while it is being ended
-/// gets that round's signal too, and nothing of it outlives `end` (factorium#982).
+/// gets that round's signal too, and nothing of it outlives `end`.
 #[test]
 fn a_run_that_keeps_starting_children_in_groups_of_their_own_is_ended_whole() {
     use factorium_host::procs::in_session;

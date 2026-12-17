@@ -190,7 +190,7 @@ pub fn tail(said: &str) -> String {
 /// Each round signals, at every look, what the session holds that it has not
 /// signalled yet: a process started meanwhile (a TERMed swift-build goes on
 /// starting compilers, each in a group of its own) gets the round's signal
-/// too, and none outlives the KILL round (factorium#982).
+/// too, and none outlives the KILL round.
 /// The one way a run is ended, whoever ends it: its limit, its stop (the
 /// hold bound, the host no longer idle), an unqueue from another process, or
 /// whoever finds its waiter dead ([`end_left`]).
