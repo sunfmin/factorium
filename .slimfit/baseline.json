@@ -1871,6 +1871,18 @@
       "test": "factorium::scenarios_host::admission::each_reason_the_reading_gives_is_its_own_kind_of_hold",
       "hash": "e0bc600f840e72fb",
       "reason": "Each reason the host's reading gives is its own kind of hold; bounds.rs reclaims build outputs under the disk floor. Shared: a reading, 23% of its lines."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::harnesses::each_harness_s_home_holds_its_guard_and_where_its_rules_are_before_its_session_starts",
+      "hash": "8e2f72d472f3fd3a",
+      "reason": "It asserts what every harness's start must hold: the guard asked once before each tool call, where its rules are, nothing of one session in the shared home. The snapshot test compares the start to starts.txt, which FACTORIUM_WRITE_STARTS rewrites: once rewritten it would accept a broken guard."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::harnesses::each_harness_starts_as_it_is_written",
+      "hash": "7e9cfb6399d793eb",
+      "reason": "It pins each harness's whole start (line, typed text, hooks, home files) against starts.txt; picked.rs's test asks which engine a pinned checkout picks. They share a worker's start, not an assertion."
     }
   ],
   "kept_files": [
