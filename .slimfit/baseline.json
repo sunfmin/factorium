@@ -1751,6 +1751,12 @@
       "test": "factorium::scenarios::one_cut::a_version_another_host_tagged_is_left_to_it_and_installed_once_its_formula_comes",
       "hash": "b89ad9c495af28f0",
       "reason": "Its own tag meets the other host's (its step succeeds) and it stays quiet 25 minutes under the default formula bound; line.rs's retried cut is another cut (a step failing once, tried again), sharing the cut's setup, not an assertion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::global_sync::a_failed_sync_leaves_the_cut_installed_and_the_promotion_done_and_is_a_finding_until_one_works",
+      "hash": "29a0be292749f27d",
+      "reason": "It checks the global sync after a cut and a library's promotion, failed then working; own_tmp's test checks a worker's TMPDIR swept with its run and its worktree. They share World's checkout, worker and landing, not one assertion."
     }
   ],
   "kept_files": [
