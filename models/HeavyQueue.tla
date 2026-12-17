@@ -111,9 +111,10 @@ VARIABLES
     ask,         \* ask[i]: what entry i asks for
     halt,        \* Queue::halt is not empty: urgent issues halt the queue
     halt_for,    \* Queue::halt_for: their live workers
+    swap,        \* Queue::swap is set: the daemon drains for its swap, holding landings
     last         \* the last step, and what it read: for the properties
 
-vars == <<q, rules, now, waiter, ask, halt, halt_for, last>>
+vars == <<q, rules, now, waiter, ask, halt, halt_for, swap, last>>
 
 Phases == {"none", "waits", "runs", "done"}
 \* `left_at`, `place`: when its entry left unstarted with its place kept
@@ -127,7 +128,7 @@ TypeOK ==
     /\ rules \in 0..MaxRules /\ now \in 0..Horizon
     /\ \A i \in Ids : waiter[i].kind \in Kinds \cup {"wait"} /\ waiter[i].phase \in Phases
                       /\ waiter[i].rules \in 0..MaxRules
-    /\ halt \in BOOLEAN /\ halt_for \subseteq Workers
+    /\ halt \in BOOLEAN /\ halt_for \subseteq Workers /\ swap \in BOOLEAN
 
 Init ==
     /\ q = [i \in Ids |-> Absent]
@@ -137,6 +138,7 @@ Init ==
     /\ ask = [i \in Ids |-> NoAsk]
     /\ halt = FALSE
     /\ halt_for = {}
+    /\ swap = FALSE
     /\ last = [act |-> "init", i |-> 0, t |-> 0, busy |-> 0, calm |-> FALSE, read |-> 0]
 
 -----------------------------------------------------------------------------
@@ -193,10 +195,16 @@ Halted(i, busy, since) ==
 \* before 2026-11-27 (ADR 0015).
 HaltHolds(i) == Bug = "halt_holds" /\ halt /\ q[i].yields /\ ~UrgentOf(i)
 
+\* `swap_for`: the waiting i is a landing's gate while the daemon drains for
+\* its swap (Queue::swap): passed over in every queue, it keeps its place
+\* and holds none up, and starts after the swap.
+Swapping(i) == swap /\ ask[i].lands
+
 \* What the code reads, a broken variant's way: `covered`, `full_for`,
 \* `outside` and `stale`, and whether the waiting i is passed over in every
 \* queue at t (`passed_over`). Broken (`stale_holds`, and `no_stale`, which
-\* takes any rules), a stale one holds its place at the head; (`full_holds`)
+\* takes any rules), a stale one holds its place at the head; (`swap_starts`)
+\* a landing's gate starts while the daemon drains for its swap; (`full_holds`)
 \* one waiting for a full resource holds its place in its other queues;
 \* (`no_slots`) none is ever full; (`no_window`) a window is never waited for;
 \* (`no_cover`) a worker's command waits for a slot beside its own hold;
@@ -208,6 +216,7 @@ FullC(i) ==
     /\ \E r \in Res(i) \ {"host"} : ~CoveredC(i, r) /\ Cardinality(HoldersC(r)) >= Slots
 PassedOver(i, t) ==
     \/ i \in Stale /\ Bug \notin {"stale_holds", "no_stale"}
+    \/ Swapping(i) /\ Bug # "swap_starts"
     \/ FullC(i) /\ Bug # "full_holds"
     \/ Outside(i, t) /\ Bug # "no_window"
     \/ HaltHolds(i)
@@ -394,15 +403,17 @@ Arrive(i, kind, r, yields, bound, a) ==
               !.kind = kind, !.rules = r, !.yields = yields, !.bound = bound,
               !.phase = "waits"]]
         /\ Did("queue", i, t)
-    /\ UNCHANGED <<rules, halt, halt_for>>
+    /\ UNCHANGED <<rules, halt, halt_for, swap>>
 
 \* heavy.rules: a daemon starts under other rules than the queue's: a newer
 \* binary swapped to, or an older one a rollback went back to. Only the
 \* daemon: a newer binary that asks, whose proof may have failed, does not
-\* (factorium#241).
+\* (factorium#241). As it starts, it drains for no swap (heavy.swap: none):
+\* the one before it drained for its own.
 NoteRules ==
     /\ \E r \in 1..MaxRules, t \in Times :
         rules # r /\ rules' = r /\ now' = t /\ Did("rules", 0, t)
+    /\ swap' = FALSE
     /\ UNCHANGED <<q, waiter, ask, halt, halt_for>>
 
 \* take_turn, each poll, asks again (heavy.queue) with its issue's mark as
@@ -415,7 +426,7 @@ Marks(i) ==
     /\ \E t \in Times :
         /\ now' = t /\ Did("mark", i, t)
         /\ ask' = [ask EXCEPT ![i].urgent = ~ask[i].urgent]
-    /\ UNCHANGED <<q, rules, waiter, halt, halt_for>>
+    /\ UNCHANGED <<q, rules, waiter, halt, halt_for, swap>>
 
 \* heavy.halt: the tick notes which urgent issues halt the queue (none:
 \* it runs as usual), and their live workers.
@@ -425,7 +436,16 @@ NoteHalt ==
         /\ w # {} => h
         /\ <<h, w>> # <<halt, halt_for>>
         /\ halt' = h /\ halt_for' = w /\ now' = t /\ Did("halt", 0, t)
-    /\ UNCHANGED <<q, rules, waiter, ask>>
+    /\ UNCHANGED <<q, rules, waiter, ask, swap>>
+
+\* heavy.swap: the daemon's tick notes that it drains for its swap, holding
+\* landings (held past swap_hold_max, no cut holding it), or no longer (a
+\* newer version none left to swap to). Only under Urgent is a landing's
+\* gate told from another line move.
+NoteSwapDrain ==
+    /\ Urgent
+    /\ \E t \in Times : swap' = ~swap /\ now' = t /\ Did("swap", 0, t)
+    /\ UNCHANGED <<q, rules, waiter, ask, halt, halt_for>>
 
 \* take_turn, each poll after its first ask: a waiter whose waiting entry
 \* was taken off (an unqueue) answers `unqueued`, and is not queued again.
@@ -441,7 +461,7 @@ Unqueued(i) ==
            ELSE /\ waiter' = [waiter EXCEPT ![i] = Ended(waiter[i], "unqueued")]
                 /\ Did("unqueued", i, t)
                 /\ UNCHANGED q
-    /\ UNCHANGED <<rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for, swap>>
 
 
 \* What a reading finds: the CPU busy, up to past the bound (BusyMax + 1: no
@@ -490,7 +510,7 @@ Ask(i) ==
                     /\ Waiter(i, "rules", MaxRules)
                  \/ /\ Off(i)
                     /\ waiter' = [waiter EXCEPT ![i] = Left(i, "stale", t)]
-    /\ UNCHANGED <<rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for, swap>>
 
 \* A waiter gives up (killed, as a harness ends a command past its timeout):
 \* another's take_turn forgets its waiting entry, its place kept.
@@ -502,7 +522,7 @@ GivesUp(i) ==
         /\ now' = t /\ Did("gaveup", i, t)
         /\ waiter' = [waiter EXCEPT ![i] = Left(i, "gaveup", t)]
     /\ Off(i)
-    /\ UNCHANGED <<rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for, swap>>
 
 \* Its asker asks for the same command again, as a new waiter under the
 \* newest rules, within the keep bound of its entry leaving: queued
@@ -516,14 +536,14 @@ Rejoin(i) ==
         /\ q' = [q EXCEPT ![i] = Entry(IF Bug = "rejoins_at_back" THEN t ELSE waiter[i].place, TRUE, None)]
         /\ waiter' = [waiter EXCEPT ![i] = [NoWaiter EXCEPT
               !.rules = MaxRules, !.yields = TRUE, !.phase = "waits", !.place = waiter[i].place]]
-    /\ UNCHANGED <<rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for, swap>>
 
 \* heavy.runs: the running i's step runs in a session, noted on its entry.
 NoteRun(i) ==
     /\ waiter[i].phase = "runs" /\ q[i].in /\ ~q[i].noted
     /\ \E t \in Times : now' = t /\ Did("runs", i, t)
     /\ q' = [q EXCEPT ![i].noted = TRUE]
-    /\ UNCHANGED <<rules, waiter, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, waiter, ask, halt, halt_for, swap>>
 
 \* `look_at`, each poll, on the host's reading (`busy`): the running i must
 \* end once unqueued, once it is halted (above), once it holds others up
@@ -545,7 +565,7 @@ Look(i) ==
         IN /\ now' = t
            /\ last' = [act |-> "look", i |-> i, t |-> t, busy |-> busy, calm |-> FALSE, read |-> t]
            /\ Waiter(i, "stop", why)
-    /\ UNCHANGED <<q, rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<q, rules, ask, halt, halt_for, swap>>
 
 \* The running i's steps end (done, or ended), and its waiter answers how
 \* they ran: `unqueued` if the queue no longer holds it (run_held; beside's
@@ -561,7 +581,7 @@ Done(i) ==
         IN /\ now' = t /\ Did("done", i, t)
            /\ waiter' = [waiter EXCEPT ![i] = Ended(waiter[i], answer)]
     /\ IF q[i].in THEN Off(i) ELSE UNCHANGED q
-    /\ UNCHANGED <<rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for, swap>>
 
 \* `factorium unqueue`: heavy.end of any entry, waiting or running (its
 \* session, if noted, is ended then too: its steps end, as Done). A granted
@@ -572,7 +592,7 @@ Unqueue(i) ==
     /\ Off(i)
     /\ IF waiter[i].phase = "done" THEN UNCHANGED waiter
        ELSE Waiter(i, "unqueued", IF q[i].started_at = None THEN "waiting" ELSE "running")
-    /\ UNCHANGED <<rules, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, ask, halt, halt_for, swap>>
 
 \* A granted hold is given back (heavy.end): `worker release`, or its
 \* worker ended (`give_back`); with its worker's own commands running
@@ -581,7 +601,7 @@ Release(i) ==
     /\ q[i].in /\ q[i].started_at # None /\ IsHold(i)
     /\ \E t \in Times : now' = t /\ Did("release", i, t)
     /\ Off(i)
-    /\ UNCHANGED <<rules, waiter, ask, halt, halt_for>>
+    /\ UNCHANGED <<rules, waiter, ask, halt, halt_for, swap>>
 
 \* What an entry may ask for; marked urgent, or a landing's gate, only under Urgent.
 Flags == IF Urgent THEN BOOLEAN ELSE {FALSE}
@@ -601,13 +621,14 @@ Arrives ==
 Tick ==
     /\ now < Horizon
     /\ now' = now + 1 /\ Did("tick", 0, now + 1)
-    /\ UNCHANGED <<q, rules, waiter, ask, halt, halt_for>>
+    /\ UNCHANGED <<q, rules, waiter, ask, halt, halt_for, swap>>
 
 Next ==
     \/ Tick
     \/ Arrives
     \/ NoteRules
     \/ NoteHalt
+    \/ NoteSwapDrain
     \/ \E i \in Ids : Unqueued(i) \/ Ask(i) \/ NoteRun(i)
                       \/ Look(i) \/ Done(i) \/ Unqueue(i) \/ Marks(i)
                       \/ GivesUp(i) \/ Rejoin(i) \/ Release(i)
@@ -615,13 +636,13 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 \* What tells states apart: `last` only says which step reached one.
-View == <<q, rules, now, waiter, ask, halt, halt_for>>
+View == <<q, rules, now, waiter, ask, halt, halt_for, swap>>
 \* Under a config whose invariants read `last`: which step reached a state,
 \* and whose, tell it apart too (its time is `now`; what it read, only the
 \* action properties). Under View, a step that changes nothing else (an
 \* ask told to wait) reaches a state already seen, whose invariants TLC
 \* does not check again.
-StepView == <<q, rules, now, waiter, ask, halt, halt_for, last.act, last.i>>
+StepView == <<q, rules, now, waiter, ask, halt, halt_for, swap, last.act, last.i>>
 \* A bound on the steps a model check explores (TLCGet("level")).
 CONSTANT Depth
 Shallow == TLCGet("level") < Depth
@@ -650,10 +671,11 @@ Started == Asked /\ q[Who].started_at = None /\ q'[Who].started_at # None
 
 \* Resource r's line at t: the entries waiting for it, but those inside
 \* their worker's hold of it, and those passed over in every queue: under
-\* replaced rules, waiting for a resource whose slots are all held,
-\* or outside their window; urgent issues pass none over.
+\* replaced rules, a landing's gate while the daemon drains for its swap,
+\* waiting for a resource whose slots are all held, or outside their window;
+\* urgent issues pass none over.
 InLine(r, t) == {j \in Waiting : r \in Res(j) /\ ~Covered(j, r) /\ j \notin Stale
-                                 /\ ~Full(j) /\ ~Outside(j, t)}
+                                 /\ ~(swap /\ ask[j].lands) /\ ~Full(j) /\ ~Outside(j, t)}
 \* Every resource's line at t: the one order's entries.
 InLines(t) == UNION {InLine(r, t) : r \in {"host"} \cup Named}
 HostIdle == ~\E j \in Running : "host" \in Res(j)
@@ -742,6 +764,11 @@ LandingAhead ==
     \A i \in Ids :
         (StartedBy(i) /\ ~ask[i].short /\ q[i].yields /\ ~ask[i].urgent) =>
             \A r \in Res(i) : Covered(i, r) \/ ~\E j \in InLine(r, last.t) : ask[j].lands
+
+\* While the daemon drains for its swap, no landing's gate that waits starts:
+\* it starts after the swap.
+SwapWaits ==
+    [][ Started /\ ask[Who].lands => ~swap ]_vars
 
 \* With nothing else holding "host", one asking for it starts only on a
 \* calm reading, the memory used under its bound, or once the oldest waiting has
@@ -920,6 +947,7 @@ BrokenVariants == [
     no_urgent        |-> "UrgentAhead",  \* the urgent mark is not read in the line
     urgent_first     |-> "LineAhead",    \* an urgent one goes ahead of a line move past its bound
     no_lands         |-> "LandingAhead",   \* a landing's gate is ranked as another line move
+    swap_starts      |-> "SwapWaits",      \* a landing's gate starts while the daemon drains
     short_queues     |-> "ShortAtOnce"     \* a short command waits its turn (before ADR 0061)
 ]
 =============================================================================
