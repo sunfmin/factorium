@@ -99,11 +99,21 @@ pub struct Made {
 }
 
 /// Work a promotion waits for first: its number, and when it was asked for (ms),
-/// from which its wait is bounded.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// from which its wait is bounded; the range whose mutants it owes (none in one
+/// kept before it was).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Awaited {
     pub number: u64,
     pub at: i64,
+    #[serde(default)]
+    pub range: Option<Range>,
+}
+
+/// A range of commits, `from..tip`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Range {
+    pub from: String,
+    pub tip: String,
 }
 
 /// A range a promotion went on past because slimfit's listing of its mutants failed: from the
@@ -218,6 +228,8 @@ pub enum LineEvent {
     Awaited {
         number: u64,
         at: i64,
+        #[serde(default)]
+        range: Option<Range>,
     },
     Unlisted(Unlisted),
     Relisted,
@@ -278,7 +290,7 @@ impl Line {
             LineEvent::LandingsReleased => s.held = None,
             LineEvent::CutsHeld(h) => s.cuts_held = Some(h),
             LineEvent::CutsReleased => (s.cuts_held, s.cut_failed) = (None, None),
-            LineEvent::Awaited { number, at } => s.awaited = Some(Awaited { number, at }),
+            LineEvent::Awaited { number, at, range } => s.awaited = Some(Awaited { number, at, range }),
             LineEvent::Unlisted(mut u) => {
                 // Missed again: the range runs from the first one's base.
                 if let Some(first) = s.unlisted.take() {
@@ -700,15 +712,16 @@ command!(RecordMerge, "line.merge", Lines, Merge, |p| line_id(&p.checkout), |s, 
 });
 
 /// The issue a promotion of `checkout` waits for first: the one filed for
-/// the mutants it owes (`crate::mutants`).
+/// the mutants it owes of `range` (`crate::mutants`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Await {
     pub checkout: String,
     pub number: u64,
+    pub range: Range,
 }
 
 command!(AwaitMutants, "line.await", Lines, Await, |p| line_id(&p.checkout), |s, p, now| {
-    Ok(vec![LineEvent::Awaited { number: p.number, at: now.0 }])
+    Ok(vec![LineEvent::Awaited { number: p.number, at: now.0, range: Some(p.range.clone()) }])
 });
 
 /// What a promotion's listing of its mutants came to: `failed`, what slimfit said of the range

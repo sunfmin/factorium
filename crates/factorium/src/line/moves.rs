@@ -255,7 +255,8 @@ impl Ticket {
                 let number = app.open_issue(*issue).await?;
                 let filed = format!("{}#{number}", c.name);
                 let did = json!({ "promotion": c.name, "mutants": filed, "range": format!("{from}..{tip}") });
-                Ok(Stage::Record(Record::Filed(line::Await { checkout: c.name.clone(), number }, did)))
+                let range = line::Range { from, tip };
+                Ok(Stage::Record(Record::Filed(line::Await { checkout: c.name.clone(), number, range }, did)))
             }
             Next::List(target) => {
                 self.here = Some(app.promotion_dir(c, &tip, &self.backend)?);

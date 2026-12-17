@@ -274,6 +274,22 @@ impl Git {
         branches.iter().map(|b| self.sha(&format!("refs/remotes/origin/{b}"))).collect()
     }
 
+    /// Each file under `dir` a commit of `from..to` added, as `(commit, path)`, oldest first.
+    pub fn added(&self, from: &str, to: &str, dir: &str) -> Result<Vec<(String, String)>, String> {
+        let range = format!("{from}..{to}");
+        let said =
+            self.run(&["log", "--reverse", "--diff-filter=A", "--format=@%H", "--name-only", &range, "--", dir])?;
+        let mut added = Vec::new();
+        let mut commit = String::new();
+        for line in said.lines().filter(|l| !l.is_empty()) {
+            match line.strip_prefix('@') {
+                Some(sha) => commit = sha.to_string(),
+                None => added.push((commit.clone(), line.to_string())),
+            }
+        }
+        Ok(added)
+    }
+
     /// Whether `a` is an ancestor of `b`.
     pub fn is_ancestor(&self, a: &str, b: &str) -> bool {
         self.holds(&["merge-base", "--is-ancestor", a, b])
