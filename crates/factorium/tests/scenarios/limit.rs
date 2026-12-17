@@ -265,7 +265,7 @@ fn a_reset_at_a_time_of_day_alone_is_its_next_on_the_host_s_clock() {
 }
 
 /// Claude Code's usage limit as one status line, as two tide-xcode workers
-/// met it at 04:56 on 2026-12-18 (factorium#981): its worker is parked on
+/// met it at 04:56 on 2026-12-18: its worker is parked on
 /// its engine's limit until the 06:50 it names on the host's clock, never
 /// found silent meanwhile, and once its line says the limit reset it is
 /// working again, nothing typed at it: it goes on by itself.
