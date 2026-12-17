@@ -1,0 +1,34 @@
+{
+  "tip": "1c6ffb492fe8904b3e2db4a75b32d56084cae80d",
+  "from": "d1f387183088f7223767f7152ebde87496e9fea7",
+  "pool": 25,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/git.rs:86:15: delete field at from struct Git expression in Git::dated_at",
+        "outcome": "killed",
+        "at": "2:15"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:474:9: replace App::work_dir_holds -> Vec<String> with vec![String::new()]",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/git.rs:327:9: replace Git::parents -> Result<Vec<String>, String> with Ok(vec![\"xyzzy\".into()])",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:474:9: replace App::work_dir_holds -> Vec<String> with vec![]",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:608:9: replace App::sweep_work_dirs -> Vec<Value> with vec![Default::default()]",
+        "outcome": "killed",
+        "at": "2:9"
+      }
+    ]
+  }
+}

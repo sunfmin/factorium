@@ -241,3 +241,13 @@ fn worktree_remove_drops_a_gone_worktrees_record_and_errors_only_on_an_existing_
     assert!(git.worktree_remove(&stray).is_err(), "existing non-worktree must error");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_git_dated_at_a_time_commits_at_it_and_answers_it() {
+    let (home, dir) = scratch("dated");
+    let git = Git::new(&home, dir.join("repo")).dated_at(1_700_000_000);
+    git.init("one").unwrap();
+    let one = commit(&git, "f", "one\n");
+    assert_eq!(git.committed_at(&one).unwrap(), 1_700_000_000);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
