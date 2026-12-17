@@ -786,3 +786,37 @@ async fn a_promotion_merging_a_moved_base_given_up_leaves_no_work_dir_and_one_ho
         }
     }
 }
+
+/// That promotion given up with a merge in its work dir that factorium did not make: a person's
+/// merge of two commits found elsewhere, and one named as a merge of a moved base whose parent is
+/// a commit of their own. Each is kept, and doctor names it.
+#[tokio::test]
+async fn a_given_up_promotion_s_work_dir_holding_a_merge_factorium_did_not_make_is_kept() {
+    for named in [false, true] {
+        let w = World::new();
+        moved_base_waits_for_docker(&w).await;
+        let (proving, moved) = (w.remote_tip("web", "proving"), w.remote_tip("web", "main"));
+        ticks_a_minute_apart(&w, 2).await;
+        let dirs = promotion_dirs(&w);
+        assert_eq!(dirs.len(), 1, "{:?}", line_dirs(&w));
+        let held = &dirs[0].0;
+        let (subject, parents) = if named {
+            w.commit(held, "mine", "a person's");
+            ("Merge main (moved outside factorium, 0000000) into proving", ["HEAD", proving.as_str()])
+        } else {
+            ("Merge by hand", [proving.as_str(), moved.as_str()])
+        };
+        let merge =
+            w.git(held, &["commit-tree", "HEAD^{tree}", "-p", parents[0], "-p", parents[1], "-m", subject]).unwrap();
+        w.git(held, &["reset", "-q", "--hard", &merge]).unwrap();
+        let by_hand = w.dir.join("by-hand");
+        w.git(&by_hand, &["checkout", "-q", "-B", "proving", "origin/proving"]).unwrap();
+        w.git(&by_hand, &["merge", "-q", "--no-edit", "origin/main"]).unwrap();
+        w.git(&by_hand, &["push", "-q", "origin", "proving"]).unwrap();
+        let swept = ticks_a_minute_apart(&w, 3).await;
+        assert!(held.exists(), "kept: {swept:?}");
+        let found = work_dir_findings(&w).await;
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0]["what"].as_str().unwrap().contains(subject), "{found:?}");
+    }
+}
