@@ -751,7 +751,7 @@ name = "heavy-calm"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyCalm.cfg"
 limit = 120
-commit = "ae98f46596e84dc6093b4466114a13573921309a"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy)" },
   { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::held_back, Queue::start_on_host, Queue::oldest" },
