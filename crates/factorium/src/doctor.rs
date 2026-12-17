@@ -177,7 +177,12 @@ impl App {
         view["not_before"] = Value::Array(timed);
         view["reading"] = json!(reading);
         view["waiting"] = Value::Array(declared);
-        view["watch"] = json!({ "terminal": w.terminal, "round": w.round, "episodes": w.episodes.len() });
+        // In plain words: `round: null` with episodes open does not say it.
+        let not_running = (w.down.as_ref())
+            .map(|d| format!("the watch is not running since {}: {}", factorium_domain::when::utc(d.since), d.why));
+        view["watch"] = json!({
+            "terminal": w.terminal, "round": w.round, "episodes": w.episodes.len(), "not_running": not_running,
+        });
         // Ready issues wait and admission starts none: each reason it holds now. Absent while one could start.
         if !unstarted.is_empty() {
             view["unstarted"] = json!(unstarted);

@@ -129,6 +129,35 @@ pub struct Watch {
     /// Terminals of its sessions whose close failed, with why: the backend
     /// refused, or lists them still.
     pub unclosed: Vec<(String, String)>,
+    /// When (ms) its session started; 0: before starts were timed.
+    pub started_at: i64,
+    /// Since when it is not running, and why, as the looks found it; `None`:
+    /// it runs, or no look has found otherwise.
+    pub down: Option<Down>,
+}
+
+/// The watch not running: since the first look that found it so (ms), and
+/// why, as the last look found it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Down {
+    pub since: i64,
+    pub why: String,
+}
+
+/// How long the watch is not running before the owner is told: twice the
+/// up bound, so a restart of its session had its time to mend it.
+pub const DOWN_TOLD_MS: i64 = 2 * crate::health::UP_BOUND_MS;
+
+/// Whether the watch's session runs, as a look saw it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Running {
+    /// Its harness is up in its terminal.
+    Yes,
+    /// It does not run: why.
+    No(String),
+    /// Not known: the backend gave no answer.
+    #[default]
+    Unknown,
 }
 
 /// How many reports the watch keeps in its state.
@@ -138,6 +167,13 @@ const KEPT: usize = 50;
 #[serde(tag = "type", content = "data")]
 pub enum WatchEvent {
     WatchStarted(Started),
+    /// A look found it not running, for this reason (`at`, ms).
+    WatchDown {
+        why: String,
+        at: i64,
+    },
+    /// A look found it running again.
+    WatchUp,
     /// Written before the outbox (#47); read and ignored.
     BriefHanded,
     WatchEnded,
@@ -215,8 +251,9 @@ impl Aggregate for Watches {
 
     fn evolve(s: &mut Watch, event: WatchEvent) {
         match event {
-            WatchEvent::WatchStarted(Started { terminal, harness, account, home, rules, backend }) => {
+            WatchEvent::WatchStarted(Started { terminal, harness, account, home, rules, backend, at }) => {
                 kept(&mut s.opened, terminal.clone());
+                s.started_at = at;
                 (s.terminal, s.harness, s.account, s.home, s.rules, s.backend) =
                     (Some(terminal), Some(harness), account, home, rules, backend)
             }
@@ -229,6 +266,10 @@ impl Aggregate for Watches {
                 kept(&mut s.unclosed, (terminal, why));
             }
             WatchEvent::Looked { at } => s.last_look = at,
+            WatchEvent::WatchDown { why, at } => {
+                s.down = Some(Down { since: s.down.as_ref().map_or(at, |d| d.since), why })
+            }
+            WatchEvent::WatchUp => s.down = None,
             WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard, quiet, owner }, at } => {
                 let e = Episode { what, fix, opened_at: at, heard, quiet, owner, ..Episode::default() };
                 s.episodes.insert(key, e);
@@ -288,10 +329,13 @@ pub struct Started {
     /// The backend CLI that opened its terminal (ADR 0070).
     #[serde(default)]
     pub backend: Option<String>,
+    /// When it started (ms), as the command records it; 0: before starts were timed.
+    #[serde(default)]
+    pub at: i64,
 }
 
 command!(StartWatch, "watch.start", Watches, Started, |_p| watch_id(), |s, p, now| {
-    Ok(vec![WatchEvent::WatchStarted(p.clone())])
+    Ok(vec![WatchEvent::WatchStarted(Started { at: now.0, ..p.clone() })])
 });
 
 /// How closing the watch's session's terminal went.
@@ -351,9 +395,13 @@ pub struct Look {
     /// Whether the watch's session can take a round now: it runs, and its
     /// turn is closed. A line typed before it is up goes to the shell.
     pub ready: bool,
+    /// Whether its session runs at all.
+    #[serde(default)]
+    pub running: Running,
 }
 
-// A look: episodes open for new findings and close for gone ones, and an
+// A look: the watch not running is noted since the look that first found it
+// so, and running again, cleared; episodes open for new findings and close for gone ones, and an
 // open one turns quiet or loud as its finding does (loud, it is due its round
 // at the next look); a round
 // past its bound ends; and, with none running, the oldest episode due a
@@ -362,6 +410,13 @@ pub struct Look {
 // A quiet one starts none.
 command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
     let mut ev = vec![WatchEvent::Looked { at: now.0 }];
+    match (&p.running, &s.down) {
+        (Running::No(why), d) if d.as_ref().is_none_or(|d| d.why != *why) => {
+            ev.push(WatchEvent::WatchDown { why: why.clone(), at: now.0 })
+        }
+        (Running::Yes, Some(_)) => ev.push(WatchEvent::WatchUp),
+        _ => {}
+    }
     for f in &p.found {
         match s.episodes.get(&f.key) {
             None => ev.push(WatchEvent::EpisodeOpened { found: f.clone(), at: now.0 }),

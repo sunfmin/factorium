@@ -1,9 +1,10 @@
 //! The watch as the app runs it: the look, the rounds sent to the watch's
 //! session, and the watch's own commands.
 
+use factorium_domain::health::{Sight, UP_BOUND_MS};
 use factorium_domain::outbox::Sender;
 use factorium_domain::settings::{Setting, Settings, Time};
-use factorium_domain::watch::{self, FileReport, Filed, Look, LookNow, StartWatch, Watches, watch_id};
+use factorium_domain::watch::{self, FileReport, Filed, Look, LookNow, Running, StartWatch, Watches, watch_id};
 use factum::Value;
 use serde_json::json;
 
@@ -13,19 +14,25 @@ use crate::{Answer, App};
 
 impl App {
     /// Starts the watch's session if the kit has a harness and none runs:
-    /// answers its terminal, or `None` when it cannot run.
+    /// answers its terminal, or `None` when it cannot run. One whose harness
+    /// is not up `UP_BOUND_MS` after its start (a reboot reopened its
+    /// terminal at a shell, its program exited) is closed for a fresh one,
+    /// as nothing typed reaches it and no round of its own would come.
     pub(crate) async fn ensure_watch(&self, before: &watch::Watch, backend: &str) -> Answer<Option<String>> {
         if let Some(s) = self.watch_session(before) {
-            match self.gone(&s) {
+            match self.see(&s, None) {
+                Some(Sight::Gone) => {}
+                Some(Sight::Down(_)) if self.now() - before.started_at > UP_BOUND_MS => {
+                    _ = self.close_watch_session().await?
+                }
                 // Briefed with rules this binary does not hold: between
                 // rounds, never in one, it is closed for a fresh session.
-                Ok(false) if before.round.is_some() || before.rules.as_deref() == Some(&self.watch_rules_hash()) => {
+                Some(_) if before.round.is_some() || before.rules.as_deref() == Some(&self.watch_rules_hash()) => {
                     return Ok(Some(s.terminal().into()));
                 }
-                Ok(false) => _ = self.close_watch_session().await?,
+                Some(_) => _ = self.close_watch_session().await?,
                 // Not known to be gone: no second session; none to type at now.
-                Err(_) => return Ok(None),
-                Ok(true) => {}
+                None => return Ok(None),
             }
         }
         let pick = match self.pick("", &Default::default()).await {
@@ -41,6 +48,7 @@ impl App {
             home: Some(home),
             rules,
             backend: Some(backend),
+            at: 0,
         })
         .await?;
         let started = self.state::<Watches>(watch_id()).await?;
@@ -75,9 +83,10 @@ impl App {
             _ => None,
         };
         let ready = session.is_some();
+        let running = self.watch_running(&started, terminal.is_some());
         let (bound, again) = (settings.ms(Time::RoundBound), settings.ms(Time::RoundAgain));
         let rounds_max = settings.get(Setting::RoundsMax) as u32;
-        self.submit::<LookNow>(Look { found: found.clone(), bound, again, rounds_max, ready }).await?;
+        self.submit::<LookNow>(Look { found: found.clone(), bound, again, rounds_max, ready, running }).await?;
         let after = self.state::<Watches>(watch_id()).await?;
         // The running round, passed once to each watch session, when it can take it.
         if let (Some(r), Some(s)) = (&after.round, &session)
@@ -111,6 +120,27 @@ impl App {
         Ok(Some(
             json!({ "findings": found.len(), "episodes": after.episodes.len(), "round": after.round, "watch": terminal }),
         ))
+    }
+
+    /// Whether the watch's session `w` runs: its harness up in its terminal.
+    /// `opened`: a session was found or started for it this look.
+    fn watch_running(&self, w: &watch::Watch, opened: bool) -> Running {
+        let Some(s) = self.watch_session(w).filter(|_| opened) else {
+            // One never started on this host is no watch that stopped.
+            return match w.terminal {
+                None if !w.opened.is_empty() => {
+                    Running::No("no session of it runs: the kit has no harness free to start one".into())
+                }
+                _ => Running::Unknown,
+            };
+        };
+        match self.see(&s, None) {
+            None => Running::Unknown,
+            Some(Sight::Gone) => Running::No("its session's terminal is gone".into()),
+            Some(Sight::Down(why)) => Running::No(format!("its harness is not up in its terminal: {why}")),
+            Some(Sight::Stopped(said)) => Running::No(format!("its harness stopped: {said}")),
+            Some(_) => Running::Yes,
+        }
     }
 
     /// `factorium watch next`: the round running now and every open episode.

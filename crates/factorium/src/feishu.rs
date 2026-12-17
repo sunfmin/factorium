@@ -265,6 +265,7 @@ impl Feishu<'_> {
             Notice::Inbox(i) => self.inbox(i),
             Notice::Look(l) => self.look(l),
             Notice::Goal(t) => self.goal(t),
+            Notice::WatchDown(d) => self.watch_down(d),
             Notice::Reply(_) | Notice::Tap(_) | Notice::React(_) => Value::Null,
         }
     }
@@ -389,6 +390,12 @@ impl Feishu<'_> {
             }
         };
         card(header(title, &t.name, color), vec![md(&lines.join("\n"))])
+    }
+
+    /// The watch not running: since when, and why.
+    fn watch_down(&self, d: &factorium_domain::watch::Down) -> Value {
+        let text = format!("自 {}（{}）\n{}", self.at(d.since), waited(self.now - d.since), esc(&d.why));
+        card(header("watch 没在运行", "没有人处理发现的问题", "red"), vec![md(&text)])
     }
 
     fn at(&self, ms: i64) -> String {
