@@ -1,0 +1,35 @@
+{
+  "tree": "67246128f5dcccf2fc16f58cbb7e05f461e83824+d1fba762150c532c",
+  "picker": "codex:01a284b4-229d-7091-a128-657f95b06601:default",
+  "author": "claude-code:1f1e7833-1454-5a7e-aefe-9597fb394c12:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/beside.rs:147:9: replace Work::holds_restart -> bool with true",
+        "why": "The merged sync scenario may miss a swap that stalls because unrelated background work is treated as a restart blocker.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:186:9: replace Work::dir -> Option<&Path> with None",
+        "why": "The cut and promotion assertions may pass even if the sweeper loses track of a worktree still in use during a swap drain.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:766:9: replace App::past_deadline with ()",
+        "why": "The merged sync scenario uses short jobs, so it may miss a gate that runs past its deadline without being stopped.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/admission.rs:215: a_worker_whose_terminal_is_gone_waits_for_the_watch",
+      "crates/factorium/tests/scenarios/global_sync.rs:33: a_cut_that_installs_its_formula_then_syncs_the_global_file_once",
+      "crates/factorium/tests/scenarios/global_sync.rs:48: a_promotion_of_a_library_syncs_the_global_file_once_and_its_cut_with_no_formula_does_not"
+    ]
+  },
+  "added_lines": 0
+}
