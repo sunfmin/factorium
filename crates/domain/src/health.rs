@@ -121,12 +121,15 @@ command!(Observe, "worker.observe", Workers, Observation, |p| p.worker, |s, p, n
     if s.started.is_none() {
         return no("no_worker", "no such worker");
     }
-    Ok(match s.wait {
+    Ok(match &s.wait {
         _ if s.status == Status::Ended => Vec::new(),
         Waiting::Parked(Behind::Watch) | Waiting::Limited { .. } => Vec::new(),
-        // Left waiting at a harness that fell, it is started again: the watch cannot type at it.
-        Waiting::Watch => spent(s, &p.sight, now.0).or_else(|| fell(s, p, now.0)).unwrap_or_default(),
-        Waiting::None | Waiting::Declared(_) | Waiting::Parked(_) => judge(s, p, now.0),
+        // Its engine spent, or its harness fell, even waiting for the watch: the watch cannot type at it.
+        wait => match spent(s, &p.sight, now.0).or_else(|| fell(s, p, now.0)) {
+            Some(events) => events,
+            None if *wait == Waiting::Watch => Vec::new(),
+            None => judge(s, p, now.0),
+        },
     })
 });
 
@@ -163,9 +166,6 @@ fn fell(w: &Worker, o: &Observation, now: i64) -> Option<Vec<WorkerEvent>> {
 
 /// What `o` makes of worker `w` at `now`.
 fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
-    if let Some(events) = spent(w, &o.sight, now).or_else(|| fell(w, o, now)) {
-        return events;
-    }
     let s = &o.settings;
     let wait = |why: String| vec![WorkerEvent::WorkerWaits { why, at: now }];
     let started = w.started.as_ref().map_or(now, |st| st.at);

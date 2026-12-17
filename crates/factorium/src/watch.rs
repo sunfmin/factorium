@@ -20,14 +20,16 @@ impl App {
     /// as nothing typed reaches it and no round of its own would come.
     pub(crate) async fn ensure_watch(&self, before: &watch::Watch, backend: &str) -> Answer<Option<String>> {
         if let Some(s) = self.watch_session(before) {
-            match self.see(&s, None) {
+            let sight = self.see(&s, None);
+            let fell = matches!(sight, Some(Sight::Down(_))) && self.now() - before.started_at > UP_BOUND_MS;
+            match sight {
                 Some(Sight::Gone) => {}
-                Some(Sight::Down(_)) if self.now() - before.started_at > UP_BOUND_MS => {
-                    _ = self.close_watch_session().await?
-                }
                 // Briefed with rules this binary does not hold: between
                 // rounds, never in one, it is closed for a fresh session.
-                Some(_) if before.round.is_some() || before.rules.as_deref() == Some(&self.watch_rules_hash()) => {
+                Some(_)
+                    if !fell
+                        && (before.round.is_some() || before.rules.as_deref() == Some(&self.watch_rules_hash())) =>
+                {
                     return Ok(Some(s.terminal().into()));
                 }
                 Some(_) => _ = self.close_watch_session().await?,
@@ -125,21 +127,17 @@ impl App {
     /// Whether the watch's session `w` runs: its harness up in its terminal.
     /// `opened`: a session was found or started for it this look.
     fn watch_running(&self, w: &watch::Watch, opened: bool) -> Running {
-        let Some(s) = self.watch_session(w).filter(|_| opened) else {
-            // One never started on this host is no watch that stopped.
-            return match w.terminal {
-                None if !w.opened.is_empty() => {
-                    Running::No("no session of it runs: the kit has no harness free to start one".into())
-                }
-                _ => Running::Unknown,
-            };
-        };
-        match self.see(&s, None) {
-            None => Running::Unknown,
-            Some(Sight::Gone) => Running::No("its session's terminal is gone".into()),
-            Some(Sight::Down(why)) => Running::No(format!("its harness is not up in its terminal: {why}")),
-            Some(Sight::Stopped(said)) => Running::No(format!("its harness stopped: {said}")),
-            Some(_) => Running::Yes,
+        match self.watch_session(w).filter(|_| opened).map(|s| self.see(&s, None)) {
+            // No session, and one ran before: the kit could start none.
+            None if w.terminal.is_none() && !w.opened.is_empty() => {
+                Running::No("no session of it runs: the kit has no harness free to start one".into())
+            }
+            // The backend gave no answer, or none ever ran: no watch that stopped.
+            None | Some(None) => Running::Unknown,
+            Some(Some(Sight::Gone)) => Running::No("its session's terminal is gone".into()),
+            Some(Some(Sight::Down(why))) => Running::No(format!("its harness is not up in its terminal: {why}")),
+            Some(Some(Sight::Stopped(said))) => Running::No(format!("its harness stopped: {said}")),
+            Some(Some(_)) => Running::Yes,
         }
     }
 
