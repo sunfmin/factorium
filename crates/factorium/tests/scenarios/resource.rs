@@ -298,7 +298,14 @@ async fn releasing_what_another_holds_is_refused_and_leaves_it_held() {
 async fn a_hold_at_its_until_is_no_finding_yet() {
     let w = World::new();
     declare(&w, &["FMGG"]).await;
-    let held = w.app.worker_hold(Uuid::now_v7(), &["FMGG".into()], 60 * 60_000, None).await.unwrap();
+    use crate::cli::Cli;
+    use clap::Parser;
+
+    let me = Uuid::now_v7();
+    let line = ["factorium", "worker", "hold", "FMGG", "--for", "60m"];
+    let caller = factorium::Caller::Worker(Some(me));
+    let held = Box::pin(Cli::try_parse_from(line).unwrap().command.answer(&w.app, &caller)).await.unwrap();
+    assert_eq!(held["held"]["worker"], me.to_string(), "the caller's hold: {held}");
     let key = format!("resource:{}", held["held"]["entry"].as_str().unwrap());
     w.advance(60);
     assert!(!finding_keys(&w.doctor().await).contains(&key), "at its until");
