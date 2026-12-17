@@ -263,3 +263,48 @@ fn a_reset_at_a_time_of_day_alone_is_its_next_on_the_host_s_clock() {
     assert_eq!(next_wall(now, tokyo, None, 8 * 60), Some(now + 23 * H), "08:00 tomorrow");
     assert_eq!(next_wall(now, tokyo, None, 9 * 60), Some(now), "09:00 is now");
 }
+
+/// Claude Code's usage limit as one status line, as two tide-xcode workers
+/// met it at 04:56 on 2026-12-18: its worker is parked on
+/// its engine's limit until the 06:50 it names on the host's clock, never
+/// found silent meanwhile, and once its line says the limit reset it is
+/// working again, nothing typed at it: it goes on by itself.
+#[tokio::test]
+async fn a_claude_code_worker_at_its_usage_limit_line_is_parked_until_its_reset_and_goes_on_by_itself() {
+    let w = World::tokyo();
+    // The world's clock reads 17:00 +09:00: on to 04:56 the next morning.
+    w.advance(11 * 60 + 56);
+    let wk = w.working(CLAUDE, "t").await;
+    let (terminal, tree) = (wk["terminal"].as_str().unwrap(), wk["worktree"].as_str().unwrap());
+    let reached = "∷ Usage limit reached · set to continue automatically at 6:50am";
+    w.set_busy(terminal, false, false);
+    w.claude_session(tree, false, (w.app_now() / 1000) as u64);
+    w.set_screen(terminal, &[reached, "", "✻ Cooked for 54s · done 4:56 AM", ""]);
+    let typed = sent(&w, &wk).len();
+
+    let until = w.app_now() + (60 + 54) * 60_000;
+    let t = w.tick().await;
+    assert_eq!(t.seen, [json!({ "worker": wk["worker"], "limited": until, "said": reached })], "{t:?}");
+    let steps = w.app.issue_show_steps("web", 1).await.unwrap()["spent"]["attempts"][0]["steps"].clone();
+    assert_eq!(steps["parks"][0]["until"], json!(until), "{steps}");
+
+    // Past the silence bound, still parked: no finding, no round.
+    w.advance(60);
+    let t = w.tick().await;
+    assert!(t.seen.is_empty() && t.resumed.is_empty(), "{t:?}");
+    assert_eq!(crate::fixture::worker(&w.app).await["status"], "waiting");
+    let key = format!("worker:{}", wk["worker"].as_str().unwrap());
+    assert!(!finding_keys(&w.app.doctor().await.unwrap()).contains(&key));
+    assert_eq!(w.app.watch_next().await.unwrap()["round"], json!(null), "no round for it");
+
+    // At 06:50 its line says the limit reset and it works on: working, nothing typed.
+    w.clock.advance(until - w.app_now());
+    w.claude_session(tree, true, (w.app_now() / 1000) as u64);
+    w.set_screen(terminal, &[reached, "", "∷ Usage limit reset · Continuing automatically", ""]);
+    let t = w.tick().await;
+    assert_eq!(t.resumed, [json!({ "worker": wk["worker"], "resumed": true, "typed": false })], "{t:?}");
+    assert_eq!(crate::fixture::worker(&w.app).await["status"], "working");
+    assert_eq!(sent(&w, &wk).len(), typed, "nothing is typed at it");
+    let t = w.tick().await;
+    assert!(t.seen.is_empty(), "its old line is no new limit: {t:?}");
+}

@@ -260,6 +260,9 @@ pub enum Stop {
     /// that say so, and the window of its account it spent, as stablehand
     /// names it (`None`: the whole account).
     Limit { said: String, resets_in_ms: i64, window: Option<&'static str> },
+    /// Its engine is at its limit and waits it out by itself, going on once
+    /// it resets at `until` on the host's own clock: the line that says so.
+    Paused { said: String, until: Wall },
     /// Its harness refused the task or ran out of capacity: the line.
     Refused(String),
 }

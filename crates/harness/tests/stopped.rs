@@ -104,3 +104,26 @@ fn claude_code_s_usage_limit_dialog_is_its_account_used_up_until_its_reset() {
     assert_eq!(claude.stopped(&screen(&[credits, "> fix it"])), None, "no stop line");
     assert_eq!(Harness::read("codex").unwrap().stopped(&dialog), None, "not codex's");
 }
+
+/// Claude Code's usage limit as one status line, not the dialog (seen on
+/// two tide-xcode workers 2026-12-18): its engine paused until the time the
+/// line names on the host's clock, wrapped as well, going on by itself.
+/// Once its "Usage limit reset" line follows, with no time, or only quoted
+/// in a row that does not open with it, no stop.
+#[test]
+fn claude_code_s_usage_limit_line_is_its_engine_paused_until_its_reset() {
+    let claude = Harness::read("claude-code").unwrap();
+    let reached = "∷ Usage limit reached · set to continue automatically at 6:50am";
+    let cooked = "✻ Cooked for 54s · done 4:56 AM";
+    let paused = |said: &str| Some(Stop::Paused { said: said.into(), until: Wall { date: None, minute: 6 * 60 + 50 } });
+    assert_eq!(claude.stopped(&screen(&[reached, "", cooked, "> "])), paused(reached), "as seen");
+    let cut = reached.find("automatically").unwrap();
+    let wrapped = screen(&[&reached[..cut], &reached[cut..], cooked]);
+    assert_eq!(claude.stopped(&wrapped), paused(reached[..cut].trim()), "wrapped");
+    let reset = "∷ Usage limit reset · Continuing automatically";
+    assert_eq!(claude.stopped(&screen(&[reached, cooked, reset])), None, "reset");
+    assert_eq!(claude.stopped(&screen(&["∷ Usage limit reached", cooked])), None, "no time");
+    let quoted = format!("    let line = \"{reached}\";");
+    assert_eq!(claude.stopped(&screen(&[&quoted, cooked])), None, "only quoted");
+    assert_eq!(Harness::read("codex").unwrap().stopped(&screen(&[reached])), None, "not codex's");
+}

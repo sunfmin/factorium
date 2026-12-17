@@ -158,8 +158,8 @@ impl App {
             }
             Some(Stop::Refused(said)) => return Some(Sight::Stopped(said)),
             stop => {
-                if let Some((said, until, window)) = self.new_limit(stop, past) {
-                    return Some(Sight::Limit { said, until, window });
+                if let Some(limit) = self.new_limit(stop, past) {
+                    return Some(limit);
                 }
             }
         }
@@ -174,12 +174,18 @@ impl App {
     }
 
     /// The limit a session's screen says its engine is at (its `stop`), but
-    /// in other words than `past` (a limit seen before, still on it): those
-    /// words, when it resets, in ms, and the window it spent.
-    fn new_limit(&self, stop: Option<Stop>, past: Option<&str>) -> Option<(String, i64, Option<String>)> {
+    /// in other words than `past` (a limit seen before, still on it): a
+    /// [`Sight::Limit`], until its reset in ms, a paused engine's on the
+    /// host's own clock.
+    fn new_limit(&self, stop: Option<Stop>, past: Option<&str>) -> Option<Sight> {
+        let now = self.now();
         match stop {
             Some(Stop::Limit { said, resets_in_ms, window }) if past != Some(said.as_str()) => {
-                Some((said, self.now() + resets_in_ms, window.map(String::from)))
+                Some(Sight::Limit { said, until: now + resets_in_ms, window: window.map(String::from), goes_on: false })
+            }
+            Some(Stop::Paused { said, until }) if past != Some(said.as_str()) => {
+                let until = next_wall(now, self.host.utc_offset(now), until.date, until.minute)?;
+                Some(Sight::Limit { said, until, window: None, goes_on: true })
             }
             _ => None,
         }

@@ -164,12 +164,15 @@ pub struct Owed {
 }
 
 /// A limit its engine reached, as its screen said, until when, and when it
-/// was seen (ms).
+/// was seen (ms); whether its engine goes on by itself once it resets, so
+/// nothing is typed at it then.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Limit {
     pub said: String,
     pub until: i64,
     pub at: i64,
+    #[serde(default)]
+    pub goes_on: bool,
 }
 
 impl Worker {
