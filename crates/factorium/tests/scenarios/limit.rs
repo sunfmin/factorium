@@ -308,3 +308,31 @@ async fn a_claude_code_worker_at_its_usage_limit_line_is_parked_until_its_reset_
     let t = w.tick().await;
     assert!(t.seen.is_empty(), "its old line is no new limit: {t:?}");
 }
+
+/// A Claude Code worker paused at its usage-limit line goes on at the reset
+/// its line named, to the ms, though its screen still shows that line; and
+/// that line, still there, is no new limit.
+#[tokio::test]
+async fn a_claude_code_worker_paused_at_its_limit_line_goes_on_at_its_reset_though_its_line_is_still_shown() {
+    let w = World::tokyo();
+    w.advance(11 * 60 + 56);
+    let wk = w.working(CLAUDE, "t").await;
+    let (terminal, tree) = (wk["terminal"].as_str().unwrap(), wk["worktree"].as_str().unwrap());
+    let reached = "∷ Usage limit reached · set to continue automatically at 6:50am";
+    w.set_busy(terminal, false, false);
+    w.claude_session(tree, false, (w.app_now() / 1000) as u64);
+    w.set_screen(terminal, &[reached, ""]);
+    let until = w.app_now() + (60 + 54) * 60_000;
+    assert_eq!(w.tick().await.seen[0]["limited"], json!(until));
+
+    // A ms before its reset, its line still shown: still parked.
+    w.clock.advance(until - 1 - w.app_now());
+    assert!(w.tick().await.resumed.is_empty());
+    w.clock.advance(1);
+    let t = w.tick().await;
+    assert_eq!(t.resumed, [json!({ "worker": wk["worker"], "resumed": true, "typed": false })], "{t:?}");
+    assert_eq!(crate::fixture::worker(&w.app).await["status"], "working");
+    let t = w.tick().await;
+    assert!(t.seen.is_empty(), "its old line is no new limit: {t:?}");
+    assert_eq!(crate::fixture::worker(&w.app).await["status"], "working");
+}
