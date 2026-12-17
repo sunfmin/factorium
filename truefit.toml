@@ -1084,7 +1084,7 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "e63d08400e433e57d72281577d34f8f6f9ee1632"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
   { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion (Git::merge of the base)" },
