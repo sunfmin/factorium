@@ -166,7 +166,7 @@ impl App {
                 })
                 .collect(),
         );
-        view["resources"] = json!(queue.resources(self.now(), settings.order()));
+        view["resources"] = json!(queue.resources(self.now(), settings.order(), &settings.resources));
         view["unresolved"] = Value::Array(unresolved);
         view["human"] =
             json!(w.reports.iter().filter(|r| r.round > w.seen).filter_map(|r| r.human.as_ref()).collect::<Vec<_>>());

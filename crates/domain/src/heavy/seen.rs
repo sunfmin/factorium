@@ -52,7 +52,7 @@ impl Seen<'_> {
         let q = self.queue;
         let unqueue = "read its worker's terminal and issue; if it no longer holds it for anyone, take it off with \
                        `factorium unqueue <entry>`: the resource goes to the next waiting for it";
-        let all = q.resources(now, s.order());
+        let all = q.resources(now, s.order(), &s.resources);
         for e in q.running() {
             let named: Vec<&str> = e.asks().into_iter().filter(|r| *r != HOST).collect();
             if named.is_empty() {

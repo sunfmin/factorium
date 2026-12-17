@@ -120,8 +120,8 @@ impl App {
     /// where the watch's sessions run, whether or not one does.
     pub async fn workers(&self, all: bool) -> Answer {
         let mut v = shown(&self.rows(tracker::workers(None, all)).await?);
-        let (q, order) = (self.state::<heavy::Heavy>(heavy::queue_id()).await?, self.settings().await?.order());
-        let resources = q.resources(self.now(), order);
+        let (q, s) = (self.state::<heavy::Heavy>(heavy::queue_id()).await?, self.settings().await?);
+        let resources = q.resources(self.now(), s.order(), &s.resources);
         for row in v.as_array_mut().into_iter().flatten() {
             let me = row["worker"].as_str().and_then(|w| w.parse::<Uuid>().ok());
             let mine = |hs: &[heavy::Holding]| hs.iter().any(|h| me.is_some() && h.worker == me);

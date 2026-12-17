@@ -491,3 +491,21 @@ async fn settings_declares_reads_and_removes_a_named_resource() {
     assert_eq!(settings(&[]).await.unwrap(), declared);
     assert_eq!(settings(&["--remove"]).await.unwrap()["resources"], json!({}));
 }
+
+/// Seen 2026-12-17, `simhangar` declared at 22:44Z was missing
+/// from doctor's `resources` for minutes, until an ask carried the new slots
+/// to the queue; doctor takes each declared rule from the settings.
+#[tokio::test]
+async fn doctor_shows_a_declared_resource_and_its_rule_with_no_ask_since() {
+    use serde_json::json;
+
+    let w = World::new();
+    let slots = |n| Some(Resource { slots: n, ..Resource::default() });
+    let shown = async || -> Vec<Value> { w.doctor().await["resources"].as_array().cloned().unwrap_or_default() };
+    w.app.resource_declare("x", slots(2), false).await.unwrap();
+    assert_eq!(resource(&w, "x").await["rule"], json!({"slots": 2}));
+    w.app.resource_declare("x", slots(1), false).await.unwrap();
+    assert_eq!(resource(&w, "x").await["rule"], json!({"slots": 1}));
+    w.app.resource_declare("x", None, true).await.unwrap();
+    assert!(shown().await.iter().all(|r| r["name"] != "x"), "x is removed");
+}
