@@ -1757,6 +1757,24 @@
       "test": "factorium::scenarios_host::global_sync::a_failed_sync_leaves_the_cut_installed_and_the_promotion_done_and_is_a_finding_until_one_works",
       "hash": "29a0be292749f27d",
       "reason": "It checks the global sync after a cut and a library's promotion, failed then working; own_tmp's test checks a worker's TMPDIR swept with its run and its worktree. They share World's checkout, worker and landing, not one assertion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_checkout_is_idle_and_its_landings_unheld_whatever_another_checkout_s_workers_and_hold_do",
+      "hash": "5df0b31e6b938560",
+      "reason": "It checks one checkout promoted and its landing unheld while another works and is held; mutants.rs's test checks a promotion that asks slimfit nothing. They share World's landing and promotion, not one assertion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_failed_in_a_step_that_a_newer_cut_tagged_past_is_read_back_as_that_one",
+      "hash": "c8b06f3c7eda71ee",
+      "reason": "A cut failed in its step (exit 7) is read back as the newer v0.1.1 another cut tagged, with no retry and no finding; the other's cut fails at brew's install after its tag and is read back as its own version. Different failures and read-backs: folding one changes the other's setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_whose_install_finds_a_newer_cut_installed_is_superseded_not_failed",
+      "hash": "8025036d2e465826",
+      "reason": "Brew's update tags v0.1.1 during the install, so the cut is superseded and its binary never run; the other has the tap behind twice and installs its own version. The two setups of brew conflict."
     }
   ],
   "kept_files": [
