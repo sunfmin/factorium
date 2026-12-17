@@ -173,7 +173,8 @@ async fn a_work_dir_whose_job_is_gone_is_removed_at_the_next_tick_and_one_holdin
     std::fs::create_dir(left.join("target")).unwrap();
     std::fs::write(left.join("target/new"), "new").unwrap();
     std::fs::write(w.data().trash(), "blocked").unwrap();
-    let t = w.tick_alone().await;
+    // Its fetch collected: a tick that starts one leaves the checkout's dirs be.
+    let t = w.tick_fetched().await;
     assert!(!slot.join("old").exists() && slot.join("new").is_file(), "the new cache replaced the old one");
     assert!(w.host.programs.backend.removed.lock().unwrap().contains(&left), "the backend removed the tree");
     let removed: Vec<_> = t.work_dirs.iter().filter(|d| d["removed"] == true).map(|d| d["work_dir"].clone()).collect();
@@ -670,4 +671,118 @@ async fn a_slot_s_previous_cache_goes_to_the_trash_and_the_work_dir_s_takes_its_
         }
     })
     .await;
+}
+
+/// `web`, its gate asking for `docker`, which is down (its probe fails while `docker/up` is
+/// missing), once someone pushed to its base by hand: the promotion merges the moved base in
+/// its work dir and its gate waits for docker. Answers docker's dir.
+async fn moved_base_waits_for_docker(w: &World) -> PathBuf {
+    let docker = w.dir.join("docker");
+    std::fs::create_dir_all(&docker).unwrap();
+    let probe = format!("test -e {}/up || {{ echo 'Cannot connect to the Docker daemon'; exit 1; }}", docker.display());
+    let resource = factorium_domain::settings::Resource { slots: 4, probe: Some(probe), ..Default::default() };
+    w.app.resource_declare("docker", Some(resource), false).await.unwrap();
+    w.app.settings_set(Some("down_bound"), Some(1_000_000)).await.unwrap();
+    w.checkout("web").await;
+    w.kit().await;
+    w.land_by_hand("web", "factorium.toml", "[gate]\nfast = \"true\"\nresources = [\"docker\"]\n");
+    w.push_by_hand("web", "main", "hotfix", "x");
+    docker
+}
+
+/// The promotion's work dirs of `web` now: path and HEAD.
+fn promotion_dirs(w: &World) -> Vec<(PathBuf, String)> {
+    let dirs = line_dirs(w).into_iter().filter(|(_, n, _)| n.starts_with("promotion web"));
+    dirs.map(|(p, ..)| {
+        let head = w.git(&p, &["rev-parse", "HEAD"]).unwrap();
+        (p, head)
+    })
+    .collect()
+}
+
+/// The work-dir findings doctor answers now.
+async fn work_dir_findings(w: &World) -> Vec<Value> {
+    w.findings().await.into_iter().filter(|f| f["key"].as_str().unwrap().starts_with("work_dir:")).collect()
+}
+
+/// Ticks as the daemon does, a minute apart, `n` of them: some find a fetch of `web` just
+/// started, and leave it be that tick.
+async fn ticks_a_minute_apart(w: &World, n: usize) -> Vec<Value> {
+    let mut swept = Vec::new();
+    for _ in 0..n {
+        w.advance(1);
+        swept.extend(w.tick_alone().await.work_dirs);
+        w.app.beside_ended().await;
+    }
+    swept
+}
+
+/// Seen 2026-12-17 on asics-qortex-internal-history (daemon.log, 15:39-15:45 JST): a promotion that merged a base moved outside factorium and
+/// waited for its gate's resource lost its work dir to the sweep at the tick its checkout's fetch
+/// started (the checkout not judged, its work dir not asked for), kept for the merge it held; the
+/// next tick could make none at that path. It keeps its one work dir, the same merge in it,
+/// until docker is up, then gates and promotes.
+#[tokio::test]
+async fn a_promotion_merging_a_moved_base_keeps_its_work_dir_while_its_resource_is_down_then_promotes() {
+    let w = World::new();
+    let docker = moved_base_waits_for_docker(&w).await;
+    let moved = w.remote_tip("web", "main");
+    let proving = w.remote_tip("web", "proving");
+    let swept = ticks_a_minute_apart(&w, 2).await;
+    let first = promotion_dirs(&w);
+    assert_eq!(first.len(), 1, "its work dir: {:?} {swept:?}", line_dirs(&w));
+    let parents = w.git(&first[0].0, &["log", "-1", "--format=%P"]).unwrap();
+    assert_eq!(parents, format!("{proving} {moved}"), "the merge of the moved base onto proving");
+    let swept = ticks_a_minute_apart(&w, 6).await;
+    assert_eq!(promotion_dirs(&w), first, "one work dir, the same merge in it: {swept:?}");
+    assert!(!swept.iter().any(|d| d["work_dir"].as_str().is_some_and(|n| n.starts_with("promotion"))), "{swept:?}");
+    assert_eq!(work_dir_findings(&w).await, Vec::<Value>::new(), "{swept:?}");
+    let failed = w.findings().await.into_iter().filter(|f| f["key"].as_str().unwrap().starts_with("failing:"));
+    assert_eq!(failed.collect::<Vec<_>>(), Vec::<Value>::new());
+    std::fs::write(docker.join("up"), "").unwrap();
+    bounded("its promotion", async {
+        while w.remote_tip("web", "main") == moved {
+            ticks_a_minute_apart(&w, 1).await;
+        }
+    })
+    .await;
+    let promoted = w.remote_tip("web", "main");
+    assert_eq!((promoted.as_str(), w.remote_tip("web", "proving")), (first[0].1.as_str(), promoted.clone()));
+    ticks_a_minute_apart(&w, 1).await;
+    assert_eq!(promotion_dirs(&w), Vec::new(), "removed once it promoted");
+}
+
+/// That promotion given up (proving moved by hand on top of the merge of the
+/// base, so the tip it waited to gate is no longer due): its work dir goes, the merge it holds
+/// factorium's own; one that holds a commit of another's on top of it is kept, and doctor names
+/// that commit alone.
+#[tokio::test]
+async fn a_promotion_merging_a_moved_base_given_up_leaves_no_work_dir_and_one_holding_anothers_commit_is_kept() {
+    for anothers in [false, true] {
+        let w = World::new();
+        moved_base_waits_for_docker(&w).await;
+        ticks_a_minute_apart(&w, 2).await;
+        let dirs = promotion_dirs(&w);
+        assert_eq!(dirs.len(), 1, "{:?}", line_dirs(&w));
+        let held = &dirs[0].0;
+        if anothers {
+            w.commit(held, "mine", "a person's");
+        }
+        // Someone merges the base into proving by hand: the promotion due now is of that tip.
+        let by_hand = w.dir.join("by-hand");
+        w.git(&by_hand, &["checkout", "-q", "-B", "proving", "origin/proving"]).unwrap();
+        w.git(&by_hand, &["merge", "-q", "--no-edit", "origin/main"]).unwrap();
+        w.git(&by_hand, &["push", "-q", "origin", "proving"]).unwrap();
+        let swept = ticks_a_minute_apart(&w, 3).await;
+        let found = work_dir_findings(&w).await;
+        if anothers {
+            assert!(held.exists(), "kept: {swept:?}");
+            assert_eq!(found.len(), 1, "{found:?}");
+            let what = found[0]["what"].as_str().unwrap();
+            assert!(what.contains("write mine") && !what.contains("moved outside factorium"), "{what}");
+        } else {
+            assert!(!held.exists(), "removed: {swept:?}");
+            assert_eq!(found, Vec::<Value>::new());
+        }
+    }
 }

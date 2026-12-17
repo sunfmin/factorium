@@ -60,6 +60,19 @@ fn follow_base(c: &Checkout, git: &Git, tip: &str) -> Option<Value> {
 /// its cause.
 const MOVE_KEPT_MS: i64 = 100;
 
+/// What the subject of a promotion's merge of a base moved outside factorium says after
+/// `Merge <base> `: the base's commit and the proving branch follow.
+const MOVED_BASE: &str = "(moved outside factorium, ";
+
+/// Whether the commit `sha` in `git`, its `subject` as given, is a promotion's merge of a base
+/// moved outside factorium that can be made again: so named, and a merge of two commits found
+/// elsewhere (neither among `own`, the commits found nowhere else). A person's commit so named
+/// is no merge, or merges one of their own.
+pub(crate) fn moved_base_merge(git: &Git, sha: &str, subject: &str, own: &[&str]) -> bool {
+    let named = subject.strip_prefix("Merge ").is_some_and(|s| s.contains(MOVED_BASE));
+    named && git.parents(sha).is_ok_and(|p| p.len() == 2 && p.iter().all(|p| !own.contains(&p.as_str())))
+}
+
 /// What to gate and push, including any merge of a base moved outside factorium.
 #[derive(Clone)]
 struct Promoting {
@@ -170,12 +183,14 @@ impl App {
         let mut merged = None;
         // A base moved outside factorium is merged onto the tip, as a landing merges a branch: one
         // merge commit, conflicts only in the records the gate regenerates taking proving's copy.
+        // Dated as the later of the two, it is the same commit each tick its gate waits.
         if !git.is_ancestor(base, tip) {
             let records = crate::declared_at(here, tip)?.gate.regenerated;
-            let message = format!("Merge {} (moved outside factorium, {}) into {}", c.base, &base[..7], c.proving);
+            let message = format!("Merge {} {MOVED_BASE}{}) into {}", c.base, &base[..7], c.proving);
             let commits = git.commits(tip, base).map_err(fail("git"))?;
+            let at = git.committed_at(tip).and_then(|t| Ok(t.max(git.committed_at(base)?))).map_err(fail("git"))?;
             promotion.merged = Some(line::Merged { base: base.clone(), onto: tip.clone(), commits });
-            match here.merge(base, &message, &records) {
+            match here.clone().dated_at(at).merge(base, &message, &records) {
                 Ok((sha, regenerated)) => {
                     keep_verdicts(here, base, &regenerated)?;
                     (promotion.tip, merged, gating) = (sha, Some(MergedBase { regenerated, message }), Gating::Full);

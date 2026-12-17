@@ -78,8 +78,8 @@ pub(crate) type Caches = std::sync::Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>;
 /// as the last job of its kind left them: path to `[id, mtime ns]`.
 const MTIMES: &str = "mtimes.json";
 
-/// The subject of a landing's merge, the one commit a work dir holds that
-/// is factorium's own.
+/// The subject of a landing's merge, a commit a work dir holds that is
+/// factorium's own (a promotion's merge of a moved base is the other).
 const LANDING: &str = "Land ";
 
 /// A work dir factorium made, as the backend lists it.
@@ -468,10 +468,17 @@ impl App {
     }
 
     /// The commits of the work dir `m` found nowhere else: other than a
-    /// landing's merge, none a job makes. Unread, none.
+    /// landing's merge and a promotion's of a moved base, none a job makes; those it makes
+    /// again. Unread, none.
     fn work_dir_holds(&self, m: &Made) -> Vec<String> {
-        let own = self.host.git(&m.path).own_commits().unwrap_or_default();
-        own.into_iter().filter(|c| !c.split_once(' ').is_some_and(|(_, s)| s.starts_with(LANDING))).collect()
+        let git = self.host.git(&m.path);
+        let own = git.own_commits().unwrap_or_default();
+        let shas: Vec<&str> = own.iter().filter_map(|c| c.split(' ').next()).collect();
+        let factoriums = |c: &String| {
+            c.split_once(' ')
+                .is_some_and(|(sha, s)| s.starts_with(LANDING) || crate::line::moved_base_merge(&git, sha, s, &shas))
+        };
+        own.iter().filter(|c| !factoriums(c)).cloned().collect()
     }
 
     /// Each directory left at a path of `checkouts`' work dirs: named as one, beside where the backend last
@@ -592,7 +599,8 @@ impl App {
     /// job no longer runs is removed; one that holds commits found nowhere
     /// else is kept, its comment saying so, for doctor to name. A job runs
     /// while the process that made it does; the daemon's own, while it runs
-    /// beside the ticks or this tick asked for its dir. Each leftover of
+    /// beside the ticks, this tick asked for its dir, or its checkout's fetch runs (the tick
+    /// leaves that checkout be, and asks for none of its dirs). Each leftover of
     /// `checkouts` that holds only what git ignores is removed too. Each removal beside the
     /// ticks that failed is named, and what a failed delete left in the trash is deleted again,
     /// beside the ticks. Answers what it removed, kept or deletes, and why it failed to.
@@ -639,7 +647,9 @@ impl App {
                 None => true, // kept: the owner's now
                 Some(pid) if pid == me => {
                     // A stacking beside the ticks makes its landings' work dirs before a tick asks for them.
+                    // A checkout whose fetch runs this tick left be: what it asked keeps its place.
                     used.contains(&m.path)
+                        || self.fetching(&m.checkout)
                         || (m.kind == LineDir::Landing && self.landing_motion(Some(&m.checkout)).active())
                 }
                 Some(pid) => self.host.alive(pid),
