@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 29120,
-      "test_lines": 32497,
-      "tests": 1031,
+      "prod_lines": 29165,
+      "test_lines": 32533,
+      "tests": 1033,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18229,
+      "covered_lines": 18259,
       "uncovered_lines": 107
     }
   },
@@ -1930,15 +1930,6 @@
   "kept_spans": [
     {
       "suite": "rust",
-      "file": "crates/factorium/src/line/fetch.rs",
-      "start": 74,
-      "end": 77,
-      "function": "App::fetch_lines (closure)",
-      "hash": "e11345bf66838768",
-      "reason": "The tick must remember a failed fetch even when its blocking task panics. Git::fetch_all runs real git and reports ordinary failures as Err. No checkout input can force a Tokio join error through the tick interface."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/gate_needs.rs",
       "start": 46,
       "end": 48,
@@ -1981,8 +1972,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 306,
-      "test_seconds": 770.422
+      "uncovered_lines": 305,
+      "test_seconds": 778.278
     }
   }
 }
