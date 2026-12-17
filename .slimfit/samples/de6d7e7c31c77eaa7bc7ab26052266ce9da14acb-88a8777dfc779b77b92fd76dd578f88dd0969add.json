@@ -1,0 +1,59 @@
+{
+  "tip": "de6d7e7c31c77eaa7bc7ab26052266ce9da14acb",
+  "from": "88a8777dfc779b77b92fd76dd578f88dd0969add",
+  "pool": 81,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/watch.rs:22:9: replace App::ensure_watch -> Answer<Option<String>> with Answer::new(Some(\"xyzzy\".into()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/health.rs:159:29: replace - with / in fell",
+        "outcome": "killed",
+        "at": "5:29"
+      },
+      {
+        "name": "crates/domain/src/health.rs:156:5: replace fell -> Option<Vec<WorkerEvent>> with None",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/notices.rs:72:9: replace App::notify -> Answer<Vec<Value>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:31:79: replace == with != in App::ensure_watch",
+        "outcome": "killed",
+        "at": "11:79"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:69:9: replace App::look_if_due -> Answer<Option<Value>> with Answer::from(Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:22:9: replace App::ensure_watch -> Answer<Option<String>> with Answer::from_iter([Some(String::new())])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:30:24: replace match guard !fell && (before.round.is_some() || before.rules.as_deref() == Some(&self.watch_rules_hash())) with false in App::ensure_watch",
+        "outcome": "killed",
+        "at": "10:24"
+      },
+      {
+        "name": "crates/domain/src/health.rs:159:16: replace match guard o.ran && now - started > UP_BOUND_MS && matches!(w.status, Status::Working | Status::Waiting) with false in fell",
+        "outcome": "killed",
+        "at": "5:16"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
