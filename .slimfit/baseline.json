@@ -2085,6 +2085,14 @@
       "commits_90d": 29,
       "commits_total": 29,
       "reason": "Deep already: Feishu's small interface (send, replace, react, since, listen, and tap and message parsing) hides every card's JSON and every lark-cli call; its churn is new kinds of card, each drawn in one function. Nothing passes through, and no other module knows Feishu."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/cut.rs",
+      "prod_lines": 265,
+      "commits_90d": 51,
+      "commits_total": 51,
+      "reason": "265 lines: the cut's effects behind cut_base, cut_ran, cut_found and cut_finished, with tag and install private to it; its churn is the cut's rules (a version another host tagged, a release waited for off the queue), each in its one place here, while the rules it reads are domain line.rs's. Nothing in it is shallow or repeated elsewhere."
     }
   ],
   "kept_spans": [
