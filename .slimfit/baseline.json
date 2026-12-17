@@ -6,7 +6,7 @@
       "tests": 1030,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18263,
+      "covered_lines": 18262,
       "uncovered_lines": 107
     }
   },
@@ -2167,8 +2167,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 302,
-      "test_seconds": 800.857
+      "uncovered_lines": 303,
+      "test_seconds": 761.562
     }
   }
 }
