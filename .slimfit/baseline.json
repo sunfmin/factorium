@@ -2069,6 +2069,14 @@
       "commits_90d": 55,
       "commits_total": 55,
       "reason": "Deep enough: each public function is one worker command, taking a worker's id and answering JSON, and hides the live check, the session, the comments it must read first and the refusals. `live` and `owe` are its two shared steps, each in one place. It changes often because worker commands do, not because callers reach into it."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/notice.rs",
+      "prod_lines": 533,
+      "commits_90d": 28,
+      "commits_total": 28,
+      "reason": "An aggregate whose interface is its commands (sent, failed, shown, heard, follow, queue) and Notices' reads; its churn is new kinds of notice, each a variant beside the others, and how one is shown is the effect crate's feishu module alone. Split, one concept, the record of what was sent, would spread over several modules."
     }
   ],
   "kept_spans": [
