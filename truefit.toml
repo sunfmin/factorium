@@ -779,7 +779,7 @@ name = "heavy-urgent"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyUrgent.cfg"
 limit = 180
-commit = "ae326f694b49e9b25b69bfd559ddcaf08369902a"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy urgent)" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -794,6 +794,11 @@ covers = [
   { action = "LandingAhead", file = "crates/domain/src/heavy/queue.rs", function = "line, gives" },
   { action = "LandingAhead", file = "crates/domain/src/heavy.rs", function = "Asker::lands" },
   { action = "HaltHolds", file = "crates/domain/src/heavy.rs", function = "Queue::passed_over, Queue::halted, Queue::urgent" },
+  { action = "NoteSwapDrain", file = "crates/factorium/src/swap.rs", function = "App::swap_now" },
+  { action = "NoteSwapDrain", file = "crates/domain/src/heavy.rs", function = "NoteSwapDrain, Heavy::evolve (HeavySwap)" },
+  { action = "NoteRules", file = "crates/factorium/src/daemon/process.rs", function = "App::daemon_start (NoteSwapDrain)" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::swap_for" },
+  { action = "SwapWaits", file = "crates/domain/src/heavy.rs", function = "Queue::passed_over, Queue::swap_for" },
 ]
 
 # heavy-starts' shape (.truefit/traces/heavy-urgent/), with each entry's
