@@ -1954,6 +1954,15 @@
       "function": "App::fetch_lines (closure)",
       "hash": "e11345bf66838768",
       "reason": "A fetch's task answers a join error only when the thread running git fetch panicked: a fetch that fails is an ordinary Fetched with its error. No tick or command can force that panic; the lines keep it a failed fetch so the checkout's line goes on."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/heavy.rs",
+      "start": 482,
+      "end": 483,
+      "function": "App::beside (closure)",
+      "hash": "79efaeb5888ad464",
+      "reason": "App::beside puts back the picked jobs it has not looked at when ready() fails, which only a store read or write failing does (the heavy queue's state, a run noted); no tick or command can make the store fail in a test, and the lines only keep those jobs from being lost."
     }
   ],
   "kept_mutants": [
