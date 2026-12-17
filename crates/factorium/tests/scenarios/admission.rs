@@ -212,19 +212,6 @@ async fn a_worker_s_hot_clock_survives_a_restart_and_stops_once_it_is_back_withi
 }
 
 #[tokio::test]
-async fn a_worker_whose_terminal_is_gone_waits_for_the_watch() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "a").await;
-    w.kill_terminal(wk["terminal"].as_str().unwrap());
-    w.tick().await;
-    let gone = worker(&w.app).await;
-    assert_eq!(
-        (gone["status"].clone(), gone["why"].clone()),
-        (json!("waiting"), json!("its session's terminal is gone"))
-    );
-}
-
-#[tokio::test]
 async fn a_heavy_command_runs_with_its_exit_code_and_leaves_the_queue_empty() {
     let w = World::new();
     w.host.reading.lock().unwrap().cpu_busy = 99;
@@ -271,7 +258,9 @@ async fn the_backend_failing_to_answer_is_no_gone_terminal() {
     *w.host.programs.backend.down.lock().unwrap() = None;
     w.kill_terminal(&terminal);
     w.tick().await;
-    assert_eq!(worker(&w.app).await["why"], "its session's terminal is gone", "the backend says it exited");
+    let gone = worker(&w.app).await;
+    assert_eq!(gone["why"], "its session's terminal is gone", "the backend says it exited");
+    assert_eq!(gone["status"], "waiting", "it waits for the watch");
 }
 
 #[tokio::test]

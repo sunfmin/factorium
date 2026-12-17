@@ -1461,7 +1461,7 @@ check = ["model worktrees"]
 name = "off-path-to-watch"
 says = "Off the path, everything goes to the watch"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:14"
-check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch, a_worker_whose_terminal_is_gone_waits_for_the_watch, red_idle_work_is_a_finding_and_opens_an_episode"]
+check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch, the_backend_failing_to_answer_is_no_gone_terminal, red_idle_work_is_a_finding_and_opens_an_episode"]
 
 [[promise]]
 name = "landing-moves"
