@@ -274,20 +274,13 @@ impl Git {
         branches.iter().map(|b| self.sha(&format!("refs/remotes/origin/{b}"))).collect()
     }
 
-    /// Each file under `dir` a commit of `from..to` added, as `(commit, path)`, oldest first.
-    pub fn added(&self, from: &str, to: &str, dir: &str) -> Result<Vec<(String, String)>, String> {
+    /// The first file under `dir` a commit of `from..to` added, as `(commit, path)`, if one did.
+    pub fn first_added(&self, from: &str, to: &str, dir: &str) -> Result<Option<(String, String)>, String> {
         let range = format!("{from}..{to}");
         let said =
-            self.run(&["log", "--reverse", "--diff-filter=A", "--format=@%H", "--name-only", &range, "--", dir])?;
-        let mut added = Vec::new();
-        let mut commit = String::new();
-        for line in said.lines().filter(|l| !l.is_empty()) {
-            match line.strip_prefix('@') {
-                Some(sha) => commit = sha.to_string(),
-                None => added.push((commit.clone(), line.to_string())),
-            }
-        }
-        Ok(added)
+            self.run(&["log", "--reverse", "--diff-filter=A", "--format=%H", "--name-only", &range, "--", dir])?;
+        let mut lines = said.lines().filter(|l| !l.is_empty());
+        Ok(lines.next().zip(lines.next()).map(|(commit, file)| (commit.to_string(), file.to_string())))
     }
 
     /// Whether `a` is an ancestor of `b`.

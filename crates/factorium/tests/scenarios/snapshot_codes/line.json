@@ -13,7 +13,7 @@
     "held": "an urgent issue",
     "cuts_held": { "on": "web#2", "why": "no Developer ID certificate", "since": 1500 },
     "moved": 1100,
-    "awaited": { "number": 5, "at": 1200, "range": { "from": "a0", "tip": "a1" } },
+    "awaited": { "number": 5, "at": 1200, "range": ["a0", "a1"] },
     "unlisted": { "from": "b1", "tip": "b2", "at": 1300, "fault": "turtles is needed, found none", "fix": "install turtles" },
     "merging": "m1"
   }

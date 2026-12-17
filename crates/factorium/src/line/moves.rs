@@ -255,7 +255,7 @@ impl Ticket {
                 let number = app.open_issue(*issue).await?;
                 let filed = format!("{}#{number}", c.name);
                 let did = json!({ "promotion": c.name, "mutants": filed, "range": format!("{from}..{tip}") });
-                let range = line::Range { from, tip };
+                let range = (from, tip);
                 Ok(Stage::Record(Record::Filed(line::Await { checkout: c.name.clone(), number, range }, did)))
             }
             Next::List(target) => {

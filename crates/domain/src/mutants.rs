@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::idle::Task;
 use crate::issue::Open;
-use crate::line::{Awaited, Listing, ListingFailed, Range, Unlisted};
+use crate::line::{Awaited, Listing, ListingFailed, Unlisted};
 use crate::watch::Found;
 
 /// The task kind of a promotion's mutants issue: it starts ahead of the
@@ -165,21 +165,12 @@ pub fn unlisted(checkout: &str, u: &Unlisted) -> Found {
 /// counts them, are the files a commit of the range added here.
 pub const RECORDS: &str = ".slimfit/mutants/";
 
-/// The record of `range`, its open mutants issue's, that origin's base holds, where it holds one:
-/// the base holds the range's tip (`tip_held`), and a commit since the range's base added a record
-/// (`added`, as `(commit, file)`, oldest first), as slimfit's listing of the range there would count
-/// it. Another host that owes the same range may have recorded it and promoted it.
-pub fn recorded(tip_held: bool, added: &[(String, String)]) -> Option<&(String, String)> {
-    added.first().filter(|_| tip_held)
-}
-
-/// Why the open mutants issue of `range` closes: `base`, fetched from origin, holds its record,
-/// `file`, added by `commit`.
-pub fn recorded_why(range: &Range, base: &str, (commit, file): &(String, String)) -> String {
+/// Why the open mutants issue of `range` (`from..tip`) closes: `base`, fetched from origin, holds
+/// its tip and its record, `file`, added by `commit` since its `from` (another host owing the same
+/// range may have recorded and promoted it).
+pub fn recorded_why(range: &str, base: &str, (commit, file): &(String, String)) -> String {
     format!(
-        "origin's `{base}` holds the record of the mutants of `{}..{}`: `{file}`, added by {commit}; nothing is \
-         owed here",
-        range.from, range.tip
+        "origin's `{base}` holds the record of the mutants of `{range}`: `{file}`, added by {commit}; nothing is owed here"
     )
 }
 

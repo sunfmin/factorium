@@ -99,21 +99,14 @@ pub struct Made {
 }
 
 /// Work a promotion waits for first: its number, and when it was asked for (ms),
-/// from which its wait is bounded; the range whose mutants it owes (none in one
-/// kept before it was).
+/// from which its wait is bounded; the range whose mutants it owes, `(from, tip)` (none
+/// in one kept before it was).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Awaited {
     pub number: u64,
     pub at: i64,
     #[serde(default)]
-    pub range: Option<Range>,
-}
-
-/// A range of commits, `from..tip`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Range {
-    pub from: String,
-    pub tip: String,
+    pub range: Option<(String, String)>,
 }
 
 /// A range a promotion went on past because slimfit's listing of its mutants failed: from the
@@ -229,7 +222,7 @@ pub enum LineEvent {
         number: u64,
         at: i64,
         #[serde(default)]
-        range: Option<Range>,
+        range: Option<(String, String)>,
     },
     Unlisted(Unlisted),
     Relisted,
@@ -712,12 +705,12 @@ command!(RecordMerge, "line.merge", Lines, Merge, |p| line_id(&p.checkout), |s, 
 });
 
 /// The issue a promotion of `checkout` waits for first: the one filed for
-/// the mutants it owes of `range` (`crate::mutants`).
+/// the mutants it owes of `range`, `(from, tip)` (`crate::mutants`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Await {
     pub checkout: String,
     pub number: u64,
-    pub range: Range,
+    pub range: (String, String),
 }
 
 command!(AwaitMutants, "line.await", Lines, Await, |p| line_id(&p.checkout), |s, p, now| {
