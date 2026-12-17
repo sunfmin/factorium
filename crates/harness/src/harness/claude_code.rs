@@ -51,6 +51,13 @@ const LIMIT_LINES: [&str; 2] = ["Stop and wait for limit to reset", "Switch to u
 /// The dialog's option that names its reset: `… continue automatically at
 /// Dec 8 at 6am`, on the host's clock.
 const LIMIT_RESET: &str = "continue automatically at ";
+/// Claude Code's usage limit as one status line instead of the dialog (seen
+/// on two tide-xcode workers 2026-12-18): `∷ Usage limit reached · set to
+/// continue automatically at 6:50am`, wrapped or not. It waits out the limit
+/// and goes on by itself, saying `∷ Usage limit reset · Continuing
+/// automatically` once it did.
+const LIMIT_REACHED: &str = "Usage limit reached";
+const LIMIT_GONE: &str = "Usage limit reset";
 const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /// The time `text` opens with, as Claude Code names one: `Dec 8 at 6am`,
@@ -72,6 +79,22 @@ fn wall(text: &str) -> Option<Wall> {
         time.push_str(&half);
     }
     Some(Wall { date, minute: minute_of(&time)? })
+}
+
+/// Its usage-limit line, the last row on `screen` that opens with its words
+/// (after its glyph), so a screen that only quotes them is none: its engine
+/// paused until the time the line names, wrapped or not, its row its words;
+/// `None` once its reset line follows it, or with no time named.
+fn paused(screen: &[String]) -> Option<Stop> {
+    let opens =
+        |l: &String| l.trim_start_matches(|c: char| c.is_whitespace() || !c.is_ascii()).starts_with(LIMIT_REACHED);
+    let at = screen.iter().rposition(opens)?;
+    let after = screen[at..].join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+    if after.contains(LIMIT_GONE) {
+        return None;
+    }
+    let until = after.split(LIMIT_RESET).nth(1).and_then(wall)?;
+    Some(Stop::Paused { said: screen[at].trim().into(), until })
 }
 
 /// `6am`, `6:30pm` or `18:00` as the minute of the day.
@@ -409,11 +432,12 @@ impl Kind for ClaudeCode {
     }
 
     /// Its usage-limit dialog: its account used up, the dialog's first line
-    /// its words, until the reset it names, if it names one.
+    /// its words, until the reset it names, if it names one. Else its
+    /// usage-limit line ([`paused`]).
     fn stopped(screen: &[String]) -> Option<Stop> {
         let flat = screen.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
         if !LIMIT_LINES.iter().all(|l| flat.contains(l)) {
-            return None;
+            return paused(screen);
         }
         let row = screen.iter().map(|l| l.trim()).find(|l| l.contains(LIMIT_LINES[0]));
         Some(Stop::Quota(row.unwrap_or(LIMIT_LINES[0]).into(), flat.split(LIMIT_RESET).nth(1).and_then(wall)))

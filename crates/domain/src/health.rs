@@ -75,9 +75,16 @@ pub enum Sight {
     /// where its screen said.
     Quota(String, Option<i64>),
     /// Its engine is at its limit until then (ms): the words that say so,
-    /// and the window of its account it spent, as stablehand names it
-    /// (`None`: the whole account).
-    Limit { said: String, until: i64, window: Option<String> },
+    /// the window of its account it spent, as stablehand names it
+    /// (`None`: the whole account), and whether it goes on by itself once
+    /// the limit resets (`goes_on`), nothing typed at it.
+    Limit {
+        said: String,
+        until: i64,
+        window: Option<String>,
+        #[serde(default)]
+        goes_on: bool,
+    },
     /// Its harness stopped: the line that says so.
     Stopped(String),
     /// Its harness is not up in its terminal (not yet, or no longer): why.
@@ -142,8 +149,8 @@ fn spent(w: &Worker, sight: &Sight, now: i64) -> Option<Vec<WorkerEvent>> {
             vec![WorkerEvent::UsedUp { said: said.clone(), until: until.unwrap_or(now + QUOTA_REST_MS) }]
         }
         Sight::Limit { .. } if matches!(w.status, Status::Landing | Status::Finishing) => Vec::new(),
-        Sight::Limit { said, until, .. } => {
-            vec![WorkerEvent::WorkerLimited(Limit { said: said.clone(), until: *until, at: now })]
+        Sight::Limit { said, until, goes_on, .. } => {
+            vec![WorkerEvent::WorkerLimited(Limit { said: said.clone(), until: *until, at: now, goes_on: *goes_on })]
         }
         _ => return None,
     })
