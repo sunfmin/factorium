@@ -77,7 +77,7 @@ pub fn next(look: Look<'_>) -> Plan {
         return plan;
     };
     if !by_hand && let Some((filed, startable)) = open {
-        if let Some(until) = waits(filed, startable, now, bound) {
+        if let Some(until) = waits(&filed, startable, now, bound) {
             plan.action = Next::Wait { number: filed.number, until };
         }
         return plan;
@@ -161,10 +161,23 @@ pub fn unlisted(checkout: &str, u: &Unlisted) -> Found {
     )
 }
 
+/// Where slimfit keeps a change's record of its mutants: a range's `records`, as its listing
+/// counts them, are the files a commit of the range added here.
+pub const RECORDS: &str = ".slimfit/mutants/";
+
+/// Why the open mutants issue of `range` (`from..tip`) closes: `base`, fetched from origin, holds
+/// its tip and its record, `file`, added by `commit` since its `from` (another host owing the same
+/// range may have recorded and promoted it).
+pub fn recorded_why(range: &str, base: &str, (commit, file): &(String, String)) -> String {
+    format!(
+        "origin's `{base}` holds the record of the mutants of `{range}`: `{file}`, added by {commit}; nothing is owed here"
+    )
+}
+
 /// Until when (ms) a promotion waits at `now` for its open mutants issue
 /// `filed`: within `bound` of its filing, while a worker holds it or can
 /// start it; `None`, it goes on without it, the issue staying open.
-pub fn waits(filed: Awaited, startable: bool, now: i64, bound: i64) -> Option<i64> {
+pub fn waits(filed: &Awaited, startable: bool, now: i64, bound: i64) -> Option<i64> {
     let until = filed.at + bound;
     (startable && now < until).then_some(until)
 }

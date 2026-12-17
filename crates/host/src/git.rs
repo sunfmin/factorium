@@ -274,6 +274,15 @@ impl Git {
         branches.iter().map(|b| self.sha(&format!("refs/remotes/origin/{b}"))).collect()
     }
 
+    /// The first file under `dir` a commit of `from..to` added, as `(commit, path)`, if one did.
+    pub fn first_added(&self, from: &str, to: &str, dir: &str) -> Result<Option<(String, String)>, String> {
+        let range = format!("{from}..{to}");
+        let said =
+            self.run(&["log", "--reverse", "--diff-filter=A", "--format=%H", "--name-only", &range, "--", dir])?;
+        let mut lines = said.lines().filter(|l| !l.is_empty());
+        Ok(lines.next().zip(lines.next()).map(|(commit, file)| (commit.to_string(), file.to_string())))
+    }
+
     /// Whether `a` is an ancestor of `b`.
     pub fn is_ancestor(&self, a: &str, b: &str) -> bool {
         self.holds(&["merge-base", "--is-ancestor", a, b])

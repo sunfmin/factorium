@@ -4,13 +4,16 @@
 use std::time::Instant;
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::line::{Lines, Tips};
+use factorium_domain::issue::Status;
+use factorium_domain::line::{Awaited, Lines, Tips};
 use factorium_domain::line_id;
+use factorium_domain::mutants;
 use factorium_domain::stack::{Stacks, stack_id};
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker as w;
 use factorium_host::Git;
 use serde::Serialize;
+use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
 use crate::{Answer, App, LineDir, Refusal, fail};
@@ -79,6 +82,11 @@ impl App {
                 pass.carried.push((f.checkout.clone(), LineDir::Cut));
             }
             self.note_fetch(&f);
+            if f.error.is_none()
+                && let Some(c) = checkouts.iter().find(|c| c.name == f.checkout)
+            {
+                pass.lines.extend(self.close_recorded(c).await?);
+            }
             fetched.push(f);
         }
         self.start_fetches(checkouts, live, &fetched).await?;
@@ -108,6 +116,28 @@ impl App {
             self.beside_add(Work::Fetch(Fetching { checkout, cutting, end }));
         }
         Ok(())
+    }
+
+    /// `c`'s open mutants issue, closed once origin's base, as just fetched, holds its range's tip
+    /// and a record a commit since its base added, as slimfit's listing of the range there counts
+    /// its `records`: its worker and its run end. Answers what it closed.
+    async fn close_recorded(&self, c: &Checkout) -> Answer<Option<Value>> {
+        let Some(Awaited { number, range: Some((from, tip)), .. }) =
+            self.state::<Lines>(line_id(&c.name)).await?.awaited
+        else {
+            return Ok(None);
+        };
+        let (git, base) = (self.host.git(&c.path), c.fetched_base());
+        if self.issue(&c.name, number).await?.status == Status::Closed || !git.is_ancestor(&tip, &base) {
+            return Ok(None);
+        }
+        let Some(record) = git.first_added(&from, &base, mutants::RECORDS).map_err(fail("git"))? else {
+            return Ok(None);
+        };
+        let range = format!("{from}..{tip}");
+        self.issue_close(&c.name, number, &mutants::recorded_why(&range, &c.base, &record)).await?;
+        let (commit, file) = record;
+        Ok(Some(json!({ "closed": format!("{}#{number}", c.name), "range": range, "record": file, "commit": commit })))
     }
 
     fn note_fetch(&self, f: &Fetched) {

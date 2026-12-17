@@ -146,7 +146,7 @@ impl App {
             failures(c, &line, &work, (s, now), f);
             // Doctor reports the open issue's time window. Only a promotion
             // asks stablehand whether it can start a worker in that window.
-            let wait = match line.awaited {
+            let wait = match &line.awaited {
                 Some(a) if self.issue(checkout, a.number).await?.status != Status::Closed => {
                     mutants::waits(a, true, now, s.ms(Time::MutantsBound)).map(|until| (a.number, until))
                 }
