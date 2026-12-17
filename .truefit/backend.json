@@ -1,4 +1,21 @@
 {
-  "date": "2026-12-11",
-  "version": "factorium-rex 0.1.3"
+  "by": "truefit 0.1.54",
+  "cases": {
+    "commented-worktree": "agree",
+    "dirty-worktree": "agree",
+    "moved-worktree": "agree",
+    "nested-worktree": "agree",
+    "remove-refused": "agree",
+    "send-refused": "agree",
+    "unknown": "agree",
+    "worktree-and-terminal": "agree"
+  },
+  "date": "2026-12-17",
+  "digest": "a40912da29a28dd9340582b8fd1ec81601b54ce75e456aa6ad90303cf2b9c511",
+  "inputs": {
+    "crates/factorium/tests/contract/standin": "3d36eac30005a63c11782e34216a3839e1add83096519efa6d7d1bdf15e89642",
+    "truefit.toml [[standin]]": "4ad1ae01eaaa0e85827cffb9275db446c2b3fb6681fdde8da364354154e30aa7"
+  },
+  "target": null,
+  "version": "factorium-rex 0.1.26"
 }

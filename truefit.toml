@@ -44,8 +44,10 @@ normalise = [
   # Where the backend keeps a case's worktree, and the handle it gives a terminal.
   { pattern = '"ok":"[^"]*/truefit-[a-z-]+"', replace = '"ok":"<worktree>"' },
   { pattern = '"ok":"(term-|block:)[^"]*"', replace = '"ok":"<terminal>"' },
-  # Where a case's scratch repo and worktree are, in the git steps run there.
-  { pattern = '"/[^"]*(/truefit-[a-z-]+|/factorium-truefit)', replace = '"<path>$1' },
+  # Where a case's scratch repo and worktree are, in the git steps run there: the
+  # stand-in keeps them in the case's directory (`<dir>`), the real one where the
+  # backend and factorium's store keep theirs.
+  { pattern = '"(/|<dir>)[^"]*(/truefit-[a-z-]+|/factorium-truefit)', replace = '"<path>$2' },
 ]
 # What factorium handles after a step took effect (fixture/backend.rs): a
 # message given to a session's outbox that the backend will not type (it
