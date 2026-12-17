@@ -1963,6 +1963,15 @@
       "function": "App::beside (closure)",
       "hash": "79efaeb5888ad464",
       "reason": "App::beside puts back the picked jobs it has not looked at when ready() fails, which only a store read or write failing does (the heavy queue's state, a run noted); no tick or command can make the store fail in a test, and the lines only keep those jobs from being lost."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/heavy.rs",
+      "start": 492,
+      "end": 493,
+      "function": "App::beside (closure)",
+      "hash": "79efaeb5888ad464",
+      "reason": "App::beside puts back the picked jobs left when collect_turn() fails, which only a store write ending the entry, or the steps' thread panicking, does; no tick or command can force either in a test, and the lines only keep those jobs from being lost."
     }
   ],
   "kept_mutants": [
