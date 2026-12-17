@@ -65,17 +65,25 @@ pub struct Git {
     home: PathBuf,
     /// What dates the commits, merges and tags it makes; git's own clock if none.
     clock: Option<Arc<dyn Clock>>,
+    /// The time, Unix seconds, it dates them at instead, whatever the clock reads.
+    at: Option<i64>,
 }
 
 impl Git {
     /// git in `dir` as the host whose home is `home` runs it.
     pub fn new(home: impl Into<PathBuf>, dir: impl Into<PathBuf>) -> Git {
-        Git { dir: dir.into(), home: home.into(), clock: None }
+        Git { dir: dir.into(), home: home.into(), clock: None, at: None }
     }
 
     /// The same git, dating what it commits by `clock`.
     pub fn dated(self, clock: Arc<dyn Clock>) -> Git {
         Git { clock: Some(clock), ..self }
+    }
+
+    /// The same git, dating what it commits at `secs`, Unix seconds: what it makes again of the
+    /// same commits is then the same commit.
+    pub fn dated_at(self, secs: i64) -> Git {
+        Git { at: Some(secs), ..self }
     }
 
     /// git in `dir`, as the same host.
@@ -112,7 +120,8 @@ impl Git {
         // watch's home) needs an identity; a host with none commits as factorium.
         let commits = matches!(args.first(), Some(&("commit" | "commit-tree" | "merge" | "tag")));
         let as_factorium = commits && !self.holds(&["config", "user.email"]);
-        let date = self.clock.as_ref().filter(|_| commits).map(|c| format!("@{} +0000", c.now().div_euclid(1000)));
+        let secs = self.at.or_else(|| self.clock.as_ref().map(|c| c.now().div_euclid(1000)));
+        let date = secs.filter(|_| commits).map(|s| format!("@{s} +0000"));
         let output = |program: &Path| {
             let mut git = Command::new(program);
             // The host's own config is what its home holds.
@@ -311,6 +320,18 @@ impl Git {
     pub fn own_commits(&self) -> Result<Vec<String>, String> {
         let listed = self.run(&["log", "--format=%H %s", "HEAD", "--not", "--branches", "--tags", "--remotes"])?;
         Ok(listed.lines().map(str::to_string).collect())
+    }
+
+    /// The parents of the commit `rev`, in order.
+    pub fn parents(&self, rev: &str) -> Result<Vec<String>, String> {
+        let listed = self.run(&["rev-list", "--parents", "-n1", rev])?;
+        Ok(listed.split_whitespace().skip(1).map(str::to_string).collect())
+    }
+
+    /// When the commit `rev` was committed, Unix seconds.
+    pub fn committed_at(&self, rev: &str) -> Result<i64, String> {
+        let said = self.run(&["log", "-1", "--format=%ct", rev])?;
+        said.parse().map_err(|e| format!("git log -1 --format=%ct {rev}: {said}: {e}"))
     }
 
     /// Merges `branch`, of this repo (a worktree shares its branches), here
