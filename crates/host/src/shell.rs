@@ -70,7 +70,7 @@ pub const TAIL_LINES: usize = 60;
 pub const PLACE: &str = "FACTORIUM_HEAVY_PLACE";
 
 /// How long an ended run's processes get to exit after TERM before KILL.
-const GRACE: Duration = Duration::from_secs(2);
+pub const GRACE: Duration = Duration::from_secs(2);
 
 /// Runs `line` with `sh -c` in `dir` at `priority`, with `env` added, in a
 /// session of its own, ending it after `limit`. `started` is told the

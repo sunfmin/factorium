@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use factorium::host::shell::TAIL_LINES;
+use factorium::host::shell::{GRACE, TAIL_LINES};
 use factorium::{Answer, Apart, App, Caller, Distinct, Filing, OUTPUTS_KEPT, Part, Refusal, Share};
 use factorium_domain::declared::{self, Gate};
 use factorium_domain::fits::FITS;
@@ -45,6 +45,7 @@ pub fn manual() -> agent_help::Help {
         .constant("GIVEN_BACK_MIN", GIVEN_BACK_SHOWN / 60_000)
         .constant("KILL_MIN", KILL_SHOWN / 60_000)
         .constant("TAIL_LINES", TAIL_LINES)
+        .constant("GRACE_S", GRACE.as_secs())
         .constant("OUTPUTS_KEPT", OUTPUTS_KEPT)
         .constant("CHECK_LIMIT_S", CHECK_LIMIT_S)
         .constant("RECHECK_S", RECHECK_S)
