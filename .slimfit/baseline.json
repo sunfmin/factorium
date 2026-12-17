@@ -1739,6 +1739,18 @@
       "test": "factorium::scenarios::idle::a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_red",
       "hash": "07993d061dc1b827",
       "reason": "No assertion maps: idle by hand asserts the one-issue rule for a run by hand; this asserts a tasks issue closed by hand holds nothing back, a tool answering no tasks is red, and a green run's tail quotes no stdout."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::one_cut::a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound",
+      "hash": "bb5c7044f139ab2c",
+      "reason": "Its cut's own step fails after the other host's tag (exit 1), where the other's step succeeds and its own tag meets theirs, under other bounds (formula_bound, cut_bound): two paths to a left version. It alone asserts Homebrew asked once a minute, a refused upgrade tried each minute, no heavy turn or work dir taken, and the one finding past the formula bound; folding the two changes the setup each checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::one_cut::a_version_another_host_tagged_is_left_to_it_and_installed_once_its_formula_comes",
+      "hash": "b89ad9c495af28f0",
+      "reason": "Its own tag meets the other host's (its step succeeds) and it stays quiet 25 minutes under the default formula bound; line.rs's retried cut is another cut (a step failing once, tried again), sharing the cut's setup, not an assertion."
     }
   ],
   "kept_files": [
