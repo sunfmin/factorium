@@ -30,32 +30,6 @@ async fn library(w: &World, name: &str) {
 }
 
 #[tokio::test]
-async fn a_cut_that_installs_its_formula_then_syncs_the_global_file_once() {
-    let w = World::new();
-    w.checkout("web").await;
-    w.kit().await;
-    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
-    w.tick().await;
-    let n = ran_so_far(&w);
-    // Idle once it lands: that tick promotes, then cuts and installs `web`.
-    let t = w.lands("web", 1, "a").await.tick;
-    let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
-    assert_eq!((&cut["installed"], &cut["global_sync"]), (&json!("web"), &json!(null)), "{cut}");
-    assert_eq!(rolesmith_ran(&w, n), SYNC, "web is no library: its cut alone syncs");
-}
-
-#[tokio::test]
-async fn a_promotion_of_a_library_syncs_the_global_file_once_and_its_cut_with_no_formula_does_not() {
-    let w = World::new();
-    library(&w, "lore").await;
-    let n = ran_so_far(&w);
-    let t = w.lands("lore", 1, "a").await.tick;
-    assert!(t.lines.iter().any(|l| l["promoted"] == "lore"), "{:?}", t.lines);
-    assert!(t.lines.iter().any(|l| l["cut"] == "lore" && l["installed"].is_null()), "{:?}", t.lines);
-    assert_eq!(rolesmith_ran(&w, n), SYNC);
-}
-
-#[tokio::test]
 async fn a_failed_sync_leaves_the_cut_installed_and_the_promotion_done_and_is_a_finding_until_one_works() {
     let w = World::new();
     w.host.programs.rolesmith.lock().unwrap().global_refused = Some("a link at ~/.claude/CLAUDE.md".into());
@@ -72,18 +46,27 @@ async fn a_failed_sync_leaves_the_cut_installed_and_the_promotion_done_and_is_a_
     assert!(found["what"].as_str().unwrap().contains("a link at ~/.claude/CLAUDE.md"), "{found}");
     assert_eq!(w.finding_keys().await, ["rolesmith:global"], "the cut itself is no finding");
 
-    // A library's promotion fails to sync too: it is promoted all the same.
+    // A library's promotion fails to sync too: it is promoted all the same, and syncs once:
+    // its cut, with no formula, does not.
     library(&w, "lore").await;
+    let n = ran_so_far(&w);
     let landed = w.lands("lore", 1, "a").await;
     let promoted = landed.tick.lines.iter().find(|l| l["promoted"] == "lore").expect("promoted");
     assert!(promoted["global_sync"].is_string(), "{promoted}");
     assert_eq!(w.remote_tip("lore", "main"), w.remote_tip("lore", "proving"), "the base moved");
+    let lines = &landed.tick.lines;
+    assert!(lines.iter().any(|l| l["cut"] == "lore" && l["installed"].is_null()), "{lines:?}");
+    assert_eq!(rolesmith_ran(&w, n), SYNC, "the library's promotion alone syncs");
 
     // The next trigger syncs again; one that works ends the finding.
     w.host.programs.rolesmith.lock().unwrap().global_refused = None;
     w.app.issue_add("web", "c", "body", false, &[]).await.unwrap();
     w.tick().await;
+    let n = ran_so_far(&w);
     let t = w.lands("web", 2, "c").await.tick;
-    assert!(t.lines.iter().any(|l| l["cut"] == "web" && l["version"] == "v0.1.1"), "{:?}", t.lines);
+    let cut = t.lines.iter().find(|l| l["cut"] == "web" && l["version"] == "v0.1.1");
+    let cut = cut.unwrap_or_else(|| panic!("a cut ran: {:?}", t.lines));
+    assert_eq!((&cut["installed"], &cut["global_sync"]), (&json!("web"), &json!(null)), "{cut}");
+    assert_eq!(rolesmith_ran(&w, n), SYNC, "web is no library: its cut alone syncs, once");
     assert_eq!(w.finding("rolesmith:global").await, None);
 }

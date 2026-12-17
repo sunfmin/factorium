@@ -26,7 +26,8 @@
 (* deepest merge whose gate and every gate below it are green, and each    *)
 (* worker in it lands; the red above them is told then, and leaves with    *)
 (* the layers above it. The stack is the store's: the daemon lets it go as *)
-(* it starts. Urgent landings, a held line, merges that conflict and       *)
+(* it starts, but one whose gates not ended all wait still (Die). Urgent   *)
+(* landings, a held line, cuts held for an issue, merges that conflict and *)
 (* branches that move are not modelled.                                    *)
 (*                                                                         *)
 (* The processes: the daemon (`factorium run`), and `factorium promote`    *)
@@ -525,8 +526,11 @@ CutRead(d) ==
 \* recorded once (line.cut, CutMade): the promotions up to the base it read
 \* are cut, one made while it ran is owed its own. A base another cut tagged
 \* a version on, or past, takes no steps: that version is installed and
-\* recorded the same way. A version another host tagged, its formula not
-\* there yet, is left to it (line.leave, CutLeft): nothing is cut, what was
+\* recorded the same way. A cut that declares a release made elsewhere
+\* waits for it after its steps, off the heavy queue, still beside the
+\* ticks: no step of this model's reads that wait. A version another host
+\* tagged, its formula not there yet, or whose release the cut waited for
+\* past its limit, its tag on origin, is left to it (line.leave, CutLeft): nothing is cut, what was
 \* owed still is, and a tick tries again. `lost` bounds how often, as
 \* doctor's finding past the formula bound does.
 CutLeave(d) ==
@@ -569,12 +573,19 @@ MoveOutside ==
 \* A process dies: what it had in flight is gone; the lock it held is
 \* released with it (a file lock). A daemon is started again, and lets the
 \* stacks go (App::clear_stacks): their gates ran in the process it replaces.
+\* But a stack whose gates not ended all still wait in the heavy queue,
+\* where this pid queued them (a swap the daemon drained for: the process
+\* exec'd keeps its pid), goes on as it stands. Here a gate not ended
+\* waits or runs alike (`runs`), so a restart with one may keep its stack,
+\* or let it go.
+Kept(l) == l.gate = "runs"
 Die(p) ==
     /\ deaths < MaxDeaths /\ deaths' = deaths + 1
     /\ IF p \in Daemons
        THEN /\ push' = [push EXCEPT ![p] = IdleD]
             /\ cutting' = [cutting EXCEPT ![p] = IdleC]
-            /\ stack' = <<>>
+            /\ \/ stack' = <<>>
+               \/ \E i \in DOMAIN stack : Kept(stack[i]) /\ UNCHANGED stack
        ELSE UNCHANGED <<push, cutting, stack>>
     /\ promotion' = [promotion EXCEPT ![p] = IdleP]
     /\ lock' = IF lock = p THEN "" ELSE lock
