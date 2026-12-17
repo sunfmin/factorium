@@ -2077,6 +2077,14 @@
       "commits_90d": 28,
       "commits_total": 28,
       "reason": "An aggregate whose interface is its commands (sent, failed, shown, heard, follow, queue) and Notices' reads; its churn is new kinds of notice, each a variant beside the others, and how one is shown is the effect crate's feishu module alone. Split, one concept, the record of what was sent, would spread over several modules."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/feishu.rs",
+      "prod_lines": 473,
+      "commits_90d": 29,
+      "commits_total": 29,
+      "reason": "Deep already: Feishu's small interface (send, replace, react, since, listen, and tap and message parsing) hides every card's JSON and every lark-cli call; its churn is new kinds of card, each drawn in one function. Nothing passes through, and no other module knows Feishu."
     }
   ],
   "kept_spans": [
