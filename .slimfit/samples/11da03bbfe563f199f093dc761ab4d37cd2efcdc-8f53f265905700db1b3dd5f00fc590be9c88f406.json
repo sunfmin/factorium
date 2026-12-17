@@ -1,0 +1,59 @@
+{
+  "tip": "11da03bbfe563f199f093dc761ab4d37cd2efcdc",
+  "from": "8f53f265905700db1b3dd5f00fc590be9c88f406",
+  "pool": 41,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/fetch.rs:74:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::new(vec![])",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/domain/src/mutants.rs:172:5: replace recorded_why -> String with String::new()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:74:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::from(vec![])",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:125:9: replace App::close_recorded -> Answer<Option<Value>> with Answer::from(None)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/mutants.rs:79:17: replace && with || in next",
+        "outcome": "unviable",
+        "at": "9:17"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:123:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/host/src/git.rs:279:9: replace Git::first_added -> Result<Option<(String, String)>, String> with Ok(Some((\"xyzzy\".into(), \"xyzzy\".into())))",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/git.rs:282:49: delete ! in Git::first_added",
+        "outcome": "killed",
+        "at": "5:49"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:74:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:123:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "9:9"
+      }
+    ]
+  }
+}
