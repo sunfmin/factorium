@@ -409,6 +409,11 @@ pub enum WorkerEvent {
         said: String,
         until: i64,
     },
+    /// Its harness ran and is not up in its session now, as its screen
+    /// said: it is ended and its issue started again.
+    HarnessFell {
+        why: String,
+    },
     /// Written before what a waiting worker heard was read from its
     /// issue's comments (#161); read and ignored.
     WorkerHeard {

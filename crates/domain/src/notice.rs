@@ -129,11 +129,13 @@ pub enum Notice {
     Look(crate::inbox::Look),
     /// A goal done, or not moving (ADR 0069).
     Goal(crate::goal::Told),
+    /// The watch not running past [`crate::watch::DOWN_TOLD_MS`].
+    WatchDown(crate::watch::Down),
 }
 
 impl Notice {
     /// Whether it is a card the owner may tap or quote: an ask, a human item, a digest's part, a
-    /// tell, an inbox card, a look, a goal.
+    /// tell, an inbox card, a look, a goal, the watch down.
     fn card(&self) -> bool {
         !matches!(self, Notice::Reply(_) | Notice::Tap(_) | Notice::React(_))
     }
@@ -172,6 +174,8 @@ pub enum Key {
     GoalDone { goal: u64, puts: u64 },
     /// Goal `goal` not moving since `since` (ms).
     GoalStuck { goal: u64, since: i64 },
+    /// The watch not running since `.0` (ms).
+    WatchDown(i64),
     /// A key of a kind this code does not know.
     Other(String),
 }
@@ -195,6 +199,7 @@ impl Key {
             "human" => Key::Human(rest.parse().ok()?),
             "inbox" => Key::Inbox(rest.parse().ok()?),
             "look" => Key::Look(rest.parse().ok()?),
+            "watch-down" => Key::WatchDown(rest.parse().ok()?),
             "goal-done" => rest
                 .split_once('/')
                 .and_then(|(g, n)| Some(Key::GoalDone { goal: g.parse().ok()?, puts: n.parse().ok()? }))?,
@@ -246,6 +251,7 @@ impl std::fmt::Display for Key {
             Key::Look(review) => write!(f, "look:{review}"),
             Key::GoalDone { goal, puts } => write!(f, "goal-done:{goal}/{puts}"),
             Key::GoalStuck { goal, since } => write!(f, "goal-stuck:{goal}@{since}"),
+            Key::WatchDown(since) => write!(f, "watch-down:{since}"),
             Key::Other(text) => f.write_str(text),
         }
     }

@@ -85,6 +85,9 @@ impl App {
             let h = Human { round: r.round, episode: r.episode.clone(), text, at: r.at };
             due.push((Key::Human(r.round), Notice::Human(h)));
         }
+        if let Some(d) = w.down.as_ref().filter(|d| now - d.since >= watch::DOWN_TOLD_MS) {
+            due.push((Key::WatchDown(d.since), Notice::WatchDown(d.clone())));
+        }
         let slot = digest_slot(settings, now, offset);
         let cut = log.digest_due(slot).then_some(slot);
         let mut packed = None;

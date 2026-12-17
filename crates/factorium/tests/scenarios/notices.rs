@@ -468,3 +468,32 @@ async fn an_overrule_comment_on_another_issue_overrules_the_record_neither_in_do
         t.notices
     );
 }
+
+/// Seen 2026-12-18 after a reboot: `round: null` with episodes open did not say the watch was
+/// down; doctor says it in plain words, and the owner is told past the bound.
+#[tokio::test]
+async fn a_watch_not_running_is_said_by_doctor_and_told_the_owner_once() {
+    let w = World::tokyo();
+    let wk = w.working(CLAUDE, "t").await;
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    w.app.worker_escalate(id(&wk), "which API version?").await.unwrap();
+    w.owner_set().await;
+    let watch = w.app.doctor().await.unwrap()["watch"]["terminal"].as_str().expect("the watch runs").to_string();
+    // Its harness falls back to the shell, and every session it is given anew opens there.
+    w.set_screen(&watch, &[crate::fixture::SHELL]);
+    *w.host.programs.backend.opens_at_shell.lock().unwrap() = true;
+    w.advance(5);
+    w.tick().await;
+    let since = w.app_now();
+    let said = w.app.doctor().await.unwrap()["watch"]["not_running"].as_str().unwrap_or_default().to_string();
+    assert!(said.starts_with("the watch is not running since ") && said.contains("shell's"), "{said}");
+    assert!(!w.cards().iter().any(|(_, c)| text(c).contains("shell's")), "not before the bound");
+    for _ in 0..3 {
+        w.advance(5);
+        w.tick().await;
+    }
+    let told: Vec<_> = w.cards().into_iter().filter(|(_, c)| text(c).contains("shell's")).collect();
+    assert_eq!(told.len(), 1, "told once: {told:?}");
+    let still = w.app.doctor().await.unwrap()["watch"]["not_running"].clone();
+    assert!(still.as_str().unwrap().contains(&factorium_domain::when::utc(since)), "since the first look: {still}");
+}

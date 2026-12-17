@@ -17,6 +17,8 @@
     "seen": 6,
     "decided_read": 900,
     "opened": ["web#4"],
-    "unclosed": [["web#4", "still open"]]
+    "unclosed": [["web#4", "still open"]],
+    "started_at": 900,
+    "down": { "since": 1000, "why": "its harness is not up in its terminal" }
   }
 }

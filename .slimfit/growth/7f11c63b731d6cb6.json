@@ -1,0 +1,10 @@
+{
+  "tree": "a51167f20cce900c473a3d0d23c7472043abb27c+d1fba762150c532c",
+  "lines": 97,
+  "serves": "factorium#978",
+  "considered": "Reused the existing worker end path (End::because keep, as a used-up account takes) and the kept-worktree resume instead of a new relaunch path; reused Session::see for the watch instead of a second screen read; reused Notice/Key and the Feishu card helpers for the down notice; weighed watch restart (refused not_up at a shell) and found it unable to reach a fallen harness",
+  "reviewer": "codex:01a284cd-88d9-7cb2-ac21-d0ded62021f5:default",
+  "author": "claude-code:df06b1e3-2c44-557f-95fa-de072a1d0dbf:opus",
+  "cut": "In crates/domain/src/health.rs, run spent and fell once in Observe after the existing exclusions, then call judge only when the worker is outside Waiting::Watch and neither rule applies. In crates/factorium/src/watch.rs, merge the two close arms in ensure_watch and fold watch_running’s missing-session fallback into its sight match, preserving the distinction between an unknown backend reading and a watch that previously ran but has no session.",
+  "answer": "Done both: Observe runs spent then fell once for every wait but parked-behind-watch and limited, judge only outside Waiting::Watch; ensure_watch computes fell once and has one close arm; watch_running is one match over the session's sight. Suites green after: 310/252/229/152 passed."
+}

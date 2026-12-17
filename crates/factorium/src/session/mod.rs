@@ -144,7 +144,7 @@ impl App {
     /// What a session is doing, seen from outside; `None`: backend did not
     /// answer, so nothing is known. A limit in the words `past` (one seen
     /// before, still on its screen) is no limit now.
-    fn see(&self, s: &Session, past: Option<&str>) -> Option<Sight> {
+    pub(crate) fn see(&self, s: &Session, past: Option<&str>) -> Option<Sight> {
         let screen = match self.host.backend(&s.backend).screen(&s.terminal) {
             Term::Running(screen) => screen,
             Term::Exited => return Some(Sight::Gone),

@@ -650,7 +650,7 @@ fn an_episode_whose_finding_turns_loud_is_due_its_round_at_the_next_look() {
     use factum::{Aggregate, By, Command, Instant};
     let look = |s: &mut Watch, at: i64, quiet: bool, ready: bool| {
         let found = Found { quiet, ..Found::new("daemon:swap-held:2".into(), "held".into(), "wait") };
-        let p = Look { found: vec![found], bound: 1_000, again: 0, rounds_max: 3, ready };
+        let p = Look { found: vec![found], bound: 1_000, again: 0, rounds_max: 3, ready, running: Default::default() };
         let events = LookNow::decide(s, &p, &By::Principal("test".into()), Instant(at)).unwrap().events;
         events.into_iter().for_each(|e| Watches::evolve(s, e));
         s.round.as_ref().map(|r| r.n)
@@ -661,4 +661,27 @@ fn an_episode_whose_finding_turns_loud_is_due_its_round_at_the_next_look() {
     let mut hushed = s.clone();
     assert_eq!(look(&mut s, 4, false, true), Some(1));
     assert_eq!([look(&mut hushed, 4, true, false), look(&mut hushed, 5, true, true)], [None, None], "hushed");
+}
+
+/// Seen 2026-12-18: after a reboot the watch's terminal came back at a shell,
+/// no harness in it, and no look started it again: no round ran for hours.
+#[tokio::test]
+async fn a_watch_whose_harness_fell_back_to_its_shell_is_started_again_and_takes_its_round() {
+    let w = World::new();
+    escalated(&w).await;
+    w.advance(5);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 1);
+    let first = watch_terminal(&w);
+    w.set_screen(&first, &[crate::fixture::SHELL]);
+    w.advance(5);
+    let t = w.tick().await.watch.unwrap();
+    let second = t["watch"].as_str().unwrap().to_string();
+    assert_ne!(second, first, "a fresh session: {t}");
+    assert!(w.terminal(&first).closed, "the fallen one is closed");
+    w.watch_session(false);
+    w.advance(5);
+    w.tick().await;
+    let round = w.terminal(&second).sent.last().cloned().unwrap_or_default();
+    assert!(round.contains("round 1") && round.contains("which API version?"), "the round reaches it: {round}");
+    assert_eq!(w.app.doctor().await.unwrap()["watch"]["not_running"], json!(null), "it runs");
 }

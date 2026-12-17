@@ -2511,3 +2511,9 @@ source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:35"
 check = ["test a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound"]
 why = "One cut of a checkout runs at a time under its lock, and each try reads origin's tags and Homebrew again: a refusal before it changes nothing it does."
 why_forever = true
+
+[[promise]]
+name = "never-up-goes-to-the-watch"
+says = "One never up still goes to the watch."
+source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:19"
+check = ["test a_harness_that_never_comes_up_sends_its_worker_to_the_watch, a_harness_that_ran_and_fell_back_to_its_shell_is_started_again_without_the_watch"]
