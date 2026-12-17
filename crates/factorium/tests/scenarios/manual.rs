@@ -314,6 +314,8 @@ fn the_help_says_what_agents_read_the_source_for() {
         (toml.clone(), "the newest 20 runs"),
         (toml.clone(), "its last 60 lines"),
         (toml.clone(), "git submodule update --init"),
+        (toml.clone(), "then KILL 2 s later to each one left"),
+        (toml.clone(), "the tag `wait` pushed"),
         (toml.clone(), "never stretched"),
         (toml.clone(), "`hold_bound`, 1800 s by default"),
         (toml.clone(), "`FACTORIUM_WORKER`"),
