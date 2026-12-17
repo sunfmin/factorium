@@ -187,17 +187,17 @@ pub fn tail(said: &str) -> String {
 /// Ends every process of session `session`, a run's: TERM, then KILL what
 /// is left once they had [`GRACE`] to exit, and answers once they are gone
 /// (a killed one that will not go is waited for no longer than that again).
+/// Each round signals, at every look, what the session holds that it has not
+/// signalled yet: a process started meanwhile (a TERMed swift-build goes on
+/// starting compilers, each in a group of its own) gets the round's signal
+/// too, and none outlives the KILL round (factorium#982).
 /// The one way a run is ended, whoever ends it: its limit, its stop (the
 /// hold bound, the host no longer idle), an unqueue from another process, or
 /// whoever finds its waiter dead ([`end_left`]).
 pub fn end(session: u32) {
     for signal in [libc::SIGTERM, libc::SIGKILL] {
-        crate::procs::signal_session(session, signal);
-        let deadline = Instant::now() + GRACE;
-        while !crate::procs::in_session(session).is_empty() {
-            if Instant::now() >= deadline {
-                break;
-            }
+        let (deadline, mut signalled) = (Instant::now() + GRACE, std::collections::BTreeSet::new());
+        while crate::procs::signal_session(session, signal, &mut signalled) > 0 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
         }
     }

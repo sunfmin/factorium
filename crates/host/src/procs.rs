@@ -149,23 +149,30 @@ pub fn in_session(session: u32) -> Vec<u32> {
         .collect()
 }
 
-/// Sends `signal` to each live process of session `session`; answers how
-/// many it sent to. Each is checked again to be in that session just
-/// before, and this process's own session is never signalled: a wrong
-/// listing cannot reach past the session (a mutant of `in_session` that
-/// matched every other session once signalled all the owner's processes).
+/// Sends `signal` to each live process of session `session` not yet in
+/// `signalled`, and adds it there; answers how many live processes the
+/// session has, signalled now or before. Each is checked again to be in that
+/// session just before, and this process's own session is never signalled
+/// (it answers 0): a wrong listing cannot reach past the session (a mutant
+/// of `in_session` that matched every other session once signalled all the
+/// owner's processes).
 #[allow(unsafe_code)]
-pub fn signal_session(session: u32, signal: libc::c_int) -> usize {
+pub fn signal_session(session: u32, signal: libc::c_int, signalled: &mut std::collections::BTreeSet<u32>) -> usize {
     if session <= 1 || session_of(std::process::id()) == Some(session) {
         return 0;
     }
-    let mut sent = 0;
-    for pid in in_session(session).into_iter().filter(|p| session_of(*p) == Some(session)) {
-        let Ok(pid) = libc::pid_t::try_from(pid) else { continue };
+    let live: Vec<u32> = in_session(session).into_iter().filter(|p| session_of(*p) == Some(session)).collect();
+    for &pid in &live {
+        let Ok(id) = libc::pid_t::try_from(pid) else { continue };
+        if signalled.contains(&pid) {
+            continue;
+        }
         // SAFETY: kill only signals a process; no memory is shared.
-        sent += usize::from(unsafe { libc::kill(pid, signal) } == 0);
+        if unsafe { libc::kill(id, signal) } == 0 {
+            signalled.insert(pid);
+        }
     }
-    sent
+    live.len()
 }
 
 /// The session `pid` is in, if it lives.

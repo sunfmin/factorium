@@ -51,6 +51,35 @@ fn a_run_that_ignores_term_is_killed_after_the_grace() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A run that ignores TERM and keeps starting children, each in a process group of its own (as a
+/// TERMed swift-build starts compilers), is ended whole: what it starts while it is being ended
+/// gets that round's signal too, and nothing of it outlives `end` (factorium#982).
+#[test]
+fn a_run_that_keeps_starting_children_in_groups_of_their_own_is_ended_whole() {
+    use factorium_host::procs::in_session;
+    use factorium_host::shell::end;
+    let dir = std::env::temp_dir().join(format!("factorium-host-spawns-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let up = dir.join("up");
+    let line = format!("trap '' TERM; set -m; touch {}; while :; do sleep 30 & sleep 0.05; done", up.display());
+    let (tell, told) = std::sync::mpsc::channel();
+    let (at, limit) = (dir.clone(), std::time::Duration::from_secs(60));
+    let runs = std::thread::spawn(move || {
+        run(&at, &line, &[], limit, Priority::Normal, &|s| tell.send(s).unwrap(), &|| false)
+    });
+    let session = told.recv().unwrap();
+    while !up.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    end(session);
+    let left = in_session(session);
+    end(session);
+    assert!(left.is_empty(), "outlived end: {left:?}");
+    assert!(!runs.join().unwrap().ok);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// What is left of a run whose waiter died is ended only while its session is the run's: not one
 /// whose number a process that started at another time has, nor one from before the host started.
 #[test]
@@ -99,8 +128,10 @@ fn no_session_but_a_runs_own_is_signalled() {
     // SAFETY: getsid(0) only reads this process's session.
     #[allow(unsafe_code)]
     let mine = u32::try_from(unsafe { libc::getsid(0) }).unwrap();
-    assert_eq!(signal_session(1, 0), 0);
-    assert_eq!(signal_session(mine, 0), 0);
+    let mut signalled = std::collections::BTreeSet::new();
+    assert_eq!(signal_session(1, 0, &mut signalled), 0);
+    assert_eq!(signal_session(mine, 0, &mut signalled), 0);
+    assert!(signalled.is_empty());
 }
 
 /// Whether a process lives, asked of the kernel: this one does, so does one
