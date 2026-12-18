@@ -7,7 +7,7 @@
 //! of one name it shows both, so a shadowed host skill is turned off.
 
 use serde::Deserializer;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::session::{self, json_lines};
 use super::store::Layout;
@@ -159,7 +159,9 @@ fn told(file: &str, text: &str) -> String {
 
 /// Sets a session's goal and starts its first turn (codex-cli 0.166.0).
 /// While it is active Codex begins another turn each time one ends short.
-const GOAL: &str = "/goal ";
+fn goal(brief: &str) -> String {
+    format!("/goal {}", crate::brief::goal_objective(brief))
+}
 
 /// Answers both questions Codex asks before loading a directory's own
 /// configuration.
@@ -176,35 +178,40 @@ fn isolated(line: Line) -> Line {
 /// `SESSION_ENDS`.
 const SESSIONS: &str = "sessions";
 
-/// The turn `text` records for `cwd`, or for the session handed `brief`
-/// when it started elsewhere. A header is required.
-fn recorded_turn(cwd: &str, text: &str, brief: &str) -> Option<Turn> {
-    let mut saw_header = false;
-    let mut notes = Vec::new();
-    for value in json_lines(text) {
-        if value["type"] == "session_meta" {
-            let recorded = value["payload"]["cwd"].as_str().unwrap_or("");
-            if !session::same_cwd(recorded, cwd) && !names_brief(text, brief) {
-                return None;
-            }
-            saw_header = true;
-        }
-        if let Some(note) = note(&value) {
-            notes.push(note);
-        }
-    }
-    if !saw_header {
-        return None;
-    }
-    crate::turn::latest(&notes)
+/// A shared Codex home holds every worker's sessions. A file must name
+/// the worktree in its header or open with the brief when started elsewhere.
+fn records(cwd: &str, text: &str, brief: &str) -> bool {
+    let Some(meta) = json_lines(text).find(|v| v["type"] == "session_meta") else { return false };
+    let recorded = meta["payload"]["cwd"].as_str().unwrap_or("");
+    session::same_cwd(recorded, cwd) || names_brief(text, brief)
 }
 
-/// Whether the first brief pointer in the opening user messages (after any
-/// AGENTS.md and environment messages) is `brief`'s. A later mention, tool
-/// output or reply does not count.
+/// The user's words, whether Codex wrote a message or a user event.
+fn user_message(value: &Value) -> Option<Vec<&str>> {
+    let payload = &value["payload"];
+    let user = (value["type"] == "event_msg" && payload["type"] == "user_message")
+        || (value["type"] == "response_item" && payload["type"] == "message" && payload["role"] == "user");
+    user.then(|| session::user_texts(value))
+}
+
+/// Only the opening prompt after Codex's setup can name the brief. Codex
+/// may record the goal as an objective or pass the command through literally.
 fn names_brief(text: &str, brief: &str) -> bool {
     for value in json_lines(text) {
         let payload = &value["payload"];
+        if value["type"] == "event_msg" && payload["type"] == "thread_goal_updated" {
+            return payload["goal"]["objective"] == crate::brief::goal_objective(brief);
+        }
+        if matches!(payload["type"].as_str(), Some("task_complete" | "turn_aborted")) {
+            return false;
+        }
+        if let Some(words) = user_message(&value) {
+            if words.iter().all(|s| s.starts_with("# AGENTS.md instructions") || s.starts_with("<environment_context>"))
+            {
+                continue;
+            }
+            return matches!(words.as_slice(), [said] if *said == goal(brief) || *said == crate::brief::brief_pointer(brief));
+        }
         if value["type"] == "response_item"
             && payload["role"] != "developer"
             && payload["role"] != "system"
@@ -212,19 +219,11 @@ fn names_brief(text: &str, brief: &str) -> bool {
         {
             return false;
         }
-        // A brief handed as the goal is its objective, exactly.
-        if value["type"] == "event_msg" && payload["type"] == "thread_goal_updated" {
-            let objective = payload["goal"]["objective"].as_str();
-            return objective == Some(crate::brief::goal_objective(brief).as_str());
-        }
-        if let Some(matches) = session::brief_match(&value, brief) {
-            return matches;
-        }
     }
     false
 }
 
-fn note(value: &serde_json::Value) -> Option<Note> {
+fn note(value: &Value) -> Option<Note> {
     let payload = &value["payload"];
     match payload["type"].as_str()? {
         "task_started" => {
@@ -354,7 +353,7 @@ impl Kind for Codex {
 
     /// The brief set as the session's goal.
     fn briefed(line: String, brief: &str) -> (String, Option<String>) {
-        (line, Some(format!("{GOAL}{}", crate::brief::goal_objective(brief))))
+        (line, Some(goal(brief)))
     }
 
     /// The shell tool. `apply_patch` is handed a `command` too, and is another.
@@ -378,48 +377,68 @@ impl Kind for Codex {
     }
 
     fn recorded_turn(cwd: &str, text: &str, brief: &str) -> Option<Turn> {
-        recorded_turn(cwd, text, brief)
+        if !records(cwd, text, brief) {
+            return None;
+        }
+        let notes: Vec<_> = json_lines(text).filter_map(|v| note(&v)).collect();
+        crate::turn::latest(&notes)
     }
 
     /// The session a stand-in writes for this turn.
     fn stand_in(cwd: &str, brief: &str, open: bool, at: u64) -> String {
         let iso = session::format_iso(at);
         let meta = json!({"cwd": cwd, "id": "factorium"});
-        let mut body = format!("{}\n", json!({"timestamp": iso, "type": "session_meta", "payload": meta}));
-        let pointer = json!({"type": "input_text", "text": crate::brief::brief_pointer(brief)});
-        let said = json!({"type": "message", "role": "user", "content": [pointer]});
-        body += &format!("{}\n", json!({"timestamp": iso, "type": "response_item", "payload": said}));
-        let started = json!({"type": "task_started", "started_at": at, "turn_id": "factorium"});
-        body += &format!("{}\n", json!({"timestamp": iso, "type": "event_msg", "payload": started}));
-        if !open {
-            let usage = json!({"input_tokens": 15, "cached_input_tokens": 7, "output_tokens": 11});
-            let counted = json!({"type": "token_count", "info": {"total_token_usage": usage}});
-            body += &format!("{}\n", json!({"timestamp": iso, "type": "event_msg", "payload": counted}));
-            let done = json!({"type": "task_complete", "completed_at": at, "turn_id": "factorium"});
-            body += &format!("{}\n", json!({"timestamp": iso, "type": "event_msg", "payload": done}));
-        }
-        body
+        let body = format!("{}\n", json!({"timestamp": iso, "type": "session_meta", "payload": meta}));
+        body + &stand_in_turn(&goal(brief), open, at)
     }
 
     const SPENT: Option<super::ReadSpent> = Some(spent);
 
-    fn prompted(_text: &str, _said: &str, _since: u64) -> Option<bool> {
-        None
+    fn prompted(handed: &super::Handed, text: &str, said: &str, since: u64) -> Option<bool> {
+        Some(
+            records(&handed.cwd, text, &handed.brief)
+                && json_lines(text).any(|v| {
+                    user_message(&v).is_some_and(|words| words == [said])
+                        && v["timestamp"].as_str().and_then(session::parse_iso).is_some_and(|at| at >= since)
+                }),
+        )
     }
 
-    fn took(_cwd: &str, _said: &str, _at: u64) -> Option<String> {
-        None
+    fn took(_cwd: &str, said: &str, at: u64) -> Option<String> {
+        Some(stand_in_turn(said, false, at))
     }
 }
 
-/// The tokens a session file spent: its last `token_count` event's total
-/// usage, whose input counts the cached input.
+fn stand_in_turn(said: &str, open: bool, at: u64) -> String {
+    let iso = session::format_iso(at);
+    let started = json!({"type": "task_started", "started_at": at, "turn_id": "factorium"});
+    let mut body = format!("{}\n", json!({"timestamp": iso, "type": "event_msg", "payload": started}));
+    let input = json!({"type": "input_text", "text": said});
+    let message = json!({"type": "message", "role": "user", "content": [input]});
+    body += &format!("{}\n", json!({"timestamp": iso, "type": "response_item", "payload": message}));
+    if !open {
+        let usage = json!({"input_tokens": 15, "cached_input_tokens": 7, "output_tokens": 11});
+        let counted = json!({"type": "token_count", "info": {"total_token_usage": usage}});
+        body += &format!("{}\n", json!({"timestamp": iso, "type": "event_msg", "payload": counted}));
+        let done = json!({"type": "task_complete", "completed_at": at, "turn_id": "factorium"});
+        body += &format!("{}\n", json!({"timestamp": iso, "type": "event_msg", "payload": done}));
+    }
+    body
+}
+
+/// Both records carry cumulative thread totals. Input includes cached
+/// tokens and output includes reasoning, so take the last total once.
 fn spent(text: &str) -> (u64, u64) {
-    let total = json_lines(text)
-        .filter(|v| v["type"] == "event_msg" && v["payload"]["type"] == "token_count")
-        .filter_map(|v| v["payload"]["info"]["total_token_usage"].as_object().cloned())
+    json_lines(text)
+        .filter_map(|v| {
+            let p = &v["payload"];
+            let total = match v["type"].as_str()? {
+                "token_usage_record" => &p["thread_token_usage"],
+                "event_msg" if p["type"] == "token_count" => &p["info"]["total_token_usage"],
+                _ => return None,
+            };
+            Some((total["input_tokens"].as_u64()?, total["output_tokens"].as_u64()?))
+        })
         .last()
-        .unwrap_or_default();
-    let n = |field: &str| total.get(field).and_then(serde_json::Value::as_u64).unwrap_or(0);
-    (n("input_tokens"), n("output_tokens"))
+        .unwrap_or_default()
 }

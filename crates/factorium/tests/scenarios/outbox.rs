@@ -21,8 +21,7 @@ enum Kind {
 const KINDS: [Kind; 4] = [Kind::Red, Kind::Tell, Kind::Restart, Kind::Comment];
 
 /// The kits whose sessions the rules of a message taken, typed again or
-/// missed are run on: Claude Code, whose files say what it took, and Codex,
-/// whose do not.
+/// missed are run on.
 const KITS: [&str; 2] = [CLAUDE, "codex=codex"];
 
 impl Kind {
@@ -355,7 +354,7 @@ async fn a_message_still_queued_past_its_bound_is_missed_and_its_worker_goes_to_
 /// harness's files do not say what it took has it typed again either way.
 #[tokio::test]
 async fn a_queued_message_the_session_took_since_is_submitted_and_one_taken_before_it_is_typed_again() {
-    for (kit, taken) in KITS.into_iter().flat_map(|kit| [(kit, true), (kit, false)]) {
+    for (kit, taken) in KITS.into_iter().chain(["pi=pi"]).flat_map(|kit| [(kit, true), (kit, false)]) {
         let w = World::new();
         let wk = w.working(kit, "t").await;
         let handle = wk["terminal"].as_str().unwrap();
@@ -370,8 +369,32 @@ async fn a_queued_message_the_session_took_since_is_submitted_and_one_taken_befo
         assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "submitted", "{kit} taken: {taken}");
         let again = if taken && says { 0 } else { 1 };
         assert_eq!(w.terminal(handle).sent.len(), typed + again, "{kit} taken: {taken}");
-        assert_eq!(says, kit == CLAUDE, "{kit}: only Claude Code's files say what it took");
+        assert_eq!(says, kit != "pi=pi", "{kit}: Claude Code and Codex record prompts");
     }
+}
+
+/// Codex records the role directory as cwd. Its opening goal identifies the
+/// waiting worker, and the restart is read even when the backend missed it.
+#[tokio::test]
+async fn a_waiting_codex_worker_is_recorded_and_reads_its_restart() {
+    let w = World::new();
+    let wk = w.working("codex=codex", "t").await;
+    let handle = wk["terminal"].as_str().unwrap();
+    let mut run = w.run_of(handle);
+    run.handed.cwd.clone_from(&run.handed.start);
+    run.write(true, (w.app_now() / 1000) as u64);
+    Kind::Restart.prepare(&w, &wk).await;
+    assert_eq!(worker(&w.app).await["status"], "waiting");
+    let key = format!("unrecorded:{}", id(&wk));
+    let doctor = w.app.doctor().await.unwrap();
+    assert!(findings(&doctor).iter().all(|f| f["key"] != key), "{doctor}");
+
+    w.takes_unseen(handle);
+    w.host.programs.backend.terminals.lock().unwrap().get_mut(handle).unwrap().run = Some(run);
+    let reply = Kind::Restart.say(&w, &wk, false).await.unwrap();
+    assert_eq!(reply["resumed"], true, "{reply}");
+    assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "submitted");
+    assert_eq!(worker(&w.app).await["status"], "working");
 }
 
 /// On a backend whose `deliver` answers `queued`, an agy session confirms

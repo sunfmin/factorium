@@ -485,7 +485,7 @@ impl Kind for ClaudeCode {
     const SPENT: Option<super::ReadSpent> = Some(spent);
 
     /// As [`took`] reads it.
-    fn prompted(text: &str, said: &str, since: u64) -> Option<bool> {
+    fn prompted(_handed: &super::Handed, text: &str, said: &str, since: u64) -> Option<bool> {
         Some(took(text, said, since))
     }
 
