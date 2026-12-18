@@ -18,6 +18,8 @@ mod refs;
 /// not over this repo's own tags, so a fetch never drops a tag a cut has made and not yet pushed.
 const VERSION_TAGS: &str = "refs/tags/v*";
 const ORIGIN_TAGS: &str = "refs/remotes/origin/tags/";
+/// The file in a repo's git dir that [`Git::fetch_all`] holds locked as it fetches.
+const FETCH_LOCK: &str = "factorium-fetch.lock";
 
 /// The git program, found once: the binary in the exec path of the `git` on
 /// PATH. On macOS `/usr/bin/git` is a shim that looks Xcode's git up on every
@@ -254,7 +256,12 @@ impl Git {
     /// their tips, in order. Refused, nothing fetched, if origin lacks one.
     /// Origin's version tags come with them, as origin has them, beside this
     /// repo's own ([`Git::version_tags`] makes these origin's).
+    ///
+    /// One fetch of a repo at a time, in any process: another waits for it on
+    /// a lock file in the repo's git dir, since git refuses a fetch whose ref
+    /// another fetch moved as it ran ("cannot lock ref": a tick failed so).
     pub fn fetch_all(&self, branches: &[&str]) -> Result<Vec<String>, String> {
+        let _one = self.fetch_lock()?;
         let refspecs: Vec<String> = (branches.iter().map(|b| format!("+refs/heads/{b}:refs/remotes/origin/{b}")))
             .chain([format!("+{VERSION_TAGS}:{ORIGIN_TAGS}v*")])
             .collect();
@@ -272,6 +279,17 @@ impl Git {
             Ok(_) => {}
         }
         branches.iter().map(|b| self.sha(&format!("refs/remotes/origin/{b}"))).collect()
+    }
+
+    /// [`FETCH_LOCK`] of this repo, held until the answer drops.
+    fn fetch_lock(&self) -> Result<std::fs::File, String> {
+        let dot = self.dir.join(".git");
+        let common = if dot.is_dir() { dot } else { self.dir.join(self.run(&["rev-parse", "--git-common-dir"])?) };
+        let path = common.join(FETCH_LOCK);
+        let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path);
+        let file = file.map_err(|e| format!("{}: {e}", path.display()))?;
+        file.lock().map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(file)
     }
 
     /// The first file under `dir` a commit of `from..to` added, as `(commit, path)`, if one did.
