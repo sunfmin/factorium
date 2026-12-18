@@ -1,0 +1,28 @@
+{
+  "tree": "958a1f2753136d71508e3c920bee4202d7dc2452+d1fba762150c532c",
+  "picker": "codex:01a28729-14c8-75c2-8ff7-378a906b4250:default",
+  "author": "claude-code:add8ecf8-415a-5c79-8e87-1b0636d48821:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/notice/briefing.rs:74:46: replace && with || in valid_key",
+        "why": "An impossible ten-character date would pass receipt validation, and the submission tests reject wrong dates through a separate check.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/notices.rs:61:24: replace > with >= in App::moontractor_submit",
+        "why": "A valid submission padded to exactly 16,384 bytes would be refused, while the size test only sends an oversized request.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/changes.rs:51:9: replace && with || in change",
+        "why": "Ordinary notices would lose their payloads in the change feed, and the new scenarios only check that their keys remain available.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 236
+}
