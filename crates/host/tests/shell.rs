@@ -151,6 +151,9 @@ fn alive_answers_for_live_processes_and_another_user_s_and_not_for_a_reaped_one(
 #[test]
 fn a_program_run_within_a_limit_answers_in_time_or_is_ended_at_it() {
     use std::time::{Duration, Instant};
+    let input = "private".repeat(20000);
+    let echoed = System.run_with_input("cat", &[], Duration::from_secs(5), input.clone()).unwrap();
+    assert_eq!(echoed.out, input);
     let said = System.run_within("sh", &["-c", "echo out; echo err >&2; exit 3"], Duration::from_secs(5)).unwrap();
     assert_eq!((said.ok, said.out.as_str(), said.err.as_str()), (false, "out\n", "err\n"));
     let at = Instant::now();

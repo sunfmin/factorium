@@ -1538,22 +1538,24 @@ fn no_daemon_running_is_doctor_s_first_finding_and_commands_say_so() {
     assert!(!crate::fixture::finding_keys(&doctor).contains(&"daemon:none".to_string()), "{doctor}");
     assert_eq!(issue_add_says(&dir, "b"), "", "a running daemon: no warning");
 
-    // Hung: alive, its lock held, its last tick long ago.
-    let pid = daemon.id().to_string();
-    assert!(Command::new("kill").args(["-STOP", &pid]).status().unwrap().success());
-    std::fs::write(dir.0.join("data/factorium/daemon.tick"), "0").unwrap();
-    let (_, doctor) = run(&dir, &["doctor"]);
-    let said = issue_add_says(&dir, "c");
-    assert!(Command::new("kill").args(["-CONT", &pid]).status().unwrap().success());
-    assert_eq!(first(&doctor)["key"], "daemon:none", "{doctor}");
-    assert!(first(&doctor)["what"].as_str().unwrap().contains("it hangs"), "{doctor}");
-    assert!(said.contains("it hangs"), "{said}");
     let (ok, stopped) = run(&dir, &["stop"]);
     assert!(ok && stopped["pid"] == daemon.id(), "{stopped}");
     ended_in_order(&dir, daemon);
 
+    // Hold the pid lock ourselves with a stale tick. Suspending a daemon
+    // mid-tick can freeze a SQLite writer that doctor and issue add need.
+    let mut pid = std::fs::File::create(dir.0.join("data/factorium/daemon.pid")).unwrap();
+    pid.try_lock().unwrap();
+    write!(pid, "{}", std::process::id()).unwrap();
+    std::fs::write(&tick, "0").unwrap();
+    let (_, doctor) = run(&dir, &["doctor"]);
+    assert_eq!(first(&doctor)["key"], "daemon:none", "{doctor}");
+    assert!(first(&doctor)["what"].as_str().unwrap().contains("it hangs"), "{doctor}");
+    let said = issue_add_says(&dir, "c");
+    assert!(said.contains("it hangs"), "{said}");
+
     // A live pid that holds no lock (a pid reused since): no daemon.
-    std::fs::write(dir.0.join("data/factorium/daemon.pid"), std::process::id().to_string()).unwrap();
+    drop(pid);
     std::fs::write(&tick, now.to_string()).unwrap();
     let (_, doctor) = run(&dir, &["doctor"]);
     assert!(first(&doctor)["what"].as_str().unwrap().contains("does not hold its lock"), "{doctor}");

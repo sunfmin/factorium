@@ -85,5 +85,6 @@ ignore = ["crates/factorium/src/**"]
 "docs/adr/0078-each-run-has-a-tmpdir-of-its-own.md" = "adr"
 "docs/adr/0079-a-dead-waiter-s-command-is-ended-before-its-resource-is-free.md" = "adr"
 "docs/adr/0080-a-cut-only-a-person-can-mend-is-held-for-their-issue.md" = "adr"
+"docs/adr/0081-moon-tractor-submits-a-keyed-notice.md" = "adr"
 "GLOSSARY.md" = "glossary"
 "skills/factorium/SKILL.md" = "skill"

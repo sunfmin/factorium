@@ -132,6 +132,7 @@ impl Caller {
                     HOST_READS.map(|s| format!("`{s}`")).join(", "),
                 ),
             )),
+            ("moontractor", Caller::Watch) => Err(Refusal::new("guarded", "only the owner runs moontractor")),
             ("watch", Caller::Owner) => Err(Refusal::new("guarded", "only the watch runs `factorium watch …`")),
             _ => Ok(()),
         }

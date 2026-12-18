@@ -282,7 +282,12 @@ async fn settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_th
     let w = World::new();
     let all = w.app.settings_set(None, None).await.unwrap();
     let all = all.as_array().unwrap();
-    assert_eq!(all.len(), 45, "every setting is listed, the text ones among them");
+    let briefing = all.iter().find(|s| s["name"] == "moontractor").unwrap();
+    assert_eq!(
+        (&briefing["unit"], &briefing["default"], &briefing["value"]),
+        (&json!("text"), &json!("off"), &json!("off"))
+    );
+    assert_eq!(all.len(), 46, "every setting is listed, the text ones among them");
     let unsaid: Vec<_> = all.iter().filter(|s| s["what"].as_str().is_none_or(str::is_empty)).collect();
     assert!(unsaid.is_empty(), "every setting says what it bounds: {unsaid:?}");
     let held = all.iter().find(|s| s["name"] == "held_for").unwrap();

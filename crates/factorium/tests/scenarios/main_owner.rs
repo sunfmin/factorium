@@ -30,6 +30,7 @@ mod feishu_follows;
 mod goal;
 mod inbox;
 mod issue;
+mod moontractor;
 mod needs;
 mod not_before;
 mod notices;

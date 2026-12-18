@@ -1,0 +1,9 @@
+{
+  "tree": "300ad5ea6d99e68a4deeb7fd9492e22ac96bc307+d1fba762150c532c",
+  "lines": 227,
+  "serves": "factorium#993",
+  "considered": "Reused NoticeLog, Queued, the existing keyed sender, card helpers, owner chat and bounded process runner. QueueNotices silently skips known keys, so the briefing decision checks payload equality and card coverage atomically.",
+  "reviewer": "grok:01a2870c-a1a0-7ad3-98f5-abc68f42dfbd:grok-4.7-build",
+  "author": "codex:4b0dcdf5-37d6-576c-8a68-d9dc4cfe048e:default",
+  "as_is": "The added lines are the briefing payload and its limits, one idempotent queue decision, the opt-in setting, the owner command, private stdin delivery, key-only change records, and the covered-item skip, each already a single use of the notice log, card helpers, and process spawn."
+}

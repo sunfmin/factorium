@@ -99,11 +99,10 @@ Each command's `--help` says how it works; the ADRs say why.
 - **Episode**: one condition doctor finds, while it stands.
 - **Round**: a brief, an hour (`round_bound`), and the watch's report on
   one episode.
-- **Notice**: what factorium sends the owner on Feishu: an ask (an issue
-  waiting for him), a human item (his part of a watch report), a part
-  of the daily digest of Decided records, an inbox card or a look, a goal
-  done or not moving, a tell, a reply, or a tap's answer; each sent once
-  by its key
+- **Notice**: what reaches the owner on Feishu. An ask (an issue waiting
+  for him), a watch report's human item, a Decided digest part, an inbox
+  card or look, a goal done or stuck, a Moon Tractor briefing, a tell,
+  a reply or a tap's answer goes once by key
   ([ADR 0046](docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md)).
   The owner answers it there, by its buttons or a reply quoting it, each
   answer applied once as his command
