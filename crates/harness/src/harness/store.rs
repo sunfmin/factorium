@@ -183,7 +183,7 @@ fn fact<K: Kind>(path: &Path, cwd: &str, brief: &str) -> Option<seen::Fact> {
 fn prompted<K: Kind>(root: &Path, h: &Handed, said: &str, since: u64) -> Option<bool> {
     let (cwd, brief) = (h.cwd.as_str(), h.brief.as_str());
     // A harness whose files do not say it answers so for any file.
-    K::prompted("", said, since)?;
+    K::prompted(h, "", said, since)?;
     // Only a file written since then can hold it: the rest go unread.
     let since_then = |f: &&PathBuf| {
         let modified = std::fs::metadata(f).and_then(|m| m.modified()).ok();
@@ -192,7 +192,7 @@ fn prompted<K: Kind>(root: &Path, h: &Handed, said: &str, since: u64) -> Option<
     let files = sessions::<K>(root, h);
     let mut texts =
         files.iter().filter(since_then).filter_map(|f| read(f)).filter(|text| K::could_record(cwd, text, brief));
-    Some(texts.any(|text| K::prompted(&text, said, since) == Some(true)))
+    Some(texts.any(|text| K::prompted(h, &text, said, since) == Some(true)))
 }
 
 fn spent<K: Kind>(root: &Path, h: &Handed) -> Option<(u64, u64)> {

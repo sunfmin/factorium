@@ -97,9 +97,9 @@ trait Kind {
     /// The tokens a session file's `text` says its session spent, as (given,
     /// written), the given counting cached ones. `None`: its files do not say.
     const SPENT: Option<ReadSpent>;
-    /// Whether the session file `text` took `said` as a prompt at or after
+    /// Whether `text` records `handed` taking `said` as a prompt at or after
     /// `since` (epoch seconds). `None`: its session files do not say.
-    fn prompted(text: &str, said: &str, since: u64) -> Option<bool>;
+    fn prompted(handed: &Handed, text: &str, said: &str, since: u64) -> Option<bool>;
     /// The lines a stand-in session in `cwd` adds to its file once it took
     /// `said` as its user's prompt at `at` (epoch seconds), in a turn that
     /// ended then: what `prompted` reads as taken. `None`: its session files

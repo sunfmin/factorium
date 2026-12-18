@@ -153,22 +153,63 @@ fn a_codex_session_handed_the_brief_as_its_goal_is_the_worktree_s() {
     };
     let typed = codex.launch(&start).unwrap().typed.unwrap();
     let objective = typed.strip_prefix("/goal ").unwrap();
-    let at = |seconds| format!("2027-01-15T08:00:{seconds:02}Z");
-    let session = jsonl(&[
-        json!({"timestamp": at(0), "type": "session_meta", "payload": {"cwd": "/start", "id": "t"}}),
-        json!({"timestamp": at(0), "type": "event_msg",
-               "payload": {"type": "thread_goal_updated", "goal": {"objective": objective}}}),
-        json!({"timestamp": at(1), "type": "event_msg", "payload": {"type": "task_started", "started_at": 1_800_000_001u64}}),
+    let at = 1_790_000_000u64;
+    let user = |text: &str| {
+        json!({"timestamp": "2026-09-21T14:13:20Z", "type": "response_item",
+        "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}})
+    };
+    let mut setup = user("# AGENTS.md instructions for /start");
+    setup["payload"]["content"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type": "input_text", "text": "<environment_context>...</environment_context>"}));
+    let opening = jsonl(&[
+        json!({"type": "session_meta", "payload": {"cwd": "/start"}}),
+        json!({"type": "event_msg", "payload": {"type": "task_started", "started_at": at}}),
+        json!({"type": "response_item", "payload": {"type": "additional_tools", "role": "developer"}}),
+        setup,
     ]);
-    std::fs::create_dir_all(kept.join("sessions/2027")).unwrap();
-    std::fs::write(kept.join("sessions/2027/rollout-t.jsonl"), session).unwrap();
-
-    assert_eq!(codex.turn(&home, &handed("/worktree", brief)), Some(Turn::Open { since: 1_800_000_001 }));
-    assert_eq!(
-        codex.turn(&home, &handed("/worktree", "/briefs/web-1-1")),
-        None,
-        "a brief whose path begins the goal's"
-    );
+    let file = kept.join("sessions/rollout-t.jsonl");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let which = handed("/worktree", brief);
+    let turn = |lines: &[serde_json::Value]| {
+        std::fs::write(&file, format!("{opening}{}", jsonl(lines))).unwrap();
+        codex.turn(&home, &which)
+    };
+    let open = Some(Turn::Open { since: at });
+    let event =
+        json!({"type": "event_msg","payload": {"type": "thread_goal_updated", "goal": {"objective": objective}}});
+    assert_eq!(turn(&[event]), open);
+    let prefix = handed("/worktree", "/briefs/web-1-1");
+    assert_eq!(codex.turn(&home, &prefix), None);
+    let quoted = json!({"type": "event_msg", "payload": {"type": "thread_goal_updated",
+        "goal": {"objective": format!("quoted: {objective}")}}});
+    assert_eq!(turn(&[quoted]), None);
+    assert_eq!(turn(&[json!({"type":"event_msg", "payload":{"type":"user_message","message":typed}})]), open);
+    let (pointer, _) = objective.split_once(" Mark this goal").unwrap();
+    assert_eq!(turn(&[user(pointer)]), open);
+    let ended = json!({"type": "event_msg", "payload": {"type": "task_complete", "completed_at": at + 5}});
+    let tool = json!({"type": "response_item", "payload": {"type": "function_call_output", "output": typed}});
+    for other in [
+        tool,
+        ended.clone(),
+        user("another task"),
+        user(&format!("quoted: {typed}")),
+        user(&typed.replace(brief, "/other")),
+    ] {
+        assert_eq!(turn(&[other, user(&typed)]), None);
+    }
+    assert_eq!(turn(&[user(&format!("{typed} extra"))]), None);
+    let restart = "factorium (the watch): continue";
+    let mut lines = vec![user(&typed), user(restart)];
+    assert_eq!(turn(&[user("# AGENTS.md instructions"), user("<environment_context>"), user(&typed)]), open);
+    assert_eq!(turn(&lines), open);
+    assert_eq!(codex.turn(&home, &prefix), None);
+    assert_eq!(codex.prompted(&home, &prefix, restart, at), Some(false));
+    assert_eq!(codex.prompted(&home, &which, restart, at), Some(true));
+    assert_eq!(codex.prompted(&home, &which, restart, at + 1), Some(false));
+    lines.push(ended);
+    assert_eq!(turn(&lines), Some(Turn::Closed { since: at + 5, started: Some(at) }));
     let _ = std::fs::remove_dir_all(&kept);
 }
 
@@ -291,7 +332,7 @@ fn written(root: &std::path::Path) -> std::path::PathBuf {
 /// What a session spent, read as each harness writes it (shapes taken from
 /// real session files on this host): Claude Code writes a line per part of
 /// a message, each with the whole message's usage, so a message counts
-/// once; Codex's `token_count` events carry running totals, so the last
+/// once; Codex's events and usage records carry running totals, so the last
 /// counts; pi's assistant messages each carry their own; so do agy's answers, cache
 /// reads beside input.
 #[test]
@@ -320,6 +361,18 @@ fn a_session_s_tokens_are_read_as_its_harness_writes_them() {
                     {"input_tokens": 30000, "cached_input_tokens": 20000, "output_tokens": 40}}}}),
             ],
             (30000, 40),
+        ),
+        (
+            "codex",
+            [
+                json!({"type": "token_usage_record", "payload": {"thread_token_usage":
+                    {"input_tokens": 15, "output_tokens": 11}}}),
+                json!({"type": "token_usage_record", "payload": {"usage": {"input_tokens": 6, "output_tokens": 2},
+                    "thread_token_usage": {"input_tokens": 21, "cached_input_tokens": 10, "output_tokens": 13,
+                        "reasoning_output_tokens": 3, "total_tokens": 34}}}),
+                json!({"type": "event_msg", "payload": {"type": "token_count", "info": null}}),
+            ],
+            (21, 13),
         ),
         (
             "pi",
