@@ -1,0 +1,16 @@
+{
+  "tree": "26fdf333dbdcb29ceb248ee48cf815f8d27f8bd7+d1fba762150c532c",
+  "picker": "codex:01a28667-bd32-7021-8605-093fbe783af7:default",
+  "author": "claude-code:9cacf287-18c6-5844-87d3-01d51f4d0327:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/heavy/seen.rs:52:9: replace Seen<'_>::resources with ()",
+        "why": "The new doctor test checks the resource list, so the loss of resource findings could go unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 16
+}

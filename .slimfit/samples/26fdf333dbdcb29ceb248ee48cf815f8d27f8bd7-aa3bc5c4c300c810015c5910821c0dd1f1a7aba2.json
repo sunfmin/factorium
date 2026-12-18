@@ -1,0 +1,39 @@
+{
+  "tip": "26fdf333dbdcb29ceb248ee48cf815f8d27f8bd7",
+  "from": "aa3bc5c4c300c810015c5910821c0dd1f1a7aba2",
+  "pool": 5,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/owner.rs:122:9: replace App::workers -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:119:9: replace App::operator_view -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "8:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:271:9: replace App::heavy_depth -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:737:9: replace Queue::resources -> Vec<Resource> with vec![]",
+        "outcome": "killed",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:737:9: replace Queue::resources -> Vec<Resource> with vec![Default::default()]",
+        "outcome": "unviable",
+        "at": "7:9"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
