@@ -30,7 +30,6 @@ mod lock;
 mod moved;
 mod needs;
 mod notices;
-mod outage;
 mod owner;
 mod owner_chat;
 mod pick;
@@ -42,7 +41,6 @@ mod swap;
 mod tmp;
 mod told;
 mod upgrade;
-mod waiting;
 mod watch;
 mod work;
 mod workdir;
@@ -89,9 +87,7 @@ impl Refusal {
     pub fn new(code: &str, message: impl Into<String>) -> Refusal {
         Refusal { code: code.into(), message: message.into() }
     }
-}
 
-impl Refusal {
     /// Whether the store itself failed, or what it holds does not read: no one checkout's error.
     fn of_store(&self) -> bool {
         matches!(self.code.as_str(), "store" | "bad_state" | "bad_row")

@@ -22,11 +22,14 @@ struct Handoff {
     link: PathBuf,
 }
 
-/// The version of a binary placed as `<version>/bin/<name>`: in Homebrew's
-/// keg, or kept.
-fn version_of(binary: &Path) -> String {
-    let v = binary.parent().and_then(Path::parent).and_then(Path::file_name);
-    v.map(|v| v.to_string_lossy().into_owned()).unwrap_or_default()
+/// The keg or formula directory of a binary placed as `<dir>/bin/<name>`.
+pub(crate) fn keg_of(binary: &Path) -> Option<&Path> {
+    binary.parent()?.parent()
+}
+
+/// The version (or formula) directory name of a binary placed as `<name>/bin/<bin>`.
+pub(crate) fn version_of(binary: &Path) -> String {
+    keg_of(binary).and_then(Path::file_name).map(|v| v.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 impl crate::App {
@@ -182,10 +185,13 @@ impl crate::App {
     /// refused one is linked back to the keg the daemon runs,
     /// so every `factorium` on PATH runs what reads the store.
     pub(crate) async fn note_refusal(&self) -> crate::Answer<()> {
-        let Some(mut swap) = self.memory.lock().unwrap().refusal.take() else { return Ok(()) };
-        let me = self.memory.lock().unwrap().running.clone().map(|(me, _)| me);
+        let (mut swap, me) = {
+            let mut m = self.memory.lock().unwrap();
+            let Some(swap) = m.refusal.take() else { return Ok(()) };
+            (swap, m.running.as_ref().map(|(me, _)| me.clone()))
+        };
         let runs = me.as_deref().map(version_of).unwrap_or_default();
-        let keg = me.filter(|me| !self.is_kept(me)).and_then(|me| me.parent()?.parent().map(Path::to_path_buf));
+        let keg = me.filter(|me| !self.is_kept(me)).and_then(|me| keg_of(&me).map(Path::to_path_buf));
         if let (Some(r), Some(keg)) = (swap.refused.as_mut(), keg) {
             let host = self.host.clone();
             let back = tokio::task::spawn_blocking(move || host.brew().link_back(&keg)).await;
@@ -218,20 +224,20 @@ impl crate::App {
     /// before any went well, `tick_failures_max` of them, go back to the kept
     /// binary: read from no database, which this binary may not read.
     pub(crate) async fn proving(&self, error: Option<&str>) {
-        let Some((me, link)) = self.memory.lock().unwrap().running.clone() else { return };
-        let failed = {
+        let ((me, link), failed) = {
             let mut m = self.memory.lock().unwrap();
+            let Some(running) = m.running.clone() else { return };
             if m.proven {
                 return;
             }
             m.proven = error.is_none();
             m.failed += u64::from(!m.proven);
-            m.failed
+            (running, m.failed)
         };
         let Some(error) = error else {
             let _ = self.keep(&me).inspect_err(|e| eprintln!("keep {}: {e}", me.display()));
             if !self.is_kept(&me) {
-                self.prune(me.parent().and_then(Path::parent).map(Path::to_path_buf)).await;
+                self.prune(keg_of(&me).map(Path::to_path_buf)).await;
             }
             // The kept binary runs only as a rollback execs it, handed the rollback to record.
             let rolled_back = self.is_kept(&me).then(|| self.handoff().map(|h| h.rolled_back)).flatten();

@@ -11,7 +11,6 @@ use factorium_domain::heavy::Asker;
 use factorium_domain::issue::Author;
 use factorium_domain::tmp::{self, Leftovers, RecordLeft, Run, TITLE, tmp_id};
 use factorium_domain::tracker;
-use factorium_domain::watch::Found;
 use factorium_host::Host;
 use factorium_host::tmp::{Before, Since};
 
@@ -109,12 +108,6 @@ impl App {
              leaves nothing new in {dir}: factorium files no comment here after it.\n"
         );
         self.issue_add(c, TITLE, &body, false, &[]).await.map(drop)
-    }
-
-    /// Doctor's findings of what runs left ([`Leftovers::findings`]).
-    pub(crate) async fn tmp_findings(&self, f: &mut Vec<Found>) -> Answer<()> {
-        self.state::<tmp::TmpLeftovers>(tmp_id()).await?.findings(self.now(), f);
-        Ok(())
     }
 
     /// What runs left, as recorded.

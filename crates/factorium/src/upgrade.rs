@@ -93,7 +93,8 @@ impl App {
     /// the daemon noted them at start, asking brew nothing more.
     fn own_formula(&self) -> Option<(String, std::path::PathBuf)> {
         let link = self.memory.lock().unwrap().running.clone()?.1;
-        Some((link.parent()?.parent()?.file_name()?.to_string_lossy().into_owned(), link))
+        let name = crate::swap::version_of(&link);
+        (!name.is_empty()).then_some((name, link))
     }
 
     /// Whether a checkout here cuts `formula`: its base, as last fetched,
