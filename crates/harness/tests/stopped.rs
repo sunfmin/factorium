@@ -84,7 +84,8 @@ fn agy_s_third_party_quota_is_its_claude_and_gpt_window_s_limit() {
 /// account used up, until the time its "continue automatically at" option
 /// names on the host's clock; wrapped as well. Without that option, used up
 /// with no time; with only one of its two lines, or both only quoted in
-/// prose (a watch's report, seen 2026-12-18), no limit at all.
+/// prose (a watch's report, seen 2026-12-18), or rows with no number, no
+/// limit at all.
 #[test]
 fn claude_code_s_usage_limit_dialog_is_its_account_used_up_until_its_reset() {
     let claude = Harness::read("claude-code").unwrap();
@@ -108,6 +109,8 @@ fn claude_code_s_usage_limit_dialog_is_its_account_used_up_until_its_reset() {
         "  and \"Switch to usage credits\" must be on screen",
     ]);
     assert_eq!(claude.stopped(&quoted), None, "only quoted");
+    let unnumbered = screen(&["  . Stop and wait for limit to reset", "  . Switch to usage credits"]);
+    assert_eq!(claude.stopped(&unnumbered), None, "unnumbered");
     assert_eq!(Harness::read("codex").unwrap().stopped(&dialog), None, "not codex's");
 }
 
