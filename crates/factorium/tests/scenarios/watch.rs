@@ -717,6 +717,12 @@ async fn a_watch_that_takes_no_round_past_the_unheard_bound_is_started_again_and
     let second = t["watch"].as_str().unwrap().to_string();
     assert_ne!(second, first, "a fresh session: {t}");
     assert!(w.terminal(&first).closed, "the one that took no round is closed");
+    // The fresh one, its round unheard past the bound but itself younger,
+    // keeps its session while its first turn runs.
+    w.watch_session(true);
+    w.advance(5);
+    let t = w.tick().await.watch.unwrap();
+    assert_eq!((t["round"].clone(), t["watch"].as_str()), (json!(null), Some(second.as_str())), "kept: {t}");
     w.watch_session(false);
     w.advance(5);
     assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 2, "it takes its round");
