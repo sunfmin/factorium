@@ -676,8 +676,6 @@ async fn a_watch_whose_harness_fell_back_to_its_shell_is_started_again_and_takes
     w.advance(5);
     let t = w.tick().await.watch.unwrap();
     let second = t["watch"].as_str().unwrap().to_string();
-    eprintln!("DEBUG now={} next={}", w.app_now(), w.app.watch_next().await.unwrap());
-    eprintln!("DEBUG doctor={}", w.app.doctor().await.unwrap()["watch"]);
     assert_ne!(second, first, "a fresh session: {t}");
     assert!(w.terminal(&first).closed, "the fallen one is closed");
     w.watch_session(false);

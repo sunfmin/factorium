@@ -181,7 +181,7 @@ impl App {
         let not_running = (w.down.as_ref())
             .map(|d| format!("the watch is not running since {}: {}", factorium_domain::when::utc(d.since), d.why));
         // When the last round was: a watch that takes none shows it here first.
-        let last_round = (w.last_round.as_ref())
+        let last_round = (w.round.as_ref().or(w.last_round.as_ref()))
             .map(|r| json!({ "n": r.n, "episode": r.episode, "at": r.at, "utc": factorium_domain::when::utc(r.at), "ended": r.ended }));
         view["watch"] = json!({
             "terminal": w.terminal, "round": w.round, "last_round": last_round, "episodes": w.episodes.len(),

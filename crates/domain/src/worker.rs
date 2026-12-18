@@ -647,11 +647,10 @@ on_worker!(AskFinish, "worker.finish", Because, |s, p, now| {
     if p.why.trim().is_empty() {
         return no("no_evidence", "say what you did and how you verified it: it closes your issue");
     }
-    if s.status == Status::Waiting && !hands_in(s) {
-        return no("waiting", DONE_WHILE_WAITING);
-    }
-    if !hands_in(s) {
-        return no("not_working", "only a working worker finishes");
+    match s.status {
+        _ if hands_in(s) => {}
+        Status::Waiting => return no("waiting", DONE_WHILE_WAITING),
+        _ => return no("not_working", "only a working worker finishes"),
     }
     all_seen(s)?;
     Ok(vec![WorkerEvent::FinishAsked { evidence: p.why.clone(), at: now.0 }])

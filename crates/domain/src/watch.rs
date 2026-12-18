@@ -139,8 +139,7 @@ pub struct Watch {
     pub episodes: BTreeMap<String, Episode>,
     /// The round running now.
     pub round: Option<Round>,
-    /// The latest round started, running or ended; `None`: none since this
-    /// was kept.
+    /// The latest round that ended; `None`: none since this was kept.
     pub last_round: Option<Round>,
     pub rounds: u64,
     /// The latest reports, newest last.
@@ -267,11 +266,13 @@ pub enum WatchEvent {
     },
 }
 
-/// The running round ended at `at` (ms), as the last round records it.
-fn ended(s: &mut Watch, at: i64) {
-    if let Some(last) = s.last_round.as_mut().filter(|l| s.round.as_ref().is_some_and(|r| r.n == l.n)) {
-        last.ended = Some(at);
-    }
+/// The running round ended at `at` (ms): it is the last round now.
+/// Answers its episode; `None`: none ran.
+fn end_round(s: &mut Watch, at: i64) -> Option<String> {
+    let r = s.round.take()?;
+    let episode = r.episode.clone();
+    s.last_round = Some(Round { ended: Some(at), ..r });
+    Some(episode)
 }
 
 /// `v` with `item` last, holding the last [`KEPT`] only.
@@ -329,12 +330,10 @@ impl Aggregate for Watches {
                 }
                 s.rounds = n;
                 s.round = Some(Round { n, episode, at, ended: None });
-                s.last_round = s.round.clone();
             }
             WatchEvent::RoundEnded { .. } => {
-                ended(s, s.last_look);
-                if let Some(r) = s.round.take()
-                    && let Some(e) = s.episodes.get_mut(&r.episode)
+                if let Some(episode) = end_round(s, s.last_look)
+                    && let Some(e) = s.episodes.get_mut(&episode)
                 {
                     e.ended = Some(RoundEnd { at: s.last_look, report: None });
                 }
@@ -344,8 +343,7 @@ impl Aggregate for Watches {
             WatchEvent::HumanSeen { round } => s.seen = round,
             WatchEvent::DecidedRead { at } => s.decided_read = at,
             WatchEvent::Reported(r) => {
-                ended(s, r.at);
-                s.round = None;
+                end_round(s, r.at);
                 if let Some(e) = s.episodes.get_mut(&r.episode) {
                     e.ended = Some(RoundEnd { at: r.at, report: Some(r.text.clone()) });
                 }
