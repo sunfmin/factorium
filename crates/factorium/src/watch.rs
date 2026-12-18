@@ -4,7 +4,9 @@
 use factorium_domain::health::{Sight, UP_BOUND_MS};
 use factorium_domain::outbox::Sender;
 use factorium_domain::settings::{Setting, Settings, Time};
-use factorium_domain::watch::{self, FileReport, Filed, Look, LookNow, Running, StartWatch, Watches, watch_id};
+use factorium_domain::watch::{
+    self, FileReport, Filed, Look, LookNow, Running, StartWatch, UNHEARD_BOUND_MS, Watches, watch_id,
+};
 use factum::Value;
 use serde_json::json;
 
@@ -17,17 +19,26 @@ impl App {
     /// answers its terminal, or `None` when it cannot run. One whose harness
     /// is not up `UP_BOUND_MS` after its start (a reboot reopened its
     /// terminal at a shell, its program exited) is closed for a fresh one,
-    /// as nothing typed reaches it and no round of its own would come.
-    pub(crate) async fn ensure_watch(&self, before: &watch::Watch, backend: &str) -> Answer<Option<String>> {
+    /// as nothing typed reaches it and no round of its own would come. So
+    /// is one older than [`UNHEARD_BOUND_MS`] that let a round be due that
+    /// long with none started: whatever keeps it from taking one (a screen
+    /// read as at its limit, a turn that does not end), a fresh session
+    /// takes it.
+    pub(crate) async fn ensure_watch(&self, before: &watch::Watch, settings: &Settings) -> Answer<Option<String>> {
         if let Some(s) = self.watch_session(before) {
             let sight = self.see(&s, None);
-            let fell = matches!(sight, Some(Sight::Down(_))) && self.now() - before.started_at > UP_BOUND_MS;
+            let now = self.now();
+            let fell = matches!(sight, Some(Sight::Down(_))) && now - before.started_at > UP_BOUND_MS;
+            let (again, rounds_max) = (settings.ms(Time::RoundAgain), settings.get(Setting::RoundsMax) as u32);
+            let unheard = (before.unheard_since(again, rounds_max))
+                .is_some_and(|t| now - t > UNHEARD_BOUND_MS && now - before.started_at > UNHEARD_BOUND_MS);
             match sight {
                 Some(Sight::Gone) => {}
                 // Briefed with rules this binary does not hold: between
                 // rounds, never in one, it is closed for a fresh session.
                 Some(_)
                     if !fell
+                        && !unheard
                         && (before.round.is_some() || before.rules.as_deref() == Some(&self.watch_rules_hash())) =>
                 {
                     return Ok(Some(s.terminal().into()));
@@ -37,6 +48,7 @@ impl App {
                 None => return Ok(None),
             }
         }
+        let backend = settings.backend();
         let pick = match self.pick("", &Default::default()).await {
             Ok(pick) => pick,
             Err(r) if r.code == "no_harness" => return Ok(None),
@@ -75,7 +87,7 @@ impl App {
             return Ok(None);
         }
         let before = self.state::<Watches>(watch_id()).await?;
-        let terminal = self.ensure_watch(&before, settings.backend()).await?;
+        let terminal = self.ensure_watch(&before, settings).await?;
         let started = self.state::<Watches>(watch_id()).await?;
         let session = match (&terminal, self.watch_session(&started)) {
             (Some(_), Some(s)) => {

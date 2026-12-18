@@ -685,3 +685,39 @@ async fn a_watch_whose_harness_fell_back_to_its_shell_is_started_again_and_takes
     assert!(round.contains("round 1") && round.contains("which API version?"), "the round reaches it: {round}");
     assert_eq!(w.app.doctor().await.unwrap()["watch"]["not_running"], json!(null), "it runs");
 }
+
+/// Seen 2026-12-18: the watch's screen read as at its limit (its report
+/// quoted the limit dialog) from then on: never ready, it took no round for
+/// two hours with 28 findings open. Whatever keeps it from one, here a turn
+/// that never ends, a round
+/// due `UNHEARD_BOUND_MS` with none started, its session older than that, gets the
+/// watch a fresh session, which takes its round; doctor says when the last
+/// round was.
+#[tokio::test]
+async fn a_watch_that_takes_no_round_past_the_unheard_bound_is_started_again_and_takes_it() {
+    let w = World::new();
+    escalated(&w).await;
+    w.advance(5);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 1);
+    w.app.watch_report("Asked the owner.", None).await.unwrap();
+    let first = watch_terminal(&w);
+    w.watch_session(true);
+    let last = w.app.doctor().await.unwrap()["watch"]["last_round"].clone();
+    assert_eq!((last["n"].clone(), last["ended"].is_i64()), (json!(1), true), "{last}");
+
+    // Its finding still stands: due again `round_again` (30 min) on, and
+    // no round taken; a look every 5 min, the bound only past 30 min more.
+    for _ in 0..12 {
+        w.advance(5);
+        let t = w.tick().await.watch.unwrap();
+        assert_eq!((t["round"].clone(), t["watch"].as_str()), (json!(null), Some(first.as_str())), "within: {t}");
+    }
+    w.advance(5);
+    let t = w.tick().await.watch.unwrap();
+    let second = t["watch"].as_str().unwrap().to_string();
+    assert_ne!(second, first, "a fresh session: {t}");
+    assert!(w.terminal(&first).closed, "the one that took no round is closed");
+    w.watch_session(false);
+    w.advance(5);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 2, "it takes its round");
+}

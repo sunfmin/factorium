@@ -146,6 +146,11 @@ pub struct Worker {
     /// ([`NoteDoneRefused`]): a finding of its own, so the watch hears at
     /// once. Cleared when its status changes.
     pub done_refused: Option<i64>,
+    /// Its wait for the watch is one an observation of its session decided
+    /// (hung, silent, hot, its harness stopped or not up): what its own
+    /// `done` disproves, so its done ends it ([`hands_in`]). Cleared when
+    /// its status changes.
+    pub observed: bool,
     /// The comments for it that it is not known to have seen, oldest first:
     /// it hands in only once there is none.
     pub owed: Vec<Owed>,
@@ -370,6 +375,11 @@ pub enum WorkerEvent {
     WorkerWaits {
         why: String,
         at: i64,
+        /// An observation of its session decided it ([`Worker::observed`]);
+        /// `false`: it escalated, its landing was red twice, or a word did
+        /// not reach it.
+        #[serde(default)]
+        observed: bool,
     },
     WorkerResumed {
         at: i64,
@@ -481,7 +491,7 @@ impl WorkerEvent {
             WorkerEvent::FinishAsked { evidence, at } => (Status::Finishing, Some(evidence.clone()), *at),
             WorkerEvent::LandingRed { why, at, .. } => (Status::Working, Some(why.clone()), *at),
             WorkerEvent::WorkerLanded { at, .. } => (Status::Ended, Some("landed".into()), *at),
-            WorkerEvent::WorkerWaits { why, at } => (Status::Waiting, Some(why.clone()), *at),
+            WorkerEvent::WorkerWaits { why, at, .. } => (Status::Waiting, Some(why.clone()), *at),
             WorkerEvent::WorkerResumed { at } => (Status::Working, None, *at),
             WorkerEvent::WorkerEnded { why, at } => (Status::Ended, Some(why.clone()), *at),
             WorkerEvent::WorkerLimited(l) => (
@@ -504,7 +514,7 @@ impl Aggregate for Workers {
 
     fn evolve(s: &mut Worker, event: WorkerEvent) {
         if let Some(Standing { status, why, since }) = event.standing() {
-            (s.status, s.why, s.since, s.done_refused) = (status, why, since, None);
+            (s.status, s.why, s.since, s.done_refused, s.observed) = (status, why, since, None, false);
             // A change of status ends a declared wait or a limit. Only
             // Unpark ends a park behind the issue's waits.
             s.wait = s.wait.changed(status, None);
@@ -520,7 +530,7 @@ impl Aggregate for Workers {
                 }
             }
             WorkerEvent::WorkerLanded { commit, .. } => s.landed = Some(commit),
-            WorkerEvent::WorkerWaits { .. } => (s.over_since, s.quiet) = (None, None),
+            WorkerEvent::WorkerWaits { observed, .. } => (s.over_since, s.quiet, s.observed) = (None, None, observed),
             WorkerEvent::WorkerResumed { .. } => (s.reds, s.red_tip, s.moved_reds, s.quiet) = (0, None, 0, None),
             WorkerEvent::WorkerParked | WorkerEvent::ParkedBehind { .. } => {
                 s.wait = Waiting::at(s.status, s.wait.declared().cloned(), true);
@@ -585,12 +595,25 @@ macro_rules! on_worker {
     };
 }
 
+/// Whether it may hand in (`done`, with a landing or without): working,
+/// or waiting on what its handing in disproves: a wait an observation of
+/// its session decided ([`Worker::observed`]), or its engine's limit. A
+/// wait about its work (it escalated, red twice), or one parked behind
+/// its issue's blockers, is the watch's to end.
+pub fn hands_in(s: &Worker) -> bool {
+    match s.status {
+        Status::Working => true,
+        Status::Waiting => (s.observed && s.wait == Waiting::Watch) || matches!(s.wait, Waiting::Limited { .. }),
+        _ => false,
+    }
+}
+
 /// Why `worker done` is refused while its worker waits for the watch, and
 /// what the worker does then: what the refusal says and help names.
-pub const DONE_WHILE_WAITING: &str = "you wait for the watch (you escalated, or factorium sent you to it), \
-    so done is refused until the watch sets you working. The watch is told you ran done, as a round of \
-    its own: stop here, it answers in this terminal, and then you run done again. To tell it more, \
-    `factorium worker escalate \"<what>\"`";
+pub const DONE_WHILE_WAITING: &str = "you wait for the watch (you escalated, or your landing was red twice, \
+    or a word for you did not reach you), so done is refused until the watch sets you working. The watch \
+    is told you ran done, as a round of its own: stop here, it answers in this terminal, and then you run \
+    done again. To tell it more, `factorium worker escalate \"<what>\"`";
 
 /// Refused while it is owed a comment: decided with the hand-in itself, so
 /// no comment is owed between the two.
@@ -601,16 +624,16 @@ fn all_seen(s: &Worker) -> Result<(), Rejection> {
 on_worker!(AskLanding, "worker.done", Of, |s, p, now| {
     live(s)?;
     match s.status {
-        Status::Working => {
+        Status::Landing => Ok(Vec::new()),
+        _ if hands_in(s) => {
             all_seen(s)?;
             Ok(vec![WorkerEvent::LandingAsked { at: now.0 }])
         }
-        Status::Landing => Ok(Vec::new()),
         _ => no("waiting", DONE_WHILE_WAITING),
     }
 });
 
-// It ran done while it waited for the watch: kept, so the watch's next
+// It ran done while it waited for the watch, refused: kept, so the watch's next
 // look has it as a finding of its own.
 on_worker!(NoteDoneRefused, "worker.done_refused", Of, |s, p, now| {
     live(s)?;
@@ -624,8 +647,10 @@ on_worker!(AskFinish, "worker.finish", Because, |s, p, now| {
     if p.why.trim().is_empty() {
         return no("no_evidence", "say what you did and how you verified it: it closes your issue");
     }
-    if s.status != Status::Working {
-        return no("not_working", "only a working worker finishes");
+    match s.status {
+        _ if hands_in(s) => {}
+        Status::Waiting => return no("waiting", DONE_WHILE_WAITING),
+        _ => return no("not_working", "only a working worker finishes"),
     }
     all_seen(s)?;
     Ok(vec![WorkerEvent::FinishAsked { evidence: p.why.clone(), at: now.0 }])
@@ -724,7 +749,8 @@ on_worker!(RedLanding, "worker.red", Red, |s, p, now| {
     let mut events =
         vec![WorkerEvent::LandingRed { why: p.why.clone(), at: now.0, tip: p.tip.clone(), moved, kind, files }];
     if !moved && s.reds + 1 >= 2 {
-        events.push(WorkerEvent::WorkerWaits { why: format!("red twice in a row: {}", p.why), at: now.0 });
+        let why = format!("red twice in a row: {}", p.why);
+        events.push(WorkerEvent::WorkerWaits { why, at: now.0, observed: false });
     }
     Ok(events)
 });
@@ -743,7 +769,7 @@ on_worker!(GreenLanding, "worker.landed", Land, |s, p, now| {
 // The worker waits for the watch: it escalated, or it failed.
 on_worker!(Wait, "worker.wait", Because, |s, p, now| {
     live(s)?;
-    only(s.status != Status::Waiting, WorkerEvent::WorkerWaits { why: p.why.clone(), at: now.0 })
+    only(s.status != Status::Waiting, WorkerEvent::WorkerWaits { why: p.why.clone(), at: now.0, observed: false })
 });
 
 // The watch sends a waiting worker back to work; one working within a

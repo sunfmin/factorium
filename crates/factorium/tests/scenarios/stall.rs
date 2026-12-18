@@ -616,3 +616,26 @@ fn an_overdue_promotion_names_the_queues_oldest_and_how_long_it_has_waited() {
     assert!(what.contains("web#2 landed 90 min ago and is not promoted"), "{what}");
     assert!(what.ends_with(", queued 73 min ago"), "{what}");
 }
+
+/// Seen 2026-12-18: six workers found hung while their engines' limit held
+/// went on by themselves once it reset, and ran done with their work
+/// committed; refused as waiting, they sat at their prompts for hours. Its
+/// own done is the evidence it is not hung: it lands, no one's hand on it.
+/// A wait about its work (it escalated) is still the watch's to end
+/// (watch.rs, `a_waiting_worker_s_done_is_refused_…`).
+#[tokio::test]
+async fn a_worker_found_hung_that_runs_done_with_its_commits_lands_unaided() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    let (cwd, me) = (wk["worktree"].as_str().unwrap(), id(&wk));
+    w.claude_session(cwd, true, 1_800_000_000);
+    w.tick().await;
+    w.advance(31);
+    w.tick().await;
+    let hung = worker(&w.app).await;
+    assert!(hung["why"].as_str().unwrap().starts_with("hung for"), "{hung}");
+
+    w.done(&wk, "a", "x").await;
+    assert_eq!(w.tick().await.landed[0]["landed"], "web#1", "it lands: {hung}");
+    assert_eq!(w.finding(&format!("worker:{me}:done")).await, None, "nothing for the watch");
+}

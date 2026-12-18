@@ -48,6 +48,17 @@ pub struct RoundEnd {
 }
 
 impl Watch {
+    /// Since when (ms) a round is due and none has started: the latest of
+    /// when the episode longest due became so and when the last round
+    /// ended; `None`: none is due, or one runs.
+    pub fn unheard_since(&self, again: i64, rounds_max: u32) -> Option<i64> {
+        if self.round.is_some() {
+            return None;
+        }
+        let due = self.episodes.values().filter_map(|e| e.due_at(again, rounds_max)).min()?;
+        Some(due.max(self.last_round.as_ref().and_then(|r| r.ended).unwrap_or(0)))
+    }
+
     /// The episodes whose rounds are spent, none running: still standing,
     /// they are the owner's.
     pub fn unresolved(&self, rounds_max: u32) -> impl Iterator<Item = (&String, &Episode)> {
@@ -64,23 +75,40 @@ impl Episode {
         if self.owner { rounds_max.min(1) } else { rounds_max }
     }
 
-    /// It is due a round now: none started yet, or its last ended `again`
-    /// ago (ms) with rounds left.
+    /// It is due a round now ([`Episode::due_at`]).
     fn due(&self, now: i64, again: i64, rounds_max: u32) -> bool {
+        self.due_at(again, rounds_max).is_some_and(|t| now >= t)
+    }
+
+    /// Since when (ms) it is due a round: since it opened, none started
+    /// yet; `again` (ms) after its last ended, with rounds left; `None`:
+    /// quiet, its round running, or its rounds spent.
+    fn due_at(&self, again: i64, rounds_max: u32) -> Option<i64> {
         match &self.ended {
-            _ if self.quiet => false,
-            _ if self.round.is_none() => true,
-            Some(e) => now - e.at >= again && self.rounds < self.max(rounds_max),
-            None => false,
+            _ if self.quiet => None,
+            _ if self.round.is_none() => Some(self.opened_at),
+            Some(e) if self.rounds < self.max(rounds_max) => Some(e.at + again),
+            _ => None,
         }
     }
 }
+
+/// How long a round may be due with none started before the watch's
+/// session is taken for one that takes no round, and replaced. Measured
+/// over the 1371 rounds this host ran until 2026-12-18: from the time one
+/// was due and none ran to its start took 0 s at the median, 315 s at the
+/// 95th percentile and 665 s at the 99th; four took past 30 min, all the
+/// watch stuck.
+pub const UNHEARD_BOUND_MS: i64 = 30 * 60 * 1000;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Round {
     pub n: u64,
     pub episode: String,
     pub at: i64,
+    /// When it ended (ms): reported, or past its bound; `None`: it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -111,6 +139,8 @@ pub struct Watch {
     pub episodes: BTreeMap<String, Episode>,
     /// The round running now.
     pub round: Option<Round>,
+    /// The latest round that ended; `None`: none since this was kept.
+    pub last_round: Option<Round>,
     pub rounds: u64,
     /// The latest reports, newest last.
     pub reports: Vec<Report>,
@@ -236,6 +266,15 @@ pub enum WatchEvent {
     },
 }
 
+/// The running round ended at `at` (ms): it is the last round now.
+/// Answers its episode; `None`: none ran.
+fn end_round(s: &mut Watch, at: i64) -> Option<String> {
+    let r = s.round.take()?;
+    let episode = r.episode.clone();
+    s.last_round = Some(Round { ended: Some(at), ..r });
+    Some(episode)
+}
+
 /// `v` with `item` last, holding the last [`KEPT`] only.
 fn kept<T>(v: &mut Vec<T>, item: T) {
     v.push(item);
@@ -290,11 +329,11 @@ impl Aggregate for Watches {
                     (e.round, e.rounds) = (Some(n), e.rounds + 1);
                 }
                 s.rounds = n;
-                s.round = Some(Round { n, episode, at });
+                s.round = Some(Round { n, episode, at, ended: None });
             }
             WatchEvent::RoundEnded { .. } => {
-                if let Some(r) = s.round.take()
-                    && let Some(e) = s.episodes.get_mut(&r.episode)
+                if let Some(episode) = end_round(s, s.last_look)
+                    && let Some(e) = s.episodes.get_mut(&episode)
                 {
                     e.ended = Some(RoundEnd { at: s.last_look, report: None });
                 }
@@ -304,7 +343,7 @@ impl Aggregate for Watches {
             WatchEvent::HumanSeen { round } => s.seen = round,
             WatchEvent::DecidedRead { at } => s.decided_read = at,
             WatchEvent::Reported(r) => {
-                s.round = None;
+                end_round(s, r.at);
                 if let Some(e) = s.episodes.get_mut(&r.episode) {
                     e.ended = Some(RoundEnd { at: r.at, report: Some(r.text.clone()) });
                 }

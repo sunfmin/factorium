@@ -145,7 +145,7 @@ fn worker_snapshots_keep_the_wait_and_where_a_comment_goes() {
         (WorkerUnparked, Waiting::Declared(d), Route::Session),
         (WorkerLimited(l), Waiting::Limited { until: 30 }, Route::Held),
         (WorkerResumed { at: 30 }, Waiting::None, Route::Session),
-        (WorkerWaits { why: "stuck".into(), at: 31 }, Waiting::Watch, Route::Watch),
+        (WorkerWaits { why: "stuck".into(), at: 31, observed: true }, Waiting::Watch, Route::Watch),
         (ParkedBehind { why: "dependency".into() }, Waiting::Parked(Behind::Watch), Route::Watch),
         (WorkerResumed { at: 32 }, Waiting::Parked(Behind::Active), Route::Session),
     ] {
