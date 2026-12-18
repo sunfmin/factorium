@@ -51,6 +51,76 @@ fn a_run_that_ignores_term_is_killed_after_the_grace() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A run that ignores TERM and keeps starting children, each in a process group of its own (as a
+/// TERMed swift-build starts compilers), is ended whole: what it starts while it is being ended
+/// gets that round's signal too, and nothing of it outlives `end`.
+#[test]
+fn a_run_that_keeps_starting_children_in_groups_of_their_own_is_ended_whole() {
+    use factorium_host::procs::in_session;
+    use factorium_host::shell::end;
+    let dir = std::env::temp_dir().join(format!("factorium-host-spawns-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let up = dir.join("up");
+    let line = format!("trap '' TERM; set -m; touch {}; while :; do sleep 30 & sleep 0.05; done", up.display());
+    let (tell, told) = std::sync::mpsc::channel();
+    let (at, limit) = (dir.clone(), std::time::Duration::from_secs(60));
+    let runs = std::thread::spawn(move || {
+        run(&at, &line, &[], limit, Priority::Normal, &|s| tell.send(s).unwrap(), &|| false)
+    });
+    let session = told.recv().unwrap();
+    while !up.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    end(session);
+    let left = in_session(session);
+    end(session);
+    assert!(left.is_empty(), "outlived end: {left:?}");
+    assert!(!runs.join().unwrap().ok);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What is left of a run whose waiter died is ended only while its session is the run's: not one
+/// whose number a process that started at another time has, nor one from before the host started.
+#[test]
+fn a_session_number_used_again_is_left_alone_and_a_runs_own_is_ended() {
+    use factorium_host::procs::{alive, began, in_session};
+    use factorium_host::shell::end_left;
+    let dir = std::env::temp_dir().join(format!("factorium-host-left-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let start = |line: &str| {
+        let (tell, told) = std::sync::mpsc::channel();
+        let (dir, line) = (dir.clone(), line.to_string());
+        let limit = std::time::Duration::from_secs(60);
+        let runs = std::thread::spawn(move || {
+            run(&dir, &line, &[], limit, Priority::Normal, &|s| tell.send(s).unwrap(), &|| false)
+        });
+        (told.recv().unwrap(), runs)
+    };
+    let (session, runs) = start("sleep 30; true");
+    let at = began(session).expect("it runs");
+    for other in [None, Some(at - 60), Some(at + 60)] {
+        end_left(session, other);
+        assert!(alive(session) && !runs.is_finished(), "another's, for {other:?}");
+    }
+    end_left(session, Some(at));
+    assert!(in_session(session).is_empty(), "the run's own");
+    assert!(!runs.join().unwrap().ok);
+
+    // Its leader gone, what it left in its session is still the run's.
+    let (session, runs) = start("sleep 30 & true");
+    runs.join().unwrap();
+    assert!(began(session).is_none() && in_session(session).len() == 1, "only what it left");
+    let boot = began(1).expect("pid 1 runs");
+    for other in [None, Some(boot - 60)] {
+        end_left(session, other);
+        assert_eq!(in_session(session).len(), 1, "from before the host started, for {other:?}");
+    }
+    end_left(session, Some(at));
+    assert!(in_session(session).is_empty(), "what the run left");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Ending a session never reaches launchd's nor the caller's own.
 #[test]
 fn no_session_but_a_runs_own_is_signalled() {
@@ -58,8 +128,10 @@ fn no_session_but_a_runs_own_is_signalled() {
     // SAFETY: getsid(0) only reads this process's session.
     #[allow(unsafe_code)]
     let mine = u32::try_from(unsafe { libc::getsid(0) }).unwrap();
-    assert_eq!(signal_session(1, 0), 0);
-    assert_eq!(signal_session(mine, 0), 0);
+    let mut signalled = std::collections::BTreeSet::new();
+    assert_eq!(signal_session(1, 0, &mut signalled), 0);
+    assert_eq!(signal_session(mine, 0, &mut signalled), 0);
+    assert!(signalled.is_empty());
 }
 
 /// Whether a process lives, asked of the kernel: this one does, so does one
@@ -79,6 +151,9 @@ fn alive_answers_for_live_processes_and_another_user_s_and_not_for_a_reaped_one(
 #[test]
 fn a_program_run_within_a_limit_answers_in_time_or_is_ended_at_it() {
     use std::time::{Duration, Instant};
+    let input = "private".repeat(20000);
+    let echoed = System.run_with_input("cat", &[], Duration::from_secs(5), input.clone()).unwrap();
+    assert_eq!(echoed.out, input);
     let said = System.run_within("sh", &["-c", "echo out; echo err >&2; exit 3"], Duration::from_secs(5)).unwrap();
     assert_eq!((said.ok, said.out.as_str(), said.err.as_str()), (false, "out\n", "err\n"));
     let at = Instant::now();

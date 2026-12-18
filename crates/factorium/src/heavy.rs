@@ -17,16 +17,22 @@ use factorium_domain::heavy::{
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::worker::{Status, Workers};
 use factorium_domain::{memguard, tracker, watch::Found};
-use factorium_host::{PLACE, Priority, Ran, TerminalRun, run};
+use factorium_host::{PLACE, Priority, Ran, Scratch, TMPDIR, TerminalRun, run};
 use factum::Uuid;
 
 use crate::beside::{Task, Work};
+use crate::tmp::{Measure, Measured};
 use crate::{Answer, App, Refusal};
 
 /// How often a waiting command asks for its turn, and a running one whether
 /// it holds others up past the bound.
 /// On the app's clock: a scenario moves it.
 const POLL: u64 = 500;
+
+/// How long a tick waits for the first session of the run it started: mostly some 10 ms, but a
+/// measured run reads the shared temporary directory first ([`Measure::start`]), which held
+/// ticks for up to 979 s on 2026-12-14. Real time, as that read is.
+const FIRST_SESSION: Duration = Duration::from_secs(1);
 
 /// A heavy command: its steps run in `dir` one after another, each under `limit`, until one fails.
 /// Idle work's `limit` is the whole run's, on the app's clock. Its kind's constructor picks
@@ -40,7 +46,7 @@ pub(crate) struct Job<'a> {
     steps: &'a [String],
     env: Vec<(String, String)>,
     limit: Duration,
-    /// `limit` is the whole run's, on the app's clock: idle work's.
+    /// `limit` is the whole run's, on the app's clock: idle work's, and a cut's wait.
     whole: bool,
     priority: Priority,
     /// The resources it asks for, all at once (none: the host).
@@ -87,6 +93,11 @@ impl<'a> Job<'a> {
         let what = LineJob::Cut.label(checkout);
         Job { env, ..Job::new(asker, what, dir, steps, Duration::from_secs(limit), Priority::Background) }
     }
+    /// The wait of a cut for its release, its job otherwise `cut`'s: off the queue
+    /// ([`App::start_steps`]), its limit on the app's clock.
+    pub(crate) fn release(cut: Self) -> Self {
+        Job { whole: true, ..cut }
+    }
     /// A command run by hand for `asker` (`worker exclusive`, `heavy run`), its cost learned as
     /// `costs_as`, within four hold bounds of `hold_ms`, a minute at least: at a gate's priority,
     /// or `background` for work whose time no gate compares.
@@ -110,10 +121,14 @@ impl<'a> Job<'a> {
         Job { resources, ..Job::new(asker, what, dir, &[], Duration::ZERO, Priority::Normal) }
     }
     /// `checkout`'s idle work: its `steps` in its clone `dir`, all within `limit` s on the app's
-    /// clock, in the background.
-    pub(crate) fn idle(checkout: &str, dir: &'a Path, steps: &'a [String], limit: u64) -> Self {
+    /// clock, holding `resources` (none: the host), in the background.
+    pub(crate) fn idle(checkout: &str, dir: &'a Path, steps: &'a [String], limit: u64, resources: Vec<String>) -> Self {
         let (asker, what) = (Asker::Idle { checkout: checkout.into() }, factorium_domain::idle::job(checkout));
-        Job { whole: true, ..Job::new(asker, what, dir, steps, Duration::from_secs(limit), Priority::Background) }
+        Job {
+            whole: true,
+            resources,
+            ..Job::new(asker, what, dir, steps, Duration::from_secs(limit), Priority::Background)
+        }
     }
     /// The job, its cost learned as the command `costs_as`.
     pub(crate) fn costs_as(self, costs_as: String) -> Self {
@@ -193,16 +208,23 @@ impl Beside {
 }
 
 /// A job's steps running on a thread of their own, as entry `id`: beside
-/// the ticks, within `deadline` on the app's clock; ended once it must, `why`.
+/// the ticks; ended once it must, `why`.
 pub(crate) struct Running {
     id: Uuid,
     yields: bool,
-    deadline: Option<i64>,
     hold_ms: i64,
     why: Option<Ends>,
+    pub(crate) steps: StepsRun,
+}
+
+/// A job's steps on a thread of their own, within `deadline` on the app's clock, ended once `stop`.
+/// By itself, a job off the queue, a cut's wait for its release: it uses nothing of the host and
+/// holds no one up, so no hold bound ends it.
+pub(crate) struct StepsRun {
+    deadline: Option<i64>,
     stop: Arc<AtomicBool>,
     sessions: tokio::sync::mpsc::UnboundedReceiver<u32>,
-    pub(crate) run: Task<Vec<Ran>>,
+    pub(crate) run: Task<(Vec<Ran>, Option<Measured>)>,
 }
 
 /// The backend session group for a job that runs through `<backend> terminal run`
@@ -246,8 +268,9 @@ impl App {
     /// The queue's depth: how many entries run and how many wait, each entry, oldest first, and
     /// the places kept for entries that left unstarted.
     pub async fn heavy_depth(&self) -> Answer {
-        let (q, order) = (self.state::<Heavy>(queue_id()).await?, self.settings().await?.order());
-        let (running, waiting, resources) = (q.running().count(), q.waiting().count(), q.resources(self.now(), order));
+        let (q, s) = (self.state::<Heavy>(queue_id()).await?, self.settings().await?);
+        let resources = q.resources(self.now(), s.order(), &s.resources);
+        let (running, waiting) = (q.running().count(), q.waiting().count());
         Ok(serde_json::json!({
             "running": running, "waiting": waiting, "entries": q.entries, "kept": q.left, "resources": resources
         }))
@@ -372,9 +395,10 @@ impl App {
             let mut run = self.run_steps(id, &job, yields, settings);
             // Started, it is the tick's [`App::beside`]'s: no tick's asks end it.
             self.memory.lock().unwrap().queued.remove(&id);
-            // Its first session noted before this answers: an unqueue from then on ends it.
-            if let Some(session) = run.sessions.recv().await {
-                self.submit::<NoteRun>(Runs { id, session }).await?;
+            // Its first session noted before this answers: an unqueue from then on ends it. One
+            // that starts later than [`FIRST_SESSION`] is noted by a later tick's [`App::look_at`].
+            if let Ok(Some(session)) = tokio::time::timeout(FIRST_SESSION, run.steps.sessions.recv()).await {
+                self.note_run(id, session).await?;
             }
             return Ok(Took::Beside(Box::new(run)));
         }
@@ -382,9 +406,9 @@ impl App {
             // Granted: it is held until released, or its worker ends.
             return Ok(Took::Ran(Done::default()));
         }
-        let ran = self.run_held(id, &job, settings).await;
+        let (ran, measured) = self.run_held(id, &job, settings).await.unwrap_or_else(|e| (Err(e), None));
         self.memory.lock().unwrap().queued.remove(&id);
-        self.ended(id, ran).await.map(Took::Ran)
+        self.ended(id, ran, measured).await.map(Took::Ran)
     }
 
     /// One tick's asks of the queue: `asks` asks with a keyed [`Turn::Beside`], and
@@ -417,6 +441,21 @@ impl App {
         let ids: Vec<Uuid> = q.waiting().filter(of).map(|e| e.ask.id).collect();
         self.memory.lock().unwrap().asked.extend(ids);
         Ok(())
+    }
+
+    /// `checkout`'s line job `job` waiting in the queue for another process, its waiter alive:
+    /// who asks, and its pid. Between ticks the daemon's waiting move holds no lock, only its entry
+    /// and its work dir, which a cut by hand once made a branch beside and failed on. This
+    /// process's own entries are its to ask again, the place a waiter that execed the installed
+    /// binary keeps among them.
+    pub(crate) async fn waits_elsewhere(&self, checkout: &str, job: LineJob) -> Answer<Option<String>> {
+        let q = self.state::<Heavy>(queue_id()).await?;
+        let mut ours = self.memory.lock().unwrap().queued.clone();
+        ours.extend(std::env::var(PLACE).ok().and_then(|p| p.parse::<Uuid>().ok()));
+        let theirs = q.waiting().find(|e| {
+            e.ask.asker.line() == Some((checkout, job)) && !ours.contains(&e.ask.id) && self.host.alive(e.ask.pid)
+        });
+        Ok(theirs.map(|e| format!("{}, pid {}", e.ask.asker.shown(), e.ask.pid)))
     }
 
     /// The daemon starts, or execs a new binary as the same pid: this pid's
@@ -482,13 +521,14 @@ impl App {
     /// A tick checks even a turn that still runs, to note sessions and end it when unqueued.
     pub(crate) async fn ready(&self, r: &mut Running, busy: bool) -> Answer<bool> {
         self.look_at(r, busy).await?;
-        Ok(r.why.is_some() || r.run.is_ended())
+        Ok(r.why.is_some() || r.steps.run.is_ended())
     }
 
     /// Takes a completed or interrupted turn off the queue.
     pub(crate) async fn collect_turn(&self, r: Running) -> Answer<Result<Done, Ends>> {
-        let (id, why, rans) = (r.id, r.why, self.ran(r).await);
-        let done = self.ended(id, rans).await?;
+        let (id, why) = (r.id, r.why);
+        let (rans, measured) = self.ran(r).await;
+        let done = self.ended(id, rans, measured).await?;
         Ok(match why {
             Some(w @ (Ends::Unqueued | Ends::Halted)) => Err(w),
             Some(w @ Ends::GaveWay) if done.rans.iter().any(|r| !r.ok) => Err(w),
@@ -498,7 +538,7 @@ impl App {
 
     pub(crate) async fn stop_turn(&self, mut r: Running) {
         let _ = self.look_at(&mut r, true).await;
-        r.stop.store(true, Ordering::Relaxed);
+        r.steps.stop.store(true, Ordering::Relaxed);
         let _ = self.collect_turn(r).await;
     }
 
@@ -521,12 +561,28 @@ impl App {
 
     /// Gives back each named resource whose holder is gone: a command's
     /// whose waiter died, as `alive` says of its pid, or a hold's whose
-    /// worker ended. On record, a finding for doctor (factorium#284).
+    /// worker ended. On record, a finding for doctor.
     pub(crate) async fn give_back(&self, q: &Queue, alive: impl Fn(u32) -> bool) -> Answer<()> {
         for (id, why) in self.gone_holders(q, alive).await? {
-            self.end_heavy(End { id, gone: Some(why.into()), ..End::default() }).await?;
+            if let Some(e) = q.running().find(|e| e.ask.id == id) {
+                self.end_gone(e, why, false).await?;
+            }
         }
         Ok(())
+    }
+
+    /// Takes `e`, whose holder is gone as `why` says, off the queue, its place kept if it `keeps`
+    /// and never started. What a started command still runs is ended first: what it holds is free
+    /// only once nothing it started runs.
+    async fn end_gone(&self, e: &Entry, why: &str, keeps: bool) -> Answer<()> {
+        let mut gone = e.started_at.is_some().then(|| why.to_string());
+        if let Some(session) = e.session {
+            let began = e.session_began;
+            let end = tokio::task::spawn_blocking(move || factorium_host::end_left(session, began));
+            end.await.map_err(|e| Refusal::new("internal", e.to_string()))?;
+            gone = Some(format!("{why}; its command, if it still ran, was ended with every process it started"));
+        }
+        self.end_heavy(End { id: e.ask.id, keeps, gone, ..End::default() }).await.map(drop)
     }
 
     /// Each running entry of `q` holding a named resource whose holder is gone, and why: a
@@ -577,9 +633,9 @@ impl App {
         Ok(started.map_or_else(Loads::default, |s| Loads { end_load: load, ..s }))
     }
 
-    /// Ends the started `id`, whose steps ran as `rans`: answers them, with its readings. Red,
-    /// its last step's tail names each kill the host's memory guard made as it ran.
-    async fn ended(&self, id: Uuid, mut rans: Answer<Vec<Ran>>) -> Answer<Done> {
+    /// Ends the started `id`, whose steps ran as `rans` and left `measured`: answers them, with
+    /// its readings. Red, its last step's tail names each kill the host's memory guard made as it ran.
+    async fn ended(&self, id: Uuid, mut rans: Answer<Vec<Ran>>, measured: Option<Measured>) -> Answer<Done> {
         let outcome = rans.as_deref().ok().and_then(outcome);
         let q = self.state::<Heavy>(queue_id()).await?;
         let started_at = q.running().find(|e| e.ask.id == id).and_then(|e| e.started_at);
@@ -592,7 +648,7 @@ impl App {
         }
         let load =
             self.end_heavy(End { id, outcome, used: rans.as_deref().ok().and_then(used), ..End::default() }).await?;
-        self.tmp_after(id).await?;
+        self.tmp_after(measured).await?;
         rans.map(|rans| Done { rans, load, started_at })
     }
 
@@ -603,8 +659,8 @@ impl App {
 
     /// Queues `id` if it is not, and asks once to start it: in the place its
     /// asker's entry for the same command had, if that left unstarted within
-    /// the keep bound. Entries of processes that died are forgotten first,
-    /// their places kept for their askers. One `queued` before that
+    /// the keep bound. Entries of processes that died leave first, what they
+    /// ran ended, their places kept for their askers. One `queued` before that
     /// the queue no longer holds was unqueued: refused as `unqueued`, not
     /// queued again.
     async fn take_turn(&self, id: Uuid, job: &Job<'_>, queued: bool) -> Answer<bool> {
@@ -618,8 +674,7 @@ impl App {
                 && !self.host.alive(e.ask.pid)
         };
         for e in q.entries.iter().filter(dead) {
-            let gone = e.started_at.is_some().then(|| "its waiter died".to_string());
-            self.end_heavy(End { id: e.ask.id, keeps: true, gone, ..End::default() }).await?;
+            self.end_gone(e, "its waiter died", true).await?;
         }
         if !q.holds(id) && queued {
             return Err(Refusal::new("unqueued", format!("`{}` was unqueued while it waited: it never ran", job.what)));
@@ -656,6 +711,12 @@ impl App {
         Ok(events.iter().any(|e| matches!(tracker::decode(e), Ok(HeavyEvent::HeavyStarted { .. }))))
     }
 
+    /// Notes that the started `id`'s step runs in `session`, and when that began.
+    async fn note_run(&self, id: Uuid, session: u32) -> Answer<()> {
+        let began = factorium_host::procs::began(session);
+        self.submit::<NoteRun>(Runs { id, session, began }).await
+    }
+
     /// The host's reading as the queue is asked with it, under `settings`.
     fn queue_reading(&self, settings: Settings) -> Reading {
         // Stamped before the host is read: a start after it is not in it.
@@ -667,38 +728,81 @@ impl App {
     /// ending the one running once it holds others up past the hold bound.
     /// Taken off the queue (an unqueue, which ends that session), it ends
     /// too, refused as `unqueued`; ended still queued, it was held.
-    async fn run_held(&self, id: Uuid, job: &Job<'_>, settings: &Settings) -> Answer<Vec<Ran>> {
+    async fn run_held(
+        &self,
+        id: Uuid,
+        job: &Job<'_>,
+        settings: &Settings,
+    ) -> Answer<(Answer<Vec<Ran>>, Option<Measured>)> {
         let mut r = self.run_steps(id, job, false, settings);
         loop {
             tokio::select! {
-                session = r.sessions.recv() => match session {
-                    Some(session) => self.submit::<NoteRun>(Runs { id, session }).await?,
+                session = r.steps.sessions.recv() => match session {
+                    Some(session) => self.note_run(id, session).await?,
                     None => break,
                 },
                 _ = self.clock.sleep(POLL) => self.look_at(&mut r, false).await?,
             }
         }
-        let rans = self.ran(r).await?;
-        if !self.state::<Heavy>(queue_id()).await?.holds(id) {
-            let why = format!("`{}` was unqueued: it and every process it started were ended", job.what);
-            let tail = rans.last().map_or("", |r| r.tail.as_str());
-            return Err(Refusal::new("unqueued", format!("{why}\n{tail}")));
-        }
-        Ok(rans)
+        let (rans, measured) = self.ran(r).await;
+        let rans = match rans {
+            Ok(rans) if !self.state::<Heavy>(queue_id()).await?.holds(id) => {
+                let why = format!("`{}` was unqueued: it and every process it started were ended", job.what);
+                let tail = rans.last().map_or("", |r| r.tail.as_str());
+                Err(Refusal::new("unqueued", format!("{why}\n{tail}")))
+            }
+            rans => rans,
+        };
+        Ok((rans, measured))
     }
 
     /// Starts `job`'s steps as the started entry `id`, one after another until one fails, each
     /// within the job's limit or, idle work's, all within it on the app's clock. One that `yields` gives way.
     fn run_steps(&self, id: Uuid, job: &Job<'_>, yields: bool, settings: &Settings) -> Running {
-        let hold_ms = settings.ms(Time::HoldBound);
-        self.tmp_before(id, &job.asker, &job.what);
+        let steps = self.start_steps(job, settings, true);
+        Running { id, yields, hold_ms: settings.ms(Time::HoldBound), why: None, steps }
+    }
+
+    /// How the steps of `off`, off the queue, ran, once they ended.
+    pub(crate) async fn off_queue_ran(&self, off: StepsRun) -> Vec<Ran> {
+        let StepsRun { deadline, run, .. } = off;
+        let mut rans = run.result().await.map_or_else(|e| vec![Ran::failed(e.to_string())], |(rans, _)| rans);
+        self.past_deadline(&mut rans, deadline);
+        rans
+    }
+
+    /// Ends `off`, every process it started with it.
+    pub(crate) async fn stop_off_queue(&self, off: StepsRun) {
+        off.stop.store(true, Ordering::Relaxed);
+        self.off_queue_ran(off).await;
+    }
+
+    /// The last of `rans`, failed past `deadline`, ran out of its time.
+    fn past_deadline(&self, rans: &mut [Ran], deadline: Option<i64>) {
+        if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
+            last.timed_out |= deadline.is_some_and(|d| self.now() >= d);
+        }
+    }
+
+    /// Starts `job`'s steps on a thread of their own, with one `TMPDIR` of the run's own for them
+    /// all, gone before this answers (ADR 0078); what they leave in the shared temporary
+    /// directory read if `measured`.
+    pub(crate) fn start_steps(&self, job: &Job<'_>, settings: &Settings, measured: bool) -> StepsRun {
         let deadline = job.whole.then(|| self.now().saturating_add(job.limit.as_millis() as i64));
         let (stop, (session, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
-        let (dir, steps, env, priority) = (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
+        let (dir, steps, mut env, priority) =
+            (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
         let (ended, clock, limit) = (stop.clone(), self.clock.clone(), deadline.map_or(job.limit, |_| Duration::MAX));
         let via = terminal_group(&job.asker).map(|group| (settings.backend().to_owned(), group, job.what.clone()));
-        let host = self.host.clone();
+        let (host, asker, what) = (self.host.clone(), job.asker.clone(), job.what.clone());
+        let tmp = self.data().tmp();
         let run = Task::blocking(move || {
+            let own = match Scratch::new(&tmp) {
+                Ok(own) => own,
+                Err(e) => return (vec![Ran::failed(format!("no TMPDIR made in {}: {e}", tmp.display()))], None),
+            };
+            env.push((TMPDIR.into(), own.path().to_string_lossy().into_owned()));
+            let measure = measured.then(|| Measure::start(&*host, &asker, &what, &dir)).flatten();
             let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.now() >= d);
             let (started, mut rans) = (|s| session.send(s).unwrap_or(()), Vec::<Ran>::new());
             while rans.len() < steps.len() && rans.last().is_none_or(|r| r.ok) {
@@ -725,16 +829,17 @@ impl App {
                 };
                 rans.push(ran);
             }
-            rans
+            drop(own);
+            (rans, measure.map(|m| m.end(&*host, clock.now())))
         });
-        Running { id, yields, deadline, hold_ms, why: None, stop, sessions, run }
+        StepsRun { deadline, stop, sessions, run }
     }
 
     /// Notes the sessions `r`'s steps started in, and ends the one running
     /// once `r` must end: unqueued, held past the hold bound, or giving way.
     async fn look_at(&self, r: &mut Running, busy: bool) -> Answer<()> {
-        while let Ok(session) = r.sessions.try_recv() {
-            self.submit::<NoteRun>(Runs { id: r.id, session }).await?;
+        while let Ok(session) = r.steps.sessions.try_recv() {
+            self.note_run(r.id, session).await?;
         }
         let q = self.state::<Heavy>(queue_id()).await?;
         // The host's room, as a start reads it: an urgent entry with room starts, and cuts nothing short.
@@ -742,26 +847,31 @@ impl App {
         let ends = q.ends(r.id, self.now(), r.hold_ms, r.yields, &at);
         let ends = ends.or((r.yields && busy).then_some(Ends::GaveWay));
         // Steps that ended on their own keep how they ran: the halt cuts nothing that ended.
-        let ends = ends.filter(|e| *e != Ends::Halted || !r.run.is_ended());
+        let ends = ends.filter(|e| *e != Ends::Halted || !r.steps.run.is_ended());
         r.why = r.why.or(ends);
-        r.stop.store(r.why.is_some(), Ordering::Relaxed);
+        r.steps.stop.store(r.why.is_some(), Ordering::Relaxed);
         Ok(())
     }
 
     /// How `r`'s steps ran, once they ended: ended held, the last one's tail
     /// says so; past its deadline, it `timed_out`.
-    async fn ran(&self, r: Running) -> Answer<Vec<Ran>> {
-        let mut rans = r.run.result().await.map_err(|e| Refusal::new("internal", e.to_string()))?;
-        if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
-            if r.why == Some(Ends::Held) {
-                last.tail = format!("{}\nended: {} of {}s", last.tail, Ends::Held, r.hold_ms / 1000);
-            } else if r.why == Some(Ends::Halted) {
-                last.tail = format!("{}\nended: {}", last.tail, Ends::Halted);
-            } else if r.deadline.is_some_and(|d| self.now() >= d) {
-                last.timed_out = true;
+    async fn ran(&self, r: Running) -> (Answer<Vec<Ran>>, Option<Measured>) {
+        let (mut rans, measured) = match r.steps.run.result().await {
+            Ok(ended) => ended,
+            Err(e) => return (Err(Refusal::new("internal", e.to_string())), None),
+        };
+        let ended = match r.why {
+            Some(Ends::Held) => format!("{} of {}s", Ends::Held, r.hold_ms / 1000),
+            Some(Ends::Halted) => Ends::Halted.to_string(),
+            _ => {
+                self.past_deadline(&mut rans, r.steps.deadline);
+                return (Ok(rans), measured);
             }
+        };
+        if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
+            last.tail = format!("{}\nended: {ended}", last.tail);
         }
-        Ok(rans)
+        (Ok(rans), measured)
     }
 }
 
@@ -784,12 +894,10 @@ impl App {
         Ok(resources)
     }
 
-    /// A process the guard names stays one finding however often (ADR 0065).
-    pub(crate) fn memguard_findings(&self, queue: &Queue, f: &mut Vec<Found>) {
+    /// The guard's run of kills is one finding however many (ADR 0074).
+    pub(crate) fn memguard_finding(&self, queue: &Queue, s: &Settings) -> Option<Found> {
         let now = self.now();
-        match self.host.memguard().kills(now - memguard::KILL_SHOWN, now, self.host.offset_min(now)) {
-            Ok(kills) => memguard::findings(&kills, None, queue, f),
-            Err(why) => memguard::findings(&[], Some(&why), queue, f),
-        }
+        let kills = self.host.memguard().kills(now - memguard::RUN_READ, now, self.host.offset_min(now));
+        memguard::finding(&kills, now, s.get(factorium_domain::settings::Setting::MemoryUsedMaxMib), queue)
     }
 }

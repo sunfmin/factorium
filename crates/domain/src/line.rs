@@ -15,6 +15,7 @@ use crate::heavy::{Entry, LineJob, Queue};
 use crate::issue::IssueRef;
 use crate::settings::{Settings, Time};
 use crate::watch::Found;
+use crate::when::minutes;
 use crate::worker::Status;
 use crate::{command, line_id, no};
 
@@ -50,8 +51,16 @@ pub struct Line {
     pub cut: Option<Made>,
     /// The cut that failed, until a cut succeeds or a newer commit is promoted.
     pub cut_failed: Option<CutFailure>,
+    /// The version left to the host that tagged it, until a cut is made or fails here, or a
+    /// promotion moves the base.
+    #[serde(default)]
+    pub left: Option<Left>,
     /// Landings held, and why.
     pub held: Option<String>,
+    /// Its cuts held for an issue that waits for a person, until that issue is readied or closed
+    /// (the tick releases them then) or the hold is released.
+    #[serde(default)]
+    pub cuts_held: Option<CutsHeld>,
     /// When it last moved: a landing, a promotion or a cut, ms.
     pub moved: Option<i64>,
     /// The last work asked for that a promotion waits for first, before its slow gate.
@@ -66,6 +75,22 @@ pub struct Line {
     pub merging: Option<String>,
 }
 
+/// A checkout's cuts held for an issue only a person can move (a certificate, a licence the
+/// host lacks): the issue, why its cuts wait for it, and since when (ms).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutsHeld {
+    pub on: IssueRef,
+    pub why: String,
+    pub since: i64,
+}
+
+impl CutsHeld {
+    /// What it holds, in words.
+    pub fn said(&self) -> String {
+        format!("its cuts are held for {}, which waits for a person: {}", self.on, self.why)
+    }
+}
+
 /// A cut made: its version, and the commit it tagged.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Made {
@@ -74,11 +99,14 @@ pub struct Made {
 }
 
 /// Work a promotion waits for first: its number, and when it was asked for (ms),
-/// from which its wait is bounded.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// from which its wait is bounded; the range whose mutants it owes, `(from, tip)` (none
+/// in one kept before it was).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Awaited {
     pub number: u64,
     pub at: i64,
+    #[serde(default)]
+    pub range: Option<(String, String)>,
 }
 
 /// A range a promotion went on past because slimfit's listing of its mutants failed: from the
@@ -111,15 +139,39 @@ impl CutFailure {
     }
 }
 
+/// A version tagged on origin and not installed here: another host's cut under way, or one that
+/// failed there. The commit its tag is on, why it is not installed, and when its tag was first
+/// seen (ms).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Left {
+    pub version: String,
+    pub commit: String,
+    pub why: String,
+    pub since: i64,
+}
+
+impl Left {
+    /// What it waits for, as a cut by hand answers it and its finding says it.
+    pub fn said(&self) -> String {
+        let Left { version, commit, why, since } = self;
+        let seen = crate::when::utc(*since);
+        format!(
+            "{version} is tagged on origin, on {commit} (first seen {seen}), and its formula is not installed: {why}"
+        )
+    }
+}
+
 /// What happened on a line. A cut's `at`, a failed cut's `commit` (the base it
 /// was cut from), a promotion's `gated` and `by_hand` are none in those
 /// recorded before each was kept, and its `merged` in those that merged no
 /// base moved outside factorium; a cut's `base` (the base commit it was cut
 /// from) in those and in one read back. A made cut's `retried`: the why of
-/// the failed try it retried. `Unlisted`: a promotion's listing of its
+/// the failed try it retried; its `superseded`: the newer version, another cut's, its install
+/// found installed in its place. `Unlisted`: a promotion's listing of its
 /// mutants failed; `Relisted`: one succeeded, or the checkout holds no
 /// record at the base, so none is missed now. `Merging`: an outside tip or merge recorded
-/// before pushing. `landed` counts landings covered by a tip with no landing of its own.
+/// before pushing. `RedCleared`: a red proving tip already reached by the base. `landed` counts
+/// landings covered by a tip with no landing of its own.
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum LineEvent {
@@ -132,6 +184,7 @@ pub enum LineEvent {
         tip: String,
         why: String,
     },
+    RedCleared,
     Promoted {
         tip: String,
         at: i64,
@@ -146,6 +199,7 @@ pub enum LineEvent {
         at: Option<i64>,
         base: Option<String>,
         retried: Option<String>,
+        superseded: Option<String>,
     },
     CutFailed {
         version: String,
@@ -153,13 +207,24 @@ pub enum LineEvent {
         commit: Option<String>,
         retry_from: Option<i64>,
     },
+    CutLeft {
+        version: String,
+        commit: String,
+        why: String,
+        at: i64,
+    },
     LandingsHeld {
         why: String,
     },
     LandingsReleased,
+    CutsHeld(CutsHeld),
+    /// The hold of its cuts ended: a cut is owed again, a failed one too.
+    CutsReleased,
     Awaited {
         number: u64,
         at: i64,
+        #[serde(default)]
+        range: Option<(String, String)>,
     },
     Unlisted(Unlisted),
     Relisted,
@@ -178,6 +243,7 @@ impl Line {
                 s.moved = Some(at);
             }
             LineEvent::PromotionRed { tip, why } => s.red = Some((tip, why)),
+            LineEvent::RedCleared => s.red = None,
             LineEvent::Promoted { tip, at, gated, by_hand, merged, landed } => {
                 // Everything landed up to the tip is promoted with it; when the tip is a merge
                 // of a base moved outside the line does not hold (a landing merged onto it
@@ -190,7 +256,7 @@ impl Line {
                 if n == 0 {
                     s.uncut.push(Landing { number: OUTSIDE, commit: tip.clone(), at });
                 }
-                s.merging = None;
+                (s.merging, s.left) = (None, None);
                 s.uncut.extend(s.unpromoted.drain(..n));
                 // A newer commit on the base may hold the fix: its cut is owed again.
                 if s.cut_failed.as_ref().is_some_and(|f| f.commit.as_ref() != Some(&tip)) {
@@ -205,15 +271,22 @@ impl Line {
                 let n = base.and_then(|b| s.uncut.iter().position(|l| l.commit == b));
                 s.uncut.drain(..n.map_or(s.uncut.len(), |i| i + 1));
                 s.moved = s.moved.max(at);
-                (s.cut, s.cut_failed) = (Some(Made { version, commit }), None);
+                (s.cut, s.cut_failed, s.left) = (Some(Made { version, commit }), None, None);
             }
             LineEvent::CutFailed { version, why, commit, retry_from } => {
                 let earlier = commit.as_deref().and_then(|c| s.retrying(c)).map(|f| f.why.clone());
                 s.cut_failed = Some(CutFailure { version, why, commit, retry_from, earlier });
+                s.left = None;
+            }
+            LineEvent::CutLeft { version, commit, why, at } => {
+                let since = s.left.as_ref().filter(|l| l.version == version).map_or(at, |l| l.since);
+                (s.left, s.cut_failed) = (Some(Left { version, commit, why, since }), None);
             }
             LineEvent::LandingsHeld { why } => s.held = Some(why),
             LineEvent::LandingsReleased => s.held = None,
-            LineEvent::Awaited { number, at } => s.awaited = Some(Awaited { number, at }),
+            LineEvent::CutsHeld(h) => s.cuts_held = Some(h),
+            LineEvent::CutsReleased => (s.cuts_held, s.cut_failed) = (None, None),
+            LineEvent::Awaited { number, at, range } => s.awaited = Some(Awaited { number, at, range }),
             LineEvent::Unlisted(mut u) => {
                 // Missed again: the range runs from the first one's base.
                 if let Some(first) = s.unlisted.take() {
@@ -279,6 +352,8 @@ pub enum Phase {
     Listing,
     /// A green promotion's pushes.
     Pushing,
+    /// A cut's `wait` for its release made elsewhere, off the heavy queue.
+    Releasing,
     /// A cut's tag, install and proof.
     Finishing,
 }
@@ -312,6 +387,8 @@ pub enum NotDue {
         why: String,
     },
     NothingToCut,
+    /// Its cuts are held for an issue that waits for a person.
+    Held(CutsHeld),
     /// Cutting this version failed, and why; it tries once more at `retry_at` (ms), if
     /// it does, else a cut by hand, or the next promotion of a newer commit, tries again.
     CutFailed {
@@ -389,12 +466,14 @@ impl Line {
         self.unpromoted.iter().chain(&self.uncut).any(|l| l.number == number)
     }
 
-    /// Why what landed gets in no cut as things are, if so: its slow gate is red on the proving
-    /// tip, or its cut failed and is not tried again (`cut_retry`, ms, after a step failed).
+    /// Why what landed gets in no cut as things are, if so: its cuts are held for an issue, its
+    /// slow gate is red on the proving tip, or its cut failed and is not tried again (`cut_retry`,
+    /// ms, after a step failed).
     pub fn no_cut(&self, cut_retry: i64) -> Option<String> {
+        let held = self.cuts_held.as_ref().map(CutsHeld::said);
         let red = self.red.as_ref().map(|(tip, _)| format!("its slow gate is red on proving tip {tip}"));
         let failed = self.cut_failed.as_ref().filter(|f| f.retry_at(cut_retry).is_none());
-        red.or_else(|| failed.map(|f| format!("cutting {} failed", f.version)))
+        held.or(red).or_else(|| failed.map(|f| format!("cutting {} failed", f.version)))
     }
 
     /// What the line owes of `mv` at `now`: a promotion of its oldest
@@ -454,6 +533,9 @@ impl Line {
         let Some(owed) = self.owed(Move::Cut, look.now, &look.bounds) else {
             return Err(NotDue::NothingToCut);
         };
+        if let Some(h) = self.cuts_held.as_ref().filter(|_| !look.by_hand) {
+            return Err(NotDue::Held(h.clone()));
+        }
         if let Some(f) = self.cut_failed.as_ref().filter(|_| !look.by_hand) {
             let retry_at = f.retry_at(look.bounds.cut_retry);
             if retry_at.is_none_or(|at| look.now < at) {
@@ -462,7 +544,7 @@ impl Line {
             return Ok(Due::Cut);
         }
         let settled = look.idle && self.unpromoted.is_empty() && !self.promoted_by_hand;
-        if !(look.by_hand || settled || owed.due()) {
+        if !(look.by_hand || settled || self.left.is_some() || owed.due()) {
             return Err(NotDue::Unsettled);
         }
         Ok(Due::Cut)
@@ -480,7 +562,7 @@ impl Aggregate for Lines {
         s.apply(event)
     }
 
-    /// "3": the line keeps when it last moved.
+    /// "4": it keeps its latest cut's commit.
     fn code() -> &'static str {
         "4"
     }
@@ -531,6 +613,7 @@ pub fn why(not: NotDue) -> String {
         NotDue::Busy => "the checkout is busy and its oldest landing waits within the promotion bound less the hold bound".into(),
         NotDue::Red { tip, why } => format!("the slow gate is red on the proving tip {tip}: {why}"),
         NotDue::NothingToCut => "nothing promoted since the last cut".into(),
+        NotDue::Held(h) => format!("{}; `factorium cut` cuts by hand", h.said()),
         NotDue::CutFailed { version, why, retry_at: None } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
         NotDue::CutFailed { version, why, retry_at: Some(at) } => format!("cutting {version} failed in a step; it tries once more at {}: {why}", crate::when::utc(at)),
         NotDue::Unsettled => {
@@ -613,6 +696,17 @@ command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s
     }])
 });
 
+/// A red proving tip already reached by the base (promoted outside this host).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Cleared {
+    pub checkout: String,
+    pub tip: String,
+}
+
+command!(ClearRed, "line.clear_red", Lines, Cleared, |p| line_id(&p.checkout), |s, p, now| {
+    Ok(s.red.as_ref().is_some_and(|(tip, _)| tip == &p.tip).then_some(LineEvent::RedCleared).into_iter().collect())
+});
+
 /// A promotion's outside tip or merge, recorded before its pushes.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Merge {
@@ -625,15 +719,16 @@ command!(RecordMerge, "line.merge", Lines, Merge, |p| line_id(&p.checkout), |s, 
 });
 
 /// The issue a promotion of `checkout` waits for first: the one filed for
-/// the mutants it owes (`crate::mutants`).
+/// the mutants it owes of `range`, `(from, tip)` (`crate::mutants`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Await {
     pub checkout: String,
     pub number: u64,
+    pub range: (String, String),
 }
 
 command!(AwaitMutants, "line.await", Lines, Await, |p| line_id(&p.checkout), |s, p, now| {
-    Ok(vec![LineEvent::Awaited { number: p.number, at: now.0 }])
+    Ok(vec![LineEvent::Awaited { number: p.number, at: now.0, range: Some(p.range.clone()) }])
 });
 
 /// What a promotion's listing of its mutants came to: `failed`, what slimfit said of the range
@@ -674,6 +769,9 @@ pub struct Cut {
     /// It failed in a step, before its tag: trying it again may hold.
     #[serde(default)]
     pub in_step: bool,
+    /// Made, and its install found this newer version, another cut's, installed in its place.
+    #[serde(default)]
+    pub superseded: Option<String>,
 }
 
 command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now| {
@@ -693,8 +791,28 @@ command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now
             at: Some(now.0),
             base: p.base.clone(),
             retried: p.base.as_deref().and_then(|b| s.retrying(b)).map(|f| f.why.clone()),
+            superseded: p.superseded.clone(),
         },
     }])
+});
+
+/// A cut that found its version's tag on origin, on the `commit` another host put it on, and its
+/// formula not installed, and why.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Leaving {
+    pub checkout: String,
+    pub version: String,
+    pub commit: String,
+    pub why: String,
+}
+
+// Seen again as it was, it is recorded once.
+command!(LeaveCut, "line.leave", Lines, Leaving, |p| line_id(&p.checkout), |s, p, now| {
+    let Leaving { version, commit, why, .. } = p.clone();
+    if s.left.as_ref().is_some_and(|l| (&l.version, &l.commit, &l.why) == (&version, &commit, &why)) {
+        return Ok(Vec::new());
+    }
+    Ok(vec![LineEvent::CutLeft { version, commit, why, at: now.0 }])
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -710,6 +828,28 @@ command!(HoldLandings, "line.hold", Lines, Hold, |p| line_id(&p.checkout), |s, p
     (None, Some(_)) => Ok(vec![LineEvent::LandingsReleased]),
     (None, None) => Ok(Vec::new()),
 });
+
+/// A checkout's cuts held for issue `on`, for `why`; `None` releases them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CutsHold {
+    pub checkout: String,
+    pub on: Option<(IssueRef, String)>,
+}
+
+command!(
+    HoldCuts,
+    "line.hold_cuts",
+    Lines,
+    CutsHold,
+    |p| line_id(&p.checkout),
+    |s, p, now| match (&p.on, &s.cuts_held) {
+        (Some((_, why)), _) if why.trim().is_empty() => no("no_reason", "a hold needs a reason"),
+        (Some((on, why)), _) =>
+            Ok(vec![LineEvent::CutsHeld(CutsHeld { on: on.clone(), why: why.clone(), since: now.0 })]),
+        (None, Some(_)) => Ok(vec![LineEvent::CutsReleased]),
+        (None, None) => Ok(Vec::new()),
+    }
+);
 
 /// The next version after `last`: its patch number plus one; `v0.1.0` first.
 pub fn next_version(last: Option<&str>) -> String {
@@ -730,10 +870,6 @@ pub struct Stalls<'a> {
     pub now: i64,
     /// The swap the daemon drains for and that holds the landings ([`HeldSwap::holds_landings`]).
     pub drain: Option<&'a HeldSwap>,
-}
-
-fn min(ms: i64) -> i64 {
-    ms / 60_000
 }
 
 const UNQUEUE: &str = "if an entry of the heavy queue (doctor's `heavy`) does not move — its owner no longer asks for it, \
@@ -762,7 +898,7 @@ impl Stalls<'_> {
                 format!(
                     "the heavy queue has started nothing for {} min: {} waiting and {running}; its oldest, {}, \
                      does not start{first}",
-                    min(waited),
+                    minutes(waited),
                     q.waiting().count(),
                     e.named()
                 ),
@@ -799,7 +935,7 @@ impl Stalls<'_> {
                 format!("landing:{id}"),
                 format!(
                     "{checkout}#{number} has waited {} min to land and is not stacked while {}",
-                    min(now - since),
+                    minutes(now - since),
                     swap.draining(now)
                 ),
                 "nothing: the next tick after the swap stacks it; if the swap stays held, its finding \
@@ -813,8 +949,8 @@ impl Stalls<'_> {
             format!(
                 "{checkout}#{number} has waited {} min to land, no fast gate of {checkout} runs or waits in the heavy \
                  queue, and its line has not moved for {} min",
-                min(now - since),
-                min(now - moved)
+                minutes(now - since),
+                minutes(now - moved)
             ),
             "a tick asks for the landing's gate: read in daemon.log whether the daemon ticks and what its ticks say \
              of this checkout, and fix what stops them; the next tick gates the landing",
@@ -835,7 +971,7 @@ impl Stalls<'_> {
         // What waits first in the queue, named so the watch can take it off.
         let oldest = q.oldest(now);
         let head = oldest.map_or(String::new(), |e| {
-            let ago = min(now - e.queued_at);
+            let ago = minutes(now - e.queued_at);
             format!("; the heavy queue's oldest waiting is {}, queued {ago} min ago", e.named())
         });
         let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
@@ -852,8 +988,8 @@ impl Stalls<'_> {
                     "{checkout}#{} landed {} min ago and is not promoted, past the promotion bound of {} min, and \
                      no promotion runs{head}",
                     o.number,
-                    min(now - owed.since),
-                    min(owed.bound)
+                    minutes(now - owed.since),
+                    minutes(owed.bound)
                 ),
                 format!("{UNQUEUE}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
             ));
@@ -862,6 +998,10 @@ impl Stalls<'_> {
             && owed.overdue()
             && cuts
             && line.cut_failed.is_none()
+            // Held for an issue a person moves: doctor's `cuts_held` names it.
+            && line.cuts_held.is_none()
+            // Another host's to make: its own finding, past the formula bound, says so.
+            && line.left.is_none()
             && !runs(Move::Cut)
         {
             f.push(Found::new(
@@ -869,8 +1009,8 @@ impl Stalls<'_> {
                 format!(
                     "{checkout}: what landed {} min ago is promoted and not cut, past the cut bound of {} min, and \
                      no cut runs{head}",
-                    min(now - owed.since),
-                    min(owed.bound)
+                    minutes(now - owed.since),
+                    minutes(owed.bound)
                 ),
                 format!("{UNQUEUE}; then the next tick cuts, or `factorium cut {checkout}` cuts now"),
             ));

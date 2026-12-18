@@ -1,0 +1,47 @@
+{
+  "tree": "3d312c1648c096f0735b6c56398caedcdf8c39b6+d1fba762150c532c",
+  "picker": "agy:213a4ab1-0dda-4d0a-b561-a3319cddc3d6:default",
+  "author": "codex:8a89a8ac-4467-533d-9dca-5e647042cfaa:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:802:9: replace App::memguard_finding -> Option<Found> with None",
+        "why": "Directly changed by this diff to wire RUN_READ and memguard::finding into doctor and watch; checks that the new entry point is exercised.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:121:15: delete field costs_as from struct Job expression in Job<'a>::costs_as",
+        "why": "Run by both renamed worker_exclusive memguard tests; dropping costs_as turns cost tagging into a no-op that tests may not assert.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:620:9: replace <impl Drop for SessionEnv>::drop with ()",
+        "why": "Run when launching the watch session in the renamed memguard tests; skipping Drop cleanup of temporary session env files is often unasserted.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:273:9: replace App::held -> Option<Outcome> with None",
+        "why": "Run on the watch-round delivery path of the renamed memguard test; returning None bypasses held-delivery checks that remaining tests may miss.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:263:5: replace cost -> Option<u64> with None",
+        "why": "Domain heavy-queue cost lookup hit by both renamed worker_exclusive tests; returning None may survive if admission tests do not pin cost bounds.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/memguard.rs:78: doctor_shows_each_kill_of_the_last_hour_with_what_it_killed",
+      "crates/factorium/tests/scenarios/memguard.rs:125: a_process_the_guard_names_again_is_one_episode_whose_kill_did_not_take_and_starts_no_round",
+      "crates/factorium/tests/scenarios/memguard.rs:157: a_kill_of_a_heavy_command_s_process_opens_its_own_episode_and_a_round"
+    ]
+  },
+  "added_lines": 73
+}

@@ -261,7 +261,7 @@ impl Kind for Pi {
 
     const SPENT: Option<super::ReadSpent> = Some(spent);
 
-    fn prompted(_text: &str, _said: &str, _since: u64) -> Option<bool> {
+    fn prompted(_handed: &super::Handed, _text: &str, _said: &str, _since: u64) -> Option<bool> {
         None
     }
 

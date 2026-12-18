@@ -1,0 +1,48 @@
+{
+  "tree": "f3b467966019b13cebf83dd28d13408f5e5f7f38+b68b17a99845e0f3",
+  "picker": "codex:01a27ba6-32d7-74f0-9757-a3b5104e08a0:default",
+  "author": "claude-code:dbff253b-9757-5129-9848-d1811c18d89a:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/feishu.rs:197:9: replace Feishu<'_>::replace -> Result<(), String> with Ok(())",
+        "why": "The shared renderer can produce the updated card correctly while the replacement reports success without patching the original message.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/feishu.rs:401:5: replace cause -> String with String::new()",
+        "why": "A goal card can still be sent successfully after losing the explanation that compares elapsed minutes with the longest recent landing.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:531:9: replace App::stop_turns with ()",
+        "why": "The merged daemon test checks reaping and the inherited file limit, so orderly shutdown there could pass even if it leaves an active heavy turn running.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:250:9: replace App::held_ended with ()",
+        "why": "The merged role-change test may observe all five typing calls before checking delivery, masking an early return while their outcomes are still being recorded.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/binary.rs:35: the_owner_marks_an_issue_urgent_by_an_edit_either_way",
+      "crates/factorium/tests/scenarios/binary.rs:53: an_issue_is_filed_to_start_ahead_by_issue_add_alone",
+      "crates/factorium/tests/scenarios/binary.rs:75: a_worker_cannot_file_an_issue_urgent",
+      "crates/factorium/tests/scenarios/binary.rs:88: the_owner_overrules_a_decided_record_from_the_cli",
+      "crates/factorium/tests/scenarios/binary.rs:105: issue_comment_is_by_whoever_s_session_runs_it",
+      "crates/factorium/tests/scenarios/binary.rs:1301: children_a_daemon_inherits_through_an_exec_are_reaped_once_they_end",
+      "crates/factorium/tests/scenarios/binary.rs:1325: the_daemon_raises_its_soft_open_files_limit_past_launchds_256",
+      "crates/factorium/tests/scenarios/on.rs:247: a_checkout_s_default_role_is_the_role_of_a_worker_whose_issue_names_none",
+      "crates/factorium/tests/scenarios/on.rs:264: an_issue_s_own_role_wins_over_its_checkout_s_default",
+      "crates/factorium/tests/scenarios/on.rs:513: a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once"
+    ]
+  },
+  "added_lines": 108
+}

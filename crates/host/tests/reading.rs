@@ -1,4 +1,4 @@
-//! The CPU's ticks, as the host's reading takes its busy share from them.
+//! The host's CPU ticks and shared temporary directory.
 
 use std::time::{Duration, Instant};
 
@@ -37,10 +37,25 @@ fn the_shared_temporary_directory_is_the_hosts() {
     assert_eq!(tmp, std::path::Path::new(want));
 }
 
+/// The directories a program is looked for in are PATH's, in its order: what the host runs by name
+/// is the first of them that holds it.
 #[test]
-fn the_machine_reports_every_program_directory_in_search_order() {
+fn the_machine_looks_for_programs_where_path_does() {
     let dirs = factorium_host::Machine::new(std::env::temp_dir()).path();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    assert!(!dirs.is_empty(), "an empty PATH still searches the current directory");
-    assert_eq!(std::env::join_paths(dirs).unwrap(), path);
+    let found = dirs.iter().map(|d| d.join("sh")).find(|p| p.is_file()).expect("sh is on PATH");
+    let said = std::process::Command::new("which").arg("sh").output().unwrap();
+    assert_eq!(found.as_os_str().to_str(), Some(String::from_utf8_lossy(&said.stdout).trim()));
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn the_directory_count_excludes_other_users_entries() {
+    use std::os::unix::fs::MetadataExt;
+
+    // A system directory gives an unprivileged run other users' entries without chown.
+    let dir = std::path::Path::new("/bin");
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let mine = std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.metadata().unwrap().uid() == uid).count();
+    assert_eq!(factorium_host::tmp::Before::read(dir).count(), mine as u64);
 }

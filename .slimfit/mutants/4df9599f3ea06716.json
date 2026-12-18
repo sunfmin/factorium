@@ -1,0 +1,33 @@
+{
+  "tree": "de6d7e7c31c77eaa7bc7ab26052266ce9da14acb+d1fba762150c532c",
+  "picker": "codex:01a284dc-cdf3-7e12-bf9d-a7ee80349d69:default",
+  "author": "claude-code:73bb4bda-a152-51df-b170-e6f2eb08ca12:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/health.rs:64:37: replace * with +",
+        "why": "This shrinks the shared startup grace period to 1.3 seconds, while the new scenarios check recovery in five- or six-minute jumps.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:237:9: replace App::turn -> Option<Turn> with None",
+        "why": "The new restart scenarios deliver the brief first, so they can pass even if a recorded turn alone no longer proves the harness ran.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:356:9: replace App::watch_rules_hash -> String with String::new()",
+        "why": "The shell-recovery scenario can pass with an empty rules hash because it never checks whether an otherwise healthy watch with stale rules still gets replaced between rounds.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/one_harness.rs:284: a_harness_that_never_comes_up_or_exits_sends_its_worker_to_the_watch"
+    ]
+  },
+  "added_lines": 117
+}

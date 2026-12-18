@@ -10,6 +10,7 @@ use factorium_domain::start::Reading;
 use factorium_domain::start::{self, Kind, Reason, Until, Verdicts};
 use factorium_domain::tracker::{self, WorkerRow};
 use factorium_domain::watch::{Found, Held, NoteAdmission, Watch};
+use factorium_domain::when::minutes;
 use factum::Value;
 use serde_json::json;
 
@@ -88,8 +89,9 @@ impl App {
                 .collect();
             let claim = issue.claim.as_ref().map(ToString::to_string);
             let by_window = start::may_wait(&issue);
+            let mutants = factorium_domain::mutants::owed(&issue.tasks);
             let (on, not_before) = (issue.on, issue.not_before);
-            ready.push(start::Ready { row: r, on, claim, blockers, not_before, by_window });
+            ready.push(start::Ready { row: r, on, claim, blockers, not_before, by_window, mutants });
         }
         let window = settings.tasks_window(self.host.offset_min(self.now()));
         if window.is_some() && ready.iter().any(|r| r.by_window) {
@@ -150,7 +152,7 @@ impl App {
         let kind = w.held_kind.map_or("admission".into(), |k| k.name());
         Some(Found::new(
             format!("held:{kind}"),
-            format!("admission held for {} min: {why}", (now - since) / 60_000),
+            format!("admission held for {} min: {why}", minutes(now - since)),
             "find what holds the resource: a hot process, a full disk; free it",
         ))
     }

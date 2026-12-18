@@ -1,0 +1,36 @@
+{
+  "tree": "42d5da603c57c4b38599dac5ce43e276c68c0aa0+d1fba762150c532c",
+  "picker": "codex:01a28114-eec5-7c81-acb5-fa1d2d0f7755:default",
+  "author": "claude-code:8e3ea318-4028-5217-b088-d5e02d4903a3:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/issues.rs:687:34: replace && with || in App::blockers",
+        "why": "The scenario checks an unmet cut wait, which still gets its hold message with either operator. A met cut wait or an unmet promotion wait would expose the extra message.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/line.rs:465:9: replace Line::no_cut -> Option<String> with None",
+        "why": "The issue-wait message reads the hold directly, so its assertion can pass even if a stalled goal loses the explanation for its held cut.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/owner.rs:229:23: replace match guard e.of_store() with false in App::release_cuts",
+        "why": "A store error while reading the holding issue could wrongly clear both the hold and the recorded cut failure.",
+        "outcome": null,
+        "first_outcome": "survived",
+        "gone": true
+      },
+      {
+        "name": "crates/factorium/src/owner.rs:229:23: replace match guard e.of_store() with true in App::release_cuts",
+        "why": "The scenario closes an issue that can still be read. This mutant would propagate a missing-issue error and leave the cuts held.",
+        "outcome": null,
+        "first_outcome": "survived",
+        "gone": true
+      }
+    ]
+  },
+  "added_lines": 104
+}

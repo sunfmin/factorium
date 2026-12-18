@@ -5,7 +5,7 @@
 use factorium_domain::issue::Wait;
 use serde_json::json;
 
-use crate::fixture::{CLAUDE, World, comments, findings, id, refused, worker, worktree};
+use crate::fixture::{CLAUDE, World, comments, each, findings, id, refused, worker, worktree};
 
 #[tokio::test]
 async fn an_issue_goes_from_ready_to_landed_promoted_and_cut() {
@@ -61,20 +61,12 @@ async fn an_issue_goes_from_ready_to_landed_promoted_and_cut() {
     let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut");
     assert_eq!(cut["version"], "v0.1.0");
     assert!(w.git(&w.dir.join("remotes/web.git"), &["rev-parse", "v0.1.0"]).is_ok());
-    // The programs it has (none, the first) are noted before it installs: a gate red on one
-    // missing as it installs runs again. The first cut installs it, Homebrew is asked what it has once done,
+    // The first cut installs it, Homebrew is asked what it has once done,
     // where its keg is, to check PATH links into it (it has no programs),
     // to prove its factorium on the database, or else remove the kegs
     // before it (it has none).
-    let installs = [
-        "--cellar web",
-        "update --quiet",
-        "list --formula web",
-        "install web",
-        "list --versions web",
-        "--cellar web",
-        "--cellar web",
-    ];
+    let installs =
+        ["update --quiet", "list --formula web", "install web", "list --versions web", "--cellar web", "--cellar web"];
     assert_eq!(w.host.brewed(), installs);
 }
 
@@ -127,6 +119,28 @@ async fn done_without_landing_closes_an_issue_whose_work_changes_no_code() {
     assert_eq!(w.app.workers(false).await.unwrap()["workers"], json!([]));
     assert!(crate::fixture::closed(&w.app, "term-1").await, "its session ends");
     assert!(!tree.exists(), "its worktree goes");
+}
+
+/// A branch moved on to commits that proving or the base has already holds
+/// none of its own, whatever it started at: it finishes without a landing. One commit more,
+/// on neither, and it is refused.
+#[test]
+fn done_without_landing_takes_a_branch_moved_on_to_what_proving_or_the_base_has() {
+    each(["proving", "main"], |line| async move {
+        let w = World::new();
+        let wk = w.working(CLAUDE, "t").await;
+        let tree = worktree(&wk);
+        w.push_by_hand("web", line, "theirs.txt", "x");
+        w.git(&tree, &["fetch", "-q", "origin", line]).unwrap();
+        w.git(&tree, &["merge", "-q", "--ff-only", &format!("origin/{line}")]).unwrap();
+        assert_ne!(w.remote_tip("web", "proving"), w.remote_tip("web", "main"), "{line} alone moved");
+
+        w.commit(&tree, "mine.txt", "x");
+        refused(w.app.worker_done(id(&wk), Some("measured")).await, "has_commits");
+        w.git(&tree, &["reset", "-q", "--hard", "HEAD~1"]).unwrap();
+        w.app.worker_done(id(&wk), Some("measured")).await.unwrap_or_else(|r| panic!("{line}: {r}"));
+        assert_eq!(worker(&w.app).await["status"], "finishing", "{line}");
+    });
 }
 
 #[tokio::test]
@@ -460,10 +474,10 @@ async fn held_landings_wait_until_released() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
     w.commit(&worktree(&wk), "f", "x");
-    w.app.hold("web", Some("the proving branch is being repaired")).await.unwrap();
+    w.app.hold("web", Some("the proving branch is being repaired"), false, None).await.unwrap();
     w.app.worker_done(id(&wk), None).await.unwrap();
     assert!(w.tick().await.landed.is_empty());
-    w.app.hold("web", None).await.unwrap();
+    w.app.hold("web", None, false, None).await.unwrap();
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
 }
 

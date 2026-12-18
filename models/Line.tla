@@ -26,7 +26,8 @@
 (* deepest merge whose gate and every gate below it are green, and each    *)
 (* worker in it lands; the red above them is told then, and leaves with    *)
 (* the layers above it. The stack is the store's: the daemon lets it go as *)
-(* it starts. Urgent landings, a held line, merges that conflict and       *)
+(* it starts, but one whose gates not ended all wait still (Die). Urgent   *)
+(* landings, a held line, cuts held for an issue, merges that conflict and *)
 (* branches that move are not modelled.                                    *)
 (*                                                                         *)
 (* The processes: the daemon (`factorium run`), and `factorium promote`    *)
@@ -65,7 +66,7 @@ CONSTANTS
     Daemons,    \* the daemons that run at once (the code: one; two the lock rules out)
     MaxDones,   \* how often each worker runs `worker done`
     MaxDeaths,  \* how often a process dies or a tick fails
-    MaxLost,    \* how many pushes' answers are lost
+    MaxLost,    \* how many pushes' answers are lost, or cuts left to another host
     EndSplit,   \* the worker's end recorded before its issue's close, as two steps
     Regenerates, \* a merge may take records its gate regenerates from the copy below
     Outside,    \* either branch may move outside factorium, once
@@ -109,7 +110,7 @@ VARIABLES
     cutting,     \* cutting[d]: daemon d's cut in flight
     lock,        \* who holds the promotion lock ("": none)
     deaths,      \* processes that died, and ticks that failed
-    lost,        \* pushes whose answer was lost
+    lost,        \* pushes whose answer was lost, and cuts left to another host
     failing,     \* the daemon's tick failed on a refused command
     told,        \* of each red told, the gates below its layer as it left
     ends,        \* ends[w]: how often the code ended worker w landed
@@ -375,6 +376,16 @@ LandSweep(d) ==
                    promoted, red, cuts, stack, push, promotion, cutting, lock, deaths,
                    lost, failing, told, ends>>
 
+\* App::clear_reached_red (line.clear_red, RedCleared): a red proving tip
+\* already reached by the base without the base ahead of proving clears.
+ClearRed(d) ==
+    /\ ~InTick(d)
+    /\ red # None /\ Ancestor(red, base) /\ Ancestor(base, proving)
+    /\ red' = None
+    /\ UNCHANGED <<outside, merging, proving, base, fast, slow, status, asks, dones, closed,
+                   unpromoted, uncut, promoted, cuts, stack, push, promotion, cutting, lock,
+                   deaths, lost, failing, told, ends>>
+
 -----------------------------------------------------------------------------
 (* A promotion (App::promote_tip), the daemon's or `factorium promote`'s.  *)
 
@@ -523,7 +534,23 @@ CutRead(d) ==
 
 \* Its steps, the tag and the install, in one heavy turn beside the ticks;
 \* recorded once (line.cut, CutMade): the promotions up to the base it read
-\* are cut, one made while it ran is owed its own.
+\* are cut, one made while it ran is owed its own. A base another cut tagged
+\* a version on, or past, takes no steps: that version is installed and
+\* recorded the same way. A cut that declares a release made elsewhere
+\* waits for it after its steps, off the heavy queue, still beside the
+\* ticks: no step of this model's reads that wait. A version another host
+\* tagged, its formula not there yet, or whose release the cut waited for
+\* past its limit, its tag on origin, is left to it (line.leave, CutLeft): nothing is cut, what was
+\* owed still is, and a tick tries again. `lost` bounds how often, as
+\* doctor's finding past the formula bound does.
+CutLeave(d) ==
+    /\ cutting[d].pc = "read" /\ ~InTick(d)
+    /\ lost < MaxLost /\ lost' = lost + 1
+    /\ cutting' = [cutting EXCEPT ![d] = IdleC]
+    /\ uncut' = IF Bug = "left_cut" THEN <<>> ELSE uncut
+    /\ UNCHANGED <<outside, merging, proving, base, fast, slow, status, asks, dones, closed, unpromoted,
+                   promoted, red, cuts, stack, push, promotion, lock, deaths, failing, told, ends>>
+
 CutMake(d) ==
     /\ cutting[d].pc = "read" /\ ~InTick(d)
     /\ cutting' = [cutting EXCEPT ![d] = IdleC]
@@ -556,12 +583,19 @@ MoveOutside ==
 \* A process dies: what it had in flight is gone; the lock it held is
 \* released with it (a file lock). A daemon is started again, and lets the
 \* stacks go (App::clear_stacks): their gates ran in the process it replaces.
+\* But a stack whose gates not ended all still wait in the heavy queue,
+\* where this pid queued them (a swap the daemon drained for: the process
+\* exec'd keeps its pid), goes on as it stands. Here a gate not ended
+\* waits or runs alike (`runs`), so a restart with one may keep its stack,
+\* or let it go.
+Kept(l) == l.gate = "runs"
 Die(p) ==
     /\ deaths < MaxDeaths /\ deaths' = deaths + 1
     /\ IF p \in Daemons
        THEN /\ push' = [push EXCEPT ![p] = IdleD]
             /\ cutting' = [cutting EXCEPT ![p] = IdleC]
-            /\ stack' = <<>>
+            /\ \/ stack' = <<>>
+               \/ \E i \in DOMAIN stack : Kept(stack[i]) /\ UNCHANGED stack
        ELSE UNCHANGED <<push, cutting, stack>>
     /\ promotion' = [promotion EXCEPT ![p] = IdleP]
     /\ lock' = IF lock = p THEN "" ELSE lock
@@ -588,9 +622,9 @@ Fail(d) ==
 Daemon(d) ==
     \/ StackOn(d) \/ StackGate(d) \/ StackPush(d) \/ LandRecord(d) \/ LandEnd(d)
     \/ LandClose(d) \/ StackLanded(d) \/ StackStale(d) \/ StackRed(d) \/ TellRed(d)
-    \/ LandSweep(d)
+    \/ LandSweep(d) \/ ClearRed(d)
     \/ PromRead(d) \/ PromMerge(d) \/ PromGate(d) \/ PromMerging(d) \/ PromProving(d) \/ PromPush(d) \/ PromRecord(d)
-    \/ CutRead(d) \/ CutMake(d)
+    \/ CutRead(d) \/ CutMake(d) \/ CutLeave(d)
 
 \* `factorium promote`, once someone runs it: its steps to the end.
 Promoting(p) == PromMerge(p) \/ PromGate(p) \/ PromMerging(p) \/ PromProving(p) \/ PromPush(p) \/ PromRecord(p)
@@ -698,6 +732,7 @@ BrokenVariants == [
     red_untold     |-> "LandingMoves",       \* a red layer leaves the stack untold: gated again
     unswept        |-> "LandedCloses",       \* no tick closes an issue its landed worker holds
     cut_clears     |-> "PromotedCut",        \* a cut records every promotion cut, one made while it ran too
+    left_cut       |-> "PromotedCut",        \* a version left to another host counts as cut
     no_base_lease  |-> "OutsideKept",        \* the base pushed requiring no tip: a move outside is lost
     merge_ungated  |-> "ProvingOnlyGated",   \* a base merged onto the tip is pushed to proving, its fast gate unrecorded
     outside_alone  |-> "OutsideCut",         \* an outside move is promoted only once something lands

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "ADR 0065 made one process the guard names again one episode: the case of XProtect, whose kill never took.",
+  "source": "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md:16",
+  "why": "history: what ADR 0065 decided, no promise of this one"
+}

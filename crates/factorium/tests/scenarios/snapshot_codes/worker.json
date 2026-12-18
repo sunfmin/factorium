@@ -22,9 +22,10 @@
     "parked": true,
     "spent": { "in": 100, "out": 20 },
     "declared": { "why": "a download", "at": 1000, "until": 2000 },
-    "limit": { "said": "usage limit", "until": 3000, "at": 1000 },
+    "limit": { "said": "usage limit", "until": 3000, "at": 1000, "goes_on": true },
     "role_told": { "hash": "r2", "files": { "CLAUDE.md": "f2" } },
     "done_refused": 4000,
+    "observed": true,
     "owed": [ { "id": "00000000-0000-0000-0000-000000000001", "text": "use v2", "early": true } ]
   }
 }

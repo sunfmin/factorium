@@ -8,83 +8,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-pub(crate) struct Dir(pub(crate) PathBuf);
-
-impl Dir {
-    pub(crate) fn new() -> Dir {
-        let d = std::env::temp_dir().join("factorium-binary").join(uuid::Uuid::now_v7().to_string());
-        std::fs::create_dir_all(&d).unwrap();
-        Dir(d)
-    }
-}
-
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-pub(crate) fn sh(dir: &Path, line: &str) {
-    let ok = Command::new("sh")
-        .args(["-c", line])
-        .current_dir(dir)
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "t@t")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@t")
-        .status()
-        .unwrap();
-    assert!(ok.success(), "{line}");
-}
-
-/// The programs through which the binary reaches the host's own service,
-/// sessions and log, each a stub with the exit code beside it, so no test
-/// stops, opens or reads the real ones (a test's `stop` once booted out the
-/// host's daemon): each fails but `log`, a log with no memory guard kills,
-/// so a red's tail is its command's whatever the host's log holds or
-/// refuses.
-const HOST_PROGRAMS: [(&str, u8); 6] =
-    [("launchctl", 1), ("factorium-orca", 1), ("factorium-rex", 1), ("stablehand", 1), ("brew", 1), ("log", 0)];
-
-/// The binary on `dir`'s database (`XDG_DATA_HOME`) and an empty `HOME` (a
-/// fresh host), in no role, with [`HOST_PROGRAMS`] stubbed out, run in `dir`.
-pub(crate) fn bin(dir: &Dir) -> Command {
-    let stubs = dir.0.join("stubs");
-    if !stubs.exists() {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::create_dir_all(&stubs).unwrap();
-        for (p, code) in HOST_PROGRAMS {
-            std::fs::write(stubs.join(p), format!("#!/bin/sh\nexit {code}\n")).unwrap();
-            std::fs::set_permissions(stubs.join(p), std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-    }
-    let path = format!("{}:{}", stubs.display(), std::env::var("PATH").unwrap_or_default());
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_factorium"));
-    cmd.env("XDG_DATA_HOME", dir.0.join("data")).env_remove("FACTORIUM_DB").env("PATH", path);
-    cmd.env("HOME", dir.0.join("home")).env_remove("FACTORIUM_WORKER").env_remove("FACTORIUM_WATCH");
-    // In `dir`, beside a file `body` an issue's body is read from (`--body-file body`).
-    std::fs::write(dir.0.join("body"), "body").unwrap();
-    cmd.current_dir(&dir.0);
-    cmd
-}
-
-/// Runs [`bin`] with `env` added; answers its exit success and its printed
-/// JSON.
-fn run_with(dir: &Dir, env: &[(&str, &str)], args: &[&str]) -> (bool, Value) {
-    let mut cmd = bin(dir);
-    cmd.args(args);
-    for (k, v) in env {
-        cmd.env(k, v);
-    }
-    let out = cmd.output().unwrap();
-    let text = String::from_utf8(out.stdout).unwrap();
-    let json = serde_json::from_str(&text).unwrap_or_else(|e| panic!("not JSON ({e}): {text:?}"));
-    (out.status.success(), json)
-}
-
-pub(crate) fn run(dir: &Dir, args: &[&str]) -> (bool, Value) {
-    run_with(dir, &[], args)
-}
+use crate::fixture::{Dir, bin, run, run_with, sh};
 
 /// With no `--db`, the database is the file `FACTORIUM_DB` names, else it
 /// lives under `XDG_DATA_HOME`, else under `HOME`'s `.local/share` (a Mac's
@@ -108,7 +32,7 @@ fn the_default_database_is_under_xdg_data_home_else_under_home_s_local_share() {
 }
 
 #[test]
-fn the_owner_marks_an_issue_urgent_by_an_edit_either_way() {
+fn the_owner_alone_marks_an_issue_urgent_by_an_edit_and_files_one_ahead() {
     let dir = Dir::new();
     sh(
         &dir.0,
@@ -123,24 +47,27 @@ fn the_owner_marks_an_issue_urgent_by_an_edit_either_way() {
     assert_eq!(run(&dir, &["issue", "edit", "web", "2", "--urgent"]).1["urgent"], json!(true));
     let (_, list) = run(&dir, &["issue", "list", "web"]);
     assert_eq!((list[0]["urgent"].clone(), list[1]["urgent"].clone()), (json!(false), json!(true)), "{list}");
+    let (ok, filed) = run(&dir, &["issue", "add", "web", "QA trial", "--body-file", "body", "--ahead"]);
+    assert_eq!((ok, filed["ahead"].clone()), (true, json!(true)), "{filed}");
+    assert_eq!(run(&dir, &["issue", "show", "web", "3", "--brief"]).1["ahead"], json!(true));
+    // Both are the owner's: `worker file` has neither.
+    for mark in ["--ahead", "--urgent"] {
+        let worker = bin(&dir)
+            .args(["worker", "file", "web", "Now", "--body-file", "-", mark])
+            .env("FACTORIUM_WORKER", "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&worker.stderr);
+        assert_eq!(worker.status.code(), Some(2), "{said}");
+        assert!(said.contains(&format!("unexpected argument '{mark}'")), "{said}");
+    }
 }
 
-/// Urgent is the owner's mark: `worker file` has no `--urgent`.
+/// A comment's author is who wrote it: `issue comment` from the watch's
+/// session is the watch's, from the owner's the owner's. So is a record made in one, which the
+/// owner overrules, as one an issue's body holds.
 #[test]
-fn a_worker_cannot_file_an_issue_urgent() {
-    let dir = Dir::new();
-    let out = bin(&dir)
-        .args(["worker", "file", "web", "Now", "--body-file", "-", "--urgent"])
-        .env("FACTORIUM_WORKER", "1")
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{said}");
-    assert!(said.contains("unexpected argument '--urgent'"), "{said}");
-}
-
-#[test]
-fn the_owner_overrules_a_decided_record_from_the_cli() {
+fn a_comment_and_a_record_are_by_whoever_s_session_writes_them_and_the_owner_overrules_one() {
     let dir = Dir::new();
     sh(
         &dir.0,
@@ -149,29 +76,16 @@ fn the_owner_overrules_a_decided_record_from_the_cli() {
     assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
     std::fs::write(dir.0.join("decided"), "Decided (s, for Felix): keep v1\nUndo: use v2").unwrap();
     assert!(run(&dir, &["issue", "add", "web", "API", "--body-file", "decided"]).0);
-    let (ok, said) = run(&dir, &["decided", "D1", "--overrule", "use v2"]);
-    assert_eq!((ok, said["commented"].clone()), (true, json!("web#1")), "{said}");
-    assert_eq!(run(&dir, &["decided", "D1"]).1["overruled"][0]["text"], json!("use v2"));
-}
-
-/// A comment's author is who wrote it: `issue comment` from the watch's
-/// session is the watch's, from the owner's the owner's.
-#[test]
-fn issue_comment_is_by_whoever_s_session_runs_it() {
-    let dir = Dir::new();
-    sh(
-        &dir.0,
-        "git init -q -b main seed && cd seed && git commit -q --allow-empty -m start && cd .. && git clone -q seed web",
-    );
-    assert!(run(&dir, &["checkout", "add", "web", dir.0.join("web").to_str().unwrap()]).0);
-    assert!(run(&dir, &["issue", "add", "web", "API", "--body-file", "body"]).0);
     let record = "Decided (watch, for Felix): parked it\nUndo: unpark";
     assert!(run_with(&dir, &[("FACTORIUM_WATCH", "1")], &["issue", "comment", "web", "1", record]).0);
     let (ok, shown) = run(&dir, &["issue", "comment", "web", "1", "go on"]);
     assert!(ok, "{shown}");
     let by: Vec<_> = shown["comments"].as_array().unwrap().iter().map(|c| c["by"].clone()).collect();
     assert_eq!(by, [json!("watch"), json!("owner")], "{shown}");
-    assert_eq!(run(&dir, &["decided", "D1"]).1["who"], json!("watch"));
+    assert_eq!(run(&dir, &["decided", "D2"]).1["who"], json!("watch"));
+    let (ok, said) = run(&dir, &["decided", "D1", "--overrule", "use v2"]);
+    assert_eq!((ok, said["commented"].clone()), (true, json!("web#1")), "{said}");
+    assert_eq!(run(&dir, &["decided", "D1"]).1["overruled"][0]["text"], json!("use v2"));
 }
 
 #[test]
@@ -575,6 +489,50 @@ fn a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands() {
     }
 }
 
+/// A worker reads a setting, as a tool run in its session does (frictionfit
+/// reads `owner_chat_dir` on each scan), and sets none, not even by an empty
+/// value, which unsets a text one. The binary and the guard hook agree.
+#[test]
+fn a_worker_reads_the_settings_and_sets_none() {
+    let dir = Dir::new();
+    let worker = ("FACTORIUM_WORKER", WORKER);
+    assert!(run(&dir, &["settings", "owner_chat_dir", "/kept"]).0);
+    let (ok, all) = run_with(&dir, &[worker], &["settings"]);
+    assert!(ok && all.is_array(), "{all}");
+    let (ok, one) = run_with(&dir, &[worker], &["settings", "owner_chat_dir"]);
+    assert_eq!((ok, &one["value"]), (true, &json!("/kept")), "{one}");
+    for line in [
+        "factorium settings",
+        "factorium settings owner_chat_dir",
+        "factorium settings 'owner_chat_dir' 2>/dev/null | jq -r .value",
+        "dir=\"$(factorium settings owner_chat_dir 2>&1)\"",
+        "factorium settings > all.json",
+    ] {
+        let (code, said) = guard_shell(line, Some(worker));
+        assert_eq!(code, Some(0), "{line}: {said}");
+    }
+    for (write, line) in [
+        (&["owner_chat_dir", "/x"][..], "factorium settings owner_chat_dir /x"),
+        (&["owner_chat_dir", ""], "factorium settings owner_chat_dir \"\""),
+        (&["owner_chat_dir", ""], "factorium settings owner_chat_dir '' 2>/dev/null"),
+        (&["owner_chat_dir", "/x"], "factorium settings owner_chat_dir $(echo /x)"),
+        (&["owner_chat_dir", "/x"], "factorium settings owner_chat_dir `echo /x`"),
+        (&["--resource", "gpu"], "factorium settings --resource gpu"),
+        (&["--resource", "gpu", "--slots", "1"], "factorium settings --resource gpu --slots 1"),
+        (&["--resource=gpu", "--remove"], "factorium settings --resource=gpu --remove"),
+    ] {
+        let (ok, answer) = run_with(&dir, &[worker], &[&["settings"], write].concat());
+        assert_eq!((ok, &answer["error"]["code"]), (false, &json!("guarded")), "{write:?}: {answer}");
+        let (code, said) = guard_shell(line, Some(worker));
+        assert_eq!(code, Some(2), "{line}: {said}");
+        for why in [answer["error"]["message"].as_str().unwrap(), &said] {
+            assert!(why.contains("`settings <name>`"), "names the read: {why}");
+        }
+    }
+    assert_eq!(run(&dir, &["settings", "owner_chat_dir"]).1["value"], json!("/kept"));
+    assert_eq!(run(&dir, &["settings", "--resource", "gpu"]).1["resources"], json!({}));
+}
+
 #[test]
 fn neither_the_watch_nor_a_worker_stops_the_daemon() {
     let dir = Dir::new();
@@ -630,11 +588,9 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     ] {
         assert_eq!(hook(help, true), Some(0), "{help}");
     }
-    for owner in [
-        "factorium settings",
-        "factorium settings owner_chat_dir /x",
-        "factorium worker exclusive -- x && factorium settings -- --help",
-    ] {
+    for owner in
+        ["factorium settings owner_chat_dir /x", "factorium worker exclusive -- x && factorium settings -- --help"]
+    {
         assert_eq!(hook(owner, true), Some(2), "{owner}");
     }
     assert_eq!(hook("git push origin HEAD", true), Some(2));
@@ -644,6 +600,8 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     assert_eq!(hook("FOO=1 /usr/local/bin/factorium promote web", true), Some(2));
     assert_eq!(hook("make | env X=1 factorium cut web", true), Some(2));
     assert_eq!(hook("git -C ../web push", true), Some(2));
+    assert_eq!(hook("git -C \"$(pwd)\" push", true), Some(2), "a substitution is a word");
+    assert_eq!(hook("$(true) factorium issue close web 1", true), Some(2), "one before the command may be empty");
     assert_eq!(as_role("factorium stop && factorium run", Some(("FACTORIUM_WATCH", "1"))), Some(2), "it refuses");
     // A word with `=` assigns only with a name before it: `--x=1` is the command run.
     assert_eq!(hook("--x=1 factorium issue close web 1", true), Some(0));
@@ -686,6 +644,13 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
         "echo \\'; git push",
     ] {
         assert_eq!(hook(command, true), Some(2), "{command}");
+    }
+    // Escapes keep the char (or join lines across `\n`), and `#` starts a comment
+    // only at the start of a word (so `# ; git push` is ignored, while `a#b; git push` runs).
+    let caller = factorium::Caller::Worker(None);
+    assert!(caller.may_run_line("echo ok # ; git push").is_ok());
+    for command in ["git \\push", "git \\\npush", "# don't\ngit push", "echo a#b; git push", "echo ''#; git push"] {
+        assert_eq!(caller.may_run_line(command).unwrap_err().code, "guarded", "{command}");
     }
 }
 
@@ -1081,7 +1046,7 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
     sh(&dir.0, "mkfifo go");
     let mut held = bin(&dir);
     // `running` once its last process is the one left waiting on the fifo.
-    let line = "perl -e 'alarm 20; open my $f, \">\", \"running\"; exec @ARGV' cat go";
+    let line = "perl -e 'alarm 20; open my $f, \">\", \"running\"; print $f $$; close $f; exec @ARGV' cat go";
     held.args(["worker", "exclusive", "--", "sh", "-c", line]).current_dir(&dir.0);
     let mut held = held.stdout(Stdio::null()).spawn().unwrap();
     let running = dir.0.join("running");
@@ -1101,7 +1066,10 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
     held.wait().unwrap();
 
     let mut next = bin(&dir);
-    next.args(["worker", "exclusive", "--", "true"]);
+    // Green only if nothing of the dead one's is left as it starts (a zombie has ended).
+    let pid = std::fs::read_to_string(&running).unwrap();
+    let left = format!("case $(ps -o stat= -p {pid}) in ''|Z*) ;; *) exit 1 ;; esac");
+    next.args(["worker", "exclusive", "--", "sh", "-c", &left]);
     let mut next = next.stdout(Stdio::null()).spawn().unwrap();
     let ended = loop {
         if let Some(status) = next.try_wait().unwrap() {
@@ -1113,13 +1081,7 @@ fn a_heavy_command_whose_process_died_holds_nothing_up() {
         }
         std::thread::sleep(crate::fixture::LOOK);
     };
-    // The dead one's command is still waiting on the fifo.
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // O_NONBLOCK: never wait for a reader that is gone.
-        let _ = std::fs::OpenOptions::new().write(true).custom_flags(0x0004).open(dir.0.join("go"));
-    }
-    assert!(ended.is_some_and(|s| s.success()), "the dead one's entry held it up");
+    assert!(ended.is_some_and(|s| s.success()), "the dead one's entry held it up, or its command ran on beside it");
 }
 
 /// factorium#193: a waiter that gives up (killed while it waits, as a
@@ -1303,18 +1265,27 @@ fn zombies_of(parent: u32) -> Vec<u32> {
         .collect()
 }
 
-/// A daemon swaps to a new binary by `exec`, as the same pid: what the image
-/// before it started and was still running (its two listeners, a gate) are
-/// its children still, with no handle left to wait on them. Here a shell
-/// starts two children and execs the daemon: each is reaped as it ends, never
-/// left a zombie of the daemon (80 of them stood under one on 2026-12-07).
+/// What the daemon takes from the process that execs it. Its children: a swap to a new binary
+/// leaves it, the same pid, those the image before it started and was still running (two
+/// listeners, a gate), with no handle left to wait on them; each is reaped as it ends, never
+/// left its zombie (80 of them stood under one on 2026-12-07). And its open-files limit:
+/// launchd's soft 256, which a tick's parallel fetches and backend calls ran past (`Too many
+/// open files` stopped a landing on 2026-12-15). Its first tick's `ps` inherits the hard limit,
+/// capped on macOS at `kern.maxfilesperproc`. An uncapped "unlimited" would also pass a check
+/// for more than 256.
 #[test]
-fn children_a_daemon_inherits_through_an_exec_are_reaped_once_they_end() {
+fn a_daemon_reaps_the_children_it_inherits_and_raises_its_soft_open_files_limit() {
     let dir = Dir::new();
     assert!(run(&dir, &["settings", "tick_every", "600"]).0);
     counting_ps(&dir);
-    let mut shell = in_shell(&dir, r#"sleep 0 & sleep 0 & exec "$F" run"#);
-    let mut daemon = Daemon::spawn(shell.stdout(Stdio::null()).stderr(Stdio::null()));
+    let stub = dir.0.join("stubs/ps");
+    let seen = dir.0.join("stubs/ps.nofile");
+    // Its limit first: a call is counted once its limit is written.
+    let counts = std::fs::read_to_string(&stub).unwrap();
+    let limit_too = counts.replacen('\n', &format!("\nulimit -n >> '{}'\n", seen.display()), 1);
+    std::fs::write(&stub, limit_too).unwrap();
+    let line = r#"ulimit -H -n > hard && ulimit -S -n 256 && { sleep 0 & sleep 0 & exec "$F" run; }"#;
+    let mut daemon = Daemon::spawn(in_shell(&dir, line).stdout(Stdio::null()).stderr(Stdio::null()));
     until_tick(&dir, &mut daemon, 1);
     // A child the daemon itself waits on is a zombie for a moment at most: the
     // look is taken again until one finds none.
@@ -1325,6 +1296,21 @@ fn children_a_daemon_inherits_through_an_exec_are_reaped_once_they_end() {
     }
     assert!(run(&dir, &["stop"]).0);
     ended_in_order(&dir, daemon);
+    let said = std::fs::read_to_string(&seen).unwrap();
+    let files = |s: &str| match s.trim() {
+        "unlimited" => u64::MAX,
+        n => n.parse::<u64>().unwrap(),
+    };
+    let want = files(&std::fs::read_to_string(dir.0.join("hard")).unwrap());
+    #[cfg(target_os = "macos")]
+    let want = {
+        let cap = Command::new("/usr/sbin/sysctl").args(["-n", "kern.maxfilesperproc"]).output().unwrap();
+        assert!(cap.status.success(), "{cap:?}");
+        want.min(files(std::str::from_utf8(&cap.stdout).unwrap()))
+    };
+    let limit = files(said.lines().next().unwrap());
+    assert!(limit > 256, "the soft limit its child had: {said}");
+    assert_eq!(limit, want, "the soft limit its child had: {said}");
 }
 
 /// Until the daemon [`ticking`] on `dir` starts its tick number `ticks`,
@@ -1559,22 +1545,24 @@ fn no_daemon_running_is_doctor_s_first_finding_and_commands_say_so() {
     assert!(!crate::fixture::finding_keys(&doctor).contains(&"daemon:none".to_string()), "{doctor}");
     assert_eq!(issue_add_says(&dir, "b"), "", "a running daemon: no warning");
 
-    // Hung: alive, its lock held, its last tick long ago.
-    let pid = daemon.id().to_string();
-    assert!(Command::new("kill").args(["-STOP", &pid]).status().unwrap().success());
-    std::fs::write(dir.0.join("data/factorium/daemon.tick"), "0").unwrap();
-    let (_, doctor) = run(&dir, &["doctor"]);
-    let said = issue_add_says(&dir, "c");
-    assert!(Command::new("kill").args(["-CONT", &pid]).status().unwrap().success());
-    assert_eq!(first(&doctor)["key"], "daemon:none", "{doctor}");
-    assert!(first(&doctor)["what"].as_str().unwrap().contains("it hangs"), "{doctor}");
-    assert!(said.contains("it hangs"), "{said}");
     let (ok, stopped) = run(&dir, &["stop"]);
     assert!(ok && stopped["pid"] == daemon.id(), "{stopped}");
     ended_in_order(&dir, daemon);
 
+    // Hold the pid lock ourselves with a stale tick. Suspending a daemon
+    // mid-tick can freeze a SQLite writer that doctor and issue add need.
+    let mut pid = std::fs::File::create(dir.0.join("data/factorium/daemon.pid")).unwrap();
+    pid.try_lock().unwrap();
+    write!(pid, "{}", std::process::id()).unwrap();
+    std::fs::write(&tick, "0").unwrap();
+    let (_, doctor) = run(&dir, &["doctor"]);
+    assert_eq!(first(&doctor)["key"], "daemon:none", "{doctor}");
+    assert!(first(&doctor)["what"].as_str().unwrap().contains("it hangs"), "{doctor}");
+    let said = issue_add_says(&dir, "c");
+    assert!(said.contains("it hangs"), "{said}");
+
     // A live pid that holds no lock (a pid reused since): no daemon.
-    std::fs::write(dir.0.join("data/factorium/daemon.pid"), std::process::id().to_string()).unwrap();
+    drop(pid);
     std::fs::write(&tick, now.to_string()).unwrap();
     let (_, doctor) = run(&dir, &["doctor"]);
     assert!(first(&doctor)["what"].as_str().unwrap().contains("does not hold its lock"), "{doctor}");

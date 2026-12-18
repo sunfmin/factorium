@@ -2,7 +2,7 @@
 //! so ending it ends everything it started, even what left its process
 //! group or its parent.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
@@ -63,14 +63,14 @@ impl Priority {
 }
 
 /// How many of its last lines a run keeps.
-const TAIL_LINES: usize = 60;
+pub const TAIL_LINES: usize = 60;
 
 /// The heavy entry a waiter that execs the installed binary keeps: its own,
 /// never a step's.
 pub const PLACE: &str = "FACTORIUM_HEAVY_PLACE";
 
 /// How long an ended run's processes get to exit after TERM before KILL.
-const GRACE: Duration = Duration::from_secs(2);
+pub const GRACE: Duration = Duration::from_secs(2);
 
 /// Runs `line` with `sh -c` in `dir` at `priority`, with `env` added, in a
 /// session of its own, ending it after `limit`. `started` is told the
@@ -185,16 +185,39 @@ pub fn tail(said: &str) -> String {
 }
 
 /// Ends every process of session `session`, a run's: TERM, then KILL what
-/// is left once they had [`GRACE`] to exit. The one way a run is ended,
-/// whoever ends it: its limit, its stop (the hold bound, the host no longer
-/// idle), or an unqueue from another process.
+/// is left once they had [`GRACE`] to exit, and answers once they are gone
+/// (a killed one that will not go is waited for no longer than that again).
+/// Each round signals, at every look, what the session holds that it has not
+/// signalled yet: a process started meanwhile (a TERMed swift-build goes on
+/// starting compilers, each in a group of its own) gets the round's signal
+/// too, and none outlives the KILL round.
+/// The one way a run is ended, whoever ends it: its limit, its stop (the
+/// hold bound, the host no longer idle), an unqueue from another process, or
+/// whoever finds its waiter dead ([`end_left`]).
 pub fn end(session: u32) {
-    crate::procs::signal_session(session, libc::SIGTERM);
-    let deadline = Instant::now() + GRACE;
-    while Instant::now() < deadline && !crate::procs::in_session(session).is_empty() {
-        std::thread::sleep(Duration::from_millis(50));
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        let (deadline, mut signalled) = (Instant::now() + GRACE, std::collections::BTreeSet::new());
+        while crate::procs::signal_session(session, signal, &mut signalled) > 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
-    crate::procs::signal_session(session, libc::SIGKILL);
+}
+
+/// Ends what is left of a run whose waiter died: session `session`, whose
+/// leader started at `began` ([`crate::procs::began`]), if it is that run's
+/// still. Nobody waited for the run, so its number may since be another's:
+/// one whose leader started at another time is left alone. Its leader gone,
+/// what is in it is the run's, as no process takes a number a live session
+/// has, unless the host started since.
+pub fn end_left(session: u32, began: Option<i64>) {
+    use crate::procs::began as start_of;
+    let own = match start_of(session) {
+        Some(leader) => began == Some(leader),
+        None => began.zip(start_of(1)).is_some_and(|(run, host)| run >= host),
+    };
+    if own {
+        end(session);
+    }
 }
 
 /// What a program answered: whether it succeeded, and what it printed on
@@ -246,6 +269,11 @@ pub trait Programs: Send + Sync {
     fn run_within(&self, program: &str, args: &[&str], limit: Duration) -> Option<Said> {
         let _ = limit;
         Some(self.run(program, args))
+    }
+
+    /// Like run_within, with private input on stdin instead of the command line.
+    fn run_with_input(&self, _program: &str, _args: &[&str], _limit: Duration, _input: String) -> Option<Said> {
+        None
     }
 
     /// Runs `program` with `args` in a session of its own (never inheriting
@@ -303,7 +331,11 @@ impl Programs for System {
     }
 
     fn run_within(&self, program: &str, args: &[&str], limit: Duration) -> Option<Said> {
-        let (mut child, out, err) = match spawn_piped(program, args, false) {
+        self.run_with_input(program, args, limit, String::new())
+    }
+
+    fn run_with_input(&self, program: &str, args: &[&str], limit: Duration, input: String) -> Option<Said> {
+        let (mut child, out, err) = match spawn_piped(program, args, false, input) {
             Ok(started) => started,
             Err(e) => return Some(Said { ok: false, out: String::new(), err: e }),
         };
@@ -332,7 +364,7 @@ impl Programs for System {
         stop: &dyn Fn() -> bool,
     ) -> SessionRan {
         let at = Instant::now();
-        let (child, out, err) = match spawn_piped(program, args, true) {
+        let (child, out, err) = match spawn_piped(program, args, true, String::new()) {
             Ok(started) => started,
             Err(e) => {
                 let took_ms = at.elapsed().as_millis() as u64;
@@ -358,14 +390,23 @@ type Pipes = (std::process::Child, std::thread::JoinHandle<String>, std::thread:
 
 /// Spawns `program` with piped stdout/stderr and drain threads, optionally in a
 /// session of its own without inheriting [`PLACE`].
-fn spawn_piped(program: &str, args: &[&str], own_session: bool) -> Result<Pipes, String> {
+fn spawn_piped(program: &str, args: &[&str], own_session: bool, input: String) -> Result<Pipes, String> {
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(args)
+        .stdin(if input.is_empty() { Stdio::null() } else { Stdio::piped() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if own_session {
         cmd.env_remove(PLACE);
         in_own_session(&mut cmd);
     }
     let mut child = cmd.spawn().map_err(|e| format!("{program}: {e}"))?;
+    if let Some(mut pipe) = child.stdin.take() {
+        // A program that never reads must still be ended at its limit.
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(input.as_bytes());
+        });
+    }
     let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
     Ok((child, out, err))
 }

@@ -388,7 +388,8 @@ fn wrap_command(line: &str, env: &[(String, String)], priority: Priority) -> Str
     let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let mut parts: Vec<String> = Vec::new();
     if !env.is_empty() {
-        parts.push("env".into());
+        // In place of the terminal's shell: what ends the command ends it as if no `env` ran.
+        parts.extend(["exec".into(), "env".into()]);
         parts.extend(env.iter().map(|(k, v)| quote(&format!("{k}={v}"))));
     }
     if priority == Priority::Background {

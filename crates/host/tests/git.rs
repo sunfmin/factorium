@@ -148,6 +148,47 @@ fn a_fetch_with_tags_refused_fetches_the_branch_without_them() {
 }
 
 #[test]
+fn a_fetch_of_a_repo_another_is_fetching_waits_for_it_and_both_succeed() {
+    let (home, dir) = scratch("fetch-twice");
+    let origin = Git::new(&home, dir.join("origin"));
+    origin.init("one").unwrap();
+    Git::new(&home, &dir).run(&["clone", "--quiet", &origin.dir.to_string_lossy(), "here"]).unwrap();
+    let here = Git::new(&home, dir.join("here"));
+    let branch = origin.run(&["symbolic-ref", "--short", "HEAD"]).unwrap();
+    // The first fetch to update a ref stops there, the ref's lock held, until `hold` goes.
+    let (hold, entered) = (dir.join("hold"), dir.join("entered"));
+    let hook = here.dir.join(".git/hooks/reference-transaction");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let once = dir.join("once");
+    let (once, entered_at, hold_at) = (once.display(), entered.display(), hold.display());
+    let script = format!(
+        "#!/bin/sh\ncat >/dev/null\n[ \"$1\" = prepared ] && mkdir {once} 2>/dev/null || exit 0\n\
+         touch {entered_at}\nwhile [ -e {hold_at} ]; do sleep 0.01; done\n"
+    );
+    std::fs::write(&hook, script).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(&hold, "").unwrap();
+    commit(&origin, "f", "at two\n");
+    let fetch = || {
+        let (git, branch, (tx, rx)) = (here.clone(), branch.clone(), std::sync::mpsc::channel());
+        std::thread::spawn(move || tx.send(git.fetch(&branch)).unwrap());
+        rx
+    };
+    let first = fetch();
+    while !entered.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let three = commit(&origin, "f", "at three\n");
+    let second = fetch();
+    // Unlocked, the second meets the first's ref lock and is refused at once; locked, it waits.
+    let early = second.recv_timeout(std::time::Duration::from_millis(500)).ok();
+    std::fs::remove_file(&hold).unwrap();
+    assert!(first.recv().unwrap().is_ok());
+    assert_eq!(early.unwrap_or_else(|| second.recv().unwrap()), Ok(three));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_tag_already_on_the_commit_is_kept_and_one_on_another_is_refused_naming_both() {
     let (home, dir) = scratch("tag");
     let origin = Git::new(&home, dir.join("origin"));
@@ -206,5 +247,48 @@ fn a_branch_merges_when_every_conflict_is_in_a_regenerated_path_and_not_when_one
     // Outside a git repo, git itself fails: its error is kept with no conflicting files.
     let no = git.at(&dir).merges(&tip, "side", &[]).unwrap_err();
     assert!(no.git.is_some() && no.files.is_empty(), "{no}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn worktree_remove_drops_a_gone_worktrees_record_and_errors_only_on_an_existing_failure() {
+    let (home, dir) = scratch("worktree-remove");
+    let git = Git::new(&home, dir.join("repo"));
+    git.init("one").unwrap();
+    let one = head(&git);
+    let add = |name: &str| {
+        let at = dir.join(name);
+        git.run(&["worktree", "add", "--quiet", "-b", name, &at.to_string_lossy(), &one]).unwrap();
+        at
+    };
+    let live = add("live");
+    let gone = add("gone");
+    let other = add("other");
+    git.worktree_remove(&live).unwrap();
+    assert!(!live.exists());
+    // One already gone from disk loses only its own record, leaving another gone one's intact.
+    let gone_real = gone.canonicalize().unwrap();
+    std::fs::remove_dir_all(&gone).unwrap();
+    std::fs::remove_dir_all(&other).unwrap();
+    git.worktree_remove(&gone_real).unwrap();
+    let listed = git.worktrees().unwrap();
+    assert!(!listed.iter().any(|(_, b)| b.as_deref() == Some("gone")), "{listed:?}");
+    assert!(listed.iter().any(|(_, b)| b.as_deref() == Some("other")), "{listed:?}");
+    // A missing path git holds no record of is already removed.
+    git.worktree_remove(&gone_real).unwrap();
+    // An existing directory that is not a worktree refuses rather than being swallowed.
+    let stray = dir.join("stray");
+    std::fs::create_dir(&stray).unwrap();
+    assert!(git.worktree_remove(&stray).is_err(), "existing non-worktree must error");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_git_dated_at_a_time_commits_at_it_and_answers_it() {
+    let (home, dir) = scratch("dated");
+    let git = Git::new(&home, dir.join("repo")).dated_at(1_700_000_000);
+    git.init("one").unwrap();
+    let one = commit(&git, "f", "one\n");
+    assert_eq!(git.committed_at(&one).unwrap(), 1_700_000_000);
     std::fs::remove_dir_all(&dir).unwrap();
 }

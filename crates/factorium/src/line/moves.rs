@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Failed, Steps};
-use factorium_domain::heavy::Loads;
+use factorium_domain::heavy::{LineJob, Loads};
 use factorium_domain::issue::Status;
 use factorium_domain::line::{self, Due, InFlight, Lines, Move, NotDue, Phase};
 use factorium_domain::line_id;
@@ -28,7 +28,7 @@ use crate::beside::{Task, Work};
 use crate::daemon::contained;
 use crate::data::Data;
 use crate::gate::At;
-use crate::heavy::{Done, Running, Took, Turn};
+use crate::heavy::{Done, Running, StepsRun, Took, Turn};
 use crate::lock::{self, Taken};
 use crate::{Answer, App, LineDir};
 
@@ -112,6 +112,7 @@ pub(super) enum Record {
     Red(line::Promotion, Value),
     Pushed(line::Promotion, Option<Loads>, Synced),
     Cut(line::Cut, Result<(String, Option<String>), String>, Synced),
+    Left(line::Leaving),
     Filed(line::Await, Value),
 }
 
@@ -136,6 +137,7 @@ impl Record {
             }
             Self::Pushed(p, load, synced) => app.record_push(p.clone(), *load, synced.clone()).await?,
             Self::Cut(cut, made, synced) => app.cut_recorded(cut.clone(), made.clone(), synced.clone()).await?,
+            Self::Left(left) => return Ok(Stage::Wait(app.cut_left(left.clone()).await?)),
             Self::Filed(issue, did) => {
                 app.submit::<line::AwaitMutants>(issue.clone()).await?;
                 did.clone()
@@ -156,6 +158,7 @@ pub(super) enum Stage {
     Cut,
     Queued,
     Gating(Box<Running>, After),
+    Releasing(StepsRun, Cutting),
     Pushing(PromotionPush),
     Finishing(Finishing),
     Record(Record),
@@ -173,7 +176,8 @@ impl Flight {
     pub(crate) fn ended(&self) -> Option<&watch::Receiver<()>> {
         Some(match &self.stage {
             Stage::Listing { task, .. } => task.end(),
-            Stage::Gating(run, _) => run.run.end(),
+            Stage::Gating(run, _) => run.steps.run.end(),
+            Stage::Releasing(off, _) => off.run.end(),
             Stage::Pushing(p) => p.end.end(),
             Stage::Finishing(f) => f.end.end(),
             _ => return None,
@@ -251,7 +255,8 @@ impl Ticket {
                 let number = app.open_issue(*issue).await?;
                 let filed = format!("{}#{number}", c.name);
                 let did = json!({ "promotion": c.name, "mutants": filed, "range": format!("{from}..{tip}") });
-                Ok(Stage::Record(Record::Filed(line::Await { checkout: c.name.clone(), number }, did)))
+                let range = (from, tip);
+                Ok(Stage::Record(Record::Filed(line::Await { checkout: c.name.clone(), number, range }, did)))
             }
             Next::List(target) => {
                 self.here = Some(app.promotion_dir(c, &tip, &self.backend)?);
@@ -303,14 +308,18 @@ impl Ticket {
                 }
             }
             Stage::Cut => {
-                let Some((here, cut)) = app.cut_base(c, &self.backend)? else {
+                let Some(mut cut) = app.cut_base(c)? else {
                     return Ok(Stage::Wait("the repo declares no cut".into()));
                 };
-                let here = self.here.insert(here);
+                // A version already tagged takes no steps: it is only installed.
+                if let Some(tagged) = cut.tagged.take() {
+                    return Ok(app.cut_found(c, cut, tagged));
+                }
+                let here = self.here.insert(app.cut_dir(c, &cut, &self.backend)?);
                 let (job, key) = cut.job(c, bound_at, here);
                 let turn = if self.waited { Turn::Wait } else { Turn::Beside { key: Some(key), yields: false } };
                 match app.heavy(job, turn, settings).await? {
-                    Took::Ran(done) => app.cut_ran(c, here, cut, done.rans),
+                    Took::Ran(done) => Ok(app.cut_ran(c, here, cut, &done.rans, settings)),
                     Took::Beside(run) => Ok(Stage::Gating(run, After::Cut(cut))),
                     Took::Waits => Ok(Stage::Queued),
                 }
@@ -322,7 +331,7 @@ impl Ticket {
                     Err(e) => return Ok(Stage::Wait(format!("a move of {} ended while it ran: {e}", c.name))),
                 };
                 match after {
-                    After::Cut(cut) => app.cut_ran(c, here, cut, done.rans),
+                    After::Cut(cut) => Ok(app.cut_ran(c, here, cut, &done.rans, settings)),
                     After::Promote(p) => {
                         if let Some(why) = app.spoilt(&here.dir, &done) {
                             return Ok(Stage::Wait(why));
@@ -330,6 +339,10 @@ impl Ticket {
                         Ok(Stage::Record(Record::Gate(p, done)))
                     }
                 }
+            }
+            Stage::Releasing(off, cut) => {
+                let rans = app.off_queue_ran(off).await;
+                Ok(app.cut_ran(c, self.here.as_ref().expect("a cut has a work dir"), cut, &rans, settings))
             }
             Stage::Pushing(p) => Ok(app.promotion_pushed(p).await),
             Stage::Finishing(f) => Ok(Stage::Record(app.cut_finished(f).await)),
@@ -382,6 +395,7 @@ impl Flight {
                 Err(e) => break Err(e),
             };
             match self.stage {
+                Stage::Releasing(..) => ticket.at(Phase::Releasing, app.now()),
                 Stage::Pushing(_) => ticket.at(Phase::Pushing, app.now()),
                 Stage::Finishing(_) => ticket.at(Phase::Finishing, app.now()),
                 _ => {}
@@ -432,9 +446,11 @@ impl App {
     }
 
     pub(crate) async fn stop_flights(&self) {
-        for f in self.beside_take::<Box<Flight>>(|f| matches!(f.stage, Stage::Gating(..))) {
-            if let Stage::Gating(run, _) = f.stage {
-                self.stop_turn(*run).await;
+        for f in self.beside_take::<Box<Flight>>(|f| matches!(f.stage, Stage::Gating(..) | Stage::Releasing(..))) {
+            match f.stage {
+                Stage::Gating(run, _) => self.stop_turn(*run).await,
+                Stage::Releasing(off, _) => self.stop_off_queue(off).await,
+                _ => unreachable!("taken by its stage"),
             }
         }
     }
@@ -487,6 +503,10 @@ impl App {
         moves: &mut Steps,
         settings: &Settings,
     ) -> Answer<()> {
+        // Held for an issue a person has readied or closed since: its cut is owed again now.
+        if self.release_cuts(&c.name).await? {
+            pass.lines.push(serde_json::json!({ "checkout": c.name, "cuts_released": true }));
+        }
         for (mv, kind) in MOVES {
             // Draining for a swap: the move running ends, and none starts.
             if !self.runs(&c.name, kind) && !pass.carried.contains(&(c.name.clone(), kind)) && !self.draining() {
@@ -527,6 +547,12 @@ impl App {
                 return Ok(Progress::Wait(format!("a {what} of {} runs: {held}", c.name)));
             }
         };
+        // A cut waiting its turn, the daemon's between ticks, keeps its entry and its work dir.
+        if mv == Move::Cut
+            && let Some(who) = self.waits_elsewhere(&c.name, LineJob::Cut).await?
+        {
+            return Ok(Progress::Wait(format!("a cut of {} waits its turn in the heavy queue: {who}", c.name)));
+        }
         let (l, look, _) = self.line_look(c, waited, live, settings).await?;
         let git = self.host.git(&c.path);
         let bound = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
@@ -534,8 +560,8 @@ impl App {
         let mut ticket = Ticket { c: c.clone(), kind, bound, waited, backend, here: None, holder, phase: None, lock };
         let stage = match l.due(mv, &look, || self.tips(c, &git, l.merging.as_deref()))? {
             Err(not) => {
-                if let NotDue::CutFailed { version, .. } = &not
-                    && let Some(did) = self.cut_read_back(c, version).await?
+                if let (NotDue::CutFailed { .. }, Some(failed)) = (&not, &l.cut_failed)
+                    && let Some(did) = self.cut_read_back(c, failed).await?
                 {
                     return Ok(Progress::Done(did));
                 }
@@ -557,7 +583,10 @@ impl App {
                 }
                 Stage::Record(Record::Mutants { tip, base, answer: None })
             }
-            Ok(Due::Cut) => Stage::Cut,
+            Ok(Due::Cut) => match l.left.filter(|_| !waited && self.left_lately(&c.name)) {
+                Some(left) => return Ok(Progress::Wait(left.said())),
+                None => Stage::Cut,
+            },
         };
         let f = Box::new(Flight { ticket, stage });
         f.drive(self, live, settings, &mut |_| ()).await

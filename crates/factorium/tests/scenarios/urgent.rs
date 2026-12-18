@@ -44,7 +44,7 @@ fn an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_p
     let at = with_room(3 * MIN, u64::MAX);
     assert_eq!(q.may_start(u.ask.id, &at, 3 * MIN), Ok(()));
     assert_eq!(q.may_start(a.ask.id, &at, 3 * MIN).unwrap_err(), "waits for host behind `3`, an urgent issue's");
-    let host = &q.resources(3 * MIN, ORDER)[0];
+    let host = &q.resources(3 * MIN, ORDER, &Default::default())[0];
     assert_eq!(host.waiting[1].why.as_deref(), Some("behind `3`, an urgent issue's"));
     assert!(host.waiting[0].urgent && !host.waiting[1].urgent);
     // A line move past its bound still goes first; among urgent ones, the ordinary order.
@@ -57,12 +57,16 @@ fn an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_p
     let v = workers(5, 3 * MIN, true);
     let q = Queue { entries: vec![a, b, u, late, v], ..Queue::default() };
     assert_eq!(ids(queue::line(&q.entries, 4 * MIN, ORDER)), [4, 3, 5, 1, 2]);
-    let whys: Vec<_> =
-        q.resources(4 * MIN, ORDER)[0].waiting.iter().map(|h| h.why.clone().unwrap_or_default()).collect();
+    let whys: Vec<_> = q.resources(4 * MIN, ORDER, &Default::default())[0]
+        .waiting
+        .iter()
+        .map(|h| h.why.clone().unwrap_or_default())
+        .collect();
     assert_eq!(whys[2], "behind `4`, a line move past its bound", "{whys:?}");
     let urgent_only =
         Queue { entries: q.entries.iter().filter(|e| e.ask.urgent).cloned().collect(), ..Queue::default() };
-    let whys: Vec<_> = urgent_only.resources(4 * MIN, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
+    let whys: Vec<_> =
+        urgent_only.resources(4 * MIN, ORDER, &Default::default())[0].waiting.iter().map(|h| h.why.clone()).collect();
     assert_eq!(whys, [None, Some("behind `3`, queued before it".into())], "among urgent ones, the ordinary why");
 }
 
@@ -264,7 +268,7 @@ fn halted_an_urgent_entry_starts_next_and_cuts_short_only_with_no_room_for_it() 
     for e in [&gate, &exclusive, &program] {
         assert_eq!(q.may_start(e.ask.id, &room, now).unwrap_err(), "waits for host behind `3`, an urgent issue's");
     }
-    let whys: Vec<_> = q.resources(now, ORDER)[0].waiting.iter().map(|h| h.why.clone()).collect();
+    let whys: Vec<_> = q.resources(now, ORDER, &Default::default())[0].waiting.iter().map(|h| h.why.clone()).collect();
     let behind = Some("behind `3`, an urgent issue's".to_string());
     assert_eq!(whys, [None, behind.clone(), behind.clone(), behind], "behind urgent only as the next ahead");
     let ends = |q: &Queue, e: &Entry, at: &Reading| q.ends(e.ask.id, now, i64::MAX, false, at);

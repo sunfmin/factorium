@@ -15,7 +15,7 @@ happened only from what reaches its session's prompt.
   A question the harness opens on its own mid-session is dismissed first
   with the harness's own key.
 - The worker runs its gate's cheap whole-repo steps (`./lines.sh`, fmt,
-  clippy, `truefit contract`, `docfit check`) and its crates' tests,
+  clippy, `truefit check`, `docfit check`) and its crates' tests,
   through `worker exclusive`, the rest left to its landing, the one full
   gate, on the merge ([ADR 0012](0012-the-line-gate-landing-promotion-cut.md)); then `worker done` (`worker gate`
   optional). Work that changes no code ends with `worker done

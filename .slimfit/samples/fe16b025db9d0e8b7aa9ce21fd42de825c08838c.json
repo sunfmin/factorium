@@ -1,0 +1,54 @@
+{
+  "tip": "fe16b025db9d0e8b7aa9ce21fd42de825c08838c",
+  "from": "e3d0cc9b60eaf8d277e214c0c22015bc867e5a79",
+  "pool": 11,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/tmp.rs:133:59: replace + with * in made",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:61:74: delete ! in Before::since",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:122:5: replace mine -> impl Iterator<Item =(String, std::path::PathBuf, SystemTime)> with ::std::iter::once((\"xyzzy\".into(), Default::default(), Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:61:71: replace && with || in Before::since",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:122:5: replace mine -> impl Iterator<Item =(String, std::path::PathBuf, SystemTime)> with ::std::iter::once((String::new(), Default::default(), Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:122:5: replace mine -> impl Iterator<Item =(String, std::path::PathBuf, SystemTime)> with ::std::iter::empty()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:58:9: replace Before::since -> Since with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:67:45: delete ! in Before::since",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:131:5: replace made -> SystemTime with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:45:9: replace Before::read -> Before with Default::default()",
+        "outcome": "unviable"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

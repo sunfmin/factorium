@@ -1,0 +1,64 @@
+{
+  "tip": "7bd09307a43a9815dd4366619b269cce6c061d04",
+  "from": "a16e6e8d5b659da70ee6acf0e41871479711d2a2",
+  "pool": 96,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/watch.rs:28:9: replace App::ensure_watch -> Answer<Option<String>> with Answer::from_iter([None])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/worker.rs:606:69: replace || with && in hands_in",
+        "outcome": "killed",
+        "at": "4:69"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:34:42: replace > with == in App::ensure_watch",
+        "outcome": "killed",
+        "at": "8:42"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:28:9: replace App::ensure_watch -> Answer<Option<String>> with Answer::from(Some(\"xyzzy\".into()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:28:9: replace App::ensure_watch -> Answer<Option<String>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:41:25: replace && with || in App::ensure_watch",
+        "outcome": "killed",
+        "at": "15:25"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:87:9: replace Episode::due_at -> Option<i64> with Some(0)",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:99:9: replace App::worker_done -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:28:9: replace App::ensure_watch -> Answer<Option<String>> with Answer::from(Some(String::new()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:40:24: replace match guard !fell && !unheard && (before.round.is_some() || before.rules.as_deref() == Some(&self.watch_rules_hash())) with false in App::ensure_watch",
+        "outcome": "killed",
+        "at": "14:24"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

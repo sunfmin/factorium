@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Failed, Steps};
 use factorium_domain::declared::{self, Gating};
+use factorium_domain::heavy::{Heavy, queue_id};
 use factorium_domain::line::{self, RecordLanding};
 use factorium_domain::outbox::Sender;
 use factorium_domain::settings::{Setting, Settings};
@@ -108,7 +109,7 @@ impl App {
                 Work::StackMerge(m) if matches(&m.checkout) => motion.merges.push(m.end.end().clone()),
                 Work::StackPush(p) if matches(&p.checkout) => motion.other.push(p.end.end().clone()),
                 Work::Heavy(b) if b.of::<Landing>().is_some_and(|g| matches(&g.checkout)) => {
-                    motion.other.push(b.0.run.end().clone());
+                    motion.other.push(b.0.steps.run.end().clone());
                 }
                 _ => {}
             }
@@ -568,10 +569,22 @@ impl App {
     }
 
     /// As the daemon starts: every checkout's stack is let go, the gates that ran it gone with
-    /// the daemon that ran them; each landing is stacked again.
+    /// the daemon that ran them, and each landing is stacked again; but one none of whose gates
+    /// ran, each that has not ended waiting still where this pid queued it (a swap the daemon
+    /// drained for), goes on as it stands.
     pub(crate) async fn clear_stacks(&self) -> Answer<()> {
+        let (q, pid) = (self.state::<Heavy>(queue_id()).await?, std::process::id());
+        let queued = |l: &Layer| {
+            q.waiting().any(|e| e.ask.pid == pid && e.ask.asker.lands() && e.ask.asker.of() == Some(l.worker))
+        };
         for c in self.listed().await? {
-            if let Some(bottom) = self.state::<Stacks>(stack_id(&c.name)).await?.layers.first() {
+            let stack = self.state::<Stacks>(stack_id(&c.name)).await?;
+            let waits: Vec<&Layer> = stack.layers.iter().filter(|l| !l.gated()).collect();
+            if !waits.is_empty() && waits.iter().all(|l| queued(l)) {
+                for l in waits {
+                    self.work_dir_adopted(LineDir::Landing, &c.name, l.slot, std::path::Path::new(&l.dir));
+                }
+            } else if let Some(bottom) = stack.layers.first() {
                 self.submit::<Unstack>(OfLayer { checkout: c.name, worker: bottom.worker }).await?;
             }
         }

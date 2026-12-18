@@ -53,16 +53,26 @@ impl WorkerBranch {
         format!("factorium/{}", self.worker())
     }
 
+    /// The attempt whose worktree and session are named `name` ([`WorkerBranch::worker`]), if one's are.
+    pub fn named(name: &str) -> Option<WorkerBranch> {
+        let mut parts = name.rsplitn(3, '-');
+        let (attempt, number) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+        Some(WorkerBranch { checkout: parts.next()?.into(), number, attempt })
+    }
+
     /// The worker's branch of `checkout` that `branch` is, if it is one.
     pub fn parse(checkout: &str, branch: &str) -> Option<WorkerBranch> {
-        let rest = branch.strip_prefix("factorium/")?.strip_prefix(checkout)?.strip_prefix('-')?;
-        let (number, attempt) = rest.split_once('-')?;
-        Some(WorkerBranch { checkout: checkout.into(), number: number.parse().ok()?, attempt: attempt.parse().ok()? })
+        WorkerBranch::named(branch.strip_prefix("factorium/")?).filter(|w| w.checkout == checkout)
     }
 }
 
+/// `path` with its links resolved, as git lists a worktree: of one gone from disk, those of what
+/// is left above it.
 fn real(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    path.canonicalize().unwrap_or_else(|_| match (path.parent(), path.file_name()) {
+        (Some(above), Some(name)) => real(above).join(name),
+        _ => path.to_path_buf(),
+    })
 }
 
 /// The branch an abandoned attempt on `branch` is kept as.
@@ -221,6 +231,17 @@ impl App {
         Ok(self.live_workers().await?.iter().any(|w| real(Path::new(&w.worktree)) == at))
     }
 
+    /// Whether the attempt `of` still uses what is its session's: it has not ended, or its worktree
+    /// is still there; or, not recorded started, its issue is taken by it.
+    pub(crate) async fn worker_uses(&self, of: &WorkerBranch) -> Answer<bool> {
+        let id = worker_id(&of.checkout, of.number, of.attempt);
+        let worker = self.state::<Workers>(id).await?;
+        Ok(match worker.started {
+            Some(st) => worker.status != factorium_domain::worker::Status::Ended || Path::new(&st.worktree).exists(),
+            None => self.state::<Issues>(issue_id(&of.checkout, of.number)).await?.worker == Some(id),
+        })
+    }
+
     /// The workers ever recorded started in `worktree`, ended or not.
     async fn started_in(&self, worktree: &Path) -> Answer<Vec<uuid::Uuid>> {
         let (at, all) = (real(worktree), self.rows(tracker::workers(None, true)).await?);
@@ -364,7 +385,7 @@ impl App {
     }
 
     /// Abandons attempt `st`, keeping all its worktree holds: uncommitted
-    /// changes are committed, its branch is kept as `<branch>-abandoned`,
+    /// changes are committed (one gone from disk has none), its branch is kept as `<branch>-abandoned`,
     /// which a comment says as `why` does (a close's comes first; a closed
     /// issue takes no other), and the worktree goes, with its terminals.
     /// Refused, before anything changes, while a nested worktree in it
@@ -395,7 +416,7 @@ impl App {
         }
         self.unworked(path).await?;
         let message = format!("Uncommitted work of {}, kept at {at}", st.branch);
-        git.keep_work(path, &kept, &message).map_err(fail("git"))?;
+        git.keep_work(path, &st.branch, &kept, &message).map_err(fail("git"))?;
         self.unworked(path).await?;
         if self.started_in(path).await? != before {
             let why = format!("a worker started in {} since its abandon began: run it again", st.worktree);
@@ -464,7 +485,7 @@ fn drop_nested(git: &Git, free: Vec<PathBuf>) -> Answer<()> {
 /// read is held; a worktree gone from disk holds only its branch's commits.
 /// Changes matching a glob pathspec in `regenerated` count as none.
 fn holds_own(git: &Git, path: &Path, branch: &str, tip: Option<&str>, regenerated: &[String]) -> bool {
-    let committed = tip.is_none_or(|tip| !matches!(git.ahead(tip, branch), Ok(0)));
+    let committed = tip.is_none_or(|tip| !matches!(git.ahead(&[tip], branch), Ok(0)));
     committed || path.exists() && git.at(path).dirty_besides(regenerated).unwrap_or(true)
 }
 

@@ -513,3 +513,48 @@ async fn a_listing_of_an_old_tip_cannot_file_for_the_new_one() {
     assert!(w.app.issue_show("web", 2).await.is_err());
     assert_eq!(w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count(), 2);
 }
+
+/// `web`'s mutants issue #2 at work, its range `main..tip` (answered): another host's clone then
+/// pushes onto proving, and the base to it, a commit of `file` holding `text`, answered too;
+/// slimfit then lists nothing from the base.
+async fn pushed_elsewhere(w: &World, file: &str, text: &str) -> (String, String, String) {
+    let main = held(w).await;
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["mutants"] == "web#2"), "{:?}", t.lines);
+    let tip = w.remote_tip("web", "proving");
+    w.worker_on("web", 2).await;
+    let clone = w.push_by_hand("web", "proving", file, text);
+    w.git(&clone, &["push", "-q", "origin", "proving:main"]).unwrap();
+    let base = w.remote_tip("web", "main");
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&base, 0, &[]));
+    (main, tip, base)
+}
+
+/// Another host recorded the range and promoted it: once origin is fetched, nothing is owed here,
+/// and the issue closes, naming the commit that added the record; its worker and its run end.
+#[tokio::test]
+async fn a_mutants_issue_closes_once_origins_base_holds_its_ranges_record_from_another_host() {
+    let w = World::new();
+    let record = r#"{"tree": "x", "picker": "codex:a", "author": "claude-code:b"}"#;
+    let (main, tip, recorded) = pushed_elsewhere(&w, ".slimfit/mutants/elsewhere.json", record).await;
+    let t = w.tick().await;
+    let closed = t.lines.iter().find(|l| l["closed"] == "web#2").unwrap_or_else(|| panic!("{:?}", t.lines));
+    assert_eq!(closed["range"], format!("{main}..{tip}"));
+    assert_eq!(closed["record"], ".slimfit/mutants/elsewhere.json");
+    let issue = shown(&w, 2).await;
+    assert_eq!(issue["status"], "closed", "{issue}");
+    let reason = issue["reason"].as_str().unwrap_or_else(|| panic!("{issue}"));
+    assert!(reason.contains(&recorded), "the reason names the commit: {reason}");
+    assert!(w.workers().await.is_empty(), "its worker ended: {:?}", w.workers().await);
+}
+
+/// The base moved past the range with no record of it: the issue is owed still, as its body says.
+#[tokio::test]
+async fn a_mutants_issue_stays_open_when_origins_base_moved_past_its_range_with_no_record() {
+    let w = World::new();
+    pushed_elsewhere(&w, "elsewhere.rs", "fn f() {}").await;
+    let t = w.tick().await;
+    assert!(!t.lines.iter().any(|l| l["closed"].is_string()), "{:?}", t.lines);
+    assert_eq!(shown(&w, 2).await["status"], "working");
+    w.worker_on("web", 2).await;
+}

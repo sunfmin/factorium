@@ -536,7 +536,7 @@ impl World {
         let opt = self.dir.join("brew/opt").join(formula);
         std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(bin.parent().unwrap().parent().unwrap(), &opt).unwrap();
-        super::link_bin(&self.dir, formula);
+        super::link_bin(&self.dir, formula, self.clock.now());
         self.host.programs.brew.lock().unwrap().installed.insert(formula.into(), "0.0.9".into());
         (bin.canonicalize().unwrap(), opt.join("bin/factorium"))
     }

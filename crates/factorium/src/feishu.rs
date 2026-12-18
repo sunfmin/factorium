@@ -13,6 +13,7 @@ use factorium_domain::decided::{Labeled, chosen, labeled};
 use factorium_domain::goal::{Cause, News, Stuck, Told};
 use factorium_domain::inbox::{Inbox, Look, New, Waiting};
 use factorium_domain::issue::Status;
+use factorium_domain::notice::briefing::{Briefing, Reason};
 use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Sent, Shown, Tell};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when;
@@ -183,24 +184,30 @@ impl Feishu<'_> {
                 Ok(String::new())
             }
             _ => {
-                let card = self.card(notice).to_string();
+                let card = self.card(notice, None).to_string();
                 let args =
                     ["im", "+messages-send", "--as", "bot", "--user-id", self.owner, "--msg-type", "interactive"];
-                let out = self.call(&[&args[..], &["--content", &card, "--idempotency-key", key]].concat())?;
+                let private = matches!(notice, Notice::Moontractor(_));
+                let content = if private { "-" } else { &card };
+                let send = [&args[..], &["--content", content, "--idempotency-key", key]].concat();
+                if private {
+                    // A refusal may echo its input into the daemon log and doctor's findings.
+                    let said = self.programs.run_with_input(LARK, &send, LIMIT, card.clone());
+                    return Self::answer(said)
+                        .ok()
+                        .and_then(|out| id(&out))
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| "lark-cli did not confirm the private briefing".to_string());
+                }
+                let out = self.call(&send)?;
                 id(&out).ok_or_else(|| format!("lark-cli answered no message_id: {out}"))
             }
         }
     }
 
-    /// Replaces card `sent` by one showing `shown`: an ask's by what became of it, a digest
-    /// part's by its records overruled. A card of another kind is never replaced.
+    /// Replaces card `sent` by one showing `shown`.
     pub fn replace(&self, sent: &Sent, shown: &Shown) -> Result<(), String> {
-        let card = match (&sent.notice, shown) {
-            (Notice::Ask(a), Shown::Outcome(o)) => self.settled(a, o),
-            (Notice::Digest(d), Shown::Overruled(overruled)) => self.digest(d, overruled),
-            _ => return Err(format!("no replacement of this card shows {shown:?}")),
-        };
-        self.patch(&sent.message_id, &card)
+        self.patch(&sent.message_id, &self.card(&sent.notice, Some(shown)))
     }
 
     /// Puts reaction `emoji` (an `emoji_type`, e.g. `OnIt`) on message `id`.
@@ -230,11 +237,6 @@ impl Feishu<'_> {
         self.programs.follow(LARK, &["event", "consume", key, "--as", "bot"])
     }
 
-    /// The card of ask `a` as its issue stands now: `outcome`, once it stopped waiting.
-    pub fn ask_now(&self, a: &Ask, outcome: Option<&Outcome>) -> Value {
-        outcome.map_or_else(|| self.ask(a), |o| self.settled(a, o))
-    }
-
     pub fn patch(&self, id: &str, card: &Value) -> Result<(), String> {
         let data = json!({ "content": card.to_string() }).to_string();
         let path = format!("/open-apis/im/v1/messages/{id}");
@@ -244,7 +246,11 @@ impl Feishu<'_> {
     /// Runs lark-cli; answers its JSON when it says `ok`, else what it said:
     /// a refusal is JSON on stderr.
     fn call(&self, args: &[&str]) -> Result<Value, String> {
-        let Some(said) = self.programs.run_within(LARK, args, LIMIT) else {
+        Self::answer(self.programs.run_within(LARK, args, LIMIT))
+    }
+
+    fn answer(said: Option<factorium_host::Said>) -> Result<Value, String> {
+        let Some(said) = said else {
             return Err(format!("lark-cli did not answer within {}s", LIMIT.as_secs()));
         };
         let out: Value = serde_json::from_str(&said.out).unwrap_or(Value::Null);
@@ -259,15 +265,34 @@ impl Feishu<'_> {
         })
     }
 
-    fn card(&self, notice: &Notice) -> Value {
+    /// The card of `notice`, showing `shown` of it now: what became of an ask, the records of a
+    /// digest part overruled. A card of another kind shows what it was sent with.
+    pub fn card(&self, notice: &Notice, shown: Option<&Shown>) -> Value {
         match notice {
-            Notice::Ask(a) => self.ask(a),
+            Notice::Ask(a) => match shown {
+                Some(Shown::Outcome(o)) => self.settled(a, o),
+                _ => self.ask(a),
+            },
             Notice::Human(h) => self.human(h),
-            Notice::Digest(d) => self.digest(d, &[]),
+            Notice::Digest(d) => match shown {
+                Some(Shown::Overruled(overruled)) => self.digest(d, overruled),
+                _ => self.digest(d, &[]),
+            },
             Notice::Tell(t) => tell(t),
             Notice::Inbox(i) => self.inbox(i),
             Notice::Look(l) => self.look(l),
             Notice::Goal(t) => self.goal(t),
+            Notice::Moontractor(b) => {
+                let title = match b {
+                    Briefing::Digest { .. } => "今日变化",
+                    Briefing::Alert { reason: Reason::Action, .. } => "需要你决定或处理",
+                    Briefing::Alert { reason: Reason::Imminent, .. } => "风险或期限临近",
+                    Briefing::Alert { reason: Reason::Requested, .. } => "你要求的提醒",
+                };
+                let items = b.uncovered().map(|text| json!({"tag":"div","text":{"tag":"plain_text","content":text}}));
+                card(header(&format!("Moon Tractor · {title}"), &b.key(), "blue"), items.collect())
+            }
+            Notice::WatchDown(d) => self.watch_down(d),
             Notice::Reply(_) | Notice::Tap(_) | Notice::React(_) => Value::Null,
         }
     }
@@ -303,7 +328,7 @@ impl Feishu<'_> {
     }
 
     /// The card of digest part `d`, the records `overruled` marked so.
-    pub fn digest(&self, d: &Digest, overruled: &[String]) -> Value {
+    fn digest(&self, d: &Digest, overruled: &[String]) -> Value {
         let mut els = Vec::new();
         let mut checkout = "";
         for e in &d.entries {
@@ -394,6 +419,12 @@ impl Feishu<'_> {
         card(header(title, &t.name, color), vec![md(&lines.join("\n"))])
     }
 
+    /// The watch not running: since when, and why.
+    fn watch_down(&self, d: &factorium_domain::watch::Down) -> Value {
+        let text = format!("自 {}（{}）\n{}", self.at(d.since), waited(self.now - d.since), esc(&d.why));
+        card(header("watch 没在运行", "没有人处理发现的问题", "red"), vec![md(&text)])
+    }
+
     fn at(&self, ms: i64) -> String {
         when::local(ms, self.offset)
     }
@@ -411,8 +442,11 @@ fn cause(c: &Cause) -> String {
         Cause::Circled { on, through } => format!("在等 {on}，{on} 和 {through} 互相等"),
         Cause::Uncut { checkout, why } => format!("{checkout} 发不出新版本（{why}）"),
         Cause::Long { ms, longest, landings } => {
-            let min = |ms: &i64| ms / 60_000;
-            format!("已经做了 {} 分钟，最近 {landings} 次最长的也只用了 {} 分钟", min(ms), min(longest))
+            format!(
+                "已经做了 {} 分钟，最近 {landings} 次最长的也只用了 {} 分钟",
+                when::minutes(*ms),
+                when::minutes(*longest)
+            )
         }
     }
 }

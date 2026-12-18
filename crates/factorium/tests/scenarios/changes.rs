@@ -8,8 +8,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::binary::{Dir, bin, run, sh};
-use crate::fixture::{CLAUDE, World};
+use crate::fixture::{CLAUDE, Dir, World, bin, run, sh};
 
 /// A host with the checkout `web` on its list.
 fn host() -> Dir {

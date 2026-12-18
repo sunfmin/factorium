@@ -6,10 +6,12 @@
 use crate::fixture::WorkerCommands;
 use std::path::PathBuf;
 
+use factorium::Exclusive;
 use factorium_domain::heavy::Asker;
+use factorium_domain::settings::Resource;
 use serde_json::{Value, json};
 
-use crate::fixture::{STUCK, World, entry, escaped, escaping, nice_is, own_nice, until_file, worker};
+use crate::fixture::{LOOK, POLL, STUCK, World, entry, escaped, escaping, nice_is, own_nice, until_file, worker};
 
 /// A checkout `web` whose base declares `[idle]` with `steps`, `every`
 /// seconds apart and within `limit`, as last fetched; and a kit.
@@ -312,10 +314,33 @@ async fn a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_r
     std::fs::write(&answer, "{\"tasks\": []}").unwrap();
     let run = w.run().idle_now("web").await.unwrap();
     assert_eq!((run["green"].clone(), run["filed"].clone()), (json!(true), json!([])), "{run}");
+    assert_eq!(run["tail"], "", "a green run's tail quotes no stdout: {run}");
     std::fs::write(&answer, "{\"tasks\": []}\n{\"by\": \"truefit next --all\"}").unwrap();
     let run = w.run().idle_now("web").await.unwrap();
     assert_eq!(run["green"], false, "{run}");
     assert!(run["tail"].as_str().unwrap().contains("listing no `tasks`"), "{run}");
+}
+
+/// A tool says why it failed on either stream: a red tasks line's `tail`,
+/// and so the finding, holds the end of both.
+#[tokio::test]
+async fn a_red_tasks_line_leaves_the_error_it_answered_in_its_tail() {
+    let w = World::new();
+    let (web, out, err) = (w.checkout("web").await, w.dir.join("out"), w.dir.join("err"));
+    // From files: the tail names the line too, which would hold what it echoes.
+    std::fs::write(&out, r#"{"error": ["no node_modules"]}"#).unwrap();
+    std::fs::write(&err, "exit status: 0").unwrap();
+    let line = format!("cat '{}' >&2; cat '{}'; exit 2", err.display(), out.display());
+    w.land_by_hand("web", "factorium.toml", &format!("[idle]\ntasks = {line:?}\nevery = 60\nlimit = 60\n"));
+    w.git(&web, &["fetch", "-q", "origin"]).unwrap();
+    w.tick().await;
+    let run = ended(&w).await;
+    assert_eq!(run["green"], false, "{run}");
+    let found = w.finding(&format!("idle:web:{}", w.remote_tip("web", "main"))).await.expect("a finding");
+    for said in [&run["tail"], &found["what"]] {
+        let said = said.as_str().unwrap();
+        assert!(said.contains(r#"{"error": ["no node_modules"]}"#) && said.contains("exit status: 0"), "{said}");
+    }
 }
 
 /// A task whose issue landed is held back while its landing is on proving
@@ -594,4 +619,134 @@ async fn idle_work_that_could_not_start_is_named_until_a_tick_starts_it() {
     std::fs::remove_dir_all(&taken).unwrap();
     assert!(started(&w.tick().await.idle));
     assert_eq!(what().await, None, "its start went well");
+}
+
+/// Checkout `name`, whose idle work runs `step` within 60 s and, so declared, holds `resources`.
+async fn declares_holding(w: &World, name: &str, step: &str, resources: &str) {
+    let checkout = w.checkout(name).await;
+    let toml = format!("[idle]\nsteps = [{step:?}]\nlimit = 60\nresources = [{resources}]\n");
+    // Each repo's of its own: the clone stays the first one's.
+    std::fs::remove_dir_all(w.land_by_hand(name, "factorium.toml", &toml)).unwrap();
+    w.git(&checkout, &["fetch", "-q", "origin"]).unwrap();
+}
+
+/// Declares the host's resource MAC, of one slot.
+async fn one_mac(w: &World) {
+    w.app.resource_declare("MAC", Some(Resource { slots: 1, ..Resource::default() }), false).await.unwrap();
+}
+
+/// What asks for MAC alone, nothing of the host's: a device's user.
+fn on_mac() -> Exclusive {
+    Exclusive { resources: vec!["MAC".into()], ..Exclusive::default() }
+}
+
+/// The idle work's entry in doctor's `heavy`.
+async fn idle_entry(w: &World) -> Option<Value> {
+    let heavy = w.doctor().await["heavy"].clone();
+    heavy.as_array().unwrap().iter().find(|e| e["what"].as_str().unwrap().starts_with("idle work of")).cloned()
+}
+
+/// Seen 2026-12-15: an idle benchmark booted simulators beside another checkout's gate, outside
+/// the one slot the host keeps for them.
+#[tokio::test]
+async fn idle_work_naming_a_resource_queues_for_it_besides_the_host_and_its_wait_is_not_its_limit() {
+    let w = World::new();
+    one_mac(&w).await;
+    let (device, ran) = (w.dir.join("device"), w.dir.join("ran"));
+    declares_holding(&w, "web", &format!("touch '{}'", ran.display()), "\"MAC\"").await;
+    let (other, cli) = (w.run(), w.run());
+    let line = w.holds(&device);
+    let holder = other.heavy_run_as(&w.dir, &line, on_mac());
+    let idle = async {
+        until_file(&device.join("started")).await;
+        cli.idle_now("web").await
+    };
+    let looks = async {
+        let entry = loop {
+            if let Some(e) = idle_entry(&w).await {
+                break e;
+            }
+            tokio::time::sleep(LOOK).await;
+        };
+        assert_eq!(entry["resources"], json!(["host", "MAC"]), "{entry}");
+        // Past its limit of 60 s, still waiting.
+        for _ in 0..40 {
+            w.clock.advance(POLL);
+            tokio::time::sleep(LOOK).await;
+        }
+        w.advance(2);
+        let entry = idle_entry(&w).await.expect("it waits");
+        assert_eq!((entry["started_at"].clone(), entry["waits_for"].clone()), (Value::Null, json!("MAC")), "{entry}");
+        assert!(!ran.exists(), "its step has not run");
+        std::fs::write(device.join("release"), "").unwrap();
+        while !ran.exists() {
+            w.clock.advance(POLL);
+            tokio::time::sleep(LOOK).await;
+        }
+    };
+    let (held, run, ()) =
+        tokio::time::timeout(STUCK, async { tokio::join!(holder, idle, looks) }).await.expect("it runs");
+    held.unwrap();
+    assert_eq!(run.unwrap()["green"], true);
+}
+
+/// The daemon's idle work whose resource is held starts at no tick, and holds up no other
+/// checkout's; running, it gives the resource up to whoever asks for that alone.
+#[tokio::test]
+async fn the_daemons_idle_work_waits_for_its_resource_holding_up_no_other_and_yields_it() {
+    let w = World::new();
+    one_mac(&w).await;
+    let (device, held) = (w.dir.join("device"), w.dir.join("held"));
+    declares_holding(&w, "api", &w.holds(&held), "\"MAC\"").await;
+    declares_holding(&w, "web", "true", "").await;
+    let other = w.run();
+    let line = w.holds(&device);
+    let first = other.heavy_run_as(&w.dir, &line, on_mac());
+    let ticks = async {
+        until_file(&device.join("started")).await;
+        let run = ended(&w).await;
+        assert_eq!((run["idle"].clone(), run["green"].clone()), (json!("web"), json!(true)), "{run}");
+        assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "api's waits for MAC");
+        std::fs::write(device.join("release"), "").unwrap();
+    };
+    let (ran, ()) = tokio::time::timeout(STUCK, async { tokio::join!(first, ticks) }).await.expect("web's runs");
+    ran.unwrap();
+
+    let started = w.tick().await.idle;
+    assert!(started.iter().any(|v| v["idle"] == "api" && v["started"] == true), "{started:?}");
+    assert_eq!(idle_entry(&w).await.unwrap()["resources"], json!(["host", "MAC"]));
+    until_file(&held.join("started")).await;
+    let second = other.heavy_run_as(&w.dir, "true", on_mac());
+    let ticks = async {
+        while !w.queued().await.contains(&"true".to_string()) {
+            tokio::time::sleep(LOOK).await;
+        }
+        let mut said = w.tick().await.idle;
+        w.app.beside_ended().await;
+        said.extend(w.tick().await.idle);
+        assert!(said.iter().any(|v| v["idle"] == "api" && v.get("yielded").is_some()), "{said:?}");
+        w.clock.advance(POLL);
+    };
+    let (ran, ()) = tokio::time::timeout(STUCK, async { tokio::join!(second, ticks) }).await.expect("MAC is given up");
+    assert_eq!(ran.unwrap()["ok"], true);
+}
+
+/// As a gate naming one is: red, the fix named, and nothing run.
+#[tokio::test]
+async fn idle_work_naming_a_resource_the_host_does_not_declare_is_red_with_the_fix() {
+    let w = World::new();
+    let ran = w.dir.join("ran");
+    declares_holding(&w, "web", &format!("touch '{}'", ran.display()), "\"MAC\"").await;
+    let run = ended(&w).await;
+    assert_eq!(run["green"], false, "{run}");
+    let found = w.finding(&format!("idle:web:{}", w.remote_tip("web", "main"))).await.expect("a finding");
+    let by_hand = w.run().idle_now("web").await.unwrap();
+    for said in [&run["tail"], &found["what"], &by_hand["tail"]] {
+        let said = said.as_str().unwrap();
+        assert!(said.contains("[idle] resources: the host declares no resource MAC"), "{said}");
+        assert!(said.contains("factorium settings --resource MAC --slots 1"), "{said}");
+    }
+    assert!(!ran.exists(), "its step never ran");
+    one_mac(&w).await;
+    assert_eq!(w.run().idle_now("web").await.unwrap()["green"], true, "once it is declared");
 }

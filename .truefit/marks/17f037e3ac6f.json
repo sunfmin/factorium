@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "Once that directory disappears, every later compile through that server exits 254 (`Failed to create temp dir`, OS error 2).",
+  "source": "docs/adr/0082-a-shared-sccache-server-keeps-a-durable-tmpdir.md:13"
+}

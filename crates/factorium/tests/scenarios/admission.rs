@@ -171,8 +171,7 @@ async fn a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_bus
         std::fs::write(dir.join("release"), "").unwrap();
         w.gone(line).await;
         // With nothing running, the waiter starts whatever the CPU and the load.
-        let ran = async { tokio::join!(next, w.poll(1)).0 };
-        assert_eq!(ran.await.unwrap()["ok"], true);
+        assert_eq!(w.polled(next).await.unwrap()["ok"], true);
     };
     let ran = async { tokio::join!(holder.worker_exclusive(None, &dir, line), body) };
     let (held, ()) = tokio::time::timeout(STUCK, ran).await.expect("both commands end");
@@ -210,19 +209,6 @@ async fn a_worker_s_hot_clock_survives_a_restart_and_stops_once_it_is_back_withi
     again.tick().await.unwrap();
     let hot = worker(&again).await;
     assert!(hot["status"] == "waiting" && hot["why"].as_str().unwrap().starts_with("hot: cpu"), "{hot}");
-}
-
-#[tokio::test]
-async fn a_worker_whose_terminal_is_gone_waits_for_the_watch() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "a").await;
-    w.kill_terminal(wk["terminal"].as_str().unwrap());
-    w.tick().await;
-    let gone = worker(&w.app).await;
-    assert_eq!(
-        (gone["status"].clone(), gone["why"].clone()),
-        (json!("waiting"), json!("its session's terminal is gone"))
-    );
 }
 
 #[tokio::test]
@@ -272,7 +258,9 @@ async fn the_backend_failing_to_answer_is_no_gone_terminal() {
     *w.host.programs.backend.down.lock().unwrap() = None;
     w.kill_terminal(&terminal);
     w.tick().await;
-    assert_eq!(worker(&w.app).await["why"], "its session's terminal is gone", "the backend says it exited");
+    let gone = worker(&w.app).await;
+    assert_eq!(gone["why"], "its session's terminal is gone", "the backend says it exited");
+    assert_eq!(gone["status"], "waiting", "it waits for the watch");
 }
 
 #[tokio::test]
@@ -294,7 +282,12 @@ async fn settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_th
     let w = World::new();
     let all = w.app.settings_set(None, None).await.unwrap();
     let all = all.as_array().unwrap();
-    assert_eq!(all.len(), 44, "every setting is listed, the text ones among them");
+    let briefing = all.iter().find(|s| s["name"] == "moontractor").unwrap();
+    assert_eq!(
+        (&briefing["unit"], &briefing["default"], &briefing["value"]),
+        (&json!("text"), &json!("off"), &json!("off"))
+    );
+    assert_eq!(all.len(), 46, "every setting is listed, the text ones among them");
     let unsaid: Vec<_> = all.iter().filter(|s| s["what"].as_str().is_none_or(str::is_empty)).collect();
     assert!(unsaid.is_empty(), "every setting says what it bounds: {unsaid:?}");
     let held = all.iter().find(|s| s["name"] == "held_for").unwrap();

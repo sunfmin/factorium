@@ -1,0 +1,34 @@
+{
+  "tree": "9e737635a13174aeb8e2547741021a9c73a1745e+e20dfa1343766af1",
+  "picker": "agy:5fda4bd3-d8f8-4b30-b571-6a0449f896a7:default",
+  "author": "codex:1f079829-a5e2-5708-9bbc-bacd0f6fa853:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/host/src/tmp.rs:92:5: replace owned -> bool with true",
+        "why": "Tests run as one user in isolated temp directories, so no foreign-owned entry exists to catch `owned` always returning true.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:34:9: replace Before::count -> u64 with 0",
+        "why": "Scenarios start with an empty temp directory or do not assert the recorded `before` count, so hardcoding `Before::count` to 0 can survive.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/procs.rs:115:5: replace reap_inherited with ()",
+        "why": "`reap_inherited` was refactored onto `parents()`, and reaping orphaned children across `exec` may have no test asserting that zombies are reaped.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:78:32: replace > with >= in Before::of_another_run",
+        "why": "Checks that the daemon scenario truly exercises the PID-1 stop boundary rather than passing because `lsof` missed the background process or PID 1 was absent from `running`.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 68
+}

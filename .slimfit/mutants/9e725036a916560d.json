@@ -1,0 +1,40 @@
+{
+  "tree": "017f11ab03e06684edbf828bb290d6031ba2269f+d1fba762150c532c",
+  "picker": "codex:01a2860e-5a9d-7ef3-8ed6-8bf70b34546a:default",
+  "author": "claude-code:cb4b19b8-c0da-517a-beed-6321d4f8942a:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/daemon.rs:458:27: replace > with >= in App::resume_parked",
+        "why": "The deadline tick already shows the reset message, so it cannot tell whether the worker resumes at the deadline while the screen still shows the limit.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:458:40: replace && with || in App::resume_parked",
+        "why": "The scenario never shows the reset before the deadline, when this mutant would keep a worker parked even though its engine has resumed.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:186:51: replace match guard past != Some(said.as_str()) with true in App::new_limit",
+        "why": "The reset message makes the parser ignore the old pause line before this guard runs, so the final assertion does not exercise deduplication.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:183:65: replace match guard past != Some(said.as_str()) with true in App::new_limit",
+        "why": "A lingering ordinary limit message could be treated as a fresh limit after resume, and the added scenario only exercises a self-resuming pause.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/health.rs:151:32: replace match guard matches!(w.status, Status::Landing | Status::Finishing) with false in spent",
+        "why": "The scenario sees the pause on a working worker, leaving open whether a limit sight can incorrectly interrupt landing or finishing.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 56
+}

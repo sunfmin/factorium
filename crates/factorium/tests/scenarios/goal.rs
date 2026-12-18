@@ -315,7 +315,7 @@ async fn a_worker_filing_from_a_goal_s_issue_says_whether_it_is_part_of_it() {
 /// `goal` as the command line reads it: each subcommand and its arguments.
 #[tokio::test]
 async fn an_issue_is_of_one_goal_or_none() {
-    use crate::manual::cli::Cli;
+    use crate::cli::Cli;
     use clap::Parser;
     let w = World::new();
     w.checkout("web").await;

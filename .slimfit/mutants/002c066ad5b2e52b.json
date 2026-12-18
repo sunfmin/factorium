@@ -1,0 +1,28 @@
+{
+  "tree": "3702d2ac7a6d31fe77e8757f5ce837d346093554+d6f92d913e7b2210",
+  "picker": "agy:40d58fe1-5d05-468b-a392-71cd873dd92a:default",
+  "author": "codex:3e719c4a-9a63-5d8d-92e5-edd1064a45b5:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/cut.rs:68:14: replace match guard newer.is_some() with false in finish",
+        "why": "The superseded-install scenario installs `web` without a `bin/factorium` or failing prune, so falling through to the `None` arm still returns `Ok(())`.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:106:32: replace match guard git.is_ancestor(base, &at) with true in tagged_on",
+        "why": "Treats any older existing version tag as covering `base` in both `cut_base` and `cut_read_back`, which survives unless tests cut or read back a newer base with an older tag present.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/brew.rs:300:22: replace > with >= in newer",
+        "why": "`Brew::upgrade` returns early on `self.has(formula, version)` before calling `newer`, and no unit test exercises `newer` at equal versions.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 69
+}

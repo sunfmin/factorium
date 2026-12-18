@@ -112,7 +112,7 @@ macro_rules! kinds {
 }
 
 kinds! {
-    Heavy(crate::heavy::Beside) => |b| Some(&b.0.run.ended),
+    Heavy(crate::heavy::Beside) => |b| Some(&b.0.steps.run.ended),
     // A checkout's promotion or cut in flight, whatever its phase: [`crate::line::Flight`].
     Move(Box<crate::line::Flight>) => |f| f.ended(),
     Fetch(crate::line::Fetching) => |f| Some(&f.end.ended),
@@ -122,6 +122,7 @@ kinds! {
     Upgrade(crate::upgrade::Upgrading) => |u| Some(&u.0.ended),
     Repair(crate::probe::Repairing) => |r| Some(&r.1.ended),
     RoleCheck(crate::needs::RoleCheck) => |c| Some(&c.task.ended),
+    GateCheck(crate::gate_needs::GateCheck) => |c| Some(&c.task.ended),
     Sending(crate::notices::Sending) => |s| Some(&s.run.ended),
     Missed(crate::answers::Missing) => |m| Some(&m.run.ended),
     Removing(crate::workdir::Removing) => |r| Some(&r.run.ended),
@@ -137,7 +138,7 @@ impl Work {
             // the owner's missed messages and moves the line on what a gate or push did.
             Work::Upgrade(_) | Work::Sending(_) | Work::Missed(_) => Restart::Collected,
             _ if self.moves_line() => Restart::Collected,
-            // Fetches, idle work, role checks and the work dir sweep can all start afresh.
+            // Fetches, idle work, role and gate needs' checks and the work dir sweep can all start afresh.
             _ => Restart::Ends,
         }
     }
@@ -172,7 +173,7 @@ impl Work {
             Work::Sending(_) => "the notices to the owner on Feishu".into(),
             Work::Missed(_) => "the listing of the owner's chat".into(),
             // A restart ends these: never named as what holds it.
-            Work::Fetch(_) | Work::RoleCheck(_) | Work::Removing(_) => String::new(),
+            Work::Fetch(_) | Work::RoleCheck(_) | Work::GateCheck(_) | Work::Removing(_) => String::new(),
         }
     }
 

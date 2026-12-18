@@ -5,13 +5,14 @@
 //! land while its promotion's gate or its cut runs, no second promotion or cut starts beside the
 //! first, and its landings stack (docs/adr/0019-stacked-landing-gates.md).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
 use factorium::Tick;
+use factorium::host::Clock;
 
-use crate::fixture::{LOOK, STUCK, World, link_bin, until_file, worker};
+use crate::fixture::{LOOK, STUCK, WorkerCommands, World, link_bin, until_file, worker};
 
 /// `web`, whose proving declares `toml` (`{long}` a command that holds until
 /// `dir/release`), and a kit; #1 done with a change. Answers #1's worker.
@@ -342,7 +343,7 @@ fn links_tool(w: &World) {
     let opt = w.dir.join("brew/opt/web");
     std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(bin.parent().unwrap(), &opt).unwrap();
-    link_bin(&w.dir, "web");
+    link_bin(&w.dir, "web", w.clock.now());
     w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.0.9".into());
 }
 
@@ -462,25 +463,82 @@ async fn a_gate_red_on_a_program_no_cut_installed_as_it_ran_is_red_though_one_in
     assert_eq!(runs(&g), 2, "red on `tool` after its install, its gate ran once more");
 }
 
+/// #2's promotion gate, holding in `g`, as the cut of #1 runs its steps, held in `dir`: `tool`
+/// installed, the gate, once released, red on it as [`red_once`] has it. Answers #2's tip.
+async fn promotes_as_a_cut_runs(w: &World, dir: &Path, g: &Path) -> String {
+    links_tool(w);
+    let slow = red_once(w, g, &not_found("tool"));
+    let toml =
+        format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n");
+    declares(w, dir, &toml).await;
+    assert_eq!(lands_alone(w).await.landed[0]["landed"], "web#1");
+    tick_until(w, &dir.join("started")).await;
+    done_while_it_runs(w, 2, &["b"]).await;
+    let two = land_while_it_runs(w, 1).await[0]["commit"].as_str().expect("#2 lands").to_string();
+    tick_until(w, &g.join("started")).await;
+    two
+}
+
 /// The same for a promotion's slow gate: not recorded red, it is gated again and the base moves.
 #[tokio::test]
 async fn a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes() {
     let w = World::new();
-    links_tool(&w);
     let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
-    let slow = red_once(&w, &g, &not_found("tool"));
-    let toml =
-        format!("[gate]\nfast = \"true\"\nslow = \"{slow}\"\n\n[cut]\nsteps = [\"{{long}}\"]\nformula = \"web\"\n");
-    declares(&w, &dir, &toml).await;
-    assert_eq!(lands_alone(&w).await.landed[0]["landed"], "web#1");
-    tick_until(&w, &dir.join("started")).await;
-    done_while_it_runs(&w, 2, &["b"]).await;
-    let two = land_while_it_runs(&w, 1).await[0]["commit"].as_str().expect("#2 lands").to_string();
-    tick_until(&w, &g.join("started")).await;
+    let two = promotes_as_a_cut_runs(&w, &dir, &g).await;
     installs_under(&w, &dir, &g).await;
     let lines = ticks_until(&w, "#2's tip is promoted", || w.remote_tip("web", "main") == two).await;
     assert!(lines.iter().all(|l| l["red"].is_null()), "never recorded red: {lines:?}");
     assert_eq!(runs(&g), 2, "its gate ran again");
+}
+
+/// A cut's steps publish its formula before they end, so another brew (a worker's, a role's) may
+/// install it while the cut still runs, factorium's own install not begun. A promotion's gate red
+/// on the program missing then is that install's too, whether it has ended as the red is judged
+/// or still runs: its link gone, the formula's lock held.
+#[tokio::test]
+async fn a_promotions_gate_red_on_a_program_another_brew_installed_as_it_ran_runs_again_and_promotes() {
+    for ends_first in [true, false] {
+        let w = World::new();
+        let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+        let two = promotes_as_a_cut_runs(&w, &dir, &g).await;
+        let locks = w.dir.join("brew/var/homebrew/locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        let lock = std::fs::File::create(locks.join("web.formula.lock")).unwrap();
+        lock.lock().unwrap();
+        std::fs::remove_file(w.dir.join("brew/bin/tool")).unwrap();
+        let installed = || {
+            link_bin(&w.dir, "web", w.clock.now());
+            lock.unlock().unwrap();
+        };
+        if ends_first {
+            installed();
+        }
+        std::fs::write(g.join("release"), "").unwrap();
+        let judged = || runs(&g) == 2 || w.recorded("PromotionRed") == 1;
+        ticks_until(&w, "its red is judged", judged).await;
+        assert_eq!(w.recorded("PromotionRed"), 0, "never recorded red, the install ended first: {ends_first}");
+        if !ends_first {
+            installed();
+        }
+        ticks_until(&w, "#2's tip is promoted", || w.remote_tip("web", "main") == two).await;
+        assert_eq!(runs(&g), 2, "its gate ran again");
+        std::fs::write(dir.join("release"), "").unwrap();
+        ticks_until(&w, "the cut is made", || w.recorded("CutMade") >= 1).await;
+    }
+}
+
+/// A promotion's gate red on a program whose link is gone, no brew installing it, is recorded red.
+#[tokio::test]
+async fn a_promotions_gate_red_on_a_program_unlinked_that_nobody_installs_is_red() {
+    let w = World::new();
+    let (dir, g) = (w.dir.join("long"), w.dir.join("gate"));
+    promotes_as_a_cut_runs(&w, &dir, &g).await;
+    std::fs::remove_file(w.dir.join("brew/bin/tool")).unwrap();
+    std::fs::write(g.join("release"), "").unwrap();
+    ticks_until(&w, "its red is recorded", || w.recorded("PromotionRed") == 1).await;
+    assert_eq!(runs(&g), 1, "its gate ran once");
+    std::fs::write(dir.join("release"), "").unwrap();
+    ticks_until(&w, "the cut is made", || w.recorded("CutMade") >= 1).await;
 }
 
 /// A move of `web`, `kind`, whose work dir cannot be made fails each try: doctor names it. Once
@@ -635,48 +693,232 @@ async fn a_swap_held_by_a_cut_past_its_bound_still_stacks_landings() {
     assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
 }
 
-/// A landing holds the swap through two versions of the link. Each proven version gets
-/// its own time before draining, and twice that time before a watch round.
-#[tokio::test]
-async fn a_swap_held_by_a_landing_starts_its_clock_again_when_the_link_changes() {
+/// A world whose swap to 0.1.0 is held past twice `swap_hold_max` by #1's landing gate, which
+/// ends once `dir/release` is there: the daemon drains, and #2 is done and not stacked.
+async fn drains_for_a_swap() -> (World, PathBuf, PathBuf) {
     let w = World::new();
-    w.running_as(&w.app, "factorium");
+    let link = w.running_as(&w.app, "factorium");
     w.app.settings_set(Some("swap_hold_max"), Some(60)).await.unwrap();
     let dir = w.dir.join("gate");
     declares(&w, &dir, "[gate]\nfast = \"{long}\"\n").await;
     w.tick_stacked().await;
     until_file(&dir.join("started")).await;
-
-    // Prove each link before its first good tick. A tick with a proof still pending
-    // would clear the old hold even if the daemon never compared the two versions.
-    let link = async |version: &str| {
-        w.links_version("factorium", version, crate::fixture::OPENS);
-        let failed = Err(factorium::Refusal::new("internal", "a failed tick"));
-        crate::fixture::bounded("the linked binary proves", async {
-            while w.app.after(&failed).is_none() {
-                tokio::time::sleep(LOOK).await;
-            }
-        })
-        .await;
-        assert_eq!(w.tick_alone().await.restart, None, "the landing still runs");
-    };
-    link("0.1.0").await;
-    w.clock.advance(119_999);
+    w.links_newer("factorium", crate::fixture::OPENS);
+    swap_named(&w, "0.1.0").await;
     let first = "daemon:swap-held:0.1.0";
+    w.clock.advance(119_999);
     assert_eq!(w.finding(first).await.unwrap()["quiet"], true);
     w.clock.advance(1);
     assert_eq!(w.tick_alone().await.restart, None);
     assert!(w.finding(first).await.unwrap().get("quiet").is_none(), "twice the bound");
-
-    link("0.1.1").await;
-    assert!(w.finding(first).await.is_none());
     done_while_it_runs(&w, 2, &["b"]).await;
     w.tick_stacked().await;
-    let held = w.finding("daemon:swap-held:0.1.1").await.unwrap();
-    assert_eq!(held["quiet"], true, "the new link has its full bound");
-    let what = held["what"].as_str().unwrap();
+    assert!(!holds_by(&w, "0.1.0").await.contains("web#2"), "#2 is not stacked");
+    (w, dir, link)
+}
+
+/// Ticks until doctor names the swap to `version` held.
+async fn swap_named(w: &World, version: &str) {
+    let named = async {
+        while w.finding(&format!("daemon:swap-held:{version}")).await.is_none() {
+            assert_eq!(w.tick_alone().await.restart, None, "the landing still runs");
+            tokio::time::sleep(LOOK).await;
+        }
+    };
+    crate::fixture::bounded("the linked binary proves, and its swap is held", named).await;
+}
+
+/// What doctor says of the held swap to `version`.
+async fn holds_by(w: &World, version: &str) -> String {
+    let held = w.finding(&format!("daemon:swap-held:{version}")).await.expect("the swap is held");
+    held["what"].as_str().unwrap().to_string()
+}
+
+/// A newer version linked while the swap to a first is held past its bound (on 2026-12-15 two
+/// hosts cut factorium six times in five hours) ends neither the hold's count nor the drain, its
+/// proof running or ended: no landing is stacked, and the daemon swaps to it once the gate ended.
+#[tokio::test]
+async fn a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over() {
+    let (w, dir, link) = drains_for_a_swap().await;
+    let proof = w.dir.join("proof");
+    let proves = format!("#!/bin/sh\n({}) && echo '{{\"findings\": []}}'\n", w.holds(&proof));
+    w.links_version("factorium", "0.1.1", &proves);
+    assert_eq!(w.tick_alone().await.restart, None);
+    until_file(&proof.join("started")).await;
+    w.tick_stacked().await;
+    let what = holds_by(&w, "0.1.0").await;
     assert!(what.contains("the landing gate of web#1"), "{what}");
-    assert!(what.contains("the landing gate of web#2"), "another landing starts before the bound: {what}");
+    assert!(what.contains("the proof of the version linked since"), "{what}");
+    assert!(!what.contains("web#2"), "it drains on while the newer one is proven: {what}");
+
+    std::fs::write(proof.join("release"), "").unwrap();
+    swap_named(&w, "0.1.1").await;
+    w.tick_stacked().await;
+    assert!(w.finding("daemon:swap-held:0.1.0").await.is_none(), "only the newest is named");
+    let held = w.finding("daemon:swap-held:0.1.1").await.unwrap();
+    assert!(held.get("quiet").is_none(), "held since the first newer version: {held}");
+    let what = held["what"].as_str().unwrap();
+    assert!(what.contains("the landing gate of web#1") && !what.contains("web#2"), "it drains on: {what}");
+
+    std::fs::write(dir.join("release"), "").unwrap();
+    let swapped = crate::fixture::bounded("once the gate ended, the daemon swaps", async {
+        loop {
+            crate::fixture::bounded("what runs ends", w.app.held_ended()).await;
+            if let Some(restart) = w.tick_alone().await.restart {
+                return restart;
+            }
+        }
+    })
+    .await;
+    assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
+    assert!(link.canonicalize().unwrap().to_string_lossy().contains("/0.1.1/"), "the newest");
+}
+
+/// No newer version linked any more ends the hold and the drain: landings stack again.
+#[tokio::test]
+async fn a_held_swap_ends_once_no_newer_version_is_linked() {
+    let (w, dir, _) = drains_for_a_swap().await;
+    w.links_version("factorium", "0.0.9", crate::fixture::OPENS);
+    assert_eq!(w.tick_alone().await.restart, None);
+    assert!(w.finding("daemon:swap-held:0.1.0").await.is_none());
+    w.tick_stacked().await;
+    let gates = queued_of_web(&w).await;
+    let doctor = w.doctor().await;
+    assert!(doctor["landing"].as_array().unwrap().iter().all(|l| l.get("held").is_none()), "{doctor}");
+    assert_eq!(gates.len(), 2, "#2 is gated too: {gates:?}");
     std::fs::write(dir.join("release"), "").unwrap();
     crate::fixture::bounded("both gates end", w.app.held_ended()).await;
+}
+
+/// The landing gates web has in the heavy queue that wait: each one's id and place.
+async fn gates_waiting(w: &World) -> Vec<(Value, Value)> {
+    let waits = |e: &Value| e["what"] == "fast gate of web" && e["started_at"].is_null();
+    w.heavy().await.into_iter().filter(waits).map(|e| (e["id"].clone(), e["queued_at"].clone())).collect()
+}
+
+/// Where `issue`'s landing is in its stack, as `doctor` says it.
+fn stack_of<'a>(doctor: &'a Value, issue: &str) -> &'a Value {
+    let row = doctor["landing"].as_array().unwrap().iter().find(|l| l["issue"] == issue);
+    &row.unwrap_or_else(|| panic!("{issue} waits to land: {doctor}"))["stack"]
+}
+
+/// A swap held past `swap_hold_max` by a landing's gate, two more landings stacked on it whose
+/// gates wait their turn (on 2026-12-16 a dozen such, started one after another, held a swap for
+/// 52 min): neither starts though the host has room, a worker's command does, and the daemon
+/// swaps once the one running ended. The new daemon finds both with their places and their
+/// merges, gates each once, and puts each one's build cache back in the slot it came from.
+#[tokio::test]
+async fn landing_gates_queued_as_the_daemon_drains_wait_for_its_swap_and_start_after_it_in_their_places() {
+    let w = World::new();
+    let link = w.running_as(&w.app, "factorium");
+    w.app.settings_set(Some("swap_hold_max"), Some(60)).await.unwrap();
+    let (dir, ran) = (w.dir.join("gate"), w.dir.join("ran"));
+    let fast = format!(
+        "keep() {{ echo $1 >> {0}; mkdir -p target; touch target/$1; }}; \
+         if test -e c; then keep c; elif test -e b; then keep b; else {{long}}; fi",
+        ran.display()
+    );
+    declares(&w, &dir, &format!("[gate]\nfast = \"{fast}\"\n")).await;
+    w.tick_stacked().await;
+    until_file(&dir.join("started")).await;
+    // No room beside #1's gate: those of #2 and #3 queue.
+    w.host.reading.lock().unwrap().cpu_busy = 99;
+    done_while_it_runs(&w, 2, &["b"]).await;
+    w.advance(1);
+    done_while_it_runs(&w, 3, &["c"]).await;
+    w.tick_stacked().await;
+    let queued = gates_waiting(&w).await;
+    assert_eq!(queued.len(), 2, "both stacked, their gates wait");
+    w.links_newer("factorium", crate::fixture::OPENS);
+    swap_named(&w, "0.1.0").await;
+    w.advance(2);
+    assert_eq!(w.tick_alone().await.restart, None, "#1's gate runs: the swap waits");
+
+    // Room again, as the daemon drains.
+    w.host.reading.lock().unwrap().cpu_busy = 10;
+    assert_eq!(w.tick_alone().await.restart, None);
+    assert_eq!(gates_waiting(&w).await, queued, "neither starts");
+    let doctor = w.doctor().await;
+    for issue in ["web#2", "web#3"] {
+        assert_eq!(
+            stack_of(&doctor, issue)["gate"],
+            "its gate waits for the daemon's swap to factorium 0.1.0",
+            "{doctor}"
+        );
+    }
+    let cli = w.run();
+    let by_hand = crate::fixture::bounded("a command by hand", cli.worker_exclusive(None, &w.dir, "echo on")).await;
+    assert_eq!(by_hand.unwrap()["ok"], true, "commands behind them go on");
+    std::fs::write(dir.join("release"), "").unwrap();
+    let mut landed = Vec::new();
+    let swapped = crate::fixture::bounded("once #1's gate ended, the daemon swaps", async {
+        loop {
+            crate::fixture::bounded("what runs ends", w.app.held_ended()).await;
+            let t = w.tick_alone().await;
+            landed.extend(t.landed);
+            if let Some(restart) = t.restart {
+                return restart;
+            }
+        }
+    })
+    .await;
+    assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
+    assert_eq!(landed.iter().map(|l| &l["landed"]).collect::<Vec<_>>(), ["web#1"], "what ran landed");
+    assert!(!ran.exists(), "no other gate started before the swap");
+
+    // The swap: a new process, the same pid, none of the old one's memory.
+    let new = w.run();
+    new.daemon_start().await.unwrap();
+    assert_eq!(gates_waiting(&w).await, queued, "both in their places");
+    let after = w.doctor().await;
+    for issue in ["web#2", "web#3"] {
+        let (was, is) = (stack_of(&doctor, issue), stack_of(&after, issue));
+        assert_eq!(is["merge"], was["merge"], "{issue} is stacked as it was: {after}");
+    }
+    let mut landed = Vec::new();
+    crate::fixture::bounded("both land under the new daemon", async {
+        while landed.len() < 2 {
+            landed.extend(new.tick().await.unwrap().landed);
+            crate::fixture::bounded("what runs ends", new.held_ended()).await;
+        }
+    })
+    .await;
+    assert_eq!(landed.iter().map(|l| &l["landed"]).collect::<Vec<_>>(), ["web#2", "web#3"]);
+    let mut gated: Vec<_> = std::fs::read_to_string(&ran).unwrap().lines().map(str::to_string).collect();
+    gated.sort();
+    assert_eq!(gated, ["b", "c"], "each gated once");
+    assert_eq!(w.recorded("Stacked"), 3, "none stacked again");
+    for (slot, built) in [(1, "b"), (2, "c")] {
+        let kept = w.data().cache(factorium::LineDir::Landing, "web", slot).join("target").join(built);
+        assert!(kept.is_file(), "{built}'s build is back in its slot: {}", kept.display());
+    }
+}
+
+/// A daemon that starts as the bottom landing's gate ran, its process gone with the one before,
+/// and the one above it still waits its turn: that one's place keeps no stack, as the merge it
+/// stands on has no gate left to prove it. Both are let go, to be stacked again.
+#[tokio::test]
+async fn a_daemon_started_anew_lets_go_a_stack_with_one_gate_that_ran_though_another_still_waits() {
+    let w = World::new();
+    let dir = w.dir.join("gate");
+    declares(&w, &dir, "[gate]\nfast = \"{long}\"\n").await;
+    w.tick_stacked().await;
+    until_file(&dir.join("started")).await;
+    // No room beside #1's gate: #2's queues.
+    w.host.reading.lock().unwrap().cpu_busy = 99;
+    done_while_it_runs(&w, 2, &["b"]).await;
+    w.tick_stacked().await;
+    assert_eq!(gates_waiting(&w).await.len(), 1, "#2's gate waits, #1's runs");
+    let before = w.doctor().await;
+    for issue in ["web#1", "web#2"] {
+        assert!(stack_of(&before, issue).is_object(), "{issue} is stacked: {before}");
+    }
+
+    w.run().daemon_start().await.unwrap();
+    let after = w.doctor().await;
+    for issue in ["web#1", "web#2"] {
+        assert!(stack_of(&after, issue)["merge"].is_null(), "{issue} is let go: {after}");
+    }
+    std::fs::write(dir.join("release"), "").unwrap();
+    crate::fixture::bounded("#1's gate ends", w.app.held_ended()).await;
 }

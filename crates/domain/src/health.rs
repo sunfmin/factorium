@@ -1,8 +1,9 @@
 //! A live worker's health. Each tick the daemon makes one observation of a
 //! worker — what its session shows, what its processes hold — and one
 //! command, [`Observe`], records it and answers the verdict: wait for the
-//! watch and why, end it on a used-up account, or nothing. The rules (up,
-//! hot, hung, silent, quota, limit) and their fixed bounds are ADR 0023's,
+//! watch and why, end it on a used-up account or a harness that fell, or
+//! nothing. The rules (up, fell, hot, hung, silent, quota, limit) and their
+//! fixed bounds are ADR 0023's,
 //! off the path; their clocks live here. The hot rule:
 //! whether one session's processes hold more of the host than their
 //! share ([`Load::over`]), and whether they sit idle ([`quiet`]).
@@ -11,6 +12,7 @@ use factum_core::{Event, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{Setting, Settings, Time};
+use crate::when::minutes;
 use crate::worker::{Behind, Limit, Status, Waiting, Worker, WorkerEvent, Workers};
 use crate::{command, no};
 
@@ -56,9 +58,10 @@ pub fn quiet(core_percent: f64) -> bool {
     core_percent < QUIET_CPU
 }
 
-/// How long a session's harness has to come up before its worker goes to
-/// the watch.
-const UP_BOUND_MS: i64 = 5 * 60 * 1000;
+/// How long a session's harness has to come up from its start: past it, a
+/// worker's goes to the watch, or, one that ran before, is started again;
+/// the watch's is started again.
+pub const UP_BOUND_MS: i64 = 5 * 60 * 1000;
 
 /// How long a used-up account is left alone: its screen gives no time.
 const QUOTA_REST_MS: i64 = 60 * 60 * 1000;
@@ -72,9 +75,16 @@ pub enum Sight {
     /// where its screen said.
     Quota(String, Option<i64>),
     /// Its engine is at its limit until then (ms): the words that say so,
-    /// and the window of its account it spent, as stablehand names it
-    /// (`None`: the whole account).
-    Limit { said: String, until: i64, window: Option<String> },
+    /// the window of its account it spent, as stablehand names it
+    /// (`None`: the whole account), and whether it goes on by itself once
+    /// the limit resets (`goes_on`), nothing typed at it.
+    Limit {
+        said: String,
+        until: i64,
+        window: Option<String>,
+        #[serde(default)]
+        goes_on: bool,
+    },
     /// Its harness stopped: the line that says so.
     Stopped(String),
     /// Its harness is not up in its terminal (not yet, or no longer): why.
@@ -100,6 +110,12 @@ pub struct Observation {
     /// Its issue waits for something unmet: an open issue, a cut, a time.
     #[serde(default)]
     pub blocked: bool,
+    /// Its harness ran in its session before: its brief reached it, or its
+    /// session files hold a turn. Not up now, it fell (a reboot reopened
+    /// its terminal at a shell, its program exited), and nothing typed
+    /// reaches it again.
+    #[serde(default)]
+    pub ran: bool,
     /// Where the evidence of its processes goes, should it be hot.
     pub evidence: String,
     pub settings: Settings,
@@ -112,11 +128,15 @@ command!(Observe, "worker.observe", Workers, Observation, |p| p.worker, |s, p, n
     if s.started.is_none() {
         return no("no_worker", "no such worker");
     }
-    Ok(match s.wait {
+    Ok(match &s.wait {
         _ if s.status == Status::Ended => Vec::new(),
         Waiting::Parked(Behind::Watch) | Waiting::Limited { .. } => Vec::new(),
-        Waiting::Watch => spent(s, &p.sight, now.0).unwrap_or_default(),
-        Waiting::None | Waiting::Declared(_) | Waiting::Parked(_) => judge(s, p, now.0),
+        // Its engine spent, or its harness fell, even waiting for the watch: the watch cannot type at it.
+        wait => match spent(s, &p.sight, now.0).or_else(|| fell(s, p, now.0)) {
+            Some(events) => events,
+            None if *wait == Waiting::Watch => Vec::new(),
+            None => judge(s, p, now.0),
+        },
     })
 });
 
@@ -129,27 +149,39 @@ fn spent(w: &Worker, sight: &Sight, now: i64) -> Option<Vec<WorkerEvent>> {
             vec![WorkerEvent::UsedUp { said: said.clone(), until: until.unwrap_or(now + QUOTA_REST_MS) }]
         }
         Sight::Limit { .. } if matches!(w.status, Status::Landing | Status::Finishing) => Vec::new(),
-        Sight::Limit { said, until, .. } => {
-            vec![WorkerEvent::WorkerLimited(Limit { said: said.clone(), until: *until, at: now })]
+        Sight::Limit { said, until, goes_on, .. } => {
+            vec![WorkerEvent::WorkerLimited(Limit { said: said.clone(), until: *until, at: now, goes_on: *goes_on })]
         }
         _ => return None,
     })
 }
 
+/// What `o` makes of worker `w` at `now` if its harness ran and is not up
+/// `UP_BOUND_MS` after its start: it fell, and is started again (a landing
+/// or a finish in flight is left to it); `None` otherwise.
+fn fell(w: &Worker, o: &Observation, now: i64) -> Option<Vec<WorkerEvent>> {
+    let started = w.started.as_ref().map_or(now, |st| st.at);
+    match &o.sight {
+        Sight::Down(why)
+            if o.ran && now - started > UP_BOUND_MS && matches!(w.status, Status::Working | Status::Waiting) =>
+        {
+            Some(vec![WorkerEvent::HarnessFell { why: why.clone() }])
+        }
+        _ => None,
+    }
+}
+
 /// What `o` makes of worker `w` at `now`.
 fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
-    if let Some(events) = spent(w, &o.sight, now) {
-        return events;
-    }
     let s = &o.settings;
-    let wait = |why: String| vec![WorkerEvent::WorkerWaits { why, at: now }];
+    let wait = |why: String| vec![WorkerEvent::WorkerWaits { why, at: now, observed: true }];
     let started = w.started.as_ref().map_or(now, |st| st.at);
     let screen = match &o.sight {
         Sight::Gone => return wait("its session's terminal is gone".into()),
         Sight::Quota(..) | Sight::Limit { .. } => return Vec::new(),
         Sight::Stopped(said) => return wait(format!("its harness stopped: {said}")),
         Sight::Down(why) if now - started > UP_BOUND_MS => {
-            let after = (now - started) / 60_000;
+            let after = minutes(now - started);
             return wait(format!("its harness is not up {after} min after it started: {why}"));
         }
         Sight::Down(_) => return Vec::new(),
@@ -205,7 +237,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
         (None, None) => None,
     };
     if let Some(t) = quiet_since.filter(|t| now - t > s.ms(Time::SilentBound)) {
-        let mins = (now - t) / 60_000;
+        let mins = minutes(now - t);
         events.extend(wait(format!(
             "hung for {mins} min: its turn is open, its processes use next to no CPU and its screen has not changed"
         )));
@@ -222,9 +254,9 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
             && now - idle_since > s.ms(Time::SilentBound)
             && declared.is_none_or(|d| now > d.until)
         {
-            let mins = (now - idle_since) / 60_000;
+            let mins = minutes(now - idle_since);
             let past = declared.map_or(String::new(), |d| {
-                format!(", past the {} min wait it declared for: {}", (d.until - d.at) / 60_000, d.why)
+                format!(", past the {} min wait it declared for: {}", minutes(d.until - d.at), d.why)
             });
             events.extend(wait(format!("silent for {mins} min without `factorium worker done`{past}")));
         }
@@ -247,6 +279,9 @@ pub enum Verdict {
     /// waits, parked until the reset, and its account or harness starts no
     /// worker before it.
     Limited { said: String, until: i64 },
+    /// Its harness ran and is not up: why. It ends, keeping its worktree,
+    /// and its issue starts again, resumed there.
+    Fell { why: String },
 }
 
 impl Verdict {
@@ -257,6 +292,7 @@ impl Verdict {
             match crate::tracker::decode(e) {
                 Ok(WorkerEvent::WentHot { evidence, .. }) => hot = Some(evidence),
                 Ok(WorkerEvent::UsedUp { said, until }) => return Verdict::UsedUp { said, until },
+                Ok(WorkerEvent::HarnessFell { why }) => return Verdict::Fell { why },
                 Ok(WorkerEvent::WorkerLimited(l)) => return Verdict::Limited { said: l.said, until: l.until },
                 Ok(WorkerEvent::WorkerWaits { why, .. }) => return Verdict::Waits { why, hot },
                 _ => {}

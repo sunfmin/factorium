@@ -4,9 +4,9 @@ Status: accepted
 
 ## Context
 
-Nobody restarts the daemon by hand: a cut installs a new formula, and the
+A cut installs a new formula, and the
 daemon must move to it by itself. A binary that cannot read the store
-would fail every tick with nobody there, and a newer one may write an
+would fail every tick, and a newer one may write an
 event an older daemon cannot read.
 
 ## Decision
@@ -16,8 +16,8 @@ event an older daemon cannot read.
   live file. Each binary is proven once on the host, processes taking turns
   on its lock; a tick only starts it, beside the ticks, and swaps once it
   passed. A cut proves its install right after it; one that fails is a
-  failed cut, and the old binary runs on.
-- Work beside the ticks a restart waits for (a line move, the upgrade, a send) holds the swap. Held past `swap_hold_max`, none starts; what runs ends, and the daemon swaps. A cut holding it holds no landing: it may wait on a remote runner. Doctor names a held swap (`daemon:swap-held:<version>`), its versions and what holds it.
+  failed cut.
+- Work beside the ticks a restart waits for (a line move, the upgrade, a send) holds the swap. Held past `swap_hold_max`, none starts; what runs ends, and the daemon swaps. A newer version linked meanwhile keeps the count and the drain; only a swap, or none left to swap to, ends them. A landing gate still queued keeps its place and starts after the swap. A cut holding it holds no landing: it may wait on a remote runner. Doctor names a held swap (`daemon:swap-held:<version>`), its versions and what holds it.
 - A daemon of an older version whose store holds a newer event fails its ticks; a failed tick still starts that proof and swaps once it passed.
 - A tracker a newer version built is left to it: the daemon's ticks fail `newer_version` until it swaps. Once nothing takes over (the link's proof failed, or the daemon went back from it), the daemon rebuilds the tracker as its own version.
 - Which host installs: a host one of whose checkouts declares the cut of the daemon's own formula (its base, as last fetched, names it in `[cut]`) installs it at that cut, and only then.
@@ -41,4 +41,3 @@ event an older daemon cannot read.
 ## Consequences
 
 - No session stops the daemon: the guard refuses `stop` (ADR 0026).
-- Scenarios: `crates/factorium/tests/scenarios/upgrade.rs`.

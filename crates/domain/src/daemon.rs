@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::BTreeMap;
 
-use crate::needs::Lacking;
+use crate::needs::{GateLack, Lacking};
 use crate::settings::{Setting, Settings, Time};
 use crate::watch::Found;
+use crate::when::minutes;
 use crate::{command, id};
 
 pub fn daemon_id() -> factum_core::Uuid {
@@ -52,9 +53,9 @@ pub struct Refused {
 pub struct HeldSwap {
     /// The version the daemon runs.
     pub runs: String,
-    /// The version Homebrew links, proven.
+    /// The newest version Homebrew linked, proven.
     pub links: String,
-    /// Since when the swap was due and held (ms).
+    /// Since when a swap, to this version or to one linked before it, was due and held (ms).
     pub since: i64,
     /// What holds it, as the last tick saw it.
     pub by: Vec<String>,
@@ -71,7 +72,8 @@ impl HeldSwap {
         now - self.since >= s.ms(Time::SwapHoldMax)
     }
 
-    /// Draining with no cut among what holds it: the daemon stacks no landing until it swapped.
+    /// Draining with no cut among what holds it: the daemon stacks no landing, and starts no
+    /// stacked one's gate, until it swapped.
     pub fn holds_landings(&self, now: i64, s: &Settings) -> bool {
         self.drains(now, s) && !self.cut
     }
@@ -81,7 +83,7 @@ impl HeldSwap {
         format!(
             "the daemon drains for its swap to factorium {}, held {} min by {}",
             self.links,
-            (now - self.since) / 60_000,
+            minutes(now - self.since),
             self.by.join(", ")
         )
     }
@@ -219,7 +221,13 @@ pub struct Daemon {
     /// failed; `None`: it worked, or none ran.
     #[serde(default)]
     pub global_sync: Option<String>,
+    /// What this host lacks of what each checkout's gate needs, while a gate waits for it.
+    #[serde(default)]
+    pub gate_lacks: GateLacks,
 }
+
+/// What this host lacks of each checkout's `[gate.needs]`, by its name.
+pub type GateLacks = BTreeMap<String, Vec<GateLack>>;
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
@@ -252,6 +260,8 @@ pub enum DaemonEvent {
     CheckoutsFailed(Vec<Failed>),
     /// A `rolesmith sync --global` ended otherwise than the last: why it failed, or `None`.
     GlobalSynced(Option<String>),
+    /// What the checkouts' gates wait for the host to have changed: all of it now.
+    GateNeedsChecked(GateLacks),
 }
 
 pub struct Daemons;
@@ -283,6 +293,7 @@ impl Aggregate for Daemons {
             DaemonEvent::RoleChecked(RoleChecked { dir, lacking: None }) => _ = s.roles.remove(&dir),
             DaemonEvent::CheckoutsFailed(failed) => s.failed = failed,
             DaemonEvent::GlobalSynced(why) => s.global_sync = why,
+            DaemonEvent::GateNeedsChecked(lacks) => s.gate_lacks = lacks,
         }
     }
 }
@@ -390,6 +401,11 @@ command!(NoteRole, "daemon.role", Daemons, RoleChecked, |_p| daemon_id(), |s, p,
     crate::only(changed, DaemonEvent::RoleChecked(p.clone()))
 });
 
+// What the checks of the gates' needs found, of every checkout: kept only when it changed.
+command!(NoteGateLacks, "daemon.gate_lacks", Daemons, GateLacks, |_p| daemon_id(), |s, p, _now| {
+    crate::only(*p != s.gate_lacks, DaemonEvent::GateNeedsChecked(p.clone()))
+});
+
 /// What the daemon's own files say of it, as the process edge reads them:
 /// the live pid its pid file names, whether its lock is held, and when it
 /// last ticked (ms on its clock).
@@ -441,7 +457,7 @@ pub struct Seen {
 
 impl Seen {
     /// Doctor's findings of the daemon: what it could not find at start, a role
-    /// it lacks, its failing or slow ticks, each checkout it cannot carry on, a
+    /// it lacks, a gate's need this host lacks, its failing or slow ticks, each checkout it cannot carry on, a
     /// rollback, a swap refused, its zombies, an upgrade failed, a global sync failed.
     pub fn findings(&self, s: &Settings, now: i64, f: &mut Vec<Found>) {
         let d = &self.kept;
@@ -469,6 +485,7 @@ impl Seen {
                 ),
             ));
         }
+        f.extend(d.gate_lacks.iter().flat_map(|(checkout, lacks)| lacks.iter().map(|l| l.found(checkout))));
         if let Some(failing) = &d.failing
             && failing.ticks >= s.get(Setting::TickFailuresMax)
         {
@@ -496,7 +513,7 @@ impl Seen {
                 format!(
                     "a daemon tick took {} s, past half the hang bound, {} min ago; it spent {} s in {}{}",
                     slow.took_ms / 1000,
-                    (now - slow.at) / 60_000,
+                    minutes(now - slow.at),
                     slow.longest.ms / 1000,
                     slow.longest.step,
                     slow.error.as_ref().map(|e| format!("; the tick failed: {e}")).unwrap_or_default()
@@ -544,17 +561,18 @@ impl Seen {
             let mut found = Found::new(
                 format!("daemon:swap-held:{}", h.links),
                 format!(
-                    "the daemon runs factorium {} while Homebrew links {}, proven here, {} min since: its swap waits \
-                     for {}; its findings are {}'s meanwhile, and may be stale",
+                    "the daemon runs factorium {} while Homebrew links {}, proven here: its swap to a newer version, \
+                     held {} min, waits for {}; its findings are {}'s meanwhile, and may be stale",
                     h.runs,
                     h.links,
-                    held / 60_000,
+                    minutes(held),
                     h.by.join(", "),
                     h.runs
                 ),
                 format!(
                     "held past `swap_hold_max` ({} s), the daemon starts no new line move, upgrade, notice or chat \
-                     listing, nor stacks a landing while no cut holds it, until what holds it ended, and swaps; none \
+                     listing, nor, while no cut holds it, stacks a landing or starts a waiting landing gate (it \
+                     keeps its place, and starts after the swap), until what holds it ended, and swaps; none \
                      running is ended. Held past twice that, find \
                      why what it names does not end (its gate's log, doctor's heavy queue)",
                     bound / 1000

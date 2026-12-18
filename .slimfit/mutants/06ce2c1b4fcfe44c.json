@@ -1,0 +1,7 @@
+{
+  "tree": "b582782871fdc5af763ffb0858f7b99f3c25c2a5+d1fba762150c532c",
+  "picker": "codex:01a2884a-18e1-7e92-89c5-47859fbff433:default",
+  "author": "claude-code:42fc3dee-6a23-561b-af94-13978185a829:opus",
+  "none": "The queue scenario checks both the foreign wait response and the daemon’s eventual cut, and the fetch test requires the new branch tip from a real fetch. The remaining guard and lock replacements cannot compile.",
+  "added_lines": 26
+}

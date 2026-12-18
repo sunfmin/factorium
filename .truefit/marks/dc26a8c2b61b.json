@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "In the scripts of every checkout listed on 2026-12-16, no build kept files there.",
+  "source": "docs/adr/0078-each-run-has-a-tmpdir-of-its-own.md:37"
+}

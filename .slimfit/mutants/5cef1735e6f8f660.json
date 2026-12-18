@@ -1,0 +1,7 @@
+{
+  "tree": "3bbe92145578a52ddfadcb9aba9f9129663d6ee6+d1fba762150c532c",
+  "picker": "grok:01a27930-5675-7771-9527-087ffa38efc9:grok-4.7-build",
+  "author": "claude-code:eb4a9ba5-a624-59b2-b54d-d12944475043:opus",
+  "none": "The new promotion-gate tests already cover each decision: a symlink made since the gate started re-runs the red, a held formula lock does so while the link is gone, and a missing link with no lock is recorded red, so the comparison, held, and constant-return mutants are ones those tests catch.",
+  "added_lines": 44
+}

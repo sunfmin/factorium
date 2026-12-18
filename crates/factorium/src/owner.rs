@@ -7,14 +7,15 @@ use std::path::Path;
 use factorium_domain::checkout::{
     Add, AddCheckout, NameCheckoutRole, NameRole, Named, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
 };
+use factorium_domain::issue::{IssueRef, Issues, Status};
 use factorium_domain::kit::*;
-use factorium_domain::line::{Hold, HoldLandings, Lines};
-use factorium_domain::line_id;
+use factorium_domain::line::{CutsHold, Hold, HoldCuts, HoldLandings, Lines};
 use factorium_domain::settings::{
     Declare, DeclareResource, Resource, Set, SetSetting, SetText, SetTextValue, Setting, Text,
 };
 use factorium_domain::tracker::{self, shown};
 use factorium_domain::{fits, heavy};
+use factorium_domain::{issue_id, line_id};
 use factorium_harness::Harness;
 use factum::Uuid;
 use serde_json::json;
@@ -119,8 +120,8 @@ impl App {
     /// where the watch's sessions run, whether or not one does.
     pub async fn workers(&self, all: bool) -> Answer {
         let mut v = shown(&self.rows(tracker::workers(None, all)).await?);
-        let (q, order) = (self.state::<heavy::Heavy>(heavy::queue_id()).await?, self.settings().await?.order());
-        let resources = q.resources(self.now(), order);
+        let (q, s) = (self.state::<heavy::Heavy>(heavy::queue_id()).await?, self.settings().await?);
+        let resources = q.resources(self.now(), s.order(), &s.resources);
         for row in v.as_array_mut().into_iter().flatten() {
             let me = row["worker"].as_str().and_then(|w| w.parse::<Uuid>().ok());
             let mine = |hs: &[heavy::Holding]| hs.iter().any(|h| me.is_some() && h.worker == me);
@@ -199,12 +200,36 @@ impl App {
         Ok(json!({ "resources": self.settings().await?.resources }))
     }
 
-    /// Holds a checkout's landings, or with `None` releases them.
-    pub async fn hold(&self, checkout: &str, why: Option<&str>) -> Answer {
+    /// `factorium hold`: holds `checkout`'s landings for `why` (`None` releases them); with
+    /// `cuts`, its cuts instead, for issue `by` while it waits for a person, else releases them.
+    /// A hold for an issue that does not wait for one is refused: the tick would release it.
+    pub async fn hold(&self, checkout: &str, why: Option<&str>, cuts: bool, by: Option<IssueRef>) -> Answer {
         self.checkout(checkout).await?;
-        self.submit::<HoldLandings>(Hold { checkout: checkout.into(), why: why.map(Into::into) }).await?;
+        if !cuts {
+            self.submit::<HoldLandings>(Hold { checkout: checkout.into(), why: why.map(Into::into) }).await?;
+        } else if let Some(on) = by.as_ref().filter(|_| why.is_some())
+            && self.issue(&on.checkout, on.number).await?.status != Status::WaitingForHuman
+        {
+            let why = format!("{on} does not wait for a person, and the next tick would release a hold for it");
+            return Err(Refusal::new("not_waiting", why));
+        } else {
+            let on = by.zip(why.map(String::from));
+            self.submit::<HoldCuts>(CutsHold { checkout: checkout.into(), on }).await?;
+        }
         let l = self.state::<Lines>(line_id(checkout)).await?;
-        Ok(json!({ "checkout": checkout, "held": l.held }))
+        Ok(json!({ "checkout": checkout, "held": l.held, "cuts": l.cuts_held }))
+    }
+
+    /// Releases `checkout`'s cuts held for an issue that no longer waits for a person (readied,
+    /// closed or gone): its cut is owed again from this tick. Whether it released them.
+    pub(crate) async fn release_cuts(&self, checkout: &str) -> Answer<bool> {
+        let Some(h) = self.state::<Lines>(line_id(checkout)).await?.cuts_held else { return Ok(false) };
+        // One never filed reads as a ready one, and releases them too.
+        if self.state::<Issues>(issue_id(&h.on.checkout, h.on.number)).await?.status == Status::WaitingForHuman {
+            return Ok(false);
+        }
+        self.submit::<HoldCuts>(CutsHold { checkout: checkout.into(), on: None }).await?;
+        Ok(true)
     }
 
     /// `factorium unqueue`: takes entry `id` off the heavy queue, waiting or

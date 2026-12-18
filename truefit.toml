@@ -44,8 +44,10 @@ normalise = [
   # Where the backend keeps a case's worktree, and the handle it gives a terminal.
   { pattern = '"ok":"[^"]*/truefit-[a-z-]+"', replace = '"ok":"<worktree>"' },
   { pattern = '"ok":"(term-|block:)[^"]*"', replace = '"ok":"<terminal>"' },
-  # Where a case's scratch repo and worktree are, in the git steps run there.
-  { pattern = '"/[^"]*(/truefit-[a-z-]+|/factorium-truefit)', replace = '"<path>$1' },
+  # Where a case's scratch repo and worktree are, in the git steps run there: the
+  # stand-in keeps them in the case's directory (`<dir>`), the real one where the
+  # backend and factorium's store keep theirs.
+  { pattern = '"(/|<dir>)[^"]*(/truefit-[a-z-]+|/factorium-truefit)', replace = '"<path>$2' },
 ]
 # What factorium handles after a step took effect (fixture/backend.rs): a
 # message given to a session's outbox that the backend will not type (it
@@ -692,7 +694,7 @@ name = "heavy-starts"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyStarts.cfg"
 limit = 120
-commit = "509a1168bc2a760802ad7d744141563242d8cbed"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::gate" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -724,7 +726,7 @@ name = "heavy-short"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyShort.cfg"
 limit = 120
-commit = "7778248fa091017458bf54624e0b0307d7d7df16"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), Job::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "short, EnqueueHeavy" },
@@ -751,7 +753,7 @@ name = "heavy-calm"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyCalm.cfg"
 limit = 120
-commit = "ae98f46596e84dc6093b4466114a13573921309a"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Ask", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (StartHeavy)" },
   { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::held_back, Queue::start_on_host, Queue::oldest" },
@@ -779,7 +781,7 @@ name = "heavy-urgent"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyUrgent.cfg"
 limit = 180
-commit = "ae326f694b49e9b25b69bfd559ddcaf08369902a"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy urgent)" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy" },
@@ -794,6 +796,11 @@ covers = [
   { action = "LandingAhead", file = "crates/domain/src/heavy/queue.rs", function = "line, gives" },
   { action = "LandingAhead", file = "crates/domain/src/heavy.rs", function = "Asker::lands" },
   { action = "HaltHolds", file = "crates/domain/src/heavy.rs", function = "Queue::passed_over, Queue::halted, Queue::urgent" },
+  { action = "NoteSwapDrain", file = "crates/factorium/src/swap.rs", function = "App::swap_now" },
+  { action = "NoteSwapDrain", file = "crates/domain/src/heavy.rs", function = "NoteSwapDrain, Heavy::evolve (HeavySwap)" },
+  { action = "NoteRules", file = "crates/factorium/src/daemon/process.rs", function = "App::daemon_start (NoteSwapDrain)" },
+  { action = "Ask", file = "crates/domain/src/heavy.rs", function = "Queue::swap_for" },
+  { action = "SwapWaits", file = "crates/domain/src/heavy.rs", function = "Queue::passed_over, Queue::swap_for" },
 ]
 
 # heavy-starts' shape (.truefit/traces/heavy-urgent/), with each entry's
@@ -816,7 +823,7 @@ name = "heavy-resources"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyResources.cfg"
 limit = 120
-commit = "02e013e94ab7a7d985ee72f81da0e1f72da3f40a"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Arrives", file = "crates/factorium/src/heavy.rs", function = "App::take_turn (EnqueueHeavy), App::worker_hold, App::exclusive" },
   { action = "Arrives", file = "crates/domain/src/heavy.rs", function = "EnqueueHeavy, Heavy::evolve (HeavyQueued)" },
@@ -838,7 +845,7 @@ name = "heavy-release"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRelease.cfg"
 limit = 120
-commit = "6fd54f9305ccf21eb21572537d236b7affcf24dd"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Release", file = "crates/factorium/src/heavy.rs", function = "App::worker_release, App::give_back" },
   { action = "Release", file = "crates/domain/src/heavy.rs", function = "EndHeavy, Queue::inside, Heavy::evolve (HeavyReleasing)" },
@@ -851,7 +858,7 @@ name = "heavy-ends"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyEnds.cfg"
 limit = 120
-commit = "509a1168bc2a760802ad7d744141563242d8cbed"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "NoteRun", file = "crates/domain/src/heavy.rs", function = "NoteRun" },
   { action = "NoteRun", file = "crates/factorium/src/heavy.rs", function = "App::heavy (first session), App::run_held, App::look_at (NoteRun)" },
@@ -883,7 +890,7 @@ name = "heavy-rules"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRules.cfg"
 limit = 60
-commit = "439cf8a8800509af4cad971fb2cbfca14a1ed431"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "NoteRules", file = "crates/domain/src/heavy.rs", function = "NoteRules" },
   { action = "NoteRules", file = "crates/factorium/src/heavy.rs", function = "App::note_rules" },
@@ -916,7 +923,7 @@ name = "heavy-run"
 spec = "models/HeavyQueue.tla"
 config = "models/HeavyRun.cfg"
 limit = 60
-commit = "05a1d2b78943310fb10e737ba9365a08c1f0fb4e"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Next", file = "crates/domain/src/heavy.rs", function = "Heavy::evolve" },
 ]
@@ -939,7 +946,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "8d1731f6145fef494ef1110563bbde4014e7de35"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -973,13 +980,17 @@ covers = [
   { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Line::apply (Promoted)" },
+  { action = "ClearRed", file = "crates/domain/src/line.rs", function = "ClearRed, Line::apply (RedCleared)" },
+  { action = "ClearRed", file = "crates/factorium/src/line/fetch.rs", function = "App::clear_reached_red, red_reached" },
   { action = "CutRead", file = "crates/factorium/src/line.rs", function = "App::lines" },
   { action = "CutRead", file = "crates/factorium/src/line/moves.rs", function = "App::runs, App::carry" },
   { action = "CutRead", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base (fetch base)" },
   { action = "CutRead", file = "crates/domain/src/line.rs", function = "Line::cut" },
   { action = "CutMake", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base, App::cut_ran, App::cut_finished, App::cut_recorded" },
-  { action = "CutMake", file = "crates/factorium/src/line/moves.rs", function = "Ticket::step (Stage::Cut, Stage::Gating, Stage::Finishing), Flight::drive (a record kept on a store failure)" },
+  { action = "CutMake", file = "crates/factorium/src/line/moves.rs", function = "Ticket::step (Stage::Cut, Stage::Gating, Stage::Releasing, Stage::Finishing), Flight::drive (a record kept on a store failure)" },
   { action = "CutMake", file = "crates/domain/src/line.rs", function = "RecordCut" },
+  { action = "CutLeave", file = "crates/factorium/src/line/cut.rs", function = "App::cut_left, App::left_lately, tag (its release waited for past its limit)" },
+  { action = "CutLeave", file = "crates/domain/src/line.rs", function = "LeaveCut" },
   { action = "Die", file = "crates/factorium/src/daemon/process.rs", function = "App::run, App::daemon_start (clear_stacks)" },
   { action = "Die", file = "crates/factorium/src/line/stack.rs", function = "App::clear_stacks" },
   { action = "Fail", file = "crates/factorium/src/daemon.rs", function = "App::tick" },
@@ -1007,7 +1018,7 @@ name = "line-live"
 spec = "models/Line.tla"
 config = "models/LineLive.cfg"
 limit = 60
-commit = "87f4a531f87a62200274794e761ce0a809da6a9d"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "LandingMoves", file = "crates/domain/src/line.rs", function = "Stalls::landing" },
   { action = "PromotionMoves", file = "crates/domain/src/line.rs", function = "Stalls::moves (unpromoted)" },
@@ -1035,7 +1046,7 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "6187571bbc0aebdf1efff611672927225535a0a4"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
@@ -1077,7 +1088,7 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "85c86756672356a30c98f2419135378561af3660"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
   { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion (Git::merge of the base)" },
@@ -1116,7 +1127,7 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "0152e4fe0f22bc947c40daa9d8b80aa0a3c093b4"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   # App::still_asked keeps heavy queue positions across a fetch. It leaves
   # the line's asks (workers requesting a landing) and every other trace field unchanged.
@@ -1145,7 +1156,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "dab12067e6f0febc92eb1712ec85ea34eb3571e7"
+commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
@@ -1454,7 +1465,7 @@ check = ["model worktrees"]
 name = "off-path-to-watch"
 says = "Off the path, everything goes to the watch"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:14"
-check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch, a_worker_whose_terminal_is_gone_waits_for_the_watch, red_idle_work_is_a_finding_and_opens_an_episode"]
+check = ["test an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch, the_backend_failing_to_answer_is_no_gone_terminal, red_idle_work_is_a_finding_and_opens_an_episode"]
 
 [[promise]]
 name = "landing-moves"
@@ -1567,7 +1578,7 @@ check = ["test checkout_edit_names_or_clears_the_default_and_a_worker_then_start
 name = "issue-role-wins"
 says = "an issue's own role always wins over it"
 source = "docs/adr/0008-roles-and-waiting-issues.md:25"
-check = ["test an_issue_s_own_role_wins_over_its_checkout_s_default"]
+check = ["test a_checkout_s_default_role_is_its_workers_unless_their_issue_names_its_own"]
 
 [[promise]]
 name = "stale-holds-none"
@@ -1681,8 +1692,8 @@ check = ["test build_at_a_tag_only_checks_cargo_toml_says_its_version"]
 
 [[promise]]
 name = "tag-only-after-signed-run"
-says = "Only after the step passes does the daemon tag"
-source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:32"
+says = "Only after the wait passes does the daemon tag"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:43"
 check = ["test a_failed_cut_is_a_finding_and_waits_for_a_new_promotion"]
 
 [[promise]]
@@ -1796,15 +1807,15 @@ check = ["test a_branch_that_merged_the_red_tip_and_conflicts_on_a_newer_one_is_
 name = "no-tick-waits-for-typing"
 says = "And no tick waits for its typing at all"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:29"
-check = ["test a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once, a_held_message_tried_again_adds_no_backend_window_to_watching_workers"]
-why = "factorium has no `truefit sim`, and no model has the outboxes; the tick hands each note to an outbox and returns, and on.rs times ticks telling seven busy workers under a 3 s Orca window (under 1 s, each typed once), a retry of two missed in one window, and a tick that tries three missed again under one window (the retry typed beside it)"
+check = ["test a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is_its_retry, a_held_message_tried_again_adds_no_backend_window_to_watching_workers"]
+why = "factorium has no `truefit sim`, and no model has the outboxes; the tick hands each note to an outbox and returns, and on.rs ticks while five workers are told under one backend window (the three busy typed once, each queued), retries the two missed in one window, and a tick that tries three missed again under one window (the retry typed beside it)"
 
 [[promise]]
 name = "typing-beside-ends-before-retry-or-swap"
 says = "A session typed at beside the ticks is not tried again by a look until that ended; the daemon lets it end before it stops, and swaps to a new binary only once none runs"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:30"
-check = ["test a_role_change_under_seven_busy_workers_adds_no_backend_window_to_the_tick_and_each_is_typed_once, no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks"]
-why = "factorium has no `truefit sim`, and no model has the outboxes; on.rs ticks again while seven are typed (none typed twice) and holds the restart until the typing's outcome is recorded"
+check = ["test a_role_change_two_of_five_workers_miss_is_typed_in_one_window_and_so_is_its_retry, no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks"]
+why = "factorium has no `truefit sim`, and no model has the outboxes; on.rs ticks again while five are typed (none typed twice) and holds the restart until the typing's outcome is recorded"
 
 [[promise]]
 name = "spent-stores-nothing"
@@ -1816,7 +1827,7 @@ check = ["test two_issues_one_green_after_a_wait_one_red_twice_on_a_conflict_ans
 name = "urgent-only-the-owners"
 says = "Urgent is the owner's mark on an issue, never a worker's: `worker file` cannot set it."
 source = "docs/adr/0015-an-urgent-issue-halts-the-host.md:14"
-check = ["test a_worker_cannot_file_an_issue_urgent"]
+check = ["test the_owner_alone_marks_an_issue_urgent_by_an_edit_and_files_one_ahead"]
 
 [[promise]]
 name = "urgent-start-held-only-by-floors"
@@ -1874,9 +1885,21 @@ source = "docs/adr/0057-a-checkout-s-cap-holds-no-issue-its-parked-workers-wait-
 check = ["test a_checkout_at_its_cap_starts_the_issue_its_parked_worker_waits_for"]
 
 [[promise]]
+name = "filed-ahead-takes-the-next-slot-under-the-cap"
+says = "It holds an issue filed `--ahead`, which only takes the next free slot"
+source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:25"
+check = ["test an_issue_filed_ahead_takes_the_next_free_slot_behind_the_urgent_and_never_passes_the_cap"]
+
+[[promise]]
+name = "filed-ahead-reserves-no-slot-passes-no-cap"
+says = "It reserves no slot and passes no cap"
+source = "docs/adr/0020-an-issue-waits-with-a-why.md:31"
+check = ["test an_issue_filed_ahead_takes_the_next_free_slot_behind_the_urgent_and_never_passes_the_cap"]
+
+[[promise]]
 name = "capped-names-only-held-issues"
-says = "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or one that starts ahead."
-source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:58"
+says = "doctor's `capped` names each checkout at its cap and the ready issues waiting for it, never an urgent one or a promotion's mutants issue."
+source = "docs/adr/0016-a-checkout-runs-at-most-workers-per-checkout.md:60"
 check = ["test at_its_cap_the_mutants_issue_waits_for_memory_then_starts_and_an_ordinary_one_still_waits, a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_issue_starts"]
 
 [[promise]]
@@ -1971,6 +1994,18 @@ name = "binary-proven-once-swapped-once-passed"
 says = "Each binary is proven once on the host, processes taking turns on its lock; a tick only starts it, beside the ticks, and swaps once it passed."
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:16"
 check = ["test a_swaps_proof_of_a_slow_binary_runs_beside_the_ticks, a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on"]
+
+[[promise]]
+name = "held-swap-outlives-a-newer-link"
+says = "A newer version linked meanwhile keeps the count and the drain; only a swap, or none left to swap to, ends them."
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:20"
+check = ["test a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over, a_held_swap_ends_once_no_newer_version_is_linked"]
+
+[[promise]]
+name = "queued-landing-gate-waits-for-the-swap"
+says = "A landing gate still queued keeps its place and starts after the swap."
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:20"
+check = ["test landing_gates_queued_as_the_daemon_drains_wait_for_its_swap_and_start_after_it_in_their_places"]
 
 [[promise]]
 name = "newer-tracker-left-until-nothing-takes-over"
@@ -2104,21 +2139,27 @@ check = ["test a_tasks_issue_is_held_at_noon_and_starts_at_midnight_after_the_ot
 [[promise]]
 name = "guard-every-write"
 says = "every write stays guarded"
-source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:27"
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:20"
 check = ["test the_guard_hook_refuses_a_worker_an_owner_command_and_a_push"]
 
 [[promise]]
 name = "worker-checkout-writes-guarded"
 says = "every other `checkout` command stays guarded"
-source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:36"
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:30"
 check = ["test a_worker_runs_only_worker_commands_and_only_the_watch_runs_watch_commands, the_guard_hook_refuses_a_worker_an_owner_command_and_a_push"]
 
 [[promise]]
 name = "worker-reads-change-nothing"
 says = "They change nothing"
-source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:31"
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:27"
 kept = "spent.rs compares the store before and after `spent`, but no test does so for `doctor`, `workers` and `changes`; one that does is owed"
 kept_until = "2027-01-31"
+
+[[promise]]
+name = "worker-settings-writes-guarded"
+says = "A setting given a value, even `\"\"`, or any flag stays guarded."
+source = "docs/adr/0026-three-groups-by-who-runs-them-and-the-help-is-the-manual.md:33"
+check = ["test a_worker_reads_the_settings_and_sets_none"]
 
 [[promise]]
 name = "none-only-with-a-listed-likeliest"
@@ -2284,8 +2325,20 @@ check = ["test an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_ti
 [[promise]]
 name = "tap-run-without-runner-dispatched-again"
 says = "it is dispatched again on the same tag and build while the bound leaves time"
-source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:27"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:29"
 check = ["test a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag"]
+
+[[promise]]
+name = "tap-run-with-a-runner-not-cancelled"
+says = "A run that has its runner is never cancelled for time"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:34"
+check = ["test a_run_being_built_as_the_wait_for_a_runner_is_up_is_not_cancelled"]
+
+[[promise]]
+name = "tap-run-and-its-tag-left-together-on-term"
+says = "the wait leaves its tag and the run that is out, and the version is waited for; with no run out yet, or its run ended red, it takes the tag back"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:37"
+check = ["test a_cut_s_wait_ended_by_term_leaves_its_tag_and_its_run_or_neither"]
 
 [[promise]]
 name = "a-checkouts-error-is-its-own"
@@ -2353,8 +2406,122 @@ check = ["test a_comment_a_like_command_a_real_run_next_or_a_promise_alone_runs_
 
 [[promise]]
 name = "tmp-leftovers-measured"
-says = "Each gate, landing gate and idle step the heavy queue runs is measured: the run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps start, their names only, and as it ends; the new ones still there, each sized with everything under it, are what it left, grouped by their names' prefixes."
+says = "Each gate, landing gate and idle step the heavy queue runs is measured: the run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps start, their names only, and as it ends; the new ones still there, made at or after its start, each sized with everything under it, are what it left, grouped by their names' prefixes."
 source = "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:17"
-check = ["test a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_clean_gate_none, a_run_left_the_new_entries_by_prefix_the_largest_first"]
-why = "One run reads the directory at its own start and its own end, in the one process that runs its steps; the order of other runs changes neither read. What another run leaves while it runs is charged to this one by design (ADR 0073's consequences), so no interleaving is left to search."
+check = ["test a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_clean_gate_none, a_run_left_the_new_entries_by_prefix_the_largest_first, an_entry_made_before_the_run_is_not_its_even_when_the_start_listing_lacks_it"]
+why = "One run reads the directory at its own start and its own end, in the one process that runs its steps; the order of other runs changes neither read. What another checkout's run leaves while it runs is told apart by its name alone, whatever the order, so no interleaving is left to search."
 why_forever = true
+
+[[promise]]
+name = "run-tmpdir-in-no-crowded-directory"
+says = "It is `tmp/<pid>-<n>` in the data directory, as what counts is that no directory above it is crowded (none has over 100 entries), so never inside the user's `$TMPDIR` or `/private/tmp`; and the path is shorter than the user's own, as a Unix socket's holds 104 bytes on macOS."
+source = "docs/adr/0078-each-run-has-a-tmpdir-of-its-own.md:26"
+check = ["test every_gate_cut_and_idle_run_has_a_tmpdir_of_its_own_gone_once_it_ends, a_command_by_hand_has_its_own_tmpdir_green_red_ended_by_its_limit_or_beside_another, a_tmpdir_whose_run_died_is_swept_and_a_worker_s_goes_with_its_worktree"]
+why = "Where a run's directory is made is one path from the data directory, the same whatever else runs. Two runs' names differ by the maker's pid and a counter, and a directory already there is never taken: creating one is the file system's one step, so no interleaving is left to search."
+why_forever = true
+
+[[promise]]
+name = "dead-waiter-s-command-ended-first"
+says = "Whoever finds a started entry's holder gone, the tick or another's ask, ends what the entry's session still runs, by the one path of ADR 0010, and only then takes it off the queue."
+source = "docs/adr/0079-a-dead-waiter-s-command-is-ended-before-its-resource-is-free.md:15"
+check = ["test a_dead_holders_command_is_ended_and_its_resource_then_given_back, a_heavy_command_whose_process_died_holds_nothing_up, a_session_number_used_again_is_left_alone_and_a_runs_own_is_ended"]
+why = "Each finder ends the session and then takes the entry off, in one function, one after the other. Two that find it at once each end the same session first, which ending twice does not change, and the second takes off an entry already gone, which does nothing: whichever goes first, the entry leaves only after an ending, so no interleaving is left to search."
+why_forever = true
+
+[[promise]]
+name = "tmp-leftover-tied-to-its-checkout"
+says = "A new entry is charged to a run only when its name ties it to the run's checkout: the checkout's name with a `-`, `.` or `_` after it, the longest listed name that fits, or a prefix the checkout declares (`tmp_prefixes` in its factorium.toml)."
+source = "docs/adr/0073-a-run-s-leftovers-in-the-shared-temporary-directory-are-its-checkout-s-issue.md:22"
+check = ["test a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_clean_gate_none, an_entry_is_a_checkouts_by_its_name_or_a_prefix_it_declares"]
+
+[[promise]]
+name = "memguard-run-is-one-finding"
+says = "doctor reads the guard's kills of the last 24 h (`memguard::RUN_READ`) and keeps the run that stands: its last kill within the last hour, each other within an hour of the one after it."
+source = "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md:22"
+check = ["test doctor_shows_the_run_of_kills_standing_with_what_it_killed, a_run_of_kills_is_one_finding_and_one_round_until_something_changes"]
+
+[[promise]]
+name = "memguard-every-kill-still-shown"
+says = "A red still names each kill of its own run (ADR 0056), and doctor still shows every kill of the run, now in one finding."
+source = "docs/adr/0074-the-memory-guard-s-run-of-kills-is-one-finding.md:43"
+check = ["test a_red_run_names_each_kill_the_guard_made_as_it_ran_and_none_from_before, a_run_of_kills_is_one_finding_and_one_round_until_something_changes"]
+
+[[promise]]
+name = "left-version-waited-across-ticks"
+says = "A version left is waited for across ticks: each asks Homebrew once, at most once a minute, holding neither the heavy queue nor a work dir, and installs the version once it is there."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:20"
+check = ["test a_version_another_host_tagged_is_left_to_it_and_installed_once_its_formula_comes, a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound"]
+why = "One cut of a checkout runs at a time under its lock, across processes, and each ask is one whole run of it: it reads origin's tags and Homebrew again, so no order of asks changes what the next one finds."
+why_forever = true
+
+[[promise]]
+name = "left-version-finding-past-formula-bound"
+says = "It is a finding only past the setting `formula_bound`, from when this host first saw the tag."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:24"
+check = ["test a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound"]
+
+[[promise]]
+name = "found-tag-never-pushed"
+says = "factorium never pushes a tag it found: a release that fails takes its tag back, and a tag put back would stop that host's next try."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:27"
+check = ["test a_version_whose_tag_the_other_host_took_back_is_cut_here"]
+why = "The install of a version found tagged runs no git at all, so no order of the other host's taking its tag back and this host's install can push it."
+why_forever = true
+
+[[promise]]
+name = "cut-wait-runs-once-the-steps-pass"
+says = "A cut may declare a `wait`, one command run once its steps pass, in their work dir, for the part that only waits for a release made elsewhere."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:15"
+check = ["test a_cut_waiting_past_the_hold_bound_for_its_release_holds_no_one_up_and_is_made, a_cut_whose_step_hangs_holding_others_up_past_the_hold_bound_is_ended"]
+why = "One flight owns a cut from its steps to its record, under the checkout's cut lock: it starts the wait only as it reads how the steps ended."
+why_forever = true
+
+[[promise]]
+name = "cut-wait-in-no-queue"
+says = "The wait is in no queue: it holds no resource and no one up, so `hold_bound` does not count it. The cut's `limit`, from the wait's start, bounds it."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:17"
+check = ["test a_cut_waiting_past_the_hold_bound_for_its_release_holds_no_one_up_and_is_made, a_cut_whose_wait_is_ended_by_its_limit_leaves_a_version_the_next_ticks_wait_for"]
+why = "The wait never enters the queue's records, so no order of the queue's events can end it or wait for it."
+why_forever = true
+
+[[promise]]
+name = "cut-steps-stay-under-the-hold-bound"
+says = "The steps stay in the queue, under the hold bound: a cut that hangs while it uses the host is still ended."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:20"
+check = ["test a_cut_whose_step_hangs_holding_others_up_past_the_hold_bound_is_ended"]
+why = "Only the part that left the queue is new: a cut's steps run as the same queue entry as before, whose end past the hold bound models/HeavyQueue.tla models (its Hold); the scenario holds that the steps are still that entry."
+why_forever = true
+
+[[promise]]
+name = "cut-wait-out-of-time-is-no-failed-cut"
+says = "A wait ended by its limit with the version's tag still on origin is no failed cut: its release may yet be made. The version is left as one another host tagged (ADR 0076), asked for across ticks, a finding past `formula_bound`."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:22"
+check = ["test a_cut_whose_wait_is_ended_by_its_limit_leaves_a_version_the_next_ticks_wait_for"]
+why = "One cut of a checkout runs at a time under its lock, and the tag is read from origin after the wait's every process ended."
+why_forever = true
+
+[[promise]]
+name = "cut-wait-ends-with-the-daemon"
+says = "A daemon that stops ends the wait, as nothing else could: the next tick finds the tag and waits for it the same way, or cuts again."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:26"
+check = ["test a_daemon_that_ends_ends_its_cuts_wait"]
+
+[[promise]]
+name = "left-version-refused-install-tried-again"
+says = "A refused install of a version found tagged is also tried again each minute, and is a finding, naming the refusal, only past the bound."
+source = "docs/adr/0076-a-version-another-host-tagged-is-left-to-it.md:35"
+check = ["test a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound"]
+why = "One cut of a checkout runs at a time under its lock, and each try reads origin's tags and Homebrew again: a refusal before it changes nothing it does."
+why_forever = true
+
+[[promise]]
+name = "never-up-goes-to-the-watch"
+says = "One never up still goes to the watch."
+source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:19"
+check = ["test a_harness_that_never_comes_up_sends_its_worker_to_the_watch, a_harness_that_ran_and_fell_back_to_its_shell_is_started_again_without_the_watch"]
+
+[[promise]]
+name = "moon-tractor-sends-uncovered-items"
+says = "Only uncovered items go to the sender (ADRs 0046 and 0064). The sender's own record confirms delivery."
+source = "docs/adr/0081-moon-tractor-submits-a-keyed-notice.md:21"
+check = ["test existing_ask_and_goal_cards_cover_only_the_matching_items, only_opted_in_and_only_delivered_after_the_sender_succeeds"]

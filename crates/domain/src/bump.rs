@@ -92,8 +92,10 @@ pub fn open(dep: &str, open: &[(u64, String)]) -> bool {
 }
 
 /// The bump issue of `dep`, pinned at `rev`, to `to`, with its landings
-/// since the pin (newest first): its title and body.
-pub fn issue(dep: &str, rev: &str, to: &Target, landings: &[String]) -> (String, String) {
+/// since the pin (newest first): its title and body. Where its cut installs
+/// a `formula`, `dep` is a tool with a program of that name, whose own help
+/// on moving its pin the body says to read first.
+pub fn issue(dep: &str, rev: &str, to: &Target, landings: &[String], formula: Option<&str>) -> (String, String) {
     let [tip_title, cut_title] = titled(dep);
     let (title, at) = match to {
         Target::Tip(tip) => (format!("{tip_title} ({tip})"), format!("{dep}'s base is at {tip}")),
@@ -102,9 +104,14 @@ pub fn issue(dep: &str, rev: &str, to: &Target, landings: &[String]) -> (String,
         }
     };
     let to = to.commit();
+    let manual = formula.and_then(|f| f.rsplit('/').next()).map_or(String::new(), |program| {
+        format!(
+            "If `{program} --help` lists a topic on moving its pin (a `bump`), run it first and follow its steps.\n\n"
+        )
+    });
     let body = format!(
         "This checkout pins {dep} at {rev}; {at}, {} landing(s) on:\n\n{}\n\n\
-         Move the pin to {to}, adapt, and file an issue in {dep} for anything it should fix itself.",
+         {manual}Move the pin to {to}, adapt, and file an issue in {dep} for anything it should fix itself.",
         landings.len(),
         landings.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n"),
     );

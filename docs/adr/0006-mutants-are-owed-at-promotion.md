@@ -30,6 +30,10 @@ Each worker picked and ran its change's mutants before `done`: 21 of 86,
   is a weak test, not a broken change, so it does not hold the base back.
   The issue stays open, for the range it was filed for; one is open per
   checkout at a time, so a later promotion files none while it is.
+- It closes, its worker ending, once origin's base, as fetched, holds its
+  range's tip and a record a commit since the range's base added in
+  `.slimfit/mutants/` (another host of the same repo recorded and
+  promoted it); the reason names that commit.
 - A promotion by hand goes on whatever is owed.
 - A listing that fails (slimfit refuses it, cannot start, or answers no
   listing) holds the promotion back no more than a survivor would: it goes

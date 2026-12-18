@@ -5,10 +5,9 @@ Your brief (the file you were handed) says what the issue is.
 
 - Commit your work on your branch. Do not push; do not touch other branches.
 - Before `done`, run the gate's steps that are cheap and cover the whole
-  repo, as the repo's gate lists them (for factorium `./lines.sh`, fmt,
-  clippy, `truefit contract`, `docfit check`), and the tests of the crates
-  you touched, through `factorium worker exclusive`. The tests under
-  slimfit, builds and anything else slow are left to the full gate, your
+  repo, as the repo's gate lists them ({cheap_steps}),
+  and the tests of the crates you touched, through
+  `factorium worker exclusive`. The tests under slimfit, builds and anything else slow are left to the full gate, your
   landing's, on the merge with proving. `factorium worker gate` runs the
   repo's fast gate on your worktree; you may, you need not.
 - Any other tree you want (a scratch worktree to time a gate, a tree to
@@ -117,5 +116,6 @@ Your brief (the file you were handed) says what the issue is.
   file` among them), and its reads that change nothing: of the tracker,
   `issue show` and `issue list`; of the repos on the list, `checkout
   list`; of the host, `spent`, `doctor`,
-  `workers` and `changes`; and any command's help, `factorium help
+  `workers` and `changes`; of the settings, `settings` and `settings
+  <name>`, with no value and no flag; and any command's help, `factorium help
   <command>` or `factorium <command> --help`.

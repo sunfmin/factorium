@@ -118,11 +118,17 @@ async fn a_worker_s_mutants_are_picked_by_a_fresh_session_on_the_kit_s_other_har
         );
         assert!(next.contains(&format!("kill any survivor with a fast test, then run the picks again on the edited tree (the test drops the picks' measurement, which record-mutants reads): {run}; or loosen")), "{next}");
 
-        // Asked the goal, the diff and the candidates, headless, with
+        // Asked the goal, the candidates, how to answer, then the diff, headless, with
         // nothing of the worker's session in its environment.
         let (asked, args, env) = picker.asked();
         assert!(asked.starts_with(GOAL), "{asked}");
         assert!(asked.contains("+fn a(x: u8) -> bool { x == 1 }") && asked.contains(LISTING), "{asked}");
+        let (cands, how, diff) = (
+            asked.find("# The candidates").unwrap(),
+            asked.find("# How to answer").unwrap(),
+            asked.find("# The diff").unwrap(),
+        );
+        assert!(cands < how && how < diff, "candidates and answer format precede diff: {asked}");
         assert!(args.lines().any(|a| a == "-p"), "{args}");
         let names: Vec<&str> = env.lines().filter_map(|l| l.split_once('=')).map(|(n, _)| n).collect();
         let theirs = ["HOME", "PATH", "PWD", "SHLVL", "_", "OLDPWD", "CLAUDE_CODE_OAUTH_TOKEN"];
@@ -344,9 +350,9 @@ async fn a_diff_past_what_a_question_holds_leaves_out_its_largest_files_those_wi
         w.slimfit(GOAL, &listing);
         w.host.programs.slimfit.lock().unwrap().answers.insert("help reviewer".into(), REVIEW_GOAL.into());
         let tree = worktree(&wk);
-        w.commit(&tree, "big.rs", &lines("// source", 250_000));
-        w.commit(&tree, "corpus.json", &lines("recorded", 2_000_000));
-        w.commit(&tree, "more.json", &lines("sampled", 200_000));
+        w.commit(&tree, "big.rs", &lines("// source", 80_000));
+        w.commit(&tree, "corpus.json", &lines("recorded", 600_000));
+        w.commit(&tree, "more.json", &lines("sampled", 60_000));
         match *role {
             "picker" => w.app.worker_pick_mutants(id(&wk), None).await,
             _ => w.app.worker_review_growth(id(&wk)).await,
@@ -354,7 +360,12 @@ async fn a_diff_past_what_a_question_holds_leaves_out_its_largest_files_those_wi
         .unwrap();
 
         let (asked, _, _) = agent.asked();
-        assert!(asked.len() < 500_000, "{role}: {} bytes", asked.len());
+        assert!(asked.len() < 180_000, "{role}: {} bytes", asked.len());
+        let (how, diff) = (asked.find("# How to answer").unwrap(), asked.find("# The diff").unwrap());
+        assert!(how < diff, "{role}: answer format precedes diff");
+        if *role == "picker" {
+            assert!(asked.find("# The candidates").unwrap() < how, "candidates precede answer format");
+        }
         assert!(asked.contains("+fn a(x: u8) -> bool { x == 1 }"), "{role}: a small file is whole");
         // The picker keeps the file its candidate is in, though the larger; the reviewer has no candidates.
         let (kept, out) = if *role == "picker" { ("+// source", "more.json") } else { ("+sampled", "big.rs") };
@@ -429,7 +440,14 @@ async fn an_opus_worker_s_mutants_are_picked_on_codex_grok_or_agy_and_the_record
         (Harness::Agy, "gemini-4-neon-high", "HOME"),
     ];
     crate::fixture::each(&cases, |(other, model, user_dir)| async move {
-        let (w, wk, picker) = beside(*other, model, "", PICKS, PICKS).await;
+        let keychain = cfg!(target_os = "macos") && *other == Harness::Agy;
+        let check = if keychain {
+            r#"default=$(/usr/bin/security default-keychain | cut -d '"' -f 2)
+               test "$default" -ef "$HOME/Library/Keychains/login.keychain-db" || exit 1"#
+        } else {
+            ""
+        };
+        let (w, wk, picker) = beside(*other, model, check, PICKS, PICKS).await;
         assert_eq!(wk["harness"], "claude-code");
         let answer = w.app.worker_pick_mutants(id(&wk), None).await.unwrap();
 
@@ -447,7 +465,14 @@ async fn an_opus_worker_s_mutants_are_picked_on_codex_grok_or_agy_and_the_record
         let names: Vec<&str> = env.lines().filter_map(|l| l.split_once('=')).map(|(n, _)| n).collect();
         let theirs = ["HOME", "PATH", "PWD", "SHLVL", "_", "OLDPWD", user_dir];
         assert!(names.iter().all(|n| theirs.contains(n)), "{names:?}");
-        let held: Vec<String> = picker.user_dir().lines().map(String::from).collect();
+        let mut held: Vec<String> = picker.user_dir().lines().map(String::from).collect();
+        if keychain {
+            // security may leave a lock file and a preference for the default.
+            held.retain(|p| {
+                !p.starts_with("Library/Keychains/.fl") && p != "Library/Preferences/com.apple.security.plist"
+            });
+            assert_eq!(held.pop().as_deref(), Some("Library/Keychains/login.keychain-db"));
+        }
         let expected: Vec<&str> = match other {
             Harness::Grok => vec!["auth.json", "config.toml"],
             Harness::Agy => {
@@ -516,9 +541,10 @@ async fn a_worker_s_growth_is_judged_on_the_kit_s_other_harness_and_the_record_n
     let ids = format!("--as-is 'a new function nothing else does' --reviewer '{reviewer_id}' --author '{author}'");
     assert!(next.starts_with("slimfit record-growth --serves 'web#1' --considered ") && next.contains(&ids), "{next}");
 
-    // Given the goal and the diff, nothing of slimfit's candidates nor of the worker's.
+    // Given the goal, how to answer and the diff, nothing of slimfit's candidates nor of the worker's.
     let (asked, _, env) = reviewer.asked();
     assert!(asked.starts_with(REVIEW_GOAL) && asked.contains("+fn a(x: u8) -> bool { x == 1 }"), "{asked}");
+    assert!(asked.find("# How to answer").unwrap() < asked.find("# The diff").unwrap(), "{asked}");
     assert!(!asked.contains(LISTING), "{asked}");
     let names: Vec<&str> = env.lines().filter_map(|l| l.split_once('=')).map(|(n, _)| n).collect();
     assert!(
@@ -680,4 +706,67 @@ async fn a_function_listing_slimfit_refuses_after_the_pick_is_refused_with_its_w
     assert_eq!(kept(&w).await, Vec::<Value>::new(), "nothing is kept of it");
     assert!(no_secrets_left(&w), "no secrets file outlives the ask");
     assert!(!worktree(&wk).join(".slimfit").exists());
+}
+
+#[test]
+fn a_666kb_multi_file_diff_keeps_its_candidate_file_and_stays_under_the_harness_stdin_cap() {
+    use factorium_domain::pick::{fitted, question, review_question};
+
+    let candidate_file = "Mac/Packages/OpenHarmonyKit/Sources/OpenHarmonyKit/Desktop.swift";
+    let candidate_body = "+func desktopToggle(enabled: Bool) -> Bool { !enabled }\n".repeat(15);
+    let candidate_diff =
+        format!("diff --git a/{candidate_file} b/{candidate_file}\n@@ -1,0 +1,15 @@\n{candidate_body}");
+
+    let mut diff = String::new();
+    let mut non_candidate_sizes = Vec::new();
+    for i in 0..32 {
+        let path = format!("scripts/file-{i:02}.py");
+        let body = format!("+line_{i:02} = 'payload-padding-for-multi-file-diff'\n").repeat(430);
+        let section = format!("diff --git a/{path} b/{path}\n@@ -1,0 +1,430 @@\n{body}");
+        non_candidate_sizes.push((path, section.len()));
+        diff.push_str(&section);
+    }
+    diff.push_str(&candidate_diff);
+    assert!(diff.len() > 666_000, "multi-file diff is over 666 KB: {}", diff.len());
+
+    let listed = json!({
+        "candidates": {
+            "swift": (1..=6).map(|n| json!({
+                "name": format!("{candidate_file}:{n}:1: invert boolean"),
+                "file": candidate_file
+            })).collect::<Vec<_>>()
+        }
+    });
+    let listing = listed.to_string();
+    let goal = "g".repeat(6_000);
+
+    let fit = fitted(&diff, &listed);
+    let asked = question(&goal, &fit, &listing);
+    assert!(asked.len() < 180_000, "full question stays under 180 KB: {} bytes", asked.len());
+    let (cands, how, diff_at) = (
+        asked.find("# The candidates").unwrap(),
+        asked.find("# How to answer").unwrap(),
+        asked.find("# The diff").unwrap(),
+    );
+    assert!(cands < how && how < diff_at, "candidates and answer format precede diff");
+    assert!(asked.contains(&candidate_diff), "candidate-bearing file stays intact");
+    assert!(asked.contains(&listing), "full candidates listing stays intact");
+
+    let omitted: usize = non_candidate_sizes
+        .iter()
+        .filter(|(path, was)| {
+            asked.contains(&format!("diff --git a/{path} b/{path}\n(left out for its size: {was} bytes)\n"))
+        })
+        .count();
+    assert!(omitted >= 20, "largest non-candidate files are listed with their byte sizes: {omitted}");
+
+    let reviewed = review_question(&goal, &fit);
+    assert!(reviewed.find("# How to answer").unwrap() < reviewed.find("# The diff").unwrap());
+    assert!(reviewed.len() < 180_000, "review question stays under 180 KB: {} bytes", reviewed.len());
+
+    // A candidate-bearing file that alone exceeds the budget is omitted only after non-candidate files.
+    let huge_candidate = format!("diff --git a/{candidate_file} b/{candidate_file}\n{}", "+x\n".repeat(50_000));
+    let fit_huge = fitted(&huge_candidate, &listed);
+    assert!(fit_huge.contains(&format!("diff --git a/{candidate_file} b/{candidate_file}\n(left out for its size: ")));
+    assert!(fit_huge.len() < 180_000);
 }

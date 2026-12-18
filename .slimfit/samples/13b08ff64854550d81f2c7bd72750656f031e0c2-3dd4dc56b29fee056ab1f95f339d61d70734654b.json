@@ -1,0 +1,59 @@
+{
+  "tip": "13b08ff64854550d81f2c7bd72750656f031e0c2",
+  "from": "3dd4dc56b29fee056ab1f95f339d61d70734654b",
+  "pool": 16,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/tmp.rs:92:9: replace App::file_left -> Answer<()> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:382:9: replace App::bumps -> Answer<Vec<Value>> with Answer::from(vec![])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:382:9: replace App::bumps -> Answer<Vec<Value>> with Answer::new(vec![])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/bump.rs:99:5: replace issue -> (String, String) with (\"xyzzy\".into(), \"xyzzy\".into())",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:382:9: replace App::bumps -> Answer<Vec<Value>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:92:9: replace App::file_left -> Answer<()> with Answer::from(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/bump.rs:99:5: replace issue -> (String, String) with (\"xyzzy\".into(), String::new())",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:382:9: replace App::bumps -> Answer<Vec<Value>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:92:9: replace App::file_left -> Answer<()> with Answer::new(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:32:5: replace manual -> agent_help::Help with Default::default()",
+        "outcome": "unviable",
+        "at": "2:5"
+      }
+    ]
+  }
+}

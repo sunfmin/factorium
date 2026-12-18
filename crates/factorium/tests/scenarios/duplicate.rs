@@ -73,14 +73,10 @@ async fn a_second_worker_meeting_the_same_defect_waits_on_the_first_issue() {
     );
 
     refused(w.app.worker_same_as(docs, "api", 9, "x", "y").await, "no_issue");
-
-    // The issue can close between the duplicate warning and the worker's answer.
-    w.app.issue_close("api", 1, "fixed elsewhere").await.unwrap();
-    let before = w.comments("api", 1).await;
-    let r = w.app.worker_same_as(docs, "api", 1, "still broken", "another example").await.unwrap_err();
-    assert_eq!(r.code, "closed");
-    assert!(r.message.contains("api#1 is closed: file yours"), "{r}");
-    assert_eq!(w.comments("api", 1).await, before, "no new observation on a closed issue");
+    w.app.issue_close("api", 1, "fixed").await.unwrap();
+    let said = w.comments("api", 1).await.len();
+    refused(w.app.worker_same_as(docs, "api", 1, "x", "y").await, "closed");
+    assert_eq!(w.comments("api", 1).await.len(), said, "a closed issue keeps no \"also seen at\"");
 }
 
 /// Filing with each listed issue named distinct, each with its why, files

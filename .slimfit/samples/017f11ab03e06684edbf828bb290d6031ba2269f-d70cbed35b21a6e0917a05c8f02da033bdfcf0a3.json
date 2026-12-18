@@ -1,0 +1,64 @@
+{
+  "tip": "017f11ab03e06684edbf828bb290d6031ba2269f",
+  "from": "d70cbed35b21a6e0917a05c8f02da033bdfcf0a3",
+  "pool": 41,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/daemon.rs:451:9: replace App::resume_parked -> Answer<Vec<Value>> with Answer::from(vec![])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:505:9: replace App::at_limit -> Answer<bool> with Answer::new(false)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:90:71: replace || with && in paused",
+        "outcome": "killed",
+        "at": "3:71"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:451:9: replace App::resume_parked -> Answer<Vec<Value>> with Answer::new(vec![])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:438:9: replace <impl Kind for ClaudeCode>::stopped -> Option<Stop> with Some(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:186:51: replace match guard past != Some(said.as_str()) with false in App::new_limit",
+        "outcome": "killed",
+        "at": "7:51"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:451:9: replace App::resume_parked -> Answer<Vec<Value>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:438:9: replace <impl Kind for ClaudeCode>::stopped -> Option<Stop> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:183:65: replace match guard past != Some(said.as_str()) with false in App::new_limit",
+        "outcome": "killed",
+        "at": "4:65"
+      },
+      {
+        "name": "crates/domain/src/health.rs:147:5: replace spent -> Option<Vec<WorkerEvent>> with Some(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "2:5"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

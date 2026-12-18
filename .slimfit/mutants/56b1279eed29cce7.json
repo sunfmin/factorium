@@ -1,0 +1,16 @@
+{
+  "tree": "2d32c4194e1bc4440c1faf2ebc093026ad21b16a+80c956509ae48e0e",
+  "picker": "codex:01a287e6-5d53-71c3-8a56-585ab737f721:default",
+  "author": "claude-code:41ad6bbd-d3d7-5b2c-8e6d-023eae652e24:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line.rs:294:31: replace && with || in App::manual",
+        "why": "The clearing test covers a successful manual promotion, leaving premature clearing during a manual cut or after a failed promotion fetch untested.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 40
+}

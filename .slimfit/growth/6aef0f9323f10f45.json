@@ -1,0 +1,9 @@
+{
+  "tree": "e210c47590c1abd6f1f065ea5e9aebad37605241+d1fba762150c532c",
+  "lines": 123,
+  "serves": "factorium#934",
+  "considered": "CutFailed with its retry (a failure, tried once more and a finding then), cut_read_back (installs nothing), Brew::upgrade's 90 s wait (holds the cut's lock), tag_pushed's lookup of origin's tag (now origin_tag, shared)",
+  "reviewer": "grok:01a2795b-d202-7ba3-8567-d90f18dfca39:grok-4.7-build",
+  "author": "claude-code:9caa9a3b-d257-5318-b327-583cd9e5ad88:opus",
+  "as_is": "Left cannot reuse CutFailed: it needs its own folded Left, CutLeft and LeaveCut so the first-seen time is kept and it is not a failure or a retry, a memory rate-limit so Homebrew is asked once a minute without a work dir or the heavy queue, and a finding only past formula_bound; upgrade_once, origin_tag, cut_of and said already share the install loop, the tag lookup, the cut record and the wait text."
+}

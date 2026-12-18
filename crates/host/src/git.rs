@@ -18,6 +18,8 @@ mod refs;
 /// not over this repo's own tags, so a fetch never drops a tag a cut has made and not yet pushed.
 const VERSION_TAGS: &str = "refs/tags/v*";
 const ORIGIN_TAGS: &str = "refs/remotes/origin/tags/";
+/// The file in a repo's git dir that [`Git::fetch_all`] holds locked as it fetches.
+const FETCH_LOCK: &str = "factorium-fetch.lock";
 
 /// The git program, found once: the binary in the exec path of the `git` on
 /// PATH. On macOS `/usr/bin/git` is a shim that looks Xcode's git up on every
@@ -65,17 +67,25 @@ pub struct Git {
     home: PathBuf,
     /// What dates the commits, merges and tags it makes; git's own clock if none.
     clock: Option<Arc<dyn Clock>>,
+    /// The time, Unix seconds, it dates them at instead, whatever the clock reads.
+    at: Option<i64>,
 }
 
 impl Git {
     /// git in `dir` as the host whose home is `home` runs it.
     pub fn new(home: impl Into<PathBuf>, dir: impl Into<PathBuf>) -> Git {
-        Git { dir: dir.into(), home: home.into(), clock: None }
+        Git { dir: dir.into(), home: home.into(), clock: None, at: None }
     }
 
     /// The same git, dating what it commits by `clock`.
     pub fn dated(self, clock: Arc<dyn Clock>) -> Git {
         Git { clock: Some(clock), ..self }
+    }
+
+    /// The same git, dating what it commits at `secs`, Unix seconds: what it makes again of the
+    /// same commits is then the same commit.
+    pub fn dated_at(self, secs: i64) -> Git {
+        Git { at: Some(secs), ..self }
     }
 
     /// git in `dir`, as the same host.
@@ -112,7 +122,8 @@ impl Git {
         // watch's home) needs an identity; a host with none commits as factorium.
         let commits = matches!(args.first(), Some(&("commit" | "commit-tree" | "merge" | "tag")));
         let as_factorium = commits && !self.holds(&["config", "user.email"]);
-        let date = self.clock.as_ref().filter(|_| commits).map(|c| format!("@{} +0000", c.now().div_euclid(1000)));
+        let secs = self.at.or_else(|| self.clock.as_ref().map(|c| c.now().div_euclid(1000)));
+        let date = secs.filter(|_| commits).map(|s| format!("@{s} +0000"));
         let output = |program: &Path| {
             let mut git = Command::new(program);
             // The host's own config is what its home holds.
@@ -245,7 +256,12 @@ impl Git {
     /// their tips, in order. Refused, nothing fetched, if origin lacks one.
     /// Origin's version tags come with them, as origin has them, beside this
     /// repo's own ([`Git::version_tags`] makes these origin's).
+    ///
+    /// One fetch of a repo at a time, in any process: another waits for it on
+    /// a lock file in the repo's git dir, since git refuses a fetch whose ref
+    /// another fetch moved as it ran ("cannot lock ref": a tick failed so).
     pub fn fetch_all(&self, branches: &[&str]) -> Result<Vec<String>, String> {
+        let _one = self.fetch_lock()?;
         let refspecs: Vec<String> = (branches.iter().map(|b| format!("+refs/heads/{b}:refs/remotes/origin/{b}")))
             .chain([format!("+{VERSION_TAGS}:{ORIGIN_TAGS}v*")])
             .collect();
@@ -263,6 +279,26 @@ impl Git {
             Ok(_) => {}
         }
         branches.iter().map(|b| self.sha(&format!("refs/remotes/origin/{b}"))).collect()
+    }
+
+    /// [`FETCH_LOCK`] of this repo, held until the answer drops.
+    fn fetch_lock(&self) -> Result<std::fs::File, String> {
+        let dot = self.dir.join(".git");
+        let common = if dot.is_dir() { dot } else { self.dir.join(self.run(&["rev-parse", "--git-common-dir"])?) };
+        let path = common.join(FETCH_LOCK);
+        let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path);
+        let file = file.map_err(|e| format!("{}: {e}", path.display()))?;
+        file.lock().map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(file)
+    }
+
+    /// The first file under `dir` a commit of `from..to` added, as `(commit, path)`, if one did.
+    pub fn first_added(&self, from: &str, to: &str, dir: &str) -> Result<Option<(String, String)>, String> {
+        let range = format!("{from}..{to}");
+        let said =
+            self.run(&["log", "--reverse", "--diff-filter=A", "--format=%H", "--name-only", &range, "--", dir])?;
+        let mut lines = said.lines().filter(|l| !l.is_empty());
+        Ok(lines.next().zip(lines.next()).map(|(commit, file)| (commit.to_string(), file.to_string())))
     }
 
     /// Whether `a` is an ancestor of `b`.
@@ -311,6 +347,18 @@ impl Git {
     pub fn own_commits(&self) -> Result<Vec<String>, String> {
         let listed = self.run(&["log", "--format=%H %s", "HEAD", "--not", "--branches", "--tags", "--remotes"])?;
         Ok(listed.lines().map(str::to_string).collect())
+    }
+
+    /// The parents of the commit `rev`, in order.
+    pub fn parents(&self, rev: &str) -> Result<Vec<String>, String> {
+        let listed = self.run(&["rev-list", "--parents", "-n1", rev])?;
+        Ok(listed.split_whitespace().skip(1).map(str::to_string).collect())
+    }
+
+    /// When the commit `rev` was committed, Unix seconds.
+    pub fn committed_at(&self, rev: &str) -> Result<i64, String> {
+        let said = self.run(&["log", "-1", "--format=%ct", rev])?;
+        said.parse().map_err(|e| format!("git log -1 --format=%ct {rev}: {said}: {e}"))
     }
 
     /// Merges `branch`, of this repo (a worktree shares its branches), here
@@ -397,13 +445,10 @@ impl Git {
                 true
             }
         };
-        // An annotated tag's peeled line (^{}) comes after it: the last line is the commit.
-        let pushed = self.run(&["ls-remote", "origin", &tag, &format!("{tag}^{{}}")]).and_then(|listed| {
-            match listed.lines().last().and_then(|l| l.split_whitespace().next()) {
-                Some(there) if there != sha => Err(on_other("origin", there)),
-                Some(_) => Ok(()),
-                None => self.run(&["push", "--quiet", "origin", &tag]).map(|_| ()),
-            }
+        let pushed = self.origin_tag(version).and_then(|there| match there {
+            Some(there) if there != sha => Err(on_other("origin", &there)),
+            Some(_) => Ok(()),
+            None => self.run(&["push", "--quiet", "origin", &tag]).map(|_| ()),
         });
         if pushed.is_err() && made {
             let _ = self.run(&["tag", "-d", version]);
@@ -411,13 +456,23 @@ impl Git {
         pushed
     }
 
-    /// Removes the worktree at `path`; one already gone is removed.
+    /// The commit origin's tag `version` is on now, if origin has it.
+    pub fn origin_tag(&self, version: &str) -> Result<Option<String>, String> {
+        let tag = format!("refs/tags/{version}");
+        let listed = self.run(&["ls-remote", "origin", &tag, &format!("{tag}^{{}}")])?;
+        // An annotated tag's peeled line (^{}) comes after it: the last line is the commit.
+        Ok(listed.lines().last().and_then(|l| l.split_whitespace().next()).map(str::to_string))
+    }
+
+    /// Removes the worktree at `path`; of one already gone, git's record, and no other's.
     pub fn worktree_remove(&self, path: &Path) -> Result<(), String> {
+        let remove = || self.run(&["worktree", "remove", "--force", &path.to_string_lossy()]).map(drop);
         if !path.exists() {
-            let _ = self.run(&["worktree", "prune"]);
+            // Refused where git holds no record of it: it is removed.
+            let _ = remove();
             return Ok(());
         }
-        self.run(&["worktree", "remove", "--force", &path.to_string_lossy()]).map(|_| ())
+        remove()
     }
 
     /// The worktrees git holds of this repo, other than its own, each with
@@ -522,15 +577,20 @@ impl Git {
         made
     }
 
-    /// Keep the worker's commits and uncommitted changes on `branch` before its removal (ADR 0021).
-    /// A previous removal may have failed after creating the branch at an earlier HEAD.
-    pub fn keep_work(&self, path: &Path, branch: &str, message: &str) -> Result<(), String> {
+    /// Keep the commits and uncommitted changes of the worktree at `path`, on `branch`, as `kept`
+    /// before its removal (ADR 0021); one gone from disk has only its branch's commits.
+    /// A previous removal may have failed after creating `kept` at an earlier HEAD.
+    pub fn keep_work(&self, path: &Path, branch: &str, kept: &str, message: &str) -> Result<(), String> {
+        let keep = |sha: &str| self.run(&["branch", "--no-track", "--force", kept, sha]).map(drop);
+        if !path.exists() {
+            return keep(&self.sha(&format!("refs/heads/{branch}"))?);
+        }
         let tree = self.at(path);
         if tree.dirty()? {
             tree.run(&["add", "-A"])?;
             tree.run(&["commit", "--quiet", "--no-verify", "-m", message])?;
         }
-        self.run(&["branch", "--no-track", "--force", branch, &tree.sha("HEAD")?]).map(drop)
+        keep(&tree.sha("HEAD")?)
     }
 
     /// The tip of `branch` on origin, without fetching it; `None`: origin has none.
@@ -552,9 +612,10 @@ impl Git {
         Ok(changed.lines().chain(untracked.lines()).map(str::to_string).collect())
     }
 
-    /// The commits of `head` not in `base`.
-    pub fn ahead(&self, base: &str, head: &str) -> Result<u64, String> {
-        self.run(&["rev-list", "--count", &format!("{base}..{head}")])?.parse().map_err(|e| format!("{e}"))
+    /// How many commits of `head` are in none of `bases`.
+    pub fn ahead(&self, bases: &[&str], head: &str) -> Result<u64, String> {
+        let args = [&["rev-list", "--count", head, "--not"], bases].concat();
+        self.run(&args)?.parse().map_err(|e| format!("{e}"))
     }
 
     /// Origin's tags that look like versions, newest by version first, as

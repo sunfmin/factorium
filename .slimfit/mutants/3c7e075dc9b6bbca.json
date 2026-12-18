@@ -1,0 +1,16 @@
+{
+  "tree": "fe16b025db9d0e8b7aa9ce21fd42de825c08838c+d1fba762150c532c",
+  "picker": "agy:0fe5cd39-f54b-4dac-a326-25d3ed6f8363:default",
+  "author": "agy:3a6f8c52-4258-5ab4-822d-3011a40ec47f:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/host/src/tmp.rs:133:59: replace + with - in made",
+        "why": "On filesystems that support birth time, Metadata::created() always returns Ok, so the ctime fallback in made() is never exercised by tests and subtracting ctime from UNIX_EPOCH will survive.",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 20
+}

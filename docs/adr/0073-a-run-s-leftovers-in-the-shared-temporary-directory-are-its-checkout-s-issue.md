@@ -1,6 +1,6 @@
 # 73. A run's leftovers in the shared temporary directory are its checkout's issue
 
-Status: accepted
+Status: accepted; a run's `$TMPDIR` is its own: ADR 0078
 
 ## Context
 
@@ -16,8 +16,13 @@ measured on the host that day.
 
 - Each gate, landing gate and idle step the heavy queue runs is measured: the
   run user's entries in `/private/tmp` (`/tmp` off macOS) are read as its steps
-  start, their names only, and as it ends; the new ones still there, each sized
-  with everything under it, are what it left, grouped by their names' prefixes.
+  start, their names only, and as it ends; the new ones still there, made at or
+  after its start, each sized with everything under it, are what it left, grouped
+  by their names' prefixes.
+- A new entry is charged to a run only when its name ties it to the run's
+  checkout: the checkout's name with a `-`, `.` or `_` after it, the longest
+  listed name that fits, or a prefix the checkout declares (`tmp_prefixes` in its
+  factorium.toml). One tied to no run is no checkout's finding.
 - What a run left is recorded (the stream `tmp`), a quiet doctor finding
   `tmp:<checkout>` for two days after, and filed on its checkout: one open issue
   of a fixed title, each later run that leaves some a comment on it, as
@@ -29,13 +34,21 @@ measured on the host that day.
 
 ## Consequences
 
-- A run beside others could be charged with what any of them made while it ran.
-  Such charges were seen on 2026-12-15: tide-cli's gate was charged with
-  `tide-xcode-hostbuild.<pid>.*` of four tide-xcode gates still running, so
-  two kinds of entry are not a run's: one named `<…>.<pid>.<random>` whose pid
-  still runs, in progress, not left; and one named for another listed checkout
-  (`<checkout>-`, `.` or `_`, the longest listed name), which that checkout's
-  own runs answer for.
-- What any other process of the user left is still charged: the issue's
-  worker tells, and closes one that is not its checkout's.
-- A worker's own `worker exclusive` runs and a cut are not measured.
+- The directory keeps no maker, and every session of the user writes there.
+  Charged with every new entry, a run was blamed for others': on 2026-12-15
+  slimfit's and pstack-cli's gates for a bizkernel landing's `sccache*`, another
+  for `x`, which some session's `> /tmp/x` wrote.
+- A repo that names its entries otherwise (bizkernel's `bk-`) declares it. An
+  undeclared leak is missed, not another's blamed.
+- A tied entry named `<…>.<pid>.<random>` whose pid still runs is in progress,
+  not left.
+- Another worker's scratch directory may be named as the gate names its own:
+  `bk-72pg.*`, a Postgres running in it. So an entry held as the run ends (it,
+  or a file under it, open or a working directory, as `lsof` lists them) by a
+  process that ran before the run started, or descends from one that did, is
+  not the run's. What a daemon the run left behind holds stays the run's.
+- Where `lsof` does not answer, unknown is not "nobody": nothing is charged,
+  and a finding, `tmp:unjudged:<checkout>`, says why.
+- What another session of the same checkout left, or uses without holding it at
+  that moment, is still charged: the issue's worker tells.
+- `worker exclusive` and a cut are not measured.

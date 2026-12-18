@@ -16,6 +16,7 @@ mod duplicates;
 mod feishu;
 mod follows;
 mod gate;
+mod gate_needs;
 mod goals;
 mod heavy;
 mod idle;
@@ -69,6 +70,7 @@ pub use duplicates::Distinct;
 pub use factorium_domain::goal::Part;
 pub use factorium_host as host;
 pub use feishu::Feishu;
+pub use gate::OUTPUTS_KEPT;
 pub use goals::Share;
 pub use heavy::Exclusive;
 pub use session::{Caller, DB_ENV};
@@ -202,8 +204,11 @@ fn model() -> Model {
         .aggregate::<line::Lines>()
         .command::<line::RecordLanding>()
         .command::<line::Promote>()
+        .command::<line::ClearRed>()
         .command::<line::RecordCut>()
+        .command::<line::LeaveCut>()
         .command::<line::HoldLandings>()
+        .command::<line::HoldCuts>()
         .command::<line::AwaitMutants>()
         .command::<line::RecordListing>()
         .command::<line::RecordMerge>()
@@ -233,6 +238,7 @@ fn model() -> Model {
         .command::<heavy::NoteRules>()
         .command::<heavy::NoteHalt>()
         .command::<heavy::NoteDown>()
+        .command::<heavy::NoteSwapDrain>()
         .aggregate::<daemon::Daemons>()
         .command::<daemon::StartDaemon>()
         .command::<daemon::NoteTick>()
@@ -241,6 +247,7 @@ fn model() -> Model {
         .command::<daemon::NoteSwapHeld>()
         .command::<daemon::NoteUpgrade>()
         .command::<daemon::NoteGlobalSync>()
+        .command::<daemon::NoteGateLacks>()
         .command::<daemon::NoteRole>()
         .aggregate::<watch::Watches>()
         .command::<watch::StartWatch>()
@@ -264,6 +271,7 @@ fn model() -> Model {
         .command::<notice::RecordListening>()
         .command::<notice::RecordFollow>()
         .command::<notice::QueueNotices>()
+        .command::<notice::briefing::QueueBriefing>()
         .command::<notice::QueueReplace>()
         .aggregate::<owner_chat::OwnerChat>()
         .command::<owner_chat::KeepSaid>()
@@ -296,6 +304,8 @@ struct Memory {
     /// The work dirs this process made that a job asked for since the last sweep
     /// ([`workdir`]): the sweep leaves them.
     work_dirs: std::collections::BTreeSet<PathBuf>,
+    /// The cache each work dir this app made or adopted goes back to ([`workdir`]).
+    caches: workdir::Caches,
     /// Whether this app ticks (the daemon's): the work dirs it makes are asked for tick by tick,
     /// not held until their job ends.
     ticks: bool,
@@ -309,6 +319,8 @@ struct Memory {
     /// When each checkout's fetch was collected (ms), and the error that refuses tip reads
     /// until its next successful fetch.
     last_fetch: std::collections::BTreeMap<String, (i64, Option<String>)>,
+    /// When each checkout's version left to another host was last asked of Homebrew (ms).
+    left_at: std::collections::BTreeMap<String, i64>,
     /// The listeners for the owner's answers on Feishu, by the event each hears ([`listeners`]).
     listeners: std::collections::BTreeMap<&'static str, listeners::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).
@@ -316,20 +328,18 @@ struct Memory {
     /// The linked binary not swapped to, as its proof failed, or none, and the version linked;
     /// for the tick to record.
     refusal: Option<factorium_domain::daemon::Swap>,
-    /// The linked binary (canonical) whose swap is held, and since when (ms) ([`swap`]).
+    /// The newest linked binary proven (canonical), its swap held, and since when a swap to it or
+    /// to one linked before it is (ms) ([`swap`]).
     held_swap: Option<(PathBuf, i64)>,
     /// Whether that swap was held past `swap_hold_max`: no new work a restart waits for starts.
     draining: bool,
     /// Draining with no cut holding the swap ([`factorium_domain::daemon::HeldSwap::holds_landings`]): no landing is stacked.
     holds_landings: bool,
-    /// The newest installs of a cut's formula this process ran ([`gate::Installed`]): a gate red
-    /// on one of their programs missing as it ran is run again.
-    installs: std::collections::VecDeque<gate::Installed>,
     /// Each role directory its last check found ready ([`needs`]): when it began, on what stamp.
     /// A start reads it, never rolesmith.
     roles: std::collections::BTreeMap<String, (i64, needs::Stamp)>,
-    /// Each measured run's start, by its heavy entry, until it ends ([`tmp`]).
-    tmp: std::collections::BTreeMap<Uuid, tmp::Before>,
+    /// What the gates waiting to start need of the host, as last checked ([`gate_needs`]).
+    gate_needs: std::collections::BTreeMap<gate_needs::Tree, gate_needs::Checked>,
 }
 
 /// The host's clock, as the engine reads it.

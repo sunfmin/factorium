@@ -1,0 +1,64 @@
+{
+  "tip": "63cfa9ffc91708f1702ea81e6653ad1d670a4b49",
+  "from": "a42cc37610f6739b0df5fa7db18708ad6704e34c",
+  "pool": 45,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/scratch.rs:76:23: replace match guard e.kind() != ErrorKind::NotFound with false in remove",
+        "outcome": "killed",
+        "at": "6:23"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:237:9: replace App::worker_uses -> Answer<bool> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:237:9: replace App::worker_uses -> Answer<bool> with Answer::new(true)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:240:39: replace != with == in App::worker_uses",
+        "outcome": "killed",
+        "at": "5:39"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:92:9: replace App::file_left -> Answer<()> with Answer::new(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/scratch.rs:57:5: replace lock -> Option<File> with Some(Default::default())",
+        "outcome": "unviable",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/host/src/scratch.rs:51:9: replace <impl Drop for Scratch>::drop with ()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:237:9: replace App::worker_uses -> Answer<bool> with Answer::from_iter([false])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:581:29: delete ! in App::sweep_tmp",
+        "outcome": "killed",
+        "at": "21:29"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:456:9: replace App::open_session -> Answer<Opened> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

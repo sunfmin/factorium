@@ -241,6 +241,36 @@ async fn a_cut_whose_step_fails_once_is_tried_again_and_installed_with_no_findin
     assert!(!doctor.contains("cutting v0.1.0 failed"), "no finding: {doctor}");
 }
 
+/// Seen 2026-12-15 on wxread: another cut's dispatch of v0.1.50 cancelled the tap run of this
+/// host's v0.1.49, whose step failed. A failed cut whose base a newer version is tagged on,
+/// or past, is read back as that version, installed: no retry, no new cut, no finding.
+#[tokio::test]
+async fn a_cut_failed_in_a_step_that_a_newer_cut_tagged_past_is_read_back_as_that_one() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let toml = "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"exit 7\"]\nformula = \"web\"\n";
+    w.land_by_hand("web", "factorium.toml", toml);
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let t = {
+        let wk = worker(&w.app).await;
+        w.done(&wk, "a", "x").await;
+        w.tick().await
+    };
+    let failed = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
+    assert_eq!((&failed["version"], failed["failed"].is_string()), (&json!("v0.1.0"), true), "{failed}");
+    // The other cut tags v0.1.1 on the base, and Homebrew installs it.
+    w.git(&w.dir.join("remotes/web.git"), &["tag", "v0.1.1", "main"]).unwrap();
+    w.host.programs.brew.lock().unwrap().installed.insert("web".into(), "0.1.1".into());
+    let t = w.tick().await;
+    let read = t.lines.iter().find(|l| l["cut"] == "web").unwrap_or_else(|| panic!("read back: {:?}", t.lines));
+    assert_eq!((&read["version"], &read["in_place_of"]), (&json!("v0.1.1"), &json!("v0.1.0")), "{read}");
+    w.advance(15);
+    assert!(!w.tick().await.lines.iter().any(|l| l["cut"] == "web"), "no retry: the line is cut");
+    assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
+}
+
 /// Seen 2026-11-26: a cut that ended after its version commit left that
 /// version's tag behind, fetched while origin held it; the next cut numbered
 /// past it, and its tag would not apply. Each cut numbers from origin's tags
@@ -503,6 +533,37 @@ async fn a_cut_whose_version_the_lock_holder_installs_is_made() {
     assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.0");
     assert_eq!(w.host.brewed().iter().filter(|b| *b == "upgrade web").count(), 1, "the holder installed it");
     assert!(t.lines.iter().all(|l| l["failed"].is_null()), "no CutFailed: {:?}", t.lines);
+}
+
+/// Seen 2026-12-14 on slimfit: another cut tagged v0.1.201 of slimfit while v0.1.200's ran,
+/// and Homebrew installed it first. A cut whose install finds a newer version installed is
+/// superseded: recorded made, no failure and no finding.
+#[tokio::test]
+async fn a_cut_whose_install_finds_a_newer_cut_installed_is_superseded_not_failed() {
+    let w = World::new();
+    let remote = w.dir.join("remotes/web.git");
+    w.installed("web");
+    // The superseded keg is still on disk. Its binary must never run against the database.
+    crate::fixture::program(&w.dir.join("brew/Cellar/web/0.1.0/bin/factorium"), crate::fixture::OPENS);
+    {
+        let mut brew = w.host.programs.brew.lock().unwrap();
+        // The first `brew update` sees the tap as it was; by the next, another cut tagged v0.1.1.
+        brew.behind = 1;
+        brew.during = Some(Box::new(move || {
+            let tagged =
+                std::process::Command::new("git").arg("-C").arg(&remote).args(["tag", "v0.1.1", "main"]).status();
+            assert!(tagged.unwrap().success());
+        }));
+    }
+    let t = cut_after(&w, &[2]).await;
+    let cut = t.lines.iter().find(|l| l["cut"] == "web").expect("a cut ran");
+    assert_eq!(
+        (&cut["version"], &cut["failed"], &cut["superseded"]),
+        (&json!("v0.1.0"), &json!(null), &json!("v0.1.1"))
+    );
+    assert_eq!(w.host.programs.brew.lock().unwrap().installed["web"], "0.1.1");
+    assert!(proved(&w, "web", "0.1.0").is_empty(), "the superseded binary was run");
+    assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
 }
 
 /// Its tag pushed, the cut's install is refused by brew (truefit's brew
@@ -790,10 +851,102 @@ async fn a_base_moved_outside_with_nothing_landed_whose_merge_is_red_pushes_noth
     let t = w.tick().await;
     let red = t.lines.iter().find(|l| l["promotion"] == "web").unwrap_or_else(|| panic!("{:?}", t.lines));
     assert!(red["red"].as_str().unwrap().starts_with("fast gate and slow steps"), "{red}");
-    assert_eq!((w.remote_tip("web", "main"), w.remote_tip("web", "proving")), (moved, proving), "nothing pushed");
+    assert_eq!(
+        (w.remote_tip("web", "main"), w.remote_tip("web", "proving")),
+        (moved, proving.clone()),
+        "nothing pushed"
+    );
     assert!(w.tick().await.lines.is_empty(), "red on the proving tip: not tried again");
+    let doctor = w.app.doctor().await.unwrap();
+    assert!(
+        findings(&doctor).iter().any(|f| f["key"] == format!("promotion:web:{proving}")),
+        "a base ahead of proving stays red even though proving is an ancestor of the base: {doctor}"
+    );
     let why = w.app.cut("web").await.unwrap()["why"].as_str().unwrap().to_string();
     assert!(why.contains("nothing promoted"), "{why}");
+}
+
+fn line_state(w: &World, checkout: &str) -> Line {
+    let stream = format!("line/{}", factorium_domain::line_id(checkout));
+    let db = rusqlite::Connection::open(&w.db).unwrap();
+    let mut rows = db.prepare("SELECT kind, data FROM events WHERE stream = ?1 ORDER BY seq").unwrap();
+    let mut line = Line::default();
+    for row in rows.query_map([stream], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).unwrap() {
+        let (kind, data) = row.unwrap();
+        let data: serde_json::Value = serde_json::from_str(&data).unwrap();
+        let raw = if data.is_null() { json!({ "type": kind }) } else { json!({ "type": kind, "data": data }) };
+        line.apply(serde_json::from_value::<LineEvent>(raw).unwrap());
+    }
+    line
+}
+
+#[tokio::test]
+async fn a_red_promotion_clears_once_origins_base_reaches_the_red_proving_tip() {
+    for by_hand in [false, true] {
+        let w = World::new();
+        let checkout = w.checkout("web").await;
+        w.kit().await;
+        w.push_by_hand("web", "proving", "factorium.toml", "[gate]\nfast = 'false'\n");
+        let tip = w.remote_tip("web", "proving");
+        let key = format!("promotion:web:{tip}");
+        let red = w.tick().await;
+        assert!(red.lines.iter().any(|l| l["promotion"] == "web" && l["red"].is_string()), "{:?}", red.lines);
+        // Genuine red: origin/main has not reached tip, so doctor and no_cut still report it.
+        w.advance(61);
+        assert!(w.tick().await.lines.is_empty());
+        let doctor = w.app.doctor().await.unwrap();
+        assert!(findings(&doctor).iter().any(|f| f["key"] == key), "{doctor}");
+        assert!(line_state(&w, "web").no_cut(0).is_some_and(|s| s.contains(&tip)));
+
+        // Another host promotes the same tip to origin/main, leaving origin/main == origin/proving.
+        w.git(&w.dir.join("remotes/web.git"), &["update-ref", "refs/heads/main", &tip]).unwrap();
+        if by_hand {
+            let answer = w.app.promote("web").await.unwrap();
+            assert_eq!(answer["why"], "nothing to promote", "{answer}");
+        } else {
+            // Even before the next tick clears the event, doctor hides a fetched red tip already on base.
+            w.git(&checkout, &["fetch", "-q", "origin", "main", "proving"]).unwrap();
+            let doctor = w.app.doctor().await.unwrap();
+            assert!(!findings(&doctor).iter().any(|f| f["key"] == key), "{doctor}");
+            w.advance(61);
+            let t = w.tick().await;
+            assert!(t.lines.iter().any(|l| l["promotion"] == "web" && l["cleared_red"] == tip), "{:?}", t.lines);
+            assert!(w.tick().await.lines.is_empty(), "cleared once");
+        }
+        let doctor = w.app.doctor().await.unwrap();
+        assert!(!findings(&doctor).iter().any(|f| f["key"] == key), "{doctor}");
+        assert_eq!(line_state(&w, "web").no_cut(0), None);
+    }
+}
+
+#[tokio::test]
+async fn a_manual_cut_leaves_a_reached_red_for_a_promotion_or_tick_to_clear() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    w.push_by_hand("web", "proving", "factorium.toml", "[gate]\nfast = 'false'\n");
+    let tip = w.remote_tip("web", "proving");
+    w.tick().await;
+    assert_eq!(line_state(&w, "web").red.map(|(t, _)| t), Some(tip.clone()));
+    w.git(&w.dir.join("remotes/web.git"), &["update-ref", "refs/heads/main", &tip]).unwrap();
+    w.app.cut("web").await.unwrap();
+    assert_eq!(line_state(&w, "web").red.map(|(t, _)| t), Some(tip), "only a manual promotion clears it");
+}
+
+#[test]
+fn clear_red_command_clears_only_the_matching_red_tip() {
+    use factum::{By, Command, Instant};
+    let (by, now) = (By::Principal("test".into()), Instant(0));
+    let decide = |red: Option<(&str, &str)>, tip: &str| {
+        let s = Line { red: red.map(|(t, w)| (t.into(), w.into())), ..Default::default() };
+        line::ClearRed::decide(&s, &line::Cleared { checkout: "web".into(), tip: tip.into() }, &by, now)
+            .unwrap()
+            .events
+            .len()
+    };
+    assert_eq!(decide(Some(("t1", "red")), "t1"), 1);
+    assert_eq!(decide(Some(("t2", "red")), "t1"), 0);
+    assert_eq!(decide(None, "t1"), 0);
 }
 
 #[tokio::test]
@@ -888,11 +1041,11 @@ async fn a_checkout_is_idle_and_its_landings_unheld_whatever_another_checkout_s_
     let t = w.tick().await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
     // web is held: api's landing is not.
-    w.app.hold("web", Some("repairs")).await.unwrap();
+    w.app.hold("web", Some("repairs"), false, None).await.unwrap();
     let api = w.worker_on("api", 1).await;
     w.done(&api, "a", "x").await;
     assert_eq!(w.tick().await.landed[0]["landed"], "api#1");
-    assert_eq!(w.app.hold("api", None).await.unwrap()["held"], json!(null));
+    assert_eq!(w.app.hold("api", None, false, None).await.unwrap()["held"], json!(null));
 }
 
 /// The app reads a worker before it asks to land it or end it; the worker

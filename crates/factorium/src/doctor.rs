@@ -72,7 +72,7 @@ impl App {
             f.extend(self.kept_findings(&checkouts).await?);
             f.extend(self.work_dir_findings(&checkouts, s.backend()));
             f.extend(sessions);
-            self.memguard_findings(&load.queue, f);
+            f.extend(self.memguard_finding(&load.queue, s));
             self.tmp_findings(f).await?;
 
             let Some(mut view) = view else { return Ok(Some(Value::Null)) };
@@ -99,18 +99,13 @@ impl App {
     /// the question its body asks, why, when it started waiting and who left
     /// it so.
     async fn asks(&self) -> Answer<Vec<Value>> {
-        let asks = self.ask_notices(&mut Default::default()).await?.into_iter().map(|a| {
-            json!({
-                "issue": a.issue,
-                "title": a.title,
-                "question": a.question,
-                "why": a.why,
-                "since": a.since,
-                "utc": factorium_domain::when::utc(a.since),
-                "by": a.by,
-            })
-        });
-        Ok(asks.collect())
+        let asks = self.ask_notices(&mut Default::default()).await?;
+        let shown = |a: &factorium_domain::notice::Ask| {
+            let mut v = json!(a);
+            v["utc"] = json!(factorium_domain::when::utc(a.since));
+            v
+        };
+        Ok(asks.iter().map(shown).collect())
     }
 
     /// The rest of the operator's view. Only an operator marks reports seen.
@@ -144,7 +139,10 @@ impl App {
             .map(|(issue, at)| json!({ "issue": issue, "until": at, "utc": factorium_domain::when::utc(at) }))
             .collect();
         let ready: Vec<Value> = (verdicts.all.iter())
-            .map(|v| json!({ "issue": v.ready.issue(), "urgent": v.ready.row.urgent, "holds": v.holds }))
+            .map(|v| {
+                let row = &v.ready.row;
+                json!({ "issue": v.ready.issue(), "urgent": row.urgent, "ahead": row.ahead, "holds": v.holds })
+            })
             .collect();
         let mut declared = Vec::new();
         for w in self.rows(tracker::workers(Some(worker::Status::Working), false)).await? {
@@ -168,7 +166,7 @@ impl App {
                 })
                 .collect(),
         );
-        view["resources"] = json!(queue.resources(self.now(), settings.order()));
+        view["resources"] = json!(queue.resources(self.now(), settings.order(), &settings.resources));
         view["unresolved"] = Value::Array(unresolved);
         view["human"] =
             json!(w.reports.iter().filter(|r| r.round > w.seen).filter_map(|r| r.human.as_ref()).collect::<Vec<_>>());
@@ -179,7 +177,16 @@ impl App {
         view["not_before"] = Value::Array(timed);
         view["reading"] = json!(reading);
         view["waiting"] = Value::Array(declared);
-        view["watch"] = json!({ "terminal": w.terminal, "round": w.round, "episodes": w.episodes.len() });
+        // In plain words: `round: null` with episodes open does not say it.
+        let not_running = (w.down.as_ref())
+            .map(|d| format!("the watch is not running since {}: {}", factorium_domain::when::utc(d.since), d.why));
+        // When the last round was: a watch that takes none shows it here first.
+        let last_round = (w.round.as_ref().or(w.last_round.as_ref()))
+            .map(|r| json!({ "n": r.n, "episode": r.episode, "at": r.at, "utc": factorium_domain::when::utc(r.at), "ended": r.ended }));
+        view["watch"] = json!({
+            "terminal": w.terminal, "round": w.round, "last_round": last_round, "episodes": w.episodes.len(),
+            "not_running": not_running,
+        });
         // Ready issues wait and admission starts none: each reason it holds now. Absent while one could start.
         if !unstarted.is_empty() {
             view["unstarted"] = json!(unstarted);

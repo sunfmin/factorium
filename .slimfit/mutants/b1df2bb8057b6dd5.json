@@ -1,0 +1,28 @@
+{
+  "tree": "63cfa9ffc91708f1702ea81e6653ad1d670a4b49+3588d6baf4ba9694",
+  "picker": "codex:01a27d36-70a9-7310-8e9d-f3136e98d6d0:default",
+  "author": "claude-code:1b56481c-0c2a-5cb0-8808-bca6563d2c95:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/kept.rs:240:82: replace || with && in App::worker_uses",
+        "why": "The scenario pairs a live worker with an existing worktree and an ended worker with a removed worktree, so it may miss the need to retain an ended worker’s TMPDIR while its worktree still exists.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/scratch.rs:66:18: replace && with || in left",
+        "why": "The sweep fixture covers two numeric components and a name without a dash, leaving names like `123-notes` that the mutant would wrongly sweep.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/scratch.rs:76:23: replace match guard e.kind() != ErrorKind::NotFound with true in remove",
+        "why": "The cleanup tests start with directories that exist, so they may miss that removing an already absent directory should succeed immediately.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 135
+}

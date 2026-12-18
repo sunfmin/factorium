@@ -11,6 +11,7 @@
 
 use factorium_domain::inbox::{self, Waiting};
 use factorium_domain::issue::{self, History, IssueRef, Status};
+use factorium_domain::notice::briefing::{self, Briefing};
 use factorium_domain::notice::{self, Ask, Cut, Digest, Human, Key, Notice, NoticeLog, Notices, Shown};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when::{self, DAY};
@@ -51,6 +52,32 @@ pub(crate) async fn cached<'a>(app: &App, histories: &'a mut Histories, at: &Iss
 }
 
 impl App {
+    pub async fn moontractor_submit(&self, bytes: &[u8]) -> Answer {
+        let settings = self.settings().await?;
+        if settings.text(Text::Moontractor) != Some("on") || settings.text(Text::FeishuOwner).is_none() {
+            return Err(Refusal::new("moontractor_off", "set feishu_owner and opt in with settings moontractor on"));
+        }
+        let bad = || Refusal::new("bad_briefing", "give one bounded JSON object as moontractor submit --help shows");
+        if bytes.len() > briefing::INPUT_BYTES {
+            return Err(bad());
+        }
+        let briefing: Briefing = serde_json::from_slice(bytes).map_err(|_| bad())?;
+        let key = briefing.key();
+        let offset = self.host.utc_offset(self.now());
+        let events = self.decide::<briefing::QueueBriefing>(briefing::Submit { briefing, offset }).await?;
+        let mut receipt = self.moontractor_receipt(&key).await?;
+        receipt["duplicate"] = json!(events.is_empty());
+        Ok(receipt)
+    }
+
+    pub async fn moontractor_receipt(&self, key: &str) -> Answer {
+        if !briefing::valid_key(key) {
+            return Err(Refusal::new("bad_briefing", "give digest:YYYY-MM-DD or alert:ID"));
+        }
+        let log = self.state::<NoticeLog>(notice::notices_id()).await?;
+        Ok(json!({"key":key, "status":log.receipt(key), "duplicate":false}))
+    }
+
     /// Every issue that waits for a person, oldest wait first, as its notice asks it.
     pub(crate) async fn ask_notices(&self, histories: &mut Histories) -> Answer<Vec<Ask>> {
         let mut asks = Vec::new();
@@ -84,6 +111,9 @@ impl App {
             let Some(text) = r.human.clone() else { continue };
             let h = Human { round: r.round, episode: r.episode.clone(), text, at: r.at };
             due.push((Key::Human(r.round), Notice::Human(h)));
+        }
+        if let Some(d) = w.down.as_ref().filter(|d| now - d.since >= watch::DOWN_TOLD_MS) {
+            due.push((Key::WatchDown(d.since), Notice::WatchDown(d.clone())));
         }
         let slot = digest_slot(settings, now, offset);
         let cut = log.digest_due(slot).then_some(slot);

@@ -30,6 +30,11 @@ pub fn duration_ms(s: &str) -> Result<i64, String> {
     Ok(n.saturating_mul(per))
 }
 
+/// A span of `ms` in whole minutes, as a finding says how long.
+pub fn minutes(ms: i64) -> i64 {
+    ms / 60_000
+}
+
 /// `ms` since the epoch as UTC, to the second: `2026-11-23T05:34:37Z`;
 /// one past the years [`parse`] reads, as the nearest it reads.
 pub fn utc(ms: i64) -> String {

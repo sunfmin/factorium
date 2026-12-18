@@ -1,0 +1,9 @@
+{
+  "tree": "0832cf08bf1f9050652c822c581cbc9cda2cf5f0+d1fba762150c532c",
+  "lines": 168,
+  "serves": "factorium#924",
+  "considered": "probe.rs's shell and said, now reused for the checks instead of a second call of factorium_host::run; Gate::default's field-per-line form, put back short; note_gate_lacks's union of the lacks of a checkout's several trees, kept, as stacked landings may declare different needs",
+  "reviewer": "grok:01a27953-812d-7750-ad89-84bbbc4119f5:grok-4.7-build",
+  "author": "claude-code:c8d62c0f-86a2-5257-b35d-b337fb923fda:opus",
+  "as_is": "The bulk is the mechanism that keeps the behavior: per-tree cache and beside-tick checks in gate_needs.rs, folded into one daemon GateLacks record so doctor and a restart still see a lack and drop it once no gate asks; shell and said are the existing probe helpers, and every other hunk is the field, event, match arm, or help line that wait, host_lacks, and the need: finding have to occupy."
+}

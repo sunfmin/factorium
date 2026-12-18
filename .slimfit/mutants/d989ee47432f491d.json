@@ -1,0 +1,28 @@
+{
+  "tree": "247975615a079a5fce0c1941e3db0c9540943724+d1fba762150c532c",
+  "picker": "agy:21fe9573-70fc-4e67-a3e0-1e6867f2f71a:default",
+  "author": "agy:07e6c553-95ff-56cd-9cd2-49e4dbd6a9f6:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/gate.rs:176:53: replace && with || in App::spoilt",
+        "why": "Only differs when a timed-out or passing gate's output names a missing relinked program, a combination the tests likely never set up.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/lock.rs:8:5: replace held -> bool with true",
+        "why": "The new unlinked-without-install negative test creates no stale unlocked .formula.lock file, so tests may not verify held returns false for an unlocked lock.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/brew.rs:152:68: replace >= with < in Brew<'_>::relinked",
+        "why": "Tests the symlink mtime boundary against gate start time in the new relinked check, separating installs during the gate from earlier ones.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 44
+}
