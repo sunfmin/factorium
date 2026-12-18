@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use factorium_domain::daemon::{HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, Refused, RolledBack, Swap};
+use factorium_domain::heavy::NoteSwapDrain;
 use factorium_domain::settings::{Setting, Settings};
 use factorium_domain::tracker::TRACKER;
 use factum::codes;
@@ -94,19 +95,25 @@ impl crate::App {
     /// A good tick's swap: the linked binary to exec now, once proven and nothing beside the
     /// ticks holds the restart back. One held is recorded, with since when and what holds it
     /// (doctor's held swap); held past `swap_hold_max`, the daemon drains ([`Self::draining`]),
-    /// so what holds it ends and a later tick swaps. Nothing running is ended.
+    /// so what holds it ends and a later tick swaps. Nothing running is ended. A newer version
+    /// linked meanwhile, its proof running or passed, keeps the hold's count: only a swap, or no
+    /// version left to swap to, ends it.
     pub(crate) async fn swap_now(&self, settings: &Settings) -> crate::Answer<Option<PathBuf>> {
         let link = self.swapped(false);
-        let by = link.as_ref().map(|_| self.restart_holders()).unwrap_or_default();
+        let unproven = link.is_none() && self.hands_over();
+        let mut by = if link.is_some() || unproven { self.restart_holders() } else { Vec::new() };
+        if unproven {
+            by.push("the proof of the version linked since".into());
+        }
         let cut = self.cut_holds();
-        let to = link.as_ref().filter(|_| !by.is_empty()).and_then(|l| l.canonicalize().ok());
+        let to = link.as_ref().and_then(|l| l.canonicalize().ok());
         let now = self.now();
         let held = {
             let mut m = self.memory.lock().unwrap();
-            m.held_swap = match (to, m.held_swap.take()) {
-                (Some(to), Some((was, since))) if to == was => Some((to, since)),
-                (Some(to), _) => Some((to, now)),
-                (None, _) => None,
+            let was = m.held_swap.take().filter(|_| !by.is_empty());
+            m.held_swap = match to.filter(|_| !by.is_empty()) {
+                Some(to) => Some((to, was.map_or(now, |(_, since)| since))),
+                None => was,
             };
             let runs = m.running.as_ref().map(|(me, _)| version_of(me)).unwrap_or_default();
             let held = m.held_swap.as_ref().map(|(to, since)| HeldSwap {
@@ -121,6 +128,10 @@ impl crate::App {
             held
         };
         let link = link.filter(|_| held.is_none());
+        // Every asker reads it in the queue: a landing's gate that waits starts after the swap, and
+        // holds up nothing behind it meanwhile.
+        let drains = held.as_ref().filter(|h| h.holds_landings(now, settings)).map(|h| h.links.clone());
+        self.submit::<NoteSwapDrain>(drains).await?;
         self.submit::<NoteSwapHeld>(held).await?;
         Ok(link)
     }

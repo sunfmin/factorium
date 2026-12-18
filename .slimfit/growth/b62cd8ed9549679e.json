@@ -1,0 +1,10 @@
+{
+  "tree": "e05ffef61ca4f942a845bfc2815b9d4182a235c9+d1fba762150c532c",
+  "lines": 45,
+  "serves": "factorium#987",
+  "considered": "extending Waiting::suspended and the existing ensure_watch restart (rules, fell) rather than new paths; the done-refused finding is kept for waits the done does not disprove",
+  "reviewer": "codex:01a2867b-1aa5-79b1-8a10-de4167f8aff2:default",
+  "author": "claude-code:69d441d0-2a3b-5c98-a3f7-34bfa1e13830:opus",
+  "cut": "In crates/domain/src/watch.rs, keep the active round in `round` and move it into `last_round` through a shared helper when it ends, removing the start-time clone and round-number check. In crates/factorium/src/doctor.rs, render `round.or(last_round)` for the latest round. In crates/domain/src/worker.rs, reuse `AskLanding`’s guarded match in `AskFinish` so it checks `hands_in` once and preserves both refusal codes. In crates/factorium/tests/scenarios/watch.rs, delete the two debug prints.",
+  "answer": "made all four: last_round now takes the round as it ends (end_round), doctor shows round or else last_round, AskFinish checks hands_in once in one match, the debug prints are gone"
+}

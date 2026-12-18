@@ -22,6 +22,8 @@ their commands ran. More workers on one checkout did not land more.
   ([ADR 0006](0006-mutants-are-owed-at-promotion.md)), which the promotion
   waits for only `mutants_bound` (the owner, 2026-11-26: 「开吧」).
   Admission still holds it; its worker counts as live.
+- It holds an issue filed `--ahead`, which only takes the next free slot
+  ([ADR 0020](0020-an-issue-waits-with-a-why.md)).
 - It is no part of admission: admission still reads the host alone, and
   the cap decides which ready issue may start, beside the order of ADR 0020.
 - Its default is 6, from the measurement below.
@@ -56,6 +58,6 @@ the default sits at the start of the best band: 6.
 - Workers past the cap wait as ready issues, not as sessions: no
   worktree, no heavy entry, no branch going stale behind proving.
 - doctor's `capped` names each checkout at its cap and the ready issues
-  waiting for it, never an urgent one or one that starts ahead.
+  waiting for it, never an urgent one or a promotion's mutants issue.
 - The number is the host's: `factorium settings workers_per_checkout <n>`.
   Measuring it again after the cap ran shows whether 6 holds.

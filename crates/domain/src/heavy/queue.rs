@@ -31,6 +31,8 @@ pub enum Held {
     Window,
     /// Asked under rules the queue replaced.
     Stale,
+    /// A landing's gate, while the daemon drains for its swap.
+    Swap,
     /// Its cost, with those started since the reading, past what `cpu_busy_max`
     /// leaves free. Kept as `settle` before costs were learned: the wait for
     /// a reading to show the last start.

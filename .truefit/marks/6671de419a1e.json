@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Only `[cut] limit` ends its wait.",
+  "source": "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:35",
+  "why": "the same promise as the sentence before it, a run with a runner is never cancelled for time, which is registered"
+}

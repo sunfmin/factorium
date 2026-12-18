@@ -342,7 +342,7 @@ impl Kind for Agy {
 
     const SPENT: Option<super::ReadSpent> = Some(spent);
 
-    fn prompted(text: &str, said: &str, since: u64) -> Option<bool> {
+    fn prompted(_handed: &super::Handed, text: &str, said: &str, since: u64) -> Option<bool> {
         let want = said.trim();
         let took = |v: Value| {
             let at = v["created_at"].as_str().and_then(session::parse_iso)?;

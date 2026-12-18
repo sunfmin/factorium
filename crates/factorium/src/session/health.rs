@@ -1,7 +1,9 @@
 //! A session's health, seen from outside: whether the watch's session can
 //! take a round, and a worker's
 //! observation, which the domain's health rules decide on: what goes wrong
-//! goes to the watch; a used-up account is told to stablehand and the issue
+//! goes to the watch; a harness that ran and is not up (a reboot reopened its
+//! terminal at a shell) ends its worker, and its issue starts again, resumed
+//! in its worktree; a used-up account is told to stablehand and the issue
 //! is started again on another; an engine at its limit parks its worker
 //! until the reset, told to stablehand of its account, else noted on its
 //! harness.
@@ -10,7 +12,7 @@ use std::path::Path;
 
 use factorium_domain::health::{Observation, Observe, Sight, Verdict};
 use factorium_domain::kit::{HarnessNote, LimitHarness};
-use factorium_domain::outbox::{HoldTaken, HoldTakenMessages, Message};
+use factorium_domain::outbox::{HoldTaken, HoldTakenMessages, Message, Sender};
 use factorium_domain::settings::Settings;
 use factorium_domain::watch::Watch;
 use factorium_domain::worker::Started;
@@ -114,7 +116,10 @@ impl App {
         let resets = matches!(sight, Sight::Quota(_, Some(_)));
         let issue = self.issue(&live.started.checkout, live.started.number).await?;
         let blocked = self.blockers(&issue).await?.iter().any(|w| w.met.is_none());
-        let seen = Observation { worker, sight, load, quiet, heavy, blocked, evidence, settings: s.clone() };
+        // Read only for a harness not up: whether it ran there before.
+        let ran = matches!(sight, Sight::Down(_))
+            && (self.outbox(&live.session).await?.arrived(&Sender::Brief) || self.turn(&live.session).is_some());
+        let seen = Observation { worker, sight, load, quiet, heavy, blocked, ran, evidence, settings: s.clone() };
         match Verdict::of(&self.decide::<Observe>(seen).await?) {
             Verdict::Fine => Ok(None),
             Verdict::Waits { why, hot } => {
@@ -122,6 +127,11 @@ impl App {
                     self.write_evidence(worker, Path::new(&path));
                 }
                 Ok(Some(json!({ "worker": worker, "waits": why })))
+            }
+            Verdict::Fell { why } => {
+                let why = format!("its harness is no longer up in its session: {why}; started again");
+                self.end_worker(worker, End::because(why.clone(), true)).await?;
+                Ok(Some(json!({ "worker": worker, "ended": "fell", "said": why })))
             }
             Verdict::UsedUp { said, until } => {
                 let unbooked = self.rest(&live.started, until, resets, None).await?;

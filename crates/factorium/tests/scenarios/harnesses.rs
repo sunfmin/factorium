@@ -239,6 +239,7 @@ fn the_harness_crate_offers_only_what_factorium_uses() {
         "harness/claude_code.rs: fn chat_stand_in",
         "harness/claude_code.rs: fn session_files",
         "harness/claude_code.rs: fn turns",
+        "harness/keychain.rs: fn prepare_keychain",
         "harness/store.rs: enum Which",
         "harness/store.rs: fn brief",
         "harness/store.rs: fn new",
@@ -298,8 +299,17 @@ async fn each_harness_starts_as_it_is_written() {
             written += &format!("hook: {hook}\n");
         }
         let mut kept = Vec::new();
-        let mut files = vec![w.kept_home(key)];
+        let home = w.kept_home(key);
+        let mut files = vec![home.clone()];
         while let Some(path) = files.pop() {
+            // macOS owns the binary keychain and its preferences. The
+            // snapshot holds the text factorium writes on every host.
+            if cfg!(target_os = "macos")
+                && (path == home.join("Library/Keychains")
+                    || path == home.join("Library/Preferences/com.apple.security.plist"))
+            {
+                continue;
+            }
             let kind = std::fs::symlink_metadata(&path).map(|m| m.file_type());
             if kind.as_ref().is_ok_and(|k| k.is_dir()) {
                 files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));

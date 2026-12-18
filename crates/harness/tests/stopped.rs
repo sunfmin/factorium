@@ -83,7 +83,9 @@ fn agy_s_third_party_quota_is_its_claude_and_gpt_window_s_limit() {
 /// Claude Code's usage-limit dialog (seen on eight workers 2026-12-06): its
 /// account used up, until the time its "continue automatically at" option
 /// names on the host's clock; wrapped as well. Without that option, used up
-/// with no time; with only one of its two lines, no limit at all.
+/// with no time; with only one of its two lines, or both only quoted in
+/// prose (a watch's report, seen 2026-12-18), or rows with no number, no
+/// limit at all.
 #[test]
 fn claude_code_s_usage_limit_dialog_is_its_account_used_up_until_its_reset() {
     let claude = Harness::read("claude-code").unwrap();
@@ -102,5 +104,61 @@ fn claude_code_s_usage_limit_dialog_is_its_account_used_up_until_its_reset() {
     assert_eq!(claude.stopped(&screen(&[stop, credits])), Some(Stop::Quota(stop.trim().into(), None)), "no time");
     assert_eq!(claude.stopped(&screen(&[stop, "~/w"])), None, "no credits line");
     assert_eq!(claude.stopped(&screen(&[credits, "> fix it"])), None, "no stop line");
+    let quoted = screen(&[
+        "  Claude Code's old limit dialog, where both \"Stop and wait for limit to reset\"",
+        "  and \"Switch to usage credits\" must be on screen",
+    ]);
+    assert_eq!(claude.stopped(&quoted), None, "only quoted");
+    let unnumbered = screen(&["  . Stop and wait for limit to reset", "  . Switch to usage credits"]);
+    assert_eq!(claude.stopped(&unnumbered), None, "unnumbered");
     assert_eq!(Harness::read("codex").unwrap().stopped(&dialog), None, "not codex's");
+}
+
+/// Claude Code's usage limit as one status line, not the dialog (seen on
+/// two tide-xcode workers 2026-12-18): its engine paused until the time the
+/// line names on the host's clock, wrapped as well, going on by itself.
+/// Once its "Usage limit reset" line follows, with no time, or only quoted
+/// in a row that does not open with it, no stop.
+#[test]
+fn claude_code_s_usage_limit_line_is_its_engine_paused_until_its_reset() {
+    let claude = Harness::read("claude-code").unwrap();
+    let reached = "∷ Usage limit reached · set to continue automatically at 6:50am";
+    let cooked = "✻ Cooked for 54s · done 4:56 AM";
+    let paused = |said: &str| Some(Stop::Paused { said: said.into(), until: Wall { date: None, minute: 6 * 60 + 50 } });
+    assert_eq!(claude.stopped(&screen(&[reached, "", cooked, "> "])), paused(reached), "as seen");
+    let cut = reached.find("automatically").unwrap();
+    let wrapped = screen(&[&reached[..cut], &reached[cut..], cooked]);
+    assert_eq!(claude.stopped(&wrapped), paused(reached[..cut].trim()), "wrapped");
+    let reset = "∷ Usage limit reset · Continuing automatically";
+    assert_eq!(claude.stopped(&screen(&[reached, cooked, reset])), None, "reset");
+    assert_eq!(claude.stopped(&screen(&["∷ Usage limit reached", cooked])), None, "no time");
+    let quoted = format!("    let line = \"{reached}\";");
+    assert_eq!(claude.stopped(&screen(&[&quoted, cooked])), None, "only quoted");
+    assert_eq!(Harness::read("codex").unwrap().stopped(&screen(&[reached])), None, "not codex's");
+}
+
+#[test]
+fn claude_code_s_limit_footer_does_not_hide_its_pause() {
+    let claude = Harness::read("claude-code").unwrap();
+    let reached = "∷ Usage limit reached again · set to continue automatically at 6:50pm";
+    let footer = "  ⚠ Usage limit reached · limit resets 6:50pm";
+    let continuing = "    Continuing automatically at 6:50pm · esc to cancel · /usage-credits to";
+    let reset = "∷ Usage limit reset · Continuing automatically";
+    let paused =
+        |said: &str| Some(Stop::Paused { said: said.into(), until: Wall { date: None, minute: 18 * 60 + 50 } });
+    let stop = |rows: &[&str]| claude.stopped(&screen(rows));
+    assert_eq!(stop(&[reached, footer, continuing]), paused(reached));
+    assert_eq!(stop(&[reached]), paused(reached), "again");
+    let first = "∷ Usage limit";
+    assert_eq!(stop(&[first, " reached again · set to continue", " automatically at", " 6:50 pm"]), paused(first));
+    assert_eq!(stop(&[reached, first, " reset · Continuing automatically"]), None);
+    assert_eq!(stop(&[footer, continuing]), paused(footer.trim()), "only the footer remains");
+    let wrapped = "⚠ Usage limit reached · limit";
+    assert_eq!(stop(&[wrapped, "  resets", "  6:50pm", continuing]), paused(wrapped));
+    assert_eq!(stop(&[reached, footer, continuing, reset]), None);
+    assert_eq!(stop(&[reached, reset, footer, continuing]), None, "the footer outlasted its pause");
+    assert_eq!(stop(&[reset, reached, footer]), paused(reached), "a new pause");
+    assert_eq!(stop(&[&format!("  ⎿  {reached}"), &format!("> {footer}"), continuing]), None);
+    assert_eq!(stop(&["∷ Usage limit reached", "it said continue automatically at 6:50pm"]), None);
+    assert_eq!(stop(&[reached, &format!("the next line will be {reset}")]), paused(reached));
 }

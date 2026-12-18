@@ -1,0 +1,16 @@
+{
+  "tree": "2cdda6cb1c496a7d8713741b101d09fc4d9ed844+d1fba762150c532c",
+  "picker": "agy:6547fe85-cfda-4a14-889f-d175b9f58c8c:default",
+  "author": "codex:6d2419a8-7575-530f-a828-ab9661648e9e:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:690:25: replace match guard !self.state::<Heavy>(queue_id()).await?.holds(id) with false in App::run_held",
+        "why": "Suppresses the unqueued refusal in the rewritten run_held match arm while normal held runs still pass; survives unless a test unqueues an active held job and asserts the refusal.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 67
+}

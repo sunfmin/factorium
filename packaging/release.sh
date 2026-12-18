@@ -1,9 +1,9 @@
 #!/bin/sh
 # One version of factorium (docs/adr/0004): this repo builds it;
 # sunfmin/homebrew-tap's release workflow signs, notarizes and publishes it.
-# factorium.toml's cut step runs `packaging/release.sh cut $FACTORIUM_VERSION`
-# in a clone at the base's tip, then factorium tags what it left at HEAD and
-# `brew upgrade`s the formula.
+# factorium.toml's `[cut]` runs `cut` as its step, in a tree at the base's tip,
+# then `publish` as its `wait`, off the heavy queue; then factorium tags what
+# they left at HEAD and `brew upgrade`s the formula.
 #
 #   release.sh build <vX.Y.Z> <outdir>
 #                             build aarch64 and x86_64 at the version
@@ -22,18 +22,25 @@
 #                             skill's description>" when
 #                             skills/factorium/SKILL.md is here, refused when
 #                             that description does not begin "Use when".
-#   release.sh cut <vX.Y.Z>   set the version in Cargo.toml and commit it,
-#                             build, push the tag to origin, run the tap's
-#                             release.yml on it and wait for that run, bounded
-#                             (RELEASE_WAIT_LIMIT seconds from the cut's start,
-#                             default 1700), a failing read by `gh` asked
-#                             again until then. A run GitHub never gave a
-#                             runner is dispatched again on the same tag and
-#                             build until then; any other red run fails the
-#                             cut at once. Prints each red run's annotations,
-#                             and names the runs that got no runner when it
-#                             gives up; a cut that ends before its run does
-#                             cancels that run; publishes nothing from this host
+#   release.sh cut <vX.Y.Z>   set the version in Cargo.toml, commit it and
+#                             build: all of a cut that uses this host
+#   release.sh publish <vX.Y.Z>
+#                             push the tag on HEAD, what `cut` left, to
+#                             origin, run the tap's release.yml on it and wait
+#                             for that run, a failing read by `gh` asked
+#                             again. A run GitHub never gave a runner is
+#                             dispatched again on the same tag, until
+#                             RELEASE_WAIT_LIMIT seconds from publish's start
+#                             (default 3000); any other red run fails at once.
+#                             Past the limit a run without a runner is
+#                             cancelled, and publish fails; one that has a
+#                             runner is waited for until it ends, or until
+#                             `[cut]`'s limit ends publish. Prints each red
+#                             run's annotations, and names the runs that got
+#                             no runner when it gives up. It takes its tag
+#                             back as it ends, but on TERM leaves the tag and
+#                             the run that goes on; with no run yet, or a
+#                             red one, it takes the tag back then too
 #   release.sh dry            what the gate runs: build at the version
 #                             Cargo.toml says, check the formula, publish
 #                             nothing
@@ -58,7 +65,7 @@ TARGETS="aarch64-apple-darwin x86_64-apple-darwin"
 DIST=${DIST:-dist}
 
 usage() {
-    echo "usage: release.sh build <vX.Y.Z> <outdir> | cut <vX.Y.Z> | dry" >&2
+    echo "usage: release.sh build <vX.Y.Z> <outdir> | cut <vX.Y.Z> | publish <vX.Y.Z> | dry" >&2
     exit 2
 }
 
@@ -182,42 +189,65 @@ FORMULA
     ruby -c "$2/factorium.rb" >/dev/null
 }
 
-# push_tag <tag>: origin has <tag> on HEAD. factorium's own tag step tags
-# HEAD after the cut and fails on a tag origin already holds, so a tag this
-# cut pushed is taken away again when the cut ends, however it ends.
+# push_tag: origin has $tag on HEAD. factorium's own tag step tags HEAD after
+# the cut with a tag of its own making, so a tag pushed here is taken away again
+# when publish ends by itself, however it ends.
 push_tag() {
     head=$(git rev-parse HEAD)
     # An annotated tag's peeled line (^{}) comes after it: the last line is the commit.
-    there=$(git ls-remote origin "refs/tags/$1" "refs/tags/$1^{}" | tail -n1 | cut -f1)
+    there=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n1 | cut -f1)
     if [ -z "$there" ]; then
-        git push --quiet origin "$head:refs/tags/$1"
-        trap untag EXIT
+        trap terminated TERM
+        git push --quiet origin "$head:refs/tags/$tag"
+        trap give_back EXIT
     elif [ "$there" != "$head" ]; then
-        echo "release: origin's $1 is on $there, not HEAD ($head)" >&2
+        echo "release: origin's $tag is on $there, not HEAD ($head)" >&2
         exit 1
     fi
 }
 
-# untag: the cut's end, however it ends, once it pushed the tag. A run it
-# dispatched and did not see finish is cancelled first: without the tag it
-# could only fail.
+# What the tag on origin has: `none` (no run yet, or only red or cancelled
+# ones: nothing will publish it), one `asked` for that GitHub has not answered
+# (it may have made the run all the same), one that is `out`, or ended `green`.
+release=none
+
+# untag: takes the tag off origin, in one call: TERM leaves 2 s for it.
 untag() {
-    if [ -n "${dispatched:-}" ] && [ -z "${finished:-}" ]; then
-        [ -n "$run" ] || run=$(latest_run "$tag") || run=
+    gh api -X DELETE "repos/${REPO#https://github.com/}/git/refs/tags/$tag" >/dev/null ||
+        echo "release: could not take $tag off origin" >&2
+}
+
+# give_back: publish's end by itself, once it pushed the tag. A run still out,
+# or made by a dispatch that failed, is cancelled first: without the tag it
+# could only fail.
+give_back() {
+    if [ "$release" = asked ] || [ "$release" = out ]; then
+        release=none
+        [ -n "$run" ] || run=$(latest_run) || run=
         if [ -n "$run" ] && [ "$run" != "$before" ]; then
             echo "release: cancelling run $run of factorium $tag" >&2
             gh run cancel "$run" -R "$TAP" >&2 || true
         fi
     fi
-    git push --quiet origin ":refs/tags/$tag"
+    untag
 }
 
-# latest_run <tag>: the id of the newest run of the tap's release.yml on
-# factorium <tag>, or nothing.
+# terminated: TERM, 2 s before KILL, from [cut]'s limit or a daemon that stops.
+# With its run the tag stays, and factorium waits for the version; with none, it
+# would wait for nothing, so the tag goes. One only asked for counts as none:
+# 2 s do not hold a look for it.
+terminated() {
+    trap - EXIT
+    case "$release" in none | asked) untag ;; esac
+    exit 143
+}
+
+# latest_run: the id of the newest run of the tap's release.yml on
+# factorium $tag, or nothing.
 latest_run() {
     gh run list -R "$TAP" --workflow release.yml --event workflow_dispatch --limit 50 \
         --json databaseId,displayTitle \
-        --jq "[.[] | select(.displayTitle == \"factorium $1\") | .databaseId] | max // empty"
+        --jq "[.[] | select(.displayTitle == \"factorium $tag\") | .databaseId] | max // empty"
 }
 
 # run_jobs <run>: the run's jobs, a line each: its id, its runner's id (0: GitHub
@@ -238,12 +268,12 @@ annotations() {
     done
 }
 
-# never_started <jobs>: there are jobs, and none of them had a runner or ran a step.
-never_started() {
-    [ -n "$1" ] && ! echo "$1" | grep -qv ' 0 0$'
+# had_runner <jobs>: one of them had a runner, or ran a step.
+had_runner() {
+    printf '%s' "$1" | grep -qv ' 0 0$'
 }
 
-# in_time: the cut's limit is not up.
+# in_time: the limit on waiting for a runner is not up.
 in_time() {
     [ $(($(date +%s) - started)) -lt "$limit" ]
 }
@@ -251,13 +281,14 @@ in_time() {
 # dispatch: runs the tap's release.yml on $tag; $run is its run, the newest
 # that is not $before.
 dispatch() {
+    release=asked run=''
     gh workflow run release.yml -R "$TAP" -f repo=factorium -f "tag=$tag" || {
         echo "release: could not dispatch release.yml on factorium $tag$lost" >&2
         exit 1
     }
-    dispatched=1 finished='' run=''
+    release=out
     while :; do
-        found=$(latest_run "$tag") || found=
+        found=$(latest_run) || found=
         [ -n "$found" ] && [ "$found" != "$before" ] && run=$found && break
         in_time || {
             echo "release: no release.yml run of factorium $tag in $TAP after ${limit}s$lost" >&2
@@ -282,51 +313,57 @@ dry)
     echo "release: dry ok (factorium $(cargo_version), universal, $DIST)"
     exit 0
     ;;
-cut) [ $# -eq 2 ] || usage ;;
+cut | publish) [ $# -eq 2 ] || usage ;;
 *) usage ;;
 esac
 check_tag "$2"
 tag=$2
 version=${tag#v}
-started=$(date +%s)
-# Inside factorium.toml's [cut] limit and the heavy queue's hold bound, both
-# 1800s. It holds the build (at most 162s of 48 cuts, 2026-12), one run GitHub
-# gives no runner (at most 1024s of 5) and a green one (413s at the median of
-# 46), not two lost: docs/adr/0004 says why it is not raised.
-limit=${RELEASE_WAIT_LIMIT:-1700}
-# What a cut that gives up adds to its reason: the runs that got no runner.
-lost=
 
-# The version, in Cargo.toml and Cargo.lock, committed: the tag goes on it,
-# and the tap's build at the tag reads it there.
-sed -i.bak "s/^version = \".*\"\$/version = \"$version\"/" Cargo.toml
-rm Cargo.toml.bak
-cargo update --quiet --workspace
-if ! git diff --quiet; then
-    git commit --quiet -am "factorium $version"
+if [ "$1" = cut ]; then
+    # The version, in Cargo.toml and Cargo.lock, committed: the tag goes on it,
+    # and the tap's build at the tag reads it there.
+    sed -i.bak "s/^version = \".*\"\$/version = \"$version\"/" Cargo.toml
+    rm Cargo.toml.bak
+    cargo update --quiet --workspace
+    if ! git diff --quiet; then
+        git commit --quiet -am "factorium $version"
+    fi
+    # Built here first: a tag goes out only on a commit that builds at its version.
+    build "$version" "$DIST"
+    echo "release: factorium $tag is committed and built"
+    exit 0
 fi
 
-# Built here first: a tag goes out only on a commit that builds at its version.
-build "$version" "$DIST"
-before=$(latest_run "$tag")
-push_tag "$tag"
-# A failing read by `gh` (GitHub answers HTTP 500 at times) is asked again until
-# the limit: the run it asks about goes on regardless.
+started=$(date +%s)
+# How long publish waits for a runner. GitHub fails a run it gives none after
+# 900s (at most 1041s from dispatch to its end, but for two of 42, 1063s and
+# 1271s, 2026-12), and gave one after at most 605s: this holds two lost runs and
+# the third's wait. A run that has its runner is not held to it (at most 780s
+# more, its mirror among them): [cut]'s limit in factorium.toml leaves 1500s.
+limit=${RELEASE_WAIT_LIMIT:-3000}
+# What a wait that gives up adds to its reason: the runs that got no runner.
+lost=
+
+before=$(latest_run)
+push_tag
+# A failing read by `gh` (GitHub answers HTTP 500 at times) is asked again: the
+# run it asks about goes on regardless.
 dispatch
 while :; do
     state=$(gh run view "$run" -R "$TAP" --json status,conclusion --jq '.status + " " + .conclusion') ||
         state="unknown (gh run view failed)"
     case "$state" in
-    "completed success") finished=1 && break ;;
+    "completed success") release=green && break ;;
     completed*)
-        finished=1
+        release=none
         until jobs=$(run_jobs "$run"); do
             in_time || break
             sleep 5
         done
         annotations "$jobs" >&2
         # Only a failure: a run cancelled in the queue was stopped by someone.
-        if [ "$state" = "completed failure" ] && never_started "$jobs"; then
+        if [ "$state" = "completed failure" ] && [ -n "$jobs" ] && ! had_runner "$jobs"; then
             lost="${lost:-; GitHub gave no runner to run} $run"
             if in_time; then
                 echo "release: run $run of factorium $tag got no runner: dispatching it again" >&2
@@ -340,10 +377,12 @@ while :; do
         exit 1
         ;;
     esac
-    in_time || {
+    # Past the limit only a run known to have no runner is given up: one being
+    # built is near its end, and a try anew would queue again.
+    if ! in_time && jobs=$(run_jobs "$run") && ! had_runner "$jobs"; then
         echo "release: run $run of factorium $tag still '$state' after ${limit}s: gh run view $run -R $TAP$lost" >&2
         exit 1
-    }
+    fi
     sleep 15
 done
 echo "release: factorium $tag is published ($(($(date +%s) - started))s)"

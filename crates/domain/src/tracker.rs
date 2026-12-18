@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::checkout::{Add, Checkout, CheckoutEvent};
 use crate::heavy::{HeavyEvent, LEARNS_FROM, Loads, Outcome, Used};
-use crate::issue::{Filed, IssueEvent, IssueRef, Standing, Status as IssueStatus};
+use crate::issue::{Filed, IssueEvent, IssueRef, Standing, Status as IssueStatus, starts_ahead};
 
 use crate::worker::{self, Status as WorkerStatus, WorkerEvent};
 
@@ -45,8 +45,8 @@ pub struct IssueRow {
     /// The owner's urgent mark.
     #[serde(default)]
     pub urgent: bool,
-    /// It starts ahead of the ordinary ones, behind the urgent: a promotion's
-    /// mutants issue (`crate::mutants::ahead`).
+    /// It starts ahead of the ordinary ones, behind the urgent
+    /// ([`crate::issue::starts_ahead`]).
     #[serde(default)]
     pub ahead: bool,
     /// The issue it was filed from ([`Filed`]), if one.
@@ -312,9 +312,9 @@ impl Projection for Tracker {
                 let event: IssueEvent = decode(e)?;
                 let mut standing = event.standing();
                 let mut ops = match event {
-                    IssueEvent::IssueOpened { checkout, number, title, body, urgent, tasks, filed, .. } => {
+                    IssueEvent::IssueOpened { checkout, number, title, body, urgent, ahead, tasks, filed, .. } => {
                         let (standing, holder) = (standing.take().unwrap_or_default(), Holder::of(None));
-                        let (ahead, ready_at) = (crate::mutants::ahead(&tasks), e.meta.now.0);
+                        let (ahead, ready_at) = (starts_ahead(ahead, &tasks), e.meta.now.0);
                         let (from, overrules) = match filed {
                             Some(f) => (Some(f.from), f.overrules),
                             None => Filed::read(&title, &body),
@@ -410,6 +410,7 @@ impl Projection for Tracker {
                     | HeavyEvent::HeavyMarked { .. }
                     | HeavyEvent::HeavyHalted(_)
                     | HeavyEvent::HeavyDown(_)
+                    | HeavyEvent::HeavySwap(_)
                     | HeavyEvent::HeavyReleasing { .. } => Vec::new(),
                 }
             }

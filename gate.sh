@@ -22,11 +22,13 @@ export PATH
 # afterwards so no concurrent compile perturbs its CPU/wall measurement.
 . ./run-tmp.sh
 
-# Check the code, then build the stand-in once for the contract cases.
+# Check the code, then build the stand-in once for the contract cases, and
+# the tests, which truefit lists under a time limit a compile would spend.
 # truefit checks those cases and the promises against the test list.
 (
     ./checks.sh
     cargo build --quiet -p factorium --example standin
+    cargo test --workspace --no-run --quiet
     truefit_said=$(truefit --version 2>&1) || truefit_said="no truefit: $truefit_said"
     truefit_has=$(printf '%s\n' "$truefit_said" | sed -n 's/^truefit \([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p')
     if [ "$(printf '%s\n' 0.1.44 "$truefit_has" | sort -t. -k1,1n -k2,2n -k3,3n | sed -n 1p)" != 0.1.44 ]; then

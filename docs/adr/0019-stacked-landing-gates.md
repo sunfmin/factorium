@@ -45,7 +45,7 @@ a function's arguments the other still called, did not compile merged.
   are amended into its merge. Merges stacked on one that was amended and
   pushed are stacked again on what was pushed.
 - The stack is kept in the store, so doctor shows it; the daemon lets it
-  go as it starts: its gates ran in the process it replaces.
+  go as it starts, unless none ran in the process it replaces.
 
 ## Consequences
 

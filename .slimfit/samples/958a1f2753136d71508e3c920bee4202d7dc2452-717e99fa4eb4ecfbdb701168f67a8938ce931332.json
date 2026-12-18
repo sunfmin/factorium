@@ -1,0 +1,49 @@
+{
+  "tip": "958a1f2753136d71508e3c920bee4202d7dc2452",
+  "from": "717e99fa4eb4ecfbdb701168f67a8938ce931332",
+  "pool": 95,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/shell.rs:394:5: replace spawn_piped -> Result<Pipes, String> with Ok(Default::default())",
+        "outcome": "unviable",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/notice.rs:207:9: replace Key::original -> Option<Key> with Some(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/notice/briefing.rs:45:9: replace Briefing::items -> impl Iterator<Item =(&str, Option<&str>)> with ::std::iter::once((\"\", Some(\"\")))",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/settings.rs:147:34: delete ! in Text::checked",
+        "outcome": "killed",
+        "at": "7:34"
+      },
+      {
+        "name": "crates/factorium/src/notices.rs:74:9: replace App::moontractor_receipt -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/notice/briefing.rs:61:24: delete ! in Briefing::valid",
+        "outcome": "killed",
+        "at": "6:24"
+      },
+      {
+        "name": "crates/host/src/shell.rs:338:9: replace <impl Programs for System>::run_with_input -> Option<Said> with Some(Default::default())",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/notice/briefing.rs:53:9: replace Briefing::uncovered -> impl Iterator<Item =&str> with ::std::iter::once(\"xyzzy\")",
+        "outcome": "killed",
+        "at": "2:9"
+      }
+    ]
+  }
+}

@@ -179,6 +179,9 @@ pub struct Entry {
     /// every process the step started, wherever it moved, so ending the
     /// entry from another process ends them all.
     pub session: Option<u32>,
+    /// When that session's leader started, as [`Runs::began`] notes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_began: Option<i64>,
     /// A worker's hold given back while its own commands still ran inside
     /// it: it ends when the last of them ends, and covers no new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -422,6 +425,10 @@ pub struct Queue {
     /// entry asking for one is passed over until it is up again.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub down: BTreeMap<String, Down>,
+    /// The version the daemon drains to swap to, while that holds landings
+    /// ([`crate::daemon::HeldSwap::holds_landings`]): a landing's gate is passed over until it swapped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swap: Option<String>,
 }
 
 /// A named resource down: its probe failed (`settings --resource --probe`).
@@ -644,6 +651,11 @@ impl Queue {
         e.started_at.is_none().then(|| e.asks().into_iter().find_map(down)).flatten()
     }
 
+    /// The version whose swap the waiting `e` waits for, if it does: a landing's gate, while the daemon drains.
+    pub fn swap_for(&self, e: &Entry) -> Option<&str> {
+        self.swap.as_deref().filter(|_| e.started_at.is_none() && e.ask.asker.lands())
+    }
+
     /// The waiting entries that need the named resource `name` at `now`: those asking for it, but
     /// one outside its window. A down one is repaired only for them.
     pub fn asking(&self, name: &str, now: i64) -> impl Iterator<Item = &Entry> {
@@ -671,9 +683,14 @@ impl Queue {
         }
     }
 
+    /// Whether each named resource of `slots` is up with a slot free.
+    pub fn free(&self, slots: &BTreeMap<String, u64>) -> bool {
+        slots.iter().all(|(name, n)| !self.down.contains_key(name) && (self.holders(name).count() as u64) < *n)
+    }
+
     /// Why the waiting `e` is passed over in every queue at `now`, if it
-    /// is: it waits under replaced rules (factorium#241), for a full
-    /// resource, or for its window. Urgent issues pass none over
+    /// is: it waits under replaced rules (factorium#241), for the daemon's
+    /// swap, for a down or full resource, or for its window. Urgent issues pass none over
     /// (ADR 0015, 2026-11-27): the line puts their entries first, and with none
     /// of them waiting the rest start by the ordinary order and room.
     fn passed_over(&self, e: &Entry, now: i64) -> Option<Holds> {
@@ -682,6 +699,9 @@ impl Queue {
                 Held::Stale,
                 format!("it asks under the rules of {}, which {} replaced", e.ask.rules, self.rules),
             ));
+        }
+        if let Some(to) = self.swap_for(e) {
+            return Some((Held::Swap, format!("waits for the daemon's swap to factorium {to}")));
         }
         if let Some((name, d)) = self.down_for(e) {
             return Some((Held::Down, format!("waits for {name}, which is down: {}", d.why)));
@@ -701,13 +721,21 @@ impl Queue {
             .min_by_key(|e| (e.queued_at, e.ask.id))
     }
 
-    /// Each resource declared to it (`slots`), [`HOST`], and each other an
-    /// entry asks for: its rule, its holders and those waiting for it at
-    /// `now`, in the order they start by `order`, each with why it is not
-    /// next; then those passed over, oldest first, and why.
-    pub fn resources(&self, now: i64, order: queue::Order) -> Vec<Resource> {
+    /// Each resource the host's settings now declare (`declared`), [`HOST`],
+    /// and each other an entry asks for: its rule, its holders and those
+    /// waiting for it at `now`, in the order they start by `order`, each with
+    /// why it is not next; then those passed over, oldest first, and why. A
+    /// declared one's rule is the declaration's, not the queue's copy (`slots`),
+    /// which an ask carries: read from the copy, one declared since the last
+    /// ask was missing from `doctor` for minutes on 2026-12-17 though `settings --resource` answered it.
+    pub fn resources(
+        &self,
+        now: i64,
+        order: queue::Order,
+        declared: &BTreeMap<String, crate::settings::Resource>,
+    ) -> Vec<Resource> {
         let mut names: Vec<&str> = self.entries.iter().flat_map(Entry::asks).collect();
-        names.extend(self.slots.keys().map(String::as_str).chain([HOST]));
+        names.extend(declared.keys().map(String::as_str).chain([HOST]));
         names.sort();
         names.dedup();
         // The lines as they stand once a slot is free: waiting for a full one's holders is waiting in its line.
@@ -730,7 +758,8 @@ impl Queue {
                 over.iter().map(|e| Holding { why: self.passed_over(e, now).map(|(_, why)| why), ..Holding::from(*e) }),
             );
             let holders = self.holders(name).map(Holding::from).collect();
-            Resource { name: name.into(), rule: self.rule(name), holders, waiting }
+            let rule = declared.get(name).map_or_else(|| self.rule(name), |d| Rule::Slots(d.slots));
+            Resource { name: name.into(), rule, holders, waiting }
         };
         names.into_iter().map(resource).collect()
     }
@@ -891,9 +920,13 @@ impl Queue {
     /// command not urgent holding what an urgent entry waits for with no
     /// room for it by the host's reading `at`, taken as [`Queue::may_start`]
     /// takes it, while urgent issues halt the queue; held past `bound`; or
-    /// one that `yields` with anything else asking for the host.
+    /// one that `yields` with anything else asking for the host, or waiting
+    /// for a named resource it holds.
     pub fn ends(&self, id: Uuid, now: i64, bound: i64, yields: bool, at: &Reading) -> Option<Ends> {
         let room = self.room(at);
+        let held = self.entry(id).map(Entry::asks).unwrap_or_default();
+        let waits = |e: &Entry| e.started_at.is_none() && !e.outside(now);
+        let wants = |e: &Entry| waits(e) && held.iter().any(|r| e.asks_for(r) && self.full(e, r));
         if !self.holds(id) {
             Some(Ends::Unqueued)
         } else if self.running().any(|e| e.ask.id == id && self.halted(e, &room)) {
@@ -901,7 +934,8 @@ impl Queue {
         } else if self.overheld(id, now, bound) {
             Some(Ends::Held)
         } else {
-            (yields && self.entries.iter().any(|e| e.ask.id != id && e.asks_for(HOST))).then_some(Ends::GaveWay)
+            (yields && self.entries.iter().any(|e| e.ask.id != id && (e.asks_for(HOST) || wants(e))))
+                .then_some(Ends::GaveWay)
         }
     }
 }
@@ -991,7 +1025,7 @@ fn behind(next: &Entry, e: &Entry, now: i64, order: queue::Order) -> String {
 
 /// `ms` as the owner reads a hold: `5 min`, `90 s`, `2 h 40 min`.
 fn span(ms: i64) -> String {
-    let min = ms / 60_000;
+    let min = crate::when::minutes(ms);
     match (min, min / 60, min % 60) {
         (0, _, _) => format!("{} s", ms / 1000),
         (m, 0, _) => format!("{m} min"),
@@ -1091,6 +1125,8 @@ pub enum HeavyEvent {
     HeavyHalted(Halt),
     /// The named resources down now, as the tick's probes found them: none, all are up.
     HeavyDown(Downs),
+    /// The version the daemon drains to swap to, holding landings, or none, as it changed.
+    HeavySwap(Option<String>),
     /// A waiting entry's issue was marked urgent, or no longer, since it was queued.
     HeavyMarked { id: Uuid, urgent: bool },
 }
@@ -1153,10 +1189,13 @@ impl Aggregate for Heavy {
                 }
             }
             HeavyEvent::HeavyReleasing { id, gone } => s.change(id, |e| e.releasing = Some(Releasing { gone })),
-            HeavyEvent::HeavyRuns(Runs { id, session }) => s.change(id, |e| e.session = Some(session)),
+            HeavyEvent::HeavyRuns(Runs { id, session, began }) => {
+                s.change(id, |e| (e.session, e.session_began) = (Some(session), began));
+            }
             HeavyEvent::HeavyRules(Rules { version }) => s.rules = version,
             HeavyEvent::HeavyHalted(Halt { by, workers }) => (s.halt, s.halt_for) = (by, workers),
             HeavyEvent::HeavyDown(Downs { down }) => s.down = down,
+            HeavyEvent::HeavySwap(to) => s.swap = to,
             HeavyEvent::HeavyMarked { id, urgent } => s.change(id, |e| e.ask.urgent = urgent),
             // Recorded only of one that waits.
             HeavyEvent::HeavyHeld { id, at, kind, why } => s.change(id, |e| e.held.push(HeldFrom { at, kind, why })),
@@ -1378,6 +1417,10 @@ command!(EndHeavy, "heavy.end", Heavy, End, |_p| queue_id(), |s, p, now| {
 pub struct Runs {
     pub id: Uuid,
     pub session: u32,
+    /// When the session's leader started, seconds since the epoch: with it, the session is told
+    /// from a later one of the same number. None: it had ended before it was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began: Option<i64>,
 }
 
 command!(NoteRun, "heavy.runs", Heavy, Runs, |_p| queue_id(), |s, p, _now| {
@@ -1406,6 +1449,11 @@ pub struct Downs {
 
 command!(NoteDown, "heavy.down", Heavy, Downs, |_p| queue_id(), |s, p, _now| {
     crate::only(s.down != p.down, HeavyEvent::HeavyDown(p.clone()))
+});
+
+// The version whose swap landings' gates wait for, or `None`: the daemon drains for none, or a cut holds it.
+command!(NoteSwapDrain, "heavy.swap", Heavy, Option<String>, |_p| queue_id(), |s, p, _now| {
+    crate::only(s.swap != *p, HeavyEvent::HeavySwap(p.clone()))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

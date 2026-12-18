@@ -47,7 +47,7 @@ fn starts(q: &Queue, id: Uuid, now: i64) -> Result<(), String> {
 
 /// Why each waiting for resource `name` at `now` is not next, in the order they start.
 fn whys(q: &Queue, name: &str, now: i64) -> Vec<Option<String>> {
-    let r = q.resources(now, ORDER).into_iter().find(|r| r.name == name).unwrap();
+    let r = q.resources(now, ORDER, &Default::default()).into_iter().find(|r| r.name == name).unwrap();
     r.waiting.into_iter().map(|h| h.why).collect()
 }
 
@@ -61,7 +61,7 @@ fn a_five_minute_hold_asked_after_a_160_minute_one_goes_first() {
     let command = on(entry(3, 2 * MIN), &["FMGG"]);
     let q = Queue { entries: vec![long.clone(), command.clone()], ..Queue::default() };
     assert_eq!(starts(&q, command.ask.id, 3 * MIN), Ok(()));
-    let shown = &q.resources(3 * MIN, ORDER)[0];
+    let shown = &q.resources(3 * MIN, ORDER, &Default::default())[0];
     assert_eq!(shown.waiting.iter().map(|h| h.entry).collect::<Vec<_>>(), [command.ask.id, long.ask.id]);
     assert_eq!(shown.waiting[1].why.as_deref(), Some("behind `3`, a 30 min hold (the default)"));
     assert_eq!((shown.waiting[1].declared, shown.waiting[0].why.clone()), (Some(160 * MIN), None));
@@ -99,7 +99,7 @@ fn a_hold_with_a_window_starts_inside_it_only_and_joins_the_line_as_it_opens() {
     let q = Queue { entries: vec![night.clone()], ..Queue::default() };
     let (noon_utc, opens, closes) = (12 * 60 * MIN, 13 * 60 * MIN, 22 * 60 * MIN);
     assert_eq!(starts(&q, night.ask.id, noon_utc).unwrap_err(), "waits for its window from 22:00");
-    let shown = &q.resources(noon_utc, ORDER)[0];
+    let shown = &q.resources(noon_utc, ORDER, &Default::default())[0];
     assert_eq!(shown.waiting[0].why.as_deref(), Some("waits for its window from 22:00"));
     assert_eq!(shown.waiting[0].window.as_deref(), Some("22:00-07:00"));
     assert_eq!(starts(&q, night.ask.id, opens), Ok(()), "inside, at its opening");

@@ -1,0 +1,39 @@
+{
+  "tip": "fbe63e80e52b48dcbb5dc1e1dbf623cda191f091",
+  "from": "ed036f12762a5fe478d173f91f0a2a8d43f9a049",
+  "pool": 6,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/idle.rs:90:9: replace App::idle_ran -> Answer<Value> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:90:9: replace App::idle_ran -> Answer<Value> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:90:9: replace App::idle_ran -> Answer<Value> with Answer::from(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:110:16: delete ! in App::idle_ran",
+        "outcome": "killed",
+        "at": "22:16"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:90:9: replace App::idle_ran -> Answer<Value> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:110:26: delete ! in App::idle_ran",
+        "outcome": "killed",
+        "at": "22:26"
+      }
+    ]
+  }
+}

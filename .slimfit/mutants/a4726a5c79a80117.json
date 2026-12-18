@@ -1,0 +1,16 @@
+{
+  "tree": "11da03bbfe563f199f093dc761ab4d37cd2efcdc+d1fba762150c532c",
+  "picker": "codex:01a2838d-665a-7053-9370-554652485efd:default",
+  "author": "claude-code:3b3c6850-a30b-57fa-b710-0b9ecf0a8719:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/fetch.rs:131:72: replace || with && in App::close_recorded",
+        "why": "Both new scenarios put the awaited tip on origin’s base, leaving a record added on a divergent base untested as a reason to keep the issue open.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 53
+}

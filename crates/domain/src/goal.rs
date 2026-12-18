@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::issue::{Across, IssueRef};
 use crate::settings::{Setting, Settings, Time};
 use crate::watch::{Found, Watch};
+use crate::when::minutes;
 use crate::{command, id, no};
 
 /// The one stream of the host's goals: an issue is of one of them or none,
@@ -391,8 +392,8 @@ impl std::fmt::Display for Cause {
             Cause::Long { ms, longest, landings } => write!(
                 f,
                 "under way {} min, longer than any of its checkout's last {landings} landings took ({} min at most)",
-                ms / 60_000,
-                longest / 60_000
+                minutes(*ms),
+                minutes(*longest)
             ),
         }
     }

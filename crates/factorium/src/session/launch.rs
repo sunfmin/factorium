@@ -10,12 +10,14 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use factorium_domain::fits::FITS;
 use factorium_domain::issue::{Author, On};
 use factorium_domain::kit::{Ask, Choice, Kit, Kits, Picked, kit_id};
 use factorium_domain::outbox::Sender;
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker::{NoteRoleTold, RoleRead, Route, TellRole, Workers};
 use factorium_harness::{Call, Harness, Kept, RULES, Start};
+use factorium_host::TMPDIR;
 use factum::{Uuid, Value};
 use serde_json::json;
 
@@ -32,7 +34,8 @@ const WORKER_ENV: &str = "FACTORIUM_WORKER";
 const WATCH_ENV: &str = "FACTORIUM_WATCH";
 /// The title of the watch's terminal; a worker's is `<checkout>#<n>`.
 pub(crate) const WATCH_TITLE: &str = "factorium watch";
-/// The rules every worker is given, beside the repo's own.
+/// The rules every worker is given, beside the repo's own, but for the
+/// steps it runs before it hands in ([`worker_rules`]).
 const WORKER_RULES: &str = include_str!("worker_rules.md");
 /// The rules the watch is given; its brief too.
 const WATCH_RULES: &str = include_str!("watch_rules.md");
@@ -100,14 +103,18 @@ impl Caller {
     /// Refuses the top command `command` (`worker`, `issue`, …), its
     /// subcommand `sub` (`show`, or "" for none), if it may not run it: a
     /// worker runs only `worker`, the tracker's and the checkouts' reads
-    /// ([`LIST_READS`]) and the host's ([`HOST_READS`]), and only the watch `watch`.
-    pub fn may_run(&self, command: &str, sub: &str) -> Answer<()> {
+    /// ([`LIST_READS`]), the host's ([`HOST_READS`]) and `settings` that sets
+    /// nothing, and only the watch `watch`. `sets`: `settings` is given more
+    /// than a setting's name; of any other command it says nothing.
+    pub fn may_run(&self, command: &str, sub: &str, sets: bool) -> Answer<()> {
         match (command, self) {
             ("worker" | "guard", _) => Ok(()),
             // A gate run under a worker carries its environment: a read of the
             // tracker answers it as it answers the landing's gate, which carries none.
             (top, Caller::Worker(_)) if LIST_READS.contains(&(top, sub)) => Ok(()),
             (read, Caller::Worker(_)) if HOST_READS.contains(&read) => Ok(()),
+            // A tool run in a worker reads a setting (docs/adr/0026).
+            ("settings", Caller::Worker(_)) if !sets => Ok(()),
             // The watch lives under the daemon: stopping it ends the watch too.
             ("stop", Caller::Worker(_) | Caller::Watch) => Err(Refusal::new(
                 "guarded",
@@ -117,13 +124,15 @@ impl Caller {
             (_, Caller::Worker(_)) => Err(Refusal::new(
                 "guarded",
                 format!(
-                    "a worker runs only `factorium worker …`, the reads of the tracker and the checkouts ({}), the host's ({}) \
+                    "a worker runs only `factorium worker …`, the reads of the tracker and the checkouts ({}), the host's ({}), \
+                     the settings (`settings`, `settings <name>`, with no value and no flag) \
                      and any command's help (`factorium help <command>`, `factorium <command> --help`); \
                      a worker writes only its own issue, through `factorium worker …`",
                     LIST_READS.map(|(c, s)| format!("`{c} {s}`")).join(", "),
                     HOST_READS.map(|s| format!("`{s}`")).join(", "),
                 ),
             )),
+            ("moontractor", Caller::Watch) => Err(Refusal::new("guarded", "only the owner runs moontractor")),
             ("watch", Caller::Owner) => Err(Refusal::new("guarded", "only the watch runs `factorium watch …`")),
             _ => Ok(()),
         }
@@ -173,7 +182,10 @@ impl Caller {
                 Some("factorium") => {
                     let args: Vec<&str> = words.collect();
                     if !asks_help(&args) {
-                        self.may_run(args.first().copied().unwrap_or(""), args.get(1).copied().unwrap_or(""))?;
+                        let (top, rest) = args.split_first().map_or(("", &[][..]), |(top, rest)| (*top, rest));
+                        let given: Vec<&str> = past_redirections(rest.iter().copied()).collect();
+                        let sets = given.len() > 1 || given.iter().any(|w| w.starts_with('-'));
+                        self.may_run(top, rest.first().copied().unwrap_or(""), sets)?;
                     }
                 }
                 Some("git") if matches!(self, Caller::Worker(_)) => {
@@ -236,17 +248,21 @@ fn asks_help(args: &[&str]) -> bool {
     args.first() == Some(&"help") || args.iter().take_while(|w| **w != "--").any(|w| ["-h", "--help"].contains(w))
 }
 
+/// `args` without redirections, each one's file in its word or the next.
+fn past_redirections<'a>(args: impl Iterator<Item = &'a str>) -> impl Iterator<Item = &'a str> {
+    let mut file_next = false;
+    args.filter(move |w| {
+        let to = w.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(['>', '<']);
+        let file = std::mem::replace(&mut file_next, to.is_some_and(|to| to.trim_start_matches('>').is_empty()));
+        !file && to.is_none()
+    })
+}
+
 /// Whether a `pkill` or `pgrep` given `args` picks processes by more than
 /// numbers: it has a pattern, takes all but what it names (`-v`), or is not
 /// bound to a parent (`-P`), a group (`-g`) or a pidfile (`-F`).
 fn by_pattern<'a>(args: impl Iterator<Item = &'a str>) -> bool {
-    // Past redirections, each one's file in its word or the next.
-    let mut file_next = false;
-    let mut args = args.filter(|w| {
-        let to = w.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(['>', '<']);
-        let file = std::mem::replace(&mut file_next, to.is_some_and(|to| to.trim_start_matches('>').is_empty()));
-        !file && to.is_none()
-    });
+    let mut args = past_redirections(args);
     let mut bound = false;
     while let Some(w) = args.next() {
         let Some(options) = w.strip_prefix('-') else { return true };
@@ -449,13 +465,15 @@ impl App {
                     Some(_) => self.data().issue_role(name),
                 };
                 role_read = role_dir(&dir, role.map(Path::new)).map_err(io)?;
+                let tmp = self.data().worker_tmp(name);
+                std::fs::create_dir_all(&tmp).map_err(io)?;
                 (
                     dir,
                     worktree.to_path_buf(),
                     path,
                     title.to_string(),
                     format!("factorium:{checkout}"),
-                    vec![(WORKER_ENV, id.to_string())],
+                    vec![(WORKER_ENV, id.to_string()), (TMPDIR, tmp.to_string_lossy().into_owned())],
                 )
             }
             Role::Watch => {
@@ -572,6 +590,8 @@ impl App {
         for kept in &launched.kept {
             keep(kept).map_err(io)?;
         }
+        #[cfg(target_os = "macos")]
+        pick.harness.prepare_keychain(start.user_home, start.home.path()).map_err(io)?;
         let terminal = self.host.backend(backend).open(at, title, &launched.line, group).map_err(fail("backend"))?;
         Ok((terminal, launched.typed))
     }
@@ -640,7 +660,7 @@ fn role_dir(dir: &Path, role: Option<&Path>) -> std::io::Result<Option<RoleRead>
     let skills = dir.join(factorium_harness::SKILLS);
     let Some(role) = role else {
         std::fs::create_dir_all(&skills)?;
-        return std::fs::write(dir.join(RULES), WORKER_RULES).map(|()| None);
+        return std::fs::write(dir.join(RULES), worker_rules()).map(|()| None);
     };
     std::fs::create_dir_all(skills.parent().expect("a parent"))?;
     let _ = std::fs::remove_file(&skills).or_else(|_| std::fs::remove_dir_all(&skills));
@@ -652,11 +672,22 @@ fn role_dir(dir: &Path, role: Option<&Path>) -> std::io::Result<Option<RoleRead>
     read_role(role).map(Some)
 }
 
+/// The example, in a worker's rules and its brief, of a gate's cheap steps
+/// to run before it hands in: factorium's own, the fits' by their calls.
+pub(crate) fn cheap_steps() -> String {
+    let fits = FITS.iter().filter(|f| f.before_done).map(|f| format!(", `{}`", f.call));
+    format!("for factorium `./lines.sh`, fmt, clippy{}", fits.collect::<String>())
+}
+
+fn worker_rules() -> String {
+    WORKER_RULES.replace("{cheap_steps}", &cheap_steps())
+}
+
 /// Writes the rules of a worker's session in `dir`: the worker's, then
 /// `role`'s own, as they are now.
 fn write_role_rules(dir: &Path, role: &Path) -> std::io::Result<()> {
     let own = std::fs::read_to_string(role.join(RULES)).unwrap_or_default();
-    std::fs::write(dir.join(RULES), format!("{WORKER_RULES}\n# Your role ({})\n\n{own}", role.display()))
+    std::fs::write(dir.join(RULES), format!("{}\n# Your role ({})\n\n{own}", worker_rules(), role.display()))
 }
 
 /// What role directory `role` holds now: a hash of its rules and of every

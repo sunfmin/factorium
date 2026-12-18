@@ -190,6 +190,34 @@ fn checks_refuse_tests_in_any_crates_source_but_allow_its_tests_directory() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// truefit holds its listing of the tests to a time limit, which compiling
+/// them would spend.
+#[test]
+fn the_gate_builds_the_tests_before_truefit_lists_them_and_is_red_where_they_do_not_compile() {
+    let (dir, stubs) = repo();
+    std::fs::write(
+        stubs.join("cargo"),
+        r#"#!/bin/sh
+case "$*" in "test --workspace --no-run"*) ;; *) exit 0 ;; esac
+echo "tests built" >> truefit.calls
+[ "$RESULT" = 0 ] || echo "error[E0425]: cannot find value" >&2
+exit "$RESULT"
+"#,
+    )
+    .unwrap();
+    sh(&dir, &stubs, "RESULT=0 ./gate.sh");
+    let calls = std::fs::read_to_string(dir.join("truefit.calls")).unwrap();
+    assert_eq!(calls.lines().filter(|call| *call != "--version").collect::<Vec<_>>(), ["tests built", "check"]);
+
+    std::fs::remove_file(dir.join("truefit.calls")).unwrap();
+    let out = sh(&dir, &stubs, "RESULT=101 ./gate.sh; test $? -eq 101");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("error[E0425]: cannot find value"), "{said}");
+    let calls = std::fs::read_to_string(dir.join("truefit.calls")).unwrap();
+    assert!(!calls.lines().any(|call| call == "check"), "{calls}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_crate_over_its_target_leaves_the_gate_green_and_shows_by_how_much() {
     let (dir, stubs) = repo();

@@ -641,3 +641,89 @@ async fn a_waiting_worker_s_done_is_refused_and_the_watch_s_next_look_rounds_it(
     w.tick().await;
     assert_eq!(w.app.watch_next().await.unwrap()["episodes"], json!({}));
 }
+
+/// An episode follows its finding's word: quiet, it starts no round; loud, it is due one at the
+/// next look; hushed before that round could start, it is due none.
+#[test]
+fn an_episode_whose_finding_turns_loud_is_due_its_round_at_the_next_look() {
+    use factorium_domain::watch::{Found, Look, LookNow, Watch, Watches};
+    use factum::{Aggregate, By, Command, Instant};
+    let look = |s: &mut Watch, at: i64, quiet: bool, ready: bool| {
+        let found = Found { quiet, ..Found::new("daemon:swap-held:2".into(), "held".into(), "wait") };
+        let p = Look { found: vec![found], bound: 1_000, again: 0, rounds_max: 3, ready, running: Default::default() };
+        let events = LookNow::decide(s, &p, &By::Principal("test".into()), Instant(at)).unwrap().events;
+        events.into_iter().for_each(|e| Watches::evolve(s, e));
+        s.round.as_ref().map(|r| r.n)
+    };
+    let mut s = Watch::default();
+    assert_eq!([look(&mut s, 1, true, true), look(&mut s, 2, true, true)], [None, None], "quiet");
+    assert_eq!(look(&mut s, 3, false, true), None, "loud from this look on");
+    let mut hushed = s.clone();
+    assert_eq!(look(&mut s, 4, false, true), Some(1));
+    assert_eq!([look(&mut hushed, 4, true, false), look(&mut hushed, 5, true, true)], [None, None], "hushed");
+}
+
+/// Seen 2026-12-18: after a reboot the watch's terminal came back at a shell,
+/// no harness in it, and no look started it again: no round ran for hours.
+#[tokio::test]
+async fn a_watch_whose_harness_fell_back_to_its_shell_is_started_again_and_takes_its_round() {
+    let w = World::new();
+    escalated(&w).await;
+    w.advance(5);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 1);
+    let first = watch_terminal(&w);
+    w.set_screen(&first, &[crate::fixture::SHELL]);
+    w.advance(5);
+    let t = w.tick().await.watch.unwrap();
+    let second = t["watch"].as_str().unwrap().to_string();
+    assert_ne!(second, first, "a fresh session: {t}");
+    assert!(w.terminal(&first).closed, "the fallen one is closed");
+    w.watch_session(false);
+    w.advance(5);
+    w.tick().await;
+    let round = w.terminal(&second).sent.last().cloned().unwrap_or_default();
+    assert!(round.contains("round 1") && round.contains("which API version?"), "the round reaches it: {round}");
+    assert_eq!(w.app.doctor().await.unwrap()["watch"]["not_running"], json!(null), "it runs");
+}
+
+/// Seen 2026-12-18: the watch's screen read as at its limit (its report
+/// quoted the limit dialog) from then on: never ready, it took no round for
+/// two hours with 28 findings open. Whatever keeps it from one, here a turn
+/// that never ends, a round
+/// due `UNHEARD_BOUND_MS` with none started, its session older than that, gets the
+/// watch a fresh session, which takes its round; doctor says when the last
+/// round was.
+#[tokio::test]
+async fn a_watch_that_takes_no_round_past_the_unheard_bound_is_started_again_and_takes_it() {
+    let w = World::new();
+    escalated(&w).await;
+    w.advance(5);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 1);
+    w.app.watch_report("Asked the owner.", None).await.unwrap();
+    let first = watch_terminal(&w);
+    w.watch_session(true);
+    let last = w.app.doctor().await.unwrap()["watch"]["last_round"].clone();
+    assert_eq!((last["n"].clone(), last["ended"].is_i64()), (json!(1), true), "{last}");
+
+    // Its finding still stands: due again `round_again` (30 min) on, and
+    // no round taken; a look every 5 min, the bound only past 30 min more.
+    for _ in 0..12 {
+        w.advance(5);
+        let t = w.tick().await.watch.unwrap();
+        assert_eq!((t["round"].clone(), t["watch"].as_str()), (json!(null), Some(first.as_str())), "within: {t}");
+    }
+    w.advance(5);
+    let t = w.tick().await.watch.unwrap();
+    let second = t["watch"].as_str().unwrap().to_string();
+    assert_ne!(second, first, "a fresh session: {t}");
+    assert!(w.terminal(&first).closed, "the one that took no round is closed");
+    // The fresh one, its round unheard past the bound but itself younger,
+    // keeps its session while its first turn runs.
+    w.watch_session(true);
+    w.advance(5);
+    let t = w.tick().await.watch.unwrap();
+    assert_eq!((t["round"].clone(), t["watch"].as_str()), (json!(null), Some(second.as_str())), "kept: {t}");
+    w.watch_session(false);
+    w.advance(5);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 2, "it takes its round");
+}

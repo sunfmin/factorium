@@ -107,8 +107,11 @@ fn main() -> ExitCode {
     }
     // A daemon swaps to a new binary by exec, as the same pid: the children
     // the image before it left running are reaped, before it starts any.
+    // Its open-files limit is raised past launchd's 256,
+    // for it and every child it starts.
     if matches!(cli.command, Top::Run) {
         factorium::host::procs::reap_inherited();
+        factorium::host::procs::open_files_raised();
     }
     // These exit with the `code` they answer: the command's, or where the issues waited on ended.
     let exclusive = matches!(
@@ -120,7 +123,7 @@ fn main() -> ExitCode {
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("a tokio runtime");
     let caller = Caller::here();
     let (top, sub) = matches.subcommand().map_or(("", ""), |(top, m)| (top, m.subcommand_name().unwrap_or("")));
-    let answer = caller.may_run(top, sub);
+    let answer = caller.may_run(top, sub, cli.command.sets());
     match answer.and_then(|()| runtime.block_on(run(cli, caller))) {
         Ok(_) if stream => ExitCode::SUCCESS,
         Ok(answer) => {

@@ -105,14 +105,15 @@ HoldsOwn(S, t, tip) ==
     \/ Committed(S, t, tip)
     \/ S.disk[t] /\ S.dirty[t] # {} /\ Bug # "ignore_dirty"
 
-\* orphaned: tree t on disk, on its branch, that no open issue's attempt
+\* orphaned: tree t, as git lists it on its branch, on disk or gone from it
+\* (Gone), that no open issue's attempt
 \* owns: its issue closed; or its last started attempt works in another,
 \* and t is no newer attempt's, still starting. Either way no started
 \* worker not ended works in it (a start's on an issue closed meanwhile,
 \* before its last look ends it).
 InUse(S, t) == \E a \in Attempts : S.live[a] /\ S.started[a] = t /\ Bug # "orphan_live"
 Orphaned(S, t) ==
-    /\ S.disk[t] /\ S.hasbr[t] /\ ~InUse(S, t)
+    /\ S.hasbr[t] /\ ~InUse(S, t)
     /\ \/ S.status = "closed" /\ Bug # "closed_unfound"
        \/ /\ S.status # "closed"
           /\ t # (IF Bug = "orphan_by_attempt" THEN LastStarted(S) ELSE LastTree(S))
@@ -287,21 +288,24 @@ DiscardG(S, t) == /\ S.pc.discard.at = "idle" /\ Orphaned(S, t)
 DiscardF(S, t) == LET S1 == IF S.status = "closed" THEN S ELSE Claim(S, "discard") IN
                   [S1 EXCEPT !.pc.discard = [at |-> "commit", a |-> LastStarted(S), t |-> t]]
 
-\* abandon, by p: its uncommitted changes committed (refused if the
-\* worktree is gone), its branch kept as `-abandoned` at HEAD, the
-\* worktree removed with its branch; then p frees its claim. A worktree a
+\* abandon, by p: its uncommitted changes committed (a worktree gone from
+\* disk has none), its branch kept as `-abandoned` at HEAD, or at its own
+\* tip if the worktree is gone (refused if the branch is gone too), the
+\* worktree removed with its branch (the backend refuses one with changes
+\* made since its commit: none has any, NoneMadeSince); then p frees its claim. A worktree a
 \* started worker not ended works in it does not touch (refused, at its
 \* commit and at its removal): a start on a closed issue, which no claim
 \* holds, may record its worker after a discard's find.
 AbCommitG(S, p) == S.pc[p].at = "commit"
 AbCommitF(S, p) ==
     LET t == S.pc[p].t IN
-    IF ~S.disk[t] \/ InUse(S, t) THEN Done(S, p)
+    IF ~S.hasbr[t] \/ InUse(S, t) THEN Done(S, p)
     ELSE IF Bug = "abandon_no_commit" THEN [S EXCEPT !.pc[p].at = "keep"]
     ELSE [S EXCEPT !.br[t] = @ \cup S.dirty[t], !.dirty[t] = {}, !.pc[p].at = "keep"]
 AbKeepG(S, p) == S.pc[p].at = "keep"
 AbKeepF(S, p) == LET t == S.pc[p].t IN
-                 IF ~S.disk[t] THEN Done(S, p)     \* its HEAD cannot be read
+                 IF ~S.hasbr[t] THEN Done(S, p)     \* nothing is left to keep
+                 ELSE IF Bug = "gone_no_keep" /\ ~S.disk[t] THEN [S EXCEPT !.pc[p].at = "remove"]
                  ELSE [S EXCEPT !.kept[t] = S.br[t], !.pc[p].at = "remove"]
 AbRemoveG(S, p) == S.pc[p].at = "remove"
 \* Its removal is refused, too, once a worker was recorded started in it
@@ -310,6 +314,11 @@ AbRemoveG(S, p) == S.pc[p].at = "remove"
 StartedSince(S, p) == \E a \in Attempts : a > S.pc[p].a /\ S.started[a] = S.pc[p].t
 AbRemoveF(S, p) == LET t == S.pc[p].t IN
                    IF InUse(S, t) \/ StartedSince(S, p) THEN Done(S, p) ELSE Done(Remove(S, t), p)
+
+\* What an abandon removes holds no change made since its commit, so the
+\* backend's refusal of one never leaves it half done.
+NoneMadeSince == \A p \in CLIs : LET t == s.pc[p].t IN
+    (AbRemoveG(s, p) /\ ~InUse(s, t) /\ ~StartedSince(s, p)) => s.dirty[t] = {}
 
 -----------------------------------------------------------------------------
 (* The steps, each with what it read for the properties.                   *)
@@ -356,6 +365,12 @@ Clear == ClearG(s) /\ Plain([s EXCEPT !.claim = ""], "clear", "daemon", 0)
 \* The proving tip becomes readable, or not (the remote, the network).
 Tip == Plain([s EXCEPT !.tipok = ~@], "tip", "", 0)
 
+\* The directory of a worktree no open issue owns goes from outside (a
+\* person, a cleanup), with nothing uncommitted in it; git lists it still,
+\* and its branch stands.
+Gone(t) == /\ s.disk[t] /\ Orphaned(s, t) /\ s.dirty[t] = {}
+           /\ Plain([s EXCEPT !.disk[t] = FALSE], "gone", "", t)
+
 \* A process dies where `Dies` allows, and comes back idle: the daemon
 \* (its start and its landing alike), dead until it starts again (Free),
 \* or a CLI command.
@@ -368,7 +383,7 @@ Next ==
     \/ Take \/ Decide \/ Record \/ Undo \/ Stop \/ Unopened \/ Free \/ Release \/ Ready \/ Hold
     \/ Over \/ Close \/ CloseStarting \/ ShutStep \/ Tip \/ Die \/ Clear
     \/ \E a \in Attempts : Edit(a) \/ Commit(a) \/ Fail(a) \/ Ends(a) \/ Land(a) \/ Unland(a)
-    \/ \E t \in Trees : Discard(t)
+    \/ \E t \in Trees : Discard(t) \/ Gone(t)
     \/ \E p \in CLIs : Abandon(p)
 
 Spec == Init /\ [][Next]_vars
@@ -472,13 +487,14 @@ NoStartOverUnderWorker ==
 \* over: between ticks, with no start of the daemon's under way.
 DoctorFinds ==
     s.pc.daemon.at = "idle" =>
-        \A t \in Trees : s.disk[t] /\ ~Owner(s, t) => Orphaned(s, t)
+        \A t \in Trees : s.hasbr[t] /\ ~Owner(s, t) => Orphaned(s, t)
 
 \* The broken variants, each of the code as it could break, and the
 \* property it breaks (`models/worktrees.sh broken`).
 BrokenVariants == [
     close_no_keep     |-> "WorkNeverLost",          \* close removes the worktree, its branch not kept (#124)
     abandon_no_commit |-> "WorkNeverLost",          \* abandon keeps the branch, its changes not committed
+    gone_no_keep      |-> "WorkNeverLost",          \* abandon keeps no branch of a worktree gone from disk
     ignore_dirty      |-> "WorkNeverLost",          \* holds_own reads no changes not committed
     orphan_by_attempt |-> "OneOwner",               \* owned by the attempt its branch names (#130)
     release_unknown   |-> "HeldWhenUnknown",        \* an unread tip counts as nothing committed

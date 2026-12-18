@@ -1,0 +1,34 @@
+{
+  "tree": "7bd09307a43a9815dd4366619b269cce6c061d04+a01a1711cde0194d",
+  "picker": "codex:01a2868d-da3e-7593-837f-d27c05c2d43f:default",
+  "author": "claude-code:03a6667c-f483-5b75-8be2-725887b12e0e:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/watch.rs:34:68: replace - with + in App::ensure_watch",
+        "why": "An overdue finding could trigger replacement during a fresh session's grace period. The restart scenario keeps the same session until both clocks have expired.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:88:18: replace match guard self.quiet with false in Episode::due_at",
+        "why": "A quiet episode could count toward restarting the watch even when no other episode is due. The restart scenario keeps its finding open.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:90:36: replace < with <= in Episode::due_at",
+        "why": "An episode at its round cap could still count as overdue and trigger a restart. The restart scenario exercises a finding with rounds left.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:108:26: replace < with <= in option",
+        "why": "An unnumbered row beginning with `. ` could pass as a dialog option. The added prose fixture does not exercise that prefix.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 84
+}

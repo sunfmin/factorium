@@ -13,11 +13,13 @@ pub mod follow;
 pub mod git;
 pub mod launchctl;
 pub mod lightbox;
+pub mod lock;
 pub mod memguard;
 pub mod procs;
 pub mod proof;
 pub mod reading;
 pub mod rolesmith;
+pub mod scratch;
 pub mod shell;
 pub mod slimfit;
 pub mod stablehand;
@@ -32,11 +34,13 @@ pub use follow::{Followed, Printed};
 pub use git::{Git, Lag, NoMerge};
 pub use launchctl::Launchctl;
 pub use lightbox::Lightbox;
+pub use lock::held;
 pub use memguard::Memguard;
 pub use procs::Proc;
 pub use reading::Reading;
 pub use rolesmith::Rolesmith;
-pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, run};
+pub use scratch::{Scratch, TMPDIR};
+pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, end_left, run};
 pub use slimfit::Slimfit;
 
 /// What the app asks of the machine beyond git and the shell.
@@ -63,6 +67,10 @@ pub trait Host: Send + Sync {
     /// ([`factorium_domain::tmp`]): `/private/tmp` on macOS, `/tmp` elsewhere.
     fn tmp(&self) -> std::path::PathBuf {
         if cfg!(target_os = "macos") { "/private/tmp".into() } else { "/tmp".into() }
+    }
+    /// The entries of `dir` each process of this user has open, or a file under them, or works in.
+    fn holders(&self, dir: &std::path::Path) -> tmp::Holders {
+        tmp::holders(self.programs(), dir)
     }
 }
 

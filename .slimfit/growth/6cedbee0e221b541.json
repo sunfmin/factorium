@@ -1,0 +1,10 @@
+{
+  "tree": "9d9b3a6f563e16e77252edb34b2def3a66600374+64c7addcfa6ca3ad",
+  "lines": 90,
+  "serves": "factorium#968",
+  "considered": "reusing Line.held and HoldLandings for the cuts (they hold landings, which must go on), and the issue blocker's Waited shape for the hold; dropped the brief's and doctor parked's display of the hold and the CLI's own issue parsing for IssueRef::parse",
+  "reviewer": "codex:01a2810f-23b7-7cd3-bf99-7b98efb6cc8d:default",
+  "author": "claude-code:29f889d4-cdc0-5be8-8b93-e22bfed628bf:opus",
+  "cut": "In crates/factorium/src/cli.rs, send both hold modes through one dispatch so crates/factorium/src/owner.rs can share the checkout lookup, line read, and JSON reply, branching only for issue validation and command submission. In crates/domain/src/line.rs, carry the existing CutsHeld value in the hold event and store it directly in the reducer, keeping the separate release event that clears the failed cut. Repository access was unavailable, so I reviewed the supplied diff.",
+  "answer": "Did both: one App::hold for landings and cuts, one CLI arm, sharing the checkout lookup, line read and reply; LineEvent::CutsHeld carries CutsHeld and the reducer stores it; the release event still clears the failed cut"
+}

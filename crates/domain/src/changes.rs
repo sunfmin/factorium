@@ -4,9 +4,10 @@
 //! this, and it is never pruned, so no cursor expires.
 
 pub use factum_core::Position;
-use factum_core::{Event, Uuid};
+use factum_core::{Aggregate, Event, Uuid};
 use serde_json::{Map, Value, json};
 
+use crate::notice::{Key, NoticeLog};
 use crate::{checkout_id, idle, line_id, stack, when};
 
 /// How many changes an answer holds unless `--limit` says.
@@ -44,6 +45,13 @@ pub fn change(e: &Event, names: &Map<String, Value>) -> Value {
         "event": e.kind,
         "data": e.data,
     });
+    // The briefing is private to the sender. Its key alone is enough
+    // to follow submission, failure and delivery across restarts.
+    if e.stream.aggregate == NoticeLog::NAME
+        && matches!(c["data"]["key"].as_str().and_then(Key::original), Some(Key::Moontractor(_)))
+    {
+        c["data"] = json!({"key": c["data"]["key"]});
+    }
     for (k, v) in names {
         c[k] = v.clone();
     }

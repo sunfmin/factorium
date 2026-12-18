@@ -15,7 +15,7 @@ from them, and a session's harness keeps its own count of tokens.
   live one's, to now), in ms, and the tokens its session spent, given
   (cached counted) and written, with their sums.
 - Tokens are read from the session files that record the turn, as the
-  attempt ends, and kept, since its harness may clear them: Claude Code's (each assistant message's `usage` once, by its id), Codex's (its last `token_count`), pi's (each assistant message's `usage`), agy's (each `PLANNER_RESPONSE` of `transcript.jsonl`). DSH's, Kimi Code's and Grok's are not read: `null`.
+  attempt ends, and kept, since its harness may clear them: Claude Code's (each assistant message's `usage` once, by its id), Codex's (the last thread total in `token_usage_record` or `token_count`), pi's (each assistant message's `usage`), agy's (each `PLANNER_RESPONSE` of `transcript.jsonl`). DSH's, Kimi Code's and Grok's are not read: `null`.
 - Each attempt answers the role it started with and `role_hash`: a hash of
   its rules and every file under its skills, read through the link, by
   path and bytes, taken at its start. It is of the content alone, the same

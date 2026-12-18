@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A newer version linked meanwhile keeps the count and the drain; only a swap, or none left to swap to, ends them.",
+  "source": "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:20"
+}

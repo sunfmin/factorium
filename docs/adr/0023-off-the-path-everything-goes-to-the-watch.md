@@ -12,6 +12,11 @@ the watch on nothing.
 ## Decision
 
 - Off the path, everything goes to the watch: `worker escalate`, a worker whose session died, never came up (five minutes after it started, a fixed bound), went silent past its bound (not while its issue waits for anything unmet, nor within a wait it declared on a long command of its own, held to two hours), or hung past it (its turn open, its processes next to idle, its screen unchanged), a hot worker, a red promotion, red idle work, a failed cut, admission held for one reason past the host's span.
+- A worker whose harness ran (its brief reached it, or a turn is recorded)
+  and is not up five minutes after its start (a reboot left a shell) is no
+  finding: nothing typed reaches it, so the daemon ends it, its worktree
+  kept, and its issue starts again, even one waiting for the watch; not a
+  landing or finish in flight. One never up still goes to the watch.
 - A finding past a declared wait (`worker waiting`) names what the worker
   said.
 - So does a line that stopped: whatever it owes is done within its bound or is a finding — a heavy queue that starts nothing past `stall_bound`, a landing no fast gate of its checkout runs or waits for on a line that has not moved for `stall_bound`, the oldest unpromoted landing past `promotion_bound` with no promotion running, the oldest uncut promotion past `cut_bound` with no cut running.

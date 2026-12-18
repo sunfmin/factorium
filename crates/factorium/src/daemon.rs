@@ -14,17 +14,18 @@ mod start;
 use factorium_domain::bump;
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{self, Daemons, Failed, NoteTick, Step, Steps, Ticked};
+use factorium_domain::health::Sight;
 use factorium_domain::issue::{Author, Edit};
 use factorium_domain::line::Lines;
 use factorium_domain::line_id;
 use factorium_domain::settings::Time;
 use factorium_domain::tracker::{self, WorkerRow};
-use factorium_domain::worker::{Behind, Of, Status as WorkerStatus, Unpark, Waiting, Workers};
-use factum::Value;
+use factorium_domain::worker::{Behind, Limit, Of, Resume, Status as WorkerStatus, Unpark, Waiting, Workers};
+use factum::{Uuid, Value};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::{Answer, App, LineDir, Refusal};
+use crate::{Answer, App, LineDir, Refusal, Want};
 
 pub use process::handed_lock;
 
@@ -287,6 +288,7 @@ impl App {
         let lines = self.asking_once(self.lines(&checkouts, &mut live, &settings)).await?;
         (t.landed, t.lines, t.fetched, t.moves) = (lines.landed, lines.lines, lines.fetched, lines.moves);
         t.failed = lines.failed;
+        self.note_gate_lacks(&checkouts).await?;
         steps.begin("bumps", self.now());
         t.bumped = self.bumps(&checkouts).await?;
         steps.begin("reading the host", self.now());
@@ -423,7 +425,8 @@ impl App {
                 if landings.is_empty() || !git.is_ancestor(&pin.rev, to.commit()) {
                     continue;
                 }
-                let (title, body) = bump::issue(&d.name, &pin.rev, &to, &landings);
+                let formula = declared.cut.as_ref().and_then(|c| c.formula.as_deref());
+                let (title, body) = bump::issue(&d.name, &pin.rev, &to, &landings, formula);
                 filed.push(self.issue_add(&c.name, &title, &body, false, &[]).await?);
             }
         }
@@ -448,6 +451,18 @@ impl App {
         let mut resumed = Vec::new();
         for w in live {
             let wk = self.state::<Workers>(w.worker).await?;
+            // An engine that goes on by itself once its limit resets: unparked
+            // and set working, nothing typed, at the reset or once its screen
+            // says it reset.
+            if let (Waiting::Limited { until }, Some(Limit { goes_on: true, .. })) = (&wk.wait, &wk.limit) {
+                if *until > self.now() && self.at_limit(w.worker).await? {
+                    continue;
+                }
+                self.submit::<Unpark>(Of { worker: w.worker }).await?;
+                self.submit::<Resume>(Of { worker: w.worker }).await?;
+                resumed.push(json!({ "worker": w.worker, "resumed": true, "typed": false }));
+                continue;
+            }
             let text = match wk.wait {
                 // Its engine's limit reset: what was held for it is typed first.
                 Waiting::Limited { until } if until <= self.now() => {
@@ -482,6 +497,13 @@ impl App {
             resumed.push(did.unwrap_or_else(|r| json!({ "worker": w.worker, "refused": r.to_string() })));
         }
         Ok(resumed)
+    }
+
+    /// Whether worker `worker`'s screen still shows its engine at a limit:
+    /// so unless it is read and shows none.
+    async fn at_limit(&self, worker: Uuid) -> Answer<bool> {
+        let Some(live) = self.live_or_none(worker, Want::Any).await? else { return Ok(true) };
+        Ok(!matches!(self.see(&live.session, None), Some(Sight::Open(_) | Sight::Closed(_))))
     }
 
     /// Frees disk: the build caches of the line's jobs, rebuilt when next

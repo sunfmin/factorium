@@ -1,0 +1,28 @@
+{
+  "tree": "1c6ffb492fe8904b3e2db4a75b32d56084cae80d+d1fba762150c532c",
+  "picker": "codex:01a282c9-b9c9-7cd3-9a0b-b23bbeb5e2d2:default",
+  "author": "claude-code:459c75bc-d1e7-591c-aaaa-7d5fdbd98422:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line.rs:73:11: replace && with || in moved_base_merge",
+        "why": "The scenarios never leave an ordinary user-created two-parent merge in a work dir with both parents reachable elsewhere.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:73:58: replace && with || in moved_base_merge",
+        "why": "The user's commit in the scenario sits on top of the generated merge, so it leaves untested a merge with the generated subject and a parent found only in that work dir.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/git.rs:333:9: replace Git::committed_at -> Result<i64, String> with Ok(1)",
+        "why": "A fixed timestamp can preserve the merge SHA across ticks while violating the rule that the merge takes the later parent's timestamp.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 32
+}

@@ -73,6 +73,10 @@ async fn a_second_worker_meeting_the_same_defect_waits_on_the_first_issue() {
     );
 
     refused(w.app.worker_same_as(docs, "api", 9, "x", "y").await, "no_issue");
+    w.app.issue_close("api", 1, "fixed").await.unwrap();
+    let said = w.comments("api", 1).await.len();
+    refused(w.app.worker_same_as(docs, "api", 1, "x", "y").await, "closed");
+    assert_eq!(w.comments("api", 1).await.len(), said, "a closed issue keeps no \"also seen at\"");
 }
 
 /// Filing with each listed issue named distinct, each with its why, files

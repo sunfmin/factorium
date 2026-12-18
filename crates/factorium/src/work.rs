@@ -88,13 +88,19 @@ impl App {
 
     /// Asks to land: the worktree must be committed, with commits of its own.
     /// With `no_landing`, the evidence of an issue whose work changes no code,
-    /// asks to finish without a landing instead, refused when it has commits:
+    /// asks to finish without a landing instead, refused when it has commits
+    /// on neither origin's proving nor its base as last fetched:
     /// the daemon closes the issue with that evidence, running no gate.
-    /// Either is refused while it has a comment unseen ([`App::hand_in`]).
+    /// Either is refused while it has a comment unseen ([`App::hand_in`]),
+    /// or while it waits for the watch on what its hand-in does not
+    /// disprove ([`w::hands_in`]); one that waits on what it does (found
+    /// hung, at its limit) hands in, which ends that wait.
     pub async fn worker_done(&self, worker: Uuid, no_landing: Option<&str>) -> Answer {
         let live = self.live(worker, Want::Any).await?;
-        // Waiting, it is refused, and the watch hears of it at its next look.
-        if live.wait.suspended() {
+        // Waiting on what its hand-in does not disprove, it is refused, and
+        // the watch hears of it at its next look.
+        let wk = self.state::<Workers>(worker).await?;
+        if wk.status == Status::Waiting && !w::hands_in(&wk) {
             self.submit::<w::NoteDoneRefused>(w::Of { worker }).await?;
             return Err(Refusal::new("waiting", w::DONE_WHILE_WAITING));
         }
@@ -103,11 +109,17 @@ impl App {
         if git.dirty().map_err(fail("git"))? {
             return Err(Refusal::new("dirty", "commit or remove your changes first: landing takes only commits"));
         }
-        let ahead = git.ahead(&st.base, "HEAD").map_err(fail("git"))?;
+        let ahead = git.ahead(&[&st.base], "HEAD").map_err(fail("git"))?;
         if let Some(evidence) = no_landing {
+            // Moved on since its start, it may hold only what proving or the base has: none its own.
             if ahead > 0 {
-                let why = "your branch has commits of its own: they land with `factorium worker done`, never dropped";
-                return Err(Refusal::new("has_commits", why));
+                let c = self.checkout(&st.checkout).await?;
+                let (proving, base) = (c.fetched_proving(), c.fetched_base());
+                if git.ahead(&[&st.base, &proving, &base], "HEAD").map_err(fail("git"))? > 0 {
+                    let why = "your branch has commits of its own: they land with `factorium worker done`, \
+                               never dropped";
+                    return Err(Refusal::new("has_commits", why));
+                }
             }
             let ask = w::Because { worker, why: evidence.into() };
             self.hand_in::<w::AskFinish>(worker, &session, ask).await?;
@@ -206,7 +218,7 @@ impl App {
         self.submit::<w::DeclareWait>(w::Declare { worker, why: why.into(), for_ms }).await?;
         let wk = self.state::<Workers>(worker).await?;
         let d = wk.wait.declared().expect("a wait just declared");
-        let mins = (d.until - d.at) / 60_000;
+        let mins = factorium_domain::when::minutes(d.until - d.at);
         let text = format!("waits {mins} min for: {why}");
         self.note(&st.checkout, st.number, Author::Worker(worker), &text).await?;
         let said = "Not found silent before then. Past it, the watch is told what you said.";

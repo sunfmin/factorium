@@ -1,0 +1,40 @@
+{
+  "tree": "f4bfb633157427b6d8c4bfb25300a389aaca038c+d1fba762150c532c",
+  "picker": "agy:c17b136f-a4f3-4311-a198-1419fe4c3715:default",
+  "author": "agy:c818b9ed-511d-5bba-933b-a4d9bfd906e5:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/life.rs:449:42: delete ! in worker_brief",
+        "why": "Inverts the !mutants::owed guard in worker_brief so ordinary issues omit and mutants issues receive the 'pick and run no mutants' notice when mutants_target is set.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:117:9: replace Issue::starts_ahead -> bool with true",
+        "why": "Always reports ahead as true in issue show and brief responses without affecting tracker projection, start ordering, or binary.rs (which only checks ahead == true).",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/issue.rs:111:11: replace || with && in starts_ahead",
+        "why": "Requires both filed --ahead and mutants::owed to be true, checking that each branch of starts_ahead independently marks an issue ahead in tracker and scheduling.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/start.rs:386:22: delete ! in capped",
+        "why": "Inverts the new !ready.mutants guard in capped so the checkout cap holds promotion mutants issues instead of ordinary and --ahead issues.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/cli.rs:964:25: delete field ahead from struct factorium_domain::issue::Open expression in Top::answer",
+        "why": "Drops --ahead when Top::answer builds Open, verifying that the CLI flag is wired through to the opened issue.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 50
+}

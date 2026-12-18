@@ -3,7 +3,7 @@
 //! by checkout and number. One checkout with many ready issues takes a
 //! start in turn, not every one.
 
-use factorium_domain::issue::{On, Standing};
+use factorium_domain::issue::{On, Open, Standing};
 use factorium_domain::start::{self, Live, Ready, Until};
 use factorium_domain::tracker::{Holder, IssueRow};
 
@@ -28,7 +28,15 @@ pub(crate) fn ready(checkout: &str, number: u64, ready_at: i64) -> IssueRow {
 
 /// `row` as the start reads it, nothing of its own holding it.
 pub(crate) fn unheld(row: IssueRow) -> Ready {
-    Ready { row, on: On::default(), claim: None, blockers: Vec::new(), not_before: None, by_window: false }
+    Ready {
+        row,
+        on: On::default(),
+        claim: None,
+        blockers: Vec::new(),
+        not_before: None,
+        by_window: false,
+        mutants: false,
+    }
 }
 
 /// The issues of `rows` in the order the start reads them, `live` holding a worker of each checkout named.
@@ -108,7 +116,7 @@ async fn a_checkout_at_its_cap_starts_no_worker_while_another_checkouts_ready_is
     assert_eq!(start(&w).await.as_deref(), Some("app#1"));
     assert_eq!(start(&w).await.as_deref(), Some("app#2"));
     // One of its two in landing still counts: app is at its cap.
-    w.app.hold("app", Some("a landing waits")).await.unwrap();
+    w.app.hold("app", Some("a landing waits"), false, None).await.unwrap();
     w.done(&w.worker_on("app", 1).await, "one.txt", "one\n").await;
     w.tick().await;
     assert_eq!(w.worker_on("app", 1).await["status"], "landing");
@@ -140,6 +148,51 @@ async fn an_urgent_issue_of_a_checkout_at_its_cap_starts() {
     w.mark_urgent("app", 3, true).await.unwrap();
     assert_eq!(start(&w).await.as_deref(), Some("app#3"), "the cap does not hold an urgent issue");
     assert_eq!(start(&w).await, None, "app#2 still waits");
+}
+
+/// Filed `--ahead`, an issue takes the next slot of its checkout before the ordinary ones filed
+/// before it, behind the urgent; unlike a promotion's mutants issue, the cap holds it.
+#[tokio::test]
+async fn an_issue_filed_ahead_takes_the_next_free_slot_behind_the_urgent_and_never_passes_the_cap() {
+    let w = World::new();
+    w.checkout("app").await;
+    w.kit().await;
+    w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
+    w.app.settings_set(Some("workers_per_checkout"), Some(1)).await.unwrap();
+    w.app.issue_add("app", "live", "body", false, &[]).await.unwrap();
+    assert_eq!(start(&w).await.as_deref(), Some("app#1"));
+    let file = async |title: &str, ahead| {
+        w.advance(1);
+        let open = Open { checkout: "app".into(), title: title.into(), body: "body".into(), ahead, ..Open::default() };
+        w.app.issue_file(open, &[], None, None).await.unwrap()
+    };
+    assert_eq!(file("ordinary", false).await["ahead"], false);
+    assert_eq!(file("QA trial", true).await["ahead"], true);
+    assert_eq!(file("a later QA trial", true).await["ahead"], true);
+    file("now", false).await;
+
+    let list = w.app.issue_list(Some("app"), false).await.unwrap();
+    let ahead: Vec<_> = list.as_array().unwrap().iter().map(|i| i["ahead"].clone()).collect();
+    assert_eq!(ahead, [false, false, true, true, false]);
+    let doctor = w.doctor().await;
+    let ready: Vec<_> = doctor["ready"].as_array().unwrap().iter().map(|r| (&r["issue"], &r["ahead"])).collect();
+    let (two, three, four, five) = (json!("app#2"), json!("app#3"), json!("app#4"), json!("app#5"));
+    let (yes, no) = (json!(true), json!(false));
+    assert_eq!(ready, [(&three, &yes), (&four, &yes), (&two, &no), (&five, &no)]);
+    let waiting = json!(["app#3", "app#4", "app#2", "app#5"]);
+    assert_eq!(doctor["capped"], json!([{ "checkout": "app", "live": 1, "cap": 1, "waiting": waiting }]));
+    assert_eq!(start(&w).await, None, "the cap holds it: it waits for a slot");
+
+    w.mark_urgent("app", 5, true).await.unwrap();
+    w.app.issue_close("app", 1, "done").await.unwrap();
+    for (next, why) in
+        [("app#5", "urgent first"), ("app#3", "then ahead"), ("app#4", "oldest first"), ("app#2", "then the rest")]
+    {
+        assert_eq!(start(&w).await.as_deref(), Some(next), "{why}");
+        assert_eq!(start(&w).await, None, "at its cap again");
+        let number = next.trim_start_matches("app#").parse().unwrap();
+        w.app.issue_close("app", number, "done").await.unwrap();
+    }
 }
 
 #[tokio::test]

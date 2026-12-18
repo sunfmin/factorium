@@ -98,9 +98,7 @@ pub(super) fn json_lines(text: &str) -> impl Iterator<Item = Value> + '_ {
 }
 
 /// The first brief pointer in a user message: whether it names exactly
-/// `brief`. `None` means this message has no pointer. Harnesses choose which
-/// messages may associate their primary session with a session; this match
-/// is shared by readers whose sessions start in a start directory.
+/// `brief`. `None` means this message has no pointer.
 pub(super) fn brief_match(line: &Value, brief: &str) -> Option<bool> {
     let expected = crate::brief::brief_pointer(brief);
     user_texts(line)
@@ -113,7 +111,7 @@ pub(super) fn brief_match(line: &Value, brief: &str) -> Option<bool> {
 /// here writes a message at its prompt with the start directory or the type
 /// `user`, at the top of the line, under `message` or under `payload`; Codex
 /// also as a `user_message` event.
-fn user_texts(line: &Value) -> Vec<&str> {
+pub(super) fn user_texts(line: &Value) -> Vec<&str> {
     let mut said = Vec::new();
     for message in [line, &line["message"], &line["payload"]] {
         let user = message["role"] == "user" || message["type"] == "user" || message["type"] == "user_message";

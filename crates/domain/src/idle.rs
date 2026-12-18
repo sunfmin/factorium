@@ -123,7 +123,7 @@ fn about(summary: &str) -> String {
 
 /// Whether `issue` is idle work's: it lists tasks, not a promotion's mutants.
 pub fn filed(issue: &Issue) -> bool {
-    !issue.tasks.is_empty() && !crate::mutants::ahead(&issue.tasks)
+    !issue.tasks.is_empty() && !crate::mutants::owed(&issue.tasks)
 }
 
 /// Whether `issue`'s list may still change: it is ready, and no worker has

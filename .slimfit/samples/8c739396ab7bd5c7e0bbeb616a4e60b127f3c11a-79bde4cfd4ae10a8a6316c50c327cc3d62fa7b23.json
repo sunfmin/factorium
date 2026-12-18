@@ -1,0 +1,14 @@
+{
+  "tip": "8c739396ab7bd5c7e0bbeb616a4e60b127f3c11a",
+  "from": "79bde4cfd4ae10a8a6316c50c327cc3d62fa7b23",
+  "pool": 1,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/cli.rs:32:5: replace manual -> agent_help::Help with Default::default()",
+        "outcome": "unviable",
+        "at": "2:5"
+      }
+    ]
+  }
+}

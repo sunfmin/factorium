@@ -6,6 +6,7 @@ use factorium_harness::Harness;
 use crate::fixture::{CLAUDE, SHELL, UP, World, id, quoted_word, refused, worker};
 use crate::fixture::{write_session, write_session_in};
 use factorium::host::Host;
+use serde_json::json;
 
 #[tokio::test]
 async fn a_codex_worker_is_told_the_repos_rules_and_runs_on_the_host_s_model_settings_only() {
@@ -281,7 +282,7 @@ async fn a_kimi_brief_waits_for_kimi_s_own_screen_not_its_launch_line() {
 }
 
 #[tokio::test]
-async fn a_harness_that_never_comes_up_or_exits_sends_its_worker_to_the_watch() {
+async fn a_harness_that_never_comes_up_sends_its_worker_to_the_watch() {
     let w = World::new();
     let wk = w.at_shell().await;
     let handle = wk["terminal"].as_str().unwrap();
@@ -295,21 +296,47 @@ async fn a_harness_that_never_comes_up_or_exits_sends_its_worker_to_the_watch() 
     let why = waiting["why"].as_str().unwrap();
     assert!(why.contains("not up 6 min after it started") && why.contains("shell's"), "{why}");
     assert!(w.terminal(handle).sent.is_empty());
+}
 
-    // Up, handed its brief, then its program exits back to the shell.
+/// Seen 2026-12-18: after a reboot a worker's terminal came back at a shell, its
+/// harness not up, and it waited for a watch that could type nothing at it.
+#[tokio::test]
+async fn a_harness_that_ran_and_fell_back_to_its_shell_is_started_again_without_the_watch() {
     let w = World::new();
     let wk = w.at_shell().await;
     let handle = wk["terminal"].as_str().unwrap();
     w.set_screen(handle, &[UP]);
     w.tick().await;
-    assert_eq!(w.terminal(handle).sent.len(), 1);
+    assert_eq!(w.terminal(handle).sent.len(), 1, "up, it is handed its brief");
+    w.commit(&crate::fixture::worktree(&wk), "done.txt", "work of its own");
     w.set_screen(handle, &[UP, "zsh: parse error near `do'", SHELL]);
     w.advance(6);
-    w.tick().await;
-    assert!(worker(&w.app).await["why"].as_str().unwrap().contains("not up"));
-    refused(w.app.watch_restart(id(&wk), "go on", false).await, "not_up");
+    let t = w.tick().await;
+    let fell = t.seen.iter().find(|s| s["ended"] == "fell").unwrap_or_else(|| panic!("{:?}", t.seen));
+    assert!(fell["said"].as_str().unwrap().contains("shell's"), "{fell}");
     assert_eq!(w.terminal(handle).sent.len(), 1, "nothing more is typed at its shell");
+    assert!(w.terminal(handle).closed, "its terminal is closed");
+    let again = worker(&w.app).await;
+    assert_eq!(again["worker"], json!(factorium_domain::worker_id("web", 1, 2)), "its issue started again");
+    assert_eq!(again["worktree"], wk["worktree"], "resumed in its worktree, which holds its work");
+}
+
+/// One already waiting for the watch when its harness fell (the reboot came
+/// while it waited) is started again too: the watch's restart cannot reach it.
+#[tokio::test]
+async fn a_worker_waiting_for_the_watch_whose_harness_fell_is_started_again() {
+    let w = World::new();
+    let wk = w.at_shell().await;
+    let handle = wk["terminal"].as_str().unwrap();
+    w.set_screen(handle, &[UP]);
+    w.tick().await;
+    w.app.worker_escalate(id(&wk), "which API version?").await.unwrap();
     assert_eq!(worker(&w.app).await["status"], "waiting");
+    w.set_screen(handle, &[SHELL]);
+    w.advance(6);
+    w.tick().await;
+    let again = worker(&w.app).await;
+    assert_eq!(again["worker"], json!(factorium_domain::worker_id("web", 1, 2)), "{again}");
 }
 
 /// DSH's question before its screen is up (seen 2026-11): typed text would answer it.
@@ -633,6 +660,51 @@ async fn a_pi_session_s_home_links_its_account_s_pi_login_not_the_host_user_s_an
     let login = w.host.home().join("logins/pi/auth.json");
     assert_eq!(std::fs::read_link(kept.join("auth.json")).unwrap(), login, "its account's, not the host user's");
     assert!(kept.join("models.json").symlink_metadata().is_err(), "the host user has none to link");
+}
+
+/// A new worker on the same account restores the keychain, even after
+/// it was locked and a different keychain was made the default.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn agy_keeps_its_own_unlocked_default_keychain_across_starts() {
+    let w = World::new();
+    w.working("agy=agy", "one").await;
+    let home = w.kept_home("agy");
+    let key = home.canonicalize().unwrap().join("Library/Keychains/login.keychain-db");
+    let key = key.to_str().unwrap();
+    let security = |args: &[&str]| {
+        let out = std::process::Command::new("/usr/bin/security").env("HOME", &home).args(args).output().unwrap();
+        let said = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
+        assert!(out.status.success(), "{args:?}: {said}");
+        said.trim().to_string()
+    };
+    let check = || {
+        let quoted = format!("\"{key}\"");
+        assert_eq!(security(&["default-keychain"]), quoted);
+        assert_eq!(security(&["list-keychains", "-d", "user"]), quoted);
+        assert_eq!(security(&["show-keychain-info", key]), format!("Keychain {quoted} no-timeout"));
+    };
+    check();
+    security(&["add-generic-password", "-s", "factorium-test", "-a", "test", "-w", "sample"]);
+    let find = ["find-generic-password", "-s", "factorium-test", "-a", "test", "-w"];
+    assert_eq!(security(&find), "sample");
+    let other = home.join("other.keychain-db");
+    let other = other.to_str().unwrap();
+    security(&["create-keychain", "-p", "", other]);
+    security(&["default-keychain", "-d", "user", "-s", other]);
+    security(&["list-keychains", "-d", "user", "-s", other]);
+    assert_ne!(security(&["default-keychain"]), format!("\"{key}\""));
+    assert_ne!(security(&["list-keychains", "-d", "user"]), format!("\"{key}\""));
+    security(&["set-keychain-settings", "-l", "-u", "-t", "300", key]);
+    security(&["lock-keychain", key]);
+
+    w.app.issue_add("web", "two", "body", false, &[]).await.unwrap();
+    let tick = w.tick().await;
+    assert!(tick.started.is_some(), "{tick:?}");
+    assert_eq!(w.kept_home("agy"), home);
+    check();
+    assert_eq!(security(&find), "sample");
+    assert!(!w.host.home().join("Library").exists());
 }
 
 /// Runs `command`, one of agy's hooks, as agy runs a hook (agy 1.5.14):

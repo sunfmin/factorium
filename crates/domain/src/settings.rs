@@ -87,6 +87,7 @@ settings! {
     MutantsBound "mutants_bound" 1800 "a promotion waits at most this long, from its filing, for the issue that picks and runs the mutants of what it promotes, where slimfit holds them at the base";
     CutBound "cut_bound" 86400 "the oldest uncut promotion waits at most this long";
     CutRetry "cut_retry" 900 "a cut that failed in a step tries once more this long after, and is a finding only if that fails too; 0 tries no more";
+    FormulaBound "formula_bound" 5400 "a version tagged on origin whose formula Homebrew has not yet (another host's cut under way) is waited for this long from when its tag was first seen, asked for once a minute, before it is a finding: longer than a release run and its repeat";
     TasksBound "tasks_bound" 86400 "idle work's tasks run this long past `every` without an idle host run anyway, at background priority";
     LookEvery "look_every" 300 "the watch's look runs this often";
     RoundBound "round_bound" 3600 "a watch round lasts at most this long";
@@ -97,7 +98,7 @@ settings! {
     QueueWaitBound "queue_wait_bound" 300 "the heavy queue's oldest, with nothing running, waits at most this long for the memory used to fall under `memory_used_max_mib`";
     PickBound "pick_bound" 600 "a worker's second agent (`worker pick-mutants`, `worker review-growth`) is ended, red, past this";
     UpgradeEvery "upgrade_every" 3600 "a daemon whose host cuts no version of its own formula upgrades it from the tap this often, while no line move runs";
-    SwapHoldMax "swap_hold_max" 900 "a swap to a linked binary proven here, held this long by what runs beside the ticks (line moves, the upgrade, notices, the chat's listing), starts no more of that work until what holds it ended, then swaps; none running is ended. Landings stack on while a cut holds it (a release may wait on a remote runner, and the swap cannot come before the cut ends), and not once none does. Doctor names a held swap, its versions and what holds it, and a landing it holds unstacked";
+    SwapHoldMax "swap_hold_max" 900 "a swap to a linked binary proven here, held this long by what runs beside the ticks (line moves, the upgrade, notices, the chat's listing), starts no more of that work until what holds it ended, then swaps; none running is ended. Landings stack on while a cut holds it (a release may wait on a remote runner, and the swap cannot come before the cut ends), and once none does, none stacks and no landing gate that waits starts until the swap. Doctor names a held swap, its versions and what holds it, and a landing it holds unstacked";
     StarveBound "starve_bound" 14400 "one waiting this long for a resource goes ahead of all others, oldest first, however long it declared it holds";
     LandingFirstBound "landing_first_bound" 300 "a landing's gate goes ahead of a worker's or a program's heavy command waiting for `host` only until it has waited this long: then the two go oldest first; `starve_bound` orders named resources' holds, not this";
     HoldDefault "hold_default" 1800 "a command that declares no hold of its resource is read as holding it this long, in the shortest-first order of its queue";
@@ -107,6 +108,7 @@ settings! {
     DuplicateWindow "duplicate_window" 21600 "`worker file` and `issue add` list the open issues of the checkout that other workers filed this recently, and file only once the filer waits on one or names each distinct; 0 lists none";
     OwnerChatBound "owner_chat_bound" 1800 "a turn of the owner chat (`owner_chat_dir`) running this long is interrupted, its terminal left open, and the owner told so with what it had said";
     ; text:
+    Moontractor "moontractor" Some("off"), "on allows local owner submissions through `moontractor submit` with `feishu_owner` set. Turning it off leaves accepted notices and receipts intact";
     FeishuOwner "feishu_owner" None, "the owner's Feishu open_id (`ou_…`): each ask and the owner's part of each watch report go to him there as a card at once, and the Decided records in a daily digest; unset (`\"\"`), nothing is sent";
     TasksWindow "tasks_window" Some("00:00-08:00"), "an issue idle work filed (one listing its `tasks`, not a promotion's mutants issue) starts only within this daily window, HH:MM-HH:MM in the host's local time (it may pass midnight), and after the other ready issues; outside it, it stays ready, held by the window, as doctor's `ready` says with when it opens, and the tasks line run past `every` and `tasks_bound` waits for it; none urgent is held, nor one an open issue the window does not hold waits for, nor one already started, whose worker begins no other task once the window it started in closes; `off`: nothing is held";
     DigestAt "digest_at" Some("08:30"), "the daily digest of Decided records is sent at this time of day, HH:MM, in the host's local time";
@@ -142,6 +144,7 @@ impl Text {
             return Ok(None);
         }
         match self {
+            Text::Moontractor if !matches!(v, "on" | "off") => Err("set moontractor to on or off".into()),
             Text::FeishuOwner if !v.starts_with("ou_") || v.contains(char::is_whitespace) => {
                 Err(format!("`{v}` is no Feishu open_id: one is `ou_` and letters and digits"))
             }

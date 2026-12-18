@@ -21,12 +21,15 @@ use crate::life::End;
 use crate::{Answer, App, Refusal};
 
 /// One thing an issue waits for: as the CLI names it, why (none for its
-/// time), and how it was met, or `None` while it is not.
+/// time), and how it was met, or `None` while it is not; a cut not met while
+/// its checkout's cuts are held for an issue, `held`, saying so.
 #[derive(serde::Serialize)]
 pub(crate) struct Waited {
     pub on: String,
     pub why: Option<String>,
     pub met: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
 }
 
 /// The characters of the last comment's text a brief answers.
@@ -338,6 +341,7 @@ impl App {
             "title": i.title,
             "status": Doing::of(i.status, held.as_ref()),
             "urgent": i.urgent,
+            "ahead": i.starts_ahead(),
             "goal": App::goal_named(goals, &i.checkout, i.number),
             "reason": i.reason,
             "worker": i.worker,
@@ -359,6 +363,7 @@ impl App {
             "body": i.body,
             "status": self.doing(i.status, i.worker).await?,
             "urgent": i.urgent,
+            "ahead": i.starts_ahead(),
             "goal": App::goal_named(&self.goals().await?, checkout, number),
             "blocked_by": i.blocked_by(),
             "blocked_across": i.blocked_across(),
@@ -678,11 +683,14 @@ impl App {
                 Ok(i) => Some(i.reason.unwrap_or_else(|| "closed".into()) + if a.cut { ", in a cut" } else { "" }),
                 Err(_) => Some("gone".into()),
             };
-            all.push(Waited { on, why: Some(a.why().into()), met });
+            let held =
+                if met.is_none() && a.cut { self.state::<Lines>(line_id(&a.checkout)).await?.cuts_held } else { None };
+            let held = held.map(|h| format!("{}: {}", a.checkout, h.said()));
+            all.push(Waited { on, why: Some(a.why().into()), met, held });
         }
         if let Some(at) = issue.not_before {
             let met = (self.now() >= at).then(|| "its time came".to_string());
-            all.push(Waited { on: format!("not before {}", when::utc(at)), why: None, met });
+            all.push(Waited { on: format!("not before {}", when::utc(at)), why: None, met, held: None });
         }
         Ok(all)
     }

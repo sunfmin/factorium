@@ -1,0 +1,16 @@
+{
+  "tree": "fbe63e80e52b48dcbb5dc1e1dbf623cda191f091+148d4c7f74a34ac7",
+  "picker": "codex:01a28011-aedf-7f93-b3f0-a13c347b77a6:default",
+  "author": "claude-code:35cccdbf-a3aa-53f1-ab29-ac8cd03d0e77:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/idle.rs:110:23: replace && with || in App::idle_ran",
+        "why": "The new test covers a failed tasks line with stdout, so it may miss an unexpected stdout section on a successful run or an empty section on a failed run.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 10
+}

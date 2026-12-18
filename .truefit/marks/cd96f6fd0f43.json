@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Only uncovered items go to the sender (ADRs 0046 and 0064). The sender's own record confirms delivery.",
+  "source": "docs/adr/0081-moon-tractor-submits-a-keyed-notice.md:21"
+}

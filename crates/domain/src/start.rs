@@ -4,7 +4,7 @@
 //! the rule.
 //!
 //! The order (ADR 0020): the urgent first, then those that start ahead (a
-//! promotion's mutants issue), then the ordinary order: idle work's issues
+//! promotion's mutants issue, one filed `--ahead`), then the ordinary order: idle work's issues
 //! the tasks window holds last (ADR 0014); the checkout with the fewest live
 //! workers first; among those, one a live worker of its checkout
 //! waits for (parked behind it); then the one ready longest; then by checkout
@@ -12,8 +12,8 @@
 //!
 //! What holds one, in turn: its own waits (a claim, an open blocker, its
 //! time, the tasks window while it is closed), each named; else its checkout's cap (`workers_per_checkout` live
-//! workers, parked ones among them), which holds none urgent, starting ahead
-//! or waited for by a live worker of its own checkout (else its parked
+//! workers, parked ones among them), which holds none urgent, no promotion's mutants issue
+//! and none waited for by a live worker of its own checkout (else its parked
 //! workers hold the place it needs, ADR 0057); else admission (the host's
 //! memory and disk, ADR 0058), the kit's answer and its role's readiness,
 //! each that holds it.
@@ -167,6 +167,9 @@ pub struct Ready {
     /// Whether the tasks window holds it while it is closed ([`by_window`]).
     #[serde(default)]
     pub by_window: bool,
+    /// Whether it is a promotion's mutants issue ([`crate::mutants::owed`]): the cap does not hold it.
+    #[serde(default)]
+    pub mutants: bool,
 }
 
 impl Ready {
@@ -316,7 +319,7 @@ pub async fn decide<E>(
         let waits = r.waits(now, window);
         let holds = if !waits.is_empty() {
             waits
-        } else if capped(&live, &r.row, cap) {
+        } else if capped(&live, &r, cap) {
             vec![Reason::new(
                 Kind::Cap,
                 format!("{} runs {} live workers, its cap {cap}", r.row.checkout, live.on(&r.row.checkout)),
@@ -375,11 +378,12 @@ impl Live {
 }
 
 /// Whether its checkout's cap holds the start of `issue`: neither urgent,
-/// nor starting ahead, nor waited for by a live worker of its checkout
+/// nor a promotion's mutants issue, nor waited for by a live worker of its checkout
 /// (parked behind it, that worker frees its place only once it starts),
 /// and its checkout runs `cap` live workers or more.
-fn capped(live: &Live, issue: &IssueRow, cap: u64) -> bool {
-    !issue.urgent && !issue.ahead && !live.awaits(issue) && live.on(&issue.checkout) as u64 >= cap
+fn capped(live: &Live, ready: &Ready, cap: u64) -> bool {
+    let issue = &ready.row;
+    !issue.urgent && !ready.mutants && !live.awaits(issue) && live.on(&issue.checkout) as u64 >= cap
 }
 
 /// Whether `issue` may wait for the tasks window: idle work filed it

@@ -97,9 +97,9 @@ trait Kind {
     /// The tokens a session file's `text` says its session spent, as (given,
     /// written), the given counting cached ones. `None`: its files do not say.
     const SPENT: Option<ReadSpent>;
-    /// Whether the session file `text` took `said` as a prompt at or after
+    /// Whether `text` records `handed` taking `said` as a prompt at or after
     /// `since` (epoch seconds). `None`: its session files do not say.
-    fn prompted(text: &str, said: &str, since: u64) -> Option<bool>;
+    fn prompted(handed: &Handed, text: &str, said: &str, since: u64) -> Option<bool>;
     /// The lines a stand-in session in `cwd` adds to its file once it took
     /// `said` as its user's prompt at `at` (epoch seconds), in a turn that
     /// ended then: what `prompted` reads as taken. `None`: its session files
@@ -153,6 +153,8 @@ mod claude_code;
 mod codex;
 mod dsh;
 mod grok;
+#[cfg(target_os = "macos")]
+mod keychain;
 mod kimi;
 mod pi;
 mod seen;
@@ -258,6 +260,9 @@ pub enum Stop {
     /// that say so, and the window of its account it spent, as stablehand
     /// names it (`None`: the whole account).
     Limit { said: String, resets_in_ms: i64, window: Option<&'static str> },
+    /// Its engine is at its limit and waits it out by itself, going on once
+    /// it resets at `until` on the host's own clock: the line that says so.
+    Paused { said: String, until: Wall },
     /// Its harness refused the task or ran out of capacity: the line.
     Refused(String),
 }

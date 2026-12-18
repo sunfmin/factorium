@@ -48,6 +48,17 @@ pub struct RoundEnd {
 }
 
 impl Watch {
+    /// Since when (ms) a round is due and none has started: the latest of
+    /// when the episode longest due became so and when the last round
+    /// ended; `None`: none is due, or one runs.
+    pub fn unheard_since(&self, again: i64, rounds_max: u32) -> Option<i64> {
+        if self.round.is_some() {
+            return None;
+        }
+        let due = self.episodes.values().filter_map(|e| e.due_at(again, rounds_max)).min()?;
+        Some(due.max(self.last_round.as_ref().and_then(|r| r.ended).unwrap_or(0)))
+    }
+
     /// The episodes whose rounds are spent, none running: still standing,
     /// they are the owner's.
     pub fn unresolved(&self, rounds_max: u32) -> impl Iterator<Item = (&String, &Episode)> {
@@ -64,23 +75,40 @@ impl Episode {
         if self.owner { rounds_max.min(1) } else { rounds_max }
     }
 
-    /// It is due a round now: none started yet, or its last ended `again`
-    /// ago (ms) with rounds left.
+    /// It is due a round now ([`Episode::due_at`]).
     fn due(&self, now: i64, again: i64, rounds_max: u32) -> bool {
+        self.due_at(again, rounds_max).is_some_and(|t| now >= t)
+    }
+
+    /// Since when (ms) it is due a round: since it opened, none started
+    /// yet; `again` (ms) after its last ended, with rounds left; `None`:
+    /// quiet, its round running, or its rounds spent.
+    fn due_at(&self, again: i64, rounds_max: u32) -> Option<i64> {
         match &self.ended {
-            _ if self.quiet => false,
-            _ if self.round.is_none() => true,
-            Some(e) => now - e.at >= again && self.rounds < self.max(rounds_max),
-            None => false,
+            _ if self.quiet => None,
+            _ if self.round.is_none() => Some(self.opened_at),
+            Some(e) if self.rounds < self.max(rounds_max) => Some(e.at + again),
+            _ => None,
         }
     }
 }
+
+/// How long a round may be due with none started before the watch's
+/// session is taken for one that takes no round, and replaced. Measured
+/// over the 1371 rounds this host ran until 2026-12-18: from the time one
+/// was due and none ran to its start took 0 s at the median, 315 s at the
+/// 95th percentile and 665 s at the 99th; four took past 30 min, all the
+/// watch stuck.
+pub const UNHEARD_BOUND_MS: i64 = 30 * 60 * 1000;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Round {
     pub n: u64,
     pub episode: String,
     pub at: i64,
+    /// When it ended (ms): reported, or past its bound; `None`: it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -111,6 +139,8 @@ pub struct Watch {
     pub episodes: BTreeMap<String, Episode>,
     /// The round running now.
     pub round: Option<Round>,
+    /// The latest round that ended; `None`: none since this was kept.
+    pub last_round: Option<Round>,
     pub rounds: u64,
     /// The latest reports, newest last.
     pub reports: Vec<Report>,
@@ -129,6 +159,35 @@ pub struct Watch {
     /// Terminals of its sessions whose close failed, with why: the backend
     /// refused, or lists them still.
     pub unclosed: Vec<(String, String)>,
+    /// When (ms) its session started; 0: before starts were timed.
+    pub started_at: i64,
+    /// Since when it is not running, and why, as the looks found it; `None`:
+    /// it runs, or no look has found otherwise.
+    pub down: Option<Down>,
+}
+
+/// The watch not running: since the first look that found it so (ms), and
+/// why, as the last look found it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Down {
+    pub since: i64,
+    pub why: String,
+}
+
+/// How long the watch is not running before the owner is told: twice the
+/// up bound, so a restart of its session had its time to mend it.
+pub const DOWN_TOLD_MS: i64 = 2 * crate::health::UP_BOUND_MS;
+
+/// Whether the watch's session runs, as a look saw it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Running {
+    /// Its harness is up in its terminal.
+    Yes,
+    /// It does not run: why.
+    No(String),
+    /// Not known: the backend gave no answer.
+    #[default]
+    Unknown,
 }
 
 /// How many reports the watch keeps in its state.
@@ -138,6 +197,13 @@ const KEPT: usize = 50;
 #[serde(tag = "type", content = "data")]
 pub enum WatchEvent {
     WatchStarted(Started),
+    /// A look found it not running, for this reason (`at`, ms).
+    WatchDown {
+        why: String,
+        at: i64,
+    },
+    /// A look found it running again.
+    WatchUp,
     /// Written before the outbox (#47); read and ignored.
     BriefHanded,
     WatchEnded,
@@ -161,6 +227,11 @@ pub enum WatchEvent {
     },
     EpisodeClosed {
         key: String,
+    },
+    /// An open episode's finding turned quiet, or loud ([`Found::quiet`]).
+    EpisodeQuiet {
+        key: String,
+        quiet: bool,
     },
     RoundStarted {
         n: u64,
@@ -195,6 +266,15 @@ pub enum WatchEvent {
     },
 }
 
+/// The running round ended at `at` (ms): it is the last round now.
+/// Answers its episode; `None`: none ran.
+fn end_round(s: &mut Watch, at: i64) -> Option<String> {
+    let r = s.round.take()?;
+    let episode = r.episode.clone();
+    s.last_round = Some(Round { ended: Some(at), ..r });
+    Some(episode)
+}
+
 /// `v` with `item` last, holding the last [`KEPT`] only.
 fn kept<T>(v: &mut Vec<T>, item: T) {
     v.push(item);
@@ -210,8 +290,9 @@ impl Aggregate for Watches {
 
     fn evolve(s: &mut Watch, event: WatchEvent) {
         match event {
-            WatchEvent::WatchStarted(Started { terminal, harness, account, home, rules, backend }) => {
+            WatchEvent::WatchStarted(Started { terminal, harness, account, home, rules, backend, at }) => {
                 kept(&mut s.opened, terminal.clone());
+                s.started_at = at;
                 (s.terminal, s.harness, s.account, s.home, s.rules, s.backend) =
                     (Some(terminal), Some(harness), account, home, rules, backend)
             }
@@ -224,6 +305,10 @@ impl Aggregate for Watches {
                 kept(&mut s.unclosed, (terminal, why));
             }
             WatchEvent::Looked { at } => s.last_look = at,
+            WatchEvent::WatchDown { why, at } => {
+                s.down = Some(Down { since: s.down.as_ref().map_or(at, |d| d.since), why })
+            }
+            WatchEvent::WatchUp => s.down = None,
             WatchEvent::EpisodeOpened { found: Found { key, what, fix, heard, quiet, owner }, at } => {
                 let e = Episode { what, fix, opened_at: at, heard, quiet, owner, ..Episode::default() };
                 s.episodes.insert(key, e);
@@ -234,16 +319,21 @@ impl Aggregate for Watches {
                 }
             }
             WatchEvent::EpisodeClosed { key } => _ = s.episodes.remove(&key),
+            WatchEvent::EpisodeQuiet { key, quiet } => {
+                if let Some(e) = s.episodes.get_mut(&key) {
+                    e.quiet = quiet;
+                }
+            }
             WatchEvent::RoundStarted { n, episode, at } => {
                 if let Some(e) = s.episodes.get_mut(&episode) {
                     (e.round, e.rounds) = (Some(n), e.rounds + 1);
                 }
                 s.rounds = n;
-                s.round = Some(Round { n, episode, at });
+                s.round = Some(Round { n, episode, at, ended: None });
             }
             WatchEvent::RoundEnded { .. } => {
-                if let Some(r) = s.round.take()
-                    && let Some(e) = s.episodes.get_mut(&r.episode)
+                if let Some(episode) = end_round(s, s.last_look)
+                    && let Some(e) = s.episodes.get_mut(&episode)
                 {
                     e.ended = Some(RoundEnd { at: s.last_look, report: None });
                 }
@@ -253,7 +343,7 @@ impl Aggregate for Watches {
             WatchEvent::HumanSeen { round } => s.seen = round,
             WatchEvent::DecidedRead { at } => s.decided_read = at,
             WatchEvent::Reported(r) => {
-                s.round = None;
+                end_round(s, r.at);
                 if let Some(e) = s.episodes.get_mut(&r.episode) {
                     e.ended = Some(RoundEnd { at: r.at, report: Some(r.text.clone()) });
                 }
@@ -278,10 +368,13 @@ pub struct Started {
     /// The backend CLI that opened its terminal (ADR 0070).
     #[serde(default)]
     pub backend: Option<String>,
+    /// When it started (ms), as the command records it; 0: before starts were timed.
+    #[serde(default)]
+    pub at: i64,
 }
 
 command!(StartWatch, "watch.start", Watches, Started, |_p| watch_id(), |s, p, now| {
-    Ok(vec![WatchEvent::WatchStarted(p.clone())])
+    Ok(vec![WatchEvent::WatchStarted(Started { at: now.0, ..p.clone() })])
 });
 
 /// How closing the watch's session's terminal went.
@@ -341,22 +434,39 @@ pub struct Look {
     /// Whether the watch's session can take a round now: it runs, and its
     /// turn is closed. A line typed before it is up goes to the shell.
     pub ready: bool,
+    /// Whether its session runs at all.
+    #[serde(default)]
+    pub running: Running,
 }
 
-// A look: episodes open for new findings and close for gone ones; a round
+// A look: the watch not running is noted since the look that first found it
+// so, and running again, cleared; episodes open for new findings and close for gone ones, and an
+// open one turns quiet or loud as its finding does (loud, it is due its round
+// at the next look); a round
 // past its bound ends; and, with none running, the oldest episode due a
 // round starts one, once the watch's session can take it: one never
 // rounded first, then one still standing `again` after its round ended.
 // A quiet one starts none.
 command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
     let mut ev = vec![WatchEvent::Looked { at: now.0 }];
+    match (&p.running, &s.down) {
+        (Running::No(why), d) if d.as_ref().is_none_or(|d| d.why != *why) => {
+            ev.push(WatchEvent::WatchDown { why: why.clone(), at: now.0 })
+        }
+        (Running::Yes, Some(_)) => ev.push(WatchEvent::WatchUp),
+        _ => {}
+    }
     for f in &p.found {
         match s.episodes.get(&f.key) {
             None => ev.push(WatchEvent::EpisodeOpened { found: f.clone(), at: now.0 }),
-            Some(e) if e.heard != f.heard => {
-                ev.push(WatchEvent::EpisodeHeard { key: f.key.clone(), heard: f.heard.clone() })
+            Some(e) => {
+                if e.heard != f.heard {
+                    ev.push(WatchEvent::EpisodeHeard { key: f.key.clone(), heard: f.heard.clone() });
+                }
+                if e.quiet != f.quiet {
+                    ev.push(WatchEvent::EpisodeQuiet { key: f.key.clone(), quiet: f.quiet });
+                }
             }
-            Some(_) => {}
         }
     }
     let gone: Vec<&String> = s.episodes.keys().filter(|k| !p.found.iter().any(|f| &f.key == *k)).collect();

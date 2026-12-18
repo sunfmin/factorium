@@ -6,6 +6,7 @@
 //! again on the session's next look. A worker a message is lost on goes to
 //! the watch at once.
 
+use factorium_domain::health::Sight;
 use factorium_domain::issue::Author;
 use factorium_domain::outbox::{
     Give, GiveMessage, Message, Outbox, Outboxes, Outcome, QUEUED_MS, Sender, Show, ShowMessages, Try, TryMessage,
@@ -275,7 +276,9 @@ impl App {
             Some(l) => l.until,
             None => {
                 let Term::Running(screen) = self.host.backend(&s.backend).screen(&s.terminal) else { return None };
-                self.new_limit(s.harness.stopped(&screen), limit.map(|l| l.said.as_str()))?.1
+                let past = limit.map(|l| l.said.as_str());
+                let Sight::Limit { until, .. } = self.new_limit(s.harness.stopped(&screen), past)? else { return None };
+                until
             }
         };
         Some(Outcome::Held { until, why: format!("its engine is at its limit until it resets at {until} (ms)") })

@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 28019,
-      "test_lines": 30656,
-      "tests": 975,
+      "prod_lines": 29622,
+      "test_lines": 33145,
+      "tests": 1050,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 17514,
+      "covered_lines": 18536,
       "uncovered_lines": 107
     }
   },
@@ -73,15 +73,23 @@
       "from": 0.0,
       "to": 1.0,
       "reason": "notify_goals: a goal already told done is re-read under the mutant, but QueueNotices drops any key already queued or sent, so no notice changes; the guard only spares the reads"
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 3.0,
+      "reason": "In open_files_raised, <= only sets an equal limit to itself, and in per_process_most, || and >= give the same result as the original for a successful read of the positive kern.maxfilesperproc count or a failed lookup that leaves the initialized zero untouched."
+    },
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 1.0,
+      "reason": "On macOS, std::fs::Metadata::created() always reads stat.st_birthtime and returns Ok, so made()'s ctime fallback (needed only on Linux filesystems without birth time) is unreachable through the real-file edge tests (ADR 0032)."
     }
   ],
   "kept": [
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::one_harness::of_several_sessions_in_a_worktree_the_turn_that_started_last_speaks",
-      "hash": "8e2b10fbdf4749a0",
-      "reason": "No assertion maps: this test checks which of several session files in a worktree speaks (start order, end order, both read orders), probed once at 60 min; admission::silence_counts_from_the_end_of_the_last_turn checks the silent bound's timing (30 min working, 31 min silent with its why) on one session. The shared lines are World::working and the session write; folding the 30/31 timeline into silent_with's single 60-min probe changes what each case checks."
-    },
     {
       "suite": "rust",
       "test": "factorium::scenarios::line::an_idle_cut_waits_until_everything_landed_is_promoted",
@@ -129,12 +137,6 @@
       "test": "factorium::scenarios::path::a_red_landing_then_a_fix_lands",
       "hash": "7570e9fd13251eb7",
       "reason": "it checks a fix after a fast-gate red lands; the mutants test never goes red, and folding the fix into the red-twice test removes the second red that test checks"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::path::held_landings_wait_until_released",
-      "hash": "a7ddb034346faedb",
-      "reason": "it checks a held checkout lands nothing until released; the mutants test never holds"
     },
     {
       "suite": "rust",
@@ -252,12 +254,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::line::a_checkout_is_idle_and_its_landings_unheld_whatever_another_checkout_s_workers_and_hold_do",
-      "hash": "96b342c491f16d8c",
-      "reason": "asserts per-checkout idleness and hold across two checkouts; the daemon tick test asserts only fetch and move timings on one checkout"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::line::promote_and_cut_by_hand_run_now_and_factorium_commits_as_the_hosts_identity_or_its_own",
       "hash": "9f60be6c0fb8bd41",
       "reason": "asserts promote/cut by hand and the commit author from the host's gitconfig or factorium's own; the daemon tick test asserts none of these"
@@ -330,12 +326,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes",
-      "hash": "ad9e6205448ce3c7",
-      "reason": "No assertion maps: line's idle-cut test asserts a cut waits until all landed is promoted; this asserts a promotion's slow gate red on a program a cut installed as it ran is not recorded red and runs again."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::beside::a_gate_red_on_a_program_no_cut_installed_as_it_ran_is_red_though_one_installed_another_or_before",
       "hash": "d5016001bc7a170c",
       "reason": "No assertion maps: path's red-then-fix test asserts an ordinary red and a fix; this asserts the install-race exemption does not apply to another program, nor to an install that ended before the gate ran."
@@ -387,12 +377,6 @@
       "test": "factorium::scenarios::idle::a_red_idle_run_runs_again_on_the_next_idle_tick_once_a_promotion_moves_the_base",
       "hash": "f44dd735d0b5e1d0",
       "reason": "No assertion maps: path's regenerated-records test asserts conflict handling; this is the regression for a red idle run staying a finding after its fix was promoted: it runs again once the base moves."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::idle::a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_red",
-      "hash": "abeac0246719914f",
-      "reason": "No assertion maps: idle by hand asserts the one-issue rule for a run by hand; this asserts a tasks issue closed by hand holds nothing back and a tool answering no tasks is red."
     },
     {
       "suite": "rust",
@@ -492,54 +476,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::pick::a_change_slimfit_lists_no_candidates_of_starts_no_picker_and_records_none_with_why",
-      "hash": "acee68497eb768ee",
-      "reason": "holds a change with no candidates starting no picker, answering none with a null picker and a ratchet without --picker, landing green; the no-record test checks none"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::pick::a_reviewer_on_another_harness_that_fails_hands_the_review_to_claude_code_and_the_record_says_so",
-      "hash": "261aedc1e5944aa0",
-      "reason": "holds a failing codex reviewer falling back to Claude Code, fell_back naming codex and the comment saying so; the other's reviewer succeeds"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::pick::a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_picker_say_why_none",
-      "hash": "2ad8b3a84c763ab4",
-      "reason": "holds a picker still asked on an empty or refused listing with added source lines, its none recorded as --no-mutants naming picker and author"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::pick::a_second_agent_that_answers_prose_twice_hands_the_question_to_the_next_harness",
-      "hash": "b275ff4ab43ba707",
-      "reason": "holds prose answered twice, or a failure on the second ask, handing the question to Claude Code with fell_back recorded; the other's agent answers JSON the second time"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::pick::an_opus_worker_s_mutants_are_picked_on_codex_grok_or_agy_and_the_record_names_it_and_its_model",
-      "hash": "83d8be8468aeccff",
-      "reason": "holds the picker on codex, grok or agy succeeding, the answer naming harness, model and tokens, its user dir holding only its login; the other's picker fails"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::pick::a_picker_on_another_harness_that_fails_hands_the_pick_to_claude_code_and_the_record_says_so",
-      "hash": "1c426542decec18f",
-      "reason": "holds a codex picker failing or at its limit falling back to Claude Code, the record and comment saying so; in the other stablehand picks no codex at all"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::pick::picked_against_a_target_the_diff_listing_and_commands_are_of_the_range_since_it",
-      "hash": "0228faee20f0e2e8",
-      "reason": "holds picking against a target: the diff, the listing and the check, record and ratchet commands of the range since it"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::pick::a_picker_that_says_none_is_worth_one_answers_the_record_of_that",
-      "hash": "d5a9163a08008fdb",
-      "reason": "holds a picker's none given in a fenced json block on the normal listing taken as --no-mutants; the large-diff test asserts only what the question held"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::stall::a_line_unmoved_past_the_stall_bound_goes_to_the_watch_for_each_landing_and_doctor_shows_each_place",
       "hash": "f1a4ac67a524c6a0",
       "reason": "holds doctor showing three waiting landings in their places, each its own stall past the bound, stacked gates in a busy queue no stall, all three landing in one push"
@@ -570,111 +506,9 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::stall::a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_a_tick_gates_it",
-      "hash": "101d11b6c5abe748",
-      "reason": "holds a landing with no gate asked a finding only past the bound, none while its checkout is held, cleared once landed; the terminal test checks none"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::stall::a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not",
       "hash": "dacb5ec48704761a",
       "reason": "holds a line job started within the bound counting as the line moving and one started before not; the other checks which waiting gates excuse a landing"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::outbox::a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends",
-      "hash": "6d1ef4594f8e486b",
-      "reason": "holds a queued message not retyped while the turn runs and typed once when it ends, on Claude Code and Codex; the other stops at queued and checks --now"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::outbox::before_its_harness_is_up_the_brief_is_held_and_what_comes_after_waits_on_it",
-      "hash": "bf1c20d01a69dd7a",
-      "reason": "holds nothing typed at the shell before the harness is up, a comment going into the brief, a tell refused not_up, later messages after the brief"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::outbox::a_known_dialog_is_dismissed_first_and_every_message_then_starts_a_turn_typed_once_as_its_sender_s",
-      "hash": "25e5cfeab7123fdf",
-      "reason": "holds a known dialog dismissed with Escape, then each kind of message typed once on one line and submitted with no finding"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::outbox::a_queued_message_the_session_took_since_is_submitted_and_one_taken_before_it_is_typed_again",
-      "hash": "feb42546fef3074b",
-      "reason": "holds a queued message taken since submitted without retyping and one matching words taken before typed again; the other lets one pass its bound"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::kept::a_worktree_s_life_from_start_to_close_is_a_behaviour_of_its_model",
-      "hash": "562aeadeaf0a5dbd",
-      "reason": "holds each step of a worktree's life recorded as a model-state trace and the landed worktree going; the no-slimfit-record test checks none"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::kept::a_landed_worktree_holding_a_nested_one_with_work_stays_and_doctor_names_it",
-      "hash": "40023b9d01d24a62",
-      "reason": "holds a landed worktree holding a nested one with uncommitted work kept and named by doctor; the terminal-closing test checks none"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::kept::discarding_an_older_attempt_s_worktree_names_that_attempt_and_its_kept_branch",
-      "hash": "1425eef7824c8708",
-      "reason": "holds discarding an earlier attempt's worktree while a later runs commenting on that attempt and its kept branch; the other's comment is a start-over's"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::kept::starting_over_with_the_proving_tip_unread_discards_the_worktree_and_keeps_its_branch",
-      "hash": "bf57c2d82ee58ca5",
-      "reason": "holds start-over with the tip unread discarding the worktree, keeping an abandoned branch named in its comment, the next start making a new one"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::kept::closing_an_issue_removes_its_kept_worktree_and_keeps_its_branch",
-      "hash": "984563a7a5f1f63d",
-      "reason": "holds closing with the tip readable: the worktree removed, committed and uncommitted work on the abandoned branch, the original deleted, a comment naming it"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::kept::closing_an_issue_waiting_for_a_human_removes_the_worktree_it_kept",
-      "hash": "64b53ff1b7d058a0",
-      "reason": "holds a worktree kept while its issue waits for a human removed on close with exactly one comment; the other closes a working issue"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::kept::closing_with_the_proving_tip_unread_removes_the_worktree_and_keeps_its_branch",
-      "hash": "37aab1bd644defca",
-      "reason": "holds closing with the tip unread still removing the worktree and keeping an abandoned branch; the refused-close test checks none"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::parked::a_worker_parked_behind_another_checkouts_issue_and_cut_goes_back_once_both_are_met",
-      "hash": "b8e44d4f8de619a4",
-      "reason": "Checks cross-checkout issue and @cut blockers progressively unblocking a parked worker only after cut; the mutants test checks no parked-worker behaviour."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::parked::a_worker_parked_behind_issues_of_its_checkout_goes_back_to_work_once_they_land",
-      "hash": "132f84e40e196bfc",
-      "reason": "Checks an escalated worker parked behind two same-checkout issues shrinking doctor waits_for progressively, naming both landings in one resume comment, and running no watch round."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::parked::a_worker_blocked_while_it_works_goes_back_when_it_waits_with_the_blocker_already_met",
-      "hash": "153a9218a72e6a5a",
-      "reason": "Checks a blocker landing while the worker is still working does not interrupt it and escalating afterwards resumes it on the next tick; doing only checks status shapes."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::urgent::halted_workers_start_and_other_checkouts_land_promote_and_cut",
-      "hash": "591a71656135d098",
-      "reason": "Checks that during an urgent halt a ready issue of the urgent checkout starts, doctor describes halt rules, and other checkouts land, promote, and cut; the line test checks brew install failure read-back."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::urgent::an_urgent_worker_s_command_holding_others_up_past_the_hold_bound_is_ended_and_the_waiter_runs",
-      "hash": "b1ab661d01ef2e2c",
-      "reason": "Checks that a running urgent worker command holding the host past the 1800s hold bound is ended with the hold-bound message and lets the waiter run; the gate test checks queueing priority before running."
     },
     {
       "suite": "rust",
@@ -687,12 +521,6 @@
       "test": "factorium::scenarios::path::a_landing_that_takes_provings_copy_of_a_regenerated_record_keeps_both_sides_kept_entries",
       "hash": "5f2c001e521cc288",
       "reason": "Checks merging kept entries from both proving and branch copies of a regenerated JSON record while keeping proving's measured field; work_dirs checks trash sweep on failed work-dir deletion."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::path::an_issue_goes_from_ready_to_landed_promoted_and_cut",
-      "hash": "f26761069f14a182",
-      "reason": "Core end-to-end happy path checking worker start, brief, worker_gate caching, landing, worktree and branch cleanup, promotion, v0.1.0 cut, and exact Homebrew call sequence; terminals only checks terminal close."
     },
     {
       "suite": "rust",
@@ -723,18 +551,6 @@
       "test": "factorium::scenarios::in_line::done_on_a_branch_that_conflicts_with_the_tip_is_red_on_its_tick_while_another_landing_gates",
       "hash": "b5ec0031cc9b8de6",
       "reason": "Checks done on a branch already conflicting with proving while #1's fast gate runs beside ticks is told red on that tick without gating #2 while #1 still lands; wait checks worker wait log polling."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::across::an_issue_blocked_by_a_cut_starts_only_once_a_cut_holds_the_landing",
-      "hash": "c53bd1267a7630a7",
-      "reason": "Checks cross-checkout and own-checkout @cut blockers (from issue_block and worker_file, including comments, refusal messages, and snapshot replay) starting only after cut; the non-cut test never promotes or cuts."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::across::an_issue_blocked_by_another_checkouts_starts_once_that_one_lands",
-      "hash": "fd2ba61a5362ae26",
-      "reason": "Checks cross-checkout blocker and own-checkout worker_file follow-up (waiting for worker's issue vs independent starting immediately) starting when web#1 lands; daemon only checks fetch/slow-move logging."
     },
     {
       "suite": "rust",
@@ -840,48 +656,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::terminals::line_idle_and_program_jobs_run_through_the_backend_while_worker_commands_stay_local",
-      "hash": "5a33db18deec6396",
-      "reason": "Gates, cut, idle work and heavy program runs go through the backend's terminal run with title, group, timeout, env and nice, idle work follows a backend switch, and worker exclusive and gate stay local; the priority test checks only nice levels, under a conflicting toml"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::terminals::sessions_that_record_no_backend_are_reached_through_the_backend_that_opened_everything_before",
-      "hash": "5002457b0879c9b3",
-      "reason": "Sessions recorded before backends were recorded are delivered, closed and have their worktree and watch closed only through factorium-orca whatever backend is set; the other test has no legacy sessions"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::terminals::a_close_the_backend_ignores_is_recorded_and_named_by_doctor",
-      "hash": "23f7905c0828edaa",
-      "reason": "A close the backend ignores leaves the row ended and not closed, named once by doctor as unclosed and not as an orphan, then cleared once closed by hand; the daemon test only times the close"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::terminals::a_landed_worker_whose_issue_close_the_store_refused_has_it_closed_on_the_next_tick",
-      "hash": "3c6508e7923f0376",
-      "reason": "With only IssueClosed refused, the issue stays held, the worker ends landed, a comment is refused as landing, and the next tick closes it once without landing again; the answers test refuses SessionClosed and checks a re-landing"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::terminals::doctor_names_only_terminals_its_own_factorium_opened_that_nothing_holds",
-      "hash": "7d652d8b8e565f50",
-      "reason": "Doctor's orphans exclude another daemon's like-titled and held terminals, include its own ended worker's and stopped watch's reopened ones with a close fix; the refuses test checks only unclosed findings"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::terminals::switching_backend_routes_existing_and_new_sessions_to_their_own_backend",
-      "hash": "3f2623a2e30d11ee",
-      "reason": "After a backend switch a new worker opens through factorium-orca in its group while the live worker's screen read and close still go through factorium-rex; the goal test touches no backend routing"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::terminals::stop_closes_the_watch_s_terminal_and_the_next_tick_starts_a_new_session",
-      "hash": "4d4a06df20a223de",
-      "reason": "Stop reports and closes the watch's terminal, doctor shows no watch session after, and the next tick's new session differs and is the one doctor shows; the doctor test reopens the watch terminal and never asserts these"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::stacked::a_gate_waiting_its_turn_keeps_its_place_while_the_landing_above_it_has_no_work_dir",
       "hash": "e9da1a38391a7e0a",
       "reason": "A gate waiting for a one-slot resource keeps its heavy entry and stack merge while the landing above it fails to get a work dir on every tick; the other test runs its gates at once with no resource and no failing work dir"
@@ -891,84 +665,6 @@
       "test": "factorium::scenarios::stacked::a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps_the_asks_order",
       "hash": "ad6444a77fef8519",
       "reason": "A tick's sweep run while a stacking is still naming its work dir leaves that dir alone and the second landing stays stacked on the first's merge; no other test runs a sweep inside that window"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::an_escalation_makes_the_look_due_on_the_next_tick",
-      "hash": "f36cacde263c3ce1",
-      "reason": "Escalating makes a look due inside look_every, both episodes open that tick, two waits make one look and a third mid-round is queued; the other test only advances to its timed looks"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::a_watch_briefed_with_older_rules_gets_the_running_binary_s_before_its_next_round",
-      "hash": "e8cb46e788746521",
-      "reason": "A watch briefed with older rules is never restarted mid-round, and between rounds gets a fresh session with this binary's brief, not restarted again; the rounds-max test has no rules drift"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::a_tell_claude_code_takes_into_its_running_turn_is_submitted_and_one_another_prompt_took_is_missed",
-      "hash": "030b5be8e0401795",
-      "reason": "A tell absorbed mid-turn as a queued_command attachment in a session file under the role directory is submitted, and one another prompt took is told apart and missed; the other covers a row written after delivery"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::a_tell_its_session_takes_just_after_the_delivery_is_submitted_and_one_never_taken_is_missed",
-      "hash": "b09f7219a8d56a51",
-      "reason": "The delivery's timing: the file is read again 1000 ms after a row lands during the wait, and a tell never taken is missed after exactly the 10 s grace; the other writes the file first and asserts no timing"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::a_round_past_its_bound_ends_and_the_next_episode_gets_one",
-      "hash": "43b4559b0beb5253",
-      "reason": "Only one round runs at a time across two episodes, and a round past its 60-minute bound ends so another episode gets round 2; the other re-rounds the same finding after a report"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::a_new_watch_session_gets_the_round_that_is_running",
-      "hash": "ce63e5723d98e58b",
-      "reason": "When the watch's session dies mid-round the new session gets the same round typed once and not again; the other test never kills a session"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::a_waiting_worker_s_done_is_refused_and_the_watch_s_next_look_rounds_it",
-      "hash": "31452781ea52e43c",
-      "reason": "A waiting worker's done is refused with its instructions, its done episode is rounded at once despite a recent round, and closes on restart; the backend-down test does none of this"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch",
-      "hash": "0779fb832a68d496",
-      "reason": "The first round as sent: brief path and FACTORIUM_WATCH on the line, the reason in its text, the episode naming the worker, and no second round for an episode already rounded; the other's done episode starts round 2 at once, which conflicts"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::no_round_is_typed_before_the_watch_s_session_is_up_and_idle",
-      "hash": "2cd64bde2f58bff2",
-      "reason": "No round is typed while the watch's session is not up or its turn is open, and round 1 comes once it is idle; the backend-down test never varies the session's state"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::a_restarted_worker_is_set_working_before_its_line_is_typed",
-      "hash": "ab0ccd7471164187",
-      "reason": "WorkerResumed is recorded before the restart line is sent, exactly once, with resumed true; the escalation test only sees the status after the fact"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::the_worker_and_the_watch_start_alike_each_as_its_role",
-      "hash": "eca0249c33981043",
-      "reason": "Each session's start line: database, PATH, the claude-code guard, the secret read from a self-deleting file and never inlined, the role-only env var, and the written rules; no other test asserts these"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::workers_answers_the_directory_the_watch_s_sessions_run_in",
-      "hash": "409da162ad5c55b6",
-      "reason": "workers reports the watch's directory before any watch exists, the same as the started terminal's worktree, in both modes; the overlap with the admission test is fixture code only"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::watch::the_watch_looks_once_every_look_every",
-      "hash": "e07ecb5031101ef9",
-      "reason": "The look cadence: a look on the first tick, none at 4 of 5 minutes, one at 5; the overlap with down.rs is fixture code only"
     },
     {
       "suite": "rust",
@@ -1164,21 +860,9 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::bump::a_pin_of_a_checkout_that_cuts_is_bumped_to_its_latest_cut_alone",
-      "hash": "91419f88f2715923",
-      "reason": "A dependent waits for a tag and an old open bump to close, then targets the cut commit and ignores later uncut promotions. Manual cuts check authorship without a dependent."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::bump::a_pass_reads_each_checkouts_origin_at_most_once_however_many_pin",
       "hash": "9e1e7e9e4d4a8fe7",
       "reason": "Four unrelated pins and a trace of one quiet pass bound origin reads by checkout count. A two-checkout bump cannot expose pairwise growth."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::bump::a_pin_behind_its_checkouts_base_gets_one_bump_issue",
-      "hash": "571b43f5d14cfe0b",
-      "reason": "The base ancestry test suppresses diverged pins and keeps one issue on further advances. Flux compares installed revisions and retargets the issue."
     },
     {
       "suite": "rust",
@@ -1386,54 +1070,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::unseen::a_comment_and_a_done_at_once_never_both_pass",
-      "hash": "9cee61d4375f28a1",
-      "reason": "a comment and a done raced from two processes, one refused: the other test is one process, in order"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::unseen::unless_landing_a_comment_is_refused_where_no_work_takes_it",
-      "hash": "2d315ec9137aeb96",
-      "reason": "a comment refused with --unless-landing at landing, closed, no-landing and waiting for the owner: the work-dirs test asserts none"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::unseen::done_is_taken_past_comments_the_worker_read_or_wrote",
-      "hash": "174297f8eab927e0",
-      "reason": "done taken past comments read or written: the other asserts done refused, the opposite outcome on another setup"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::unseen::escalate_is_taken_past_comments_before_its_turn",
-      "hash": "81c6692f363c156f",
-      "reason": "escalate taken past comments before its turn: the other asserts it refused in the turn, the opposite outcome"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::unseen::a_red_landing_that_gave_the_issue_back_takes_comments_again",
-      "hash": "3ee2f6a100a4ddab",
-      "reason": "a red landing gives the issue back and comments are taken again: the readings test asserts the host's reading told"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::unseen::escalate_is_refused_past_a_comment_delivered_in_the_turn_and_quotes_it",
-      "hash": "b6010537698786f2",
-      "reason": "escalate refused past a comment delivered in an open turn: the other's turn is not open, a conflicting setup"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::unseen::escalate_is_refused_past_a_queued_comment_with_no_open_turn",
-      "hash": "ee5c62b5dd662489",
-      "reason": "escalate refused past a queued comment with no open turn: the other asserts it taken in the turn's second"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::unseen::escalate_is_taken_past_the_comment_that_opened_the_turn_in_its_second",
-      "hash": "3e4b7da95513d4d6",
-      "reason": "the comment that opened the turn in its second: the other's rows write the worker's own comment first, which moves the turn's start, so the setups conflict"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::one_cut::cut_by_hand_while_the_daemons_cut_runs_is_refused_and_one_version_commit_is_tagged",
       "hash": "bffa368a15b45171",
       "reason": "a cut by hand refused while the daemon's runs, one version commit tagged: the work-dirs test asserts the cut's work dir"
@@ -1458,27 +1094,9 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::goal::a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace",
-      "hash": "c66e767ff5e207d4",
-      "reason": "a goal's time needs five landings for a pace; the two-checkout goal asserts too few landings to give one, a conflicting setup"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::goal::a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_each_other",
-      "hash": "8fb774cc9f1679d2",
-      "reason": "the card for an owner's wait and a circle of two: the other's issues form another graph, and one goal's card would mix both"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::queue::two_overdue_cuts_of_checkouts_fetched_in_alternate_ticks_do_not_hold_each_other",
       "hash": "d1a6fafae7fea246",
       "reason": "Two overdue cuts must keep alternating fetch slots, show both wait reasons and both finish in six ticks. The single checkout must cut before its bound, so it cannot reproduce that standstill."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::queue::a_daemon_swapped_in_place_ends_its_queued_job_no_longer_due",
-      "hash": "f79c6725fcdaff22",
-      "reason": "The swapped daemon loses memory but keeps its pid. Its first fetch must preserve the queued gate until the second tick. The uninterrupted daemon must drop the gate immediately on hold. The same pending gate cannot do both."
     },
     {
       "suite": "rust",
@@ -1512,24 +1130,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::wait::with_a_timeout_far_off_it_still_reads_the_log_once_a_poll_not_more",
-      "hash": "b6ed5912b9156c3d",
-      "reason": "A distant deadline must still leave the waiter asleep one millisecond after landing. The untimed waiter instead polls an empty log before landing. Sharing a clock across both sleepers would mask which woke early."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::wait::until_closed_waits_past_a_person_and_a_close_without_landing_has_its_own_code",
-      "hash": "8dfc33c9e4108b9e",
-      "reason": "Until::Closed must poll through the human wait before closing. Closing before the first poll under Until::Any cannot show that the intermediate state was ignored."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::wait::a_change_between_the_first_read_and_the_first_poll_is_not_missed",
-      "hash": "da4536d2a1562518",
-      "reason": "A close between the initial snapshot and the first 20 ms poll must answer immediately with its reason. The two-issue waiter must still sleep after its first change and needs a landing there."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::in_line::a_conflict_only_in_a_regenerated_record_is_not_red_and_keeps_its_place",
       "hash": "697e8611cd20185d",
       "reason": "The regenerated conflict on worker 1 must stay behind clean worker 2 and land second. Testing the inherited record needs worker 1 below 2 in exactly the reverse order."
@@ -1548,15 +1148,729 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::beside::a_swap_held_by_a_landing_starts_its_clock_again_when_the_link_changes",
-      "hash": "1453f4b09b508420",
-      "reason": "Two proven links during a held landing must reset the quiet deadline, retire the first finding and allow a second gate. Blocking work directory naming to test sweeping would hide that second running gate."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::beside::a_daemon_stopping_while_a_promotions_slow_gate_runs_ends_its_turn",
       "hash": "9235943a9dfc03d6",
       "reason": "Stopping before tick one must end a still running slow gate and release its queue entry. Red log retention requires the gate to finish by itself with a long failure report."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::of_several_sessions_in_a_worktree_the_turn_that_started_last_speaks",
+      "hash": "8e2b10fbdf4749a0",
+      "reason": "No assertion maps: this test checks which of several session files in a worktree speaks (start order, end order, both read orders), probed once at 60 min; admission::silence_counts_from_the_end_of_the_last_turn checks the silent bound's timing (30 min working, 31 min silent with its why) on one session. The shared lines are World::working and the session write; folding the 30/31 timeline into silent_with's single 60-min probe changes what each case checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_change_slimfit_lists_no_candidates_of_starts_no_picker_and_records_none_with_why",
+      "hash": "acee68497eb768ee",
+      "reason": "holds a change with no candidates starting no picker, answering none with a null picker and a ratchet without --picker, landing green; the no-record test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_reviewer_on_another_harness_that_fails_hands_the_review_to_claude_code_and_the_record_says_so",
+      "hash": "261aedc1e5944aa0",
+      "reason": "holds a failing codex reviewer falling back to Claude Code, fell_back naming codex and the comment saying so; the other's reviewer succeeds"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_picker_say_why_none",
+      "hash": "2ad8b3a84c763ab4",
+      "reason": "holds a picker still asked on an empty or refused listing with added source lines, its none recorded as --no-mutants naming picker and author"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_second_agent_that_answers_prose_twice_hands_the_question_to_the_next_harness",
+      "hash": "b275ff4ab43ba707",
+      "reason": "holds prose answered twice, or a failure on the second ask, handing the question to Claude Code with fell_back recorded; the other's agent answers JSON the second time"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_picker_on_another_harness_that_fails_hands_the_pick_to_claude_code_and_the_record_says_so",
+      "hash": "1c426542decec18f",
+      "reason": "holds a codex picker failing or at its limit falling back to Claude Code, the record and comment saying so; in the other stablehand picks no codex at all"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::picked_against_a_target_the_diff_listing_and_commands_are_of_the_range_since_it",
+      "hash": "0228faee20f0e2e8",
+      "reason": "holds picking against a target: the diff, the listing and the check, record and ratchet commands of the range since it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_picker_that_says_none_is_worth_one_answers_the_record_of_that",
+      "hash": "d5a9163a08008fdb",
+      "reason": "holds a picker's none given in a fenced json block on the normal listing taken as --no-mutants; the large-diff test asserts only what the question held"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::outbox::a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends",
+      "hash": "6d1ef4594f8e486b",
+      "reason": "holds a queued message not retyped while the turn runs and typed once when it ends, on Claude Code and Codex; the other stops at queued and checks --now"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::outbox::before_its_harness_is_up_the_brief_is_held_and_what_comes_after_waits_on_it",
+      "hash": "bf1c20d01a69dd7a",
+      "reason": "holds nothing typed at the shell before the harness is up, a comment going into the brief, a tell refused not_up, later messages after the brief"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::outbox::a_known_dialog_is_dismissed_first_and_every_message_then_starts_a_turn_typed_once_as_its_sender_s",
+      "hash": "25e5cfeab7123fdf",
+      "reason": "holds a known dialog dismissed with Escape, then each kind of message typed once on one line and submitted with no finding"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::a_worktree_s_life_from_start_to_close_is_a_behaviour_of_its_model",
+      "hash": "562aeadeaf0a5dbd",
+      "reason": "holds each step of a worktree's life recorded as a model-state trace and the landed worktree going; the no-slimfit-record test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::a_landed_worktree_holding_a_nested_one_with_work_stays_and_doctor_names_it",
+      "hash": "40023b9d01d24a62",
+      "reason": "holds a landed worktree holding a nested one with uncommitted work kept and named by doctor; the terminal-closing test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::discarding_an_older_attempt_s_worktree_names_that_attempt_and_its_kept_branch",
+      "hash": "1425eef7824c8708",
+      "reason": "holds discarding an earlier attempt's worktree while a later runs commenting on that attempt and its kept branch; the other's comment is a start-over's"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::starting_over_with_the_proving_tip_unread_discards_the_worktree_and_keeps_its_branch",
+      "hash": "bf57c2d82ee58ca5",
+      "reason": "holds start-over with the tip unread discarding the worktree, keeping an abandoned branch named in its comment, the next start making a new one"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::closing_an_issue_removes_its_kept_worktree_and_keeps_its_branch",
+      "hash": "984563a7a5f1f63d",
+      "reason": "holds closing with the tip readable: the worktree removed, committed and uncommitted work on the abandoned branch, the original deleted, a comment naming it"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::closing_an_issue_waiting_for_a_human_removes_the_worktree_it_kept",
+      "hash": "64b53ff1b7d058a0",
+      "reason": "holds a worktree kept while its issue waits for a human removed on close with exactly one comment; the other closes a working issue"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::closing_with_the_proving_tip_unread_removes_the_worktree_and_keeps_its_branch",
+      "hash": "37aab1bd644defca",
+      "reason": "holds closing with the tip unread still removing the worktree and keeping an abandoned branch; the refused-close test checks none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::parked::a_worker_parked_behind_another_checkouts_issue_and_cut_goes_back_once_both_are_met",
+      "hash": "b8e44d4f8de619a4",
+      "reason": "Checks cross-checkout issue and @cut blockers progressively unblocking a parked worker only after cut; the mutants test checks no parked-worker behaviour."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::parked::a_worker_parked_behind_issues_of_its_checkout_goes_back_to_work_once_they_land",
+      "hash": "132f84e40e196bfc",
+      "reason": "Checks an escalated worker parked behind two same-checkout issues shrinking doctor waits_for progressively, naming both landings in one resume comment, and running no watch round."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::parked::a_worker_blocked_while_it_works_goes_back_when_it_waits_with_the_blocker_already_met",
+      "hash": "153a9218a72e6a5a",
+      "reason": "Checks a blocker landing while the worker is still working does not interrupt it and escalating afterwards resumes it on the next tick; doing only checks status shapes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::halted_workers_start_and_other_checkouts_land_promote_and_cut",
+      "hash": "591a71656135d098",
+      "reason": "Checks that during an urgent halt a ready issue of the urgent checkout starts, doctor describes halt rules, and other checkouts land, promote, and cut; the line test checks brew install failure read-back."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::an_urgent_worker_s_command_holding_others_up_past_the_hold_bound_is_ended_and_the_waiter_runs",
+      "hash": "b1ab661d01ef2e2c",
+      "reason": "Checks that a running urgent worker command holding the host past the 1800s hold bound is ended with the hold-bound message and lets the waiter run; the gate test checks queueing priority before running."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::across::an_issue_blocked_by_a_cut_starts_only_once_a_cut_holds_the_landing",
+      "hash": "c53bd1267a7630a7",
+      "reason": "Checks cross-checkout and own-checkout @cut blockers (from issue_block and worker_file, including comments, refusal messages, and snapshot replay) starting only after cut; the non-cut test never promotes or cuts."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::across::an_issue_blocked_by_another_checkouts_starts_once_that_one_lands",
+      "hash": "fd2ba61a5362ae26",
+      "reason": "Checks cross-checkout blocker and own-checkout worker_file follow-up (waiting for worker's issue vs independent starting immediately) starting when web#1 lands; daemon only checks fetch/slow-move logging."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::line_idle_and_program_jobs_run_through_the_backend_while_worker_commands_stay_local",
+      "hash": "5a33db18deec6396",
+      "reason": "Gates, cut, idle work and heavy program runs go through the backend's terminal run with title, group, timeout, env and nice, idle work follows a backend switch, and worker exclusive and gate stay local; the priority test checks only nice levels, under a conflicting toml"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::sessions_that_record_no_backend_are_reached_through_the_backend_that_opened_everything_before",
+      "hash": "5002457b0879c9b3",
+      "reason": "Sessions recorded before backends were recorded are delivered, closed and have their worktree and watch closed only through factorium-orca whatever backend is set; the other test has no legacy sessions"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::a_close_the_backend_ignores_is_recorded_and_named_by_doctor",
+      "hash": "23f7905c0828edaa",
+      "reason": "A close the backend ignores leaves the row ended and not closed, named once by doctor as unclosed and not as an orphan, then cleared once closed by hand; the daemon test only times the close"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::a_landed_worker_whose_issue_close_the_store_refused_has_it_closed_on_the_next_tick",
+      "hash": "3c6508e7923f0376",
+      "reason": "With only IssueClosed refused, the issue stays held, the worker ends landed, a comment is refused as landing, and the next tick closes it once without landing again; the answers test refuses SessionClosed and checks a re-landing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::doctor_names_only_terminals_its_own_factorium_opened_that_nothing_holds",
+      "hash": "7d652d8b8e565f50",
+      "reason": "Doctor's orphans exclude another daemon's like-titled and held terminals, include its own ended worker's and stopped watch's reopened ones with a close fix; the refuses test checks only unclosed findings"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::switching_backend_routes_existing_and_new_sessions_to_their_own_backend",
+      "hash": "3f2623a2e30d11ee",
+      "reason": "After a backend switch a new worker opens through factorium-orca in its group while the live worker's screen read and close still go through factorium-rex; the goal test touches no backend routing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::terminals::stop_closes_the_watch_s_terminal_and_the_next_tick_starts_a_new_session",
+      "hash": "4d4a06df20a223de",
+      "reason": "Stop reports and closes the watch's terminal, doctor shows no watch session after, and the next tick's new session differs and is the one doctor shows; the doctor test reopens the watch terminal and never asserts these"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::an_escalation_makes_the_look_due_on_the_next_tick",
+      "hash": "f36cacde263c3ce1",
+      "reason": "Escalating makes a look due inside look_every, both episodes open that tick, two waits make one look and a third mid-round is queued; the other test only advances to its timed looks"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::a_watch_briefed_with_older_rules_gets_the_running_binary_s_before_its_next_round",
+      "hash": "e8cb46e788746521",
+      "reason": "A watch briefed with older rules is never restarted mid-round, and between rounds gets a fresh session with this binary's brief, not restarted again; the rounds-max test has no rules drift"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::a_tell_claude_code_takes_into_its_running_turn_is_submitted_and_one_another_prompt_took_is_missed",
+      "hash": "030b5be8e0401795",
+      "reason": "A tell absorbed mid-turn as a queued_command attachment in a session file under the role directory is submitted, and one another prompt took is told apart and missed; the other covers a row written after delivery"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::a_tell_its_session_takes_just_after_the_delivery_is_submitted_and_one_never_taken_is_missed",
+      "hash": "b09f7219a8d56a51",
+      "reason": "The delivery's timing: the file is read again 1000 ms after a row lands during the wait, and a tell never taken is missed after exactly the 10 s grace; the other writes the file first and asserts no timing"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::a_round_past_its_bound_ends_and_the_next_episode_gets_one",
+      "hash": "43b4559b0beb5253",
+      "reason": "Only one round runs at a time across two episodes, and a round past its 60-minute bound ends so another episode gets round 2; the other re-rounds the same finding after a report"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::a_new_watch_session_gets_the_round_that_is_running",
+      "hash": "ce63e5723d98e58b",
+      "reason": "When the watch's session dies mid-round the new session gets the same round typed once and not again; the other test never kills a session"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::a_waiting_worker_s_done_is_refused_and_the_watch_s_next_look_rounds_it",
+      "hash": "31452781ea52e43c",
+      "reason": "A waiting worker's done is refused with its instructions, its done episode is rounded at once despite a recent round, and closes on restart; the backend-down test does none of this"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::an_escalation_becomes_an_episode_and_one_round_sent_to_the_watch",
+      "hash": "0779fb832a68d496",
+      "reason": "The first round as sent: brief path and FACTORIUM_WATCH on the line, the reason in its text, the episode naming the worker, and no second round for an episode already rounded; the other's done episode starts round 2 at once, which conflicts"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::no_round_is_typed_before_the_watch_s_session_is_up_and_idle",
+      "hash": "2cd64bde2f58bff2",
+      "reason": "No round is typed while the watch's session is not up or its turn is open, and round 1 comes once it is idle; the backend-down test never varies the session's state"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::a_restarted_worker_is_set_working_before_its_line_is_typed",
+      "hash": "ab0ccd7471164187",
+      "reason": "WorkerResumed is recorded before the restart line is sent, exactly once, with resumed true; the escalation test only sees the status after the fact"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::the_worker_and_the_watch_start_alike_each_as_its_role",
+      "hash": "eca0249c33981043",
+      "reason": "Each session's start line: database, PATH, the claude-code guard, the secret read from a self-deleting file and never inlined, the role-only env var, and the written rules; no other test asserts these"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::workers_answers_the_directory_the_watch_s_sessions_run_in",
+      "hash": "409da162ad5c55b6",
+      "reason": "workers reports the watch's directory before any watch exists, the same as the started terminal's worktree, in both modes; the overlap with the admission test is fixture code only"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::watch::the_watch_looks_once_every_look_every",
+      "hash": "e07ecb5031101ef9",
+      "reason": "The look cadence: a look on the first tick, none at 4 of 5 minutes, one at 5; the overlap with down.rs is fixture code only"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::unseen::a_comment_and_a_done_at_once_never_both_pass",
+      "hash": "9cee61d4375f28a1",
+      "reason": "a comment and a done raced from two processes, one refused: the other test is one process, in order"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::unseen::unless_landing_a_comment_is_refused_where_no_work_takes_it",
+      "hash": "2d315ec9137aeb96",
+      "reason": "a comment refused with --unless-landing at landing, closed, no-landing and waiting for the owner: the work-dirs test asserts none"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::unseen::done_is_taken_past_comments_the_worker_read_or_wrote",
+      "hash": "174297f8eab927e0",
+      "reason": "done taken past comments read or written: the other asserts done refused, the opposite outcome on another setup"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::unseen::escalate_is_taken_past_comments_before_its_turn",
+      "hash": "81c6692f363c156f",
+      "reason": "escalate taken past comments before its turn: the other asserts it refused in the turn, the opposite outcome"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::unseen::a_red_landing_that_gave_the_issue_back_takes_comments_again",
+      "hash": "3ee2f6a100a4ddab",
+      "reason": "a red landing gives the issue back and comments are taken again: the readings test asserts the host's reading told"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::unseen::escalate_is_refused_past_a_comment_delivered_in_the_turn_and_quotes_it",
+      "hash": "b6010537698786f2",
+      "reason": "escalate refused past a comment delivered in an open turn: the other's turn is not open, a conflicting setup"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::unseen::escalate_is_refused_past_a_queued_comment_with_no_open_turn",
+      "hash": "ee5c62b5dd662489",
+      "reason": "escalate refused past a queued comment with no open turn: the other asserts it taken in the turn's second"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::unseen::escalate_is_taken_past_the_comment_that_opened_the_turn_in_its_second",
+      "hash": "3e4b7da95513d4d6",
+      "reason": "the comment that opened the turn in its second: the other's rows write the worker's own comment first, which moves the turn's start, so the setups conflict"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::goal::a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace",
+      "hash": "c66e767ff5e207d4",
+      "reason": "a goal's time needs five landings for a pace; the two-checkout goal asserts too few landings to give one, a conflicting setup"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::goal::a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_each_other",
+      "hash": "8fb774cc9f1679d2",
+      "reason": "the card for an owner's wait and a circle of two: the other's issues form another graph, and one goal's card would mix both"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::wait::with_a_timeout_far_off_it_still_reads_the_log_once_a_poll_not_more",
+      "hash": "b6ed5912b9156c3d",
+      "reason": "A distant deadline must still leave the waiter asleep one millisecond after landing. The untimed waiter instead polls an empty log before landing. Sharing a clock across both sleepers would mask which woke early."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::wait::until_closed_waits_past_a_person_and_a_close_without_landing_has_its_own_code",
+      "hash": "8dfc33c9e4108b9e",
+      "reason": "Until::Closed must poll through the human wait before closing. Closing before the first poll under Until::Any cannot show that the intermediate state was ignored."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::wait::a_change_between_the_first_read_and_the_first_poll_is_not_missed",
+      "hash": "da4536d2a1562518",
+      "reason": "A close between the initial snapshot and the first 20 ms poll must answer immediately with its reason. The two-issue waiter must still sleep after its first change and needs a landing there."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_another_brew_installed_as_it_ran_runs_again_and_promotes",
+      "hash": "dcaf55f9280adb66",
+      "reason": "Another brew, not factorium's cut, moves the program: the red is put down to the links and locks Homebrew leaves, which the cut's test never reads."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_a_cut_installed_as_it_ran_runs_again_and_promotes",
+      "hash": "c410d4ea7c48dd86",
+      "reason": "The opposite verdict of the other: an install of factorium's own cut explains the red, so the gate runs again and promotes; with nobody installing it stays red."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_promotions_gate_red_on_a_program_unlinked_that_nobody_installs_is_red",
+      "hash": "f7b175451a63cb38",
+      "reason": "The only check that a missing program with no install to blame is a real red. The other test promotes and cuts with every gate green."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_swap_held_by_a_cut_past_its_bound_still_stacks_landings",
+      "hash": "979fb0c4b8e8087b",
+      "reason": "A cut holding the swap must not hold landings back; the other test asserts that line moves holding it do. Opposite outcomes of one bound."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::beside::a_newer_version_linked_while_the_daemon_drains_for_a_swap_does_not_start_its_hold_over",
+      "hash": "cadaac7f254b78c2",
+      "reason": "Checks that the hold keeps its start when a newer version is linked mid-drain. The other ends the hold, so its clock is gone and cannot show that."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::a_gate_that_leaves_an_entry_files_one_issue_naming_its_prefix_and_a_clean_gate_none",
+      "hash": "51c2b65a7b9f60d7",
+      "reason": "A leftover files one issue naming it and a clean gate files none. The other is about who holds an entry and reads only the verdict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_one_its_own_daemon_holds_is",
+      "hash": "f9acd66eb52c0928",
+      "reason": "Tells another run's entry from this run's by who holds it. The other has holders that cannot be read, so it judges nobody."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::a_run_whose_entries_holders_cannot_be_read_is_charged_with_nothing_and_said_once_not_judged",
+      "hash": "ed535187561f1429",
+      "reason": "lsof gives no answer: no run is charged and it is said once. The other test promotes a library and never leaves an entry."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::a_slow_read_of_the_directory_as_a_gate_starts_or_ends_holds_up_no_tick",
+      "hash": "111223bbbf6b6f5d",
+      "reason": "Holds the directory read open and checks that ticks go on. The other reads the host's load for a red landing and never blocks a read."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::an_entry_is_a_checkouts_by_its_name_or_a_prefix_it_declares",
+      "hash": "5910c39cbe50d8b5",
+      "reason": "The rule of which checkout an entry belongs to, over names and declared prefixes. The other is about time, with one entry."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::tmp_left::an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover",
+      "hash": "c37297c86c01b044",
+      "reason": "An entry whose maker is alive is left out. The other groups and orders entries that all count."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::a_daemon_that_runs_a_newly_installed_binary_keeps_its_lock_and_a_second_is_refused",
+      "hash": "fd9408b8f68247c3",
+      "reason": "The daemon execs a new binary and keeps its lock and pid through it. The other starts once and checks where its programs are found."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::run_ticks_quietly_until_stop_ends_it",
+      "hash": "4178dbd3002672db",
+      "reason": "`stop` ends a running daemon and its quiet ticks log nothing. The other checks the open files limit and never stops it by command."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::a_daemon_whose_data_directory_is_deleted_ends_by_itself",
+      "hash": "a16b895906c3372e",
+      "reason": "It ends with no signal once its data directory is gone. The other ends it by SIGINT."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::a_daemon_sent_sigint_between_ticks_ends_in_order",
+      "hash": "3e6f90f8a8ac17c0",
+      "reason": "The only check of an orderly end on SIGINT. The other checks that inherited children are reaped."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::a_body_from_a_file_or_stdin_comes_back_byte_for_byte",
+      "hash": "eae501171d9aa60f",
+      "reason": "Bodies through files and stdin, byte for byte, and empty ones refused. The other checks only the urgent mark."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::a_command_cut_short_exits_one_even_when_it_catches_term_and_exits_zero",
+      "hash": "f651a20184a9e67f",
+      "reason": "A command ended past its hold exits 1 though it answers 0. In the other the asking process dies, so there is no exit code to read."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::a_waiter_that_gave_up_and_asks_again_starts_before_one_queued_after_it",
+      "hash": "e654185ecffb7dbf",
+      "reason": "A waiter that asks again keeps its place in the queue. The other runs commands with nothing waiting."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::a_program_runs_a_heavy_command_with_its_exit_code_and_reads_the_queues_depth",
+      "hash": "6ece23bbd55ba42f",
+      "reason": "`heavy run` passes on an ordinary exit code, its words and priority, and `heavy depth` answers. The other is a command killed by a signal, with no code."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::a_test_that_fails_after_starting_a_daemon_leaves_no_process_behind",
+      "hash": "2b94121ba44ec5a0",
+      "reason": "The fixture ends its daemon when the test panics, through Drop. The other is killed outright, where no Drop runs."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::exclusive_runs_at_a_gates_priority_unless_asked_for_background",
+      "hash": "951ce1f9a909ee1d",
+      "reason": "Reads the nice value with and without --background. The other never looks at priority."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::a_test_killed_outright_leaves_no_daemon_behind",
+      "hash": "b8122fa3d1c7adc8",
+      "reason": "A test process killed with SIGKILL leaves no daemon. The other answers doctor on an unreadable store and starts none."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::exclusive_runs_its_words_as_given",
+      "hash": "56e04ffc9b88e5a7",
+      "reason": "Words with spaces, quotes and nothing in them reach the program unchanged. The other passes none of those."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::binary::the_default_database_is_under_xdg_data_home_else_under_home_s_local_share",
+      "hash": "4129555b964a1b93",
+      "reason": "The order of the variables that place the store, in process. The other checks a refused cursor."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::an_issue_s_worker_starts_as_its_role_on_its_account_and_its_time_and_tokens_are_read_back",
+      "hash": "46986036afa2abd9",
+      "reason": "Role, account, time and tokens of an issue from filing to landing. The other cuts a formula and syncs the global file."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::word_that_its_role_changed_an_idle_worker_takes_as_a_paste_is_submitted_and_it_works_on",
+      "hash": "92db194cf71c6caa",
+      "reason": "The word is taken as a paste and found later in the session file, so it is typed once. In the other a dialog takes it and it is typed again."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::an_issue_whose_account_is_used_up_waits_behind_those_that_can_start",
+      "hash": "14edbc58b10d1ab3",
+      "reason": "Which issue starts when one names a used-up account, and why admission holds. The other checks a limit stablehand refuses to record."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::a_held_message_tried_again_adds_no_backend_window_to_watching_workers",
+      "hash": "767af93c7ec02110",
+      "reason": "The retry of held messages runs beside the tick while the window is held open. The other types once, with nothing held."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks",
+      "hash": "f327ad2e8a022f8b",
+      "reason": "A restart waits while a note is being typed. The other has no newer binary and asks for no restart."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::a_worker_whose_role_changes_under_it_is_told_once_which_files_changed",
+      "hash": "bc0d355d14c8dce6",
+      "reason": "Which files changed are named, once each, skills then rules. The other has no role and is told nothing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::word_that_its_role_changed_an_unknown_dialog_takes_is_typed_again_on_the_next_look_and_its_worker_works_on",
+      "hash": "0669f73901084add",
+      "reason": "Typed again while a dialog takes it, and not once taken. The other checks when a quiet worker counts as silent."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::each_attempt_answers_the_role_it_started_with_and_a_hash_of_what_that_role_gave_it",
+      "hash": "1fef2cabd8cea7df",
+      "reason": "The hash of what a role gave, pinned to its value, differs between attempts. The other never reads the hash."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::a_live_worker_keeps_the_role_it_started_with_and_the_next_attempt_takes_the_edited_one",
+      "hash": "f22d4074f53a266c",
+      "reason": "An edit reaches the next attempt and not the live worker. The other has no role to edit."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::an_attempt_with_no_role_answers_null_for_its_role_and_hash",
+      "hash": "7182a3f50260998a",
+      "reason": "Null for role and hash, with no word when the worker rules change. The other is about which backend reaches old sessions."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::no_role_takes_the_role_away_and_a_missing_or_relative_dir_is_refused_as_at_add",
+      "hash": "c2ad59cd74485fad",
+      "reason": "An edit that removes an issue's role, and the refusals that change nothing. The other edits the checkout's default."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::a_lost_word_whose_wait_the_disk_refuses_fails_and_is_not_dropped",
+      "hash": "d8be356327215ac4",
+      "reason": "A disk error while recording the wait is passed on. The other never loses a word."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::an_issue_filed_with_no_role_is_edited_to_name_one_and_its_next_worker_starts_as_it",
+      "hash": "6f9d2b7c33cad7b4",
+      "reason": "The edit naming a role is commented and reaches the brief and the worker. The other names the checkout's role and takes it away."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::on::checkout_edit_names_or_clears_the_default_and_a_worker_then_starts_with_factorium_s_rules_alone",
+      "hash": "9c217b72b1813a1a",
+      "reason": "The default role set, cleared and refused on the checkout. The other checks what the fixture keeps of each tick."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::idle::a_list_closed_by_hand_holds_nothing_back_and_an_answer_of_no_tasks_is_red",
+      "hash": "07993d061dc1b827",
+      "reason": "No assertion maps: idle by hand asserts the one-issue rule for a run by hand; this asserts a tasks issue closed by hand holds nothing back, a tool answering no tasks is red, and a green run's tail quotes no stdout."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::one_cut::a_version_another_host_tagged_whose_formula_never_comes_is_one_finding_past_the_formula_bound",
+      "hash": "bb5c7044f139ab2c",
+      "reason": "Its cut's own step fails after the other host's tag (exit 1), where the other's step succeeds and its own tag meets theirs, under other bounds (formula_bound, cut_bound): two paths to a left version. It alone asserts Homebrew asked once a minute, a refused upgrade tried each minute, no heavy turn or work dir taken, and the one finding past the formula bound; folding the two changes the setup each checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::one_cut::a_version_another_host_tagged_is_left_to_it_and_installed_once_its_formula_comes",
+      "hash": "b89ad9c495af28f0",
+      "reason": "Its own tag meets the other host's (its step succeeds) and it stays quiet 25 minutes under the default formula bound; line.rs's retried cut is another cut (a step failing once, tried again), sharing the cut's setup, not an assertion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::global_sync::a_failed_sync_leaves_the_cut_installed_and_the_promotion_done_and_is_a_finding_until_one_works",
+      "hash": "29a0be292749f27d",
+      "reason": "It checks the global sync after a cut and a library's promotion, failed then working; own_tmp's test checks a worker's TMPDIR swept with its run and its worktree. They share World's checkout, worker and landing, not one assertion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_checkout_is_idle_and_its_landings_unheld_whatever_another_checkout_s_workers_and_hold_do",
+      "hash": "5df0b31e6b938560",
+      "reason": "It checks one checkout promoted and its landing unheld while another works and is held; mutants.rs's test checks a promotion that asks slimfit nothing. They share World's landing and promotion, not one assertion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_failed_in_a_step_that_a_newer_cut_tagged_past_is_read_back_as_that_one",
+      "hash": "c8b06f3c7eda71ee",
+      "reason": "A cut failed in its step (exit 7) is read back as the newer v0.1.1 another cut tagged, with no retry and no finding; the other's cut fails at brew's install after its tag and is read back as its own version. Different failures and read-backs: folding one changes the other's setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::line::a_cut_whose_install_finds_a_newer_cut_installed_is_superseded_not_failed",
+      "hash": "8025036d2e465826",
+      "reason": "Brew's update tags v0.1.1 during the install, so the cut is superseded and its binary never run; the other has the tap behind twice and installs its own version. The two setups of brew conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_worker_whose_heavy_entry_waits_or_runs_is_not_silent_until_the_bound_after_it_ended",
+      "hash": "2ed1544cb107fcae",
+      "reason": "A worker whose heavy entry waits or runs is not silent until the bound after it ended; the other test starts a ready issue beside a long heavy command. Shared: a working worker's setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_worker_that_declared_a_wait_is_not_silent_within_it_and_is_past_it_with_what_it_said",
+      "hash": "c1f036c998f14076",
+      "reason": "A declared wait keeps a worker from silence within it, and past it says what it declared; the cap test holds a longer wait to two hours. Other bounds, other words checked."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host",
+      "hash": "955339a03edbcc82",
+      "reason": "A ready issue starts however long a heavy command waits and however busy the host; readings.rs's test records the host's reading at a heavy run's start and end. Shared: a heavy run's setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::nothing_starts_while_the_host_has_no_room_and_a_long_hold_goes_to_the_watch",
+      "hash": "c1dc8cb7e37fab5f",
+      "reason": "Nothing starts while the host has no room, and a long hold goes to the watch; the settings test lists and bounds settings. Shared: World's setup only."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_worker_s_hot_clock_survives_a_restart_and_stops_once_it_is_back_within_its_share",
+      "hash": "d353159444a12ca1",
+      "reason": "A worker's hot clock survives a daemon restart and stops once back within its share; accounts.rs's test starts the watch on its account's secret. Shared: a daemon start."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_declared_wait_past_the_cap_is_held_to_two_hours",
+      "hash": "a9bc199e2ead9c81",
+      "reason": "A declared wait past the cap is held to two hours, and a worker waiting for the watch declares nothing; the open-turn test checks silence from an open turn. Other bounds and refusals."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::silence_counts_from_the_end_of_the_last_turn",
+      "hash": "0b18e36b36d9c9ea",
+      "reason": "Silence counts from the end of the last turn (a session closed 20 minutes in, silent at 31); the cap test counts from a declared wait. Different starts of the count."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_working_worker_with_an_open_turn_is_not_silent_and_one_idle_past_the_bound_is",
+      "hash": "4b63ec7008c3bd50",
+      "reason": "A working worker with an open turn is not silent, one idle past the bound is; the gone-terminal test checks a terminal the backend lost. Shared: a working worker."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_worker_over_its_share_long_enough_is_hot_with_its_evidence",
+      "hash": "305a7b879f2f93c0",
+      "reason": "Over its share only briefly a worker still works; held over, it is hot and its evidence file names the process; bounds.rs checks each share's threshold, not the time held or the evidence."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::one_worker_starts_per_tick_and_none_while_stablehand_keeps_no_order",
+      "hash": "a2b2a4dd9972daf6",
+      "reason": "One worker starts per tick, and none while stablehand keeps no order; accounts.rs tells stablehand the sessions on each account. Shared: starting workers."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::the_backend_failing_to_answer_is_no_gone_terminal",
+      "hash": "05b3e21435f61729",
+      "reason": "A backend failing to answer is no gone terminal, and a terminal it says exited is gone and waits for the watch; on.rs's test answers null for an attempt with no role. Shared: a working worker."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::memory_and_disk_each_hold_admission",
+      "hash": "dd48f362d233799c",
+      "reason": "Memory and disk each hold admission; on.rs's test names or clears a checkout's default role. Shared: a checkout and a worker start."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_terminal_the_backend_no_longer_knows_is_gone",
+      "hash": "0c608ce9da1e68e6",
+      "reason": "A terminal the backend no longer knows (it restarted) is gone; the backend-failing test kills one the backend still knows, and first finds the backend down. Different ways a terminal is lost."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_heavy_command_runs_with_its_exit_code_and_leaves_the_queue_empty",
+      "hash": "5ccb724dc94b629a",
+      "reason": "A heavy command run by hand answers its exit code and leaves the queue empty; own_tmp's test checks the run's TMPDIR. Shared: a heavy run, 20% of its lines."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::each_reason_the_reading_gives_is_its_own_kind_of_hold",
+      "hash": "e0bc600f840e72fb",
+      "reason": "Each reason the host's reading gives is its own kind of hold; bounds.rs reclaims build outputs under the disk floor. Shared: a reading, 23% of its lines."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::harnesses::each_harness_s_home_holds_its_guard_and_where_its_rules_are_before_its_session_starts",
+      "hash": "8e2f72d472f3fd3a",
+      "reason": "It asserts what every harness's start must hold: the guard asked once before each tool call, where its rules are, nothing of one session in the shared home. The snapshot test compares the start to starts.txt, which FACTORIUM_WRITE_STARTS rewrites: once rewritten it would accept a broken guard."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::harnesses::each_harness_starts_as_it_is_written",
+      "hash": "7e9cfb6399d793eb",
+      "reason": "It pins each harness's whole start (line, typed text, hooks, home files) against starts.txt; picked.rs's test asks which engine a pinned checkout picks. They share a worker's start, not an assertion."
     }
   ],
   "kept_files": [
@@ -1735,17 +2049,67 @@
       "commits_90d": 37,
       "commits_total": 37,
       "reason": "Worker start owns the claim, opening, rollback, early comments and last check for an owner stop. End and failed start share finish and its ordered session, spending, issue and worktree cleanup. Restart recovery and tick completion have different preconditions. Moving them out would expose that ordering to the daemon and the issue commands. The kept scenarios already drive the races through App."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/work.rs",
+      "prod_lines": 222,
+      "commits_90d": 55,
+      "commits_total": 55,
+      "reason": "Deep enough: each public function is one worker command, taking a worker's id and answering JSON, and hides the live check, the session, the comments it must read first and the refusals. `live` and `owe` are its two shared steps, each in one place. It changes often because worker commands do, not because callers reach into it."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/notice.rs",
+      "prod_lines": 533,
+      "commits_90d": 28,
+      "commits_total": 28,
+      "reason": "An aggregate whose interface is its commands (sent, failed, shown, heard, follow, queue) and Notices' reads; its churn is new kinds of notice, each a variant beside the others, and how one is shown is the effect crate's feishu module alone. Split, one concept, the record of what was sent, would spread over several modules."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/feishu.rs",
+      "prod_lines": 473,
+      "commits_90d": 29,
+      "commits_total": 29,
+      "reason": "Deep already: Feishu's small interface (send, replace, react, since, listen, and tap and message parsing) hides every card's JSON and every lark-cli call; its churn is new kinds of card, each drawn in one function. Nothing passes through, and no other module knows Feishu."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/cut.rs",
+      "prod_lines": 265,
+      "commits_90d": 51,
+      "commits_total": 51,
+      "reason": "265 lines: the cut's effects behind cut_base, cut_ran, cut_found and cut_finished, with tag and install private to it; its churn is the cut's rules (a version another host tagged, a release waited for off the queue), each in its one place here, while the rules it reads are domain line.rs's. Nothing in it is shallow or repeated elsewhere."
     }
   ],
   "kept_spans": [
     {
       "suite": "rust",
+      "file": "crates/factorium/src/gate_needs.rs",
+      "start": 46,
+      "end": 48,
+      "function": "panicked",
+      "hash": "67a55414bc292405",
+      "reason": "The checks run in a blocking task. A check that fails or times out is an ordinary result, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still count as a lack, or the gate would start unchecked."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/beside.rs",
+      "start": 172,
+      "end": 176,
+      "function": "Work::what (closure)",
+      "hash": "90ccf75b0cd21a2a",
+      "reason": "Each line is the literal name of one kind of work beside the ticks (typing, an upgrade, a repair, sending, a missed delivery), which doctor shows for what holds a swap. That path is asserted with the landing gate and the promotion; a test of these would restate the literals, deciding nothing."
+    },
+    {
+      "suite": "rust",
       "file": "crates/factorium/src/line/fetch.rs",
-      "start": 74,
-      "end": 77,
+      "start": 77,
+      "end": 80,
       "function": "App::fetch_lines (closure)",
       "hash": "e11345bf66838768",
-      "reason": "The tick must remember a failed fetch even when its blocking task panics. Git::fetch_all runs real git and reports ordinary failures as Err. No checkout input can force a Tokio join error through the tick interface."
+      "reason": "A fetch's task answers a join error only when the thread running git fetch panicked: a fetch that fails is an ordinary Fetched with its error. No tick or command can force that panic; the lines keep it a failed fetch so the checkout's line goes on."
     }
   ],
   "kept_mutants": [
@@ -1773,8 +2137,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 295,
-      "test_seconds": 660.236
+      "uncovered_lines": 308,
+      "test_seconds": 782.189
     }
   }
 }

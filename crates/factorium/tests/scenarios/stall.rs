@@ -11,7 +11,7 @@ use factorium::host::Proc;
 use factorium_domain::declared::Kind;
 use factorium_domain::heavy::{Ask, Asker, Entry, LineJob, Queue};
 use factorium_domain::issue::IssueRef;
-use factorium_domain::line::Stalls;
+use factorium_domain::line::{Landing, Line, Stalls};
 use factum::Uuid;
 use serde_json::Value;
 
@@ -140,9 +140,9 @@ async fn a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_
     assert!(what.contains("web#1 has waited 11 min to land"), "{found}");
     assert!(found["fix"].as_str().unwrap().contains("daemon.log"), "{found}");
     // Held, its landings wait by the operator's word, not by a stall.
-    w.app.hold("web", Some("repairs")).await.unwrap();
+    w.app.hold("web", Some("repairs"), false, None).await.unwrap();
     assert_eq!(w.finding(&key).await, None);
-    w.app.hold("web", None).await.unwrap();
+    w.app.hold("web", None, false, None).await.unwrap();
 
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1", "the line moves");
     assert_eq!(w.finding(&key).await, None);
@@ -601,4 +601,41 @@ fn a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept() {
     assert!(held.ends_with(", held: cpu: 99% busy"), "{held}");
     let unsaid = what("");
     assert!(!unsaid.contains("held:"), "{unsaid}");
+}
+
+/// An overdue promotion's finding says how long the queue's oldest has waited, not when it came.
+#[test]
+fn an_overdue_promotion_names_the_queues_oldest_and_how_long_it_has_waited() {
+    let waiting = Entry { queued_at: 17 * 60_000, ..gate("api", Kind::Fast, None) };
+    let queue = Queue { entries: vec![waiting], rules: "0.2.0".into(), ..Queue::default() };
+    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 90 * 60_000, drain: None };
+    let landed = Landing { number: 2, commit: "a".into(), at: 0 };
+    let mut found = Vec::new();
+    stalls.moves("web", &Line { unpromoted: vec![landed], ..Line::default() }, false, false, &[], &mut found);
+    let what = &found[0].what;
+    assert!(what.contains("web#2 landed 90 min ago and is not promoted"), "{what}");
+    assert!(what.ends_with(", queued 73 min ago"), "{what}");
+}
+
+/// Seen 2026-12-18: six workers found hung while their engines' limit held
+/// went on by themselves once it reset, and ran done with their work
+/// committed; refused as waiting, they sat at their prompts for hours. Its
+/// own done is the evidence it is not hung: it lands, no one's hand on it.
+/// A wait about its work (it escalated) is still the watch's to end
+/// (watch.rs, `a_waiting_worker_s_done_is_refused_…`).
+#[tokio::test]
+async fn a_worker_found_hung_that_runs_done_with_its_commits_lands_unaided() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    let (cwd, me) = (wk["worktree"].as_str().unwrap(), id(&wk));
+    w.claude_session(cwd, true, 1_800_000_000);
+    w.tick().await;
+    w.advance(31);
+    w.tick().await;
+    let hung = worker(&w.app).await;
+    assert!(hung["why"].as_str().unwrap().starts_with("hung for"), "{hung}");
+
+    w.done(&wk, "a", "x").await;
+    assert_eq!(w.tick().await.landed[0]["landed"], "web#1", "it lands: {hung}");
+    assert_eq!(w.finding(&format!("worker:{me}:done")).await, None, "nothing for the watch");
 }

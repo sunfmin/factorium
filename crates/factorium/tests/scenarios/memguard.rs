@@ -1,7 +1,7 @@
 //! The host's memory guard (ADR 0056): a root job of the host's that
 //! kills the largest process past its bound on used memory and says so in
-//! the host's log. A red run it killed names the kill; doctor shows each kill
-//! as a finding; and, with `memory_used_max_mib` set, nothing heavy starts
+//! the host's log. A red run it killed names the kill; doctor shows its run
+//! of kills as one finding (ADR 0074); and, with `memory_used_max_mib` set, nothing heavy starts
 //! while the host's memory used is past it.
 
 use crate::fixture::WorkerCommands;
@@ -75,18 +75,22 @@ async fn a_red_landing_names_the_kill_in_its_red() {
 }
 
 #[tokio::test]
-async fn doctor_shows_each_kill_of_the_last_hour_with_what_it_killed() {
+async fn doctor_shows_the_run_of_kills_standing_with_what_it_killed() {
     let w = World::new();
     let now = w.clock.now();
     let (recent, old) = (now - 600_000, now - 2 * 3_600_000);
     logs(&w, &[(old, 111), (recent, 63919)]);
     let d = w.doctor().await;
     let found = d["findings"].as_array().unwrap();
-    let kill = found.iter().find(|f| f["key"] == "memguard:63919:swift-frontend");
+    let kill = found.iter().find(|f| f["key"] == "memguard:kills:swift-frontend");
     let what = kill.unwrap_or_else(|| panic!("no finding for the kill: {found:?}"))["what"].as_str().unwrap();
-    assert!(what.contains("the host's memory guard killed") && what.contains("swift-frontend (3750 MB"), "{what}");
+    assert!(
+        what.contains("the host's memory guard killed 1 times since")
+            && what.contains("pid 63919 swift-frontend (3750 MB"),
+        "{what}"
+    );
     assert!(what.contains("imealagent-73-1"), "its command names what ran: {what}");
-    assert!(!found.iter().any(|f| f["key"] == "memguard:111:swift-frontend"), "an old kill is no finding: {found:?}");
+    assert!(!what.contains("pid 111"), "a kill of a run that ended is not this run's: {what}");
     assert!(what.ends_with("run still: []"), "no heavy command ran: {what}");
 
     // A heavy command that ran at the kill and runs still is named.
@@ -103,9 +107,9 @@ async fn doctor_shows_each_kill_of_the_last_hour_with_what_it_killed() {
     let (_, d) = tokio::time::timeout(STUCK, async { tokio::join!(cli.worker_exclusive(None, &dir, &line), body) })
         .await
         .expect("it runs");
-    let what =
-        d["findings"].as_array().unwrap().iter().find(|f| f["key"] == "memguard:4242:swift-frontend").unwrap()["what"]
-            .to_string();
+    let what = d["findings"].as_array().unwrap().iter().find(|f| f["key"] == "memguard:kills:swift-frontend").unwrap()
+        ["what"]
+        .to_string();
     assert!(what.contains("run still: [`touch "), "{what}");
 }
 
@@ -122,7 +126,7 @@ async fn xprotect(w: &World) {
 }
 
 #[tokio::test]
-async fn a_process_the_guard_names_again_is_one_episode_whose_kill_did_not_take_and_starts_no_round() {
+async fn a_process_the_guard_names_again_is_one_line_whose_kill_did_not_take_and_starts_no_round() {
     let w = World::new();
     xprotect(&w).await;
     let d = w.doctor().await;
@@ -132,8 +136,8 @@ async fn a_process_the_guard_names_again_is_one_episode_whose_kill_did_not_take_
         .iter()
         .filter(|f| f["key"].as_str().unwrap().starts_with("memguard"))
         .collect();
-    assert_eq!(found.len(), 1, "one finding for one process: {found:?}");
-    assert_eq!(found[0]["key"], "memguard:68717:XProtectRemediatorPirrit");
+    assert_eq!(found.len(), 1, "one finding for the run: {found:?}");
+    assert_eq!(found[0]["key"], "memguard:kills:XProtectRemediatorPirrit");
     assert_eq!(found[0]["quiet"], true, "it touches nothing of factorium's: {:?}", found[0]);
     let what = found[0]["what"].as_str().unwrap();
     let (first, last) = (&memguard::local(w.clock.now() - 490_000, 0)[11..], &memguard::local(w.clock.now(), 0)[11..]);
@@ -154,7 +158,7 @@ async fn a_process_the_guard_names_again_is_one_episode_whose_kill_did_not_take_
 }
 
 #[tokio::test]
-async fn a_kill_of_a_heavy_command_s_process_opens_its_own_episode_and_a_round() {
+async fn a_kill_of_a_new_kind_touching_a_heavy_command_opens_a_round() {
     let w = World::new();
     xprotect(&w).await;
     w.watch_session(false);
@@ -176,8 +180,71 @@ async fn a_kill_of_a_heavy_command_s_process_opens_its_own_episode_and_a_round()
     let (_, look) = tokio::time::timeout(STUCK, async { tokio::join!(cli.worker_exclusive(None, &dir, &line), body) })
         .await
         .expect("it runs");
-    assert_eq!(look["episodes"], 2, "{look}");
-    assert_eq!(look["round"]["episode"], "memguard:4242:swift-frontend", "{look}");
+    assert_eq!(look["episodes"], 1, "the run's finding, now of two kinds: {look}");
+    assert_eq!(look["round"]["episode"], "memguard:kills:XProtectRemediatorPirrit,swift-frontend", "{look}");
+}
+
+/// A process of factorium's, `program` in a worktree of web's.
+fn ours(program: &str) -> String {
+    format!("/usr/bin/{program} /Users/felix/.local/share/factorium-rex/worktrees/web/web-1-1/src/main.rs")
+}
+
+/// On 2026-12-15 the guard killed 17 of factorium's processes in 3.5 h, its
+/// cause unchanged throughout, and each was a watch round. A run of kills is
+/// one finding, its count and list kept on it, and one round; a new round
+/// opens only when something changes: a new kind of process killed, the
+/// setting `memory_used_max_mib` given, the rate doubled.
+#[tokio::test]
+async fn a_run_of_kills_is_one_finding_and_one_round_until_something_changes() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    w.watch_session(false);
+    w.app.settings_set(Some("look_every"), Some(60)).await.unwrap();
+    let mut lines: Vec<String> = Vec::new();
+    let mut rounds: Vec<String> = Vec::new();
+    let mut pid = 5000;
+    let start = w.clock.now();
+    let mut kill = async |w: &World, lines: &mut Vec<String>, rounds: &mut Vec<String>, program: &str| {
+        pid += 1;
+        w.advance(1);
+        lines.push(kill_line(w.clock.now(), pid, 3750, &ours(program)));
+        log_lines(w, lines);
+        let look = w.tick().await.watch.unwrap();
+        if let Some(episode) = look["round"]["episode"].as_str() {
+            rounds.push(episode.to_string());
+            w.app.watch_report("the owner's to give", None).await.unwrap();
+        }
+    };
+    // Six an hour for 100 min: one round.
+    for _ in 0..11 {
+        kill(&w, &mut lines, &mut rounds, "swiftc").await;
+        w.advance(9);
+    }
+    assert_eq!(rounds, ["memguard:kills:swiftc"], "one round for the run");
+    let d = w.doctor().await;
+    let what = d["findings"].as_array().unwrap().iter().find(|f| f["key"] == "memguard:kills:swiftc").unwrap()["what"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let first = &memguard::local(start + 60_000, 0)[11..];
+    assert!(what.contains(&format!("killed 11 times since {first} (6 in the last hour)")), "{what}");
+    assert!(what.contains(&format!("{first} pid 5001 swiftc")) && what.contains("pid 5011 swiftc"), "{what}");
+
+    // A new kind of process: a round.
+    kill(&w, &mut lines, &mut rounds, "rustc").await;
+    assert_eq!(rounds.last().unwrap(), "memguard:kills:rustc,swiftc");
+    // The setting given: a round.
+    w.app.settings_set(Some("memory_used_max_mib"), Some(61_440)).await.unwrap();
+    kill(&w, &mut lines, &mut rounds, "rustc").await;
+    assert_eq!(rounds.last().unwrap(), "memguard:kills:rustc,swiftc:bound61440");
+    assert_eq!(rounds.len(), 3, "{rounds:?}");
+    // The rate doubled, twelve in an hour: a round.
+    for _ in 0..8 {
+        kill(&w, &mut lines, &mut rounds, "swiftc").await;
+    }
+    assert_eq!(rounds.last().unwrap(), "memguard:kills:rustc,swiftc:rate2x:bound61440", "{rounds:?}");
+    assert_eq!(rounds.len(), 4, "{rounds:?}");
 }
 
 #[tokio::test]
@@ -287,9 +354,6 @@ async fn past_memory_used_max_no_heavy_command_starts_even_alone() {
     tokio::select! { r = &mut waiter => panic!("it ran past the bound: {r:?}"), _ = held => {} }
     assert_eq!(w.run().heavy_depth().await.unwrap()["running"], 0, "nothing runs");
     w.host.reading.lock().unwrap().memory_used_mib = 61_440;
-    let ran = tokio::time::timeout(STUCK, async {
-        let (ran, ()) = tokio::join!(waiter, w.poll(1));
-        ran
-    });
-    assert_eq!(ran.await.expect("it starts under the bound").unwrap()["ok"], true);
+    let ran = tokio::time::timeout(STUCK, w.polled(waiter)).await;
+    assert_eq!(ran.expect("it starts under the bound").unwrap()["ok"], true);
 }

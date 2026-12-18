@@ -45,6 +45,7 @@ use factorium_host::{Changes, Git, Listed};
 use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
+use crate::kept::WorkerBranch;
 use crate::{Answer, App, LineDir, Refusal, fail};
 
 /// How the comment of every work dir factorium makes ends, before the pid
@@ -69,16 +70,16 @@ pub(crate) struct Removing {
 /// of a daemon in the same process removes them.
 static HELD: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-/// The cache of each work dir this process made, by its path: where its
+/// The cache of each work dir an app made, by its path: where its
 /// caches go back to when its job ends.
-static CACHES: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
+pub(crate) type Caches = std::sync::Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>;
 
 /// The file in a cache that keeps each tracked file's content id and mtime,
 /// as the last job of its kind left them: path to `[id, mtime ns]`.
 const MTIMES: &str = "mtimes.json";
 
-/// The subject of a landing's merge, the one commit a work dir holds that
-/// is factorium's own.
+/// The subject of a landing's merge, a commit a work dir holds that is
+/// factorium's own (a promotion's merge of a moved base is the other).
 const LANDING: &str = "Land ";
 
 /// A work dir factorium made, as the backend lists it.
@@ -145,6 +146,7 @@ pub(crate) struct Dirs {
     data: crate::data::Data,
     pub(crate) backend: String,
     ticks: bool,
+    caches: Caches,
 }
 
 impl Dirs {
@@ -230,7 +232,7 @@ impl Dirs {
         let here = self.host.git(&c.path).at(&path);
         here.detached(rev).map_err(fail("git"))?;
         let cache = self.data.cache(kind, &c.name, slot);
-        CACHES.lock().unwrap().insert(path.clone(), cache.clone());
+        self.caches.lock().unwrap().insert(path.clone(), cache.clone());
         restore_mtimes(&here, &cache);
         for dir in cached(&path) {
             let (kept, there) = (cache.join(&dir), path.join(&dir));
@@ -251,7 +253,7 @@ impl Dirs {
 
     /// What of the end of the work dir at `dir` of `checkout`'s job of `kind` is quick: its
     /// tracked files' mtimes kept and its caches moved back out, to its slot's (slot 0's for one
-    /// this process did not make), the slot's previous copy renamed into the trash
+    /// this app neither made nor adopted), the slot's previous copy renamed into the trash
     /// ([`Dirs::trash`]), then the work dir renamed into the data directory's trash.
     /// Each part, as it ends, is told to `parts`. Answers the rest,
     /// which takes as long as its files are many: its worktree removed through the backend and its
@@ -259,7 +261,7 @@ impl Dirs {
     /// removed through the backend where it is, by the rest.
     fn set_aside(&self, kind: LineDir, checkout: &str, dir: &Path, parts: &mut (dyn FnMut(&str) + Send)) -> Ending {
         HELD.lock().unwrap().remove(dir);
-        let cache = CACHES.lock().unwrap().remove(dir).unwrap_or_else(|| self.data.cache(kind, checkout, 0));
+        let cache = self.caches.lock().unwrap().remove(dir).unwrap_or_else(|| self.data.cache(kind, checkout, 0));
         if dir.is_dir() {
             keep_mtimes(&self.host.git(dir), &cache);
             parts("its files' mtimes kept");
@@ -346,11 +348,13 @@ impl Ending {
 impl App {
     /// What makes and ends the work dirs, for a job's thread.
     pub(crate) fn dirs(&self, backend: &str) -> Dirs {
+        let m = self.memory.lock().unwrap();
         Dirs {
             host: self.host.clone(),
             data: self.data(),
             backend: backend.into(),
-            ticks: self.memory.lock().unwrap().ticks,
+            ticks: m.ticks,
+            caches: m.caches.clone(),
         }
     }
 
@@ -396,6 +400,13 @@ impl App {
         if m.ticks {
             m.work_dirs.insert(dir.to_path_buf());
         }
+    }
+
+    /// The work dir at `dir` of `checkout`'s job of `kind`, which the process this one replaced
+    /// made, is this one's: its caches go back to its `slot`'s.
+    pub(crate) fn work_dir_adopted(&self, kind: LineDir, checkout: &str, slot: usize, dir: &Path) {
+        let cache = self.data().cache(kind, checkout, slot);
+        self.memory.lock().unwrap().caches.lock().unwrap().insert(dir.to_path_buf(), cache);
     }
 
     /// Ends the work dir at `dir` of `checkout`'s job of `kind` ([`App::work_dir_ending`]).
@@ -457,10 +468,17 @@ impl App {
     }
 
     /// The commits of the work dir `m` found nowhere else: other than a
-    /// landing's merge, none a job makes. Unread, none.
+    /// landing's merge and a promotion's of a moved base, none a job makes; those it makes
+    /// again. Unread, none.
     fn work_dir_holds(&self, m: &Made) -> Vec<String> {
-        let own = self.host.git(&m.path).own_commits().unwrap_or_default();
-        own.into_iter().filter(|c| !c.split_once(' ').is_some_and(|(_, s)| s.starts_with(LANDING))).collect()
+        let git = self.host.git(&m.path);
+        let own = git.own_commits().unwrap_or_default();
+        let shas: Vec<&str> = own.iter().filter_map(|c| c.split(' ').next()).collect();
+        let factoriums = |c: &String| {
+            c.split_once(' ')
+                .is_some_and(|(sha, s)| s.starts_with(LANDING) || crate::line::moved_base_merge(&git, sha, s, &shas))
+        };
+        own.iter().filter(|c| !factoriums(c)).cloned().collect()
     }
 
     /// Each directory left at a path of `checkouts`' work dirs: named as one, beside where the backend last
@@ -544,11 +562,45 @@ impl App {
         found
     }
 
+    /// Moves into the trash each `TMPDIR` nothing uses any more: a run's whose process died before
+    /// it removed it, and a worker's session's once its worktree is gone; and deletes them beside
+    /// the ticks, what they hold not writable too. Answers each.
+    async fn sweep_tmp(&self, backend: &str) -> Vec<Value> {
+        let (dirs, tmp) = (self.dirs(backend), self.data().tmp());
+        let aside = |dir: &Path| match dirs.trash(dir) {
+            Ok(trash) => {
+                let at = trash.clone();
+                let run = Task::blocking(move || {
+                    factorium_host::scratch::remove(&at).map_err(|e| format!("{}: {e}", at.display()))
+                });
+                self.beside_add(Work::Removing(Removing { dir: None, trash, run }));
+                json!({ "tmp": dir, "removed": true })
+            }
+            Err(e) => json!({ "tmp": dir, "error": e.to_string() }),
+        };
+        let mut did = Vec::new();
+        for entry in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {
+            let dir = entry.path();
+            // Its lock, held till it is moved.
+            let dead = factorium_host::scratch::left(&dir);
+            let unused = match WorkerBranch::named(&entry.file_name().to_string_lossy()) {
+                // Unread, it is used.
+                Some(of) => !self.worker_uses(&of).await.unwrap_or(true),
+                None => dead.is_some(),
+            };
+            if unused {
+                did.push(aside(&dir));
+            }
+        }
+        did
+    }
+
     /// The daemon's sweep, once a tick: each work dir factorium made whose
     /// job no longer runs is removed; one that holds commits found nowhere
     /// else is kept, its comment saying so, for doctor to name. A job runs
     /// while the process that made it does; the daemon's own, while it runs
-    /// beside the ticks or this tick asked for its dir. Each leftover of
+    /// beside the ticks, this tick asked for its dir, or its checkout's fetch runs (the tick
+    /// leaves that checkout be, and asks for none of its dirs). Each leftover of
     /// `checkouts` that holds only what git ignores is removed too. Each removal beside the
     /// ticks that failed is named, and what a failed delete left in the trash is deleted again,
     /// beside the ticks. Answers what it removed, kept or deletes, and why it failed to.
@@ -560,6 +612,7 @@ impl App {
                 did.push(json!({ "work_dir": dir, "trash": trash, "error": e }));
             }
         }
+        did.extend(self.sweep_tmp(backend).await);
         let deleting: BTreeSet<PathBuf> =
             self.beside_find::<Removing, _>(|r| Some(r.trash.clone())).into_iter().collect();
         let left = std::fs::read_dir(self.data().trash()).into_iter().flatten().flatten().map(|e| e.path());
@@ -594,7 +647,9 @@ impl App {
                 None => true, // kept: the owner's now
                 Some(pid) if pid == me => {
                     // A stacking beside the ticks makes its landings' work dirs before a tick asks for them.
+                    // A checkout whose fetch runs this tick left be: what it asked keeps its place.
                     used.contains(&m.path)
+                        || self.fetching(&m.checkout)
                         || (m.kind == LineDir::Landing && self.landing_motion(Some(&m.checkout)).active())
                 }
                 Some(pid) => self.host.alive(pid),

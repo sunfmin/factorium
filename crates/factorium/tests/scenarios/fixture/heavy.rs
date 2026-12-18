@@ -86,6 +86,16 @@ impl World {
         self.clock.advance(POLL);
     }
 
+    /// What the heavy command `run` answers, the clock moved a poll on each
+    /// time it is asleep, alone, until it ends: it may have been woken before
+    /// this, and end without sleeping again.
+    pub async fn polled<T>(&self, run: impl Future<Output = T>) -> T {
+        let mut run = std::pin::pin!(run);
+        loop {
+            tokio::select! { ran = &mut run => return ran, () = self.poll(1) => {} }
+        }
+    }
+
     /// Until `done`: looked at again each time the world's clock tells of a
     /// wait that began or ended, and every [`LOOK`] besides, for what moves
     /// without the clock (another run's entry leaving the queue). Past
