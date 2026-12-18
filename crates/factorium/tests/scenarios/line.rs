@@ -919,6 +919,20 @@ async fn a_red_promotion_clears_once_origins_base_reaches_the_red_proving_tip() 
     }
 }
 
+#[tokio::test]
+async fn a_manual_cut_leaves_a_reached_red_for_a_promotion_or_tick_to_clear() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    w.push_by_hand("web", "proving", "factorium.toml", "[gate]\nfast = 'false'\n");
+    let tip = w.remote_tip("web", "proving");
+    w.tick().await;
+    assert_eq!(line_state(&w, "web").red.map(|(t, _)| t), Some(tip.clone()));
+    w.git(&w.dir.join("remotes/web.git"), &["update-ref", "refs/heads/main", &tip]).unwrap();
+    w.app.cut("web").await.unwrap();
+    assert_eq!(line_state(&w, "web").red.map(|(t, _)| t), Some(tip), "only a manual promotion clears it");
+}
+
 #[test]
 fn clear_red_command_clears_only_the_matching_red_tip() {
     use factum::{By, Command, Instant};

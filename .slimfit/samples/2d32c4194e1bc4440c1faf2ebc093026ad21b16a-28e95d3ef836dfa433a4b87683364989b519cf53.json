@@ -1,0 +1,59 @@
+{
+  "tip": "2d32c4194e1bc4440c1faf2ebc093026ad21b16a",
+  "from": "28e95d3ef836dfa433a4b87683364989b519cf53",
+  "pool": 34,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/fetch.rs:44:33: replace && with || in red_reached",
+        "outcome": "killed",
+        "at": "3:33"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:81:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:81:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:81:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:153:9: replace App::clear_reached_red -> Answer<Option<Value>> with Answer::from_iter([None])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:81:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:169:9: replace App::fetch_now -> bool with true",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:81:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::from(vec![])",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:156:12: delete ! in App::clear_reached_red",
+        "outcome": "killed",
+        "at": "5:12"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:125:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "9:9"
+      }
+    ]
+  }
+}
