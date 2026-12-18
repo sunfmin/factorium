@@ -291,7 +291,9 @@ impl App {
     async fn manual(&self, checkout: &str, mv: Move, key: &str) -> Answer {
         let c = self.checkout(checkout).await?;
         let live = self.live_workers().await?;
-        self.fetch_now(&c);
+        if self.fetch_now(&c) && mv == Move::Promote {
+            self.clear_reached_red(&c).await?;
+        }
         match Box::pin(self.carry(&c, mv, true, &live, &self.settings().await?)).await? {
             Progress::Done(did) => Ok(did),
             Progress::Wait(why) => Ok(json!({ (key): null, "why": why })),

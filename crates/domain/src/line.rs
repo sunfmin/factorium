@@ -170,7 +170,8 @@ impl Left {
 /// found installed in its place. `Unlisted`: a promotion's listing of its
 /// mutants failed; `Relisted`: one succeeded, or the checkout holds no
 /// record at the base, so none is missed now. `Merging`: an outside tip or merge recorded
-/// before pushing. `landed` counts landings covered by a tip with no landing of its own.
+/// before pushing. `RedCleared`: a red proving tip already reached by the base. `landed` counts
+/// landings covered by a tip with no landing of its own.
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum LineEvent {
@@ -183,6 +184,7 @@ pub enum LineEvent {
         tip: String,
         why: String,
     },
+    RedCleared,
     Promoted {
         tip: String,
         at: i64,
@@ -241,6 +243,7 @@ impl Line {
                 s.moved = Some(at);
             }
             LineEvent::PromotionRed { tip, why } => s.red = Some((tip, why)),
+            LineEvent::RedCleared => s.red = None,
             LineEvent::Promoted { tip, at, gated, by_hand, merged, landed } => {
                 // Everything landed up to the tip is promoted with it; when the tip is a merge
                 // of a base moved outside the line does not hold (a landing merged onto it
@@ -691,6 +694,17 @@ command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s
             landed: p.landed,
         },
     }])
+});
+
+/// A red proving tip already reached by the base (promoted outside this host).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Cleared {
+    pub checkout: String,
+    pub tip: String,
+}
+
+command!(ClearRed, "line.clear_red", Lines, Cleared, |p| line_id(&p.checkout), |s, p, now| {
+    Ok(s.red.as_ref().is_some_and(|(tip, _)| tip == &p.tip).then_some(LineEvent::RedCleared).into_iter().collect())
 });
 
 /// A promotion's outside tip or merge, recorded before its pushes.
