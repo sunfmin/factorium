@@ -1,0 +1,7 @@
+{
+  "tree": "fd0c8a5cc4ea494e6f5fb4dd958c5ed7224c3dcd+d1fba762150c532c",
+  "picker": "grok:01a286e6-b0c4-7b91-bf7a-d1e0000fd007:grok-4.7-build",
+  "author": "codex:ce03f015-5fe8-57ad-a94e-baaa54435e1e:default",
+  "none": "The new footer test already asserts the exact pause or none for the glyph guard, the reset row and the footer, so a body of None or Default and the inverted guard each fail it.",
+  "added_lines": 21
+}
