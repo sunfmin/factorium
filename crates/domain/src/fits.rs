@@ -193,7 +193,6 @@ pub fn of(
 pub fn findings<'a>(checkout: &'a str, fits: &'a [Fitted]) -> impl Iterator<Item = Found> + 'a {
     fits.iter().filter_map(move |f| {
         let (fit, config, call) = (&f.fit, &f.config, &f.call);
-        let quiet = |found: Found| Found { quiet: true, ..found };
         let (runs, covers) = FITS.iter().find(|x| x.name == fit).and_then(|x| x.legacy).unwrap_or_default();
         match &f.state {
             State::Unrun { add_to } => Some(Found::new(
@@ -205,16 +204,16 @@ pub fn findings<'a>(checkout: &'a str, fits: &'a [Fitted]) -> impl Iterator<Item
                     declared::FILE
                 ),
             )),
-            State::Legacy { r#in, .. } => Some(quiet(Found::new(
+            State::Legacy { r#in, .. } => Some(Found::quiet(
                 format!("legacy:{checkout}:{fit}"),
                 format!("{checkout}: its gate runs `{runs}` (in {}), {fit}'s older check: {covers}", r#in),
                 format!("replace `{runs}` with `{call}` in {} in {checkout}: `{call}` runs it too", r#in),
-            ))),
-            State::Run { r#in, also: Some(also_in) } => Some(quiet(Found::new(
+            )),
+            State::Run { r#in, also: Some(also_in) } => Some(Found::quiet(
                 format!("twice:{checkout}:{fit}"),
                 format!("{checkout}: its gate runs both `{call}` (in {}) and `{runs}` (in {also_in}), which `{call}` runs itself", r#in),
                 format!("drop `{runs}` from {also_in} in {checkout}"),
-            ))),
+            )),
             State::Run { also: None, .. } | State::LeftOut { .. } => None,
         }
     })

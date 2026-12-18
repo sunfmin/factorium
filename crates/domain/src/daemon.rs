@@ -471,11 +471,8 @@ impl Seen {
         }
         for (dir, lacking) in &d.roles {
             let fixes: Vec<String> = lacking.fixes().iter().map(|f| format!("`{f}`")).collect();
-            let fixes = if fixes.is_empty() {
-                String::new()
-            } else {
-                format!("run what rolesmith gives: {}; ", fixes.join(", "))
-            };
+            let fixes = (!fixes.is_empty()).then(|| format!("run what rolesmith gives: {}; ", fixes.join(", ")));
+            let fixes = fixes.unwrap_or_default();
             f.push(Found::new(
                 format!("role:{dir}"),
                 format!("role {dir} lacks what its workers need, so no worker starts with it: {}", lacking.what()),
@@ -535,19 +532,19 @@ impl Seen {
             ));
         }
         if let Some(r) = &d.refused {
-            let (links, runs) = match &r.back {
+            let (verb, runs) = match &r.back {
                 Some(back) => (
-                    "which Homebrew linked",
+                    "linked",
                     format!(
                         "Homebrew's link is put back to factorium {back}, which the daemon runs, and the keg of {} kept",
                         r.version
                     ),
                 ),
-                None => ("which Homebrew links", "the old binary runs on".into()),
+                None => ("links", "the old binary runs on".into()),
             };
             f.push(Found::new(
                 format!("daemon:refused:{}", r.version),
-                format!("the daemon does not swap to factorium {}, {links}: {}", r.version, r.why),
+                format!("the daemon does not swap to factorium {}, which Homebrew {verb}: {}", r.version, r.why),
                 format!(
                     "{runs}; fix what the error names (the copy it names is kept for a look) and cut a \
                      newer version; the daemon swaps to that once Homebrew links it and it proves, never to {}",
@@ -556,31 +553,31 @@ impl Seen {
             ));
         }
         if let Some(h) = &d.held {
-            let bound = s.ms(Time::SwapHoldMax);
-            let held = now - h.since;
-            let mut found = Found::new(
-                format!("daemon:swap-held:{}", h.links),
-                format!(
-                    "the daemon runs factorium {} while Homebrew links {}, proven here: its swap to a newer version, \
-                     held {} min, waits for {}; its findings are {}'s meanwhile, and may be stale",
-                    h.runs,
-                    h.links,
-                    minutes(held),
-                    h.by.join(", "),
-                    h.runs
-                ),
-                format!(
-                    "held past `swap_hold_max` ({} s), the daemon starts no new line move, upgrade, notice or chat \
-                     listing, nor, while no cut holds it, stacks a landing or starts a waiting landing gate (it \
-                     keeps its place, and starts after the swap), until what holds it ended, and swaps; none \
-                     running is ended. Held past twice that, find \
-                     why what it names does not end (its gate's log, doctor's heavy queue)",
-                    bound / 1000
-                ),
-            );
+            let (bound, held) = (s.ms(Time::SwapHoldMax), now - h.since);
             // A watch round only once draining did not end it: a busy host holds every swap a while.
-            found.quiet = held < 2 * bound;
-            f.push(found);
+            f.push(Found {
+                quiet: held < 2 * bound,
+                ..Found::new(
+                    format!("daemon:swap-held:{}", h.links),
+                    format!(
+                        "the daemon runs factorium {} while Homebrew links {}, proven here: its swap to a newer version, \
+                         held {} min, waits for {}; its findings are {}'s meanwhile, and may be stale",
+                        h.runs,
+                        h.links,
+                        minutes(held),
+                        h.by.join(", "),
+                        h.runs
+                    ),
+                    format!(
+                        "held past `swap_hold_max` ({} s), the daemon starts no new line move, upgrade, notice or chat \
+                         listing, nor, while no cut holds it, stacks a landing or starts a waiting landing gate (it \
+                         keeps its place, and starts after the swap), until what holds it ended, and swaps; none \
+                         running is ended. Held past twice that, find \
+                         why what it names does not end (its gate's log, doctor's heavy queue)",
+                        bound / 1000
+                    ),
+                )
+            });
         }
         if self.zombies > ZOMBIES_MAX {
             f.push(Found::new(

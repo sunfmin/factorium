@@ -931,7 +931,7 @@ impl Stalls<'_> {
         }
         // Held on purpose: the swap's own finding starts a watch round once draining did not end it.
         if let Some(swap) = self.drain {
-            let mut found = Found::new(
+            return Some(Found::quiet(
                 format!("landing:{id}"),
                 format!(
                     "{checkout}#{number} has waited {} min to land and is not stacked while {}",
@@ -940,9 +940,7 @@ impl Stalls<'_> {
                 ),
                 "nothing: the next tick after the swap stacks it; if the swap stays held, its finding \
                  (`daemon:swap-held:`) says what to fix",
-            );
-            found.quiet = true;
-            return Some(found);
+            ));
         }
         Some(Found::new(
             format!("landing:{id}"),
@@ -974,8 +972,8 @@ impl Stalls<'_> {
             let ago = minutes(now - e.queued_at);
             format!("; the heavy queue's oldest waiting is {}, queued {ago} min ago", e.named())
         });
-        let runs = |mv: Move| moving.iter().any(|m| m.mv == mv);
-        if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &bounds(s)))
+        let (runs, b) = (|mv: Move| moving.iter().any(|m| m.mv == mv), bounds(s));
+        if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &b))
             && owed.overdue()
             && line.red.is_none()
             && !runs(Move::Promote)
@@ -994,7 +992,7 @@ impl Stalls<'_> {
                 format!("{UNQUEUE}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
             ));
         }
-        if let Some(owed) = line.owed(Move::Cut, now, &bounds(s))
+        if let Some(owed) = line.owed(Move::Cut, now, &b)
             && owed.overdue()
             && cuts
             && line.cut_failed.is_none()

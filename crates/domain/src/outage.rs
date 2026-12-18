@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::watch::Found;
 
 /// How long an outage goes on before the watch is briefed of it again, ms.
-pub const REPEAT: i64 = 3_600_000;
+pub const REPEAT: i64 = crate::when::HOUR;
 
 /// The watch's session as a look last read it from the store: where the
 /// daemon reaches it when the store cannot be read.

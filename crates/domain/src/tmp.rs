@@ -28,7 +28,7 @@ use crate::{command, id};
 pub const TITLE: &str = "Gates and idle runs leave entries in the shared temporary directory";
 
 /// How long a run's leftovers stay a finding and count as growth: two days, the incident's span.
-pub const SHOWN: i64 = 2 * 24 * 3_600_000;
+pub const SHOWN: i64 = 2 * crate::when::DAY;
 
 /// The id of the one stream of what runs left.
 pub fn tmp_id() -> Uuid {
@@ -213,7 +213,7 @@ impl Leftovers {
             let of: Vec<String> = growth.iter().filter(|(d, _)| *d == c).map(|(_, l)| l.line()).collect();
             let judged = |r: &&Run| r.checkout == c && r.unjudged.is_none();
             let last = self.runs.iter().rfind(judged).map(Run::line).unwrap_or_default();
-            let found = Found::new(
+            f.push(Found::quiet(
                 format!("tmp:{c}"),
                 format!("{c}'s gates and idle runs left, in the last two days: {}; the last: {last}", of.join("; ")),
                 format!(
@@ -221,21 +221,19 @@ impl Leftovers {
                      factorium removes nothing there; what is left fills the disk until admission's floor holds \
                      every worker"
                 ),
-            );
-            f.push(Found { quiet: true, ..found });
+            ));
         }
         // The last of each checkout: a later one's takes its place.
         let unjudged: BTreeMap<&str, (&Run, &str)> = (self.runs.iter().filter(|r| now - r.at < SHOWN))
             .filter_map(|r| Some((r.checkout.as_str(), (r, r.unjudged.as_deref()?))))
             .collect();
         for (c, (last, why)) in unjudged {
-            let found = Found::new(
+            f.push(Found::quiet(
                 format!("tmp:unjudged:{c}"),
                 format!("what {c}'s run left is not judged, as who holds it is unknown: {why}; {}", last.line()),
                 "nothing: the run is charged with none of it, since another run may hold it; a leak shows again at a \
                  run that is judged. Where it comes back, see why `lsof` does not answer: a host under heavy load",
-            );
-            f.push(Found { quiet: true, ..found });
+            ));
         }
     }
 }
