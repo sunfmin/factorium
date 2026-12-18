@@ -445,8 +445,9 @@ impl App {
 
     /// `checkout`'s line job `job` waiting in the queue for another process, its waiter alive:
     /// who asks, and its pid. Between ticks the daemon's waiting move holds no lock, only its entry
-    /// and its work dir (factorium#995); this process's own entries are its to ask again, the
-    /// place a waiter that execed the installed binary keeps among them.
+    /// and its work dir, which a cut by hand once made a branch beside and failed on. This
+    /// process's own entries are its to ask again, the place a waiter that execed the installed
+    /// binary keeps among them.
     pub(crate) async fn waits_elsewhere(&self, checkout: &str, job: LineJob) -> Answer<Option<String>> {
         let q = self.state::<Heavy>(queue_id()).await?;
         let mut ours = self.memory.lock().unwrap().queued.clone();

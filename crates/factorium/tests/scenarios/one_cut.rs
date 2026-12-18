@@ -281,11 +281,11 @@ async fn a_version_whose_tag_the_other_host_took_back_is_cut_here() {
     assert_eq!(runs(&w.dir), 2, "its steps run again");
 }
 
-/// Seen 2026-12-18 (factorium#995): the daemon's cut of agent-xcode waited its turn in the heavy
-/// queue between ticks, its lock let go and its work dir kept for its next ask. `factorium cut`
-/// took the lock, made a branch for its own work dir, and failed on the daemon's dir. A cut by
-/// hand in another process answers who waits instead, touching neither the entry nor the dir;
-/// once the queue has room, the daemon's cut is the one that runs.
+/// Seen 2026-12-18 (watch round 1389, factorium 0.1.402): the daemon's cut of agent-xcode
+/// waited its turn in the heavy queue between ticks, its lock let go and its work dir kept for
+/// its next ask. `factorium cut` took the lock, made a branch for its own work dir, and failed
+/// on the daemon's dir. A cut by hand in another process answers who waits instead, touching
+/// neither the entry nor the dir; once the queue has room, the daemon's cut is the one that runs.
 #[tokio::test]
 async fn cut_by_hand_while_the_daemons_cut_waits_in_the_queue_names_it_and_one_cut_runs() {
     let w = World::new();
