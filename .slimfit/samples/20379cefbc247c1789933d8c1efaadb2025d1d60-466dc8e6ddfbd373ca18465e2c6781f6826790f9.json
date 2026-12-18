@@ -1,0 +1,29 @@
+{
+  "tip": "20379cefbc247c1789933d8c1efaadb2025d1d60",
+  "from": "466dc8e6ddfbd373ca18465e2c6781f6826790f9",
+  "pool": 4,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/pick.rs:347:5: replace review_question -> String with \"xyzzy\".into()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/pick.rs:347:5: replace review_question -> String with String::new()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/pick.rs:49:5: replace question -> String with \"xyzzy\".into()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/pick.rs:49:5: replace question -> String with String::new()",
+        "outcome": "killed",
+        "at": "2:5"
+      }
+    ]
+  }
+}

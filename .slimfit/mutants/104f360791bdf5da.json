@@ -1,0 +1,7 @@
+{
+  "tree": "20379cefbc247c1789933d8c1efaadb2025d1d60+d1fba762150c532c",
+  "picker": "agy:d522b8f3-1588-4c8f-a39e-b7c5ee629a5c:default",
+  "author": "agy:844c5838-24b7-5687-ba1b-6f2d89c7763d:default",
+  "none": "All four candidates replace pure format! functions (question and review_question) with empty or \"xyzzy\" strings, which the tests immediately unwrap-fail on via find(\"# How to answer\") and find(\"# The diff\").",
+  "added_lines": 3
+}
