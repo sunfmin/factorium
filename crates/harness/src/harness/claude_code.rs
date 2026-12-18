@@ -53,13 +53,10 @@ const LIMIT_LINES: [&str; 2] = ["Stop and wait for limit to reset", "Switch to u
 /// The dialog's option that names its reset: `… continue automatically at
 /// Dec 8 at 6am`, on the host's clock.
 const LIMIT_RESET: &str = "continue automatically at ";
-/// Claude Code's usage limit as one status line instead of the dialog (seen
-/// on two tide-xcode workers 2026-12-18): `∷ Usage limit reached · set to
-/// continue automatically at 6:50am`, wrapped or not. It waits out the limit
-/// and goes on by itself, saying `∷ Usage limit reset · Continuing
-/// automatically` once it did.
-const LIMIT_REACHED: &str = "Usage limit reached";
-const LIMIT_GONE: &str = "Usage limit reset";
+/// Claude Code draws the pause in its transcript and again below the prompt.
+const LIMIT_REACHED: &str = "∷ Usage limit reached";
+const LIMIT_GONE: &str = "∷ Usage limit reset";
+const LIMIT_FOOTER: &str = "⚠ Usage limit reached · limit resets ";
 const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /// The time `text` opens with, as Claude Code names one: `Dec 8 at 6am`,
@@ -83,20 +80,29 @@ fn wall(text: &str) -> Option<Wall> {
     Some(Wall { date, minute: minute_of(&time)? })
 }
 
-/// Its usage-limit line, the last row on `screen` that opens with its words
-/// (after its glyph), so a screen that only quotes them is none: its engine
-/// paused until the time the line names, wrapped or not, its row its words;
-/// `None` once its reset line follows it, or with no time named.
+/// The last status row decides, even while the footer is still on screen.
+/// Use the footer alone if the status scrolled away. Only the engine's own
+/// rows count, with the clock following their words even across a wrap.
 fn paused(screen: &[String]) -> Option<Stop> {
-    let opens =
-        |l: &String| l.trim_start_matches(|c: char| c.is_whitespace() || !c.is_ascii()).starts_with(LIMIT_REACHED);
-    let at = screen.iter().rposition(opens)?;
-    let after = screen[at..].join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
-    if after.contains(LIMIT_GONE) {
-        return None;
+    let mut footer = None;
+    for (at, line) in screen.iter().enumerate().rev() {
+        let said = line.trim();
+        if !said.starts_with(['∷', '⚠']) {
+            continue;
+        }
+        let row = screen[at..].iter().flat_map(|l| l.split_whitespace()).collect::<Vec<_>>().join(" ");
+        if row.starts_with(LIMIT_GONE) {
+            return None;
+        }
+        let pause = |until| Stop::Paused { said: said.into(), until };
+        if let Some(rest) = row.strip_prefix(LIMIT_REACHED) {
+            let rest = rest.strip_prefix(" again").unwrap_or(rest);
+            let clock = rest.strip_prefix(" · set to ").and_then(|s| s.strip_prefix(LIMIT_RESET));
+            return clock.and_then(wall).map(pause).or(footer);
+        }
+        footer = footer.or_else(|| row.strip_prefix(LIMIT_FOOTER).and_then(wall).map(pause));
     }
-    let until = after.split(LIMIT_RESET).nth(1).and_then(wall)?;
-    Some(Stop::Paused { said: screen[at].trim().into(), until })
+    footer
 }
 
 /// The row of `screen` that is Claude Code's numbered option `words`, as its

@@ -336,3 +336,56 @@ async fn a_claude_code_worker_paused_at_its_limit_line_goes_on_at_its_reset_thou
     assert!(t.seen.is_empty(), "its old line is no new limit: {t:?}");
     assert_eq!(crate::fixture::worker(&w.app).await["status"], "working");
 }
+
+/// The first turn can hit the limit before any tool call. Undoing a time
+/// block leaves the engine's own wait and its account's reset intact.
+#[tokio::test]
+async fn a_first_turn_claude_limit_parks_even_after_a_time_block_is_undone() {
+    use factorium_domain::issue::Blocker;
+
+    let w = World::tokyo();
+    w.host.programs.stablehand.lock().unwrap().portable("one", "claude-code", "sk-one");
+    let wk = w.working(CLAUDE, "t").await;
+    assert_eq!(wk["account"], "one");
+    let terminal = wk["terminal"].as_str().unwrap();
+    // The session holds only the brief, with no assistant response.
+    w.set_busy(terminal, true, false);
+    let reached = "∷ Usage limit reached again · set to continue automatically at 6:50pm";
+    w.set_screen(
+        terminal,
+        &[
+            reached,
+            "  ⎿  You've hit your 5-hour limit · resets 6:50pm (Asia/Tokyo)",
+            "────────────────────────────────────────",
+            "❯",
+            "────────────────────────────────────────",
+            "  ⚠ Usage limit reached · limit resets 6:50pm",
+            "    Continuing automatically at 6:50pm · esc to cancel · /usage-credits to",
+            "    continue now",
+        ],
+    );
+    let typed = sent(&w, &wk);
+    // The world's clock reads 17:00. The separate wait is already gone.
+    let block = Blocker::NotBefore(w.app_now() + 30 * 60_000);
+    w.app.issue_block("web", 1, block.clone(), None, false).await.unwrap();
+    w.app.issue_block("web", 1, block, None, true).await.unwrap();
+    let until = w.app_now() + 110 * 60_000;
+    let t = w.tick().await;
+    assert_eq!(t.seen, [json!({ "worker": wk["worker"], "limited": until, "said": reached })], "{t:?}");
+    assert_eq!(w.host.programs.stablehand.lock().unwrap().limits["one"], Some(until));
+    let issue = w.app.issue_show_steps("web", 1).await.unwrap();
+    assert_eq!(issue["spent"]["tokens"], json!({ "in": 0, "out": 0 }));
+    assert_eq!(issue["status"], "parked");
+    assert_eq!(issue["waits"], json!([]));
+    let parks = &issue["spent"]["attempts"][0]["steps"]["parks"];
+    assert_eq!(parks[1]["until"], json!(until), "{parks}");
+    assert_eq!(w.app.doctor().await.unwrap()["limited"][0]["until"], json!(until));
+
+    w.clock.advance(until - 1 - w.app_now());
+    assert!(w.tick().await.resumed.is_empty());
+    w.clock.advance(1);
+    assert_eq!(w.tick().await.resumed, [json!({ "worker": wk["worker"], "resumed": true, "typed": false })]);
+    assert!(w.tick().await.seen.is_empty(), "the old screen cannot park it again");
+    assert_eq!(w.worker_on("web", 1).await["status"], "working");
+    assert_eq!(sent(&w, &wk), typed);
+}

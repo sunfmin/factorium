@@ -136,3 +136,29 @@ fn claude_code_s_usage_limit_line_is_its_engine_paused_until_its_reset() {
     assert_eq!(claude.stopped(&screen(&[&quoted, cooked])), None, "only quoted");
     assert_eq!(Harness::read("codex").unwrap().stopped(&screen(&[reached])), None, "not codex's");
 }
+
+#[test]
+fn claude_code_s_limit_footer_does_not_hide_its_pause() {
+    let claude = Harness::read("claude-code").unwrap();
+    let reached = "∷ Usage limit reached again · set to continue automatically at 6:50pm";
+    let footer = "  ⚠ Usage limit reached · limit resets 6:50pm";
+    let continuing = "    Continuing automatically at 6:50pm · esc to cancel · /usage-credits to";
+    let reset = "∷ Usage limit reset · Continuing automatically";
+    let paused =
+        |said: &str| Some(Stop::Paused { said: said.into(), until: Wall { date: None, minute: 18 * 60 + 50 } });
+    let stop = |rows: &[&str]| claude.stopped(&screen(rows));
+    assert_eq!(stop(&[reached, footer, continuing]), paused(reached));
+    assert_eq!(stop(&[reached]), paused(reached), "again");
+    let first = "∷ Usage limit";
+    assert_eq!(stop(&[first, " reached again · set to continue", " automatically at", " 6:50 pm"]), paused(first));
+    assert_eq!(stop(&[reached, first, " reset · Continuing automatically"]), None);
+    assert_eq!(stop(&[footer, continuing]), paused(footer.trim()), "only the footer remains");
+    let wrapped = "⚠ Usage limit reached · limit";
+    assert_eq!(stop(&[wrapped, "  resets", "  6:50pm", continuing]), paused(wrapped));
+    assert_eq!(stop(&[reached, footer, continuing, reset]), None);
+    assert_eq!(stop(&[reached, reset, footer, continuing]), None, "the footer outlasted its pause");
+    assert_eq!(stop(&[reset, reached, footer]), paused(reached), "a new pause");
+    assert_eq!(stop(&[&format!("  ⎿  {reached}"), &format!("> {footer}"), continuing]), None);
+    assert_eq!(stop(&["∷ Usage limit reached", "it said continue automatically at 6:50pm"]), None);
+    assert_eq!(stop(&[reached, &format!("the next line will be {reset}")]), paused(reached));
+}
