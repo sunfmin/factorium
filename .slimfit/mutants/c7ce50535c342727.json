@@ -1,0 +1,34 @@
+{
+  "tree": "447626c71e3d466a9658e3cb90d67b7b462ed662+8cef9d51d9f2a0de",
+  "picker": "agy:ace4b0b4-d2c9-4da8-8fc3-64a1d204a8d5:default",
+  "author": "agy:35655ffc-e6d1-594c-9435-15fbad53df0d:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/shell.rs:82:42: replace + with * in commands",
+        "why": "Replacing i + 1 with i * 1 keeps the closing-quote index intact and only prepends the opening single quote to the word, which the settings guard tests do not check by exact string.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/shell.rs:85:29: replace match guard f.word.is_none() with true in commands",
+        "why": "No test exercises an unquoted # mid-word or after an empty quote before a guarded command, so letting any unquoted # start a comment can survive.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/session/shell.rs:85:29: replace match guard f.word.is_none() with false in commands",
+        "why": "Ignoring # comments still allows plain # <cmd> lines because # becomes the command name, surviving unless a test puts a separator or quote in a comment before a guarded command.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/session/shell.rs:56:53: replace != with == in commands",
+        "why": "Inverting the backslash filter drops escaped non-newline characters while still skipping them, surviving unless a test uses an escaped character in a guarded command or a line continuation.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 66
+}

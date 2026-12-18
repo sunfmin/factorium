@@ -109,24 +109,21 @@ impl App {
         if git.dirty().map_err(fail("git"))? {
             return Err(Refusal::new("dirty", "commit or remove your changes first: landing takes only commits"));
         }
-        let ahead = git.ahead(&[&st.base], "HEAD").map_err(fail("git"))?;
         if let Some(evidence) = no_landing {
-            // Moved on since its start, it may hold only what proving or the base has: none its own.
-            if ahead > 0 {
-                let c = self.checkout(&st.checkout).await?;
-                let (proving, base) = (c.fetched_proving(), c.fetched_base());
-                if git.ahead(&[&st.base, &proving, &base], "HEAD").map_err(fail("git"))? > 0 {
-                    let why = "your branch has commits of its own: they land with `factorium worker done`, \
-                               never dropped";
-                    return Err(Refusal::new("has_commits", why));
-                }
+            // Only commits on neither its start, origin's proving nor its base are the branch's own.
+            let c = self.checkout(&st.checkout).await?;
+            let (proving, base) = (c.fetched_proving(), c.fetched_base());
+            if git.ahead(&[&st.base, &proving, &base], "HEAD").map_err(fail("git"))? > 0 {
+                let why = "your branch has commits of its own: they land with `factorium worker done`, \
+                           never dropped";
+                return Err(Refusal::new("has_commits", why));
             }
             let ask = w::Because { worker, why: evidence.into() };
             self.hand_in::<w::AskFinish>(worker, &session, ask).await?;
             let said = "Finishing is queued: your issue closes with your evidence, and your session ends. Stop here.";
             return Ok(json!({ "finishing": true, "evidence": evidence, "said": said }));
         }
-        if ahead == 0 {
+        if git.ahead(&[&st.base], "HEAD").map_err(fail("git"))? == 0 {
             let why = "your branch has no commits to land. If your issue's work changes no code (a publish, an \
                        upload, a measurement), finish it without a landing: `factorium worker done --no-landing \
                        \"<what you did and how you verified it>\"`";
