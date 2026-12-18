@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::issue::Status;
-use factorium_domain::line::{Awaited, Lines, Tips};
+use factorium_domain::line::{self, Awaited, Lines, Tips};
 use factorium_domain::line_id;
 use factorium_domain::mutants;
 use factorium_domain::stack::{Stacks, stack_id};
@@ -35,6 +35,13 @@ pub(crate) struct Fetching {
     // The tags may predate this cut's push. A subsequent cut needs another fetch.
     cutting: bool,
     pub end: Task<Fetched>,
+}
+
+/// Whether a red proving `tip` is already reached by `origin/<base>` without the base ahead
+/// of `origin/<proving>` (ADR 0034: a base moved outside whose merge went red stays red).
+pub(super) fn red_reached(c: &Checkout, git: &Git, tip: &str) -> bool {
+    let (base, proving) = (c.fetched_base(), c.fetched_proving());
+    git.is_ancestor(tip, &base) && git.is_ancestor(&base, &proving)
 }
 
 fn fetch(c: &Checkout, git: &Git) -> Fetched {
@@ -86,6 +93,7 @@ impl App {
                 && let Some(c) = checkouts.iter().find(|c| c.name == f.checkout)
             {
                 pass.lines.extend(self.close_recorded(c).await?);
+                pass.lines.extend(self.clear_reached_red(c).await?);
             }
             fetched.push(f);
         }
@@ -140,13 +148,28 @@ impl App {
         Ok(Some(json!({ "closed": format!("{}#{number}", c.name), "range": range, "record": file, "commit": commit })))
     }
 
+    /// Clears `c`'s red promotion tip once origin's fetched base already reaches it.
+    pub(super) async fn clear_reached_red(&self, c: &Checkout) -> Answer<Option<Value>> {
+        let Some((tip, _)) = self.state::<Lines>(line_id(&c.name)).await?.red else {
+            return Ok(None);
+        };
+        if !red_reached(c, &self.host.git(&c.path), &tip) {
+            return Ok(None);
+        }
+        self.submit::<line::ClearRed>(line::Cleared { checkout: c.name.clone(), tip: tip.clone() }).await?;
+        Ok(Some(json!({ "promotion": c.name, "cleared_red": tip })))
+    }
+
     fn note_fetch(&self, f: &Fetched) {
         self.memory.lock().unwrap().last_fetch.insert(f.checkout.clone(), (self.now(), f.error.clone()));
     }
 
-    /// A manual move always waits for its own fresh fetch.
-    pub(super) fn fetch_now(&self, c: &Checkout) {
-        self.note_fetch(&fetch(c, &self.host.git(&c.path)));
+    /// A manual move always waits for its own fresh fetch; answers whether it succeeded.
+    pub(super) fn fetch_now(&self, c: &Checkout) -> bool {
+        let f = fetch(c, &self.host.git(&c.path));
+        let ok = f.error.is_none();
+        self.note_fetch(&f);
+        ok
     }
 
     /// The tips a promotion of `c` is judged on, in its `git`, as origin had them at the lines'

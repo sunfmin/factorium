@@ -980,6 +980,8 @@ covers = [
   { action = "PromPush", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Promote" },
   { action = "PromRecord", file = "crates/domain/src/line.rs", function = "Line::apply (Promoted)" },
+  { action = "ClearRed", file = "crates/domain/src/line.rs", function = "ClearRed, Line::apply (RedCleared)" },
+  { action = "ClearRed", file = "crates/factorium/src/line/fetch.rs", function = "App::clear_reached_red, red_reached" },
   { action = "CutRead", file = "crates/factorium/src/line.rs", function = "App::lines" },
   { action = "CutRead", file = "crates/factorium/src/line/moves.rs", function = "App::runs, App::carry" },
   { action = "CutRead", file = "crates/factorium/src/line/cut.rs", function = "App::cut_base (fetch base)" },

@@ -184,7 +184,8 @@ impl Trace {
     }
 
     fn line(&mut self, kind: &str, data: &Value) {
-        let event: LineEvent = serde_json::from_value(json!({ "type": kind, "data": data })).unwrap();
+        let raw = if data.is_null() { json!({ "type": kind }) } else { json!({ "type": kind, "data": data }) };
+        let event: LineEvent = serde_json::from_value(raw).unwrap();
         self.line.apply(event);
     }
 
@@ -263,6 +264,10 @@ impl Trace {
                 let at = if self.outside == Outside::Conflict { "PromMerge" } else { "PromGate" };
                 self.step(if gated { "PromPush" } else { at });
                 self.prom = "idle";
+            }
+            "RedCleared" => {
+                self.line(kind, data);
+                self.step("ClearRed");
             }
             "Promoted" => {
                 self.prom_to("pushed");

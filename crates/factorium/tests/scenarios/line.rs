@@ -851,10 +851,88 @@ async fn a_base_moved_outside_with_nothing_landed_whose_merge_is_red_pushes_noth
     let t = w.tick().await;
     let red = t.lines.iter().find(|l| l["promotion"] == "web").unwrap_or_else(|| panic!("{:?}", t.lines));
     assert!(red["red"].as_str().unwrap().starts_with("fast gate and slow steps"), "{red}");
-    assert_eq!((w.remote_tip("web", "main"), w.remote_tip("web", "proving")), (moved, proving), "nothing pushed");
+    assert_eq!(
+        (w.remote_tip("web", "main"), w.remote_tip("web", "proving")),
+        (moved, proving.clone()),
+        "nothing pushed"
+    );
     assert!(w.tick().await.lines.is_empty(), "red on the proving tip: not tried again");
+    let doctor = w.app.doctor().await.unwrap();
+    assert!(
+        findings(&doctor).iter().any(|f| f["key"] == format!("promotion:web:{proving}")),
+        "a base ahead of proving stays red even though proving is an ancestor of the base: {doctor}"
+    );
     let why = w.app.cut("web").await.unwrap()["why"].as_str().unwrap().to_string();
     assert!(why.contains("nothing promoted"), "{why}");
+}
+
+fn line_state(w: &World, checkout: &str) -> Line {
+    let stream = format!("line/{}", factorium_domain::line_id(checkout));
+    let db = rusqlite::Connection::open(&w.db).unwrap();
+    let mut rows = db.prepare("SELECT kind, data FROM events WHERE stream = ?1 ORDER BY seq").unwrap();
+    let mut line = Line::default();
+    for row in rows.query_map([stream], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).unwrap() {
+        let (kind, data) = row.unwrap();
+        let data: serde_json::Value = serde_json::from_str(&data).unwrap();
+        let raw = if data.is_null() { json!({ "type": kind }) } else { json!({ "type": kind, "data": data }) };
+        line.apply(serde_json::from_value::<LineEvent>(raw).unwrap());
+    }
+    line
+}
+
+#[tokio::test]
+async fn a_red_promotion_clears_once_origins_base_reaches_the_red_proving_tip() {
+    for by_hand in [false, true] {
+        let w = World::new();
+        let checkout = w.checkout("web").await;
+        w.kit().await;
+        w.push_by_hand("web", "proving", "factorium.toml", "[gate]\nfast = 'false'\n");
+        let tip = w.remote_tip("web", "proving");
+        let key = format!("promotion:web:{tip}");
+        let red = w.tick().await;
+        assert!(red.lines.iter().any(|l| l["promotion"] == "web" && l["red"].is_string()), "{:?}", red.lines);
+        // Genuine red: origin/main has not reached tip, so doctor and no_cut still report it.
+        w.advance(61);
+        assert!(w.tick().await.lines.is_empty());
+        let doctor = w.app.doctor().await.unwrap();
+        assert!(findings(&doctor).iter().any(|f| f["key"] == key), "{doctor}");
+        assert!(line_state(&w, "web").no_cut(0).is_some_and(|s| s.contains(&tip)));
+
+        // Another host promotes the same tip to origin/main, leaving origin/main == origin/proving.
+        w.git(&w.dir.join("remotes/web.git"), &["update-ref", "refs/heads/main", &tip]).unwrap();
+        if by_hand {
+            let answer = w.app.promote("web").await.unwrap();
+            assert_eq!(answer["why"], "nothing to promote", "{answer}");
+        } else {
+            // Even before the next tick clears the event, doctor hides a fetched red tip already on base.
+            w.git(&checkout, &["fetch", "-q", "origin", "main", "proving"]).unwrap();
+            let doctor = w.app.doctor().await.unwrap();
+            assert!(!findings(&doctor).iter().any(|f| f["key"] == key), "{doctor}");
+            w.advance(61);
+            let t = w.tick().await;
+            assert!(t.lines.iter().any(|l| l["promotion"] == "web" && l["cleared_red"] == tip), "{:?}", t.lines);
+            assert!(w.tick().await.lines.is_empty(), "cleared once");
+        }
+        let doctor = w.app.doctor().await.unwrap();
+        assert!(!findings(&doctor).iter().any(|f| f["key"] == key), "{doctor}");
+        assert_eq!(line_state(&w, "web").no_cut(0), None);
+    }
+}
+
+#[test]
+fn clear_red_command_clears_only_the_matching_red_tip() {
+    use factum::{By, Command, Instant};
+    let (by, now) = (By::Principal("test".into()), Instant(0));
+    let decide = |red: Option<(&str, &str)>, tip: &str| {
+        let s = Line { red: red.map(|(t, w)| (t.into(), w.into())), ..Default::default() };
+        line::ClearRed::decide(&s, &line::Cleared { checkout: "web".into(), tip: tip.into() }, &by, now)
+            .unwrap()
+            .events
+            .len()
+    };
+    assert_eq!(decide(Some(("t1", "red")), "t1"), 1);
+    assert_eq!(decide(Some(("t2", "red")), "t1"), 0);
+    assert_eq!(decide(None, "t1"), 0);
 }
 
 #[tokio::test]

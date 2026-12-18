@@ -61,10 +61,12 @@ fn stacked(stack: &Stack, worker: Uuid, queue: &Queue, lacks: &[GateLack]) -> Va
 }
 
 /// The line's last failures, until cleared, retried or disabled here.
-fn failures(c: &Checkout, line: &Line, work: &Idle, (s, now): (&Settings, i64), f: &mut Vec<Found>) {
+fn failures(c: &Checkout, git: &Git, line: &Line, work: &Idle, (s, now): (&Settings, i64), f: &mut Vec<Found>) {
     let checkout = &c.name;
     f.extend(line.unlisted.as_ref().map(|u| mutants::unlisted(checkout, u)));
-    if let Some((tip, why)) = &line.red {
+    if let Some((tip, why)) = &line.red
+        && !super::fetch::red_reached(c, git, tip)
+    {
         f.push(Found::new(
             format!("promotion:{checkout}:{tip}"),
             format!("{checkout}: the slow gate is red on proving tip {tip}: {why}"),
@@ -143,7 +145,7 @@ impl App {
             }
             f.extend(stuck_base(c, &git));
             let work = self.state::<Idles>(idle_id(checkout)).await?;
-            failures(c, &line, &work, (s, now), f);
+            failures(c, &git, &line, &work, (s, now), f);
             // Doctor reports the open issue's time window. Only a promotion
             // asks stablehand whether it can start a worker in that window.
             let wait = match &line.awaited {

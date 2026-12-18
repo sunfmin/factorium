@@ -376,6 +376,16 @@ LandSweep(d) ==
                    promoted, red, cuts, stack, push, promotion, cutting, lock, deaths,
                    lost, failing, told, ends>>
 
+\* App::clear_reached_red (line.clear_red, RedCleared): a red proving tip
+\* already reached by the base without the base ahead of proving clears.
+ClearRed(d) ==
+    /\ ~InTick(d)
+    /\ red # None /\ Ancestor(red, base) /\ Ancestor(base, proving)
+    /\ red' = None
+    /\ UNCHANGED <<outside, merging, proving, base, fast, slow, status, asks, dones, closed,
+                   unpromoted, uncut, promoted, cuts, stack, push, promotion, cutting, lock,
+                   deaths, lost, failing, told, ends>>
+
 -----------------------------------------------------------------------------
 (* A promotion (App::promote_tip), the daemon's or `factorium promote`'s.  *)
 
@@ -612,7 +622,7 @@ Fail(d) ==
 Daemon(d) ==
     \/ StackOn(d) \/ StackGate(d) \/ StackPush(d) \/ LandRecord(d) \/ LandEnd(d)
     \/ LandClose(d) \/ StackLanded(d) \/ StackStale(d) \/ StackRed(d) \/ TellRed(d)
-    \/ LandSweep(d)
+    \/ LandSweep(d) \/ ClearRed(d)
     \/ PromRead(d) \/ PromMerge(d) \/ PromGate(d) \/ PromMerging(d) \/ PromProving(d) \/ PromPush(d) \/ PromRecord(d)
     \/ CutRead(d) \/ CutMake(d) \/ CutLeave(d)
 

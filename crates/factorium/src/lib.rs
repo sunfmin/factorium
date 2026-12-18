@@ -204,6 +204,7 @@ fn model() -> Model {
         .aggregate::<line::Lines>()
         .command::<line::RecordLanding>()
         .command::<line::Promote>()
+        .command::<line::ClearRed>()
         .command::<line::RecordCut>()
         .command::<line::LeaveCut>()
         .command::<line::HoldLandings>()
