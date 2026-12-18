@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 29677,
-      "test_lines": 33460,
-      "tests": 1057,
+      "test_lines": 33458,
+      "tests": 1053,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18581,
+      "covered_lines": 18580,
       "uncovered_lines": 107
     }
   },
@@ -1871,6 +1871,24 @@
       "test": "factorium::scenarios_host::harnesses::each_harness_starts_as_it_is_written",
       "hash": "7e9cfb6399d793eb",
       "reason": "It pins each harness's whole start (line, typed text, hooks, home files) against starts.txt; picked.rs's test asks which engine a pinned checkout picks. They share a worker's start, not an assertion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::the_tick_discards_an_orphaned_worktree_holding_only_what_the_gate_regenerates",
+      "hash": "02e36326c4bf0df2",
+      "reason": "Checks that a periodic fetch reads factorium.toml regenerated globs and discards an orphaned worktree holding only matching files. The failure test checks store and backend errors on a clean orphan."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::doctor_finds_a_worktree_no_open_issue_owns_and_discard_fixes_it",
+      "hash": "d367b9ec0a110f97",
+      "reason": "Checks doctor finding a closed issue's worktree left after remove-refused and discard removing it via its original backend while keeping wip.txt on the abandoned branch. The terminals test checks an unclosed terminal handle on close failure."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::kept::a_tick_during_a_start_over_starts_no_worker_in_the_worktree_it_removes",
+      "hash": "10be67aa0469e522",
+      "reason": "Checks a concurrent tick during start-over's worktree removal is blocked by the claim while keeping committed work on the abandoned branch. The unread-tip start-over test needs the remote unreachable with no own commits."
     }
   ],
   "kept_files": [
@@ -2128,8 +2146,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 306,
-      "test_seconds": 905.072
+      "uncovered_lines": 307,
+      "test_seconds": 808.914
     }
   }
 }
