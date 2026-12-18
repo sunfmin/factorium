@@ -125,6 +125,8 @@ async fn existing_ask_and_goal_cards_cover_only_the_matching_items() {
             .find(|k| k.starts_with(prefix))
             .unwrap()
     };
+    let ask = log["changes"].as_array().unwrap().iter().find(|c| c["data"]["key"] == card("ask:")).unwrap();
+    assert!(ask["data"]["notice"].is_object(), "{ask}");
     call(&w, &["settings", "moontractor", "on"], "");
     let alert = json!({"kind":"alert","id":"ask","reason":"action","text":"Already asked","card":card("ask:")});
     assert_eq!(submit(&w, &alert)["status"], "covered");
@@ -204,6 +206,10 @@ async fn invalid_input_never_reaches_the_queue() {
     }
     assert_eq!(receipt(&w, "alert:key")["status"], "unknown");
     assert_eq!(receipt(&w, "ask:x@1")["error"]["code"], "bad_briefing");
+    crate::fixture::refused(w.app.moontractor_receipt("digest:2027-02-30").await, "bad_briefing");
+    let edge = json!({"kind":"alert","id":"edge","reason":"imminent","text":"fits"}).to_string();
+    let exact = format!("{edge}{}", " ".repeat(16384 - edge.len()));
+    assert_eq!(w.app.moontractor_submit(exact.as_bytes()).await.unwrap()["status"], "queued");
     for role in ["FACTORIUM_WATCH", "FACTORIUM_WORKER"] {
         let dir = Dir::new();
         let out = bin(&dir).env("FACTORIUM_DB", &w.db).env(role, "1").args(["moontractor", "submit"]).output().unwrap();
