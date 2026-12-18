@@ -9,6 +9,7 @@
     "backend": "factorium-rex",
     "episodes": { "e1": { "what": "a stall", "fix": "restart it", "opened_at": 1000, "round": 7, "heard": ["web#3"], "rounds": 1, "ended": { "at": 1100, "report": "restarted" } } },
     "round": { "n": 7, "episode": "e1", "at": 1000 },
+    "last_round": { "n": 6, "episode": "e0", "at": 900, "ended": 950 },
     "rounds": 7,
     "reports": [ { "round": 7, "episode": "e1", "text": "restarted", "human": "look at web#3", "at": 1100 } ],
     "last_look": 1000,

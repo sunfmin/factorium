@@ -180,8 +180,12 @@ impl App {
         // In plain words: `round: null` with episodes open does not say it.
         let not_running = (w.down.as_ref())
             .map(|d| format!("the watch is not running since {}: {}", factorium_domain::when::utc(d.since), d.why));
+        // When the last round was: a watch that takes none shows it here first.
+        let last_round = (w.last_round.as_ref())
+            .map(|r| json!({ "n": r.n, "episode": r.episode, "at": r.at, "utc": factorium_domain::when::utc(r.at), "ended": r.ended }));
         view["watch"] = json!({
-            "terminal": w.terminal, "round": w.round, "episodes": w.episodes.len(), "not_running": not_running,
+            "terminal": w.terminal, "round": w.round, "last_round": last_round, "episodes": w.episodes.len(),
+            "not_running": not_running,
         });
         // Ready issues wait and admission starts none: each reason it holds now. Absent while one could start.
         if !unstarted.is_empty() {

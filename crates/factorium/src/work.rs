@@ -91,11 +91,16 @@ impl App {
     /// asks to finish without a landing instead, refused when it has commits
     /// on neither origin's proving nor its base as last fetched:
     /// the daemon closes the issue with that evidence, running no gate.
-    /// Either is refused while it has a comment unseen ([`App::hand_in`]).
+    /// Either is refused while it has a comment unseen ([`App::hand_in`]),
+    /// or while it waits for the watch on what its hand-in does not
+    /// disprove ([`w::hands_in`]); one that waits on what it does (found
+    /// hung, at its limit) hands in, which ends that wait.
     pub async fn worker_done(&self, worker: Uuid, no_landing: Option<&str>) -> Answer {
         let live = self.live(worker, Want::Any).await?;
-        // Waiting, it is refused, and the watch hears of it at its next look.
-        if live.wait.suspended() {
+        // Waiting on what its hand-in does not disprove, it is refused, and
+        // the watch hears of it at its next look.
+        let wk = self.state::<Workers>(worker).await?;
+        if wk.status == Status::Waiting && !w::hands_in(&wk) {
             self.submit::<w::NoteDoneRefused>(w::Of { worker }).await?;
             return Err(Refusal::new("waiting", w::DONE_WHILE_WAITING));
         }

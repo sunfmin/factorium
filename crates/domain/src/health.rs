@@ -174,7 +174,7 @@ fn fell(w: &Worker, o: &Observation, now: i64) -> Option<Vec<WorkerEvent>> {
 /// What `o` makes of worker `w` at `now`.
 fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
     let s = &o.settings;
-    let wait = |why: String| vec![WorkerEvent::WorkerWaits { why, at: now }];
+    let wait = |why: String| vec![WorkerEvent::WorkerWaits { why, at: now, observed: true }];
     let started = w.started.as_ref().map_or(now, |st| st.at);
     let screen = match &o.sight {
         Sight::Gone => return wait("its session's terminal is gone".into()),

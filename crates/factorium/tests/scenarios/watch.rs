@@ -5,7 +5,7 @@ use factorium::host::Clock;
 use factorium_harness::RULES;
 use serde_json::json;
 
-use crate::fixture::{BackendCall, CLAUDE, World, id, worker};
+use crate::fixture::{BackendCall, CLAUDE, UP, World, id, worker};
 
 /// A checkout, a kit, a worker that escalated, and the watch's session up.
 async fn escalated(w: &World) -> serde_json::Value {
@@ -676,6 +676,8 @@ async fn a_watch_whose_harness_fell_back_to_its_shell_is_started_again_and_takes
     w.advance(5);
     let t = w.tick().await.watch.unwrap();
     let second = t["watch"].as_str().unwrap().to_string();
+    eprintln!("DEBUG now={} next={}", w.app_now(), w.app.watch_next().await.unwrap());
+    eprintln!("DEBUG doctor={}", w.app.doctor().await.unwrap()["watch"]);
     assert_ne!(second, first, "a fresh session: {t}");
     assert!(w.terminal(&first).closed, "the fallen one is closed");
     w.watch_session(false);
@@ -684,4 +686,40 @@ async fn a_watch_whose_harness_fell_back_to_its_shell_is_started_again_and_takes
     let round = w.terminal(&second).sent.last().cloned().unwrap_or_default();
     assert!(round.contains("round 1") && round.contains("which API version?"), "the round reaches it: {round}");
     assert_eq!(w.app.doctor().await.unwrap()["watch"]["not_running"], json!(null), "it runs");
+}
+
+/// Seen 2026-12-18: the watch's report quoted Claude Code's limit dialog,
+/// both its lines, and its screen read as at its limit from then on: never
+/// ready, it took no round for two hours with 28 findings open. A round
+/// due `UNHEARD_BOUND_MS` with none started, its session older than that, gets the
+/// watch a fresh session, which takes its round; doctor says when the last
+/// round was.
+#[tokio::test]
+async fn a_watch_that_takes_no_round_past_the_unheard_bound_is_started_again_and_takes_it() {
+    let w = World::new();
+    escalated(&w).await;
+    w.advance(5);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 1);
+    w.app.watch_report("Asked the owner.", None).await.unwrap();
+    let first = watch_terminal(&w);
+    let quoted = ["  both \"Stop and wait for limit to reset\" and", "  \"Switch to usage credits\" on screen", UP];
+    w.set_screen(&first, &quoted);
+    let last = w.app.doctor().await.unwrap()["watch"]["last_round"].clone();
+    assert_eq!((last["n"].clone(), last["ended"].is_i64()), (json!(1), true), "{last}");
+
+    // Its finding still stands: due again `round_again` (30 min) on, and
+    // no round taken; a look every 5 min, the bound only past 30 min more.
+    for _ in 0..12 {
+        w.advance(5);
+        let t = w.tick().await.watch.unwrap();
+        assert_eq!((t["round"].clone(), t["watch"].as_str()), (json!(null), Some(first.as_str())), "within: {t}");
+    }
+    w.advance(5);
+    let t = w.tick().await.watch.unwrap();
+    let second = t["watch"].as_str().unwrap().to_string();
+    assert_ne!(second, first, "a fresh session: {t}");
+    assert!(w.terminal(&first).closed, "the one that took no round is closed");
+    w.watch_session(false);
+    w.advance(5);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 2, "it takes its round");
 }
