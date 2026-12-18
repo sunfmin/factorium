@@ -45,8 +45,10 @@ macro_rules! auto_mode_setup_off {
 const ASKS_MIDWAY: &[Dialog] =
     &[Dialog { asks: "Teach auto mode about your environment?", keys: "Esc to cancel", dismiss: "\x1b" }];
 /// Claude Code's usage-limit dialog (seen on eight workers 2026-12-06),
-/// which it opens once its account's limit is met: both these lines, wrapped
-/// or not, make it. One of its options spends money: nothing ever answers it.
+/// which it opens once its account's limit is met: both these lines, each an
+/// option row of its own (`❯ 1. Stop and wait for limit to reset`), make it;
+/// a screen that only quotes them in prose does not. One of its options
+/// spends money: nothing ever answers it.
 const LIMIT_LINES: [&str; 2] = ["Stop and wait for limit to reset", "Switch to usage credits"];
 /// The dialog's option that names its reset: `… continue automatically at
 /// Dec 8 at 6am`, on the host's clock.
@@ -95,6 +97,16 @@ fn paused(screen: &[String]) -> Option<Stop> {
     }
     let until = after.split(LIMIT_RESET).nth(1).and_then(wall)?;
     Some(Stop::Paused { said: screen[at].trim().into(), until })
+}
+
+/// The row of `screen` that is Claude Code's numbered option `words`, as its
+/// dialog draws one: after its cursor glyph, if any, its number, then its words.
+fn option<'a>(screen: &'a [String], words: &str) -> Option<&'a str> {
+    screen.iter().map(|l| l.trim()).find(|l| {
+        let rest = l.trim_start_matches(|c: char| c.is_whitespace() || !c.is_ascii());
+        let unnumbered = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        unnumbered.len() < rest.len() && unnumbered.strip_prefix(". ").is_some_and(|w| w.starts_with(words))
+    })
 }
 
 /// `6am`, `6:30pm` or `18:00` as the minute of the day.
@@ -431,16 +443,15 @@ impl Kind for ClaudeCode {
         super::tool_call(described, "Bash")
     }
 
-    /// Its usage-limit dialog: its account used up, the dialog's first line
-    /// its words, until the reset it names, if it names one. Else its
-    /// usage-limit line ([`paused`]).
+    /// Its usage-limit dialog, both its option rows ([`option`]): its account
+    /// used up, the dialog's first row its words, until the reset it names,
+    /// if it names one. Else its usage-limit line ([`paused`]).
     fn stopped(screen: &[String]) -> Option<Stop> {
-        let flat = screen.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
-        if !LIMIT_LINES.iter().all(|l| flat.contains(l)) {
+        let (Some(row), Some(_)) = (option(screen, LIMIT_LINES[0]), option(screen, LIMIT_LINES[1])) else {
             return paused(screen);
-        }
-        let row = screen.iter().map(|l| l.trim()).find(|l| l.contains(LIMIT_LINES[0]));
-        Some(Stop::Quota(row.unwrap_or(LIMIT_LINES[0]).into(), flat.split(LIMIT_RESET).nth(1).and_then(wall)))
+        };
+        let flat = screen.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+        Some(Stop::Quota(row.into(), flat.split(LIMIT_RESET).nth(1).and_then(wall)))
     }
 
     /// Sessions are filed under the directory Claude Code starts in, the
