@@ -1,0 +1,59 @@
+{
+  "tip": "b582782871fdc5af763ffb0858f7b99f3c25c2a5",
+  "from": "d60e345d18c17239a3f43f49ac8091bb4d66a9b4",
+  "pool": 24,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:452:9: replace App::waits_elsewhere -> Answer<Option<String>> with Answer::new(Some(String::new()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/git.rs:264:9: replace Git::fetch_all -> Result<Vec<String>, String> with Ok(vec![String::new()])",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:452:9: replace App::waits_elsewhere -> Answer<Option<String>> with Answer::from(None)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:452:9: replace App::waits_elsewhere -> Answer<Option<String>> with Answer::from_iter([Some(\"xyzzy\".into())])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:529:9: replace App::carry -> Answer<Progress> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:456:57: replace && with || in App::waits_elsewhere",
+        "outcome": "killed",
+        "at": "6:57"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:552:13: replace && with || in App::carry",
+        "outcome": "unviable",
+        "at": "32:13"
+      },
+      {
+        "name": "crates/factorium/src/line/moves.rs:529:9: replace App::carry -> Answer<Progress> with Answer::new()",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/host/src/git.rs:286:9: replace Git::fetch_lock -> Result<std::fs::File, String> with Ok(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:452:9: replace App::waits_elsewhere -> Answer<Option<String>> with Answer::from(Some(\"xyzzy\".into()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      }
+    ]
+  }
+}
