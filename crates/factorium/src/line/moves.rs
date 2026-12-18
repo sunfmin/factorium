@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::daemon::{Failed, Steps};
-use factorium_domain::heavy::Loads;
+use factorium_domain::heavy::{LineJob, Loads};
 use factorium_domain::issue::Status;
 use factorium_domain::line::{self, Due, InFlight, Lines, Move, NotDue, Phase};
 use factorium_domain::line_id;
@@ -547,6 +547,12 @@ impl App {
                 return Ok(Progress::Wait(format!("a {what} of {} runs: {held}", c.name)));
             }
         };
+        // A cut waiting its turn, the daemon's between ticks, keeps its entry and its work dir.
+        if mv == Move::Cut
+            && let Some(who) = self.waits_elsewhere(&c.name, LineJob::Cut).await?
+        {
+            return Ok(Progress::Wait(format!("a cut of {} waits its turn in the heavy queue: {who}", c.name)));
+        }
         let (l, look, _) = self.line_look(c, waited, live, settings).await?;
         let git = self.host.git(&c.path);
         let bound = l.owed(mv, look.now, &look.bounds).map(|o| o.due_at);
