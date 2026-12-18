@@ -2517,3 +2517,9 @@ name = "never-up-goes-to-the-watch"
 says = "One never up still goes to the watch."
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:19"
 check = ["test a_harness_that_never_comes_up_sends_its_worker_to_the_watch, a_harness_that_ran_and_fell_back_to_its_shell_is_started_again_without_the_watch"]
+
+[[promise]]
+name = "moon-tractor-sends-uncovered-items"
+says = "Only uncovered items go to the sender (ADRs 0046 and 0064). The sender's own record confirms delivery."
+source = "docs/adr/0081-moon-tractor-submits-a-keyed-notice.md:21"
+check = ["test existing_ask_and_goal_cards_cover_only_the_matching_items, only_opted_in_and_only_delivered_after_the_sender_succeeds"]
