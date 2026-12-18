@@ -443,6 +443,21 @@ impl App {
         Ok(())
     }
 
+    /// `checkout`'s line job `job` waiting in the queue for another process, its waiter alive:
+    /// who asks, and its pid. Between ticks the daemon's waiting move holds no lock, only its entry
+    /// and its work dir, which a cut by hand once made a branch beside and failed on. This
+    /// process's own entries are its to ask again, the place a waiter that execed the installed
+    /// binary keeps among them.
+    pub(crate) async fn waits_elsewhere(&self, checkout: &str, job: LineJob) -> Answer<Option<String>> {
+        let q = self.state::<Heavy>(queue_id()).await?;
+        let mut ours = self.memory.lock().unwrap().queued.clone();
+        ours.extend(std::env::var(PLACE).ok().and_then(|p| p.parse::<Uuid>().ok()));
+        let theirs = q.waiting().find(|e| {
+            e.ask.asker.line() == Some((checkout, job)) && !ours.contains(&e.ask.id) && self.host.alive(e.ask.pid)
+        });
+        Ok(theirs.map(|e| format!("{}, pid {}", e.ask.asker.shown(), e.ask.pid)))
+    }
+
     /// The daemon starts, or execs a new binary as the same pid: this pid's
     /// waiting entries were queued by the process it replaces, whose memory
     /// went with it. Taken as its own, the first tick's

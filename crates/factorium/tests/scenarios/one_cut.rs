@@ -280,3 +280,68 @@ async fn a_version_whose_tag_the_other_host_took_back_is_cut_here() {
     w.tick().await;
     assert_eq!(runs(&w.dir), 2, "its steps run again");
 }
+
+/// Seen 2026-12-18 (watch round 1389, factorium 0.1.402): the daemon's cut of agent-xcode
+/// waited its turn in the heavy queue between ticks, its lock let go and its work dir kept for
+/// its next ask. `factorium cut` took the lock, made a branch for its own work dir, and failed
+/// on the daemon's dir. A cut by hand in another process answers who waits instead, touching
+/// neither the entry nor the dir; once the queue has room, the daemon's cut is the one that runs.
+#[tokio::test]
+async fn cut_by_hand_while_the_daemons_cut_waits_in_the_queue_names_it_and_one_cut_runs() {
+    let w = World::new();
+    w.two_at_work().await;
+    let dir = w.dir.join("long");
+    w.done(&w.worker_on("web", 1).await, "factorium.toml", &holding_cut(&w, &dir)).await;
+    assert_eq!(w.tick().await.landed.len(), 1);
+    assert_eq!(w.run().promote("web").await.unwrap()["promoted"], "web");
+    let repo = w.dir.join("repos/web");
+    let branches = || w.git(&repo, &["branch", "--list", "factorium-line/*"]).unwrap();
+    let dirs = || w.host.ran.lock().unwrap().iter().filter(|r| r.contains("worktree create")).count();
+    w.while_busy(async {
+        // Past the cut bound: the daemon's cut is due, and waits for the CPU.
+        w.advance(24 * 60 + 1);
+        for _ in 0..4 {
+            if w.queued().await.iter().any(|q| q == "cut of web") {
+                break;
+            }
+            w.clock.advance(17_000);
+            w.tick_alone().await;
+        }
+        let queued = w.queued_entry("cut of web").await;
+        assert!(queued["started_at"].is_null(), "{queued}");
+        let held = (branches(), dirs());
+        let (db, host) = (w.db.clone(), w.host.clone());
+        // Bounded where it runs: a cut by hand that waits for the queue fails here, and does not hang.
+        let by_hand = crate::fixture::another(&db, &host, |app| async move {
+            tokio::time::timeout(STUCK, app.cut("web")).await.expect("it answers, waiting for no turn").unwrap()
+        })
+        .expect("the cut by hand answers");
+        assert_eq!(by_hand["cut"], json!(null), "{by_hand}");
+        let why = by_hand["why"].as_str().unwrap();
+        assert!(why.starts_with("a cut of web waits its turn in the heavy queue: "), "{why}");
+        assert!(why.contains(", pid "), "{why}");
+        let after = w.queued_entry("cut of web").await;
+        assert_eq!((&after["id"], &after["queued_at"]), (&queued["id"], &queued["queued_at"]), "its place kept");
+        assert_eq!((branches(), dirs()), held, "no branch or work dir made");
+        // Asked again by the daemon, its own entry holds it back no more than before.
+        w.clock.advance(17_000);
+        w.tick_alone().await;
+        let again = w.queued_entry("cut of web").await;
+        assert_eq!(again["id"], queued["id"], "the daemon asks with the same entry");
+    })
+    .await;
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("release"), "").unwrap();
+    let mut made = Vec::new();
+    for _ in 0..6 {
+        w.clock.advance(17_000);
+        let t = w.tick_alone().await;
+        tokio::time::timeout(STUCK, w.app.held_ended()).await.expect("what runs beside the ticks ends");
+        made.extend(t.lines.iter().filter(|l| l["cut"] == "web").map(|l| l["version"].clone()));
+        if !made.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(made, [json!("v0.1.0")], "the daemon's cut is made");
+    assert_eq!(runs(&dir), 1, "one cut ran its steps");
+}
