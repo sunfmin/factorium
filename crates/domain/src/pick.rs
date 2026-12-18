@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 /// At most this many picks: slimfit runs no more of one change.
 pub const MOST: usize = 5;
 
-/// The most bytes of a diff a question holds: with slimfit's listing (200000
-/// bytes at most before it is grouped) and its goal, well within the
-/// 1048576 characters Codex takes.
-const DIFF_MOST: usize = 400_000;
+/// The most bytes of a diff a question holds: with slimfit's goal (~6 KB) and
+/// a typical candidates listing, well under the ~190 KB stdin cap observed on
+/// agy (docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md).
+const DIFF_MOST: usize = 120_000;
 
 /// What the picker answered, as taken.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,12 +41,13 @@ struct Pick {
     why: String,
 }
 
-/// The question the picker is asked: `goal` (slimfit's picker topic), the
-/// change's `diff`, as [`fitted`], and slimfit's `listing` (`check
-/// --mutants`), each as given, then the one form its answer takes.
+/// The question the picker is asked: `goal` (slimfit's picker topic),
+/// slimfit's `listing` (`check --mutants`), the one form its answer takes,
+/// then the change's `diff`, as [`fitted`], last so tail truncation never
+/// hides the candidates or answer form.
 pub fn question(goal: &str, diff: &str, listing: &str) -> String {
     let how = how(&form());
-    format!("{goal}\n\n# The diff\n\n```diff\n{diff}\n```\n\n# The candidates\n\n```json\n{listing}\n```\n\n{how}")
+    format!("{goal}\n\n# The candidates\n\n```json\n{listing}\n```\n\n{how}\n# The diff\n\n```diff\n{diff}\n```\n")
 }
 
 /// The change's `diff` as a question holds it: whole up to [`DIFF_MOST`]
@@ -340,10 +341,10 @@ struct ReviewSaid {
 pub const REVIEW_FORM: &str = "{\"as_is\": \"<one line of why the change cannot be smaller>\"}, or \
                                {\"cut\": \"<one line naming each place to cut, by file, and what to reuse, delete or simplify>\"}.";
 
-/// The question the growth reviewer is asked: `goal` (`slimfit help reviewer`)
-/// and the change's `diff`, as [`fitted`], then the one form its answer takes.
+/// The question the growth reviewer is asked: `goal` (`slimfit help reviewer`),
+/// the one form its answer takes, then the change's `diff`, as [`fitted`].
 pub fn review_question(goal: &str, diff: &str) -> String {
-    format!("{goal}\n\n# The diff\n\n```diff\n{diff}\n```\n\n{}", how(REVIEW_FORM))
+    format!("{goal}\n\n{}\n# The diff\n\n```diff\n{diff}\n```\n", how(REVIEW_FORM))
 }
 
 /// The growth reviewer's answer `text`: its one JSON object (fenced or not),
