@@ -139,6 +139,13 @@ impl FakeHost {
 }
 
 impl Programs for FakeHost {
+    fn run_with_input(&self, program: &str, args: &[&str], _: Duration, input: String) -> Option<Said> {
+        let p = self.called(program, args)?;
+        assert_eq!((program, flag(args, "--content")), ("lark-cli", "-"));
+        let args = args.iter().map(|a| if *a == "-" { input.as_str() } else { *a }).collect::<Vec<_>>();
+        Some(p.run(self, &args, &[]))
+    }
+
     fn run_within(&self, program: &str, args: &[&str], limit: Duration) -> Option<Said> {
         if self.programs.lookup(program).and_then(|p| p.takes(args)).is_some_and(|t| t > limit) {
             self.ran.lock().unwrap().push(format!("{program} {}", args.join(" ")));

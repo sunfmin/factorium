@@ -1,11 +1,13 @@
 //! A notice: what factorium sends the owner, wherever he is — an issue that
 //! waits for him (an ask), the owner's part of a watch report (a human
 //! item), a part of the daily digest of Decided records, the pictures waiting for
-//! his eyes in lightbox (an inbox card, a look), a goal done or not moving, or a part of what a session of his
+//! his eyes in lightbox (an inbox card, a look), a goal done or not moving, a Moon Tractor briefing, or a part of what a session of his
 //! control center said to him (a tell), a reply in a
 //! message's thread, a tap's answer — each named by its [`Key`], and the
 //! record of each one sent, or failing, so that none is sent twice (ADRs 0040,
 //! 0046). How a notice is shown and sent is the effect crate's `feishu` module's alone.
+
+pub mod briefing;
 
 use std::collections::BTreeMap;
 
@@ -129,13 +131,18 @@ pub enum Notice {
     Look(crate::inbox::Look),
     /// A goal done, or not moving (ADR 0069).
     Goal(crate::goal::Told),
+    /// A changes-only digest or an exceptional alert.
+    Moontractor(briefing::Briefing),
     /// The watch not running past [`crate::watch::DOWN_TOLD_MS`].
     WatchDown(crate::watch::Down),
 }
 
 impl Notice {
-    /// Whether it is a card the owner may tap or quote: an ask, a human item, a digest's part, a
-    /// tell, an inbox card, a look, a goal, the watch down.
+    fn covered(&self) -> bool {
+        matches!(self, Notice::Moontractor(b) if b.uncovered().next().is_none())
+    }
+
+    /// Whether it is a card the owner may tap or quote.
     fn card(&self) -> bool {
         !matches!(self, Notice::Reply(_) | Notice::Tap(_) | Notice::React(_))
     }
@@ -176,6 +183,8 @@ pub enum Key {
     GoalStuck { goal: u64, since: i64 },
     /// The watch not running since `.0` (ms).
     WatchDown(i64),
+    /// A Moon Tractor digest by local date or an alert by its stable id.
+    Moontractor(String),
     /// A key of a kind this code does not know.
     Other(String),
 }
@@ -190,12 +199,18 @@ impl Key {
         if let Some(k) = text.strip_suffix(" settled") {
             return Some(Key::Settled(Box::new(Key::from(k.to_string()))));
         }
+        Self::original(text)
+    }
+
+    /// A notice's own key, excluding replacements.
+    pub(crate) fn original(text: &str) -> Option<Key> {
         let (kind, rest) = text.split_once(':')?;
         let parted = || rest.rsplit_once('/').and_then(|(a, p)| Some((a.to_string(), p.parse::<usize>().ok()?)));
         Some(match kind {
             "ask" => {
                 rest.rsplit_once('@').and_then(|(i, s)| Some(Key::Ask { issue: i.into(), since: s.parse().ok()? }))?
             }
+            "moontractor" => Key::Moontractor(rest.into()),
             "human" => Key::Human(rest.parse().ok()?),
             "inbox" => Key::Inbox(rest.parse().ok()?),
             "look" => Key::Look(rest.parse().ok()?),
@@ -238,6 +253,7 @@ impl std::fmt::Display for Key {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Key::Ask { issue, since } => write!(f, "ask:{issue}@{since}"),
+            Key::Moontractor(name) => write!(f, "moontractor:{name}"),
             Key::Human(round) => write!(f, "human:{round}"),
             Key::Digest { until, part } => write!(f, "digest:{until}/{part}"),
             Key::Tell { id, part } => write!(f, "tell:{id}/{part:03}"),
@@ -362,7 +378,7 @@ impl Notices {
 
     /// The notices queued and not sent yet, in their keys' order.
     pub fn unsent(&self) -> impl Iterator<Item = (&Key, &Notice)> {
-        self.queued.iter().filter(|(k, _)| !self.sent.contains_key(*k))
+        self.queued.iter().filter(|(k, n)| !self.sent.contains_key(*k) && !n.covered())
     }
 
     fn needs_update(&self, key: &Key, shown: &Shown) -> Option<&Sent> {

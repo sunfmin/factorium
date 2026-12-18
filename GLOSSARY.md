@@ -102,8 +102,8 @@ Each command's `--help` says how it works; the ADRs say why.
 - **Notice**: what factorium sends the owner on Feishu: an ask (an issue
   waiting for him), a human item (his part of a watch report), a part
   of the daily digest of Decided records, an inbox card or a look, a goal
-  done or not moving, a tell, a reply, or a tap's answer; each sent once
-  by its key
+  done or not moving, a Moon Tractor briefing, a tell, a reply, or a tap's
+  answer. Each goes once by its key
   ([ADR 0046](docs/adr/0046-every-message-to-the-owner-is-sent-once-by-key-and-tried-again.md)).
   The owner answers it there, by its buttons or a reply quoting it, each
   answer applied once as his command

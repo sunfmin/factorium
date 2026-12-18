@@ -238,6 +238,11 @@ impl App {
             m.text = format!("{TOLD}{}\n\n{}", t.text.trim(), m.text.trim());
             (card, unkept) = (None, NO_CHAT);
         }
+        if let Some(Sent { notice: Notice::Moontractor(b), .. }) = card {
+            // Only the owner's words go to the session, never the submitted text.
+            m.text = format!("Moon Tractor · {}\n\n{}", b.key(), m.text.trim());
+            (card, unkept) = (None, NO_CHAT);
+        }
         let text = m.text.trim();
         let answered = match card {
             None => match Box::pin(self.chat_kept(feishu, &m)).await? {

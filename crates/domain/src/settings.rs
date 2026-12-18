@@ -108,6 +108,7 @@ settings! {
     DuplicateWindow "duplicate_window" 21600 "`worker file` and `issue add` list the open issues of the checkout that other workers filed this recently, and file only once the filer waits on one or names each distinct; 0 lists none";
     OwnerChatBound "owner_chat_bound" 1800 "a turn of the owner chat (`owner_chat_dir`) running this long is interrupted, its terminal left open, and the owner told so with what it had said";
     ; text:
+    Moontractor "moontractor" Some("off"), "on allows local owner submissions through `moontractor submit` with `feishu_owner` set. Turning it off leaves accepted notices and receipts intact";
     FeishuOwner "feishu_owner" None, "the owner's Feishu open_id (`ou_…`): each ask and the owner's part of each watch report go to him there as a card at once, and the Decided records in a daily digest; unset (`\"\"`), nothing is sent";
     TasksWindow "tasks_window" Some("00:00-08:00"), "an issue idle work filed (one listing its `tasks`, not a promotion's mutants issue) starts only within this daily window, HH:MM-HH:MM in the host's local time (it may pass midnight), and after the other ready issues; outside it, it stays ready, held by the window, as doctor's `ready` says with when it opens, and the tasks line run past `every` and `tasks_bound` waits for it; none urgent is held, nor one an open issue the window does not hold waits for, nor one already started, whose worker begins no other task once the window it started in closes; `off`: nothing is held";
     DigestAt "digest_at" Some("08:30"), "the daily digest of Decided records is sent at this time of day, HH:MM, in the host's local time";
@@ -143,6 +144,7 @@ impl Text {
             return Ok(None);
         }
         match self {
+            Text::Moontractor if !matches!(v, "on" | "off") => Err("set moontractor to on or off".into()),
             Text::FeishuOwner if !v.starts_with("ou_") || v.contains(char::is_whitespace) => {
                 Err(format!("`{v}` is no Feishu open_id: one is `ou_` and letters and digits"))
             }

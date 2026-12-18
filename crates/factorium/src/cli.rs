@@ -15,6 +15,7 @@ use factorium_domain::heavy::GIVEN_BACK_SHOWN;
 use factorium_domain::issue::{Blocker, Edit, IssueRef, RoleEdit, Until, Wait};
 use factorium_domain::memguard::KILL_SHOWN;
 use factorium_domain::needs::{CHECK_LIMIT_S, RECHECK_S, SAID_LINES};
+use factorium_domain::notice::briefing;
 use factorium_domain::settings::{Setting, Text, Time};
 use factorium_domain::when::{self, Since};
 use factum::Uuid;
@@ -50,6 +51,10 @@ pub fn manual() -> agent_help::Help {
         .constant("CHECK_LIMIT_S", CHECK_LIMIT_S)
         .constant("RECHECK_S", RECHECK_S)
         .constant("SAID_LINES", SAID_LINES)
+        .constant("BRIEF_INPUT", briefing::INPUT_BYTES)
+        .constant("BRIEF_TEXT", briefing::TEXT_BYTES)
+        .constant("BRIEF_ITEMS", briefing::ITEMS)
+        .constant("BRIEF_ID", briefing::ID_BYTES)
         .constant("SETTINGS", settings())
 }
 
@@ -145,6 +150,11 @@ pub enum Top {
     /// It is done when the owner can use it: every issue closed, and each that landed in a checkout with a `[cut]` in a cut installed here. One closed without landing does not hold it. With the setting `feishu_owner`, the owner is sent a card once it is done (what they can now see, each issue closed without its work done and why, and how long it took), again only if issues were put in it since; and one when it does not move (`goal show`'s `stuck`) and the watch has not cleared it by the end of its rounds, or of the time they take at most (`rounds_max`, `round_bound`, `round_again`).
     #[command(subcommand, next_help_heading = OWNER, verbatim_doc_comment)]
     Goal(GoalCmd),
+    /// Queue a Moon Tractor briefing for the configured owner or check its receipt on this host. Owner only.
+    ///
+    /// Off by default. With `feishu_owner` set, opt in with `factorium settings moontractor on`. Use `off` to stop new submissions. The usual sender retries accepted notices until Feishu confirms them. A quoted reply goes to the owner chat when configured, with the key alone identifying the briefing.
+    #[command(subcommand, next_help_heading = OWNER, verbatim_doc_comment)]
+    Moontractor(MoontractorCmd),
     /// Answers `{"workers": [...], "watch": {"dir"}}`, always an object, whatever the number of workers: the live workers (`--all`: the ended ones too), each with its `worker` id, the `checkout` and issue `number` it works, its `status` (`working`, `landing`, `finishing`, `waiting`, `ended`), `urgent`, its issue's mark, and the resources it `holds` and `waits_for`: each one's rule, who holds it, since, until, and who waits in line, in the order they start, each with its declared hold, its window, `urgent` when its issue is, and why it is not next (`behind `hold of FMGG`, a 5 min hold`, `waits for its window from 22:00`, `behind `fast gate of web#2`, an urgent issue's`). doctor's `resources` shows the same of every resource. `watch.dir` is the directory every session of the watch runs in, its absolute path, answered whether or not a watch is running: a session record that ran there is the watch's, no worker's. A worker's session runs in a directory of the data directory (beside the store) named for it, `role/issues/<checkout>-<number>-<attempt>` (`attempt`, answered here, counts the issue's workers from 1), where its issue names a role or its checkout a default one; else in `role/worker`, which those workers share. Its `worktree` is the session's other directory, and its environment holds `FACTORIUM_WORKER`, the `worker` id. So a session record that ran in `role/issues/factorium-802-1` is the worker with `checkout` factorium, `number` 802 and `attempt` 1; one in `role/worker` is told apart by its worktree, named the same way. It answers `cursor` too, the log's position before it read: `changes --since` it misses no change after the read.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Workers {
@@ -182,7 +192,7 @@ pub enum Top {
     /// Whose an entry is, when one charged to your checkout may not be its own: `stat -f '%SB' <entry>` (macOS) says when it was made, `lsof +D <entry>` (a file: `lsof <entry>`) which processes hold it now, and `factorium changes --kind tmp --limit 100000` each run that left something, its `data.run` the `checkout`, `what` ran, `at` its end (ms), and each prefix `left`. Search your repo, and the tools its gate runs, for the prefix. An issue or comment keeps what the version of factorium running then judged, and is not judged again by a later one: `factorium issue show --help` says how to see which version holds a fix.
     #[command(next_help_heading = OWNER, verbatim_doc_comment)]
     Doctor,
-    /// Answers what changed in the store after a cursor, `{"changes": [...], "cursor"}`, as agent-cli's `help database` says of a store that is an append-only log: the store is factum's log, and each event committed to it, in commit order, is one change. Each answers `cursor` (where it sits in the log), `at` (ms) and `utc` (when it was decided), `kind` (what it is of: `issue`, `goal`, `worker`, `checkout`, `line`, `stack`, `idle`, `heavy`, `settings`, `daemon`, `watch`, `tmp`, …), `id` (the uuid of that thing's stream), `event` (its type: `IssueOpened`, `IssueCommented`, …) and `data` (as recorded); and, beside them, what factorium's other answers name that thing by: an issue's `checkout` and `number`, a worker's `worker` (its id) with its `checkout` and `number`, a checkout's own streams' (`checkout`, `line`, `stack`, `idle`) `checkout`, so a caller maps no uuid. The answer's `cursor` is the last change's (or, with none, where the read ended): pass it to `--since` next. A cursor is opaque: pass back the one an answer gave, as it is, never made or compared; one factorium did not hand out is refused `bad_cursor`, its fix to take `changes --limit 0`'s. The log is never pruned, so no cursor expires: any cursor handed out reads on from where it stood.
+    /// Answers what changed in the store after a cursor, `{"changes": [...], "cursor"}`, as agent-cli's `help database` says of a store that is an append-only log: the store is factum's log, and each event committed to it, in commit order, is one change. Each answers `cursor` (where it sits in the log), `at` (ms) and `utc` (when it was decided), `kind` (what it is of: `issue`, `goal`, `worker`, `checkout`, `line`, `stack`, `idle`, `heavy`, `settings`, `daemon`, `watch`, `tmp`, …), `id` (the uuid of that thing's stream), `event` (its type: `IssueOpened`, `IssueCommented`, …) and `data` (as recorded, except Moon Tractor notices give only their key); and, beside them, what factorium's other answers name that thing by: an issue's `checkout` and `number`, a worker's `worker` (its id) with its `checkout` and `number`, a checkout's own streams' (`checkout`, `line`, `stack`, `idle`) `checkout`, so a caller maps no uuid. The answer's `cursor` is the last change's (or, with none, where the read ended): pass it to `--since` next. A cursor is opaque: pass back the one an answer gave, as it is, never made or compared; one factorium did not hand out is refused `bad_cursor`, its fix to take `changes --limit 0`'s. The log is never pruned, so no cursor expires: any cursor handed out reads on from where it stood.
     ///
     /// A read that answers an object (`issue show`, `workers`, `doctor`) answers `cursor` too, the log's position before it read; one that answers an array (`issue list`, `checkout list`) does not: take `changes --limit 0`'s `cursor` first, then read, then follow `--since` that cursor. Either way a change may be seen twice, never missed.
     ///
@@ -400,6 +410,26 @@ pub enum CheckoutCmd {
     /// Answers one checkout, and each fit configured at its base's root as last fetched (`slimfit.toml`, `truefit.toml`, `docfit.toml`): `call` its check (truefit's `truefit check`); its `state` is `run` (`in`: the file of the gate that calls its check; `also`: the file that makes the fit's older call too, doctor's quiet `twice:` finding), `legacy` (the gate makes only the older call: `runs` it, `truefit contract`, which checks the stand-ins' cases alone, `in` which file, doctor's quiet `legacy:` finding), `left_out` (`why`: the reason `[gate.left_out]` in its factorium.toml gives) or `unrun` (`add_to`: the file its check belongs in; doctor's `unrun:` finding). The scan follows the repo's scripts both gates run, through any number of wrappers: a command's program given as a path (`./gate.sh`, `scripts/fast`) or the script handed to a shell (`sh x`, `bash -eu x`, `. x`, `source x`), past its `VAR=value` assignments, where the base holds that file; never an argument, an assignment or a redirection. A call counts on a line that is not a shell comment; truefit's only as a command of its own: not a longer word (`truefit checks`), `next`, `promise`, or a run with `--real`. Refused `bad_declaration` where its factorium.toml does not read: fix what the message names.
     #[command(verbatim_doc_comment)]
     Show { name: String },
+}
+
+#[derive(Subcommand)]
+pub enum MoontractorCmd {
+    /// Read one UTF-8 JSON object from stdin, up to {const:BRIEF_INPUT} bytes. Queue it locally for the owner. Refused `moontractor_off` unless both `moontractor` is on and `feishu_owner` is set.
+    ///
+    /// - `{"kind":"digest","date":"YYYY-MM-DD","changes":[{"text":"What changed"}]}` once per host-local date. Use today for a new digest and include only changes since the last briefing, 1 to {const:BRIEF_ITEMS} items. Moon Tractor chooses the morning time.
+    /// - `{"kind":"alert","id":"p7","reason":"action","text":"What needs a decision"}` once per stable, nonsecret id of 1 to {const:BRIEF_ID} ASCII letters, digits, underscores or hyphens. Use `action` for a required owner action or decision, `imminent` for imminent harm or a deadline, `requested` for an explicit notification request.
+    ///
+    /// Each alert or change may include `"card":"…"` naming the exact ask or goal card for that event. Copy `data.key` from `changes --kind notices` (Queued or NoticeSent). Already queued or sent cards cover those items. Use nonblank plain text, LF only among controls, up to {const:BRIEF_TEXT} UTF-8 bytes of text in total. Invalid input, extra fields and unknown card keys are refused `bad_briefing`.
+    ///
+    /// Answers `{"key":"alert:p7","status":"queued","duplicate":false}`. See `moontractor receipt` for status. Retry the same object after a lost answer, even after midnight. Only a repeat answers `duplicate` true. A different submission for the key is refused `moontractor_conflict`. The local store keeps the original. Answers and `changes` omit the content.
+    #[command(verbatim_doc_comment)]
+    Submit,
+    /// Look up a local receipt even while submissions are off. Answers `key`, `duplicate` false and `status` of `unknown`, `queued` (including retrying), `covered` (every item already has a card), or `delivered` (Feishu returned a message id). Only delivered confirms a send. An invalid key is refused `bad_briefing`.
+    #[command(verbatim_doc_comment)]
+    Receipt {
+        /// `digest:YYYY-MM-DD` or `alert:ID`.
+        key: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1055,6 +1085,15 @@ impl Top {
                     app.issue_block_apart(&checkout, number, by, why.as_deref(), apart.as_ref()).await
                 }
             },
+            Top::Moontractor(MoontractorCmd::Submit) => {
+                let mut bytes = Vec::new();
+                std::io::stdin()
+                    .take(briefing::INPUT_BYTES as u64 + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| Refusal::new("bad_briefing", "read one briefing from stdin"))?;
+                app.moontractor_submit(&bytes).await
+            }
+            Top::Moontractor(MoontractorCmd::Receipt { key }) => app.moontractor_receipt(&key).await,
             Top::Goal(g) => match g {
                 GoalCmd::Add { name, words, issues } => app.goal_add(&name, &words, &issues).await,
                 GoalCmd::Edit { goal, name, words } => app.goal_edit(goal, name.as_deref(), words.as_deref()).await,

@@ -13,6 +13,7 @@ use factorium_domain::decided::{Labeled, chosen, labeled};
 use factorium_domain::goal::{Cause, News, Stuck, Told};
 use factorium_domain::inbox::{Inbox, Look, New, Waiting};
 use factorium_domain::issue::Status;
+use factorium_domain::notice::briefing::{Briefing, Reason};
 use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Sent, Shown, Tell};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when;
@@ -186,7 +187,19 @@ impl Feishu<'_> {
                 let card = self.card(notice, None).to_string();
                 let args =
                     ["im", "+messages-send", "--as", "bot", "--user-id", self.owner, "--msg-type", "interactive"];
-                let out = self.call(&[&args[..], &["--content", &card, "--idempotency-key", key]].concat())?;
+                let private = matches!(notice, Notice::Moontractor(_));
+                let content = if private { "-" } else { &card };
+                let send = [&args[..], &["--content", content, "--idempotency-key", key]].concat();
+                if private {
+                    // A refusal may echo its input into the daemon log and doctor's findings.
+                    let said = self.programs.run_with_input(LARK, &send, LIMIT, card.clone());
+                    return Self::answer(said)
+                        .ok()
+                        .and_then(|out| id(&out))
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| "lark-cli did not confirm the private briefing".to_string());
+                }
+                let out = self.call(&send)?;
                 id(&out).ok_or_else(|| format!("lark-cli answered no message_id: {out}"))
             }
         }
@@ -233,7 +246,11 @@ impl Feishu<'_> {
     /// Runs lark-cli; answers its JSON when it says `ok`, else what it said:
     /// a refusal is JSON on stderr.
     fn call(&self, args: &[&str]) -> Result<Value, String> {
-        let Some(said) = self.programs.run_within(LARK, args, LIMIT) else {
+        Self::answer(self.programs.run_within(LARK, args, LIMIT))
+    }
+
+    fn answer(said: Option<factorium_host::Said>) -> Result<Value, String> {
+        let Some(said) = said else {
             return Err(format!("lark-cli did not answer within {}s", LIMIT.as_secs()));
         };
         let out: Value = serde_json::from_str(&said.out).unwrap_or(Value::Null);
@@ -265,6 +282,16 @@ impl Feishu<'_> {
             Notice::Inbox(i) => self.inbox(i),
             Notice::Look(l) => self.look(l),
             Notice::Goal(t) => self.goal(t),
+            Notice::Moontractor(b) => {
+                let title = match b {
+                    Briefing::Digest { .. } => "今日变化",
+                    Briefing::Alert { reason: Reason::Action, .. } => "需要你决定或处理",
+                    Briefing::Alert { reason: Reason::Imminent, .. } => "风险或期限临近",
+                    Briefing::Alert { reason: Reason::Requested, .. } => "你要求的提醒",
+                };
+                let items = b.uncovered().map(|text| json!({"tag":"div","text":{"tag":"plain_text","content":text}}));
+                card(header(&format!("Moon Tractor · {title}"), &b.key(), "blue"), items.collect())
+            }
             Notice::WatchDown(d) => self.watch_down(d),
             Notice::Reply(_) | Notice::Tap(_) | Notice::React(_) => Value::Null,
         }

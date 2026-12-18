@@ -2,7 +2,7 @@
 //! so ending it ends everything it started, even what left its process
 //! group or its parent.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
@@ -271,6 +271,11 @@ pub trait Programs: Send + Sync {
         Some(self.run(program, args))
     }
 
+    /// Like run_within, with private input on stdin instead of the command line.
+    fn run_with_input(&self, _program: &str, _args: &[&str], _limit: Duration, _input: String) -> Option<Said> {
+        None
+    }
+
     /// Runs `program` with `args` in a session of its own (never inheriting
     /// [`PLACE`]), ending it after `limit` or when `stop` returns `true`.
     /// `started` is told the session pid as it starts.
@@ -326,7 +331,11 @@ impl Programs for System {
     }
 
     fn run_within(&self, program: &str, args: &[&str], limit: Duration) -> Option<Said> {
-        let (mut child, out, err) = match spawn_piped(program, args, false) {
+        self.run_with_input(program, args, limit, String::new())
+    }
+
+    fn run_with_input(&self, program: &str, args: &[&str], limit: Duration, input: String) -> Option<Said> {
+        let (mut child, out, err) = match spawn_piped(program, args, false, input) {
             Ok(started) => started,
             Err(e) => return Some(Said { ok: false, out: String::new(), err: e }),
         };
@@ -355,7 +364,7 @@ impl Programs for System {
         stop: &dyn Fn() -> bool,
     ) -> SessionRan {
         let at = Instant::now();
-        let (child, out, err) = match spawn_piped(program, args, true) {
+        let (child, out, err) = match spawn_piped(program, args, true, String::new()) {
             Ok(started) => started,
             Err(e) => {
                 let took_ms = at.elapsed().as_millis() as u64;
@@ -381,14 +390,23 @@ type Pipes = (std::process::Child, std::thread::JoinHandle<String>, std::thread:
 
 /// Spawns `program` with piped stdout/stderr and drain threads, optionally in a
 /// session of its own without inheriting [`PLACE`].
-fn spawn_piped(program: &str, args: &[&str], own_session: bool) -> Result<Pipes, String> {
+fn spawn_piped(program: &str, args: &[&str], own_session: bool, input: String) -> Result<Pipes, String> {
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(args)
+        .stdin(if input.is_empty() { Stdio::null() } else { Stdio::piped() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if own_session {
         cmd.env_remove(PLACE);
         in_own_session(&mut cmd);
     }
     let mut child = cmd.spawn().map_err(|e| format!("{program}: {e}"))?;
+    if let Some(mut pipe) = child.stdin.take() {
+        // A program that never reads must still be ended at its limit.
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(input.as_bytes());
+        });
+    }
     let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
     Ok((child, out, err))
 }
