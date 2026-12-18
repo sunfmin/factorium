@@ -146,7 +146,11 @@ rmdir "$scratch"
 case "$*" in
     *"config get build.rustc-wrapper"*) printf '"%s/stubs/rustc-sccache"\n' "$PWD" ;;
     clippy*--target*) exit 0 ;;
-    clippy*|test*) echo "$TMPDIR" >> runs; exec "${RUSTC_WRAPPER-$PWD/stubs/rustc-sccache}" rustc ;;
+    build*|clippy*|test*)
+        echo "$TMPDIR" >> runs
+        [ "${RUSTC_WRAPPER+x}" = x ] && [ -z "$RUSTC_WRAPPER" ] && exit 0
+        exec "${RUSTC_WRAPPER-$PWD/stubs/rustc-sccache}" rustc
+        ;;
 esac
 "#,
     )
@@ -156,21 +160,33 @@ esac
         "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'truefit 0.1.44'; else cargo test --workspace -- --list; fi\n",
     )
     .unwrap();
+    std::fs::write(dir.join("packaging/release.sh"), "#!/bin/sh\ncargo build --release\n").unwrap();
     sh(&dir, &stubs, "chmod +x stubs/rustc-sccache");
     let config = factorium_domain::declared::read(Some(include_str!("../../../../factorium.toml"))).unwrap();
-    for line in [config.gate.fast, config.idle.unwrap().tasks.unwrap()] {
+    for line in [config.gate.fast, config.gate.slow.unwrap(), config.idle.unwrap().tasks.unwrap()] {
         for start in ["cold", "warm"] {
-            sh(&dir, &stubs, &format!("unset RUSTC_WRAPPER; {line}"));
+            // Mirror ADR 0078: the outer TMPDIR itself disappears once the run ends.
+            let outer = dir.join("outer-run");
+            std::fs::create_dir(&outer).unwrap();
+            sh(
+                &dir,
+                &stubs,
+                &format!(r#"unset RUSTC_WRAPPER FACTORIUM_CACHE_TMPDIR; export TMPDIR="{}"; {line}"#, outer.display()),
+            );
             let runs = std::fs::read_to_string(dir.join("runs")).unwrap();
             std::fs::remove_file(dir.join("runs")).unwrap();
             for run in runs.lines() {
                 assert!(!Path::new(run).exists(), "{start} {line} left {run}");
             }
-            assert!(dir.join("server").exists(), "{start} {line} bypassed the cache");
+            std::fs::remove_dir_all(&outer).unwrap();
+            assert_eq!(std::fs::read_to_string(dir.join("server")).unwrap().trim(), "/tmp", "{start} {line}");
             sh(&dir, &stubs, "rustc-sccache rustc");
         }
         std::fs::remove_file(dir.join("server")).unwrap();
     }
+    // An explicit empty RUSTC_WRAPPER disables the cache instead of wrapping it.
+    sh(&dir, &stubs, "RUSTC_WRAPPER='' ./checks.sh");
+    assert!(!dir.join("server").exists(), "empty RUSTC_WRAPPER bypassed disable");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
