@@ -80,7 +80,7 @@ impl App {
             return Ok(Some(Ended::failed("its session has no terminal; say it again".into(), ms)));
         };
         if self.gone(&s) == Ok(true) {
-            self.submit::<owner_chat::CloseChat>(owner_chat::Close { chat: chat.into() }).await?;
+            self.submit::<owner_chat::CloseChat>(owner_chat::ChatRef { chat: chat.into() }).await?;
             return Ok(Some(Ended::failed("its terminal was closed while the turn ran; say it again".into(), ms)));
         }
         let outbox = self.outbox(&s).await?;
@@ -155,7 +155,7 @@ impl App {
             (None, false) => Some(self.chat_open(settings, c.session.as_deref().filter(|_| fresh.is_empty())).await),
             _ => None,
         };
-        self.submit::<owner_chat::StartTurn>(owner_chat::Start { chat: chat.into() }).await?;
+        self.submit::<owner_chat::StartTurn>(owner_chat::ChatRef { chat: chat.into() }).await?;
         let mut did = Vec::new();
         for s in &fresh {
             let ack = Reply { to: s.id.clone(), text: "好，开始新会话。".into(), markdown: true };

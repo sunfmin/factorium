@@ -167,7 +167,7 @@ pub enum ChatEvent {
     /// A chat's session runs in a terminal now.
     Opened(Open),
     /// A chat's terminal is gone.
-    Closed(Close),
+    Closed(ChatRef),
 }
 
 pub struct OwnerChat;
@@ -199,7 +199,7 @@ impl Aggregate for OwnerChat {
                 let c = s.chats.entry(chat).or_default();
                 (c.terminal, c.session, c.backend) = (Some(terminal), Some(session), backend);
             }
-            ChatEvent::Closed(Close { chat }) => {
+            ChatEvent::Closed(ChatRef { chat }) => {
                 let c = s.chats.entry(chat).or_default();
                 (c.terminal, c.backend) = (None, None);
             }
@@ -223,13 +223,13 @@ command!(KeepSaid, "owner_chat.keep", OwnerChat, Keep, |_p| owner_chat_id(), |s,
     crate::only(!s.holds(&p.said.id), ChatEvent::Kept(p.clone()))
 });
 
-/// Chat `chat`, whose next turn starts if none runs and a message waits.
+/// Chat `chat`, named by its id (`StartTurn` and `CloseChat`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Start {
+pub struct ChatRef {
     pub chat: String,
 }
 
-command!(StartTurn, "owner_chat.start", OwnerChat, Start, |_p| owner_chat_id(), |s, p, now| {
+command!(StartTurn, "owner_chat.start", OwnerChat, ChatRef, |_p| owner_chat_id(), |s, p, now| {
     let Some(c) = s.chats.get(&p.chat).filter(|c| c.turn.is_none() && !c.waiting.is_empty()) else {
         return Ok(Vec::new());
     };
@@ -268,13 +268,7 @@ command!(OpenChat, "owner_chat.open", OwnerChat, Open, |_p| owner_chat_id(), |s,
     Ok(vec![ChatEvent::Opened(p.clone())])
 });
 
-/// Chat `chat`, whose terminal is gone: the command's params and the event alike.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Close {
-    pub chat: String,
-}
-
-command!(CloseChat, "owner_chat.close", OwnerChat, Close, |_p| owner_chat_id(), |s, p, now| {
+command!(CloseChat, "owner_chat.close", OwnerChat, ChatRef, |_p| owner_chat_id(), |s, p, now| {
     let open = s.chats.get(&p.chat).is_some_and(|c| c.terminal.is_some());
     crate::only(open, ChatEvent::Closed(p.clone()))
 });

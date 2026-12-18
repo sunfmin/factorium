@@ -4,6 +4,9 @@
 
 use factorium_domain::settings::{Setting, Settings};
 use factorium_domain::start::{Kind, Until};
+use factorium_domain::tmp::Leftovers;
+use factorium_domain::watch::Found;
+use factorium_domain::worker::{Status, Waiting, Workers};
 use factorium_domain::{outage, tracker, watch, worker};
 use serde_json::{Value, json};
 
@@ -73,7 +76,8 @@ impl App {
             f.extend(self.work_dir_findings(&checkouts, s.backend()));
             f.extend(sessions);
             f.extend(self.memguard_finding(&load.queue, s));
-            self.tmp_findings(f).await?;
+            let left = self.tmp_leftovers().await?;
+            left.findings(self.now(), f);
 
             let Some(mut view) = view else { return Ok(Some(Value::Null)) };
             let inbox = self.inbox();
@@ -83,7 +87,7 @@ impl App {
             view["owner_chat"] = self.chat_view(s, &chat);
             view["slow_tick"] = json!(slow);
             view["findings"] = json!(f);
-            self.operator_view(view, &load, s, &w).await.map(Some)
+            self.operator_view(view, &load, s, &w, &left).await.map(Some)
         };
         // A scenario polls doctor beside a gate on one thread's stack.
         match Box::pin(read).await {
@@ -108,6 +112,90 @@ impl App {
         Ok(asks.iter().map(shown).collect())
     }
 
+    /// A single pass over waiting workers supplies doctor's findings and the
+    /// latest change that calls the watch before its next scheduled look.
+    /// A refused done has its own episode, ahead of all ordinary waits,
+    /// even when the worker is parked or waiting on a limit.
+    async fn waiting_findings(&self, f: &mut Vec<Found>, view: Option<&mut Value>, since: Option<i64>) -> Answer<bool> {
+        let mut due = since.is_none();
+        let mut waiting = Vec::new();
+        for row in self.rows(tracker::workers(Some(Status::Waiting), false)).await? {
+            let wk = self.state::<Workers>(row.worker).await?;
+            let on = self.issue(&row.checkout, row.number).await?;
+            due |= Some(row.state.since) > since || wk.done_refused > since;
+            let heard = on
+                .heard_since(row.state.since)
+                .map(|n| {
+                    due |= n.at > since;
+                    n.text.clone()
+                })
+                .collect();
+            waiting.push((row, wk.wait, wk.done_refused, on, heard));
+        }
+        if !due {
+            return Ok(false);
+        }
+
+        let (mut parked, mut limited, mut ordinary) = (Vec::new(), Vec::new(), Vec::new());
+        for (row, wait, refused, on, heard) in waiting {
+            let (id, issue, why) =
+                (row.worker, format!("{}#{}", row.checkout, row.number), row.state.why.unwrap_or_default());
+            // A limited worker's issue can also have unmet blockers. Show
+            // both to the operator, but only the reset can release it.
+            let mut waits = Vec::new();
+            if wait.parked() {
+                for w in self.blockers(&on).await?.into_iter().filter(|w| w.met.is_none()) {
+                    waits.push(json!({"on": w.on, "why": w.why}));
+                }
+                if view.is_some() && !waits.is_empty() {
+                    parked.push(json!({"worker": id, "issue": issue, "why": why, "waits_for": waits}));
+                }
+            }
+            let ordinary_wait = match wait {
+                Waiting::Limited { until } => {
+                    if view.is_some() {
+                        limited.push(json!({"worker": id, "issue": issue, "why": why, "until": until}));
+                    }
+                    false
+                }
+                Waiting::Parked(_) => waits.is_empty(),
+                Waiting::Watch => true,
+                Waiting::None | Waiting::Declared(_) => continue,
+            };
+            if refused.is_some() {
+                f.push(Found {
+                    heard,
+                    ..Found::new(
+                        format!("worker:{id}:done"),
+                        format!(
+                            "worker {id} on {issue} ran `factorium worker done` while it waited, refused: it says its \
+                             work is committed. It waits because: {why}"
+                        ),
+                        "read its worktree and the comments on its issue; if its work is done, `factorium watch \
+                         restart` it (then it runs done again), else restart it told what is left, or leave its issue \
+                         to a person (`issue wait-for-human`)",
+                    )
+                });
+            } else if ordinary_wait {
+                ordinary.push(Found {
+                    heard,
+                    ..Found::new(
+                        format!("worker:{id}"),
+                        format!("worker {id} on {issue} waits: {why}"),
+                        "read its terminal and worktree and the comments on its issue; fix what stops it, then \
+                         `factorium watch restart` or `tell` it, or leave its issue to a person (`issue wait-for-human`)",
+                    )
+                });
+            }
+        }
+        f.extend(ordinary);
+        if let Some(v) = view {
+            v["parked"] = Value::Array(parked);
+            v["limited"] = Value::Array(limited);
+        }
+        Ok(true)
+    }
+
     /// The rest of the operator's view. Only an operator marks reports seen.
     async fn operator_view(
         &self,
@@ -115,6 +203,7 @@ impl App {
         load: &crate::load::Load,
         settings: &Settings,
         w: &watch::Watch,
+        left: &Leftovers,
     ) -> Answer {
         let reading = load.reading();
         let verdicts = self.verdicts(&self.live_workers().await?, settings, &reading, Until::All).await?;
@@ -130,7 +219,6 @@ impl App {
             self.submit::<watch::SeeHuman>(watch::Seen { round: last.round }).await?;
         }
         // The disk's line names the largest growth measured beside it: why it is full, not only that.
-        let left = self.tmp_leftovers().await?;
         let unstarted: Vec<String> = (verdicts.unstarted().into_iter())
             .map(|r| if r.kind == Kind::Disk { left.beside_disk(&r.why, self.now()) } else { r.why.clone() })
             .collect();

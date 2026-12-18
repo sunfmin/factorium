@@ -1,18 +1,22 @@
 //! The watch as the app runs it: the look, the rounds sent to the watch's
-//! session, and the watch's own commands.
+//! session, how the watch is reached outside the store on an outage, and the
+//! watch's own commands.
 
 use factorium_domain::health::{Sight, UP_BOUND_MS};
+use factorium_domain::outage::{Outage, Reach};
 use factorium_domain::outbox::Sender;
 use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::watch::{
-    self, FileReport, Filed, Look, LookNow, Running, StartWatch, UNHEARD_BOUND_MS, Watches, watch_id,
+    self, FileReport, Filed, Look, LookNow, Running, StartWatch, UNHEARD_BOUND_MS, Watch, Watches, watch_id,
 };
 use factum::Value;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use crate::doctor::Audience;
 use crate::session::{Opened, Role};
-use crate::{Answer, App};
+use crate::{Answer, App, Refusal};
 
 impl App {
     /// Starts the watch's session if the kit has a harness and none runs:
@@ -166,5 +170,71 @@ impl App {
         self.submit::<FileReport>(Filed { text: text.into(), human: human.map(Into::into) }).await?;
         let s = self.state::<Watches>(watch_id()).await?;
         Ok(json!({ "reported": s.reports.last() }))
+    }
+
+    /// After a look that read the store through: where the watch's session
+    /// is reached, and no outage.
+    fn keep_reach(&self, watch: &Watch) {
+        let reach = watch.terminal.clone().map(|terminal| Reach {
+            terminal,
+            harness: watch.harness.clone().unwrap_or_default(),
+            account: watch.account.clone(),
+            backend: watch.backend.clone(),
+        });
+        let data = self.data();
+        keep_json(&data.watch_reach(), reach.as_ref());
+        keep_json::<Outage>(&data.outage(), None);
+    }
+
+    /// A look failed with `r`. Failing on the store, the watch's session is
+    /// briefed directly, when the outage is due; a brief that is not typed
+    /// is tried on the next failing look.
+    pub(crate) fn look_failed(&self, r: &Refusal) {
+        if r.code != "store" {
+            return;
+        }
+        let (data, now) = (self.data(), self.now());
+        let mut o = Outage::failed(read_json(&data.outage()), &r.message, now);
+        if o.due(now) {
+            match self.brief_watch(&o) {
+                Ok(()) => o.briefed = Some(now),
+                Err(why) => eprintln!("outage: the watch was not briefed: {why}"),
+            }
+        }
+        keep_json(&data.outage(), Some(&o));
+    }
+
+    /// Types the outage's brief at the watch's session, if one is known and
+    /// its harness is up.
+    fn brief_watch(&self, o: &Outage) -> Result<(), String> {
+        let reach: Reach = read_json(&self.data().watch_reach()).ok_or("no watch session is known")?;
+        let watch = Watch {
+            terminal: Some(reach.terminal),
+            harness: Some(reach.harness),
+            account: reach.account,
+            backend: reach.backend,
+            ..Watch::default()
+        };
+        let s = self.watch_session(&watch).ok_or("the watch's harness is not known")?;
+        self.up(&s).map_err(|r| r.to_string())?;
+        let text = o.brief(env!("CARGO_PKG_VERSION"), &self.data().root().display().to_string());
+        self.host.backend(s.backend()).deliver(s.terminal(), &text, None).map(drop)
+    }
+}
+
+fn read_json<T: DeserializeOwned>(path: &std::path::Path) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+/// Writes `what` at `path`, or removes the file for `None`. Kept as best
+/// it can be: a failed write is said in the log, and the store goes on.
+fn keep_json<T: Serialize>(path: &std::path::Path, what: Option<&T>) {
+    let done = match what {
+        Some(w) => std::fs::write(path, serde_json::to_vec(w).unwrap_or_default()),
+        None => std::fs::remove_file(path)
+            .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+    };
+    if let Err(e) = done {
+        eprintln!("outage: {}: {e}", path.display());
     }
 }

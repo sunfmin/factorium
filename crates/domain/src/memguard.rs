@@ -97,10 +97,10 @@ pub fn said(kills: &Result<Vec<Kill>, String>) -> String {
 
 /// How long the guard's run of kills stands after its last kill, ms: a kill
 /// this soon after the one before it is of the same run.
-pub const KILL_SHOWN: i64 = 3_600_000;
+pub const KILL_SHOWN: i64 = crate::when::HOUR;
 
 /// How far back doctor reads the guard's kills for the run that stands, ms.
-pub const RUN_READ: i64 = 24 * 3_600_000;
+pub const RUN_READ: i64 = crate::when::DAY;
 
 /// The run of `kills` that stands at `now`, oldest first: its last kill in
 /// the last [`KILL_SHOWN`], each other within [`KILL_SHOWN`] of the one after

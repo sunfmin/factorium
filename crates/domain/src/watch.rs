@@ -418,6 +418,11 @@ impl Found {
     pub fn new(key: String, what: String, fix: impl Into<String>) -> Found {
         Found { key, what, fix: fix.into(), heard: Vec::new(), quiet: false, owner: false }
     }
+
+    /// A quiet finding: shown by doctor, starts no watch round.
+    pub fn quiet(key: String, what: String, fix: impl Into<String>) -> Found {
+        Found { quiet: true, ..Found::new(key, what, fix) }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

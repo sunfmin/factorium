@@ -4,8 +4,11 @@
 
 use jiff::Timestamp;
 
+/// An hour, ms.
+pub const HOUR: i64 = 3_600_000;
+
 /// A day, ms.
-pub const DAY: i64 = 24 * 60 * 60 * 1000;
+pub const DAY: i64 = 24 * HOUR;
 
 /// `s` as ms since the epoch: RFC 3339 with its offset (`Z` or `±HH:MM`;
 /// a space may stand for the `T`, and a fraction finer than a ms is
@@ -24,7 +27,7 @@ pub fn parse(s: &str) -> Result<i64, String> {
 /// ms; one past an i64 of ms, the most it holds.
 pub fn duration_ms(s: &str) -> Result<i64, String> {
     let t = s.trim();
-    let units = [('s', 1_000), ('m', 60_000), ('h', 3_600_000)];
+    let units = [('s', 1_000), ('m', 60_000), ('h', HOUR)];
     let (n, per) = units.iter().find_map(|&(u, per)| Some((t.strip_suffix(u)?, per))).unwrap_or((t, 60_000));
     let n: i64 = n.trim().parse().map_err(|_| format!("`{s}` is not a duration such as `90s`, `45m` or `2h`"))?;
     Ok(n.saturating_mul(per))

@@ -60,20 +60,15 @@ async fn a_start_with_the_proving_tip_unread_takes_nothing_and_resumes_once_it_r
     assert!(tree.exists(), "the kept worktree stays");
 
     away.back();
-    let again = w.tick().await.started.unwrap();
-    assert_eq!(again["worker"], json!(factorium_domain::worker_id("web", 1, 2)), "no attempt was spent");
-    assert_eq!(again["worktree"], json!(tree), "it resumes in the kept worktree");
-}
-
-#[tokio::test]
-async fn a_start_that_failed_after_taking_the_issue_still_resumes_the_kept_worktree() {
-    let w = World::new();
-    let tree = waiting_for_human(&w, true).await;
-    w.app.issue_ready("web", 1).await.unwrap();
     *w.host.programs.backend.refuse_open.lock().unwrap() = true;
     assert!(w.app.tick().await.is_err(), "the session does not open");
     *w.host.programs.backend.refuse_open.lock().unwrap() = false;
     let again = w.tick().await.started.unwrap();
+    assert_eq!(
+        again["worker"],
+        json!(factorium_domain::worker_id("web", 1, 3)),
+        "attempt 2 was the refused open; the unread tip spent none"
+    );
     assert_eq!(again["worktree"], json!(tree), "the attempt that never started kept nothing, the one before did");
 }
 
@@ -797,19 +792,6 @@ async fn orphan_finding(w: &World, tree: &std::path::Path) -> Option<serde_json:
 }
 
 #[tokio::test]
-async fn the_tick_discards_an_orphaned_worktree_that_holds_nothing() {
-    let w = World::new();
-    let old = left_behind(&w, |_| ()).await;
-    let did = w.tick().await;
-    assert!(!old.exists(), "the next tick removes it: {:?}", did.discarded);
-    assert_eq!(did.discarded.len(), 1, "{:?}", did.discarded);
-    assert_eq!(did.discarded[0]["abandoned"], "factorium/web-1-1-abandoned", "{:?}", did.discarded);
-    assert!(orphan_finding(&w, &old).await.is_none(), "doctor does not list it");
-    let last = w.comments("web", 1).await.last().unwrap()["text"].as_str().unwrap().to_string();
-    assert!(last.starts_with("Discarded attempt 1's worktree"), "{last}");
-}
-
-#[tokio::test]
 async fn a_discard_stops_the_tick_on_a_store_failure_and_reports_a_backend_failure_on_the_worktree() {
     let w = World::new();
     let old = left_behind(&w, |_| ()).await;
@@ -825,44 +807,69 @@ async fn a_discard_stops_the_tick_on_a_store_failure_and_reports_a_backend_failu
     let path = PathBuf::from(discarded[0]["discarded"].as_str().unwrap());
     assert_eq!(path.canonicalize().unwrap(), old.canonicalize().unwrap());
     assert!(discarded[0]["error"].as_str().unwrap().starts_with("backend:"), "{discarded:?}");
+
+    w.host.programs.fault("remove-refused", false);
+    w.disk_refuses("IssueCommented", true);
+    let failed = w.app.tick().await.expect_err("a store failure on the comment is the tick's, not one worktree's");
+    assert_eq!(failed.code, "store", "{failed}");
+    w.disk_refuses("IssueCommented", false);
+    assert!(!old.exists(), "it was removed before the comment");
 }
 
 #[tokio::test]
-async fn the_tick_leaves_an_orphaned_worktree_that_holds_work_to_doctor() {
+async fn the_tick_leaves_an_orphaned_worktree_holding_work_and_discards_it_once_empty() {
+    let w = World::new();
+    let (old, inner) = left_holding_a_comparison(&w).await;
     let what = "attempt 1 is neither web#1's last started (2) nor starting";
-    type Hold = fn(&World, &PathBuf);
-    let holds: [(&str, Hold); 3] = [
-        ("a commit", |w, at| w.commit(at, "mine.txt", "work")),
-        ("a change not committed", |_, at| std::fs::write(at.join("README"), "changed").unwrap()),
-        ("a file not tracked", |_, at| std::fs::write(at.join("new.txt"), "new").unwrap()),
+    type Step = fn(&World, &PathBuf);
+    let holds: [(&str, Step, Step); 3] = [
+        (
+            "a file not tracked",
+            |_, at| std::fs::write(at.join("new.txt"), "new").unwrap(),
+            |_, at| std::fs::remove_file(at.join("new.txt")).unwrap(),
+        ),
+        (
+            "a change not committed",
+            |_, at| std::fs::write(at.join("README"), "changed").unwrap(),
+            |w, at| {
+                w.git(at, &["checkout", "--", "README"]).unwrap();
+            },
+        ),
+        (
+            "a commit",
+            |w, at| w.commit(at, "mine.txt", "work"),
+            |w, at| {
+                w.git(at, &["reset", "--hard", "HEAD~1"]).unwrap();
+            },
+        ),
     ];
-    for (name, hold) in holds {
-        let w = World::new();
-        let old = left_behind(&w, |at| hold(&w, at)).await;
+    for (name, hold, clear) in holds {
+        hold(&w, &old);
         let did = w.tick().await;
         assert!(did.discarded.is_empty(), "{name}: {:?}", did.discarded);
         assert!(old.exists(), "{name}: it stays");
         let found = orphan_finding(&w, &old).await.unwrap_or_else(|| panic!("{name}: doctor names it"));
         assert!(found["what"].as_str().unwrap().contains(what), "{name}: {found}");
         assert!(found["fix"].as_str().unwrap().contains("factorium discard"), "{name}: {found}");
+        clear(&w, &old);
     }
-}
 
-#[tokio::test]
-async fn the_tick_leaves_an_orphaned_worktree_holding_a_nested_one_with_work_to_doctor() {
-    let w = World::new();
-    let (old, inner) = left_holding_a_comparison(&w).await;
+    // A nested worktree holding work keeps the outer one too; clean, both go.
     std::fs::write(inner.join("mine.txt"), "work").unwrap();
     let did = w.tick().await;
-    assert!(did.discarded.is_empty(), "{:?}", did.discarded);
+    assert!(did.discarded.is_empty(), "nested with work: {:?}", did.discarded);
     assert!(old.exists() && inner.join("mine.txt").exists(), "both stay");
-    let found = orphan_finding(&w, &old).await.expect("doctor names it");
+    let found = orphan_finding(&w, &old).await.expect("nested with work: doctor names it");
     assert!(found["what"].as_str().unwrap().contains(".slimfit/out/before: it has changes not committed"), "{found}");
 
-    // A nested one that holds nothing goes with it.
     std::fs::remove_file(inner.join("mine.txt")).unwrap();
-    w.tick().await;
-    assert!(!old.exists() && !inner.exists(), "both go");
+    let did = w.tick().await;
+    assert!(!old.exists() && !inner.exists(), "both go once empty: {:?}", did.discarded);
+    assert_eq!(did.discarded.len(), 1, "{:?}", did.discarded);
+    assert_eq!(did.discarded[0]["abandoned"], "factorium/web-1-1-abandoned", "{:?}", did.discarded);
+    assert!(orphan_finding(&w, &old).await.is_none(), "doctor does not list it");
+    let last = w.comments("web", 1).await.last().unwrap()["text"].as_str().unwrap().to_string();
+    assert!(last.starts_with("Discarded attempt 1's worktree"), "{last}");
 }
 
 #[tokio::test]
@@ -876,17 +883,6 @@ async fn the_tick_discards_an_orphaned_worktree_holding_only_what_the_gate_regen
     w.advance(2);
     let did = w.tick().await;
     assert!(!old.exists(), "{:?}", did.discarded);
-}
-
-#[tokio::test]
-async fn a_store_that_refuses_the_discards_comment_fails_the_tick() {
-    let w = World::new();
-    let old = left_behind(&w, |_| ()).await;
-    w.disk_refuses("IssueCommented", true);
-    let failed = w.app.tick().await.expect_err("a store failure is the tick's, not one worktree's");
-    assert_eq!(failed.code, "store", "{failed}");
-    w.disk_refuses("IssueCommented", false);
-    assert!(!old.exists(), "it was removed before the comment");
 }
 
 #[tokio::test]

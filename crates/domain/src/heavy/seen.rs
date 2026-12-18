@@ -9,7 +9,7 @@ use crate::watch::Found;
 use crate::when::minutes;
 
 /// How long a resource given back because its holder died stays a finding, ms.
-pub const GIVEN_BACK_SHOWN: i64 = 3_600_000;
+pub const GIVEN_BACK_SHOWN: i64 = crate::when::HOUR;
 
 /// The queue, and what the host and the workers say of its holders.
 pub struct Seen<'a> {
