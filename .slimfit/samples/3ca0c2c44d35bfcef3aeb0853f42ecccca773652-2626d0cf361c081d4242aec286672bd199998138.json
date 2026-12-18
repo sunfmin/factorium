@@ -1,0 +1,44 @@
+{
+  "tip": "3ca0c2c44d35bfcef3aeb0853f42ecccca773652",
+  "from": "2626d0cf361c081d4242aec286672bd199998138",
+  "pool": 99,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/when.rs:29:5: replace duration_ms -> Result<i64, String> with Ok(-1)",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:193:9: replace App::look_failed with ()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:150:38: delete ! in App::waiting_findings",
+        "outcome": "killed",
+        "at": "32:38"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:213:13: delete field harness from struct Watch expression in App::brief_watch",
+        "outcome": "killed",
+        "at": "5:13"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:188:9: replace crate::App::note_refusal -> crate::Answer<()> with Answer::from(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/fits.rs:196:58: replace == with != in findings",
+        "outcome": "killed",
+        "at": "4:58"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}

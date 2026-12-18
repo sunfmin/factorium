@@ -1,0 +1,31 @@
+{
+  "tree": "3ca0c2c44d35bfcef3aeb0853f42ecccca773652+d1fba762150c532c",
+  "picker": "codex:01a28a08-a50b-7271-9bb8-ec4fa0331584:default",
+  "author": "claude-code:08b01054-9032-5f71-8d7c-ebbda268e5e5:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/kept.rs:96:9: replace Why<'_>::said -> (&'static str, String) with (\"\", String::new())",
+        "why": "The merged discard scenario checks the comment prefix and branch name, so empty reason fields could go unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/data.rs:175:9: replace Data::outage -> PathBuf with Default::default()",
+        "why": "The first outage brief can still be delivered even if saving its timestamp fails, so the regression may surface only on a second failed look within the hour.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/kept.rs:69: a_start_that_failed_after_taking_the_issue_still_resumes_the_kept_worktree",
+      "crates/factorium/tests/scenarios/kept.rs:800: the_tick_discards_an_orphaned_worktree_that_holds_nothing",
+      "crates/factorium/tests/scenarios/kept.rs:831: the_tick_leaves_an_orphaned_worktree_that_holds_work_to_doctor",
+      "crates/factorium/tests/scenarios/kept.rs:852: the_tick_leaves_an_orphaned_worktree_holding_a_nested_one_with_work_to_doctor",
+      "crates/factorium/tests/scenarios/kept.rs:882: a_store_that_refuses_the_discards_comment_fails_the_tick"
+    ]
+  },
+  "added_lines": 218
+}
