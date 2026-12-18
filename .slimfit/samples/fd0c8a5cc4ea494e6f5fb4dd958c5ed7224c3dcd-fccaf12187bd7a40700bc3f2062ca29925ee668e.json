@@ -1,0 +1,29 @@
+{
+  "tip": "fd0c8a5cc4ea494e6f5fb4dd958c5ed7224c3dcd",
+  "from": "fccaf12187bd7a40700bc3f2062ca29925ee668e",
+  "pool": 3,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:87:5: replace paused -> Option<Stop> with Some(Default::default())",
+        "outcome": "unviable",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:90:12: delete ! in paused",
+        "outcome": "killed",
+        "at": "5:12"
+      },
+      {
+        "name": "crates/harness/src/harness/claude_code.rs:87:5: replace paused -> Option<Stop> with None",
+        "outcome": "killed",
+        "at": "2:5"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
