@@ -1997,6 +1997,84 @@
       "test": "factorium::scenarios::stall::an_overdue_promotion_names_the_queues_oldest_and_how_long_it_has_waited",
       "hash": "36093350ee1466a5",
       "reason": "A unit test of the overdue promotion's 'queued N min ago' wording (6 ms); the scenario asserts only that the finding names the issue."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::without_stablehand_a_worker_starts_on_claude_code_alone_on_the_host_s_own_login_and_doctor_says_why",
+      "hash": "dd7defe2b68e0e20",
+      "reason": "Both stablehand faults (missing, refusing) fall back to Claude Code on the host's login, with doctor's finding and the return; the other asserts only which command starts a session when stablehand answers."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::a_used_up_account_is_told_to_stablehand_and_no_worker_starts_on_it_until_it_lifts",
+      "hash": "ea0b82a43a5253c1",
+      "reason": "A limit booked holds starts until stablehand lifts it; the other sets limit-refused, under which the same tick starts again: one world cannot hold both."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::a_bound_login_s_sessions_start_in_a_home_of_their_own_its_login_linked_and_their_turns_are_read_there",
+      "hash": "42b29e8aa42f946a",
+      "reason": "A bound login's kept home, its linked login and the watch's turn read there; the other faults stablehand after the start, which would stop this one's watch from starting on the account."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_and_its_file_gone_once_read",
+      "hash": "02fbe5566239ab79",
+      "reason": "The secret's file, its mode, its quoting and removal once read, and a refused terminal open leaving none; the other asserts an ended worker's TMPDIR."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::agy_s_third_party_quota_books_its_account_s_claude_and_gpt_window_and_is_not_hung",
+      "hash": "01f6835e7ac9e962",
+      "reason": "agy's third-party quota wording booked with its 3p-5h window, and not hung after; the other is a limit whose reset never comes, the watch's."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::a_limit_stablehand_refuses_to_book_is_said_the_worker_ends_and_its_issue_starts_again",
+      "hash": "c4798aa7fd134d5a",
+      "reason": "stablehand's limit-refused fault, said and the issue started again on the same account; the other removes the account (no_account). Different faults, each its own outcome."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::claude_code_s_usage_limit_dialog_books_its_account_until_its_reset_and_its_issue_moves_on",
+      "hash": "4925e41c1febc1d1",
+      "reason": "Claude Code's dialog read on the host's clock, nothing typed, the next account picked; the other asserts the start command only."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::a_limit_stablehand_cannot_take_is_said_and_the_worker_still_ends",
+      "hash": "e55c6b47d9d79bf8",
+      "reason": "A limit for an account stablehand no longer keeps, said as no_account; the other is a stopped harness waiting for the watch."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::an_engine_s_limit_with_its_reset_is_told_to_stablehand_with_that_time",
+      "hash": "d45364ef2236b5f3",
+      "reason": "agy's individual quota with its reset told to stablehand at that time; the other starts the next worker on another harness, never reading the told time."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::a_worker_s_turn_is_read_where_its_session_started_though_stablehand_fails_since",
+      "hash": "ad59752cc809e699",
+      "reason": "The start record's home outlives a stablehand fault, and no reader asks it; the other is a stopped harness, with stablehand answering."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::the_watch_starts_on_its_account_s_secret",
+      "hash": "39a6239bc6133980",
+      "reason": "The watch's line reads its account's secret from a file; the other asserts a terminal the backend lost."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::an_account_s_login_file_takes_the_place_of_the_host_user_s_link_that_would_hold_it",
+      "hash": "39b597b4765d8c87",
+      "reason": "kimi's credentials directory made the session's own with the account's file linked in; the other starts each harness on the host user's own files."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::factorium_accounts_answers_stablehand_s_status",
+      "hash": "0cba0a5a7a19b501",
+      "reason": "accounts' names in order, no secret, one status call (15 ms); the other reads only the used-up account's pace."
     }
   ],
   "kept_files": [
