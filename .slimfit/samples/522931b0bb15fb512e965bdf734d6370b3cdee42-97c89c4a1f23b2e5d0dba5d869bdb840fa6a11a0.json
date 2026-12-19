@@ -1,0 +1,34 @@
+{
+  "tip": "522931b0bb15fb512e965bdf734d6370b3cdee42",
+  "from": "97c89c4a1f23b2e5d0dba5d869bdb840fa6a11a0",
+  "pool": 17,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/line.rs:994:39: delete ! in Stalls<'_>::moves",
+        "outcome": "killed",
+        "at": "42:39"
+      },
+      {
+        "name": "crates/domain/src/heavy.rs:800:9: replace Queue::line_entry -> Option<&Entry> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:995:35: replace - with + in Stalls<'_>::moves",
+        "outcome": "killed",
+        "at": "43:35"
+      },
+      {
+        "name": "crates/domain/src/line.rs:997:46: replace <= with > in Stalls<'_>::moves",
+        "outcome": "killed",
+        "at": "45:46"
+      },
+      {
+        "name": "crates/domain/src/line.rs:995:35: replace - with / in Stalls<'_>::moves",
+        "outcome": "killed",
+        "at": "43:35"
+      }
+    ]
+  }
+}
