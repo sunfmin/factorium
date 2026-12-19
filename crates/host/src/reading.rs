@@ -121,12 +121,13 @@ impl Ticks {
 
 #[cfg(target_os = "macos")]
 fn memory() -> (Option<u64>, Option<u64>) {
-    (memory_free(), memory_used_mib())
+    (memory_free(&crate::shell::System), memory_used_mib())
 }
 
+/// Percent of memory available, as `sysctl` tells it; untold, none.
 #[cfg(target_os = "macos")]
-fn memory_free() -> Option<u64> {
-    let said = crate::shell::Programs::run(&crate::shell::System, "sysctl", &["-n", "kern.memorystatus_level"]);
+pub fn memory_free(programs: &dyn crate::shell::Programs) -> Option<u64> {
+    let said = programs.run("sysctl", &["-n", "kern.memorystatus_level"]);
     said.ok.then_some(said.out)?.trim().parse().ok()
 }
 
