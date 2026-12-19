@@ -81,3 +81,11 @@ fn free_memory_is_what_sysctl_tells_and_none_when_it_fails() {
     assert_eq!(memory_free(&told(false, "42\n")), None, "a failed sysctl tells nothing");
     assert_eq!(memory_free(&told(true, "")), None);
 }
+
+/// The memory a host uses is read from it: any host running these tests uses more than 64 MiB.
+#[test]
+fn the_hosts_used_memory_is_read() {
+    use factorium_host::Host;
+    let reading = factorium_host::Machine::new(std::env::temp_dir()).reading();
+    assert!(reading.memory_used_mib > 64, "{reading:?}");
+}
