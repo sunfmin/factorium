@@ -100,6 +100,18 @@ async fn a_worker_gate_queued_behind_another_run_is_a_gate_s_wait() {
     let by = queued["by"].as_object().unwrap();
     assert_eq!(by.keys().collect::<Vec<_>>(), ["gate"], "{queued}");
     assert!(ms(&queued) >= 5 * MIN, "it waited out the other's run: {queued}");
+
+    let shown = w.app.issue_show_steps("web", 1).await.unwrap();
+    assert_eq!(shown["spent"]["attempts"][0]["attempt"], 1, "{shown}");
+    let heavy = shown["spent"]["attempts"][0]["steps"]["heavy"].clone();
+    let [run] = heavy.as_array().unwrap().as_slice() else { panic!("the other's run is not its own: {heavy}") };
+    assert_eq!(run["what"], "fast gate of web#1");
+    assert_eq!(run["outcome"], "green");
+    let at = |k: &str| run[k].as_i64().unwrap_or_else(|| panic!("{k} in {run}"));
+    let (asked, started, ended) = (at("asked_at"), at("started_at"), at("ended_at"));
+    assert!(at("queued_ms") >= 5 * MIN, "it waited out the other's run: {run}");
+    assert_eq!(at("queued_ms"), started - asked, "{run}");
+    assert_eq!(at("ran_ms"), ended - started, "its run, apart from its wait: {run}");
 }
 
 #[tokio::test]

@@ -40,9 +40,16 @@ async fn an_issue_shows_what_its_worker_does_and_workers_answers_one_shape() {
     assert_eq!(workers(&w).await, [(json!("web"), json!(1)), (json!("web"), json!(2))], "many");
 
     // #1's worker parked behind #2; #2's done waits for its landing.
+    // One of its own checkout named in full is named as one of its own.
     w.app.worker_escalate(id(&one), "needs #2").await.unwrap();
-    w.app.issue_block("web", 1, 2, Some("needs #2's parser"), false).await.unwrap();
+    let by: factorium_domain::issue::Blocker = "web#2".parse().unwrap();
+    w.app.issue_block("web", 1, by, Some("needs #2's parser"), false).await.unwrap();
     assert_eq!(status(&w, 1).await, (json!("parked"), json!("parked")));
+    let shown = w.app.issue_show_steps("web", 1).await.unwrap();
+    assert_eq!(shown["spent"]["attempts"][0]["attempt"], 1, "{shown}");
+    let parks = shown["spent"]["attempts"][0]["steps"]["parks"].clone();
+    assert_eq!(parks[0]["why"], "waits for #2: needs #2's parser", "{parks}");
+    assert_eq!(parks[0]["ended_at"], serde_json::Value::Null, "{parks}");
     w.done(&w.worker_on("web", 2).await, "two", "x").await;
     assert_eq!(status(&w, 2).await, (json!("landing"), json!("landing")));
 

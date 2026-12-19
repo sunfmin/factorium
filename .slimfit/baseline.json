@@ -1871,6 +1871,12 @@
       "test": "factorium::scenarios_worker::kept::a_tick_during_a_start_over_starts_no_worker_in_the_worktree_it_removes",
       "hash": "10be67aa0469e522",
       "reason": "Checks a concurrent tick during start-over's worktree removal is blocked by the claim while keeping committed work on the abandoned branch. The unread-tip start-over test needs the remote unreachable with no own commits."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::steps::a_landings_gate_asked_again_under_new_rules_counts_its_wait_from_its_first_ask",
+      "hash": "1582959926dff4c4",
+      "reason": "Checks that a landing's gate re-asked under newer daemon rules keeps its first ask timestamp and counts its prior queue wait in issue_show_steps; answers::a_daemon_gone_after_recording_a_landing_lands_it_again_and_closes_its_issue tests recovery after a store failure on SessionClosed and has a conflicting setup."
     }
   ],
   "kept_files": [
