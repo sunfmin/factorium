@@ -9,13 +9,14 @@
 //! (and with it the lightbox inbox card and looks, ADR 0055), and each ask's card replaced as it settles.
 //! How a notice looks and goes is [`crate::feishu`]'s.
 
+use factorium_domain::follow::{self, Course, End, Follow, Part};
 use factorium_domain::inbox::{self, Waiting};
 use factorium_domain::issue::{self, History, IssueRef, Status};
 use factorium_domain::notice::briefing::{self, Briefing};
-use factorium_domain::notice::{self, Ask, Cut, Digest, Human, Key, Notice, NoticeLog, Notices, Shown};
-use factorium_domain::settings::{Settings, Text};
+use factorium_domain::notice::{self, Ask, Cut, Digest, Human, Key, Notice, NoticeLog, Notices, Reply, Shown};
+use factorium_domain::settings::{Settings, Text, Time};
 use factorium_domain::when::{self, DAY};
-use factorium_domain::{tracker, watch};
+use factorium_domain::{tracker, watch, worker::Workers};
 use factorium_host::lightbox::{Lightbox, Unread};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
@@ -44,7 +45,10 @@ pub(crate) struct Called {
     tried: BTreeSet<Key>,
 }
 
-pub(crate) async fn cached<'a>(app: &App, histories: &'a mut Histories, at: &IssueRef) -> Answer<&'a History> {
+/// How much of a worker's comment a follow reply shows.
+const FOLLOW_SHOWN: usize = 300;
+
+async fn cached<'a>(app: &App, histories: &'a mut Histories, at: &IssueRef) -> Answer<&'a History> {
     Ok(match histories.entry(at.clone()) {
         Entry::Occupied(e) => e.into_mut(),
         Entry::Vacant(e) => e.insert(app.history(at).await?),
@@ -313,7 +317,7 @@ impl App {
         json!({
             "to": owner,
             "sent": log.cards().count(),
-            "follows": crate::follows::view(log),
+            "follows": follows_view(log),
             "failing": log.failing,
             "last_digest": digest,
             "next_digest": when::utc(self.next_digest(settings, log)),
@@ -387,6 +391,97 @@ impl App {
         });
         json!({ "read": when::utc(self.now()), "projects": projects.collect::<Vec<_>>(), "next": next })
     }
+
+    /// The owner's answer `answer`, replied to in message `message_id`'s thread, followed on
+    /// issue `on` from its events now (ADR 0043).
+    pub(crate) async fn follow_from(&self, answer: &str, message_id: &str, on: &IssueRef) -> Answer<()> {
+        let after = self.history(on).await?.through();
+        let follow = Follow { issue: on.clone(), message_id: message_id.into(), after, at: self.now() };
+        self.submit::<notice::RecordFollow>(notice::StartFollow { answer: answer.into(), follow }).await
+    }
+
+    /// Each follow not ended, its replies due queued in order, each once.
+    async fn follow_answers(
+        &self,
+        feishu: &Feishu<'_>,
+        settings: &Settings,
+        log: &Notices,
+        histories: &mut Histories,
+    ) -> Answer<()> {
+        let bound = settings.ms(Time::FollowBound);
+        for (answer, f) in &log.follows {
+            let sent = |p| log.followed(answer, p);
+            if sent(Part::End) {
+                continue;
+            }
+            let course = cached(self, histories, &f.issue).await?.course(f.after).map_err(crate::fail("bad_event"))?;
+            for part in follow::due(&course, sent, feishu.now - f.at >= bound) {
+                let text = self.follow_text(f, part, &course, bound).await?;
+                let key = Key::Follow { answer: answer.clone(), part };
+                let reply = Reply { to: f.message_id.clone(), text, markdown: false };
+                self.queue(vec![(key, Notice::Reply(reply))]).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// What reply `part` of follow `f` says, its issue's course `c`.
+    async fn follow_text(&self, f: &Follow, part: Part, c: &Course, bound: i64) -> Answer<String> {
+        let on = &f.issue;
+        let (checkout, number) = (on.checkout.as_str(), on.number);
+        Ok(match (part, &c.end) {
+            (Part::Taken, _) => {
+                let id = c.taken.unwrap_or_default();
+                let started = self.state::<Workers>(id).await?.started;
+                let short = id.to_string().chars().take(8).collect::<String>();
+                match started {
+                    Some(st) => format!(
+                        "{on} 由 worker {short}（{}）接手：{}，账号 {}{}",
+                        st.branch,
+                        st.harness,
+                        st.account.as_deref().unwrap_or("默认"),
+                        st.model.map(|m| format!("，模型 {m}")).unwrap_or_default()
+                    ),
+                    None => format!("{on} 由 worker {short} 接手"),
+                }
+            }
+            (Part::Answer, _) => {
+                let text = c.answer.as_deref().unwrap_or_default().trim();
+                let mut shown: String = text.chars().take(FOLLOW_SHOWN).collect();
+                if shown.len() < text.len() {
+                    shown.push('…');
+                }
+                format!("{on} 的 worker 回复：{shown}\n（全文：factorium issue show {checkout} {number}）")
+            }
+            (Part::End, Some(End::Landed(commit))) => {
+                let path = self.checkout(checkout).await?.path;
+                let subject = self.host.git(&path).run(&["log", "-1", "--format=%s", commit]).unwrap_or_default();
+                let short: String = commit.chars().take(10).collect();
+                format!("{on} 已落地：{short} {}", subject.trim())
+            }
+            (Part::End, Some(End::Closed(reason))) => format!("{on} 已关闭：{reason}"),
+            (Part::End, _) => format!("{on} 又在等你回答：见新发的卡片"),
+            (Part::NotTaken, _) => {
+                let i = self.issue(checkout, number).await?;
+                let mut waits: Vec<String> = i.waits_for().into_iter().map(|(n, _)| n).collect();
+                waits.extend(i.not_before.filter(|at| *at > self.now()).map(|at| format!("不早于 {}", when::utc(at))));
+                let waits = if waits.is_empty() { "无".to_string() } else { waits.join("、") };
+                format!(
+                    "{on} 在你回复 {} 分钟后还没有 worker 接手：状态 {}，未满足的等待：{waits}",
+                    when::minutes(bound),
+                    factorium_domain::named(i.status)
+                )
+            }
+        })
+    }
+}
+
+/// Doctor's reading of the follows of `log`: how many run, and how many replies they sent.
+fn follows_view(log: &Notices) -> Value {
+    let replies = log.follow_replies();
+    let ended = |answer: &String| log.followed(answer, Part::End);
+    let open = log.follows.keys().filter(|k| !ended(k)).count();
+    json!({ "open": open, "replies": replies })
 }
 
 /// When the digest was last due at `now`: `digest_at` on the host's clock, `offset` seconds ahead of UTC.
