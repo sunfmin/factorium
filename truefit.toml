@@ -423,7 +423,8 @@ version = ["slimfit", "--version"]
 # is not taken; with nothing to take it against, no harness's is, and
 # nothing is kept). Its other calls come before any step of factorium's
 # (the change's listing, `help picker`, `help reviewer`: the pick or review
-# is refused, no second agent asked): no fault stands for those.
+# is refused, no second agent asked; `check --growth`: done queues the
+# landing as before): no fault stands for those.
 faults = ["function-refused"]
 
 # `worker pick-mutants` and `review-growth`: the picker's and the
@@ -445,6 +446,37 @@ stdin = """
 {"slimfit": "listing", "args": ["{dir}"]}
 {"slimfit": "functions", "args": ["{dir}", "src/lib.rs: a"]}
 {"slimfit": "promotion", "args": ["{dir}", "main"]}
+"""
+
+# `worker done`: whether the change since its merge base with proving owes
+# a growth record, read from git alone. Under the allowance it owes none;
+# past it, with no record, it owes one, with slimfit's fix.
+[[standin.case]]
+name = "growth"
+dir = "crates/factorium/tests/contract/slimfit-change"
+stdin = """
+{"world": {"slimfit": {"check --growth": {"growth": 1, "allowance": 50, "owed": false, "fix": null}}}}
+{"run": ["git", "init", "-q", "-b", "main"]}
+{"run": ["git", "add", "-A"]}
+{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"]}
+{"run": ["git", "checkout", "-q", "-b", "change"]}
+{"run": ["sh", "-c", "echo 'pub fn a(x: u8) -> bool { x == 1 }' >> src/lib.rs"]}
+{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "change"]}
+{"slimfit": "growth", "args": ["{dir}", "main"]}
+"""
+
+[[standin.case]]
+name = "growth-owed"
+dir = "crates/factorium/tests/contract/slimfit-change"
+stdin = """
+{"world": {"slimfit": {"check --growth": {"growth": 55, "allowance": 50, "owed": true, "fix": "ask a second agent, then `slimfit record-growth`"}}}}
+{"run": ["git", "init", "-q", "-b", "main"]}
+{"run": ["git", "add", "-A"]}
+{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"]}
+{"run": ["git", "checkout", "-q", "-b", "change"]}
+{"run": ["sh", "-c", "for i in $(seq 1 55); do echo \"pub fn f$i() -> u8 { $i }\"; done >> src/lib.rs"]}
+{"run": ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "change"]}
+{"slimfit": "growth", "args": ["{dir}", "main"]}
 """
 
 # A function's listing slimfit refuses, after the change's was listed: the

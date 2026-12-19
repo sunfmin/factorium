@@ -6,7 +6,9 @@ use std::path::Path;
 
 use factorium_domain::declared::Gating;
 use factorium_domain::issue::{Author, IssueRef, Open, Wait};
+use factorium_domain::pick;
 use factorium_domain::worker::{self as w, Started, Status, Workers};
+use factorium_host::Slimfit;
 use factum::{Command, Uuid};
 use serde_json::json;
 
@@ -133,9 +135,32 @@ impl App {
             let why = format!("check out your branch {} again: landing takes it", st.branch);
             return Err(Refusal::new("off_branch", why));
         }
+        let unchecked = self.growth_owed(&st).await?;
         self.hand_in::<w::AskLanding>(worker, &session, w::Of { worker }).await?;
         let said = "Landing is queued. Stop here: if it is red you will be told why in this terminal; if it is green your session ends.";
-        Ok(json!({ "landing": true, "said": said }))
+        let mut answer = json!({ "landing": true, "said": said });
+        if let Some(why) = unchecked {
+            answer["growth_unchecked"] = why.into();
+        }
+        Ok(answer)
+    }
+
+    /// Refuses `done` (`growth_unrecorded`) where the checkout keeps
+    /// `slimfit.toml` and slimfit says the branch, taken against origin's
+    /// proving, owes a growth record, before a gate runs to find it. Where
+    /// slimfit cannot answer, answers why, and the gate holds it.
+    async fn growth_owed(&self, st: &Started) -> Answer<Option<String>> {
+        if !Path::new(&st.worktree).join("slimfit.toml").exists() {
+            return Ok(None);
+        }
+        let proving = self.checkout(&st.checkout).await?.fetched_proving();
+        match Slimfit(self.host.programs()).growth(&st.worktree, &proving) {
+            Ok(answer) => match pick::growth_unrecorded(&answer) {
+                Some(why) => Err(Refusal::new("growth_unrecorded", why)),
+                None => Ok(None),
+            },
+            Err(why) => Ok(Some(why)),
+        }
     }
 
     /// Submits `C`, by which the worker hands in: refused while a comment

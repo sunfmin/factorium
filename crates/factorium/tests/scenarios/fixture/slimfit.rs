@@ -21,7 +21,8 @@ const SLIMFIT_FUNCTION_REFUSED: &str = r#"{"error": [{"fault": "suite rust: its 
 pub struct FakeSlimfit {
     /// Before the next mutants listing answers.
     pub during: During,
-    /// Whole command line, else subcommand, to what it prints.
+    /// Whole command line, else `check --growth` for a `--growth` check, else
+    /// subcommand, to what it prints.
     pub answers: BTreeMap<String, String>,
     function_refused: bool,
 }
@@ -50,7 +51,9 @@ impl StandIn for Mutex<FakeSlimfit> {
         }
         let said = &self.lock().unwrap().answers;
         // A refusal is printed as slimfit prints one: `{"error": …}`, exit 2.
-        let out = said.get(&args.join(" ")).or_else(|| said.get(args[0])).cloned();
+        // `check --growth` answers apart from the listing, as slimfit does.
+        let growth = args.contains(&"--growth").then(|| said.get("check --growth")).flatten();
+        let out = said.get(&args.join(" ")).or(growth).or_else(|| said.get(args[0])).cloned();
         let ok = out.as_ref().is_some_and(|o| !o.starts_with(r#"{"error""#));
         Said { ok, out: out.unwrap_or_default(), err: "slimfit: no such answer".into() }
     }
