@@ -1,0 +1,10 @@
+{
+  "tree": "809500c062bebfadf5c9858ff3e19feccad01483+d1fba762150c532c",
+  "lines": 153,
+  "serves": "factorium#1001",
+  "considered": "the hot rule's per-worker load and quiet flag (crates/factorium/src/load.rs) and write_evidence's process listing, which carry no CPU-time history nor stdin; the heavy queue's granted() walk; a stateless rule from pcpu alone, which cannot say no CPU gained since the last tick",
+  "reviewer": "codex:01a28e8d-d349-7a80-a42b-635e31a7632a:default",
+  "author": "claude-code:5c9df18c-c47b-54cc-a561-86d157f8cba2:opus",
+  "cut": "crates/host/src/procs.rs and crates/factorium/src/load.rs: extract the repeated tagged-process descendant traversal into one host helper used by both list and background, and reuse the existing worker tag in Load::worker. crates/domain/src/health.rs: guard the closed-turn branch once with Status::Working and compute idle minutes once for both verdicts. crates/host/tests/procs.rs: share the worker subprocess setup and listing between the pipe and socket tests.",
+  "answer": "Made each: procs::beneath is the one walk, used by list and background; Load::worker passes its tag; the closed-turn branch is guarded by Status::Working once and computes idle minutes once; the two host tests share listed(). Earlier I also cut age(), the ellipsis and the vnode arm. What remains is the issue's own: CPU-time and stdin reading, the stills clock, the background selection, and the stuck verdict."
+}
