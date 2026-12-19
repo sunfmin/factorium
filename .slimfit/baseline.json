@@ -1961,6 +1961,42 @@
       "test": "factorium::scenarios_owner::feishu_follows::a_notices_snapshot_kept_before_each_notice_was_is_folded_again_from_the_events",
       "hash": "2fd7db4d9e139f5b",
       "reason": "An old notices snapshot is folded again from the events; the other restarts between a send and its record, with no snapshot of the old shape."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_worker_hung_in_an_open_turn_past_the_silent_bound_goes_to_the_watch_and_lands_once_restarted",
+      "hash": "3f146082dc9e60a6",
+      "reason": "The watch's restart of a hung worker before it lands; the other lands on the hung worker's own done with no restart. Folding either makes the other's path untaken."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_promotion_past_when_it_falls_due_goes_ahead_of_workers_waiting_entries_and_one_just_due_keeps_its_place",
+      "hash": "4aecc94c3ad8c412",
+      "reason": "The queue's order between a due slow gate and workers' entries on the clock; the other promotes within the bound behind one busy command, asserting no order among waiters."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_a_tick_gates_it",
+      "hash": "20df57256de8800a",
+      "reason": "The landing stall finding, its words and its hold exemption; the other installs a cut and never reads a finding."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_heavy_queue_that_starts_nothing_past_the_stall_bound_is_a_finding_until_its_head_is_taken_off",
+      "hash": "a1999b0c8ab27d3d",
+      "reason": "A forgotten entry with nothing running, the unqueue fix; the other holds the queue by a running command on a busy CPU: the two stalls conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept",
+      "hash": "65ba0765fc848912",
+      "reason": "A unit test of the wording with and without a kept why (6 ms); the scenario runs these lines with a why but never asserts the case without one."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::stall::an_overdue_promotion_names_the_queues_oldest_and_how_long_it_has_waited",
+      "hash": "36093350ee1466a5",
+      "reason": "A unit test of the overdue promotion's 'queued N min ago' wording (6 ms); the scenario asserts only that the finding names the issue."
     }
   ],
   "kept_files": [
