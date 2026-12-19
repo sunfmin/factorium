@@ -51,11 +51,7 @@ pub fn list() -> Vec<Proc> {
     };
     let Ok(out) = ps.output() else { return Vec::new() };
     let mut procs: Vec<Proc> = String::from_utf8_lossy(&out.stdout).lines().filter_map(parse).collect();
-    let mut read: std::collections::BTreeSet<u32> =
-        procs.iter().filter(|p| p.worker.is_some()).map(|p| p.pid).collect();
-    while let Some(pid) = procs.iter().find(|p| read.contains(&p.ppid) && !read.contains(&p.pid)).map(|p| p.pid) {
-        read.insert(pid);
-    }
+    let read = beneath(&procs, |p| p.worker.is_some());
     for p in procs.iter_mut().filter(|p| read.contains(&p.pid) && !p.zombie) {
         p.stdin = stdin_of(p.pid);
     }
@@ -76,6 +72,15 @@ fn parse(line: &str) -> Option<Proc> {
     let command = rest.iter().take_while(|w| !w.contains('=') || !w.chars().next().is_some_and(char::is_uppercase));
     let command = command.copied().collect::<Vec<_>>().join(" ");
     Some(Proc { pid, ppid, cpu, rss_kib, command, worker, zombie, cpu_cs, elapsed_s, stdin: None })
+}
+
+/// The pids of the processes of `all` that `root` picks, and of every one beneath them.
+pub fn beneath(all: &[Proc], root: impl Fn(&Proc) -> bool) -> std::collections::BTreeSet<u32> {
+    let mut pids: std::collections::BTreeSet<u32> = all.iter().filter(|p| root(p)).map(|p| p.pid).collect();
+    while let Some(p) = all.iter().find(|p| pids.contains(&p.ppid) && !pids.contains(&p.pid)) {
+        pids.insert(p.pid);
+    }
+    pids
 }
 
 /// A time as `ps` shows it, `[[dd-]hh:]mm:ss[.cc]`, in `per_s`ths of a second.

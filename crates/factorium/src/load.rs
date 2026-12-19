@@ -93,7 +93,7 @@ impl Load {
         let cpu = procs.iter().map(|p| p.cpu).sum::<f64>();
         let load = health::Load::of(cpu, procs.iter().map(|p| p.rss_kib).sum(), procs.len() as u64, self.cores);
         let live = |e: &Entry| self.alive.contains(&e.ask.pid) && e.started_at.is_none_or(|t| now - t <= hold);
-        let background = background(&self.procs, &worker.to_string(), &held)
+        let background = background(&self.procs, &tag, &held)
             .into_iter()
             .map(|p| health::Background {
                 pid: p.pid,
@@ -128,13 +128,10 @@ impl Load {
 /// process down from its session's top that is no shell is its engine
 /// (the shell that launched it is above), and each shell below it, but a
 /// harness's own ([`HARNESS_SHELLS`]), runs a command of the worker's.
-fn background<'a>(all: &'a [Proc], tag: &str, held: &BTreeSet<u32>) -> Vec<&'a Proc> {
-    let mut by_pid: std::collections::BTreeMap<u32, &Proc> =
-        all.iter().filter(|p| p.worker.as_deref() == Some(tag)).map(|p| (p.pid, p)).collect();
-    while let Some(p) = all.iter().find(|p| by_pid.contains_key(&p.ppid) && !by_pid.contains_key(&p.pid)) {
-        by_pid.insert(p.pid, p);
-    }
-    by_pid.retain(|pid, _| !held.contains(pid));
+fn background<'a>(all: &'a [Proc], tag: &Option<String>, held: &BTreeSet<u32>) -> Vec<&'a Proc> {
+    let mine = factorium_host::procs::beneath(all, |p| p.worker == *tag);
+    let by_pid: std::collections::BTreeMap<u32, &Proc> =
+        all.iter().filter(|p| mine.contains(&p.pid) && !held.contains(&p.pid)).map(|p| (p.pid, p)).collect();
     let shell = |p: &Proc| {
         let program = p.command.split_whitespace().next().unwrap_or_default();
         let name = program.rsplit('/').next().unwrap_or_default().trim_start_matches('-');

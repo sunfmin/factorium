@@ -307,6 +307,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
     // or stuck: every background process of its own gained no CPU time for the stall bound.
     if let Sight::Closed(at) = o.sight
         && !held
+        && w.status == Status::Working
     {
         let stall = s.ms(Time::StallBound);
         let stuck: Vec<String> = o.background.iter().filter(|b| b.still_ms >= stall).map(Background::line).collect();
@@ -321,17 +322,12 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
         };
         let idle_since = at.map_or(w.since, |t| t.max(w.since));
         let idle_since = freed_at.map_or(idle_since, |t| t.max(idle_since));
-        let declared = w.wait.declared();
-        if w.status == Status::Working && !stuck.is_empty() && stuck.len() == o.background.len() {
-            let mins = minutes(now - idle_since);
+        let (declared, mins) = (w.wait.declared(), minutes(now - idle_since));
+        if !stuck.is_empty() && stuck.len() == o.background.len() {
             events.extend(wait(format!(
                 "stuck: its turn closed {mins} min ago without `factorium worker done`, and nothing of it moves{stuck_text}"
             )));
-        } else if w.status == Status::Working
-            && now - idle_since > s.ms(Time::SilentBound)
-            && declared.is_none_or(|d| now > d.until)
-        {
-            let mins = minutes(now - idle_since);
+        } else if now - idle_since > s.ms(Time::SilentBound) && declared.is_none_or(|d| now > d.until) {
             let past = declared.map_or(String::new(), |d| {
                 format!(", past the {} min wait it declared for: {}", minutes(d.until - d.at), d.why)
             });
