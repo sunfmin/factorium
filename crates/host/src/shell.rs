@@ -427,8 +427,3 @@ fn drain<R: Read + Send + 'static>(stream: Option<R>) -> std::thread::JoinHandle
         text
     })
 }
-
-/// Runs a program to its end; its output, or why it failed.
-pub fn output(program: &str, args: &[&str]) -> Result<String, String> {
-    System.run(program, args).result(program, args)
-}
