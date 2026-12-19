@@ -2177,6 +2177,14 @@
       "commits_90d": 51,
       "commits_total": 51,
       "reason": "265 lines: the cut's effects behind cut_base, cut_ran, cut_found and cut_finished, with tag and install private to it; its churn is the cut's rules (a version another host tagged, a release waited for off the queue), each in its one place here, while the rules it reads are domain line.rs's. Nothing in it is shallow or repeated elsewhere."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/watch.rs",
+      "prod_lines": 399,
+      "commits_90d": 33,
+      "commits_total": 33,
+      "reason": "One cohesive aggregate (Watches, Watch, WatchEvent) behind 7 single-rule commands (StartWatch, EndWatch, LookNow, FileReport, NoteAdmission, SeeHuman, MarkDecidedRead) and 2 queries (unheard_since, unresolved), matching sibling aggregates issue.rs, heavy.rs, daemon.rs and notice.rs. Its 33 commits in 90d are new watch facts and episode/round rules landing in this one home; splitting it would spread Watch's state and invariants across files without deepening anything."
     }
   ],
   "kept_spans": [
