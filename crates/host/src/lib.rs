@@ -13,7 +13,6 @@ pub mod follow;
 pub mod git;
 pub mod launchctl;
 pub mod lightbox;
-pub mod lock;
 pub mod memguard;
 pub mod procs;
 pub mod proof;
@@ -34,7 +33,6 @@ pub use follow::{Followed, Printed};
 pub use git::{Git, Lag, NoMerge};
 pub use launchctl::Launchctl;
 pub use lightbox::Lightbox;
-pub use lock::held;
 pub use memguard::Memguard;
 pub use procs::Proc;
 pub use reading::Reading;
@@ -42,6 +40,13 @@ pub use rolesmith::Rolesmith;
 pub use scratch::{Scratch, TMPDIR};
 pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, end_left, run};
 pub use slimfit::Slimfit;
+
+/// Whether another holds an exclusive `flock` on `path`. A shared lock is tried
+/// and let go at once, never taken over a holder; a file not there is not held.
+pub fn held(path: &std::path::Path) -> bool {
+    let Ok(f) = std::fs::File::open(path) else { return false };
+    matches!(f.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
+}
 
 /// What the app asks of the machine beyond git and the shell.
 pub trait Host: Send + Sync {
