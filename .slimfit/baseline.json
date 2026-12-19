@@ -2301,6 +2301,14 @@
       "commits_90d": 68,
       "commits_total": 68,
       "reason": "The effect side of the owner's commands, as issues.rs is of the issue's: each pub fn one App method per owner CLI command (checkout add/show/edit, workers, kit, settings, resources, hold, unqueue) over the domain's commands, whose rules live in checkout.rs, kit.rs, settings.rs and line.rs. Its churn (69 commits) is new owner commands and flags landing as one method each, the hold of cuts among them; split by noun, one concept would spread over shallow files each a pass-through."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/idle.rs",
+      "prod_lines": 234,
+      "commits_90d": 55,
+      "commits_total": 55,
+      "reason": "Deep: idle work behind three calls (idle_check and idle_start from the tick, idle_now from the CLI), hiding what is due, its clone, the heavy turn that yields when the host is busy, the tasks a run prints filed into the checkout's one issue, and the record; the rules of due and overdue live in domain idle.rs. Its churn is idle work's own rules (the tasks window, overdue tasks yielding to nothing, the filing), each in its one place here; no caller reaches past the three calls."
     }
   ],
   "kept_spans": [
