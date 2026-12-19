@@ -2119,6 +2119,15 @@
       "function": "Reply::run_with_input",
       "hash": "5f07082385a46dc7",
       "reason": "The trait's default for stand-ins that never take private input: the one real Programs (System) and the scenarios' FakeHost override it, and the only caller (feishu's send) runs against one of those, so no caller reaches the default. Making the method required would put an unreached stub in each of seven test stand-ins instead; a test of it would assert only the literal None."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/heavy.rs",
+      "start": 498,
+      "end": 499,
+      "function": "App::beside (closure)",
+      "hash": "79efaeb5888ad464",
+      "reason": "App::beside puts back the picked jobs it has not looked at when ready() fails, which only a store read or write failing does (the heavy queue's state, a run noted); no tick or command can make the store fail in a test without a full scenario, and the lines only keep those jobs from being lost."
     }
   ],
   "kept_mutants": [
