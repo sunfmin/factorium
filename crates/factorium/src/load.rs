@@ -77,12 +77,12 @@ impl Load {
         host.reading()
     }
 
-    /// Takes this reading's CPU time of each process into `stills`.
+    /// Takes this reading of each process and its parent and CPU time into `stills`.
     pub(crate) fn still(&self, stills: &mut health::Stills, now: i64) {
-        stills.read(self.procs.iter().map(|p| (p.pid, p.cpu_cs)), now);
+        stills.read(self.procs.iter().map(|p| (p.pid, p.ppid, p.cpu_cs)), now);
     }
 
-    /// `worker`'s part at `now`, how long each process gained no CPU time
+    /// `worker`'s part at `now`, how long each process's tree gained no CPU time
     /// as `stills` says: an entry of its own waiting, or started
     /// within `hold` ms and alive, keeps it from being silent: one waiting
     /// for a resource is waiting, not silent.

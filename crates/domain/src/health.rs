@@ -7,7 +7,7 @@
 //! off the path; their clocks live here. The hot rule:
 //! whether one session's processes hold more of the host than their
 //! share ([`Load::over`]), and whether they sit idle ([`quiet`]). The
-//! stuck rule: an idle worker's background processes that gained no CPU
+//! stuck rule: an idle worker's background processes whose trees gained no CPU
 //! time for `stall_bound` ([`Stills`]) are named in its episode, and open
 //! one before its declared wait ends when nothing else of them moves.
 
@@ -70,7 +70,7 @@ pub struct Background {
     pub pid: u32,
     /// How long ago it started, in seconds.
     pub elapsed_s: u64,
-    /// How long it has gained no CPU time, ms ([`Stills::still_ms`]).
+    /// How long its tree has gained no CPU time, ms ([`Stills::still_ms`]).
     pub still_ms: i64,
     pub command: String,
     /// What its standard input is (`pipe`, `socket`, `file`), if read.
@@ -89,26 +89,65 @@ impl Background {
     }
 }
 
-/// Each process's CPU time as last read, and since when it has held it
-/// (ms): the clock of how long a process gained none. Kept by the daemon
-/// between ticks; one that restarts starts each clock again.
+/// Each process's tree (itself and every process beneath it) as last
+/// read, and since when it has held still (ms): the clock of how long a
+/// process's tree gained no CPU time. A tree that works through
+/// short-lived children moves though each long-lived process in it holds
+/// its own CPU time: a child that started or ended changes its members.
+/// A child that started and ended wholly between two readings is not
+/// seen (`ps` sums no reaped child's CPU time into its parent's on
+/// macOS). Kept by the daemon between ticks; one that restarts starts
+/// each clock again.
 #[derive(Clone, Debug, Default)]
-pub struct Stills(BTreeMap<u32, (u64, i64)>);
+pub struct Stills(BTreeMap<u32, (Tree, i64)>);
+
+/// What a reading saw of one process's tree: the CPU time its members
+/// used between them, and which they are (a sum of a mix of each pid, so
+/// one that starts or ends changes it).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Tree {
+    cpu: u64,
+    members: u64,
+}
+
+/// A pid spread over all 64 bits (splitmix64's finalizer), so the sum of
+/// a tree's members tells one set of pids from another.
+fn mix(pid: u32) -> u64 {
+    let mut z = u64::from(pid).wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
 
 impl Stills {
-    /// Takes in one reading at `now` of each process's pid and CPU time in
-    /// hundredths of a second; a process not in it is forgotten.
-    pub fn read(&mut self, procs: impl IntoIterator<Item = (u32, u64)>, now: i64) {
+    /// Takes in one reading at `now` of each process's pid, parent's pid
+    /// and CPU time in hundredths of a second; a process not in it is
+    /// forgotten.
+    pub fn read(&mut self, procs: impl IntoIterator<Item = (u32, u32, u64)>, now: i64) {
+        let procs: BTreeMap<u32, (u32, u64)> = procs.into_iter().map(|(pid, ppid, cpu)| (pid, (ppid, cpu))).collect();
+        let mut trees: BTreeMap<u32, Tree> = BTreeMap::new();
+        for (&pid, &(_, cpu)) in &procs {
+            // It counts in its own tree and in each of its ancestors'.
+            let mut up = Some(pid);
+            let mut seen = Vec::new();
+            while let Some(at) = up.filter(|at| !seen.contains(at)) {
+                seen.push(at);
+                let tree = trees.entry(at).or_default();
+                tree.cpu += cpu;
+                tree.members = tree.members.wrapping_add(mix(pid));
+                up = procs.get(&at).map(|(ppid, _)| *ppid).filter(|ppid| procs.contains_key(ppid));
+            }
+        }
         let was = std::mem::take(&mut self.0);
-        for (pid, cpu) in procs {
-            let since = was.get(&pid).filter(|(c, _)| *c == cpu).map_or(now, |(_, t)| *t);
-            self.0.insert(pid, (cpu, since));
+        for (pid, tree) in trees {
+            let since = was.get(&pid).filter(|(t, _)| *t == tree).map_or(now, |(_, t)| *t);
+            self.0.insert(pid, (tree, since));
         }
     }
 
-    /// How long, at `now`, process `pid`, started `elapsed_s` ago, has
-    /// gained no CPU time: never longer than it has lived, so a pid used
-    /// again starts its own clock.
+    /// How long, at `now`, the tree of process `pid`, started `elapsed_s`
+    /// ago, has gained no CPU time and kept its members: never longer than
+    /// it has lived, so a pid used again starts its own clock.
     pub fn still_ms(&self, pid: u32, elapsed_s: u64, now: i64) -> i64 {
         let since = self.0.get(&pid).map_or(now, |(_, t)| *t);
         (now - since).min(elapsed_s as i64 * 1000)
@@ -304,7 +343,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
         return events;
     }
     // Silent: its turn closed, no done and nothing holding it, past the bound;
-    // or stuck: every background process of its own gained no CPU time for the stall bound.
+    // or stuck: no background process of its own, nor any beneath one, moved for the stall bound.
     if let Sight::Closed(at) = o.sight
         && !held
         && w.status == Status::Working
