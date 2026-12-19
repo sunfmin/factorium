@@ -6,7 +6,7 @@ use factorium::{Filing, Part, Share};
 use factorium_domain::issue::{Blocker, Open, Wait};
 use serde_json::{Value, json};
 
-use crate::fixture::{World, id, refused};
+use crate::fixture::{BackendCall, World, id, refused};
 
 const WORDS: &str = "把登录页改得一眼就懂";
 
@@ -397,8 +397,22 @@ async fn a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace() {
     assert_eq!(when["line"], json!(["web#7", "web#8", "web's cut"]));
     assert_eq!((&when["pace"][0]["checkout"], &when["pace"][0]["landings"]), (&json!("web"), &json!(5)), "{when}");
 
-    // Under way, the time it has taken is taken off; past all of them, it is named.
+    // While its worker's session opens, its start not recorded yet, how long it has
+    // taken is unknown: not counted from 1970, so not stuck.
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (db, host, into) = (w.db.clone(), std::sync::Arc::downgrade(&w.host), seen.clone());
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
+        let g = crate::fixture::another(&db, &host.upgrade().unwrap(), |app| async move { app.goal_show(1).await });
+        into.lock().unwrap().push(g.unwrap().unwrap());
+    });
     w.tick().await;
+    w.host.programs.backend.off(BackendCall::Open);
+    let opening = seen.lock().unwrap().first().cloned().unwrap();
+    assert_eq!(issues(&opening["under_way"]), ["web#7"], "{opening}");
+    assert_eq!((&opening["under_way"][0]["since"], &opening["stuck"]), (&json!(null), &json!([])), "{opening}");
+    assert_eq!(minutes(&opening, "to_ms"), 40.0, "as a fresh one: {opening}");
+
+    // Under way, the time it has taken is taken off; past all of them, it is named.
     w.advance(5);
     let g = show(&w).await;
     assert_eq!(minutes(&g, "to_ms"), 35.0, "{g}");

@@ -161,7 +161,8 @@ impl App {
             Waiting::None | Waiting::Declared(_) if queued(queue) => At::Queued,
             Waiting::None | Waiting::Declared(_) => At::Working,
         };
-        Ok(Stand::UnderWay { since: wk.started.map_or(wk.since, |s| s.at), at })
+        // A worker not yet recorded started has no start to count from, not 1970.
+        Ok(Stand::UnderWay { since: wk.started.map(|s| s.at), at })
     }
 
     /// Goal `n` as it stands now, read from its issues and every one they wait for.
