@@ -11,7 +11,7 @@ the watch on nothing.
 
 ## Decision
 
-- Off the path, everything goes to the watch: `worker escalate`, a worker whose session died, never came up (five minutes after it started, a fixed bound), went silent past its bound (not while its issue waits for anything unmet, nor within a wait it declared on a long command of its own, held to two hours), or hung past it (its turn open, its processes next to idle, its screen unchanged), a hot worker, a red promotion, red idle work, a failed cut, admission held for one reason past the host's span.
+- Off the path, everything goes to the watch: `worker escalate`, a worker whose session died, never came up (five minutes after it started, a fixed bound), went silent past its bound (not while its issue waits for anything unmet, nor within a wait it declared on a long command of its own, held to two hours), or hung past it (its turn open, its processes next to idle, its screen unchanged), stuck (its turn closed and every process beneath a shell its engine started gained no CPU time for `stall_bound`, even within a declared wait; each such process named in its episode, as in a silent one, so the watch can end it), a hot worker, a red promotion, red idle work, a failed cut, admission held for one reason past the host's span.
 - A worker whose harness ran (its brief reached it, or a turn is recorded)
   and is not up five minutes after its start (a reboot left a shell) is no
   finding: nothing typed reaches it, so the daemon ends it, its worktree

@@ -2,11 +2,16 @@
 //! worker — what its session shows, what its processes hold — and one
 //! command, [`Observe`], records it and answers the verdict: wait for the
 //! watch and why, end it on a used-up account or a harness that fell, or
-//! nothing. The rules (up, fell, hot, hung, silent, quota, limit) and their
+//! nothing. The rules (up, fell, hot, hung, silent, stuck, quota, limit) and their
 //! fixed bounds are ADR 0023's,
 //! off the path; their clocks live here. The hot rule:
 //! whether one session's processes hold more of the host than their
-//! share ([`Load::over`]), and whether they sit idle ([`quiet`]).
+//! share ([`Load::over`]), and whether they sit idle ([`quiet`]). The
+//! stuck rule: an idle worker's background processes that gained no CPU
+//! time for `stall_bound` ([`Stills`]) are named in its episode, and open
+//! one before its declared wait ends when nothing else of them moves.
+
+use std::collections::BTreeMap;
 
 use factum_core::{Event, Uuid};
 use serde::{Deserialize, Serialize};
@@ -56,6 +61,70 @@ impl Load {
 /// Whether processes using `core_percent` of one core between them sit idle.
 pub fn quiet(core_percent: f64) -> bool {
     core_percent < QUIET_CPU
+}
+
+/// A process beneath a shell a worker's engine started (one of its
+/// background commands, as its turn is closed), as one reading saw it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Background {
+    pub pid: u32,
+    /// How long ago it started, in seconds.
+    pub elapsed_s: u64,
+    /// How long it has gained no CPU time, ms ([`Stills::still_ms`]).
+    pub still_ms: i64,
+    pub command: String,
+    /// What its standard input is (`pipe`, `socket`, `file`), if read.
+    pub stdin: Option<String>,
+}
+
+/// The longest command line an episode names a stuck process by.
+const COMMAND_SHOWN: usize = 200;
+
+impl Background {
+    /// The line an episode names it by: what the watch needs to `kill` it.
+    fn line(&self) -> String {
+        let mut command: String = self.command.chars().take(COMMAND_SHOWN).collect();
+        if command.len() < self.command.len() {
+            command.push('…');
+        }
+        let stdin = self.stdin.as_deref().map_or(String::new(), |k| format!(", stdin a {k}"));
+        format!("pid {} (up {}{stdin}): {command}", self.pid, age(self.elapsed_s))
+    }
+}
+
+/// `s` seconds as `1h46m`, `33m` or `45s`.
+fn age(s: u64) -> String {
+    match (s / 3600, s / 60 % 60) {
+        (0, 0) => format!("{s}s"),
+        (0, m) => format!("{m}m"),
+        (h, m) => format!("{h}h{m}m"),
+    }
+}
+
+/// Each process's CPU time as last read, and since when it has held it
+/// (ms): the clock of how long a process gained none. Kept by the daemon
+/// between ticks; one that restarts starts each clock again.
+#[derive(Clone, Debug, Default)]
+pub struct Stills(BTreeMap<u32, (u64, i64)>);
+
+impl Stills {
+    /// Takes in one reading at `now` of each process's pid and CPU time in
+    /// hundredths of a second; a process not in it is forgotten.
+    pub fn read(&mut self, procs: impl IntoIterator<Item = (u32, u64)>, now: i64) {
+        let was = std::mem::take(&mut self.0);
+        for (pid, cpu) in procs {
+            let since = was.get(&pid).filter(|(c, _)| *c == cpu).map_or(now, |(_, t)| *t);
+            self.0.insert(pid, (cpu, since));
+        }
+    }
+
+    /// How long, at `now`, process `pid`, started `elapsed_s` ago, has
+    /// gained no CPU time: never longer than it has lived, so a pid used
+    /// again starts its own clock.
+    pub fn still_ms(&self, pid: u32, elapsed_s: u64, now: i64) -> i64 {
+        let since = self.0.get(&pid).map_or(now, |(_, t)| *t);
+        (now - since).min(elapsed_s as i64 * 1000)
+    }
 }
 
 /// How long a session's harness has to come up from its start: past it, a
@@ -110,6 +179,9 @@ pub struct Observation {
     /// Its issue waits for something unmet: an open issue, a cut, a time.
     #[serde(default)]
     pub blocked: bool,
+    /// Its background processes, outside any heavy slot of its own.
+    #[serde(default)]
+    pub background: Vec<Background>,
     /// Its harness ran in its session before: its brief reached it, or its
     /// session files hold a turn. Not up now, it fell (a reboot reopened
     /// its terminal at a shell, its program exited), and nothing typed
@@ -243,14 +315,31 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
         )));
         return events;
     }
-    // Silent: its turn closed, no done and nothing holding it, past the bound.
+    // Silent: its turn closed, no done and nothing holding it, past the bound;
+    // or stuck: every background process of its own gained no CPU time for the stall bound.
     if let Sight::Closed(at) = o.sight
         && !held
     {
+        let stall = s.ms(Time::StallBound);
+        let stuck: Vec<String> = o.background.iter().filter(|b| b.still_ms >= stall).map(Background::line).collect();
+        let stuck_text = if stuck.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; its background processes that gained no CPU time for {} min: {}",
+                minutes(stall),
+                stuck.join("; ")
+            )
+        };
         let idle_since = at.map_or(w.since, |t| t.max(w.since));
         let idle_since = freed_at.map_or(idle_since, |t| t.max(idle_since));
         let declared = w.wait.declared();
-        if w.status == Status::Working
+        if w.status == Status::Working && !stuck.is_empty() && stuck.len() == o.background.len() {
+            let mins = minutes(now - idle_since);
+            events.extend(wait(format!(
+                "stuck: its turn closed {mins} min ago without `factorium worker done`, and nothing of it moves{stuck_text}"
+            )));
+        } else if w.status == Status::Working
             && now - idle_since > s.ms(Time::SilentBound)
             && declared.is_none_or(|d| now > d.until)
         {
@@ -258,7 +347,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
             let past = declared.map_or(String::new(), |d| {
                 format!(", past the {} min wait it declared for: {}", minutes(d.until - d.at), d.why)
             });
-            events.extend(wait(format!("silent for {mins} min without `factorium worker done`{past}")));
+            events.extend(wait(format!("silent for {mins} min without `factorium worker done`{past}{stuck_text}")));
         }
     }
     events

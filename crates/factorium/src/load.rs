@@ -24,13 +24,20 @@ pub(crate) struct Load {
 }
 
 /// A worker's part of a [`Load`]: what its processes outside its heavy slot
-/// hold, whether they are quiet, and whether its own heavy entry keeps it
-/// from being silent.
+/// hold, whether they are quiet, whether its own heavy entry keeps it
+/// from being silent, and its background processes.
 pub(crate) struct Share {
     pub load: health::Load,
     pub quiet: bool,
     pub heavy: bool,
+    pub background: Vec<health::Background>,
 }
+
+/// The shells a harness starts of its own, not for a command of its
+/// worker's: Claude Code runs git through `sh -c 'exec 3<&0; "$@" & …'`,
+/// one of which holds `git fsmonitor--daemon` idle for as long as the
+/// session lives.
+const HARNESS_SHELLS: [&str; 1] = ["exec 3<&0;"];
 
 impl App {
     /// The host and the heavy queue, read now.
@@ -70,17 +77,34 @@ impl Load {
         host.reading()
     }
 
-    /// `worker`'s part at `now`: an entry of its own waiting, or started
+    /// Takes this reading's CPU time of each process into `stills`.
+    pub(crate) fn still(&self, stills: &mut health::Stills, now: i64) {
+        stills.read(self.procs.iter().map(|p| (p.pid, p.cpu_cs)), now);
+    }
+
+    /// `worker`'s part at `now`, how long each process gained no CPU time
+    /// as `stills` says: an entry of its own waiting, or started
     /// within `hold` ms and alive, keeps it from being silent: one waiting
     /// for a resource is waiting, not silent.
-    pub(crate) fn worker(&self, worker: Uuid, now: i64, hold: i64) -> Share {
+    pub(crate) fn worker(&self, worker: Uuid, now: i64, hold: i64, stills: &health::Stills) -> Share {
         let mine = |e: &Entry| e.ask.asker.worker() == Some(worker);
         let (held, tag) = (self.granted(mine), Some(worker.to_string()));
         let procs: Vec<_> = self.procs.iter().filter(|p| p.worker == tag && !held.contains(&p.pid)).collect();
         let cpu = procs.iter().map(|p| p.cpu).sum::<f64>();
         let load = health::Load::of(cpu, procs.iter().map(|p| p.rss_kib).sum(), procs.len() as u64, self.cores);
         let live = |e: &Entry| self.alive.contains(&e.ask.pid) && e.started_at.is_none_or(|t| now - t <= hold);
-        Share { load, quiet: health::quiet(cpu), heavy: self.queue.entries.iter().any(|e| mine(e) && live(e)) }
+        let background = background(&self.procs, &worker.to_string(), &held)
+            .into_iter()
+            .map(|p| health::Background {
+                pid: p.pid,
+                elapsed_s: p.elapsed_s,
+                still_ms: stills.still_ms(p.pid, p.elapsed_s, now),
+                command: p.command.clone(),
+                stdin: p.stdin.clone(),
+            })
+            .collect();
+        let heavy = self.queue.entries.iter().any(|e| mine(e) && live(e));
+        Share { load, quiet: health::quiet(cpu), heavy, background }
     }
 
     /// The pid of each started entry `of` picks, and every process under it.
@@ -95,4 +119,44 @@ impl Load {
         }
         all
     }
+}
+
+/// Of the live processes of the worker `tag` names, outside `held`, those
+/// beneath a shell its engine started. Its processes are those its
+/// environment names and every one beneath them (`ps` shows no environment
+/// of a platform binary, `/bin/zsh` or `/usr/bin/python3`). The first
+/// process down from its session's top that is no shell is its engine
+/// (the shell that launched it is above), and each shell below it, but a
+/// harness's own ([`HARNESS_SHELLS`]), runs a command of the worker's.
+fn background<'a>(all: &'a [Proc], tag: &str, held: &BTreeSet<u32>) -> Vec<&'a Proc> {
+    let mut by_pid: std::collections::BTreeMap<u32, &Proc> =
+        all.iter().filter(|p| p.worker.as_deref() == Some(tag)).map(|p| (p.pid, p)).collect();
+    while let Some(p) = all.iter().find(|p| by_pid.contains_key(&p.ppid) && !by_pid.contains_key(&p.pid)) {
+        by_pid.insert(p.pid, p);
+    }
+    by_pid.retain(|pid, _| !held.contains(pid));
+    let shell = |p: &Proc| {
+        let program = p.command.split_whitespace().next().unwrap_or_default();
+        let name = program.rsplit('/').next().unwrap_or_default().trim_start_matches('-');
+        matches!(name, "sh" | "bash" | "zsh" | "dash")
+    };
+    let harness_own = |p: &Proc| HARNESS_SHELLS.iter().any(|s| p.command.contains(s));
+    by_pid
+        .values()
+        .copied()
+        .filter(|p| !p.zombie)
+        .filter(|p| {
+            // Its line up to the top, itself first.
+            let mut line = vec![*p];
+            while let Some(up) =
+                by_pid.get(&line[line.len() - 1].ppid).filter(|up| line.iter().all(|q| q.pid != up.pid))
+            {
+                line.push(up);
+            }
+            line.reverse();
+            let Some(engine) = line.iter().position(|q| !shell(q)) else { return false };
+            let below = &line[engine + 1..];
+            !below.iter().any(|q| harness_own(q)) && below.iter().any(|q| shell(q))
+        })
+        .collect()
 }

@@ -303,7 +303,12 @@ impl App {
         let workers: Vec<_> = live.iter().map(|w| w.worker).collect();
         t.live = workers.len();
         self.retry_workers(&workers).await?;
-        t.seen = self.workers_health(&workers, |w| load.worker(w, self.now(), hold), &settings).await?;
+        let stills = {
+            let mut memory = self.memory.lock().unwrap();
+            load.still(&mut memory.stills, self.now());
+            memory.stills.clone()
+        };
+        t.seen = self.workers_health(&workers, |w| load.worker(w, self.now(), hold, &stills), &settings).await?;
         steps.begin("telling workers their role changed", self.now());
         // Read again: watching ends a worker whose account is used up, and its observation
         // sets others waiting or working; the start's cap and order count the live.

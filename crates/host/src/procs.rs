@@ -21,22 +21,45 @@ pub struct Proc {
     /// It has ended and its parent has not reaped it yet (`ps` state `Z`).
     #[serde(default)]
     pub zombie: bool,
+    /// The CPU time it has used since it started, in hundredths of a second.
+    #[serde(default)]
+    pub cpu_cs: u64,
+    /// How long ago it started, in seconds.
+    #[serde(default)]
+    pub elapsed_s: u64,
+    /// What its standard input is (`pipe`, `socket`, `file`), read only for
+    /// a process a worker's environment names and those beneath it; `None`
+    /// when closed or not read.
+    #[serde(default)]
+    pub stdin: Option<String>,
 }
 
 const TAG: &str = "FACTORIUM_WORKER=";
 
-/// Every process of this user.
+/// Every process of this user; for each a worker's environment names, and
+/// each beneath one, what its standard input is. `ps -E` shows no
+/// environment of a platform binary (`/bin/zsh`, `/usr/bin/python3`,
+/// `grep`), so a worker's own commands are found by their parents.
 pub fn list() -> Vec<Proc> {
     let user = std::env::var("USER").unwrap_or_default();
     let mut ps = Command::new("ps");
-    ps.args(["-ww", "-E", "-o", "pid=,ppid=,stat=,pcpu=,rss=,command="]);
+    ps.args(["-ww", "-E", "-o", "pid=,ppid=,stat=,pcpu=,rss=,time=,etime=,command="]);
     if user.is_empty() {
         ps.arg("-ax")
     } else {
         ps.args(["-U", &user])
     };
     let Ok(out) = ps.output() else { return Vec::new() };
-    String::from_utf8_lossy(&out.stdout).lines().filter_map(parse).collect()
+    let mut procs: Vec<Proc> = String::from_utf8_lossy(&out.stdout).lines().filter_map(parse).collect();
+    let mut read: std::collections::BTreeSet<u32> =
+        procs.iter().filter(|p| p.worker.is_some()).map(|p| p.pid).collect();
+    while let Some(pid) = procs.iter().find(|p| read.contains(&p.ppid) && !read.contains(&p.pid)).map(|p| p.pid) {
+        read.insert(pid);
+    }
+    for p in procs.iter_mut().filter(|p| read.contains(&p.pid) && !p.zombie) {
+        p.stdin = stdin_of(p.pid);
+    }
+    procs
 }
 
 fn parse(line: &str) -> Option<Proc> {
@@ -46,11 +69,64 @@ fn parse(line: &str) -> Option<Proc> {
     let zombie = words.next()?.starts_with('Z');
     let cpu = words.next()?.parse().ok()?;
     let rss_kib = words.next()?.parse().ok()?;
+    let cpu_cs = clock(words.next()?, 100)?;
+    let elapsed_s = clock(words.next()?, 1)?;
     let rest: Vec<&str> = words.collect();
     let worker = rest.iter().find_map(|w| w.strip_prefix(TAG)).map(str::to_string);
     let command = rest.iter().take_while(|w| !w.contains('=') || !w.chars().next().is_some_and(char::is_uppercase));
     let command = command.copied().collect::<Vec<_>>().join(" ");
-    Some(Proc { pid, ppid, cpu, rss_kib, command, worker, zombie })
+    Some(Proc { pid, ppid, cpu, rss_kib, command, worker, zombie, cpu_cs, elapsed_s, stdin: None })
+}
+
+/// A time as `ps` shows it, `[[dd-]hh:]mm:ss[.cc]`, in `per_s`ths of a second.
+fn clock(said: &str, per_s: u64) -> Option<u64> {
+    let (days, rest) = match said.split_once('-') {
+        Some((d, rest)) => (d.parse::<u64>().ok()?, rest),
+        None => (0, said),
+    };
+    let (whole, frac) = rest.split_once('.').unwrap_or((rest, ""));
+    let s = days * 86_400 + whole.split(':').try_fold(0, |acc, part| Some(acc * 60 + part.parse::<u64>().ok()?))?;
+    let cs: u64 = frac.get(..2).unwrap_or(frac).parse().unwrap_or(0);
+    Some(s * per_s + cs * per_s / 100)
+}
+
+/// What `pid`'s descriptor 0 is: `pipe`, `socket` or `file` (a terminal among them).
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn stdin_of(pid: u32) -> Option<String> {
+    let pid = libc::c_int::try_from(pid).ok()?;
+    let mut fds = [libc::proc_fdinfo { proc_fd: 0, proc_fdtype: 0 }; 256];
+    let size = libc::c_int::try_from(size_of_val(&fds)).ok()?;
+    // SAFETY: proc_pidinfo writes at most `size` bytes into `fds`.
+    let wrote = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, fds.as_mut_ptr().cast(), size) };
+    let n = usize::try_from(wrote).ok()? / size_of::<libc::proc_fdinfo>();
+    let zero = fds.get(..n)?.iter().find(|f| f.proc_fd == 0)?;
+    Some(
+        match zero.proc_fdtype as libc::c_int {
+            libc::PROX_FDTYPE_PIPE => "pipe",
+            libc::PROX_FDTYPE_SOCKET => "socket",
+            libc::PROX_FDTYPE_VNODE => "file",
+            _ => "other",
+        }
+        .to_string(),
+    )
+}
+
+/// What `pid`'s descriptor 0 is: `pipe`, `socket` or `file` (a terminal among them).
+#[cfg(not(target_os = "macos"))]
+fn stdin_of(pid: u32) -> Option<String> {
+    let to = std::fs::read_link(format!("/proc/{pid}/fd/0")).ok()?;
+    let to = to.to_string_lossy();
+    Some(
+        if to.starts_with("pipe:") {
+            "pipe"
+        } else if to.starts_with("socket:") {
+            "socket"
+        } else {
+            "file"
+        }
+        .to_string(),
+    )
 }
 
 /// Raises this process's soft open-files limit to its hard one, capped on
