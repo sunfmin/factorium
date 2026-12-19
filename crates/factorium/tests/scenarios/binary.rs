@@ -804,6 +804,10 @@ fn the_guard_hook_refuses_a_session_a_cpu_hog_started_on_purpose() {
             assert_eq!(code, Some(0), "{role:?}: {line}: {said}");
         }
     }
+    // A file over 256 KiB is treated as a program, not a script, even if its body starts a hog.
+    let big = dir.0.join("big.sh");
+    std::fs::write(&big, format!("#!/bin/sh\nyes >/dev/null &\n# {}\n", "a".repeat(256 * 1024))).unwrap();
+    assert!(factorium::Caller::Worker(None).may_run_line(&format!("sh '{}'", big.display())).is_ok());
 }
 
 /// The guard lets a call through only when it has read it: a payload it
