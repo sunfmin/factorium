@@ -571,10 +571,10 @@ pub enum IssueCmd {
         /// The model its worker starts on, by the id its engine starts it with (`agy models`: `claude-opus-5-5-high`): stablehand's pick is asked for it (`stablehand pick --model`), tried after the order's own where the order does not list it.
         #[arg(long, value_name = "MODEL", help_heading = agent_help::FIELDS, verbatim_doc_comment)]
         model: Option<String>,
-        /// A listed issue this one is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed.
+        /// A listed issue this one is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed. Kept on the new issue as one comment, a line `distinct from <checkout>#N: <why>` for each, in the order given, by its filer (`owner` here; `worker <id>` from `worker file`, after its `filed by worker <id>, working <checkout>#N`), before any other comment: a program reading `issue show` tells these filing notes from later comments by that form.
         #[arg(long, value_name = "N: WHY", verbatim_doc_comment)]
         distinct_from: Vec<Distinct>,
-        /// Why it is apart from an issue of its checkout it waits for that no worker has started: `parallel`, `sooner` or `must` (One change, one issue, above) and a sentence, kept on the issue as a comment. The answer to `not_apart`.
+        /// Why it is apart from an issue of its checkout it waits for that no worker has started: `parallel`, `sooner` or `must` (One change, one issue, above) and a sentence, kept on the issue as a comment, `apart from what it waits for, <reason>: <sentence>`, by its filer as `--distinct-from`'s, right after them and before any other comment (from `issue block --apart`, the owner's, after the comments it has). The answer to `not_apart`.
         #[arg(long, value_name = "REASON: WHY", requires = "blocked_by", verbatim_doc_comment)]
         apart: Option<Apart>,
         /// The goal it is filed for, by its number (`goal list`): it is put in it.
