@@ -126,7 +126,8 @@ fn memory() -> (Option<u64>, Option<u64>) {
 
 #[cfg(target_os = "macos")]
 fn memory_free() -> Option<u64> {
-    crate::shell::output("sysctl", &["-n", "kern.memorystatus_level"]).ok()?.trim().parse().ok()
+    let said = crate::shell::Programs::run(&crate::shell::System, "sysctl", &["-n", "kern.memorystatus_level"]);
+    said.ok.then_some(said.out)?.trim().parse().ok()
 }
 
 #[cfg(target_os = "macos")]

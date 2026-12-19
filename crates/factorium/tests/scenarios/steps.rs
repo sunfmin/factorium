@@ -31,6 +31,11 @@ async fn a_worker_gate_waiting_behind_another_run_records_its_wait_and_its_run_a
     assert!(ms(run, "queued_ms") >= 5 * 60_000, "it waited out the other's run: {run}");
     assert_eq!(ms(run, "queued_ms"), started - asked, "{run}");
     assert_eq!(ms(run, "ran_ms"), ended - started, "its run, apart from its wait: {run}");
+    // spent's split counts the same wait as a gate's.
+    let queued = w.app.spent_of(Some("web"), Some((1, 1)), None).await.unwrap()["split"]["heavy_queued"].clone();
+    let by = queued["by"].as_object().unwrap();
+    assert_eq!(by.keys().collect::<Vec<_>>(), ["gate"], "a gate's wait: {queued}");
+    assert!(ms(&queued, "ms") >= 5 * 60_000, "spent counts the wait out of the other's run: {queued}");
 }
 
 #[tokio::test]

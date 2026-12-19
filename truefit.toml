@@ -946,7 +946,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "ae0d20ad518db430bf67261962c7cbc121088003"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -1046,7 +1046,7 @@ name = "line-cut"
 spec = "models/Line.tla"
 config = "models/LineCut.cfg"
 limit = 60
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "ae0d20ad518db430bf67261962c7cbc121088003"
 covers = [
   { action = "PromotedCut", file = "crates/domain/src/line.rs", function = "Line::apply (CutMade)" },
 ]
@@ -1088,7 +1088,7 @@ name = "line-outside"
 spec = "models/Line.tla"
 config = "models/LineOutside.cfg"
 limit = 60
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "ae0d20ad518db430bf67261962c7cbc121088003"
 covers = [
   { action = "MoveOutside", file = "crates/factorium/tests/scenarios/fixture/steps.rs", function = "World::push_by_hand" },
   { action = "PromMerge", file = "crates/factorium/src/line.rs", function = "App::prepare_promotion (Git::merge of the base)" },
@@ -1127,7 +1127,7 @@ name = "line-run"
 spec = "models/Line.tla"
 config = "models/LineRun.cfg"
 limit = 60
-commit = "c3d4b2b851d7ddf2a9e65c8a98b23b3d81768325"
+commit = "ae0d20ad518db430bf67261962c7cbc121088003"
 covers = [
   # App::still_asked keeps heavy queue positions across a fetch. It leaves
   # the line's asks (workers requesting a landing) and every other trace field unchanged.

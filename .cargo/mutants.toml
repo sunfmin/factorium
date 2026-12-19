@@ -43,8 +43,6 @@ exclude_re = [
   # mutant that keeps the binary sampling forever shows.
   'reading.rs:.*replace (read|disk|Cpu::busy) ->',
   'reading.rs:.* in disk$',
-  # Only those readings run a program to read its output this way.
-  'shell.rs:.*replace output -> ',
   # Redundant guards: an ended or landed worker's stream has ended, which
   # the engine refuses before `live` runs, and the app looks the worker up
   # before submitting, so `live`'s arms and `ending` each hold alone.

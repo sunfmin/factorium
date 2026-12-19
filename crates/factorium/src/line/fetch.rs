@@ -55,14 +55,9 @@ impl App {
         self.beside_any::<Fetching>(|f| f.checkout == name)
     }
 
-    /// A scenario can put all due fetches in the ended state before a particular tick,
-    /// without also advancing the workers, gates or idle jobs that tick will observe.
-    pub async fn fetch_before_tick(&self) -> Answer<()> {
-        self.fetch_of_before_tick(|_| true).await
-    }
-
-    /// [`Self::fetch_before_tick`] of the checkouts `pick` picks alone: a scenario sets one
-    /// checkout's fetches a tick apart from another's, as their work set them on a host.
+    /// Puts the due fetches of the checkouts `pick` picks in the ended state before a
+    /// particular tick, without also advancing the workers, gates or idle jobs that tick will
+    /// observe: a scenario sets one checkout's fetches a tick apart from another's (`|_| true`, all).
     pub async fn fetch_of_before_tick(&self, pick: impl Fn(&str) -> bool) -> Answer<()> {
         let checkouts: Vec<Checkout> = self.listed().await?.into_iter().filter(|c| pick(&c.name)).collect();
         self.start_fetches(&checkouts, &self.live_workers().await?, &[]).await?;

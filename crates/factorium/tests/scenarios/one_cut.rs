@@ -266,7 +266,7 @@ async fn a_version_whose_tag_the_other_host_took_back_is_cut_here() {
     let remote = w.dir.join("remotes/web.git");
     w.advance(1);
     // Taken back once fetched: the tick that still finds it does not push it again.
-    w.app.fetch_before_tick().await.unwrap();
+    w.app.fetch_of_before_tick(|_| true).await.unwrap();
     w.git(&remote, &["tag", "-d", "v0.1.0"]).unwrap();
     let asked = w.host.brewed().len();
     w.tick_alone().await;
