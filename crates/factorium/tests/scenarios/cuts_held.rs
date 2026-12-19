@@ -43,7 +43,15 @@ fn cut_findings(d: &Value) -> Vec<&Value> {
 async fn cuts_held_for_an_issue_a_person_moves_start_none_and_open_no_round_until_it_closes() {
     let w = World::new();
     failed_twice(&w).await;
-    assert!(w.finding("cut:web:v0.1.0").await.is_some(), "{:?}", w.findings().await);
+    // Before cuts are held, the failed cut is a finding whose fix names the hold and opens a round.
+    let found = w.finding("cut:web:v0.1.0").await.expect("a finding");
+    let fix = found["fix"].as_str().unwrap();
+    assert!(fix.contains("factorium hold web --cuts --by <issue> --why"), "{fix}");
+    w.watch_session(false);
+    w.advance(5);
+    let look = w.tick().await.watch.unwrap();
+    assert_eq!(look["round"]["episode"], "cut:web:v0.1.0", "{look}");
+
     w.app.issue_add("web", "No Developer ID on this host", "body", true, &[]).await.unwrap();
     w.app.issue_add("web", "b", "body", false, &[]).await.unwrap();
     let why = "no Developer ID certificate on this host";
@@ -61,6 +69,7 @@ async fn cuts_held_for_an_issue_a_person_moves_start_none_and_open_no_round_unti
     assert!(cut_findings(&d).is_empty(), "{d}");
 
     // Its landings and promotions go on; no cut starts, past the cut bound too, and no round opens.
+    w.advance(1);
     w.watch_session(false);
     w.tick().await;
     w.done(&worker(&w.app).await, "b", "y").await;
@@ -98,17 +107,4 @@ async fn cuts_held_for_an_issue_a_person_moves_start_none_and_open_no_round_unti
     assert!(t.lines.iter().any(|l| l["cuts_released"] == true), "{:?}", t.lines);
     assert!(t.lines.iter().any(|l| l["cut"] == "web"), "the cut starts: {:?}", t.lines);
     assert_eq!(w.doctor().await["cuts_held"], json!([]));
-}
-
-#[tokio::test]
-async fn a_failed_cut_no_one_held_is_a_finding_and_a_round_whose_fix_names_the_hold() {
-    let w = World::new();
-    failed_twice(&w).await;
-    let found = w.finding("cut:web:v0.1.0").await.expect("a finding");
-    let fix = found["fix"].as_str().unwrap();
-    assert!(fix.contains("factorium hold web --cuts --by <issue> --why"), "{fix}");
-    w.watch_session(false);
-    w.advance(5);
-    let look = w.tick().await.watch.unwrap();
-    assert_eq!(look["round"]["episode"], "cut:web:v0.1.0", "{look}");
 }
