@@ -34,13 +34,13 @@ impl App {
     pub async fn worker_pick_mutants(&self, worker: Uuid, target: Option<&str>) -> Answer {
         let (st, diff) = self.change(worker, target).await?;
         let slimfit = Slimfit(self.host.programs());
-        let Some((listed, listing)) = slimfit.listing(&st.worktree, target).map_err(fail("slimfit"))? else {
+        let Some(listed) = slimfit.listing(&st.worktree, target).map_err(fail("slimfit"))? else {
             let (answer, line) = pick::unlisted(&author(&st, worker));
             self.note(&st.checkout, st.number, Author::Factorium, &line).await?;
             return Ok(answer);
         };
         let goal = slimfit.help("picker").map_err(fail("slimfit"))?;
-        let question = pick::question(&goal, &pick::fitted(&diff, &listed), &listing);
+        let question = pick::question(&goal, &diff, &listed);
         let quote = factorium_harness::quoted;
         let full = |functions: &[String]| slimfit.functions(&st.worktree, target, functions);
         let take = |text: &str, t: &Taken| Ok(pick::answer(&pick::read(text, &listed, full)?, t, target, quote));
@@ -53,7 +53,7 @@ impl App {
     pub async fn worker_review_growth(&self, worker: Uuid) -> Answer {
         let (st, diff) = self.change(worker, None).await?;
         let goal = Slimfit(self.host.programs()).help("reviewer").map_err(fail("slimfit"))?;
-        let question = pick::review_question(&goal, &pick::fitted(&diff, &Value::Null));
+        let question = pick::review_question(&goal, &diff);
         let (serves, quote) = (format!("{}#{}", st.checkout, st.number), factorium_harness::quoted);
         self.second(&st, worker, "reviewer", &question, pick::REVIEW_FORM, |text, t| {
             Ok(pick::review_answer(&pick::read_review(text)?, &serves, t, quote))

@@ -13,7 +13,8 @@ use crate::fixture::{World, id, refused, worktree};
 
 const GOAL: &str = "You are given a change's diff and its mutants.";
 const KILLS: &str = "src/a.rs:1:9: replace == with != in a";
-const LISTING: &str = r#"{"candidates": {"rust": [{"name": "src/a.rs:1:9: replace == with != in a"}]}}"#;
+/// As the question holds a listing: compact JSON.
+const LISTING: &str = r#"{"candidates":{"rust":[{"name":"src/a.rs:1:9: replace == with != in a"}]}}"#;
 
 fn answered(text: &str) -> Asked {
     Asked { session: "s-1".into(), model: "claude-opus-5-5".into(), text: text.into(), tokens_in: 1200, tokens_out: 80 }
@@ -239,7 +240,9 @@ async fn a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_
 
         // Asked the goal, the diff and what slimfit listed.
         let (asked, _, _) = picker.asked();
-        assert!(asked.starts_with(GOAL) && asked.contains("+fn a(x: u8)") && asked.contains(listing), "{asked}");
+        assert!(asked.starts_with(GOAL) && asked.contains("+fn a(x: u8)"), "{asked}");
+        let compact = serde_json::from_str::<Value>(listing).unwrap().to_string();
+        assert!(asked.contains(&compact), "the listing, compact: {asked}");
         // The record the gate holds: a none with why, naming a picker other than the author.
         let (picker_id, author) = ("claude-code:s-1:claude-opus-5-5", format!("claude-code:{}:default", id(&wk)));
         assert_eq!((answer["picker"].as_str(), answer["author"].as_str()), (Some(picker_id), Some(author.as_str())));
@@ -710,7 +713,7 @@ async fn a_function_listing_slimfit_refuses_after_the_pick_is_refused_with_its_w
 
 #[test]
 fn a_666kb_multi_file_diff_keeps_its_candidate_file_and_stays_under_the_harness_stdin_cap() {
-    use factorium_domain::pick::{fitted, question, review_question};
+    use factorium_domain::pick::{question, review_question};
 
     let candidate_file = "Mac/Packages/OpenHarmonyKit/Sources/OpenHarmonyKit/Desktop.swift";
     let candidate_body = "+func desktopToggle(enabled: Bool) -> Bool { !enabled }\n".repeat(15);
@@ -740,8 +743,7 @@ fn a_666kb_multi_file_diff_keeps_its_candidate_file_and_stays_under_the_harness_
     let listing = listed.to_string();
     let goal = "g".repeat(6_000);
 
-    let fit = fitted(&diff, &listed);
-    let asked = question(&goal, &fit, &listing);
+    let asked = question(&goal, &diff, &listed);
     assert!(asked.len() < 180_000, "full question stays under 180 KB: {} bytes", asked.len());
     let (cands, how, diff_at) = (
         asked.find("# The candidates").unwrap(),
@@ -760,13 +762,91 @@ fn a_666kb_multi_file_diff_keeps_its_candidate_file_and_stays_under_the_harness_
         .count();
     assert!(omitted >= 20, "largest non-candidate files are listed with their byte sizes: {omitted}");
 
-    let reviewed = review_question(&goal, &fit);
+    let reviewed = review_question(&goal, &diff);
     assert!(reviewed.find("# How to answer").unwrap() < reviewed.find("# The diff").unwrap());
     assert!(reviewed.len() < 180_000, "review question stays under 180 KB: {} bytes", reviewed.len());
 
     // A candidate-bearing file that alone exceeds the budget is omitted only after non-candidate files.
     let huge_candidate = format!("diff --git a/{candidate_file} b/{candidate_file}\n{}", "+x\n".repeat(50_000));
-    let fit_huge = fitted(&huge_candidate, &listed);
+    let fit_huge = question(&goal, &huge_candidate, &listed);
     assert!(fit_huge.contains(&format!("diff --git a/{candidate_file} b/{candidate_file}\n(left out for its size: ")));
     assert!(fit_huge.len() < 180_000);
+}
+
+/// A promotion's listing, grouped per function, was 264 KB
+/// as slimfit printed it, and with its 96 KB diff the question passed what
+/// agy and grok read, both cut inside the listing. The listing goes in
+/// compact, whole, and the diff gets what room is left.
+#[test]
+fn a_listing_of_a_thousand_functions_and_its_diff_fit_one_question_the_listing_whole() {
+    use factorium_domain::pick::question;
+
+    let removed: Vec<usize> = (0..11).collect();
+    let functions: Vec<Value> = (0..1086)
+        .map(|n| json!({ "file": format!("crates/f/src/m{:02}.rs", n % 40), "function": format!("fn_{n}"), "mutants": 4, "removed": removed }))
+        .collect();
+    let tests: Vec<String> = (0..11).map(|n| format!("crates/f/tests/t.rs:{n}: a_removed_test_{n}")).collect();
+    let listed =
+        json!({ "candidates": { "rust": [] }, "functions": { "rust": functions }, "removed_tests": { "rust": tests } });
+    let pretty = serde_json::to_string_pretty(&listed).unwrap();
+    assert!(pretty.len() > 200_000, "as slimfit prints it: {}", pretty.len());
+    let diff: String = (0..40)
+        .map(|n| format!("diff --git a/crates/f/src/m{n:02}.rs b/crates/f/src/m{n:02}.rs\n{}", "+x\n".repeat(800)))
+        .collect();
+    assert!(diff.len() > 96_000);
+
+    let asked = question(&"g".repeat(6_000), &diff, &listed);
+    assert!(asked.len() < 180_000, "{} bytes", asked.len());
+    assert!(asked.contains(&listed.to_string()), "the listing whole");
+    assert!(asked.contains("a_removed_test_10") && asked.contains("# How to answer"), "its tail and the form");
+    assert!(asked.contains("+x\n") && asked.contains("(left out for its size: "), "as much diff as fits");
+}
+
+/// One name slimfit does not list costs a pick list only
+/// that name; the listed picks are kept, and the answer and the issue's
+/// line name the one dropped.
+#[tokio::test]
+async fn a_picker_answering_four_listed_names_and_one_unlisted_gets_the_four_kept() {
+    let listed: Vec<String> = (1..=4).map(|n| format!("src/a.rs:{n}:9: replace == with != in a")).collect();
+    let unlisted = "crates/f/src/notices.rs:418:70: replace >= with > in follow_answers";
+    let names: Vec<&str> = listed.iter().map(String::as_str).chain([unlisted]).collect();
+    let picks: Vec<Value> = names.iter().map(|n| json!({ "name": n, "why": "w" })).collect();
+    let (w, wk, _) = changed(None, "", &json!({ "picks": picks }).to_string()).await;
+    let candidates: Vec<Value> = listed.iter().map(|n| json!({ "name": n })).collect();
+    w.slimfit(GOAL, &json!({ "candidates": { "rust": candidates } }).to_string());
+
+    let answer = w.app.worker_pick_mutants(id(&wk), None).await.unwrap();
+    let kept_picks: Vec<Value> = listed.iter().map(|n| json!({ "name": n, "why": "w" })).collect();
+    assert_eq!(answer["picks"], json!(kept_picks), "{answer}");
+    assert_eq!(answer["unlisted"], json!([unlisted]), "{answer}");
+    assert_eq!(answer["asked_again"], false, "taken at the first ask: {answer}");
+    let next = answer["next"].as_str().unwrap();
+    assert!(!next.contains(unlisted), "{next}");
+    slimfit_takes(next);
+    let kept = kept(&w).await;
+    let text = kept[0]["text"].as_str().unwrap();
+    assert!(text.contains(&format!("4 picked, 1 slimfit does not list dropped: {unlisted}")), "{text}");
+}
+
+/// A picker whose input reached it cut says so in its none;
+/// that none judges no candidate, so it is not taken: asked again, then the
+/// next harness asked, never recorded as none.
+#[tokio::test]
+async fn a_picker_answering_none_because_its_input_was_missing_is_not_recorded_as_none() {
+    let missing = format!(
+        r#"{{"none": "Input was truncated before the diff, removed_tests, and remaining candidate names", "likeliest": "{KILLS}"}}"#
+    );
+    let (w, wk, agy) = beside(Harness::Agy, "gemini-4-neon-high", "", &missing, PICKS).await;
+    let answer = w.app.worker_pick_mutants(id(&wk), None).await.unwrap();
+
+    assert!(answer.get("none").is_none(), "{answer}");
+    assert_eq!(answer["picker"], "claude-code:s-1:claude-opus-5-5", "{answer}");
+    let why = answer["fell_back"][0]["why"].as_str().unwrap();
+    assert!(why.starts_with("the picker answered none because its input was missing"), "{why}");
+    // Asked again first, in the same session, as for no JSON.
+    assert!(
+        agy.asked_again().0.starts_with("Your answer was not taken: the picker answered none because"),
+        "{:?}",
+        agy.asked_again()
+    );
 }

@@ -63,7 +63,7 @@ pub fn call(side: &Side, step: &Value, args: &[String]) -> Value {
             let slimfit = Slimfit(programs);
             match method {
                 "help" => made(slimfit.help(arg(0)).map(|goal| !goal.trim().is_empty())),
-                "listing" => made(slimfit.listing(arg(0), optional(1)).map(|v| v.map(|(l, _)| json!(pick::names(&l))))),
+                "listing" => made(slimfit.listing(arg(0), optional(1)).map(|v| v.map(|l| json!(pick::names(&l))))),
                 "functions" => {
                     made(slimfit.functions(arg(0), step["target"].as_str(), &args[1..]).map(|v| json!(pick::names(&v))))
                 }
