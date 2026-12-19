@@ -2137,6 +2137,15 @@
       "function": "App::beside (closure)",
       "hash": "79efaeb5888ad464",
       "reason": "App::beside puts back the picked jobs left when collect_turn() fails, which only a store write ending the entry, or the steps' thread panicking, does; no tick or command can force either in a fast test, and the lines only keep those jobs from being lost."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/kept.rs",
+      "start": 254,
+      "end": 255,
+      "function": "App::unworked (closure)",
+      "hash": "daf5c397e7b79859",
+      "reason": "A race guard: abandon refuses while a worker not ended works in the worktree, which only a worker recorded started there while the abandon runs makes true. Its callers already pass over such a worktree (orphaned) or refuse while a worker is on the issue (claimed), so no single command reaches it; the truefit worktrees model checks the step (InUse in the abandon's steps, ddbedb39)."
     }
   ],
   "kept_mutants": [
