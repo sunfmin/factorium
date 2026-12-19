@@ -857,14 +857,16 @@ pub enum WorkerCmd {
         #[command(flatten)]
         share: Box<ShareArgs>,
     },
-    /// Has a second agent, a fresh session factorium starts, pick your change's mutants from slimfit's candidates, given slimfit's goal (`slimfit help picker`) and your diff (past 120000 bytes, its largest files are only named, those with candidates last). Answers the picks, or why none, by whom, and the commands that run and record them.
+    /// Has a second agent, a fresh session factorium starts, pick your change's mutants from slimfit's candidates, given slimfit's goal (`slimfit help picker`), slimfit's listing in compact JSON, and your diff (past 120000 bytes, or past what room a 170000-byte question leaves beside the rest, its largest files are only named, those with candidates last). Answers the picks, or why none, by whom, and the commands that run and record them.
+    ///
+    /// A pick of a name slimfit does not list is dropped, and the listed picks kept: the answer's `unlisted` names those dropped, and so does the issue's line. A pick list of none listed is not taken. Neither is a none whose why says the picker's input was missing (truncated, cut off, not provided…): it judged no candidate. An answer not taken is asked once more of the same session, then of the next harness, as an answer of no JSON is.
     #[command(verbatim_doc_comment)]
     PickMutants {
         /// Takes the change against this ref, as `slimfit check --target` does: everything your HEAD adds since its merge base with it, its diff and its candidates; the commands answered take it too. A promotion's mutants issue names it: the range's base.
         #[arg(long, value_name = "REF", verbatim_doc_comment)]
         target: Option<String>,
     },
-    /// Has a second agent, a fresh session factorium starts, judge whether your change could be smaller, given slimfit's goal (`slimfit help reviewer`) and your diff (past 120000 bytes, its largest files are only named). Answers its verdict (`as_is` with why, or `cut`), by whom, and the command that writes the growth record.
+    /// Has a second agent, a fresh session factorium starts, judge whether your change could be smaller, given slimfit's goal (`slimfit help reviewer`) and your diff (past 120000 bytes, or past what room a 170000-byte question leaves, its largest files are only named). Answers its verdict (`as_is` with why, or `cut`), by whom, and the command that writes the growth record.
     #[command(verbatim_doc_comment)]
     ReviewGrowth,
     /// Runs a heavy command once the machine has room, after those queued before it, at a gate's priority. Answers `ok`, `code`, `took_ms`, `tail` and `load`, and exits with its exit code, but 1 when `ok` is false and its code is 0 or none: read `ok`, it alone says the command ran to its end and passed. The command's `TMPDIR` is its own, removed once it ends, so a lock a tool keeps there (SwiftPM's) holds off no other run: a path two runs may build in needs a lock of its own ([`factorium help factorium-toml`](help:factorium-toml)).

@@ -1547,7 +1547,7 @@ check = ["test a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_r
 [[promise]]
 name = "never-a-pick-without-picker"
 says = "when none is left the worker gets the last refusal, never a pick"
-source = "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:16"
+source = "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:19"
 check = ["test a_review_no_reviewer_answers_as_asked_is_refused_and_nothing_is_kept, a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_refused_and_nothing_is_kept"]
 
 [[promise]]
@@ -2163,9 +2163,9 @@ check = ["test a_worker_reads_the_settings_and_sets_none"]
 
 [[promise]]
 name = "none-only-with-a-listed-likeliest"
-says = "A picker that answers none names the listed candidate likeliest to survive: one that never saw the candidates cannot, so its none is not taken."
+says = "A picker that answers none names the listed candidate likeliest to survive: one that never saw the candidates cannot, so its none is not taken, nor one whose why says its input was missing."
 source = "docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md:15"
-check = ["test a_picker_that_says_none_is_worth_one_answers_the_record_of_that, a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_refused_and_nothing_is_kept"]
+check = ["test a_picker_that_says_none_is_worth_one_answers_the_record_of_that, a_picker_that_fails_passes_its_bound_or_answers_off_the_form_is_refused_and_nothing_is_kept, a_picker_answering_none_because_its_input_was_missing_is_not_recorded_as_none"]
 
 [[promise]]
 name = "outside-base-merged-gated-promoted"

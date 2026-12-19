@@ -19,13 +19,11 @@ impl Slimfit<'_> {
         self.output(&["help", topic])
     }
 
-    /// What a picker judges, parsed for checking its answer and verbatim for the question.
-    pub fn listing(&self, repo: &str, target: Option<&str>) -> Result<Option<(Value, String)>, String> {
+    /// What a picker judges: slimfit's listing of the change's candidates.
+    pub fn listing(&self, repo: &str, target: Option<&str>) -> Result<Option<Value>, String> {
         let args = check(repo, target);
         let said = self.0.run("slimfit", &args);
-        let listed = pick::listing(said.ok, &said.out)
-            .map_err(|e| format!("slimfit {}: {e} {}", args.join(" "), said.err.trim()))?;
-        Ok(listed.map(|v| (v, said.out)))
+        pick::listing(said.ok, &said.out).map_err(|e| format!("slimfit {}: {e} {}", args.join(" "), said.err.trim()))
     }
 
     /// The full candidates of functions named in a grouped listing.

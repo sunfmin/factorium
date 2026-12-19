@@ -1,7 +1,7 @@
 //! A worker's mutants, picked by a second agent: the one question it is
 //! asked — slimfit's goal for the picker, the change's diff and its
-//! candidates, as slimfit and git gave them (a diff too large, cut to fit)
-//! — and what its answer must be to be taken: picks by the exact names
+//! candidates, as slimfit and git gave them (the candidates compact, a diff
+//! too large cut to fit) — and what its answer must be to be taken: picks by the exact names
 //! listed, each with one line of why, or one line of why none is worth one
 //! and the listed name likeliest to survive. The rules of picking are slimfit's
 //! (`slimfit help picker`), not restated here.
@@ -12,16 +12,22 @@ use serde_json::{Value, json};
 /// At most this many picks: slimfit runs no more of one change.
 pub const MOST: usize = 5;
 
-/// The most bytes of a diff a question holds: with slimfit's goal (~6 KB) and
-/// a typical candidates listing, well under the ~190 KB stdin cap observed on
-/// agy (docs/adr/0033-a-change-s-second-agent-is-a-fresh-headless-session.md).
+/// The most bytes of a diff a question holds.
 const DIFF_MOST: usize = 120_000;
+
+/// The most bytes of a whole question, its diff fitted to what room the rest
+/// leaves: under the ~190 KB stdin cap observed on agy, which cut 79639 bytes
+/// off a ~270 KB question; a 367 KB one, its listing 264 KB (`slimfit check
+/// --mutants --target 488e653e3b` at 78f86356ed: 1086 functions), reached
+/// agy and grok cut inside the listing.
+const QUESTION_MOST: usize = 170_000;
 
 /// What the picker answered, as taken.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Picked {
-    /// Each pick's name, as listed, and why.
-    Picks(Vec<(String, String)>),
+    /// Each pick's name, as listed, and why; and the names picked that
+    /// slimfit does not list, dropped.
+    Picks { picks: Vec<(String, String)>, unlisted: Vec<String> },
     /// Why no mutant of the change is worth running.
     None(String),
 }
@@ -42,19 +48,24 @@ struct Pick {
 }
 
 /// The question the picker is asked: `goal` (slimfit's picker topic),
-/// slimfit's `listing` (`check --mutants`), the one form its answer takes,
-/// then the change's `diff`, as [`fitted`], last so tail truncation never
-/// hides the candidates or answer form.
-pub fn question(goal: &str, diff: &str, listing: &str) -> String {
-    let how = how(&form());
-    format!("{goal}\n\n# The candidates\n\n```json\n{listing}\n```\n\n{how}\n# The diff\n\n```diff\n{diff}\n```\n")
+/// slimfit's `listing` (`check --mutants`) in compact JSON, the one form its
+/// answer takes, then the change's `diff`, as [`fitted`], last so tail
+/// truncation never hides the candidates or answer form.
+pub fn question(goal: &str, diff: &str, listing: &Value) -> String {
+    let (how, compact) = (how(&form()), listing.to_string());
+    let ask = |diff: &str| {
+        format!("{goal}\n\n# The candidates\n\n```json\n{compact}\n```\n\n{how}\n# The diff\n\n```diff\n{diff}\n```\n")
+    };
+    ask(&fitted(diff, listing, ask("").len()))
 }
 
-/// The change's `diff` as a question holds it: whole up to [`DIFF_MOST`]
-/// bytes; past it, the largest files' diffs left out until it fits, those of
-/// files slimfit's `listing` has candidates in last, each still named with
-/// its size.
-pub fn fitted(diff: &str, listing: &Value) -> String {
+/// The change's `diff` as a question holds it beside `rest` bytes of the
+/// rest: whole up to [`DIFF_MOST`] bytes and the room [`QUESTION_MOST`]
+/// leaves; past it, the largest files' diffs left out until it fits, those
+/// of files slimfit's `listing` has candidates in last, each still named
+/// with its size.
+fn fitted(diff: &str, listing: &Value, rest: usize) -> String {
+    let most = DIFF_MOST.min(QUESTION_MOST.saturating_sub(rest));
     // Only a file's header starts a line so: a line of its contents starts with ` `, `+`, `-` or `\`.
     let starts = diff.match_indices("diff --git ").map(|(at, _)| at);
     let mut starts: Vec<usize> = starts.filter(|at| *at == 0 || diff[..*at].ends_with('\n')).collect();
@@ -73,7 +84,7 @@ pub fn fitted(diff: &str, listing: &Value) -> String {
     });
     let mut size = diff.len();
     for i in order {
-        if size <= DIFF_MOST {
+        if size <= most {
             break;
         }
         let was = files[i].len();
@@ -167,12 +178,28 @@ fn object<T: serde::de::DeserializeOwned>(text: &str, role: &str) -> Result<T, S
     serde_json::from_str(object).map_err(|e| format!("the {role}'s answer is not as asked ({e})"))
 }
 
+/// What a picker's why none says when its question reached it cut, so its
+/// none judges nothing (agy's, on a 367 KB question: "Input was truncated
+/// before the diff"), lower case.
+const MISSING: [&str; 9] = [
+    "truncated",
+    "cut off",
+    "not provided",
+    "not given",
+    "not included",
+    "never saw",
+    "input was",
+    "was missing",
+    "were missing",
+];
+
 /// The picker's answer `text` taken against slimfit's `listing`: its one
-/// JSON object (fenced or not), picks of listed names only, each why one
-/// line, or why none, which names a listed candidate when there is one: a
-/// picker whose question was cut before the candidates can name none, and
-/// its none is no judgement of them; or why it is not taken, in one line,
-/// without the text. A grouped
+/// JSON object (fenced or not), picks of which those of names slimfit does
+/// not list are dropped and named, at least one listed, each why one line;
+/// or why none, which names a listed candidate when there is one and does
+/// not say its input was missing ([`MISSING`]): a picker whose question was
+/// cut before the candidates can name none, and its none is no judgement of
+/// them; or why it is not taken, in one line, without the text. A grouped
 /// listing (`functions`) spells out only some of its candidates: a pick it
 /// does not is taken when slimfit lists it in full, as `full` answers the
 /// `--function` listing of the functions named (`<file>: <function>`).
@@ -188,22 +215,28 @@ pub fn read(text: &str, listing: &Value, full: impl Fn(&[String]) -> Result<Valu
         listed.extend(names(&full(&within)?).into_iter().map(String::from));
     }
     match (said.picks.is_empty(), said.none) {
+        (true, Some(why)) if one_line(&why) && MISSING.iter().any(|m| why.to_lowercase().contains(m)) => {
+            Err(format!("the picker answered none because its input was missing: {}", why.trim()))
+        }
         (true, Some(why)) if one_line(&why) => match bare || said.likeliest.is_some_and(|l| listed.contains(&l)) {
             true => Ok(Picked::None(why.trim().into())),
             false => Err("the picker answered none, and no candidate slimfit lists as its `likeliest`".into()),
         },
         (false, None) if said.picks.len() <= MOST => {
+            let (said, unlisted): (Vec<Pick>, Vec<Pick>) =
+                said.picks.into_iter().partition(|p| listed.contains(&p.name));
+            let unlisted: Vec<String> = unlisted.into_iter().map(|p| p.name).collect();
+            if said.is_empty() {
+                return Err(format!("the picker picked only names slimfit does not list: `{}`", unlisted.join("`, `")));
+            }
             let mut picks = Vec::new();
-            for p in said.picks {
-                if !listed.contains(&p.name) {
-                    return Err(format!("the picker picked `{}`, which slimfit does not list", p.name));
-                }
+            for p in said {
                 if !one_line(&p.why) {
                     return Err(format!("the picker gave `{}` no one line of why", p.name));
                 }
                 picks.push((p.name, p.why.trim().to_string()));
             }
-            Ok(Picked::Picks(picks))
+            Ok(Picked::Picks { picks, unlisted })
         }
         _ => Err(format!("the picker answered neither 1 to {MOST} picks nor one line of why none")),
     }
@@ -295,7 +328,7 @@ pub fn answer(picked: &Picked, t: &Taken, target: Option<&str>, quote: fn(&str) 
     let ratchet = format!("{exclusive} ratchet{on}");
     let mut said = t.said("picker");
     let what = match picked {
-        Picked::Picks(picks) => {
+        Picked::Picks { picks, unlisted } => {
             let names: Vec<String> = picks.iter().map(|(n, _)| quote(n)).collect();
             let whys: Vec<String> = picks.iter().map(|(_, w)| quote(w)).collect();
             let (names, whys) = (names.join(" "), whys.join(" "));
@@ -309,7 +342,18 @@ pub fn answer(picked: &Picked, t: &Taken, target: Option<&str>, quote: fn(&str) 
                  then {record}; {ratchet}; commit .slimfit/ with the change"
             )
             .into();
-            format!("{} picked", picks.len())
+            match unlisted.as_slice() {
+                [] => format!("{} picked", picks.len()),
+                _ => {
+                    said["unlisted"] = unlisted.as_slice().into();
+                    format!(
+                        "{} picked, {} slimfit does not list dropped: {}",
+                        picks.len(),
+                        unlisted.len(),
+                        unlisted.join(", ")
+                    )
+                }
+            }
         }
         Picked::None(why) => {
             said["none"] = why.as_str().into();
@@ -344,7 +388,8 @@ pub const REVIEW_FORM: &str = "{\"as_is\": \"<one line of why the change cannot 
 /// The question the growth reviewer is asked: `goal` (`slimfit help reviewer`),
 /// the one form its answer takes, then the change's `diff`, as [`fitted`].
 pub fn review_question(goal: &str, diff: &str) -> String {
-    format!("{goal}\n\n{}\n# The diff\n\n```diff\n{diff}\n```\n", how(REVIEW_FORM))
+    let ask = |diff: &str| format!("{goal}\n\n{}\n# The diff\n\n```diff\n{diff}\n```\n", how(REVIEW_FORM));
+    ask(&fitted(diff, &Value::Null, ask("").len()))
 }
 
 /// The growth reviewer's answer `text`: its one JSON object (fenced or not),

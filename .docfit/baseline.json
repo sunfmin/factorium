@@ -63,7 +63,7 @@
     "local_refs": 8
   },
   "crates/factorium/tests/scenarios/fixture/fakes.rs": {
-    "local_refs": 2
+    "local_refs": 1
   },
   "crates/factorium/tests/scenarios/fixture/heavy.rs": {
     "local_refs": 2
@@ -192,7 +192,7 @@
     "local_refs": 2
   },
   "crates/host/tests/brew.rs": {
-    "local_refs": 2
+    "local_refs": 1
   },
   "crates/host/tests/clock.rs": {
     "local_refs": 1
