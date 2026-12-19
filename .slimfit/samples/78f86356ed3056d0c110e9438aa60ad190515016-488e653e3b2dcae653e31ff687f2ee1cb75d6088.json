@@ -1,0 +1,49 @@
+{
+  "tip": "78f86356ed3056d0c110e9438aa60ad190515016",
+  "from": "488e653e3b2dcae653e31ff687f2ee1cb75d6088",
+  "pool": 173,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/shell.rs:184:94: replace && with || in hog",
+        "outcome": "killed",
+        "at": "14:94"
+      },
+      {
+        "name": "crates/factorium/src/notices.rs:308:9: replace App::notices_view -> Value with Default::default()",
+        "outcome": "killed",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/session/shell.rs:196:67: replace && with || in script",
+        "outcome": "survived",
+        "at": "2:67"
+      },
+      {
+        "name": "crates/factorium/src/session/mod.rs:307:9: replace App::close_watch_session -> Answer<Option<String>> with Answer::from_iter([Some(\"xyzzy\".into())])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:172:9: replace Caller::may_run_line -> Answer<()> with Answer::new(())",
+        "outcome": "unviable",
+        "at": "5:9"
+      },
+      {
+        "name": "crates/factorium/src/line.rs:226:9: replace App::promote_gated -> Answer<Stage> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/shell.rs:185:58: replace > with == in hog",
+        "outcome": "killed",
+        "at": "15:58"
+      },
+      {
+        "name": "crates/host/src/git.rs:481:9: replace Git::all_worktrees -> Result<Vec<(PathBuf, Option<String>)>, String> with Ok(vec![(Default::default(), Some(String::new()))])",
+        "outcome": "killed",
+        "at": "2:9"
+      }
+    ]
+  }
+}
