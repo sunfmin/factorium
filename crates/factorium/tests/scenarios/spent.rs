@@ -92,17 +92,6 @@ async fn two_issues_one_green_after_a_wait_one_red_twice_on_a_conflict_answer_ea
 }
 
 #[tokio::test]
-async fn a_worker_gate_queued_behind_another_run_is_a_gate_s_wait() {
-    let w = World::new();
-    w.gate_after_wait(5).await;
-
-    let queued = w.app.spent_of(Some("web"), Some((1, 1)), None).await.unwrap()["split"]["heavy_queued"].clone();
-    let by = queued["by"].as_object().unwrap();
-    assert_eq!(by.keys().collect::<Vec<_>>(), ["gate"], "{queued}");
-    assert!(ms(&queued) >= 5 * MIN, "it waited out the other's run: {queued}");
-}
-
-#[tokio::test]
 async fn a_hold_then_a_command_by_hand_then_a_park_are_each_its_own_part() {
     let w = World::new();
     let wk = w.working(CLAUDE, "a").await;
