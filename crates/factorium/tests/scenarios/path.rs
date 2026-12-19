@@ -92,7 +92,7 @@ async fn done_takes_only_committed_work_of_its_own() {
 
 /// A change slimfit says owes a growth record is refused at done, with
 /// slimfit's own answer, before a landing's gate runs to find it
-/// (factorium#1014); with its record, or in a checkout without slimfit, it lands.
+/// (two landings red on that alone, 2026-12-20); with its record, or in a checkout without slimfit, it lands.
 #[tokio::test]
 async fn done_refuses_a_change_slimfit_says_owes_a_growth_record() {
     let w = World::new();

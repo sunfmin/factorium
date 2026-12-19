@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use factorium_domain::declared::Gating;
-use factorium_domain::pick;
 use factorium_domain::issue::{Author, IssueRef, Open, Wait};
+use factorium_domain::pick;
 use factorium_domain::worker::{self as w, Started, Status, Workers};
 use factorium_host::Slimfit;
 use factum::{Command, Uuid};
