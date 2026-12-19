@@ -1,0 +1,28 @@
+{
+  "tree": "79c84814be14cf8256c666381b46c70065649993+d1fba762150c532c",
+  "picker": "codex:01a290a1-8e26-7a20-abd0-19c65f53e37d:default",
+  "author": "claude-code:a9e589e9-95d5-56a4-a470-0414ffc55824:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/work.rs:153:12: delete ! in App::growth_owed",
+        "why": "Checks that the presence of slimfit.toml controls whether the growth check runs.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/pick.rs:436:23: replace != with == in growth_unrecorded",
+        "why": "Checks that only an explicit owed=true triggers refusal, including when older slimfit answers omit owed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/slimfit.rs:40:9: replace Slimfit<'_>::growth -> Result<Value, String> with Ok(Default::default())",
+        "why": "Checks that the host propagates slimfit's actual answer and command failures instead of silently allowing a landing.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 38
+}

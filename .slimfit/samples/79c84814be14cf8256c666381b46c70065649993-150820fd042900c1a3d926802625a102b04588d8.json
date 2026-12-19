@@ -1,0 +1,59 @@
+{
+  "tip": "79c84814be14cf8256c666381b46c70065649993",
+  "from": "150820fd042900c1a3d926802625a102b04588d8",
+  "pool": 14,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/work.rs:153:9: replace App::growth_owed -> Answer<Option<String>> with Answer::from_iter([Some(String::new())])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:153:9: replace App::growth_owed -> Answer<Option<String>> with Answer::new(Some(String::new()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:153:9: replace App::growth_owed -> Answer<Option<String>> with Answer::from(Some(\"xyzzy\".into()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:153:9: replace App::growth_owed -> Answer<Option<String>> with Answer::from(Some(String::new()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/pick.rs:436:5: replace growth_unrecorded -> Option<String> with Some(String::new())",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:153:9: replace App::growth_owed -> Answer<Option<String>> with Answer::from_iter([Some(\"xyzzy\".into())])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:153:9: replace App::growth_owed -> Answer<Option<String>> with Answer::new(None)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/pick.rs:436:5: replace growth_unrecorded -> Option<String> with None",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:153:9: replace App::growth_owed -> Answer<Option<String>> with Answer::from_iter([None])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/work.rs:101:9: replace App::worker_done -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      }
+    ]
+  }
+}

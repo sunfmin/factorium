@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 29812,
-      "test_lines": 33736,
-      "tests": 1053,
+      "prod_lines": 29850,
+      "test_lines": 33787,
+      "tests": 1054,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18699,
+      "covered_lines": 18734,
       "uncovered_lines": 107
     }
   },
@@ -1460,12 +1460,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_owner::goal::a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace",
-      "hash": "c66e767ff5e207d4",
-      "reason": "a goal's time needs five landings for a pace; the two-checkout goal asserts too few landings to give one, a conflicting setup"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_owner::goal::a_goal_s_card_names_an_issue_waiting_for_the_owner_and_two_waiting_for_each_other",
       "hash": "8fb774cc9f1679d2",
       "reason": "the card for an owner's wait and a circle of two: the other's issues form another graph, and one goal's card would mix both"
@@ -2305,8 +2299,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 303,
-      "test_seconds": 770.865
+      "uncovered_lines": 302,
+      "test_seconds": 789.981
     }
   }
 }
