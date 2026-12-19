@@ -2110,6 +2110,15 @@
       "function": "App::fetch_lines (closure)",
       "hash": "e11345bf66838768",
       "reason": "A fetch's task answers a join error only when the thread running git fetch panicked: a fetch that fails is an ordinary Fetched with its error. No tick or command can force that panic; the lines keep it a failed fetch so the checkout's line goes on."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/host/src/shell.rs",
+      "start": 275,
+      "end": 277,
+      "function": "Reply::run_with_input",
+      "hash": "5f07082385a46dc7",
+      "reason": "The trait's default for stand-ins that never take private input: the one real Programs (System) and the scenarios' FakeHost override it, and the only caller (feishu's send) runs against one of those, so no caller reaches the default. Making the method required would put an unreached stub in each of seven test stand-ins instead; a test of it would assert only the literal None."
     }
   ],
   "kept_mutants": [
