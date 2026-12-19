@@ -182,7 +182,7 @@ impl App {
             return Ok(one);
         }
         if read {
-            self.submit::<watch::MarkDecidedRead>(watch::ReadDecided {}).await?;
+            self.submit::<watch::MarkDecidedRead>(()).await?;
             let w = self.state::<watch::Watches>(watch::watch_id()).await?;
             return Ok(json!({ "read_until": w.decided_read, "utc": when::utc(w.decided_read) }));
         }

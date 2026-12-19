@@ -377,18 +377,12 @@ command!(StartWatch, "watch.start", Watches, Started, |_p| watch_id(), |s, p, no
     Ok(vec![WatchEvent::WatchStarted(Started { at: now.0, ..p.clone() })])
 });
 
-/// How closing the watch's session's terminal went.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Ended {
-    /// Why its terminal is not closed; `None`: the backend no longer lists it.
-    pub failed: Option<String>,
-}
-
 // The watch's session was closed: the next look starts a fresh one.
-command!(EndWatch, "watch.end", Watches, Ended, |_p| watch_id(), |s, p, _now| {
+// Params: why its terminal is not closed; `None`: the backend no longer lists it.
+command!(EndWatch, "watch.end", Watches, Option<String>, |_p| watch_id(), |s, p, _now| {
     let Some(terminal) = &s.terminal else { return Ok(Vec::new()) };
     let mut events = vec![WatchEvent::WatchEnded];
-    if let Some(why) = &p.failed {
+    if let Some(why) = p {
         events.push(WatchEvent::WatchCloseFailed { terminal: terminal.clone(), why: why.clone() });
     }
     Ok(events)
@@ -516,15 +510,9 @@ command!(FileReport, "watch.report", Watches, Filed, |_p| watch_id(), |s, p, now
     })])
 });
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Held {
-    /// What holds the start; `None`: nothing does.
-    pub why: Option<crate::start::Reason>,
-}
-
-// Admission's state: held for one kind of reason stays held since it began.
-command!(NoteAdmission, "watch.admission", Watches, Held, |_p| watch_id(), |s, p, now| {
-    Ok(match (&p.why, &s.held) {
+// Admission's state: held for one kind of reason stays held since it began; `None`: nothing holds it.
+command!(NoteAdmission, "watch.admission", Watches, Option<crate::start::Reason>, |_p| watch_id(), |s, p, now| {
+    Ok(match (p, &s.held) {
         (Some(w), Some(_)) if Some(w.kind) == s.held_kind => Vec::new(),
         (Some(w), _) => vec![WatchEvent::AdmissionHeld { why: w.why.clone(), at: now.0, kind: Some(w.kind) }],
         (None, Some(_)) => vec![WatchEvent::AdmissionOpen],
@@ -532,19 +520,11 @@ command!(NoteAdmission, "watch.admission", Watches, Held, |_p| watch_id(), |s, p
     })
 });
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Seen {
-    pub round: u64,
-}
-
-command!(SeeHuman, "watch.seen", Watches, Seen, |_p| watch_id(), |s, p, now| {
-    crate::only(p.round > s.seen, WatchEvent::HumanSeen { round: p.round })
+command!(SeeHuman, "watch.seen", Watches, u64, |_p| watch_id(), |s, p, now| {
+    crate::only(*p > s.seen, WatchEvent::HumanSeen { round: *p })
 });
 
-/// The owner reads every Decided record made until now.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ReadDecided {}
-
-command!(MarkDecidedRead, "watch.decided_read", Watches, ReadDecided, |_p| watch_id(), |_s, _p, now| Ok(vec![
+// The owner reads every Decided record made until now.
+command!(MarkDecidedRead, "watch.decided_read", Watches, (), |_p| watch_id(), |_s, _p, now| Ok(vec![
     WatchEvent::DecidedRead { at: now.0 }
 ]));

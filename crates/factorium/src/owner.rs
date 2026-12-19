@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use factorium_domain::checkout::{
-    Add, AddCheckout, NameCheckoutRole, NameRole, Named, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
+    Add, AddCheckout, NameCheckoutRole, NameRole, RemoveCheckout, TurnCheckoutIdle, TurnIdle,
 };
 use factorium_domain::issue::{IssueRef, Issues, Status};
 use factorium_domain::kit::*;
@@ -107,7 +107,7 @@ impl App {
     }
 
     pub async fn checkout_remove(&self, name: &str) -> Answer {
-        self.submit::<RemoveCheckout>(Named { name: name.into() }).await?;
+        self.submit::<RemoveCheckout>(name.to_string()).await?;
         Ok(json!({ "name": name, "removed": true }))
     }
 

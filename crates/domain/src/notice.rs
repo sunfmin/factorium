@@ -561,15 +561,10 @@ command!(RecordHeard, "notice.heard", NoticeLog, Hear, |_p| notices_id(), |s, p,
     crate::only(!s.heard.contains(&p.id), NoticeEvent::Heard(p.clone()))
 });
 
-/// Listener `key` ([`Key::Listen`]) is ready.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Listen {
-    pub key: Key,
-}
-
-command!(RecordListening, "notice.listening", NoticeLog, Listen, |_p| notices_id(), |s, p, now| {
-    let changed = s.failing.contains_key(&p.key) || s.heard_until.is_none();
-    crate::only(changed, NoticeEvent::Listening { key: p.key.clone(), at: now.0 })
+// Listener `p` ([`Key::Listen`]) is ready.
+command!(RecordListening, "notice.listening", NoticeLog, Key, |_p| notices_id(), |s, p, now| {
+    let changed = s.failing.contains_key(p) || s.heard_until.is_none();
+    crate::only(changed, NoticeEvent::Listening { key: p.clone(), at: now.0 })
 });
 
 /// What the owner may answer on a card (ADR 0040), each named on the card as

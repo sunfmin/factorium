@@ -151,7 +151,7 @@ impl App {
         if !red_reached(c, &self.host.git(&c.path), &tip) {
             return Ok(None);
         }
-        self.submit::<line::ClearRed>(line::Cleared { checkout: c.name.clone(), tip: tip.clone() }).await?;
+        self.submit::<line::ClearRed>(line::Tip { checkout: c.name.clone(), tip: tip.clone() }).await?;
         Ok(Some(json!({ "promotion": c.name, "cleared_red": tip })))
     }
 

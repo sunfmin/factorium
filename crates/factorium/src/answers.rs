@@ -315,7 +315,7 @@ impl App {
             }
         };
         if log.failing.contains_key(&key) {
-            self.submit::<notice::RecordListening>(notice::Listen { key }).await?;
+            self.submit::<notice::RecordListening>(key).await?;
         }
         for m in listed.into_iter().filter(|m| !log.heard.contains(&m.id)) {
             did.extend(self.replied(feishu, m).await?);

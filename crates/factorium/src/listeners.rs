@@ -78,7 +78,7 @@ impl App {
         }
         for key in &heard.ready {
             did.push(json!({ "listener": key, "ready": true }));
-            self.submit::<notice::RecordListening>(notice::Listen { key: Key::Listen(key.to_string()) }).await?;
+            self.submit::<notice::RecordListening>(Key::Listen(key.to_string())).await?;
         }
         Ok(heard)
     }

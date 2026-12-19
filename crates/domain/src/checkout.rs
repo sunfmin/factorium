@@ -100,13 +100,8 @@ command!(AddCheckout, "checkout.add", Checkouts, Add, |p| checkout_id(&p.name), 
     Ok(vec![CheckoutEvent::CheckoutAdded(p.clone())])
 });
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Named {
-    pub name: String,
-}
-
-command!(RemoveCheckout, "checkout.remove", Checkouts, Named, |p| checkout_id(&p.name), |s, p, now| {
-    listed(s, &p.name)?;
+command!(RemoveCheckout, "checkout.remove", Checkouts, String, |p| checkout_id(p), |s, p, now| {
+    listed(s, p)?;
     Ok(vec![CheckoutEvent::CheckoutRemoved])
 });
 

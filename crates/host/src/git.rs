@@ -475,16 +475,22 @@ impl Git {
         remove()
     }
 
-    /// The worktrees git holds of this repo, other than its own, each with
+    /// Every worktree git holds of this repo, main worktree first, each with
     /// its branch (`None`: detached).
-    pub fn worktrees(&self) -> Result<Vec<(PathBuf, Option<String>)>, String> {
+    fn all_worktrees(&self) -> Result<Vec<(PathBuf, Option<String>)>, String> {
         let listed = self.run(&["worktree", "list", "--porcelain"])?;
         let tree = |entry: &str| {
             let path = entry.lines().find_map(|l| l.strip_prefix("worktree "))?;
             let branch = entry.lines().find_map(|l| l.strip_prefix("branch refs/heads/"));
             Some((PathBuf::from(path), branch.map(str::to_string)))
         };
-        Ok(listed.split("\n\n").skip(1).filter_map(tree).collect())
+        Ok(listed.split("\n\n").filter_map(tree).collect())
+    }
+
+    /// The worktrees git holds of this repo, other than its own, each with
+    /// its branch (`None`: detached).
+    pub fn worktrees(&self) -> Result<Vec<(PathBuf, Option<String>)>, String> {
+        Ok(self.all_worktrees()?.into_iter().skip(1).collect())
     }
 
     /// Forgets a worker's worktree at `path` and its `branch`, whatever of
@@ -663,16 +669,7 @@ pub enum Lag {
 impl Git {
     /// The worktree where local `branch` is checked out, if one has it.
     fn checked_out(&self, branch: &str) -> Option<PathBuf> {
-        let list = self.run(&["worktree", "list", "--porcelain"]).ok()?;
-        let mut path = None;
-        for line in list.lines() {
-            if let Some(p) = line.strip_prefix("worktree ") {
-                path = Some(PathBuf::from(p));
-            } else if line.strip_prefix("branch refs/heads/") == Some(branch) {
-                return path;
-            }
-        }
-        None
+        self.all_worktrees().ok()?.into_iter().find_map(|(p, b)| (b.as_deref() == Some(branch)).then_some(p))
     }
 
     /// How local `branch` stands to `tip`.

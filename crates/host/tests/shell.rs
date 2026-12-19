@@ -175,7 +175,8 @@ fn a_program_run_in_a_session_reports_success_and_output() {
 }
 
 /// A stand-in that answers at once needs no way of its own to run within a
-/// limit: it answers what it runs, even at no limit at all.
+/// limit: it answers what it runs, even at no limit at all; without its own
+/// stdin handling, `run_with_input` does not pretend it confirmed private input.
 #[test]
 fn a_stand_in_that_answers_at_once_answers_within_any_limit() {
     use factorium_host::shell::Said;
@@ -187,4 +188,8 @@ fn a_stand_in_that_answers_at_once_answers_within_any_limit() {
     }
     let said = AtOnce.run_within("brew", &["outdated"], std::time::Duration::ZERO);
     assert_eq!(said, Some(Said { ok: true, out: "brew outdated".into(), err: String::new() }));
+    assert_eq!(
+        AtOnce.run_with_input("lark-cli", &["--content", "-"], std::time::Duration::ZERO, "secret".into()),
+        None
+    );
 }

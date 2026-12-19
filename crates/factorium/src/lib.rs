@@ -14,7 +14,6 @@ mod decided;
 mod doctor;
 mod duplicates;
 mod feishu;
-mod follows;
 mod gate;
 mod gate_needs;
 mod goals;

@@ -7,7 +7,6 @@
 //! same list.
 
 mod health;
-mod hog;
 mod launch;
 mod outbox;
 mod shell;
@@ -15,7 +14,7 @@ mod tell;
 
 use factorium_domain::health::Sight;
 use factorium_domain::tracker;
-use factorium_domain::watch::{self, EndWatch, Found, Watch, Watches, watch_id};
+use factorium_domain::watch::{EndWatch, Found, Watch, Watches, watch_id};
 use factorium_domain::when::next_wall;
 use factorium_domain::worker::{self as w, Status};
 use factorium_harness::{Handed, Harness, Home, Stop, Turn, Which};
@@ -308,7 +307,7 @@ impl App {
         let watch = self.state::<Watches>(watch_id()).await?;
         let Some(t) = &watch.terminal else { return Ok(None) };
         let failed = self.close_terminal_on(watch.backend.as_deref(), t).err();
-        self.submit::<EndWatch>(watch::Ended { failed }).await?;
+        self.submit::<EndWatch>(failed).await?;
         Ok(Some(t.clone()))
     }
 

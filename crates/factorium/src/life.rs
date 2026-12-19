@@ -251,9 +251,7 @@ impl App {
         }
         match (&end, status) {
             (_, None | Some(Status::Ended)) => {}
-            (End::Landed(commit), _) => {
-                self.submit::<w::GreenLanding>(w::Land { worker, commit: commit.clone() }).await?
-            }
+            (End::Landed(commit), _) => self.submit::<w::GreenLanding>(w::At { worker, sha: commit.clone() }).await?,
             (End::Because { why, .. }, _) => {
                 self.submit::<w::EndWorker>(w::Because { worker, why: why.clone() }).await?
             }

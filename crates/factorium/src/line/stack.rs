@@ -291,7 +291,7 @@ impl App {
                         self.work_dir_used(std::path::Path::new(&layer.dir));
                         // Its merge checked, onto the tip and the landings stacked on it.
                         let worker = layer.worker;
-                        self.submit::<w::NoteMergeChecked>(w::Checked { worker, tip: tip.clone() }).await?;
+                        self.submit::<w::NoteMergeChecked>(w::At { worker, sha: tip.clone() }).await?;
                         let stacking = Stacking { checkout: c.name.clone(), layer: layer.clone() };
                         self.submit::<StackLanding>(stacking).await?;
                         Box::pin(self.ask_gate(c, layer, settings)).await?;
@@ -527,7 +527,7 @@ impl App {
             }
             match git.merges(&tip, &st.branch, &records) {
                 Ok(()) => {
-                    self.submit::<w::NoteMergeChecked>(w::Checked { worker, tip: tip.clone() }).await?;
+                    self.submit::<w::NoteMergeChecked>(w::At { worker, sha: tip.clone() }).await?;
                     self.merge_checks.checked.lock().unwrap().insert(worker, at);
                 }
                 Err(e) => reds.push(self.red(worker, Failure::Conflict(&git, &wk, &tip, e)).await?),

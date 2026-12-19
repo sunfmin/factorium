@@ -173,8 +173,8 @@ impl Caller {
         for command in super::shell::commands(line) {
             let fed = std::mem::take(&mut found);
             let runs = super::shell::run(&command);
-            if !matches!(self, Caller::Owner) && super::hog::starts(runs) {
-                return Err(Refusal::new("guarded", super::hog::WHY));
+            if !matches!(self, Caller::Owner) && super::shell::hog_starts(runs) {
+                return Err(Refusal::new("guarded", super::shell::HOG_WHY));
             }
             let mut words = runs.iter().map(String::as_str);
             let Some(command) = words.next() else { continue };

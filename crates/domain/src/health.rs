@@ -160,7 +160,7 @@ impl Stills {
 pub const UP_BOUND_MS: i64 = 5 * 60 * 1000;
 
 /// How long a used-up account is left alone: its screen gives no time.
-const QUOTA_REST_MS: i64 = 60 * 60 * 1000;
+const QUOTA_REST_MS: i64 = crate::when::HOUR;
 
 /// What a session is doing, seen from outside.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -255,14 +255,19 @@ fn spent(w: &Worker, sight: &Sight, now: i64) -> Option<Vec<WorkerEvent>> {
     })
 }
 
+fn started_at(w: &Worker, now: i64) -> i64 {
+    w.started.as_ref().map_or(now, |st| st.at)
+}
+
 /// What `o` makes of worker `w` at `now` if its harness ran and is not up
 /// `UP_BOUND_MS` after its start: it fell, and is started again (a landing
 /// or a finish in flight is left to it); `None` otherwise.
 fn fell(w: &Worker, o: &Observation, now: i64) -> Option<Vec<WorkerEvent>> {
-    let started = w.started.as_ref().map_or(now, |st| st.at);
     match &o.sight {
         Sight::Down(why)
-            if o.ran && now - started > UP_BOUND_MS && matches!(w.status, Status::Working | Status::Waiting) =>
+            if o.ran
+                && now - started_at(w, now) > UP_BOUND_MS
+                && matches!(w.status, Status::Working | Status::Waiting) =>
         {
             Some(vec![WorkerEvent::HarnessFell { why: why.clone() }])
         }
@@ -274,7 +279,7 @@ fn fell(w: &Worker, o: &Observation, now: i64) -> Option<Vec<WorkerEvent>> {
 fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
     let s = &o.settings;
     let wait = |why: String| vec![WorkerEvent::WorkerWaits { why, at: now, observed: true }];
-    let started = w.started.as_ref().map_or(now, |st| st.at);
+    let started = started_at(w, now);
     let screen = match &o.sight {
         Sight::Gone => return wait("its session's terminal is gone".into()),
         Sight::Quota(..) | Sight::Limit { .. } => return Vec::new(),
@@ -359,8 +364,7 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
                 stuck.join("; ")
             )
         };
-        let idle_since = at.map_or(w.since, |t| t.max(w.since));
-        let idle_since = freed_at.map_or(idle_since, |t| t.max(idle_since));
+        let idle_since = [Some(w.since), at, freed_at].into_iter().flatten().max().unwrap();
         let (declared, mins) = (w.wait.declared(), minutes(now - idle_since));
         if !stuck.is_empty() && stuck.len() == o.background.len() {
             events.extend(wait(format!(

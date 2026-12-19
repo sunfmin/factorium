@@ -52,21 +52,29 @@ async fn a_quoted_reply_is_followed_to_its_worker_its_comment_and_its_landing_ea
     again.tick().await.unwrap();
     again.held_ended().await;
     assert_eq!(replied_to(&w, "om_m1").len(), 2, "{:?}", w.replies());
+
+    // Feishu refuses the reply of the worker's first comment; then the issue lands.
+    w.host.programs.fault("reply-refused", true);
     again.worker_comment(id(&wk), "on it: renaming the flag first").await.unwrap();
     again.worker_comment(id(&wk), "and a second word").await.unwrap();
     again.tick().await.unwrap();
     again.held_ended().await;
-    let said = replied_to(&w, "om_m1");
-    assert_eq!(said.len(), 3, "{said:?}");
-    assert!(said[2].contains("on it: renaming the flag first") && said[2].contains("factorium issue show web 1"));
+    // Bounded: the reply that waits starts no sender tick after tick, which would hold a restart.
+    let landed = bounded("the ticks while a reply waits", Box::pin(w.lands("web", 1, "a.txt"))).await;
+    bounded("the next tick", w.tick()).await;
+    assert!(!w.app.restart_held(false), "a restart waits for no reply that fails");
+    let notices = w.doctor().await["notices"].clone();
+    let failing: Vec<_> = notices["failing"].as_object().unwrap().keys().cloned().collect();
+    assert_eq!(failing, ["follow:om_m1/answer"], "the landing's is not tried before it: {notices}");
 
-    let landed = w.lands("web", 1, "a.txt").await;
+    w.host.programs.fault("reply-refused", false);
     w.tick().await;
     w.tick().await;
     let said = replied_to(&w, "om_m1");
-    assert_eq!(said.len(), 4, "the second comment is not sent: {said:?}");
+    assert_eq!(said.len(), 4, "the second comment is not sent, and both go in order: {said:?}");
+    assert!(said[2].contains("on it: renaming the flag first") && said[2].contains("factorium issue show web 1"));
     let short: String = landed.commit.chars().take(10).collect();
-    assert!(said[3].starts_with(&format!("web#1 已落地：{short} ")), "{said:?}");
+    assert!(said[3].starts_with(&format!("web#1 已落地：{short} ")), "in order: {said:?}");
     let notices = w.doctor().await["notices"].clone();
     assert_eq!(notices["follows"], json!({ "open": 0, "replies": 3 }), "{notices}");
 }
@@ -156,17 +164,10 @@ async fn a_notices_snapshot_kept_before_each_notice_was_is_folded_again_from_the
     let doctor = w.doctor().await;
     assert!(doctor.get("unreadable").is_none(), "{doctor}");
     assert_eq!(doctor["notices"]["sent"], json!(1), "{doctor}");
-    // The ask's card is still an ask's: a tap on it is applied.
-    w.feed(TAPS, &tap("e1", &card, json!({"act": "comment", "issue": "web#1"}), Some("one more")));
+    // The ask's card is still an ask's: a close tap on it is applied and opens no follow.
+    w.feed(TAPS, &tap("e1", &card, json!({"act": "close", "issue": "web#1"}), None));
     let t = w.tick().await;
     assert!(t.heard.iter().any(|h| h["did"].as_str().is_some_and(|d| d.contains("web#1"))), "{:?}", t.heard);
-}
-
-#[tokio::test]
-async fn a_tap_that_closes_an_issue_gets_its_settled_card_and_nothing_more() {
-    let (w, card) = asked(true).await;
-    w.feed(TAPS, &tap("e1", &card, json!({"act": "close", "issue": "web#1"}), None));
-    w.tick().await;
     w.advance(40);
     w.tick().await;
     assert!(w.replies().is_empty(), "{:?}", w.replies());
@@ -253,31 +254,4 @@ async fn a_follow_reply_that_fails_is_tried_each_tick_counted_in_doctor_and_past
     assert_eq!(failing, ["follow:om_m1/not_taken"], "{notices}");
     assert_eq!(notices["follows"], json!({ "open": 1, "replies": 0 }));
     crate::notices::fails_then_found(&w, "notice:follow:om_m1/not_taken").await;
-}
-
-#[tokio::test]
-async fn a_follow_s_later_reply_waits_for_the_one_before_it_that_failed_and_both_go_in_order() {
-    let (w, card) = asked(true).await;
-    w.feed(MESSAGES, &message("om_m1", OWNER, Some(&card), "go on", 1));
-    let wk = taken(&w, 1).await;
-    w.tick().await;
-    assert_eq!(replied_to(&w, "om_m1").len(), 2, "the receipt and who took it");
-    // Feishu refuses the reply of the worker's comment; then the issue lands.
-    w.host.programs.fault("reply-refused", true);
-    w.app.worker_comment(id(&wk), "on it").await.unwrap();
-    w.tick().await;
-    // Bounded: the reply that waits starts no sender tick after tick, which would hold a restart.
-    bounded("the ticks while a reply waits", Box::pin(w.lands("web", 1, "a.txt"))).await;
-    bounded("the next tick", w.tick()).await;
-    assert!(!w.app.restart_held(false), "a restart waits for no reply that fails");
-    let notices = w.doctor().await["notices"].clone();
-    let failing: Vec<_> = notices["failing"].as_object().unwrap().keys().cloned().collect();
-    assert_eq!(failing, ["follow:om_m1/answer"], "the landing's is not tried before it: {notices}");
-
-    w.host.programs.fault("reply-refused", false);
-    w.tick().await;
-    w.tick().await;
-    let said = replied_to(&w, "om_m1");
-    assert_eq!(said.len(), 4, "{said:?}");
-    assert!(said[2].contains("on it") && said[3].starts_with("web#1 已落地："), "in order: {said:?}");
 }

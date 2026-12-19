@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 29795,
-      "test_lines": 33654,
-      "tests": 1059,
+      "prod_lines": 29764,
+      "test_lines": 33634,
+      "tests": 1049,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18655,
+      "covered_lines": 18675,
       "uncovered_lines": 107
     }
   },
@@ -1874,57 +1874,9 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_owner::steps::a_landing_past_its_gate_s_limit_then_green_records_each_landing_with_its_own_gate",
-      "hash": "e5820287999ed8c9",
-      "reason": "Asserts the steps view of two landings, a past_limit red with its timed_out gate then a green one, each with its own gate; the other asserts statuses and the workers listing, never a landing's steps."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_owner::steps::a_landing_that_goes_green_records_each_step",
-      "hash": "3bd77c49e7e5177f",
-      "reason": "A plain landing's steps: landed commit, merge check, gate order, and a declared wait ended by done. The other lands through a newer daemon's re-asked gate; folding the wait and commit in would assert a normal landing on the re-ask path, changing what each checks."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_owner::steps::a_landings_gate_asked_again_under_new_rules_counts_its_wait_from_its_first_ask",
       "hash": "1582959926dff4c4",
       "reason": "Asserts a re-asked gate keeps its first ask and counts its wait; the other replays a landing after a store refusal and never reads steps."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_owner::steps::a_landing_its_worker_leaves_before_it_lands_records_what_it_left_for",
-      "hash": "23dbf22f284ad264",
-      "reason": "Two landings left by escalation and by a close, their outcomes and order; the other declares a worker_waiting, which in this setup would itself be a wait the landings' outcomes depend on: setups conflict."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_owner::steps::a_wait_it_declared_ends_when_the_watch_sends_it_on",
-      "hash": "51b1a6ab2ae40123",
-      "reason": "A declared wait ended by the watch's restart, its length; the other escalates and asserts comment delivery, never a declared wait's step."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_owner::steps::a_park_behind_what_its_issue_waits_for_records_why",
-      "hash": "f01bceec9a9ceb85",
-      "reason": "A park's recorded why from an issue block; the other asserts only the changes listing of a started worker. Folded together, a failing park would be reported by a test named for changes."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_owner::cuts_held::cuts_held_for_an_issue_a_person_moves_start_none_and_open_no_round_until_it_closes",
-      "hash": "04d5b2452f725e77",
-      "reason": "Asserts held cuts start none and open no watch round until the issue closes; the other's round assertion needs a tick before any hold, which would open the very round this test asserts never opens: the setups conflict."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_owner::cuts_held::a_failed_cut_no_one_held_is_a_finding_and_a_round_whose_fix_names_the_hold",
-      "hash": "97a4b9b32fa7da71",
-      "reason": "Asserts the unheld failed cut's fix names the hold command and that a round opens on it; the other (spent tokens of an ended attempt) shares only the world's start."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_owner::feishu_follows::a_follow_s_later_reply_waits_for_the_one_before_it_that_failed_and_both_go_in_order",
-      "hash": "fd36f5855f096fa9",
-      "reason": "A refused reply holds the later one, in order, and no restart waits on it: a reply-refused fault the other never sets; folded, the fault would change every reply the other counts."
     },
     {
       "suite": "rust",
@@ -1949,18 +1901,6 @@
       "test": "factorium::scenarios_owner::feishu_follows::an_answer_no_worker_takes_within_the_bound_gets_one_not_taken_reply_with_its_status_and_waits",
       "hash": "45348bed2b531b44",
       "reason": "The not-taken reply after the bound, with the issue's status and its wait; the other is a tap Feishu refuses to answer, which never reaches a follow."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_owner::feishu_follows::a_tap_that_closes_an_issue_gets_its_settled_card_and_nothing_more",
-      "hash": "ec1d7efa0ba44805",
-      "reason": "A close tap gets no follow reply; the other taps a comment on the same card, which opens a follow: one card cannot be both."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_owner::feishu_follows::a_notices_snapshot_kept_before_each_notice_was_is_folded_again_from_the_events",
-      "hash": "2fd7db4d9e139f5b",
-      "reason": "An old notices snapshot is folded again from the events; the other restarts between a send and its record, with no snapshot of the old shape."
     },
     {
       "suite": "rust",
@@ -2006,63 +1946,9 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::accounts::a_used_up_account_is_told_to_stablehand_and_no_worker_starts_on_it_until_it_lifts",
-      "hash": "ea0b82a43a5253c1",
-      "reason": "A limit booked holds starts until stablehand lifts it; the other sets limit-refused, under which the same tick starts again: one world cannot hold both."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::accounts::a_bound_login_s_sessions_start_in_a_home_of_their_own_its_login_linked_and_their_turns_are_read_there",
-      "hash": "42b29e8aa42f946a",
-      "reason": "A bound login's kept home, its linked login and the watch's turn read there; the other faults stablehand after the start, which would stop this one's watch from starting on the account."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::accounts::a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_and_its_file_gone_once_read",
-      "hash": "02fbe5566239ab79",
-      "reason": "The secret's file, its mode, its quoting and removal once read, and a refused terminal open leaving none; the other asserts an ended worker's TMPDIR."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::accounts::agy_s_third_party_quota_books_its_account_s_claude_and_gpt_window_and_is_not_hung",
-      "hash": "01f6835e7ac9e962",
-      "reason": "agy's third-party quota wording booked with its 3p-5h window, and not hung after; the other is a limit whose reset never comes, the watch's."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::accounts::a_limit_stablehand_refuses_to_book_is_said_the_worker_ends_and_its_issue_starts_again",
-      "hash": "c4798aa7fd134d5a",
-      "reason": "stablehand's limit-refused fault, said and the issue started again on the same account; the other removes the account (no_account). Different faults, each its own outcome."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::accounts::claude_code_s_usage_limit_dialog_books_its_account_until_its_reset_and_its_issue_moves_on",
       "hash": "4925e41c1febc1d1",
       "reason": "Claude Code's dialog read on the host's clock, nothing typed, the next account picked; the other asserts the start command only."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::accounts::a_limit_stablehand_cannot_take_is_said_and_the_worker_still_ends",
-      "hash": "e55c6b47d9d79bf8",
-      "reason": "A limit for an account stablehand no longer keeps, said as no_account; the other is a stopped harness waiting for the watch."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::accounts::an_engine_s_limit_with_its_reset_is_told_to_stablehand_with_that_time",
-      "hash": "d45364ef2236b5f3",
-      "reason": "agy's individual quota with its reset told to stablehand at that time; the other starts the next worker on another harness, never reading the told time."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::accounts::a_worker_s_turn_is_read_where_its_session_started_though_stablehand_fails_since",
-      "hash": "ad59752cc809e699",
-      "reason": "The start record's home outlives a stablehand fault, and no reader asks it; the other is a stopped harness, with stablehand answering."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::accounts::the_watch_starts_on_its_account_s_secret",
-      "hash": "39a6239bc6133980",
-      "reason": "The watch's line reads its account's secret from a file; the other asserts a terminal the backend lost."
     },
     {
       "suite": "rust",
@@ -2075,6 +1961,48 @@
       "test": "factorium::scenarios_host::accounts::factorium_accounts_answers_stablehand_s_status",
       "hash": "0cba0a5a7a19b501",
       "reason": "accounts' names in order, no secret, one status call (15 ms); the other reads only the used-up account's pace."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::stablehand_is_told_the_sessions_factorium_runs_on_each_account_and_a_full_one_takes_no_more",
+      "hash": "58cb307f735b29c4",
+      "reason": "Checks passing --running team=1 to stablehand pick and holding a second issue when an account's session cap is full while reading credentials once; on::checkout_edit_names_or_clears_the_default tests checkout defaults."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::an_urgent_landing_lands_next_after_the_gate_already_running_before_the_others",
+      "hash": "d463c5169466280f",
+      "reason": "Checks urgent landing ordering behind an already-running gate (web#1, web#4, web#2, web#3) and ahead_of metadata (referenced by truefit.toml); wait::with_a_timeout_far_off tests log polling."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::admission_held_by_memory_or_disk_during_a_halt_is_its_own_finding",
+      "hash": "0e76ffb5f91fd65e",
+      "reason": "Checks that memory and disk floors still hold admission and emit their own admission-held findings alongside an urgent halt (referenced by truefit.toml); an_urgent_ready_issue_starts_first tests normal start priority without resource exhaustion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::halted_a_running_command_is_cut_short_only_once_the_urgent_gate_waits_with_no_room",
+      "hash": "1cde4521c0103b39",
+      "reason": "Checks that a running non-urgent command continues until an urgent gate waits with no room and is then cut short (ok == false); an_urgent_worker_s_gate_goes_ahead tests waiting-queue order where both commands succeed."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::an_urgent_worker_s_gate_goes_ahead_of_an_entry_not_urgent_that_waited_longer",
+      "hash": "3d382740f99f79ec",
+      "reason": "Checks doctor resources[host].waiting and heavy urgent metadata when an urgent gate queues behind a busy host ahead of a longer-waiting command; steps::a_worker_gate_waiting_behind_another_run tests single-worker step timestamps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::an_urgent_entry_goes_ahead_of_no_line_job_that_does_not_yield_and_a_mark_moves_only_its_own",
+      "hash": "3d1ceed8e290d3e9",
+      "reason": "6ms pure domain test of HeavyEvent::HeavyMarked toggling urgent on one entry alone and non-yielding line gate order; landing_first::the_line_ranks_past_its_bound does not test HeavyMarked."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_past_its_bound",
+      "hash": "9281148e9546c4f6",
+      "reason": "6ms pure domain test of Queue::may_start refusal message and resources waiting why strings for urgent entries and late line moves; one_order::on_random_queues tests randomized order transitivity without message strings."
     }
   ],
   "kept_files": [
@@ -2332,15 +2260,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/host/src/shell.rs",
-      "start": 275,
-      "end": 277,
-      "function": "Reply::run_with_input",
-      "hash": "5f07082385a46dc7",
-      "reason": "The trait's default for stand-ins that never take private input: the one real Programs (System) and the scenarios' FakeHost override it, and the only caller (feishu's send) runs against one of those, so no caller reaches the default. Making the method required would put an unreached stub in each of seven test stand-ins instead; a test of it would assert only the literal None."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/heavy.rs",
       "start": 498,
       "end": 499,
@@ -2359,12 +2278,12 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/kept.rs",
-      "start": 254,
-      "end": 255,
-      "function": "App::unworked (closure)",
-      "hash": "daf5c397e7b79859",
-      "reason": "A race guard: abandon refuses while a worker not ended works in the worktree, which only a worker recorded started there while the abandon runs makes true. Its callers already pass over such a worktree (orphaned) or refuse while a worker is on the issue (claimed), so no single command reaches it; the truefit worktrees model checks the step (InUse in the abandon's steps, ddbedb39)."
+      "file": "crates/factorium/src/line/fetch.rs",
+      "start": 79,
+      "end": 82,
+      "function": "App::fetch_lines (closure)",
+      "hash": "e11345bf66838768",
+      "reason": "The fetch runs in a blocking task. A failed git fetch is an ordinary Fetched error, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still record a failed fetch so stale refs are refused."
     }
   ],
   "kept_mutants": [
@@ -2392,8 +2311,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 308,
-      "test_seconds": 770.726
+      "uncovered_lines": 301,
+      "test_seconds": 785.007
     }
   }
 }

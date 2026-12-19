@@ -244,7 +244,7 @@ impl App {
             each.push((tip.clone(), c.proving.clone(), promotion.merged.as_ref().expect("merged base").onto.clone()));
         }
         if gating == Gating::Full {
-            self.submit::<line::RecordMerge>(line::Merge { checkout: c.name.clone(), tip: tip.clone() }).await?;
+            self.submit::<line::RecordMerge>(line::Tip { checkout: c.name.clone(), tip: tip.clone() }).await?;
         }
         each.push((tip.clone(), c.base.clone(), promotion.base.clone()));
         let (git, host) = (self.host.git(&c.path), self.host.clone());

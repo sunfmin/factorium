@@ -76,6 +76,17 @@ async fn a_worker_starts_on_stablehand_s_pick_its_secret_off_the_command_line_an
     let out = std::process::Command::new("sh").args(["-c", &shell]).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n'), secret);
     assert!(!std::path::Path::new(&file).exists());
+
+    // The watch starts on its account's secret too, read from a file under secrets().
+    w.app.worker_escalate(crate::fixture::id(&wk), "which API version?").await.unwrap();
+    w.advance(5);
+    w.tick().await;
+    let t = w.host.programs.backend.terminals.lock().unwrap();
+    let watch = t.values().find(|t| t.title == "factorium watch").expect("the watch's terminal");
+    let wparts: Vec<&str> = watch.line.splitn(3, " && ").collect();
+    let wfile = quoted_word(wparts[0], 2);
+    let reads = watch.line.starts_with(". ") && wfile.starts_with(&secrets.to_string_lossy().into_owned());
+    assert!(reads && !watch.line.contains("sk-ant"), "it reads its secret from a file first: {}", watch.line);
 }
 
 #[tokio::test]
@@ -120,13 +131,22 @@ async fn a_bound_login_s_sessions_start_in_a_home_of_their_own_its_login_linked_
     assert!(line.contains(&format!("CODEX_HOME='{at}'")) || line.contains(&format!("CODEX_HOME={at} ")), "{line}");
     assert_eq!(std::fs::read_link(home.join("auth.json")).unwrap(), account.join("auth.json"));
     assert!(!line.starts_with(". "), "a bound login has no secret to read: {line}");
+    let brief = w.data().brief("web-1-1");
+    assert_eq!(w.recorded_home(Harness::Codex, &brief.to_string_lossy()), home, "its start recorded its home");
 
+    // Stablehand failing since start does not move where its turn is read, nor ask stablehand.
+    w.host.programs.stablehand.lock().unwrap().fault = Some("its books are of a schema it cannot read".into());
     let cwd = wk["worktree"].as_str().unwrap();
     let now = (w.app_now() / 1000) as u64;
     write_session(&w, Harness::Codex, cwd, true, now);
+    let asked_before = asked(&w).len();
     w.advance(45);
     w.tick().await;
     assert_eq!(worker(&w.app).await["status"], "working", "its open turn, in the login's home, is read");
+    let shown: Vec<String> =
+        asked(&w)[asked_before..].iter().filter(|a| a.starts_with("account show")).cloned().collect();
+    assert!(shown.is_empty(), "no reader of its session asks stablehand: {shown:?}");
+    w.host.programs.stablehand.lock().unwrap().fault = None;
 
     // The watch on the same account: its turn is read there too.
     w.app.worker_escalate(crate::fixture::id(&wk), "which API version?").await.unwrap();
@@ -137,31 +157,6 @@ async fn a_bound_login_s_sessions_start_in_a_home_of_their_own_its_login_linked_
     write_session(&w, Harness::Codex, &watch.to_string_lossy(), false, at);
     w.advance(5);
     assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 1, "its idle turn, in the login's home, is read");
-}
-
-/// A session's home is its start's, kept on its start record: stablehand,
-/// failing after a bound login's worker started, does not move where its
-/// turn is read.
-#[tokio::test]
-async fn a_worker_s_turn_is_read_where_its_session_started_though_stablehand_fails_since() {
-    let w = World::new();
-    bound(&w, "night");
-    let wk = w.working("codex=codex", "t").await;
-    assert_eq!(wk["account"], "night");
-    let home = w.data().kept_on("codex", "night");
-    let brief = w.data().brief("web-1-1");
-    assert_eq!(w.recorded_home(Harness::Codex, &brief.to_string_lossy()), home, "its start recorded its home");
-
-    w.host.programs.stablehand.lock().unwrap().fault = Some("its books are of a schema it cannot read".into());
-    let cwd = wk["worktree"].as_str().unwrap();
-    write_session(&w, Harness::Codex, cwd, true, (w.app_now() / 1000) as u64);
-    let asked_before = asked(&w).len();
-    w.advance(45);
-    w.tick().await;
-    assert_eq!(worker(&w.app).await["status"], "working", "its open turn, where it wrote it, is read");
-    let shown: Vec<String> =
-        asked(&w)[asked_before..].iter().filter(|a| a.starts_with("account show")).cloned().collect();
-    assert!(shown.is_empty(), "no reader of its session asks stablehand: {shown:?}");
 }
 
 #[tokio::test]
@@ -191,18 +186,54 @@ async fn a_used_up_account_is_told_to_stablehand_and_no_worker_starts_on_it_unti
     assert!(w.tick().await.started.is_some(), "read again, it takes a session");
     let issue = w.app.issue_show("web", 1).await.unwrap();
     assert_ne!(issue["worker"], wk["worker"], "its issue starts again, on a new worker");
+
+    // truefit's stablehand fault `limit-refused`: stablehand refuses to book the limit, so the
+    // worker still ends, saying stablehand's words, and the same tick starts the issue again on it.
+    let wk2 = worker(&w.app).await;
+    w.host.programs.fault("limit-refused", true);
+    w.set_screen(
+        wk2["terminal"].as_str().unwrap(),
+        &["■ You've hit your usage limit reached.", "Increase your limits to continue using Codex."],
+    );
+    let t = w.tick().await;
+    assert_eq!(t.seen[0]["ended"], "quota");
+    let unbooked = t.seen[0]["unbooked"].as_str().unwrap();
+    assert!(unbooked.contains("stablehand limit night") && unbooked.contains("Permission denied"), "{t:?}");
+    assert!(unbooked.ends_with("(fault)"), "{t:?}");
+    assert!(crate::fixture::closed(&w.app, wk2["terminal"].as_str().unwrap()).await, "its terminal is closed");
+    assert!(w.host.programs.stablehand.lock().unwrap().limits.is_empty(), "no limit booked");
+    assert!(t.started.is_some() && t.held.is_none(), "the account is picked again: {t:?}");
+    let wk3 = worker(&w.app).await;
+    assert_eq!(wk3["account"], "night");
+    assert_ne!(wk3["worker"], wk2["worker"], "its issue starts again, on a new worker");
+
+    // A limit stablehand cannot take (account removed) is said and the worker still ends.
+    w.host.programs.fault("limit-refused", false);
+    w.host.programs.stablehand.lock().unwrap().accounts.remove("night");
+    w.set_screen(
+        wk3["terminal"].as_str().unwrap(),
+        &["■ You've hit your usage limit reached.", "Increase your limits to continue using Codex."],
+    );
+    let t = w.tick().await;
+    assert_eq!(t.seen[0]["ended"], "quota");
+    assert!(t.seen[0]["unbooked"].as_str().unwrap().contains("no_account"), "{t:?}");
 }
 
+/// agy's individual quota and its 1.5.17 third-party quota (Claude-and-GPT group), as a
+/// horizon-labs worker's screen showed it on 2026-11-26, wrapped at the width: each is told
+/// to stablehand with its reset time (and `3p-5h` window for third-party), and its worker
+/// is parked, not found hung half an hour on.
 #[tokio::test]
-async fn an_engine_s_limit_with_its_reset_is_told_to_stablehand_with_that_time() {
+async fn agy_s_third_party_quota_books_its_account_s_claude_and_gpt_window_and_is_not_hung() {
     let w = World::new();
     let home = w.host.home().join("logins/sky");
     std::fs::create_dir_all(&home).unwrap();
     w.host.programs.stablehand.lock().unwrap().bound("sky", "agy", &this_machine(), &home);
     let wk = w.working("agy=agy", "t").await;
     assert_eq!(wk["account"], "sky");
+    let term = wk["terminal"].as_str().unwrap();
     w.set_screen(
-        wk["terminal"].as_str().unwrap(),
+        term,
         &["⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h.", ""],
     );
     let until = w.app_now() + 2 * 3_600_000;
@@ -211,21 +242,13 @@ async fn an_engine_s_limit_with_its_reset_is_told_to_stablehand_with_that_time()
     let at = factorium_domain::when::utc(until + 999);
     assert!(asked(&w).contains(&format!("limit sky --resets-at {at}")), "{:?}", asked(&w));
     assert_eq!(w.host.programs.stablehand.lock().unwrap().limits["sky"], Some(until / 1000 * 1000));
-}
 
-/// agy 1.5.17's quota of its Claude-and-GPT group, as a horizon-labs
-/// worker's screen showed it on 2026-11-26, wrapped at the width: its
-/// account's `3p-5h` window is told to stablehand as used up until the
-/// reset, and its worker is parked, not found hung half an hour on.
-#[tokio::test]
-async fn agy_s_third_party_quota_books_its_account_s_claude_and_gpt_window_and_is_not_hung() {
-    let w = World::new();
-    let home = w.host.home().join("logins/sky");
-    std::fs::create_dir_all(&home).unwrap();
-    w.host.programs.stablehand.lock().unwrap().bound("sky", "agy", &this_machine(), &home);
-    let wk = w.working("agy=agy", "t").await;
+    // Past the reset, the worker resumes, then hits third-party quota.
+    w.set_screen(term, &[">"]);
+    w.advance(121);
+    w.tick().await;
     w.set_screen(
-        wk["terminal"].as_str().unwrap(),
+        term,
         &[
             "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase",
             "your limits.",
@@ -246,50 +269,6 @@ async fn agy_s_third_party_quota_books_its_account_s_claude_and_gpt_window_and_i
     let d = w.app.doctor().await.unwrap();
     assert!(!crate::fixture::finding_keys(&d).contains(&key), "not hung: {d}");
     assert_eq!(d["limited"][0]["worker"], wk["worker"], "{d}");
-}
-
-#[tokio::test]
-async fn a_limit_stablehand_cannot_take_is_said_and_the_worker_still_ends() {
-    let w = World::new();
-    bound(&w, "night");
-    let wk = w.working("codex=codex", "t").await;
-    w.host.programs.stablehand.lock().unwrap().accounts.remove("night");
-    w.set_screen(
-        wk["terminal"].as_str().unwrap(),
-        &["■ You've hit your usage limit reached.", "Increase your limits to continue using Codex."],
-    );
-    let t = w.tick().await;
-    assert_eq!(t.seen[0]["ended"], "quota");
-    assert!(t.seen[0]["unbooked"].as_str().unwrap().contains("no_account"), "{t:?}");
-}
-
-// truefit's stablehand fault `limit-refused`: stablehand cannot write the
-// limit into its books once the session on the account met it. The worker
-// ends all the same, saying stablehand's words; stablehand, never told,
-// picks the account again, so its issue starts again on it.
-#[tokio::test]
-async fn a_limit_stablehand_refuses_to_book_is_said_the_worker_ends_and_its_issue_starts_again() {
-    let w = World::new();
-    bound(&w, "night");
-    let wk = w.working("codex=codex", "t").await;
-    w.host.programs.fault("limit-refused", true);
-    w.set_screen(
-        wk["terminal"].as_str().unwrap(),
-        &["■ You've hit your usage limit reached.", "Increase your limits to continue using Codex."],
-    );
-    let t = w.tick().await;
-    assert_eq!(t.seen[0]["ended"], "quota");
-    let unbooked = t.seen[0]["unbooked"].as_str().unwrap();
-    assert!(unbooked.contains("stablehand limit night") && unbooked.contains("Permission denied"), "{t:?}");
-    assert!(unbooked.ends_with("(fault)"), "{t:?}");
-    assert!(crate::fixture::closed(&w.app, wk["terminal"].as_str().unwrap()).await, "its terminal is closed");
-    assert!(w.host.programs.stablehand.lock().unwrap().limits.is_empty(), "no limit booked");
-    // Unlike a limit booked (no start until stablehand lifts it), the same
-    // tick starts the issue again on the account it was never told of.
-    assert!(t.started.is_some() && t.held.is_none(), "the account is picked again: {t:?}");
-    assert_eq!(worker(&w.app).await["account"], "night");
-    let issue = w.app.issue_show("web", 1).await.unwrap();
-    assert_ne!(issue["worker"], wk["worker"], "its issue starts again, on a new worker");
 }
 
 #[tokio::test]
@@ -371,20 +350,6 @@ async fn factorium_accounts_answers_stablehand_s_status() {
     assert_eq!(names, [json!("night"), json!("team")]);
     assert!(!accounts.to_string().contains("sk-ant"), "{accounts}");
     assert_eq!(asked(&w), ["status"]);
-}
-
-#[tokio::test]
-async fn the_watch_starts_on_its_account_s_secret() {
-    let w = World::new();
-    w.host.programs.stablehand.lock().unwrap().portable("team", "claude-code", "sk-ant-very-secret");
-    let wk = w.working(CLAUDE, "t").await;
-    w.app.worker_escalate(crate::fixture::id(&wk), "which API version?").await.unwrap();
-    w.advance(5);
-    w.tick().await;
-    let t = w.host.programs.backend.terminals.lock().unwrap();
-    let watch = t.values().find(|t| t.title == "factorium watch").expect("the watch's terminal");
-    let reads = watch.line.starts_with(". ") && watch.line.contains(&format!("{}/", w.data().secrets().display()));
-    assert!(reads && !watch.line.contains("sk-ant"), "it reads its secret from a file first");
 }
 
 #[tokio::test]
