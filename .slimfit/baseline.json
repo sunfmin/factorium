@@ -1901,6 +1901,36 @@
       "test": "factorium::scenarios_owner::feishu_follows::an_answer_no_worker_takes_within_the_bound_gets_one_not_taken_reply_with_its_status_and_waits",
       "hash": "45348bed2b531b44",
       "reason": "Checks the single not-taken reply with status and blocker after 30m when no worker takes a readied blocked issue; feishu_answers::a_tap_applied_whose_answer_feishu_refuses tests tap ack fault retry, a conflicting setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::without_stablehand_a_worker_starts_on_claude_code_alone_on_the_host_s_own_login_and_doctor_says_why",
+      "hash": "dd7defe2b68e0e20",
+      "reason": "Checks fallback to claude-code on host login and doctor finding when stablehand is missing or faulted, then recovery; picked::a_session_starts_by_stablehand_s_command tests command selection with stablehand healthy."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::claude_code_s_usage_limit_dialog_books_its_account_until_its_reset_and_its_issue_moves_on",
+      "hash": "4925e41c1febc1d1",
+      "reason": "Checks Claude Code usage-limit dialog reset parsing in +09:00 timezone, leaving the dialog untyped, and moving the issue to another account; picked::a_session_starts_by_stablehand_s_command tests command selection."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::an_account_s_login_file_takes_the_place_of_the_host_user_s_link_that_would_hold_it",
+      "hash": "39b597b4765d8c87",
+      "reason": "Checks kimi bound login replacing the host user's credentials directory symlink with a per-account login file without touching the host directory; harnesses::each_harness_starts_with_its_line tests generic harness session reading."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::stablehand_is_told_the_sessions_factorium_runs_on_each_account_and_a_full_one_takes_no_more",
+      "hash": "58cb307f735b29c4",
+      "reason": "Checks passing --running team=1 to stablehand pick and holding a second issue when an account's session cap is full while reading credentials once; on::checkout_edit_names_or_clears_the_default tests checkout defaults."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::accounts::factorium_accounts_answers_stablehand_s_status",
+      "hash": "0cba0a5a7a19b501",
+      "reason": "Checks factorium accounts calling stablehand status, listing both bound and portable accounts sorted, and redacting secrets (21ms); incompatible with single-account quota tests where a second account would take the issue."
     }
   ],
   "kept_files": [
