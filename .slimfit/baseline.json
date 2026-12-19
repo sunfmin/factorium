@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 29764,
-      "test_lines": 33637,
-      "tests": 1049,
+      "prod_lines": 29812,
+      "test_lines": 33736,
+      "tests": 1053,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18676,
+      "covered_lines": 18699,
       "uncovered_lines": 107
     }
   },
@@ -1166,12 +1166,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_worker::pick::a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_picker_say_why_none",
-      "hash": "2ad8b3a84c763ab4",
-      "reason": "holds a picker still asked on an empty or refused listing with added source lines, its none recorded as --no-mutants naming picker and author"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_worker::pick::a_second_agent_that_answers_prose_twice_hands_the_question_to_the_next_harness",
       "hash": "b275ff4ab43ba707",
       "reason": "holds prose answered twice, or a failure on the second ask, handing the question to Claude Code with fell_back recorded; the other's agent answers JSON the second time"
@@ -2311,8 +2305,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 300,
-      "test_seconds": 790.113
+      "uncovered_lines": 303,
+      "test_seconds": 770.865
     }
   }
 }

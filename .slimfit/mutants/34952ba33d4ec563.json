@@ -1,0 +1,7 @@
+{
+  "tree": "522931b0bb15fb512e965bdf734d6370b3cdee42+d1fba762150c532c",
+  "picker": "agy:cfd38db3-a71b-4373-aafe-dbc2af5f2aa2:default",
+  "author": "agy:047085cf-2557-5e80-8383-d07fe333aa9c:default",
+  "none": "Every buildable mutant in Stalls::moves and most in Queue::line_entry are directly killed by the new stall test, and the remaining three only touch the refactored Queue::asked predicate.",
+  "added_lines": 18
+}
