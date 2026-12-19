@@ -2193,6 +2193,14 @@
       "commits_90d": 68,
       "commits_total": 68,
       "reason": "187 prod lines: the one home of the owner's host-control commands (checkouts, workers, kit, settings, resources, holds, unqueue) per docs/adr/0001, matching kept sibling work.rs. Each public method is one CLI command hiding validation, git/backend checks, domain command submission and JSON formatting; its 69 commits in 90d are owner commands and flags added in this one place, not a shallow or fragmented interface."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/idle.rs",
+      "prod_lines": 234,
+      "commits_90d": 55,
+      "commits_total": 55,
+      "reason": "234 prod lines: one cohesive runner behind 3 entry points (idle_check, idle_start, idle_now) hiding work-dir setup/cleanup, overdue tasks-only runs in the tasks window, resource checks, task-line stdout capture, issue filing/relisting/closing, and RecordIdle recording, while pure planning rules live in factorium_domain::idle. Nothing is shallow or duplicated; its churn is idle-work features landing in this one home."
     }
   ],
   "kept_spans": [
