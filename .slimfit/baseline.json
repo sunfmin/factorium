@@ -2101,6 +2101,15 @@
       "function": "Work::what (closure)",
       "hash": "90ccf75b0cd21a2a",
       "reason": "Each line is the literal name of one kind of work beside the ticks (typing, an upgrade, a repair, sending, a missed delivery), which doctor shows for what holds a swap. That path is asserted with the landing gate and the promotion; a test of these would restate the literals, deciding nothing."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/fetch.rs",
+      "start": 84,
+      "end": 87,
+      "function": "App::fetch_lines (closure)",
+      "hash": "e11345bf66838768",
+      "reason": "A fetch's task answers a join error only when the thread running git fetch panicked: a fetch that fails is an ordinary Fetched with its error. No tick or command can force that panic; the lines keep it a failed fetch so the checkout's line goes on."
     }
   ],
   "kept_mutants": [
