@@ -1,0 +1,39 @@
+{
+  "tip": "6cd9fc5d25239adb7a0cae65a7e7291fc373fde3",
+  "from": "cb19a51e03d9fc9890a9acff11ff968531b44112",
+  "pool": 13,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/notice.rs:235:9: replace <impl From<String> for Key>::from -> Key with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/reading.rs:124:5: replace memory -> (Option<u64>, Option<u64>) with (Some(1), None)",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/host/src/reading.rs:130:5: replace memory_free -> Option<u64> with None",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/host/src/reading.rs:124:5: replace memory -> (Option<u64>, Option<u64>) with (Some(1), Some(1))",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/host/src/reading.rs:124:5: replace memory -> (Option<u64>, Option<u64>) with (None, Some(1))",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/host/src/reading.rs:124:5: replace memory -> (Option<u64>, Option<u64>) with (Some(0), Some(1))",
+        "outcome": "killed",
+        "at": "2:5"
+      }
+    ]
+  }
+}
