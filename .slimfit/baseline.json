@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 29650,
-      "test_lines": 33458,
-      "tests": 1053,
+      "prod_lines": 29803,
+      "test_lines": 33635,
+      "tests": 1058,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18571,
+      "covered_lines": 18665,
       "uncovered_lines": 107
     }
   },
@@ -497,12 +497,6 @@
       "test": "factorium::scenarios::stall::a_line_snapshot_this_code_kept_is_read_and_one_older_code_kept_is_folded_again",
       "hash": "db5d2d8ce2a69aca",
       "reason": "holds a line snapshot older code kept folded again from events and one this code kept read as kept; the gate-priority test never touches it"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::stall::a_worker_hung_in_an_open_turn_past_the_silent_bound_goes_to_the_watch_and_lands_once_restarted",
-      "hash": "8fa668eeb83adadf",
-      "reason": "holds a worker working while CPU or screen moves, hung only past 30 idle minutes with a finding, landing after the watch restarts it"
     },
     {
       "suite": "rust",
@@ -1796,12 +1790,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::admission::a_worker_s_hot_clock_survives_a_restart_and_stops_once_it_is_back_within_its_share",
-      "hash": "d353159444a12ca1",
-      "reason": "A worker's hot clock survives a daemon restart and stops once back within its share; accounts.rs's test starts the watch on its account's secret. Shared: a daemon start."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::admission::a_declared_wait_past_the_cap_is_held_to_two_hours",
       "hash": "a9bc199e2ead9c81",
       "reason": "A declared wait past the cap is held to two hours, and a worker waiting for the watch declares nothing; the open-turn test checks silence from an open turn. Other bounds and refusals."
@@ -1817,12 +1805,6 @@
       "test": "factorium::scenarios_host::admission::a_working_worker_with_an_open_turn_is_not_silent_and_one_idle_past_the_bound_is",
       "hash": "4b63ec7008c3bd50",
       "reason": "A working worker with an open turn is not silent, one idle past the bound is; the gone-terminal test checks a terminal the backend lost. Shared: a working worker."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_host::admission::a_worker_over_its_share_long_enough_is_hot_with_its_evidence",
-      "hash": "305a7b879f2f93c0",
-      "reason": "Over its share only briefly a worker still works; held over, it is hot and its evidence file names the process; bounds.rs checks each share's threshold, not the time held or the evidence."
     },
     {
       "suite": "rust",
@@ -2146,8 +2128,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 305,
-      "test_seconds": 780.116
+      "uncovered_lines": 307,
+      "test_seconds": 791.901
     }
   }
 }

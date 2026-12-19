@@ -1,0 +1,40 @@
+{
+  "tree": "811912639cf2f071dd3b44c8bcda3461b249fac9+d1fba762150c532c",
+  "picker": "codex:01a28e99-762d-71e1-b8b6-f303e369fab4:default",
+  "author": "claude-code:a6f88a3d-03b4-5e52-97aa-2a2ab37debe4:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/load.rs:134:53: replace && with || in background",
+        "why": "The single-worker scenarios may miss background commands belonging to another worker or excluded by a heavy grant.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/health.rs:330:93: replace > with >= in judge",
+        "why": "The declared wait test jumps from 50 to 61 minutes, leaving the exact 60-minute expiry untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/health.rs:330:36: replace > with >= in judge",
+        "why": "A worker without a declared wait could be reported silent exactly at the bound instead of just past it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/procs.rs:93:27: replace + with * in clock",
+        "why": "The short-lived subprocess tests may miss incorrect composition of days and time within a day for long-running processes.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/procs.rs:95:33: replace / with % in clock",
+        "why": "Discarding fractional CPU time can hide small CPU gains while still satisfying the idle cat's loose CPU-time assertion.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 169
+}
