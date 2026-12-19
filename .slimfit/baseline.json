@@ -1871,6 +1871,42 @@
       "test": "factorium::scenarios_worker::kept::a_tick_during_a_start_over_starts_no_worker_in_the_worktree_it_removes",
       "hash": "10be67aa0469e522",
       "reason": "Checks a concurrent tick during start-over's worktree removal is blocked by the claim while keeping committed work on the abandoned branch. The unread-tip start-over test needs the remote unreachable with no own commits."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::steps::a_landing_past_its_gate_s_limit_then_green_records_each_landing_with_its_own_gate",
+      "hash": "e5820287999ed8c9",
+      "reason": "Asserts the steps view of two landings, a past_limit red with its timed_out gate then a green one, each with its own gate; the other asserts statuses and the workers listing, never a landing's steps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::steps::a_landing_that_goes_green_records_each_step",
+      "hash": "3bd77c49e7e5177f",
+      "reason": "A plain landing's steps: landed commit, merge check, gate order, and a declared wait ended by done. The other lands through a newer daemon's re-asked gate; folding the wait and commit in would assert a normal landing on the re-ask path, changing what each checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::steps::a_landings_gate_asked_again_under_new_rules_counts_its_wait_from_its_first_ask",
+      "hash": "1582959926dff4c4",
+      "reason": "Asserts a re-asked gate keeps its first ask and counts its wait; the other replays a landing after a store refusal and never reads steps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::steps::a_landing_its_worker_leaves_before_it_lands_records_what_it_left_for",
+      "hash": "23dbf22f284ad264",
+      "reason": "Two landings left by escalation and by a close, their outcomes and order; the other declares a worker_waiting, which in this setup would itself be a wait the landings' outcomes depend on: setups conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::steps::a_wait_it_declared_ends_when_the_watch_sends_it_on",
+      "hash": "51b1a6ab2ae40123",
+      "reason": "A declared wait ended by the watch's restart, its length; the other escalates and asserts comment delivery, never a declared wait's step."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::steps::a_park_behind_what_its_issue_waits_for_records_why",
+      "hash": "f01bceec9a9ceb85",
+      "reason": "A park's recorded why from an issue block; the other asserts only the changes listing of a started worker. Folded together, a failing park would be reported by a test named for changes."
     }
   ],
   "kept_files": [
