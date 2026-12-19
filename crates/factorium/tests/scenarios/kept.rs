@@ -647,6 +647,10 @@ async fn a_daemon_that_died_before_a_closed_start_s_last_look_ends_its_worker_wh
     assert_eq!(w.app.workers(false).await.unwrap()["workers"].as_array().unwrap().len(), 1, "left at work");
     let named = |d: &serde_json::Value| findings(d).iter().any(|f| f["key"].as_str().unwrap().ends_with("web-1-1"));
     assert!(!named(&w.app.doctor().await.unwrap()), "a worker works in it: no finding");
+    std::fs::write(tree.join("wip.txt"), "held\n").unwrap();
+    let refused = w.app.issue_start_over("web", 1, "fresh").await.expect_err("a worker works in it");
+    assert_eq!(refused.code, "worked_in", "{refused}");
+    assert!(tree.join("wip.txt").exists(), "abandon refused before touching the worktree");
 
     let started = w.run().daemon_start().await.unwrap();
     assert_eq!(started["stopped"][0]["ended"], json!("its issue closed: no"), "{started}");
