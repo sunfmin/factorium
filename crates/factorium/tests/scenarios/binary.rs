@@ -768,6 +768,9 @@ fn the_guard_hook_refuses_a_session_a_cpu_hog_started_on_purpose() {
     let dir = Dir::new();
     std::fs::write(dir.0.join("x.sh"), "#!/bin/sh\nfor i in 1 2; do\n  yes >/dev/null &\ndone\n").unwrap();
     std::fs::write(dir.0.join("calm.sh"), "#!/bin/sh\nyes | head -3\n").unwrap();
+    // Over 256 KiB it is a program, not a script: never read, whatever it holds.
+    std::fs::write(dir.0.join("big.sh"), format!("#!/bin/sh\nstress-ng --cpu 8\n#{}\n", "x".repeat(256 * 1024)))
+        .unwrap();
     let sessions = [("FACTORIUM_WORKER", WORKER), ("FACTORIUM_WATCH", "1")];
     for line in [
         "yes > /dev/null &",
@@ -795,6 +798,7 @@ fn the_guard_hook_refuses_a_session_a_cpu_hog_started_on_purpose() {
         "yes n | cmd",
         "yes 2>/dev/null | head",
         "sh ./calm.sh",
+        "sh ./big.sh",
         "sh ./missing.sh",
         "echo 'yes > /dev/null &'",
         "grep -n stress-ng notes.md",
