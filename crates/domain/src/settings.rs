@@ -82,7 +82,7 @@ settings! {
     SilentBound "silent_bound" 1800 "a worker idle this long without done, or hung with its turn open, goes to the watch";
     HoldBound "hold_bound" 1800 "a heavy command running while another waits for the host is ended this long after the later of its start and the oldest wait (none is ended while nothing waits): TERM to every process of its session, KILL what is left 2 s later, the one way any run is ended (its own limit, a `[cut]`'s `limit` among them); its tail then ends `ended: it held others up past the hold bound of <bound>s`";
     DownBound "down_bound" 600 "a named resource whose probe has failed this long, while nothing holds it, is repaired though no entry asks for it (once in its down episode, as one asked for), and is a doctor finding";
-    StallBound "stall_bound" 600 "a heavy queue that starts nothing, or a landing no fast gate runs or waits for on a line that has not moved, this long goes to the watch";
+    StallBound "stall_bound" 600 "a heavy queue that starts nothing, or a landing no fast gate runs or waits for on a line that has not moved, this long goes to the watch; so does an idle worker every background process of which gained no CPU time this long, each such process named in its episode";
     PromotionBound "promotion_bound" 3600 "the oldest unpromoted landing waits at most this long";
     MutantsBound "mutants_bound" 1800 "a promotion waits at most this long, from its filing, for the issue that picks and runs the mutants of what it promotes, where slimfit holds them at the base";
     CutBound "cut_bound" 86400 "the oldest uncut promotion waits at most this long";

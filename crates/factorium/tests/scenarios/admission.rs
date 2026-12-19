@@ -84,7 +84,7 @@ async fn a_worker_over_its_share_long_enough_is_hot_with_its_evidence() {
         rss_kib: 10,
         command: "cargo build".into(),
         worker: tag,
-        zombie: false,
+        ..Proc::default()
     }];
     w.host.reading.lock().unwrap().cpu_busy = 95;
     w.tick().await;
@@ -116,7 +116,7 @@ async fn what_a_worker_runs_in_its_heavy_slot_does_not_count_against_its_share()
         rss_kib: 10,
         command: "cargo mutants".into(),
         worker: tag,
-        zombie: false,
+        ..Proc::default()
     };
     let dir = w.dir.join("slot");
     let line = &w.holds(&dir);
@@ -191,7 +191,7 @@ async fn a_worker_s_hot_clock_survives_a_restart_and_stops_once_it_is_back_withi
         rss_kib: 10,
         command: "cargo build".into(),
         worker: tag,
-        zombie: false,
+        ..Proc::default()
     };
     let idle = Proc { cpu: 0.0, ..busy.clone() };
     *w.host.procs.lock().unwrap() = vec![busy.clone()];
@@ -521,4 +521,82 @@ fn each_reason_the_reading_gives_is_its_own_kind_of_hold() {
     // Reasons kept before costs were learned are read as those that took their place.
     let kept: Vec<Held> = serde_json::from_value(json!(["settle", "load"])).unwrap();
     assert_eq!(json!(kept), json!(["room", "cpu"]));
+}
+
+/// A worker's session as `ps` lists it: the shell that launched it, its
+/// engine, a harness's own git shell holding a daemon, a helper the engine
+/// keeps, and one background command, `python3 -` in a shell, reading
+/// stdin; `busy` says how much CPU time the reader has used. Only the
+/// launcher and the engine show the worker's environment: `ps` shows none
+/// of a platform binary.
+fn session(tag: &str, busy: u64) -> Vec<Proc> {
+    let p = |pid, ppid, command: &str| Proc {
+        pid,
+        ppid,
+        command: command.into(),
+        worker: (pid <= 101).then(|| tag.into()),
+        elapsed_s: 7200,
+        stdin: Some("pipe".into()),
+        ..Proc::default()
+    };
+    vec![
+        p(100, 1, "/bin/sh -c . secrets.sh && exec claude"),
+        p(101, 100, "claude --dangerously-skip-permissions"),
+        p(102, 101, "/bin/sh -c exec 3<&0; \"$@\" & watcher=$! sh /usr/bin/git fsmonitor--daemon run"),
+        p(103, 102, "/usr/bin/git fsmonitor--daemon run"),
+        p(104, 101, "caffeinate -i -t 300"),
+        p(105, 101, "/bin/zsh -c source ~/.claude/shell-snapshots/snapshot.sh && eval 'python3 - 2>/dev/null'"),
+        Proc { cpu_cs: busy, ..p(106, 105, "python3 -") },
+    ]
+}
+
+#[tokio::test]
+async fn an_idle_worker_whose_background_command_gains_no_cpu_is_stuck_before_its_declared_wait_ends() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    let tag = wk["worker"].as_str().unwrap().to_string();
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    w.app.worker_waiting(id(&wk), "the model weights downloading", 120 * 60_000).await.unwrap();
+    *w.host.procs.lock().unwrap() = session(&tag, 5);
+    w.tick().await;
+    w.advance(9);
+    w.tick().await;
+    assert_eq!(worker(&w.app).await["status"], "working", "9 min still, within the 10 min stall bound");
+    w.advance(1);
+    w.tick().await;
+    let stuck = worker(&w.app).await;
+    let why = stuck["why"].as_str().unwrap();
+    assert_eq!(stuck["status"], "waiting", "{stuck}");
+    assert!(why.starts_with("stuck: its turn closed 10 min ago"), "{why}");
+    assert!(why.contains("pid 105 (up 120 min, stdin a pipe): /bin/zsh -c source"), "{why}");
+    assert!(why.ends_with("pid 106 (up 120 min, stdin a pipe): python3 -"), "{why}");
+    for other in ["pid 100 ", "pid 101 ", "pid 102 ", "pid 103 ", "pid 104 "] {
+        assert!(
+            !why.contains(other),
+            "the engine, its launcher, its helper and the harness's own git shell are not its commands: {why}"
+        );
+    }
+    let found = w.finding(&format!("worker:{}", id(&wk))).await.expect("a finding for the watch's round");
+    assert!(found["what"].as_str().unwrap().contains("pid 106 (up 120 min, stdin a pipe): python3 -"), "{found}");
+}
+
+#[tokio::test]
+async fn an_idle_worker_whose_background_command_gains_cpu_is_not_stuck_and_silent_names_what_is_still() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    let tag = wk["worker"].as_str().unwrap().to_string();
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    w.app.worker_waiting(id(&wk), "a long run", 60 * 60_000).await.unwrap();
+    for t in 0..6 {
+        *w.host.procs.lock().unwrap() = session(&tag, 5 + t);
+        w.tick().await;
+        w.advance(10);
+    }
+    *w.host.procs.lock().unwrap() = session(&tag, 99);
+    w.advance(1);
+    w.tick().await;
+    let silent = worker(&w.app).await;
+    let why = silent["why"].as_str().unwrap();
+    assert!(why.starts_with("silent for 61 min"), "the reader moved each tick, no early episode: {silent}");
+    assert!(why.ends_with("its background processes that gained no CPU time for 10 min: pid 105 (up 120 min, stdin a pipe): /bin/zsh -c source ~/.claude/shell-snapshots/snapshot.sh && eval 'python3 - 2>/dev/null'"), "{why}");
 }

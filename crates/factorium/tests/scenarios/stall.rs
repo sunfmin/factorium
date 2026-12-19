@@ -306,7 +306,7 @@ async fn a_worker_hung_in_an_open_turn_past_the_silent_bound_goes_to_the_watch_a
             rss_kib: 1 << 20,
             command: "cargo test".into(),
             worker,
-            zombie: false,
+            ..Proc::default()
         };
         *w.host.procs.lock().unwrap() = vec![p];
     };

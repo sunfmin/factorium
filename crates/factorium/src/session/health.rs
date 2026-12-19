@@ -107,7 +107,7 @@ impl App {
         s: &Settings,
     ) -> Answer<Option<Value>> {
         let evidence = self.data().evidence(worker, self.now()).to_string_lossy().into_owned();
-        let Share { load, quiet, heavy } = share;
+        let Share { load, quiet, heavy, background } = share;
         let window = match &sight {
             Sight::Limit { window, .. } => window.clone(),
             _ => None,
@@ -119,7 +119,8 @@ impl App {
         // Read only for a harness not up: whether it ran there before.
         let ran = matches!(sight, Sight::Down(_))
             && (self.outbox(&live.session).await?.arrived(&Sender::Brief) || self.turn(&live.session).is_some());
-        let seen = Observation { worker, sight, load, quiet, heavy, blocked, ran, evidence, settings: s.clone() };
+        let seen =
+            Observation { worker, sight, load, quiet, heavy, blocked, background, ran, evidence, settings: s.clone() };
         match Verdict::of(&self.decide::<Observe>(seen).await?) {
             Verdict::Fine => Ok(None),
             Verdict::Waits { why, hot } => {

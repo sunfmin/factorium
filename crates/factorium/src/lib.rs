@@ -324,6 +324,9 @@ struct Memory {
     /// The linked binary not swapped to, as its proof failed, or none, and the version linked;
     /// for the tick to record.
     refusal: Option<factorium_domain::daemon::Swap>,
+    /// Each worker's process's CPU time as last read, and since when it held it
+    /// ([`factorium_domain::health::Stills`]).
+    stills: factorium_domain::health::Stills,
     /// The newest linked binary proven (canonical), its swap held, and since when a swap to it or
     /// to one linked before it is (ms) ([`swap`]).
     held_swap: Option<(PathBuf, i64)>,
