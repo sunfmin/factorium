@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 29803,
-      "test_lines": 33630,
-      "tests": 1057,
+      "prod_lines": 29795,
+      "test_lines": 33654,
+      "tests": 1059,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18666,
+      "covered_lines": 18655,
       "uncovered_lines": 107
     }
   },
@@ -2332,15 +2332,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/line/fetch.rs",
-      "start": 84,
-      "end": 87,
-      "function": "App::fetch_lines (closure)",
-      "hash": "e11345bf66838768",
-      "reason": "A fetch's task answers a join error only when the thread running git fetch panicked: a fetch that fails is an ordinary Fetched with its error. No tick or command can force that panic; the lines keep it a failed fetch so the checkout's line goes on."
-    },
-    {
-      "suite": "rust",
       "file": "crates/host/src/shell.rs",
       "start": 275,
       "end": 277,
@@ -2401,8 +2392,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 306,
-      "test_seconds": 781.581
+      "uncovered_lines": 308,
+      "test_seconds": 770.726
     }
   }
 }

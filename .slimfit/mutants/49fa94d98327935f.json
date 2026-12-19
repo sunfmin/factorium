@@ -1,0 +1,45 @@
+{
+  "tree": "6cd9fc5d25239adb7a0cae65a7e7291fc373fde3+d1fba762150c532c",
+  "picker": "agy:09315247-c0c6-462e-b581-5d318a5d679e:gemini-4-neon-high",
+  "author": "claude-code:9eb53e72-379f-5295-a283-e2efb4fb55dc:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:135:15: delete field costs_as from struct Job expression in Job<'a>::costs_as",
+        "why": "Dropping the costs_as override survives if remaining tests after removed_tests[0] do not assert cost attribution under the overridden job key.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:162:9: replace App::keep_output -> Result<PathBuf, String> with Ok(Default::default())",
+        "why": "Skipping gate output persistence and returning an empty path survives if remaining tests check gate pass/fail without inspecting the saved output file.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:48:9: replace Measure::start -> Option<Self> with None",
+        "why": "Returning None disables temporary-directory growth measurement and survives if remaining tests do not assert measured tmp deltas or leftover findings.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:178:9: replace App::keep_reach with ()",
+        "why": "Dropping watch reach state persistence is a side-effect-only change that survives if no remaining test inspects the persisted reach file.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon/start.rs:147:9: replace App::admission_finding -> Option<Found> with None",
+        "why": "Suppressing admission diagnostics by returning None survives if remaining tests check worker start verdicts without asserting doctor admission findings.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/spent.rs:95: a_worker_gate_queued_behind_another_run_is_a_gate_s_wait"
+    ]
+  },
+  "added_lines": 8
+}
