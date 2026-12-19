@@ -1,0 +1,22 @@
+{
+  "tree": "78f86356ed3056d0c110e9438aa60ad190515016+03f59c60c256eba5",
+  "picker": "agy:8281248a-5659-4228-a5e3-29ce558e3b7e:default",
+  "author": "agy:c3db55a7-268d-58dd-9af0-6e3e95c9e7ea:default",
+  "none": "Input was truncated before removed_tests and the diff, leaving only one spelled-out Default::default() candidate on From<factum::Error> for Refusal.",
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/accounts.rs:146: a_worker_s_turn_is_read_where_its_session_started_though_stablehand_fails_since",
+      "crates/factorium/tests/scenarios/accounts.rs:197: an_engine_s_limit_with_its_reset_is_told_to_stablehand_with_that_time",
+      "crates/factorium/tests/scenarios/accounts.rs:252: a_limit_stablehand_cannot_take_is_said_and_the_worker_still_ends",
+      "crates/factorium/tests/scenarios/accounts.rs:271: a_limit_stablehand_refuses_to_book_is_said_the_worker_ends_and_its_issue_starts_again",
+      "crates/factorium/tests/scenarios/accounts.rs:377: the_watch_starts_on_its_account_s_secret",
+      "crates/factorium/tests/scenarios/cuts_held.rs:104: a_failed_cut_no_one_held_is_a_finding_and_a_round_whose_fix_names_the_hold",
+      "crates/factorium/tests/scenarios/feishu_follows.rs:166: a_tap_that_closes_an_issue_gets_its_settled_card_and_nothing_more",
+      "crates/factorium/tests/scenarios/feishu_follows.rs:259: a_follow_s_later_reply_waits_for_the_one_before_it_that_failed_and_both_go_in_order",
+      "crates/factorium/tests/scenarios/steps.rs:60: a_landing_that_goes_green_records_each_step",
+      "crates/factorium/tests/scenarios/steps.rs:85: a_park_behind_what_its_issue_waits_for_records_why",
+      "crates/factorium/tests/scenarios/steps.rs:118: a_wait_it_declared_ends_when_the_watch_sends_it_on"
+    ]
+  },
+  "added_lines": 180
+}
