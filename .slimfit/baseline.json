@@ -1907,6 +1907,18 @@
       "test": "factorium::scenarios_owner::steps::a_park_behind_what_its_issue_waits_for_records_why",
       "hash": "f01bceec9a9ceb85",
       "reason": "A park's recorded why from an issue block; the other asserts only the changes listing of a started worker. Folded together, a failing park would be reported by a test named for changes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::cuts_held::cuts_held_for_an_issue_a_person_moves_start_none_and_open_no_round_until_it_closes",
+      "hash": "04d5b2452f725e77",
+      "reason": "Asserts held cuts start none and open no watch round until the issue closes; the other's round assertion needs a tick before any hold, which would open the very round this test asserts never opens: the setups conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::cuts_held::a_failed_cut_no_one_held_is_a_finding_and_a_round_whose_fix_names_the_hold",
+      "hash": "97a4b9b32fa7da71",
+      "reason": "Asserts the unheld failed cut's fix names the hold command and that a round opens on it; the other (spent tokens of an ended attempt) shares only the world's start."
     }
   ],
   "kept_files": [
