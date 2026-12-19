@@ -1931,6 +1931,42 @@
       "test": "factorium::scenarios_host::accounts::factorium_accounts_answers_stablehand_s_status",
       "hash": "0cba0a5a7a19b501",
       "reason": "Checks factorium accounts calling stablehand status, listing both bound and portable accounts sorted, and redacting secrets (21ms); incompatible with single-account quota tests where a second account would take the issue."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::an_urgent_landing_lands_next_after_the_gate_already_running_before_the_others",
+      "hash": "d463c5169466280f",
+      "reason": "Checks urgent landing ordering behind an already-running gate (web#1, web#4, web#2, web#3) and ahead_of metadata (referenced by truefit.toml); wait::with_a_timeout_far_off tests log polling."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::admission_held_by_memory_or_disk_during_a_halt_is_its_own_finding",
+      "hash": "0e76ffb5f91fd65e",
+      "reason": "Checks that memory and disk floors still hold admission and emit their own admission-held findings alongside an urgent halt (referenced by truefit.toml); an_urgent_ready_issue_starts_first tests normal start priority without resource exhaustion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::halted_a_running_command_is_cut_short_only_once_the_urgent_gate_waits_with_no_room",
+      "hash": "1cde4521c0103b39",
+      "reason": "Checks that a running non-urgent command continues until an urgent gate waits with no room and is then cut short (ok == false); an_urgent_worker_s_gate_goes_ahead tests waiting-queue order where both commands succeed."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::an_urgent_worker_s_gate_goes_ahead_of_an_entry_not_urgent_that_waited_longer",
+      "hash": "3d382740f99f79ec",
+      "reason": "Checks doctor resources[host].waiting and heavy urgent metadata when an urgent gate queues behind a busy host ahead of a longer-waiting command; steps::a_worker_gate_waiting_behind_another_run tests single-worker step timestamps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::an_urgent_entry_goes_ahead_of_no_line_job_that_does_not_yield_and_a_mark_moves_only_its_own",
+      "hash": "3d1ceed8e290d3e9",
+      "reason": "6ms pure domain test of HeavyEvent::HeavyMarked toggling urgent on one entry alone and non-yielding line gate order; landing_first::the_line_ranks_past_its_bound does not test HeavyMarked."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::urgent::an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_past_its_bound",
+      "hash": "9281148e9546c4f6",
+      "reason": "6ms pure domain test of Queue::may_start refusal message and resources waiting why strings for urgent entries and late line moves; one_order::on_random_queues tests randomized order transitivity without message strings."
     }
   ],
   "kept_files": [
