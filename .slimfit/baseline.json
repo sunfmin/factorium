@@ -2185,6 +2185,14 @@
       "commits_90d": 33,
       "commits_total": 33,
       "reason": "One cohesive aggregate (Watches, Watch, WatchEvent) behind 7 single-rule commands (StartWatch, EndWatch, LookNow, FileReport, NoteAdmission, SeeHuman, MarkDecidedRead) and 2 queries (unheard_since, unresolved), matching sibling aggregates issue.rs, heavy.rs, daemon.rs and notice.rs. Its 33 commits in 90d are new watch facts and episode/round rules landing in this one home; splitting it would spread Watch's state and invariants across files without deepening anything."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/owner.rs",
+      "prod_lines": 187,
+      "commits_90d": 68,
+      "commits_total": 68,
+      "reason": "187 prod lines: the one home of the owner's host-control commands (checkouts, workers, kit, settings, resources, holds, unqueue) per docs/adr/0001, matching kept sibling work.rs. Each public method is one CLI command hiding validation, git/backend checks, domain command submission and JSON formatting; its 69 commits in 90d are owner commands and flags added in this one place, not a shallow or fragmented interface."
     }
   ],
   "kept_spans": [
