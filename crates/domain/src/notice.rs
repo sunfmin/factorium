@@ -195,13 +195,6 @@ impl Key {
         matches!(self, Key::Listen(_))
     }
 
-    fn parse(text: &str) -> Option<Key> {
-        if let Some(k) = text.strip_suffix(" settled") {
-            return Some(Key::Settled(Box::new(Key::from(k.to_string()))));
-        }
-        Self::original(text)
-    }
-
     /// A notice's own key, excluding replacements.
     pub(crate) fn original(text: &str) -> Option<Key> {
         let (kind, rest) = text.split_once(':')?;
@@ -239,7 +232,10 @@ impl Key {
 
 impl From<String> for Key {
     fn from(text: String) -> Key {
-        Key::parse(&text).unwrap_or(Key::Other(text))
+        match text.strip_suffix(" settled") {
+            Some(k) => Key::Settled(Box::new(Key::from(k.to_string()))),
+            None => Key::original(&text).unwrap_or(Key::Other(text)),
+        }
     }
 }
 

@@ -19,6 +19,26 @@ fn ms(v: &Value, key: &str) -> i64 {
 }
 
 #[tokio::test]
+async fn a_worker_gate_waiting_behind_another_run_records_its_wait_and_its_run_apart() {
+    let w = World::new();
+    w.gate_after_wait(5).await;
+
+    let heavy = steps_of(&w, 1).await["heavy"].clone();
+    let [run] = heavy.as_array().unwrap().as_slice() else { panic!("the other's run is not its own: {heavy}") };
+    assert_eq!(run["what"], "fast gate of web#1");
+    assert_eq!(run["outcome"], "green");
+    let (asked, started, ended) = (ms(run, "asked_at"), ms(run, "started_at"), ms(run, "ended_at"));
+    assert!(ms(run, "queued_ms") >= 5 * 60_000, "it waited out the other's run: {run}");
+    assert_eq!(ms(run, "queued_ms"), started - asked, "{run}");
+    assert_eq!(ms(run, "ran_ms"), ended - started, "its run, apart from its wait: {run}");
+    // spent's split counts the same wait as a gate's.
+    let queued = w.app.spent_of(Some("web"), Some((1, 1)), None).await.unwrap()["split"]["heavy_queued"].clone();
+    let by = queued["by"].as_object().unwrap();
+    assert_eq!(by.keys().collect::<Vec<_>>(), ["gate"], "a gate's wait: {queued}");
+    assert!(ms(&queued, "ms") >= 5 * 60_000, "spent counts the wait out of the other's run: {queued}");
+}
+
+#[tokio::test]
 async fn a_landing_red_on_a_conflict_records_its_kind_its_files_and_when_it_was_told() {
     let w = World::new();
     let wk = w.working(CLAUDE, "a").await;
