@@ -83,21 +83,9 @@ const COMMAND_SHOWN: usize = 200;
 impl Background {
     /// The line an episode names it by: what the watch needs to `kill` it.
     fn line(&self) -> String {
-        let mut command: String = self.command.chars().take(COMMAND_SHOWN).collect();
-        if command.len() < self.command.len() {
-            command.push('…');
-        }
+        let command: String = self.command.chars().take(COMMAND_SHOWN).collect();
         let stdin = self.stdin.as_deref().map_or(String::new(), |k| format!(", stdin a {k}"));
-        format!("pid {} (up {}{stdin}): {command}", self.pid, age(self.elapsed_s))
-    }
-}
-
-/// `s` seconds as `1h46m`, `33m` or `45s`.
-fn age(s: u64) -> String {
-    match (s / 3600, s / 60 % 60) {
-        (0, 0) => format!("{s}s"),
-        (0, m) => format!("{m}m"),
-        (h, m) => format!("{h}h{m}m"),
+        format!("pid {} (up {} min{stdin}): {command}", self.pid, self.elapsed_s / 60)
     }
 }
 

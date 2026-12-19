@@ -568,8 +568,8 @@ async fn an_idle_worker_whose_background_command_gains_no_cpu_is_stuck_before_it
     let why = stuck["why"].as_str().unwrap();
     assert_eq!(stuck["status"], "waiting", "{stuck}");
     assert!(why.starts_with("stuck: its turn closed 10 min ago"), "{why}");
-    assert!(why.contains("pid 105 (up 2h0m, stdin a pipe): /bin/zsh -c source"), "{why}");
-    assert!(why.ends_with("pid 106 (up 2h0m, stdin a pipe): python3 -"), "{why}");
+    assert!(why.contains("pid 105 (up 120 min, stdin a pipe): /bin/zsh -c source"), "{why}");
+    assert!(why.ends_with("pid 106 (up 120 min, stdin a pipe): python3 -"), "{why}");
     for other in ["pid 100 ", "pid 101 ", "pid 102 ", "pid 103 ", "pid 104 "] {
         assert!(
             !why.contains(other),
@@ -577,7 +577,7 @@ async fn an_idle_worker_whose_background_command_gains_no_cpu_is_stuck_before_it
         );
     }
     let found = w.finding(&format!("worker:{}", id(&wk))).await.expect("a finding for the watch's round");
-    assert!(found["what"].as_str().unwrap().contains("pid 106 (up 2h0m, stdin a pipe): python3 -"), "{found}");
+    assert!(found["what"].as_str().unwrap().contains("pid 106 (up 120 min, stdin a pipe): python3 -"), "{found}");
 }
 
 #[tokio::test]
@@ -598,5 +598,5 @@ async fn an_idle_worker_whose_background_command_gains_cpu_is_not_stuck_and_sile
     let silent = worker(&w.app).await;
     let why = silent["why"].as_str().unwrap();
     assert!(why.starts_with("silent for 61 min"), "the reader moved each tick, no early episode: {silent}");
-    assert!(why.ends_with("its background processes that gained no CPU time for 10 min: pid 105 (up 2h0m, stdin a pipe): /bin/zsh -c source ~/.claude/shell-snapshots/snapshot.sh && eval 'python3 - 2>/dev/null'"), "{why}");
+    assert!(why.ends_with("its background processes that gained no CPU time for 10 min: pid 105 (up 120 min, stdin a pipe): /bin/zsh -c source ~/.claude/shell-snapshots/snapshot.sh && eval 'python3 - 2>/dev/null'"), "{why}");
 }

@@ -43,3 +43,21 @@ fn a_worker_s_process_and_one_beneath_it_are_listed_with_their_cpu_time_age_and_
     assert_eq!(cat.stdin.as_deref(), Some("pipe"), "read as it is beneath a worker's process: {cat:?}");
     assert!(cat.cpu_cs < 100, "it only waits: {cat:?}");
 }
+
+#[test]
+fn a_worker_s_process_reading_a_socket_is_listed_with_stdin_a_socket() {
+    let tag = format!("procs-socket-test-{}", std::process::id());
+    let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+    let mut worker = Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "worker_process", "--test-threads=1"])
+        .env("FACTORIUM_WORKER", &tag)
+        .stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs)))
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("the worker's process starts");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let me = procs::list().into_iter().find(|p| p.pid == worker.id());
+    drop(ours);
+    worker.wait().unwrap();
+    assert_eq!(me.and_then(|p| p.stdin).as_deref(), Some("socket"));
+}

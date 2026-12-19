@@ -101,32 +101,24 @@ fn stdin_of(pid: u32) -> Option<String> {
     let wrote = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, fds.as_mut_ptr().cast(), size) };
     let n = usize::try_from(wrote).ok()? / size_of::<libc::proc_fdinfo>();
     let zero = fds.get(..n)?.iter().find(|f| f.proc_fd == 0)?;
-    Some(
-        match zero.proc_fdtype as libc::c_int {
-            libc::PROX_FDTYPE_PIPE => "pipe",
-            libc::PROX_FDTYPE_SOCKET => "socket",
-            libc::PROX_FDTYPE_VNODE => "file",
-            _ => "other",
-        }
-        .to_string(),
-    )
+    let kind = match zero.proc_fdtype as libc::c_int {
+        libc::PROX_FDTYPE_PIPE => "pipe",
+        libc::PROX_FDTYPE_SOCKET => "socket",
+        _ => "file",
+    };
+    Some(kind.into())
 }
 
 /// What `pid`'s descriptor 0 is: `pipe`, `socket` or `file` (a terminal among them).
 #[cfg(not(target_os = "macos"))]
 fn stdin_of(pid: u32) -> Option<String> {
     let to = std::fs::read_link(format!("/proc/{pid}/fd/0")).ok()?;
-    let to = to.to_string_lossy();
-    Some(
-        if to.starts_with("pipe:") {
-            "pipe"
-        } else if to.starts_with("socket:") {
-            "socket"
-        } else {
-            "file"
-        }
-        .to_string(),
-    )
+    let kind = match to.to_string_lossy().split_once(':') {
+        Some(("pipe", _)) => "pipe",
+        Some(("socket", _)) => "socket",
+        _ => "file",
+    };
+    Some(kind.into())
 }
 
 /// Raises this process's soft open-files limit to its hard one, capped on
