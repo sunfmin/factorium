@@ -624,16 +624,75 @@ async fn an_idle_worker_whose_background_command_gains_cpu_is_not_stuck_and_sile
     let tag = wk["worker"].as_str().unwrap().to_string();
     w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
     w.app.worker_waiting(id(&wk), "a long run", 60 * 60_000).await.unwrap();
+    // Beside the reader, the shell pipes into a `tail` that only waits.
+    let reading = |busy| {
+        let mut procs = session(&tag, busy);
+        procs.push(Proc { pid: 107, cpu_cs: 1, command: "tail -20".into(), ..procs[6].clone() });
+        procs
+    };
     for t in 0..6 {
-        *w.host.procs.lock().unwrap() = session(&tag, 5 + t);
+        *w.host.procs.lock().unwrap() = reading(5 + t);
         w.tick().await;
         w.advance(10);
     }
-    *w.host.procs.lock().unwrap() = session(&tag, 99);
+    *w.host.procs.lock().unwrap() = reading(99);
     w.advance(1);
     w.tick().await;
     let silent = worker(&w.app).await;
     let why = silent["why"].as_str().unwrap();
     assert!(why.starts_with("silent for 61 min"), "the reader moved each tick, no early episode: {silent}");
-    assert!(why.ends_with("its background processes that gained no CPU time for 10 min: pid 105 (up 120 min, stdin a pipe): /bin/zsh -c source ~/.claude/shell-snapshots/snapshot.sh && eval 'python3 - 2>/dev/null'"), "{why}");
+    assert!(
+        why.ends_with(
+            "its background processes that gained no CPU time for 10 min: pid 107 (up 120 min, stdin a pipe): tail -20"
+        ),
+        "the shell's tree moves with the reader beneath it; the tail does not: {why}"
+    );
+}
+
+/// As seen of a worker running `slimfit check` under a mutation runner: a
+/// background shell waits on its `worker exclusive`, run past the hold
+/// bound, whose runner spends none of its own CPU time and works through
+/// children a few seconds old. The shell's tree moves,
+/// though no long-lived process in it does: it is not stuck.
+#[tokio::test]
+async fn an_idle_worker_whose_background_command_works_through_short_lived_children_is_not_stuck() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    let tag = wk["worker"].as_str().unwrap().to_string();
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    w.app.worker_waiting(id(&wk), "a mutation run", 120 * 60_000).await.unwrap();
+    // The shell's `worker exclusive` is this process; the runner is beneath it.
+    let exclusive = std::process::id();
+    let reading = |t: u32| {
+        let mut procs = session(&tag, 5);
+        procs.truncate(6);
+        let p =
+            |pid, ppid, command: &str, cpu_cs| Proc { pid, ppid, command: command.into(), cpu_cs, ..procs[5].clone() };
+        procs.extend([
+            p(exclusive, 105, "factorium worker exclusive -- slimfit check", 17),
+            p(300, exclusive, "turtles", 340),
+            Proc { elapsed_s: 4, ..p(1000 + t, 300, "moon test --test-failure-json", 300) },
+        ]);
+        procs
+    };
+    let dir = w.dir.join("slot");
+    let line = &w.holds(&dir);
+    let body = async {
+        until_file(&dir.join("started")).await;
+        for t in 0..25 {
+            *w.host.procs.lock().unwrap() = reading(t);
+            w.tick().await;
+            w.advance(2);
+        }
+        let seen = worker(&w.app).await;
+        std::fs::write(dir.join("release"), "").unwrap();
+        seen
+    };
+    let cli = w.run();
+    let ran = async { tokio::join!(cli.worker_exclusive(Some(id(&wk)), &dir, line), body) };
+    let (_, seen) = tokio::time::timeout(STUCK, ran).await.expect("the slot's command ends");
+    assert_eq!(
+        seen["status"], "working",
+        "the shell's tree moved each tick, 50 min, its slot past the hold bound: {seen}"
+    );
 }
