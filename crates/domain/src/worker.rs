@@ -299,7 +299,7 @@ impl Serialize for Worker {
 }
 
 /// The longest wait a worker can declare: a bound past it is held to it.
-pub const DECLARED_MAX_MS: i64 = 2 * 60 * 60 * 1000;
+pub const DECLARED_MAX_MS: i64 = 2 * crate::when::HOUR;
 
 /// A wait a worker declared: what for, when, and until when, in ms.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -755,15 +755,16 @@ on_worker!(RedLanding, "worker.red", Red, |s, p, now| {
     Ok(events)
 });
 
+/// A commit or tip SHA recorded on `worker` (its landing commit, or the proving tip checked).
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Land {
+pub struct At {
     pub worker: Uuid,
-    pub commit: String,
+    pub sha: String,
 }
 
-on_worker!(GreenLanding, "worker.landed", Land, |s, p, now| {
+on_worker!(GreenLanding, "worker.landed", At, |s, p, now| {
     landing(s)?;
-    Ok(vec![WorkerEvent::WorkerLanded { commit: p.commit.clone(), at: now.0 }])
+    Ok(vec![WorkerEvent::WorkerLanded { commit: p.sha.clone(), at: now.0 }])
 });
 
 // The worker waits for the watch: it escalated, or it failed.
@@ -792,17 +793,10 @@ on_worker!(Park, "worker.park", Because, |s, p, now| {
     only(s.started.is_some() && s.status != Status::Ended && !s.wait.parked(), WorkerEvent::ParkedBehind { why })
 });
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Checked {
-    pub worker: Uuid,
-    /// The proving tip its branch merges onto.
-    pub tip: String,
-}
-
 // Waiting its turn, its branch merges onto the proving tip.
-on_worker!(NoteMergeChecked, "worker.merge_checked", Checked, |s, p, now| {
+on_worker!(NoteMergeChecked, "worker.merge_checked", At, |s, p, now| {
     landing(s)?;
-    Ok(vec![WorkerEvent::MergeChecked { tip: p.tip.clone() }])
+    Ok(vec![WorkerEvent::MergeChecked { tip: p.sha.clone() }])
 });
 
 // What a parked worker's issue waited for is met, or its engine's limit

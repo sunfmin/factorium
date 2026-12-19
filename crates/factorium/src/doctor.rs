@@ -216,7 +216,7 @@ impl App {
             })
             .collect();
         if let Some(last) = w.reports.last() {
-            self.submit::<watch::SeeHuman>(watch::Seen { round: last.round }).await?;
+            self.submit::<watch::SeeHuman>(last.round).await?;
         }
         // The disk's line names the largest growth measured beside it: why it is full, not only that.
         let unstarted: Vec<String> = (verdicts.unstarted().into_iter())

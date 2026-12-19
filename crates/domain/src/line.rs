@@ -696,25 +696,18 @@ command!(Promote, "line.promote", Lines, Promotion, |p| line_id(&p.checkout), |s
     }])
 });
 
-/// A red proving tip already reached by the base (promoted outside this host).
+/// A tip of `checkout`: a red proving tip reached by the base, or a promotion's merge before push.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Cleared {
+pub struct Tip {
     pub checkout: String,
     pub tip: String,
 }
 
-command!(ClearRed, "line.clear_red", Lines, Cleared, |p| line_id(&p.checkout), |s, p, now| {
-    Ok(s.red.as_ref().is_some_and(|(tip, _)| tip == &p.tip).then_some(LineEvent::RedCleared).into_iter().collect())
+command!(ClearRed, "line.clear_red", Lines, Tip, |p| line_id(&p.checkout), |s, p, now| {
+    crate::only(s.red.as_ref().is_some_and(|(tip, _)| tip == &p.tip), LineEvent::RedCleared)
 });
 
-/// A promotion's outside tip or merge, recorded before its pushes.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Merge {
-    pub checkout: String,
-    pub tip: String,
-}
-
-command!(RecordMerge, "line.merge", Lines, Merge, |p| line_id(&p.checkout), |s, p, now| {
+command!(RecordMerge, "line.merge", Lines, Tip, |p| line_id(&p.checkout), |s, p, now| {
     Ok(vec![LineEvent::Merging { tip: p.tip.clone() }])
 });
 

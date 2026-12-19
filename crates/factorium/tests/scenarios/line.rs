@@ -939,7 +939,7 @@ fn clear_red_command_clears_only_the_matching_red_tip() {
     let (by, now) = (By::Principal("test".into()), Instant(0));
     let decide = |red: Option<(&str, &str)>, tip: &str| {
         let s = Line { red: red.map(|(t, w)| (t.into(), w.into())), ..Default::default() };
-        line::ClearRed::decide(&s, &line::Cleared { checkout: "web".into(), tip: tip.into() }, &by, now)
+        line::ClearRed::decide(&s, &line::Tip { checkout: "web".into(), tip: tip.into() }, &by, now)
             .unwrap()
             .events
             .len()
@@ -1055,7 +1055,7 @@ async fn a_checkout_is_idle_and_its_landings_unheld_whatever_another_checkout_s_
 #[test]
 fn landing_or_ending_a_worker_that_is_gone_is_refused_by_the_command_itself() {
     use factorium_domain::worker::{
-        AskLanding, Because, EndWorker, GreenLanding, Land, Of, Red, RedLanding, Status, Worker,
+        AskLanding, At, Because, EndWorker, GreenLanding, Of, Red, RedLanding, Status, Worker,
     };
     use factum::{By, Command, Instant};
     let worker = factum::Uuid::now_v7();
@@ -1064,14 +1064,14 @@ fn landing_or_ending_a_worker_that_is_gone_is_refused_by_the_command_itself() {
     let refused = |r: Result<_, factum::Rejection>| r.map(drop).unwrap_err().code;
     for (state, code) in [(&Worker::default(), "no_worker"), (&ended, "ended")] {
         assert_eq!(refused(AskLanding::decide(state, &Of { worker }, &by, now)), code);
-        let land = Land { worker, commit: "c".into() };
+        let land = At { worker, sha: "c".into() };
         assert_eq!(refused(GreenLanding::decide(state, &land, &by, now)), code);
         let why = Because { worker, why: "x".into() };
         assert_eq!(refused(EndWorker::decide(state, &why, &by, now)), code);
     }
     // A live worker that has not asked to land takes no landing, green or red.
     let working = Worker { started: Some(Default::default()), ..Default::default() };
-    assert_eq!(refused(GreenLanding::decide(&working, &Land { worker, commit: "c".into() }, &by, now)), "not_landing");
+    assert_eq!(refused(GreenLanding::decide(&working, &At { worker, sha: "c".into() }, &by, now)), "not_landing");
     let (kind, files) = (factorium_domain::worker::RedKind::GateRed, Vec::new());
     let red = Red { worker, why: "x".into(), kind, files, tip: None, moved: false, moved_max: 0 };
     assert_eq!(refused(RedLanding::decide(&working, &red, &by, now)), "not_landing");

@@ -9,7 +9,7 @@ use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::start::Reading;
 use factorium_domain::start::{self, Kind, Reason, Until, Verdicts};
 use factorium_domain::tracker::{self, WorkerRow};
-use factorium_domain::watch::{Found, Held, NoteAdmission, Watch};
+use factorium_domain::watch::{Found, NoteAdmission, Watch};
 use factorium_domain::when::minutes;
 use factum::Value;
 use serde_json::json;
@@ -50,7 +50,7 @@ impl App {
                 }
             }
         };
-        self.submit::<NoteAdmission>(Held { why: held.clone() }).await?;
+        self.submit::<NoteAdmission>(held.clone()).await?;
         Ok((started, held.map(|h| h.why)))
     }
 
