@@ -1919,6 +1919,48 @@
       "test": "factorium::scenarios_owner::cuts_held::a_failed_cut_no_one_held_is_a_finding_and_a_round_whose_fix_names_the_hold",
       "hash": "97a4b9b32fa7da71",
       "reason": "Asserts the unheld failed cut's fix names the hold command and that a round opens on it; the other (spent tokens of an ended attempt) shares only the world's start."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::a_follow_s_later_reply_waits_for_the_one_before_it_that_failed_and_both_go_in_order",
+      "hash": "fd36f5855f096fa9",
+      "reason": "A refused reply holds the later one, in order, and no restart waits on it: a reply-refused fault the other never sets; folded, the fault would change every reply the other counts."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::an_issue_that_waits_for_the_owner_again_gets_one_line_to_the_new_card_and_the_follow_ends",
+      "hash": "647d206cb0511144",
+      "reason": "A follow ended by a new ask, its one line to the new card; the other rewrites the store's Followed events as an old binary kept them, which would change what this one reads."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::a_follow_reply_that_fails_is_tried_each_tick_counted_in_doctor_and_past_its_bound_a_finding",
+      "hash": "1faadbc8231a4bab",
+      "reason": "A follow reply Feishu refuses, counted in doctor and a finding past its bound; the other lists Feishu's refused listing, a different notice and fault."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::notices_and_follows_kept_before_each_notice_was_are_read_as_they_were",
+      "hash": "657e82531aa25951",
+      "reason": "Reads four old shapes of the store (card by ask, unqueued reply, follow:<key>); the other migrates the follow's count only. Each migration rewrites the events the other reads, so they conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::an_answer_no_worker_takes_within_the_bound_gets_one_not_taken_reply_with_its_status_and_waits",
+      "hash": "45348bed2b531b44",
+      "reason": "The not-taken reply after the bound, with the issue's status and its wait; the other is a tap Feishu refuses to answer, which never reaches a follow."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::a_tap_that_closes_an_issue_gets_its_settled_card_and_nothing_more",
+      "hash": "ec1d7efa0ba44805",
+      "reason": "A close tap gets no follow reply; the other taps a comment on the same card, which opens a follow: one card cannot be both."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::a_notices_snapshot_kept_before_each_notice_was_is_folded_again_from_the_events",
+      "hash": "2fd7db4d9e139f5b",
+      "reason": "An old notices snapshot is folded again from the events; the other restarts between a send and its record, with no snapshot of the old shape."
     }
   ],
   "kept_files": [
