@@ -90,6 +90,50 @@ async fn done_takes_only_committed_work_of_its_own() {
     w.app.worker_done(id(&wk), None).await.unwrap();
 }
 
+/// A change slimfit says owes a growth record is refused at done, with
+/// slimfit's own answer, before a landing's gate runs to find it
+/// (factorium#1014); with its record, or in a checkout without slimfit, it lands.
+#[tokio::test]
+async fn done_refuses_a_change_slimfit_says_owes_a_growth_record() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    let tree = worktree(&wk);
+    w.commit(&tree, "slimfit.toml", "[[suite]]\nname = \"rust\"\npreset = \"rust\"\n");
+    let asked = format!("check --repo {} --growth --target refs/remotes/origin/proving", tree.display());
+    let fix = "have a second agent judge it (`slimfit help reviewer`), then `slimfit record-growth ...`";
+    let owed = json!({ "growth": 76, "allowance": 50, "owed": true, "fix": fix, "landing": {}, "next": fix });
+    let answers = |key: &str, said: &serde_json::Value| {
+        w.host.programs.slimfit.lock().unwrap().answers.insert(key.into(), said.to_string());
+    };
+    answers(&asked, &owed);
+    let Err(r) = w.app.worker_done(id(&wk), None).await else { panic!("done with growth owed is not refused") };
+    assert_eq!(r.code, "growth_unrecorded", "{r}");
+    for part in ["76 source lines", "growth_allowance of 50", fix, "factorium worker review-growth"] {
+        assert!(r.message.contains(part), "{part}: {}", r.message);
+    }
+    assert_eq!(worker(&w.app).await["status"], "working", "no landing is queued");
+    // Its record committed, slimfit owes none: it lands.
+    w.commit(&tree, ".slimfit/growth/r.json", "{}");
+    answers(&asked, &json!({ "growth": 76, "allowance": 50, "owed": false, "fix": null }));
+    let landing = w.app.worker_done(id(&wk), None).await.unwrap();
+    assert_eq!((&landing["landing"], landing.get("growth_unchecked")), (&json!(true), None), "{landing}");
+
+    // Where slimfit cannot answer, the landing is queued and says why.
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.commit(&worktree(&wk), "slimfit.toml", "");
+    let landing = w.app.worker_done(id(&wk), None).await.unwrap();
+    assert!(landing["growth_unchecked"].as_str().unwrap().contains("no such answer"), "{landing}");
+
+    // A checkout without slimfit.toml is not asked.
+    let w = World::new();
+    let wk = w.working(CLAUDE, "t").await;
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check --growth".into(), owed.to_string());
+    w.commit(&worktree(&wk), "a", "x");
+    let landing = w.app.worker_done(id(&wk), None).await;
+    assert!(landing.is_ok_and(|l| l.get("growth_unchecked").is_none()));
+}
+
 /// An issue whose work changes no code (a publish, a measurement) finishes
 /// without a landing: its evidence closes it, and no gate runs.
 #[tokio::test]

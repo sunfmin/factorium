@@ -427,3 +427,20 @@ pub fn review_answer(reviewed: &Reviewed, serves: &str, t: &Taken, quote: fn(&st
     .into();
     (said, t.cost("review-growth", "reviewer", "reviewed", &field.replace('_', "-")))
 }
+
+/// Why `worker done` is refused (`growth_unrecorded`), of what `slimfit check
+/// --growth` answered: the change owes a growth record. `None` when it owes
+/// none, or the answer says nothing of it (an older slimfit's): the gate's
+/// own `check` still holds it.
+pub fn growth_unrecorded(answer: &Value) -> Option<String> {
+    if answer["owed"] != true {
+        return None;
+    }
+    let (growth, allowance) = (&answer["growth"], &answer["allowance"]);
+    let fix = answer["fix"].as_str().unwrap_or("have a second agent judge the growth, then `slimfit record-growth`");
+    Some(format!(
+        "your change adds {growth} source lines net, past slimfit's growth_allowance of {allowance}, with no complete \
+         growth record: its landing's gate would fail on `unrecorded_growth`. slimfit's fix: {fix}. Here the second \
+         agent is `factorium worker review-growth`; commit the record, then run done again"
+    ))
+}

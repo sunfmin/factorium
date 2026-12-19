@@ -34,6 +34,14 @@ impl Slimfit<'_> {
         serde_json::from_str(&out).map_err(|e| format!("slimfit {}: {e}: {out}", args.join(" ")))
     }
 
+    /// Whether the change since its merge base with `target` owes a growth
+    /// record, read from git alone (`slimfit check --growth`): seconds.
+    pub fn growth(&self, repo: &str, target: &str) -> Result<Value, String> {
+        let args = ["check", "--repo", repo, "--growth", "--target", target];
+        let out = self.output(&args)?;
+        serde_json::from_str(&out).map_err(|e| format!("slimfit {}: {e}: {out}", args.join(" ")))
+    }
+
     pub fn promotion(&self, repo: &str, target: &str) -> mutants::ListingAnswer {
         let said = self.0.run("slimfit", &check(repo, Some(target)));
         mutants::listed(said.ok, &said.out, &said.err)

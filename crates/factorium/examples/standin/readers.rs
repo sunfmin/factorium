@@ -68,6 +68,11 @@ pub fn call(side: &Side, step: &Value, args: &[String]) -> Value {
                     made(slimfit.functions(arg(0), step["target"].as_str(), &args[1..]).map(|v| json!(pick::names(&v))))
                 }
                 "promotion" => json!(slimfit.promotion(arg(0), arg(1)).map(|v| mutants::owes(&v))),
+                // Whether done is refused, and of what it names.
+                "growth" => made(slimfit.growth(arg(0), arg(1)).map(|v| {
+                    let refused = pick::growth_unrecorded(&v).is_some();
+                    json!({ "refused": refused, "growth": v["growth"], "allowance": v["allowance"], "fix": v["fix"].is_string() })
+                })),
                 _ => panic!("no slimfit call {method}"),
             }
         }

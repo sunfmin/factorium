@@ -1,4 +1,20 @@
 {
-  "date": "2026-12-12",
-  "version": "slimfit 0.1.177"
+  "by": "truefit 0.1.55",
+  "cases": {
+    "function-refused": "agree",
+    "growth": "agree",
+    "growth-owed": "agree",
+    "pick": "agree"
+  },
+  "date": "2026-12-19",
+  "digest": "960b2a1936092337cc1b1d68ae4f31a855d0f70b7e7f796cd2940f609d7c2db0",
+  "inputs": {
+    "crates/factorium/tests/contract/slimfit-change/Cargo.toml": "317e5f1746e3b2d1fe0eb48cc02133348c1b5e6437b1a48c559995100f4ad60c",
+    "crates/factorium/tests/contract/slimfit-change/slimfit.toml": "c9f77eec647479c24aa32a534595fdc712a6f6d51b996ee8f573b154d0736500",
+    "crates/factorium/tests/contract/slimfit-change/src/lib.rs": "577100689192aea8579854934d1ec608da17e73f57657c27c2e2d04f8d090e05",
+    "crates/factorium/tests/contract/standin": "3d36eac30005a63c11782e34216a3839e1add83096519efa6d7d1bdf15e89642",
+    "truefit.toml [[standin]]": "cf48f975e1be736b2a16fa44fdd8a8024598335c051ec3e2edc9379f42020d50"
+  },
+  "target": null,
+  "version": "slimfit 0.1.236"
 }
