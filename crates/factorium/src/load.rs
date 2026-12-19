@@ -152,8 +152,8 @@ fn background<'a>(all: &'a [Proc], tag: &Option<String>, held: &BTreeSet<u32>) -
             }
             line.reverse();
             let Some(engine) = line.iter().position(|q| !shell(q)) else { return false };
-            let below = &line[engine + 1..];
-            !below.iter().any(|q| harness_own(q)) && below.iter().any(|q| shell(q))
+            let down = &line[engine..];
+            !down.iter().any(|q| harness_own(q)) && down.iter().any(|q| shell(q))
         })
         .collect()
 }

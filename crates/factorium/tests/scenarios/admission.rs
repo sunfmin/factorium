@@ -388,6 +388,35 @@ async fn a_worker_whose_heavy_entry_waits_or_runs_is_not_silent_until_the_bound_
 }
 
 #[tokio::test]
+async fn a_worker_whose_heavy_entry_runs_past_the_hold_bound_is_silent_the_bound_after() {
+    let w = World::new();
+    w.app.settings_set(Some("hold_bound"), Some(1800)).await.unwrap();
+    let wk = w.working(CLAUDE, "a").await;
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    let mine = w.dir.join("mutants");
+    let line = &w.holds(&mine);
+    let cli = w.run();
+    let body = async {
+        until_file(&mine.join("started")).await;
+        w.tick().await;
+        w.advance(31);
+        w.tick().await;
+        w.advance(31);
+        w.tick().await;
+        let it = worker(&w.app).await;
+        std::fs::write(mine.join("release"), "").unwrap();
+        it
+    };
+    let ran = async { tokio::join!(cli.worker_exclusive(Some(id(&wk)), &mine, line), body) };
+    let (_, it) = tokio::time::timeout(STUCK, ran).await.expect("the heavy command ends");
+    let why = it["why"].as_str().unwrap_or_default();
+    assert!(
+        why.starts_with("silent for 31 min"),
+        "its silence counts from when its entry, still running, passed the 30 min hold bound: {it}"
+    );
+}
+
+#[tokio::test]
 async fn a_worker_that_declared_a_wait_is_not_silent_within_it_and_is_past_it_with_what_it_said() {
     let w = World::new();
     let wk = w.working(CLAUDE, "a").await;
@@ -530,9 +559,14 @@ fn each_reason_the_reading_gives_is_its_own_kind_of_hold() {
 /// launcher and the engine show the worker's environment: `ps` shows none
 /// of a platform binary.
 fn session(tag: &str, busy: u64) -> Vec<Proc> {
-    let p = |pid, ppid, command: &str| Proc {
-        pid,
-        ppid,
+    session_at(tag, busy, 0)
+}
+
+/// [`session`] with `more` added to each pid.
+fn session_at(tag: &str, busy: u64, more: u32) -> Vec<Proc> {
+    let p = |pid: u32, ppid: u32, command: &str| Proc {
+        pid: pid + more,
+        ppid: if ppid == 1 { 1 } else { ppid + more },
         command: command.into(),
         worker: (pid <= 101).then(|| tag.into()),
         elapsed_s: 7200,
@@ -557,7 +591,9 @@ async fn an_idle_worker_whose_background_command_gains_no_cpu_is_stuck_before_it
     let tag = wk["worker"].as_str().unwrap().to_string();
     w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
     w.app.worker_waiting(id(&wk), "the model weights downloading", 120 * 60_000).await.unwrap();
-    *w.host.procs.lock().unwrap() = session(&tag, 5);
+    let mut both = session(&tag, 5);
+    both.extend(session_at("another-worker", 5, 100));
+    *w.host.procs.lock().unwrap() = both;
     w.tick().await;
     w.advance(9);
     w.tick().await;
@@ -570,6 +606,7 @@ async fn an_idle_worker_whose_background_command_gains_no_cpu_is_stuck_before_it
     assert!(why.starts_with("stuck: its turn closed 10 min ago"), "{why}");
     assert!(why.contains("pid 105 (up 120 min, stdin a pipe): /bin/zsh -c source"), "{why}");
     assert!(why.ends_with("pid 106 (up 120 min, stdin a pipe): python3 -"), "{why}");
+    assert!(!why.contains("pid 205 ") && !why.contains("pid 206 "), "another worker's commands are not its: {why}");
     for other in ["pid 100 ", "pid 101 ", "pid 102 ", "pid 103 ", "pid 104 "] {
         assert!(
             !why.contains(other),
