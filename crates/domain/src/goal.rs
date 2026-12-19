@@ -271,8 +271,9 @@ pub enum Stand {
     Waits,
     /// It waits for a person, and why.
     Asks(Option<String>),
-    /// A worker is on it, since when (ms).
-    UnderWay { since: i64, at: At },
+    /// A worker is on it, since when (ms); `None`: its start is not
+    /// recorded yet, so how long it has taken is unknown.
+    UnderWay { since: Option<i64>, at: At },
     /// Landed, and its checkout cuts: in no installed cut yet, since it landed.
     Uncut { since: i64, never: Option<String> },
     /// Closed, with its reason. `finished`: its work done, landed (and
@@ -416,8 +417,9 @@ pub struct UnderWay {
     pub title: String,
     pub sees: Option<String>,
     pub at: At,
-    pub since: i64,
-    pub utc: String,
+    /// `None`: its worker's start is not recorded yet.
+    pub since: Option<i64>,
+    pub utc: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -595,7 +597,7 @@ impl Facts {
             }
             Stand::UnderWay { since, .. } => {
                 let took = &self.paces.get(&issue.checkout)?.took;
-                let (ms, longest) = (self.now - since, *took.iter().max()?);
+                let (ms, longest) = (self.now - (*since)?, *took.iter().max()?);
                 (took.len() >= ENOUGH && ms > longest).then_some(Cause::Long { ms, longest, landings: took.len() })
             }
             _ => None,
@@ -635,8 +637,10 @@ impl Facts {
             Stand::Uncut { since, .. } => return self.cut(Left::default(), &issue.checkout, self.now - since),
             Stand::Asks(_) => return Err(format!("{issue} waits for a person")),
             _ if known.contains_key(issue) => known[issue].clone(),
+            // One whose start is not recorded yet: as a fresh one.
             Stand::UnderWay { since, .. } => {
-                Left::default().then(self.landing(issue, self.now - since)?, Step::Landing(issue.clone()))
+                let elapsed = since.map_or(-1, |s| self.now - s);
+                Left::default().then(self.landing(issue, elapsed)?, Step::Landing(issue.clone()))
             }
             Stand::Waits => {
                 let until = s.not_before.map_or(0, |at| (at - self.now).max(0));
@@ -694,14 +698,14 @@ impl Goal {
                 let why = cause.to_string();
                 g.stuck.push(Stuck { issue: issue.clone(), title: title.clone(), cause, why });
             }
-            let under_way = |issue, title, sees, at, since| {
-                let utc = crate::when::utc(since);
+            let under_way = |issue, title, sees, at, since: Option<i64>| {
+                let utc = since.map(crate::when::utc);
                 UnderWay { issue, title, sees, at, since, utc }
             };
             match &s.stand {
                 Stand::Asks(why) => g.asks.push(Asked { issue, title, why: why.clone() }),
                 Stand::UnderWay { since, at } => g.under_way.push(under_way(issue, title, sees, *at, *since)),
-                Stand::Uncut { since, .. } => g.under_way.push(under_way(issue, title, sees, At::Cut, *since)),
+                Stand::Uncut { since, .. } => g.under_way.push(under_way(issue, title, sees, At::Cut, Some(*since))),
                 Stand::Closed { finished, reason } => {
                     g.done.push(DonePart { issue, title, sees, finished: *finished, reason: reason.clone() })
                 }

@@ -481,7 +481,7 @@ pub enum GoalCmd {
     /// Answers how a goal stands, worked out now from its issues and never kept: `goal`, `name`, `words`, `at` (ms, made), `state` (`open`, `done`, `dropped`), `dropped` (`why`, `at`) and `of`, how many issues it has; and each of them in one of:
     /// - `asks`: it waits for the owner, and `why`. Answer it as doctor's `asks`.
     /// - `done`: closed, and, landed in a checkout with a `[cut]`, in a cut installed here; what the owner `sees` of it, its `reason` (`landed as <commit>`, or why it closed without landing) and whether its work was `finished`.
-    /// - `under_way`: `at` what (`working`; `queued`: its heavy command waits in the queue; `watch`: its worker waits for the watch; `landing`; `cut`: landed, its checkout's cut not made yet) and `since` when (ms, `utc`): its worker's start, or its landing.
+    /// - `under_way`: `at` what (`working`; `queued`: its heavy command waits in the queue; `watch`: its worker waits for the watch; `landing`; `cut`: landed, its checkout's cut not made yet) and `since` when (ms, `utc`): its worker's start, or its landing; null while its worker is not yet recorded started.
     /// - `waiting`: what it waits `for` that is not met (none: only its start, see doctor's `ready`), and how many issues must land one after another before it starts (`ahead`).
     ///
     /// `stuck` names each of those that does not move as things are, its `cause` and, said, `why`: it waits, however far down the line, for an issue closed without its work done, or for one that waits for a person; it waits for a cut its checkout does not make; or it is under way longer than any of its checkout's last 40 landings took.
