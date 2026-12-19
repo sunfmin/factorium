@@ -277,7 +277,7 @@ impl World {
 
     /// A tick with the lines' fetches ready to collect.
     pub async fn tick_fetched(&self) -> Tick {
-        bounded("fetches ending", self.app.fetch_before_tick()).await.unwrap();
+        bounded("fetches ending", self.app.fetch_of_before_tick(|_| true)).await.unwrap();
         self.tick_alone().await
     }
 
