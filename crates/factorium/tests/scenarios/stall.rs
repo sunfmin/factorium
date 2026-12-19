@@ -639,3 +639,43 @@ async fn a_worker_found_hung_that_runs_done_with_its_commits_lands_unaided() {
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1", "it lands: {hung}");
     assert_eq!(w.finding(&format!("worker:{me}:done")).await, None, "nothing for the watch");
 }
+
+/// Seen 2026-12-19/20, three watch rounds of tide-xcode: the cut queued on the tick its promotion passed the cut
+/// bound, and `uncut:` opened a watch round on that same tick, with nothing to fix but a cut that
+/// waited for room. A cut that waits its turn, held by room or CPU, is no finding until the stall
+/// bound; past it, the finding names what holds it. With no cut queued, it opens at once.
+#[test]
+fn an_overdue_cut_queued_and_held_by_room_opens_no_finding_until_the_stall_bound() {
+    use factorium_domain::heavy::HeldFrom;
+    use factorium_domain::heavy::queue::Held;
+    let day = 24 * 60;
+    let promoted = Landing { number: 2, commit: "a".into(), at: 0 };
+    let line = Line { uncut: vec![promoted], ..Line::default() };
+    let found = |entries: Vec<Entry>, now: i64| {
+        let queue = Queue { entries, rules: "0.2.0".into(), ..Queue::default() };
+        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: now * 60_000, drain: None };
+        let mut found = Vec::new();
+        stalls.moves("web", &line, true, false, &[], &mut found);
+        found.into_iter().map(|f| (f.key, f.what)).collect::<Vec<_>>()
+    };
+    let job = LineJob::Cut;
+    let asker = Asker::Line { checkout: "web".into(), job, bound_at: None };
+    let held = vec![HeldFrom { at: day * 60_000, kind: Held::Room, why: "room: needs 4.00 cores".into() }];
+    let cut = Entry {
+        ask: Ask { what: job.label("web"), asker, rules: "0.2.0".into(), ..Ask::default() },
+        queued_at: day * 60_000,
+        held,
+        ..Entry::default()
+    };
+    assert_eq!(found(vec![cut.clone()], day + 1), vec![], "queued 0 min ago, it waits for room");
+    assert_eq!(found(vec![cut.clone()], day + 10), vec![], "within the stall bound");
+    let late = found(vec![cut.clone()], day + 11);
+    assert_eq!(late.len(), 1, "{late:?}");
+    let (key, what) = &late[0];
+    assert_eq!(key, "uncut:web");
+    assert!(what.contains("`cut of web` (entry "), "{what}");
+    assert!(what.contains(", queued 11 min ago, has not started, held: room: needs 4.00 cores"), "{what}");
+    let none = found(vec![], day + 1);
+    assert_eq!(none.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["uncut:web"], "no cut queued");
+    assert!(none[0].1.contains("no cut runs"), "{none:?}");
+}
