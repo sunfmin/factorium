@@ -1877,6 +1877,30 @@
       "test": "factorium::scenarios_owner::steps::a_landings_gate_asked_again_under_new_rules_counts_its_wait_from_its_first_ask",
       "hash": "1582959926dff4c4",
       "reason": "Checks that a landing's gate re-asked under newer daemon rules keeps its first ask timestamp and counts its prior queue wait in issue_show_steps; answers::a_daemon_gone_after_recording_a_landing_lands_it_again_and_closes_its_issue tests recovery after a store failure on SessionClosed and has a conflicting setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::an_issue_that_waits_for_the_owner_again_gets_one_line_to_the_new_card_and_the_follow_ends",
+      "hash": "647d206cb0511144",
+      "reason": "Checks follow end and new ask card when an issue returns to waiting_for_human; a_follow_kept_with_a_count_starts_after_exactly_those_events tests legacy SQLite event migration and does not return the issue to waiting_for_human."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::a_follow_reply_that_fails_is_tried_each_tick_counted_in_doctor_and_past_its_bound_a_finding",
+      "hash": "1faadbc8231a4bab",
+      "reason": "Checks recalled-message follow reply failure counted in doctor and becoming notice:follow:om_m1/not_taken past bound; feishu_answers::a_listing_feishu_refuses_is_listed_again tests chat listing failure, a distinct fault and setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::notices_and_follows_kept_before_each_notice_was_are_read_as_they_were",
+      "hash": "657e82531aa25951",
+      "reason": "Checks pre-ADR-0025 SQLite event migration (NoticeSent ask, unqueued follow replies, follow: key prefix) with snapshots deleted; a_follow_kept_with_a_count_starts_after_exactly_those_events tests a different migration ($.follow.from count)."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_follows::an_answer_no_worker_takes_within_the_bound_gets_one_not_taken_reply_with_its_status_and_waits",
+      "hash": "45348bed2b531b44",
+      "reason": "Checks the single not-taken reply with status and blocker after 30m when no worker takes a readied blocked issue; feishu_answers::a_tap_applied_whose_answer_feishu_refuses tests tap ack fault retry, a conflicting setup."
     }
   ],
   "kept_files": [
