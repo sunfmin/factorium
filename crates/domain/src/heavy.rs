@@ -792,7 +792,12 @@ impl Queue {
     /// Whether the line move `job` of `checkout` runs or waits its turn: a landing's gate is its
     /// line's fast gate. One [`Queue::stale`] does not count: the daemon asks for it no more.
     pub fn asked(&self, checkout: &str, job: LineJob) -> bool {
-        self.entries.iter().any(|e| e.ask.asker.line() == Some((checkout, job)) && !self.stale(e))
+        self.line_entry(checkout, job).is_some()
+    }
+
+    /// The entry of the line move `job` of `checkout` that runs or waits its turn, as [`Queue::asked`] counts it.
+    pub fn line_entry(&self, checkout: &str, job: LineJob) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.ask.asker.line() == Some((checkout, job)) && !self.stale(e))
     }
 
     /// Whether `id` may start at `now`, by the host's reading `at`: next in

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::daemon::HeldSwap;
 use crate::declared::Kind;
+use crate::heavy::queue::Held;
 use crate::heavy::{Entry, LineJob, Queue};
 use crate::issue::IssueRef;
 use crate::settings::{Settings, Time};
@@ -985,6 +986,18 @@ impl Stalls<'_> {
                 format!("{UNQUEUE}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
             ));
         }
+        // A cut queued as its bound passed waits its turn, as a landing's gate does, held by room or
+        // the CPU, up to the stall bound; past it, or held for another reason, what holds it is said.
+        let queued = q.line_entry(checkout, LineJob::Cut).filter(|e| e.started_at.is_none()).map(|e| {
+            let last = e.held.last();
+            let in_line = last.is_none_or(|h| matches!(h.kind, Held::Room | Held::Cpu));
+            let why = last.filter(|h| !h.why.is_empty()).map_or(String::new(), |h| format!(", held: {}", h.why));
+            let ago = minutes(now - e.queued_at);
+            (
+                in_line && now - e.queued_at <= s.ms(Time::StallBound),
+                format!("{}, queued {ago} min ago, has not started{why}", e.named()),
+            )
+        });
         if let Some(owed) = line.owed(Move::Cut, now, &b)
             && owed.overdue()
             && cuts
@@ -994,12 +1007,14 @@ impl Stalls<'_> {
             // Another host's to make: its own finding, past the formula bound, says so.
             && line.left.is_none()
             && !runs(Move::Cut)
+            && !queued.as_ref().is_some_and(|(waits, _)| *waits)
         {
+            let runs = queued.map_or(format!("no cut runs{head}"), |(_, what)| what);
             f.push(Found::new(
                 format!("uncut:{checkout}"),
                 format!(
                     "{checkout}: what landed {} min ago is promoted and not cut, past the cut bound of {} min, and \
-                     no cut runs{head}",
+                     {runs}",
                     minutes(now - owed.since),
                     minutes(owed.bound)
                 ),
