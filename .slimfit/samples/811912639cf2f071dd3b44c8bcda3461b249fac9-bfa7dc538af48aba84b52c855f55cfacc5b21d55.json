@@ -1,0 +1,44 @@
+{
+  "tip": "811912639cf2f071dd3b44c8bcda3461b249fac9",
+  "from": "bfa7dc538af48aba84b52c855f55cfacc5b21d55",
+  "pool": 93,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/load.rs:144:21: delete ! in background",
+        "outcome": "killed",
+        "at": "14:21"
+      },
+      {
+        "name": "crates/domain/src/health.rs:330:62: replace && with || in judge",
+        "outcome": "killed",
+        "at": "96:62"
+      },
+      {
+        "name": "crates/host/src/procs.rs:55:64: replace && with || in list",
+        "outcome": "killed",
+        "at": "13:64"
+      },
+      {
+        "name": "crates/host/src/procs.rs:79:5: replace beneath -> std::collections::BTreeSet<u32> with BTreeSet::new()",
+        "outcome": "unviable",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/health.rs:236:5: replace judge -> Vec<WorkerEvent> with vec![]",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/health.rs:104:58: replace == with != in Stills::read",
+        "outcome": "killed",
+        "at": "4:58"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
