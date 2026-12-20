@@ -97,10 +97,12 @@ impl Load {
             .into_iter()
             .map(|p| health::Background {
                 pid: p.pid,
+                ppid: p.ppid,
                 elapsed_s: p.elapsed_s,
                 still_ms: stills.still_ms(p.pid, p.elapsed_s, now),
                 command: p.command.clone(),
                 stdin: p.stdin.clone(),
+                stdin_open: p.stdin_open,
             })
             .collect();
         let heavy = self.queue.entries.iter().any(|e| mine(e) && live(e));

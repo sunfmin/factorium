@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "An engine's background shell may have a stdin that never closes (Claude Code's is a socket). A command that names no file there, a `cat > x` or a `python3 -`, waits for good, and all after it in the shell with it.",
+  "source": "docs/adr/0083-a-stdin-reader-a-worker-waits-on-is-ended.md:7",
+  "why": "context: what an engine's shell does, not the system's promise"
+}

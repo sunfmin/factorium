@@ -72,6 +72,7 @@ fn a_worker_s_process_and_one_beneath_it_are_listed_with_their_cpu_time_age_and_
     assert!((1..60).contains(&me.elapsed_s), "started over a second ago: {me:?}");
     assert_eq!(cat.worker, None, "ps shows no environment of a platform binary: {cat:?}");
     assert_eq!(cat.stdin.as_deref(), Some("pipe"), "read as it is beneath a worker's process: {cat:?}");
+    assert_eq!(cat.stdin_open, cfg!(target_os = "macos"), "its writer lives, told on macOS alone: {cat:?}");
     assert!(cat.cpu_cs < 100, "it only waits: {cat:?}");
     if cfg!(target_os = "macos") {
         assert!((33..1000).contains(&me.cpu_cs), "`ps` shows its third of a second: {me:?}");
@@ -87,4 +88,23 @@ fn a_worker_s_process_reading_a_socket_is_listed_with_stdin_a_socket() {
     let stdin = Stdio::from(std::os::fd::OwnedFd::from(theirs));
     let (me, cat, _) = listed(&format!("procs-socket-test-{}", std::process::id()), stdin, || drop(ours));
     assert_eq!((me.stdin.as_deref(), cat.stdin.as_deref()), (Some("socket"), Some("socket")));
+}
+
+/// `echo script | python3 -`: what reads a stdin already at its end does not wait on it.
+#[test]
+fn a_stdin_whose_writer_is_gone_is_not_open() {
+    let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+    let mut piped = Command::new("sleep").arg("60").stdin(Stdio::piped()).spawn().unwrap();
+    let mut socket =
+        Command::new("sleep").arg("60").stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs))).spawn().unwrap();
+    let open = |pid| procs::stdin_open(pid);
+    let before = (open(piped.id()), open(socket.id()));
+    drop((piped.stdin.take(), ours));
+    let after = (open(piped.id()), open(socket.id()));
+    for child in [&mut piped, &mut socket] {
+        assert!(procs::terminate(child.id()));
+        assert!(!child.wait().unwrap().success(), "TERM ended it");
+    }
+    let told = cfg!(target_os = "macos");
+    assert_eq!((before, after), ((told, told), (false, false)));
 }

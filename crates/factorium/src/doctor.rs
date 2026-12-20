@@ -240,6 +240,15 @@ impl App {
                 declared.push(json!({ "worker": w.worker, "issue": issue, "why": d.why, "until": d.until }));
             }
         }
+        let mut readers = Vec::new();
+        for w in self.live_workers().await? {
+            let issue = format!("{}#{}", w.checkout, w.number);
+            for r in self.state::<worker::Workers>(w.worker).await?.readers_ended {
+                let utc = factorium_domain::when::utc(r.at);
+                readers.push(json!({ "worker": w.worker, "issue": issue, "pid": r.pid, "command": r.command, "at": r.at, "utc": utc }));
+            }
+        }
+        view["readers_ended"] = Value::Array(readers);
         // Each entry and the resource it waits for, down or its slots all held.
         let queue = &load.queue;
         view["heavy"] = Value::Array(

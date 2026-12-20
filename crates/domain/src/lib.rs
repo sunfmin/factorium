@@ -30,6 +30,7 @@ pub mod outage;
 pub mod outbox;
 pub mod owner_chat;
 pub mod pick;
+pub mod reader;
 pub mod settings;
 pub mod spent;
 pub mod stack;

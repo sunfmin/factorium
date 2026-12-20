@@ -6,15 +6,19 @@
 //! in its worktree; a used-up account is told to stablehand and the issue
 //! is started again on another; an engine at its limit parks its worker
 //! until the reset, told to stablehand of its account, else noted on its
-//! harness.
+//! harness; a stdin reader its background shell waits on is ended, and the
+//! worker told.
 
 use std::path::Path;
 
 use factorium_domain::health::{Observation, Observe, Sight, Verdict};
+use factorium_domain::issue::Author;
 use factorium_domain::kit::{HarnessNote, LimitHarness};
 use factorium_domain::outbox::{HoldTaken, HoldTakenMessages, Message, Sender};
-use factorium_domain::settings::Settings;
+use factorium_domain::reader::{ReaderEnded, reads_stdin};
+use factorium_domain::settings::{Settings, Time};
 use factorium_domain::watch::Watch;
+use factorium_domain::when::{minutes, utc};
 use factorium_domain::worker::Started;
 use factum::{Uuid, Value};
 use serde_json::json;
@@ -139,6 +143,7 @@ impl App {
                 self.end_worker(worker, End::because(format!("its account is used up: {said}"), true)).await?;
                 Ok(Some(unbooked_in(json!({ "worker": worker, "ended": "quota", "said": said }), unbooked)))
             }
+            Verdict::EndReader(reader) => self.end_reader(worker, &live, &reader, s.ms(Time::StallBound)).await,
             // Parked until the reset; its account, or its harness on the host's
             // own login, starts no worker before it.
             Verdict::Limited { said, until } => {
@@ -151,6 +156,30 @@ impl App {
                 Ok(Some(unbooked_in(json!({ "worker": worker, "limited": until, "said": said }), unbooked)))
             }
         }
+    }
+
+    /// Ends `reader`, the stdin reader `worker`'s background shell waited on
+    /// for `bound` ms, records it on its issue and tells the worker. One
+    /// that went on, or whose pid another process has by now, is let be.
+    async fn end_reader(&self, worker: Uuid, live: &Live, reader: &ReaderEnded, bound: i64) -> Answer<Option<Value>> {
+        let ReaderEnded { pid, command, shell, at } = reader;
+        let waits = |p: &factorium_host::Proc| {
+            p.pid == *pid && p.stdin_open && p.elapsed_s as i64 * 1000 >= bound && reads_stdin(&p.command)
+        };
+        if !self.host.processes().iter().any(waits) || !self.host.terminate(*pid) {
+            return Ok(None);
+        }
+        let (mins, st) = (minutes(bound), &live.started);
+        let note = format!(
+            "Ended `{command}` (pid {pid}) at {}: the background shell (pid {shell}) of worker {worker} waited on it, and it had read a stdin that never closes for {mins} min. The rest of the shell's command runs on.",
+            utc(*at)
+        );
+        self.note(&st.checkout, st.number, Author::Factorium, &note).await?;
+        let text = format!(
+            "ended `{command}` (pid {pid}) in your background shell (pid {shell}): it named no file, so it read a stdin that never closes, and for {mins} min nothing after it ran. The rest of that command runs on now: read its output when it ends. Give such a command a file, or `</dev/null`."
+        );
+        self.tell(&live.session, Sender::Factorium, &text, false).await?;
+        Ok(Some(json!({ "worker": worker, "ended_reader": pid, "command": command })))
     }
 
     /// Worker `st`'s account met its limit: stablehand is told so

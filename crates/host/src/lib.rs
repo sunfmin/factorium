@@ -58,6 +58,8 @@ pub trait Host: Send + Sync {
     fn processes(&self) -> Vec<Proc>;
     /// Whether process `pid` is alive.
     fn alive(&self, pid: u32) -> bool;
+    /// Asks process `pid` to end (TERM); whether it could be signalled.
+    fn terminate(&self, pid: u32) -> bool;
     /// The user's home, where harnesses keep their sessions and git its config.
     fn home(&self) -> std::path::PathBuf;
     /// The app's one clock.
@@ -140,6 +142,10 @@ impl Host for Machine {
 
     fn alive(&self, pid: u32) -> bool {
         procs::alive(pid)
+    }
+
+    fn terminate(&self, pid: u32) -> bool {
+        procs::terminate(pid)
     }
 
     fn home(&self) -> std::path::PathBuf {
