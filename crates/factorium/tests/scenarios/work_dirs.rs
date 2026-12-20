@@ -753,70 +753,73 @@ async fn a_promotion_merging_a_moved_base_keeps_its_work_dir_while_its_resource_
 }
 
 /// That promotion given up (proving moved by hand on top of the merge of the
-/// base, so the tip it waited to gate is no longer due): its work dir goes, the merge it holds
-/// factorium's own; one that holds a commit of another's on top of it is kept, and doctor names
-/// that commit alone.
+/// base, so the tip it waited to gate is no longer due): its work dir goes when
+/// the merge it holds is factorium's own; one holding a commit of another's on
+/// top of it, a person's merge of two commits found elsewhere, or one named as
+/// a merge of a moved base whose parent is a commit of their own is kept, and
+/// doctor names that commit alone.
 #[tokio::test]
 async fn a_promotion_merging_a_moved_base_given_up_leaves_no_work_dir_and_one_holding_anothers_commit_is_kept() {
-    for anothers in [false, true] {
-        let w = World::new();
-        moved_base_waits_for_docker(&w).await;
-        ticks_a_minute_apart(&w, 2).await;
-        let dirs = promotion_dirs(&w);
-        assert_eq!(dirs.len(), 1, "{:?}", line_dirs(&w));
-        let held = &dirs[0].0;
-        if anothers {
-            w.commit(held, "mine", "a person's");
+    let w = World::new();
+    moved_base_waits_for_docker(&w).await;
+    let cases = ["factorium_merge", "anothers_commit", "merge_by_hand", "forged_name"];
+    for (i, case) in cases.into_iter().enumerate() {
+        if i > 0 {
+            let by_hand = w.dir.join("by-hand");
+            w.git(&by_hand, &["push", "-q", "origin", "proving:main"]).unwrap();
+            w.push_by_hand("web", "main", &format!("hotfix-{i}"), "x");
         }
+        let (proving, moved) = (w.remote_tip("web", "proving"), w.remote_tip("web", "main"));
+        bounded(case, async {
+            while promotion_dirs(&w).is_empty() {
+                ticks_a_minute_apart(&w, 1).await;
+            }
+        })
+        .await;
+        let dirs = promotion_dirs(&w);
+        assert_eq!(dirs.len(), 1, "{case}: {:?}", line_dirs(&w));
+        let held = &dirs[0].0;
+        let expected: Option<&str> = match case {
+            "factorium_merge" => None,
+            "anothers_commit" => {
+                w.commit(held, "mine", "a person's");
+                Some("write mine")
+            }
+            "merge_by_hand" | "forged_name" => {
+                let (subject, parents) = if case == "forged_name" {
+                    w.commit(held, "mine", "a person's");
+                    ("Merge main (moved outside factorium, 0000000) into proving", ["HEAD", proving.as_str()])
+                } else {
+                    ("Merge by hand", [proving.as_str(), moved.as_str()])
+                };
+                let merge = w
+                    .git(held, &["commit-tree", "HEAD^{tree}", "-p", parents[0], "-p", parents[1], "-m", subject])
+                    .unwrap();
+                w.git(held, &["reset", "-q", "--hard", &merge]).unwrap();
+                Some(subject)
+            }
+            _ => unreachable!(),
+        };
         // Someone merges the base into proving by hand: the promotion due now is of that tip.
         let by_hand = w.dir.join("by-hand");
         w.git(&by_hand, &["checkout", "-q", "-B", "proving", "origin/proving"]).unwrap();
         w.git(&by_hand, &["merge", "-q", "--no-edit", "origin/main"]).unwrap();
         w.git(&by_hand, &["push", "-q", "origin", "proving"]).unwrap();
-        let swept = ticks_a_minute_apart(&w, 3).await;
+        let swept = ticks_a_minute_apart(&w, 2).await;
         let found = work_dir_findings(&w).await;
-        if anothers {
-            assert!(held.exists(), "kept: {swept:?}");
-            assert_eq!(found.len(), 1, "{found:?}");
+        if let Some(needle) = expected {
+            assert!(held.exists(), "{case}: kept: {swept:?}");
+            assert_eq!(found.len(), 1, "{case}: {found:?}");
             let what = found[0]["what"].as_str().unwrap();
-            assert!(what.contains("write mine") && !what.contains("moved outside factorium"), "{what}");
+            assert!(what.contains(needle), "{case}: expected {needle:?} in {what}");
+            if case == "anothers_commit" {
+                assert!(!what.contains("moved outside factorium"), "{case}: {what}");
+            }
+            Backend::new(&*w.host, DEFAULT_BACKEND).remove(held, factorium_host::Changes::Discard).unwrap();
+            w.git(&w.dir.join("repos/web"), &["worktree", "prune"]).unwrap();
         } else {
-            assert!(!held.exists(), "removed: {swept:?}");
-            assert_eq!(found, Vec::<Value>::new());
+            assert!(!held.exists(), "{case}: removed: {swept:?}");
+            assert_eq!(found, Vec::<Value>::new(), "{case}");
         }
-    }
-}
-
-/// That promotion given up with a merge in its work dir that factorium did not make: a person's
-/// merge of two commits found elsewhere, and one named as a merge of a moved base whose parent is
-/// a commit of their own. Each is kept, and doctor names it.
-#[tokio::test]
-async fn a_given_up_promotion_s_work_dir_holding_a_merge_factorium_did_not_make_is_kept() {
-    for named in [false, true] {
-        let w = World::new();
-        moved_base_waits_for_docker(&w).await;
-        let (proving, moved) = (w.remote_tip("web", "proving"), w.remote_tip("web", "main"));
-        ticks_a_minute_apart(&w, 2).await;
-        let dirs = promotion_dirs(&w);
-        assert_eq!(dirs.len(), 1, "{:?}", line_dirs(&w));
-        let held = &dirs[0].0;
-        let (subject, parents) = if named {
-            w.commit(held, "mine", "a person's");
-            ("Merge main (moved outside factorium, 0000000) into proving", ["HEAD", proving.as_str()])
-        } else {
-            ("Merge by hand", [proving.as_str(), moved.as_str()])
-        };
-        let merge =
-            w.git(held, &["commit-tree", "HEAD^{tree}", "-p", parents[0], "-p", parents[1], "-m", subject]).unwrap();
-        w.git(held, &["reset", "-q", "--hard", &merge]).unwrap();
-        let by_hand = w.dir.join("by-hand");
-        w.git(&by_hand, &["checkout", "-q", "-B", "proving", "origin/proving"]).unwrap();
-        w.git(&by_hand, &["merge", "-q", "--no-edit", "origin/main"]).unwrap();
-        w.git(&by_hand, &["push", "-q", "origin", "proving"]).unwrap();
-        let swept = ticks_a_minute_apart(&w, 3).await;
-        assert!(held.exists(), "kept: {swept:?}");
-        let found = work_dir_findings(&w).await;
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0]["what"].as_str().unwrap().contains(subject), "{found:?}");
     }
 }

@@ -1997,6 +1997,12 @@
       "test": "factorium::scenarios_owner::goal::a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace",
       "hash": "63a3390164dc65a7",
       "reason": "Checks pace-based time estimates over 5 prior landings, null since while a worker session opens, overrun stuck detection, and the owner card citing the longest landing; other_test explicitly asserts 'too few landings' with no prior landings, so the setups conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir",
+      "hash": "4d2ee1fc2d42eda0",
+      "reason": "Runs a real cargo build --release checking CARGO_TARGET_DIR is unset, target/release/web executes, the artifact is persisted to the landing cache slot, and reused on the next landing; other_test checks chmod 555 trash deletion failure and sweep with no Cargo build or cache reuse."
     }
   ],
   "kept_files": [
