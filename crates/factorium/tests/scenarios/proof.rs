@@ -48,18 +48,6 @@ async fn ticks_until_restart(w: &World) {
 }
 
 #[tokio::test]
-async fn a_swaps_proof_of_a_slow_binary_runs_beside_the_ticks() {
-    let w = World::new();
-    w.running_as(&w.app, "web");
-    let dir = w.dir.join("proof");
-    w.links_newer("web", &held(&w, &dir, OPENED));
-    assert_eq!(w.ticks_to(&dir.join("started")).await.restart, None, "the ticks only started it");
-    assert_eq!(w.tick_alone().await.restart, None, "it swaps once proven");
-    std::fs::write(dir.join("release"), "").unwrap();
-    ticks_until_restart(&w).await;
-}
-
-#[tokio::test]
 async fn a_proof_on_a_database_written_to_all_the_time_ends_within_its_bound() {
     let w = World::new();
     w.running_as(&w.app, "web");
@@ -108,8 +96,12 @@ async fn a_binary_proven_failing_on_the_host_leaves_the_next_version_to_be_prove
     }
     assert_eq!(w.tick().await.restart, None, "not to a binary that cannot open the database");
     assert_eq!(proved(&w, "web", "0.1.0").len(), 1);
-    // The next version is a binary of its own: proven, and swapped to.
-    w.links_version("web", "0.1.1", OPENS);
+    // The next version is a binary of its own: its slow proof runs beside the ticks, and swaps once proven.
+    let dir = w.dir.join("proof");
+    w.links_version("web", "0.1.1", &held(&w, &dir, OPENED));
+    assert_eq!(w.ticks_to(&dir.join("started")).await.restart, None, "the ticks only started it");
+    assert_eq!(w.tick_alone().await.restart, None, "it swaps once proven");
+    std::fs::write(dir.join("release"), "").unwrap();
     ticks_until_restart(&w).await;
     assert_eq!(proved(&w, "web", "0.1.1").len(), 1);
 }

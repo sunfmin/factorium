@@ -2025,7 +2025,7 @@ check = ["test a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_o
 name = "binary-proven-once-swapped-once-passed"
 says = "Each binary is proven once on the host, processes taking turns on its lock; a tick only starts it, beside the ticks, and swaps once it passed."
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:16"
-check = ["test a_swaps_proof_of_a_slow_binary_runs_beside_the_ticks, a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on"]
+check = ["test a_binary_proven_failing_on_the_host_leaves_the_next_version_to_be_proven, a_cut_whose_binary_cannot_open_the_hosts_database_fails_and_the_old_one_runs_on"]
 
 [[promise]]
 name = "held-swap-outlives-a-newer-link"

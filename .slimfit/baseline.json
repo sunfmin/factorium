@@ -2027,6 +2027,24 @@
       "test": "factorium::scenarios_owner::spent::a_hold_then_a_command_by_hand_then_a_park_are_each_its_own_part",
       "hash": "0d245d926c652214",
       "reason": "Checks spent's heavy_ran split (hold vs exclusive) and parks split (blocked on #2); other_test (readings) checks heavy_queued by_reason (room, cpu) and asserts neither heavy_ran nor parks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::proof::a_cuts_proof_of_a_slow_binary_runs_beside_the_ticks_and_the_cut_is_then_made",
+      "hash": "8146657ff33d6f0c",
+      "reason": "Holds a cut's new binary proof beside ticks and asserts ticks do not block or record early, then CutMade and restart on release; other_test (own_tmp) checks TMPDIR sweeping and worker tmpdir lifecycle."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::proof::a_cuts_proof_of_a_slow_binary_that_fails_records_the_cut_failed_with_the_proofs_reason",
+      "hash": "8f12c6ac8b47000c",
+      "reason": "Holds a failing cut binary proof beside ticks and asserts the cut fails with the proof's reason, restart is None, and a finding is raised; other_test (own_tmp) checks TMPDIR sweeping."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::proof::a_proof_on_a_database_written_to_all_the_time_ends_within_its_bound",
+      "hash": "442d5bfd91682e68",
+      "reason": "Populates 64 MB of SQLite ballast and writes every 5 ms concurrently to verify proving's database copy finishes within its bound without restarting on concurrent writes; other_test never writes concurrently to SQLite."
     }
   ],
   "kept_files": [
