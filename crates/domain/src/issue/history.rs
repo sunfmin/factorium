@@ -4,8 +4,8 @@
 use factum_core::{By, Uuid};
 
 use super::{Asker, Author, IssueEvent, LANDED_AS, Status};
-use crate::follow::{Course, End, Start};
 use crate::notice::Outcome;
+use crate::notice::{Course, End, Start};
 
 /// The watch's recorded principal, shared by the writer and the reader.
 pub const WATCH: &str = "watch";

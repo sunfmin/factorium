@@ -12,10 +12,10 @@
 use std::path::Path;
 
 use factorium_domain::health::{Observation, Observe, Sight, Verdict};
+use factorium_domain::health::{ReaderEnded, reads_stdin};
 use factorium_domain::issue::Author;
 use factorium_domain::kit::{HarnessNote, LimitHarness};
 use factorium_domain::outbox::{HoldTaken, HoldTakenMessages, Message, Sender};
-use factorium_domain::reader::{ReaderEnded, reads_stdin};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::watch::Watch;
 use factorium_domain::when::{minutes, utc};

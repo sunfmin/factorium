@@ -778,7 +778,7 @@ async fn a_stuck_process_that_waits_on_no_open_stdin_is_left_to_the_watch() {
 
 #[test]
 fn a_command_reads_stdin_only_when_it_names_no_file() {
-    use factorium_domain::reader::reads_stdin;
+    use factorium_domain::health::reads_stdin;
     for command in [
         "cat",
         "/bin/cat -n",
