@@ -2281,6 +2281,15 @@
       "function": "App::abandon (closure)",
       "hash": "1f25744cabb2319a",
       "reason": "Refusing abandon when a worker started and ended during git.keep_work protects the Worktrees.tla NoneMadeSince invariant; git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a concurrent worker start into that window."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/lib.rs",
+      "start": 123,
+      "end": 124,
+      "function": "read_state (closure)",
+      "hash": "7b4beb51fd7cac4b",
+      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
     }
   ],
   "kept_mutants": [
