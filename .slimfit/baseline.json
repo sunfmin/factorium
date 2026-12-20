@@ -2287,6 +2287,14 @@
       "commits_90d": 38,
       "commits_total": 38,
       "reason": "Single cohesive owner of notice queueing, async Feishu sending beside ticks, ask settlement, digests, lightbox inbox/reviews, moontractor briefings, and follow replies (follows.rs was already folded in by factorium#75); narrow App interface with no pass-through wrappers."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/kept.rs",
+      "prod_lines": 353,
+      "commits_90d": 36,
+      "commits_total": 36,
+      "reason": "Single deep module for kept and abandoned worktrees (ADR 0021): centralizes WorkerBranch naming, holds_own/tip/nested policy, orphan discovery/auto-discard/findings, and the one App::abandon path with no pass-through wrappers or split concepts."
     }
   ],
   "kept_spans": [
