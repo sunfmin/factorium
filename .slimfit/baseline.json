@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30012,
-      "test_lines": 33975,
-      "tests": 1060,
+      "prod_lines": 29983,
+      "test_lines": 33974,
+      "tests": 1056,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18841,
+      "covered_lines": 18846,
       "uncovered_lines": 107
     }
   },
@@ -1190,12 +1190,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_worker::outbox::a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends",
-      "hash": "6d1ef4594f8e486b",
-      "reason": "holds a queued message not retyped while the turn runs and typed once when it ends, on Claude Code and Codex; the other stops at queued and checks --now"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_worker::outbox::before_its_harness_is_up_the_brief_is_held_and_what_comes_after_waits_on_it",
       "hash": "bf1c20d01a69dd7a",
       "reason": "holds nothing typed at the shell before the harness is up, a comment going into the brief, a tell refused not_up, later messages after the brief"
@@ -2362,15 +2356,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/lib.rs",
-      "start": 123,
-      "end": 124,
-      "function": "read_state (closure)",
-      "hash": "7b4beb51fd7cac4b",
-      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/main.rs",
       "start": 33,
       "end": 34,
@@ -2386,6 +2371,15 @@
       "function": "main",
       "hash": "d726f5a0e887415a",
       "reason": "cli::manual() is a compiled-in static manual verified by agent_help::check in the test suite; cli::manual().clap() cannot fail in a valid binary, and these lines only print a structured JSON refusal at the process edge."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/lib.rs",
+      "start": 119,
+      "end": 120,
+      "function": "read_state (closure)",
+      "hash": "7b4beb51fd7cac4b",
+      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
     }
   ],
   "kept_mutants": [
@@ -2413,8 +2407,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 302,
-      "test_seconds": 797.659
+      "uncovered_lines": 301,
+      "test_seconds": 1340.798
     }
   }
 }
