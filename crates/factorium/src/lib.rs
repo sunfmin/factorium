@@ -418,6 +418,10 @@ impl App {
         self.engine.now().0
     }
 
+    fn awake(&self) -> i64 {
+        self.clock.awake()
+    }
+
     /// Runs just before each command reaches the engine, so a scenario can
     /// interleave another writer between this app's read and its decision.
     pub fn on_submit(&mut self, run: impl Fn() + Send + Sync + 'static) {

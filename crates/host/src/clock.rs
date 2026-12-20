@@ -16,6 +16,10 @@ pub type Sleep<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 pub trait Clock: Send + Sync + std::fmt::Debug {
     /// Milliseconds since the Unix epoch.
     fn now(&self) -> i64;
+    /// Milliseconds of awake time since an arbitrary origin: pauses while the
+    /// host sleeps, so durations measured on it do not charge OS sleep to the
+    /// work running across it.
+    fn awake(&self) -> i64;
     /// Ends once this clock reads `ms` later than it does now.
     fn sleep(&self, ms: u64) -> Sleep<'_>;
     /// As `sleep`, blocking the calling thread.
@@ -32,6 +36,11 @@ impl Clock for SystemClock {
         since.map_or(0, |d| d.as_millis() as i64)
     }
 
+    fn awake(&self) -> i64 {
+        static ORIGIN: OnceLock<std::time::Instant> = OnceLock::new();
+        ORIGIN.get_or_init(std::time::Instant::now).elapsed().as_millis() as i64
+    }
+
     fn wait(&self, ms: u64) {
         std::thread::sleep(std::time::Duration::from_millis(ms));
     }
@@ -44,7 +53,9 @@ impl Clock for SystemClock {
 /// A clock only the program moves: a scenario advances it, and the waits it
 /// passes end.
 pub struct ManualClock {
-    at: tokio::sync::watch::Sender<i64>,
+    /// `(now, awake)`: wall-clock epoch ms and awake ms, kept together so both
+    /// move atomically.
+    at: tokio::sync::watch::Sender<(i64, i64)>,
     /// The waits not yet ended, by when each ends: how many of each.
     waits: Mutex<BTreeMap<i64, usize>>,
     /// Told each time a wait begins or ends, or the clock moves.
@@ -64,7 +75,7 @@ impl std::fmt::Debug for ManualClock {
 impl ManualClock {
     pub fn new(at: i64) -> ManualClock {
         ManualClock {
-            at: tokio::sync::watch::Sender::new(at),
+            at: tokio::sync::watch::Sender::new((at, at)),
             waits: Default::default(),
             changed: Default::default(),
             moved: Condvar::new(),
@@ -73,10 +84,22 @@ impl ManualClock {
     }
 
     pub fn advance(&self, ms: i64) {
+        self.bump(ms, ms);
+    }
+
+    /// Advances wall-clock time without advancing awake time, as OS sleep does.
+    pub fn advance_wall(&self, ms: i64) {
+        self.bump(ms, 0);
+    }
+
+    fn bump(&self, wall: i64, awake: i64) {
         // Share the lock with wait_while so a move cannot fall between
         // checking a deadline and blocking on the condition variable.
         let waits = self.waits.lock().unwrap();
-        self.at.send_modify(|t| *t += ms);
+        self.at.send_modify(|t| {
+            t.0 += wall;
+            t.1 += awake;
+        });
         drop(waits);
         self.moved.notify_all();
         self.changed.notify_waiters();
@@ -116,7 +139,11 @@ impl ManualClock {
 
 impl Clock for ManualClock {
     fn now(&self) -> i64 {
-        *self.at.borrow()
+        self.at.borrow().0
+    }
+
+    fn awake(&self) -> i64 {
+        self.at.borrow().1
     }
 
     fn wait(&self, ms: u64) {
@@ -133,7 +160,7 @@ impl Clock for ManualClock {
         let mut at = self.at.subscribe();
         Box::pin(async move {
             let _gone = gone;
-            let _ = at.wait_for(|t| *t >= until).await;
+            let _ = at.wait_for(|t| t.0 >= until).await;
         })
     }
 }

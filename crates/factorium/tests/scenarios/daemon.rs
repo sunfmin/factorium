@@ -772,6 +772,62 @@ async fn a_slow_tick_whose_pass_fails_names_the_step_it_failed_in_and_its_error(
     );
 }
 
+/// OS sleep mid-tick advances wall-clock `now()` without advancing awake time:
+/// the tick is not marked slow and raises no `daemon:slow-tick` finding, while
+/// `at` stays on wall-clock epoch ms. A genuine awake stall past half the hang
+/// bound still raises `daemon:slow-tick:<step>`.
+#[tokio::test]
+async fn os_sleep_mid_tick_does_not_raise_slow_tick_while_awake_stall_still_does() {
+    use factorium::host::Clock;
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    w.app.issue_add("web", "u", "body", false, &[]).await.unwrap();
+
+    // Simulated OS sleep mid-tick: wall-clock jumps 70 s during `starting a worker`,
+    // while awake time stays still.
+    let before = w.clock.now();
+    let clock = w.clock.clone();
+    let once = AtomicBool::new(false);
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
+        if !once.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            clock.advance_wall(70_000);
+        }
+    });
+    let slept = w.tick_alone().await;
+    w.host.programs.backend.off(BackendCall::Open);
+    assert!(slept.started.is_some(), "{slept:?}");
+    assert_eq!(slept.at, before, "tick `at` is wall-clock epoch ms at start");
+    assert_eq!(w.clock.now(), before + 70_000, "wall-clock jumped across sleep");
+    assert!(!slept.slow && slept.took_ms == 0, "sleep is not charged to tick duration: {slept:?}");
+    let doctor = w.app.doctor().await.unwrap();
+    let found: Vec<&str> = crate::fixture::findings(&doctor).iter().filter_map(|f| f["key"].as_str()).collect();
+    assert!(!found.iter().any(|k| k.starts_with("daemon:slow")), "OS sleep must not raise slow-tick: {found:?}");
+    assert!(doctor["slow_tick"].is_null(), "{}", doctor["slow_tick"]);
+
+    // Genuine awake stall past half the hang bound still raises `daemon:slow-tick:<step>`,
+    // and keeps `at` on wall-clock epoch ms (including the earlier sleep jump).
+    let before_stall = w.clock.now();
+    let clock = w.clock.clone();
+    let once = AtomicBool::new(false);
+    w.host.programs.backend.on(BackendCall::Open, move |_: &str| {
+        if !once.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            clock.advance(70_000);
+        }
+    });
+    let stalled = w.tick_alone().await;
+    w.host.programs.backend.off(BackendCall::Open);
+    assert!(stalled.started.is_some(), "{stalled:?}");
+    assert!(stalled.slow && stalled.took_ms >= 70_000, "{stalled:?}");
+    assert_eq!(stalled.at, before_stall, "tick `at` stays on wall-clock epoch ms");
+    let doctor = w.app.doctor().await.unwrap();
+    let found: Vec<&str> = crate::fixture::findings(&doctor).iter().filter_map(|f| f["key"].as_str()).collect();
+    assert!(found.contains(&"daemon:slow-tick:starting a worker"), "{found:?}");
+    assert!(doctor["slow_tick"]["took_ms"].as_i64().unwrap() >= 70_000, "{}", doctor["slow_tick"]);
+    assert_eq!(doctor["slow_tick"]["at"].as_i64(), Some(before_stall + 70_000), "{}", doctor["slow_tick"]);
+}
+
 /// A tick's line in daemon.log says when it started, every step's ms in order,
 /// and how many live workers it watched, so a step past its bound is read from the log alone,
 /// not bounded by the tick's total less its longest; a process's first tick is logged always.
