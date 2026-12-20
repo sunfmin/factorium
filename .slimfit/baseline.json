@@ -1991,6 +1991,12 @@
       "test": "factorium::scenarios_host::admission::a_worker_that_declared_a_wait_is_not_silent_within_it_and_is_past_it_with_what_it_said",
       "hash": "e5ad176d804187bd",
       "reason": "A declared wait keeps a worker from silence within it, past it leaves doctor's waiting before any tick, and then says what it declared; the cap test holds a longer wait to two hours. Other bounds, other words checked."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::goal::a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace",
+      "hash": "63a3390164dc65a7",
+      "reason": "Checks pace-based time estimates over 5 prior landings, null since while a worker session opens, overrun stuck detection, and the owner card citing the longest landing; other_test explicitly asserts 'too few landings' with no prior landings, so the setups conflict."
     }
   ],
   "kept_files": [
