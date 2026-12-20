@@ -2021,6 +2021,12 @@
       "test": "factorium::scenarios_worker::outbox::a_round_the_watch_s_session_missed_is_passed_again_on_the_next_look",
       "hash": "9a7369ee1730a8ef",
       "reason": "Tests an unknown dialog on the watch session recording round 1 as missed in the watch outbox and delivering it as submitted once the dialog clears on the same session; other_test kills the watch terminal to test a fresh session with no missed outcome."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::spent::a_hold_then_a_command_by_hand_then_a_park_are_each_its_own_part",
+      "hash": "0d245d926c652214",
+      "reason": "Checks spent's heavy_ran split (hold vs exclusive) and parks split (blocked on #2); other_test (readings) checks heavy_queued by_reason (room, cpu) and asserts neither heavy_ran nor parks."
     }
   ],
   "kept_files": [

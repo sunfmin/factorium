@@ -18,6 +18,7 @@ async fn two_issues_one_green_after_a_wait_one_red_twice_on_a_conflict_answer_ea
     w.two_at_work().await;
     let start = w.app_now();
     let (one, two) = (w.worker_on("web", 1).await, w.worker_on("web", 2).await);
+    assert_eq!((one["started_at"].clone(), one["since"].clone()), (json!(start), json!(start)));
     for wk in [&one, &two] {
         w.claude_session(wk["worktree"].as_str().unwrap(), false, (start / 1000) as u64);
     }
@@ -25,7 +26,17 @@ async fn two_issues_one_green_after_a_wait_one_red_twice_on_a_conflict_answer_ea
     w.app.worker_waiting(id(&one), "a download", 60 * MIN).await.unwrap();
     w.advance(4);
     w.done(&one, "one.txt", "x\n").await;
+    let landing_wk = w.worker_on("web", 1).await;
+    assert_eq!(landing_wk["status"], "landing");
+    assert_eq!(landing_wk["since"], json!(start + 4 * MIN));
+    assert_eq!(landing_wk["started_at"], json!(start), "the start stays put");
     w.advance(2);
+    let open_landing = w.app.spent_of(Some("web"), Some((1, 1)), None).await.unwrap()["split"]["landing"].clone();
+    assert_eq!(
+        open_landing,
+        json!({ "ms": 2 * MIN, "green": 0, "red": { "ms": 0, "by": {} }, "other": 2 * MIN }),
+        "still open is neither green nor red: {open_landing}"
+    );
     let landed = w.tick().await.landed;
     assert!(landed.iter().any(|l| l["landed"] == "web#1"), "{landed:?}");
     // #2 red on README at 9, and again at 12.
@@ -89,6 +100,24 @@ async fn two_issues_one_green_after_a_wait_one_red_twice_on_a_conflict_answer_ea
     let api = rows.iter().find(|r| r["checkout"] == "api").unwrap();
     assert_eq!(api["issues_landed"], 0, "{api}");
     assert_eq!(api["to_land_median_ms"], Value::Null, "nothing landed: {api}");
+
+    // Ended attempts' tokens (landed #1 or finished without a landing #3) are read from their
+    // record once their session files are gone.
+    w.app.issue_add("web", "three", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let three = w.worker_on("web", 3).await;
+    w.claude_session(three["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    w.app.worker_done(id(&three), Some("measured: 3 runs")).await.unwrap();
+    w.advance(1);
+    let t = w.tick().await;
+    assert_eq!(t.finished.len(), 1, "{:?}", t.finished);
+    std::fs::remove_dir_all(w.host.home().join(".claude/projects")).unwrap();
+    let ended = w.app.spent_of(Some("web"), None, Some(Since::Ago(7 * 24 * 60 * MIN))).await.unwrap();
+    for n in [1, 3] {
+        let r = ended["issues"].as_array().unwrap().iter().find(|r| r["number"] == n).unwrap();
+        assert_eq!(r["tokens"], json!({ "in": 15, "out": 11 }), "from record #{n}: {r}");
+    }
+    assert_eq!(ended["totals"]["tokens"], json!({ "in": 30, "out": 22 }), "from record: {ended}");
 }
 
 #[tokio::test]
@@ -134,57 +163,7 @@ async fn a_hold_then_a_command_by_hand_then_a_park_are_each_its_own_part() {
     );
 }
 
-#[tokio::test]
-async fn a_landing_still_open_is_neither_green_nor_red() {
-    let w = World::new();
-    let start = w.app_now();
-    let wk = w.working(CLAUDE, "a").await;
-    assert_eq!((wk["started_at"].clone(), wk["since"].clone()), (json!(start), json!(start)));
-
-    w.advance(5);
-    w.done(&wk, "a", "x").await;
-    let landing_wk = w.worker_on("web", 1).await;
-    assert_eq!(landing_wk["status"], "landing");
-    assert_eq!(landing_wk["since"], json!(start + 5 * MIN));
-    assert_eq!(landing_wk["started_at"], json!(start), "the start stays put");
-    w.advance(2);
-
-    let landing = w.app.spent_of(Some("web"), Some((1, 1)), None).await.unwrap()["split"]["landing"].clone();
-    assert_eq!(
-        landing,
-        json!({ "ms": 2 * MIN, "green": 0, "red": { "ms": 0, "by": {} }, "other": 2 * MIN }),
-        "{landing}"
-    );
-}
-
 /// The ms of a part.
 fn ms(v: &Value) -> i64 {
     v["ms"].as_i64().unwrap_or_else(|| panic!("ms in {v}"))
-}
-
-/// An ended attempt's tokens are recorded once, as it ends, landed or
-/// finished without a landing: `spent` answers them from that record, its
-/// session files gone.
-#[tokio::test]
-async fn an_ended_attempt_s_tokens_are_read_from_its_record_not_its_session_files() {
-    let w = World::new();
-    w.two_at_work().await;
-    let start = w.app_now();
-    let (one, two) = (w.worker_on("web", 1).await, w.worker_on("web", 2).await);
-    for wk in [&one, &two] {
-        w.claude_session(wk["worktree"].as_str().unwrap(), false, (start / 1000) as u64);
-    }
-    w.advance(2);
-    w.done(&one, "one.txt", "x\n").await;
-    w.app.worker_done(id(&two), Some("measured: 3 runs")).await.unwrap();
-    w.advance(1);
-    let t = w.tick().await;
-    assert_eq!((t.landed.len(), t.finished.len()), (1, 1), "{:?} {:?}", t.landed, t.finished);
-    std::fs::remove_dir_all(w.host.home().join(".claude/projects")).unwrap();
-
-    let s = w.app.spent_of(Some("web"), None, Some(Since::Ago(7 * 24 * 60 * MIN))).await.unwrap();
-    for r in s["issues"].as_array().unwrap() {
-        assert_eq!(r["tokens"], json!({ "in": 15, "out": 11 }), "{r}");
-    }
-    assert_eq!(s["totals"]["tokens"], json!({ "in": 30, "out": 22 }), "{s}");
 }
