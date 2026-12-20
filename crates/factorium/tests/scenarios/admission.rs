@@ -649,6 +649,149 @@ async fn an_idle_worker_whose_background_command_gains_cpu_is_not_stuck_and_sile
     );
 }
 
+/// [`session`], its background command `command` reading `stdin`, whose
+/// other end is open (`open`) or not.
+fn session_reading(tag: &str, command: &str, stdin: &str, open: bool) -> Vec<Proc> {
+    let mut procs = session(tag, 5);
+    procs[6] = Proc { command: command.into(), stdin: Some(stdin.into()), stdin_open: open, ..procs[6].clone() };
+    procs
+}
+
+/// A background command whose first line reads a stdin that never closes:
+/// a real shell, its stdin a socket held open, as Claude Code's are.
+#[tokio::test]
+async fn a_stdin_reader_stuck_in_a_worker_s_shell_is_ended_and_its_worker_told_with_no_watch_round() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    let tag = wk["worker"].as_str().unwrap().to_string();
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    let rest = w.dir.join("rest");
+    let (_ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+    let mut shell = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat >/dev/null; echo ran > \"$0\"; exit 0", rest.to_str().unwrap()])
+        .stdin(std::process::Stdio::from(std::os::fd::OwnedFd::from(theirs)))
+        .spawn()
+        .unwrap();
+    let cat = loop {
+        let all = factorium::host::procs::parents();
+        if let Some((pid, _)) = all.into_iter().find(|(_, up)| *up == shell.id()) {
+            break pid;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    let mut procs = session_reading(&tag, "cat", "socket", true);
+    (procs[5].pid, procs[6].ppid, procs[6].pid) = (shell.id(), shell.id(), cat);
+    *w.host.procs.lock().unwrap() = procs;
+    *w.host.real.lock().unwrap() = vec![shell.id(), cat];
+    w.tick().await;
+    w.advance(9);
+    w.tick().await;
+    assert!(w.host.terminated.lock().unwrap().is_empty(), "9 min still, within the 10 min stall bound");
+    w.advance(1);
+    let at = w.app_now();
+    w.tick().await;
+    assert_eq!(*w.host.terminated.lock().unwrap(), [cat]);
+    assert!(shell.wait().unwrap().success());
+    assert_eq!(std::fs::read_to_string(&rest).unwrap(), "ran\n", "the rest of its shell ran");
+
+    let said = worker(&w.app).await;
+    assert_eq!(said["status"], "working", "no watch round: {said}");
+    assert_eq!(w.finding(&format!("worker:{}", id(&wk))).await, None);
+    let told = w.app.outbox_of(Some(id(&wk))).await.unwrap().to_string();
+    assert!(told.contains(&format!("factorium: ended `cat` (pid {cat})")), "{told}");
+    let when = factorium_domain::when::utc(at);
+    let issue = w.app.issue_show("web", 1).await.unwrap()["comments"].to_string();
+    assert!(issue.contains(&format!("Ended `cat` (pid {cat}) at {when}")), "{issue}");
+    let doctor = w.app.doctor().await.unwrap();
+    let ended = &doctor["readers_ended"][0];
+    assert_eq!((&ended["pid"], &ended["command"], &ended["utc"]), (&json!(cat), &json!("cat"), &json!(when)));
+}
+
+#[tokio::test]
+async fn a_tree_still_unmoved_a_bound_after_its_reader_was_ended_goes_to_the_watch() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    let tag = wk["worker"].as_str().unwrap().to_string();
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    // The reader takes the signal and stays.
+    *w.host.procs.lock().unwrap() = session_reading(&tag, "python3 -", "pipe", true);
+    w.tick().await;
+    for minutes in [10, 9] {
+        w.advance(minutes);
+        w.tick().await;
+        assert_eq!(worker(&w.app).await["status"], "working");
+        assert_eq!(*w.host.terminated.lock().unwrap(), [106], "ended once");
+    }
+    w.advance(1);
+    w.tick().await;
+    let stuck = worker(&w.app).await;
+    assert_eq!(stuck["status"], "waiting", "{stuck}");
+    assert!(stuck["why"].as_str().unwrap().starts_with("stuck: "), "{stuck}");
+    assert_eq!(*w.host.terminated.lock().unwrap(), [106], "not signalled again");
+}
+
+#[tokio::test]
+async fn a_stuck_process_that_waits_on_no_open_stdin_is_left_to_the_watch() {
+    // The last: `cat script | python3 -`, its script read whole, runs on.
+    for (command, stdin, open) in
+        [("node server.js", "socket", true), ("cat", "file", false), ("python3 -", "pipe", false)]
+    {
+        let w = World::new();
+        let wk = w.working(CLAUDE, "a").await;
+        let tag = wk["worker"].as_str().unwrap().to_string();
+        w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+        *w.host.procs.lock().unwrap() = session_reading(&tag, command, stdin, open);
+        w.tick().await;
+        w.advance(10);
+        w.tick().await;
+        assert!(w.host.terminated.lock().unwrap().is_empty(), "{command} on a {stdin}");
+        assert_eq!(worker(&w.app).await["status"], "waiting", "{command} on a {stdin}");
+    }
+}
+
+#[test]
+fn a_command_reads_stdin_only_when_it_names_no_file() {
+    use factorium_domain::reader::reads_stdin;
+    for command in [
+        "cat",
+        "/bin/cat -n",
+        "cat -",
+        "python3 -",
+        "/usr/bin/python3.13 -u - arg",
+        "/x/Python.app/Contents/MacOS/Python -",
+        "grep -qx -x notes.txt",
+        "grep -A 3 x",
+        "grep -e x",
+        "egrep --color=auto x -",
+        "tail",
+        "tail -n 20",
+        "tail -20",
+    ] {
+        assert!(reads_stdin(command), "{command}");
+    }
+    for command in [
+        "",
+        "cat notes.txt",
+        "cat - notes.txt",
+        "python3",
+        "python3 run.py -",
+        "python3 -c x -",
+        "python3 -m x -",
+        "pythonic -",
+        "grep x notes.txt",
+        "grep -e x notes.txt",
+        "grep -r x",
+        "grep --recursive x",
+        "grep",
+        "tail -f",
+        "tail -n 20 notes.txt",
+        "sleep 600",
+        "catalog",
+    ] {
+        assert!(!reads_stdin(command), "{command}");
+    }
+}
+
 /// As seen of a worker running `slimfit check` under a mutation runner: a
 /// background shell waits on its `worker exclusive`, run past the hold
 /// bound, whose runner spends none of its own CPU time and works through

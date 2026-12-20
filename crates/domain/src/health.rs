@@ -9,13 +9,15 @@
 //! share ([`Load::over`]), and whether they sit idle ([`quiet`]). The
 //! stuck rule: an idle worker's background processes whose trees gained no CPU
 //! time for `stall_bound` ([`Stills`]) are named in its episode, and open
-//! one before its declared wait ends when nothing else of them moves.
+//! one before its declared wait ends when nothing else of them moves,
+//! unless all that holds them is a stdin reader to end ([`crate::reader`]).
 
 use std::collections::BTreeMap;
 
 use factum_core::{Event, Uuid};
 use serde::{Deserialize, Serialize};
 
+use crate::reader::{ReaderEnded, Remedy, remedy};
 use crate::settings::{Setting, Settings, Time};
 use crate::when::minutes;
 use crate::worker::{Behind, Limit, Status, Waiting, Worker, WorkerEvent, Workers};
@@ -68,6 +70,8 @@ pub fn quiet(core_percent: f64) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Background {
     pub pid: u32,
+    #[serde(default)]
+    pub ppid: u32,
     /// How long ago it started, in seconds.
     pub elapsed_s: u64,
     /// How long its tree has gained no CPU time, ms ([`Stills::still_ms`]).
@@ -75,17 +79,24 @@ pub struct Background {
     pub command: String,
     /// What its standard input is (`pipe`, `socket`, `file`), if read.
     pub stdin: Option<String>,
+    /// Something may still write to its standard input, a pipe or a socket.
+    #[serde(default)]
+    pub stdin_open: bool,
 }
 
-/// The longest command line an episode names a stuck process by.
+/// The longest command line a stuck process is named by.
 const COMMAND_SHOWN: usize = 200;
 
 impl Background {
+    /// Its command line, as much of it as names it.
+    fn shown(&self) -> String {
+        self.command.chars().take(COMMAND_SHOWN).collect()
+    }
+
     /// The line an episode names it by: what the watch needs to `kill` it.
     fn line(&self) -> String {
-        let command: String = self.command.chars().take(COMMAND_SHOWN).collect();
         let stdin = self.stdin.as_deref().map_or(String::new(), |k| format!(", stdin a {k}"));
-        format!("pid {} (up {} min{stdin}): {command}", self.pid, self.elapsed_s / 60)
+        format!("pid {} (up {} min{stdin}): {}", self.pid, self.elapsed_s / 60, self.shown())
     }
 }
 
@@ -367,9 +378,16 @@ fn judge(w: &Worker, o: &Observation, now: i64) -> Vec<WorkerEvent> {
         let idle_since = [Some(w.since), at, freed_at].into_iter().flatten().max().unwrap();
         let (declared, mins) = (w.wait.declared(), minutes(now - idle_since));
         if !stuck.is_empty() && stuck.len() == o.background.len() {
-            events.extend(wait(format!(
-                "stuck: its turn closed {mins} min ago without `factorium worker done`, and nothing of it moves{stuck_text}"
-            )));
+            match remedy(&o.background, &w.readers_ended, stall, now) {
+                Remedy::End(b, shell) => {
+                    let ended = ReaderEnded { pid: b.pid, command: b.shown(), shell, at: now };
+                    events.push(WorkerEvent::ReaderEnded(ended));
+                }
+                Remedy::Wait => {}
+                Remedy::Watch => events.extend(wait(format!(
+                    "stuck: its turn closed {mins} min ago without `factorium worker done`, and nothing of it moves{stuck_text}"
+                ))),
+            }
         } else if now - idle_since > s.ms(Time::SilentBound) && declared.is_none_or(|d| now > d.until) {
             let past = declared.map_or(String::new(), |d| {
                 format!(", past the {} min wait it declared for: {}", minutes(d.until - d.at), d.why)
@@ -398,6 +416,9 @@ pub enum Verdict {
     /// Its harness ran and is not up: why. It ends, keeping its worktree,
     /// and its issue starts again, resumed there.
     Fell { why: String },
+    /// Its background shell waits on this stdin reader: it is ended, and
+    /// the worker told.
+    EndReader(ReaderEnded),
 }
 
 impl Verdict {
@@ -409,6 +430,7 @@ impl Verdict {
                 Ok(WorkerEvent::WentHot { evidence, .. }) => hot = Some(evidence),
                 Ok(WorkerEvent::UsedUp { said, until }) => return Verdict::UsedUp { said, until },
                 Ok(WorkerEvent::HarnessFell { why }) => return Verdict::Fell { why },
+                Ok(WorkerEvent::ReaderEnded(r)) => return Verdict::EndReader(r),
                 Ok(WorkerEvent::WorkerLimited(l)) => return Verdict::Limited { said: l.said, until: l.until },
                 Ok(WorkerEvent::WorkerWaits { why, .. }) => return Verdict::Waits { why, hot },
                 _ => {}

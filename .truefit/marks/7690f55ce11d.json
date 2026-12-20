@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Only macOS says whether the other end is open; elsewhere the watch sees to each.",
+  "source": "docs/adr/0083-a-stdin-reader-a-worker-waits-on-is-ended.md:25",
+  "why": "a limit of what Linux's /proc tells, not a promise"
+}

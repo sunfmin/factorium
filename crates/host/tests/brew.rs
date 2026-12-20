@@ -35,6 +35,9 @@ impl Host for TestHost<'_> {
     fn alive(&self, _: u32) -> bool {
         unreachable!()
     }
+    fn terminate(&self, _: u32) -> bool {
+        unreachable!()
+    }
     fn home(&self) -> PathBuf {
         unreachable!()
     }

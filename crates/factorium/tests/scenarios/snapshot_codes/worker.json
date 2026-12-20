@@ -26,6 +26,7 @@
     "role_told": { "hash": "r2", "files": { "CLAUDE.md": "f2" } },
     "done_refused": 4000,
     "observed": true,
-    "owed": [ { "id": "00000000-0000-0000-0000-000000000001", "text": "use v2", "early": true } ]
+    "owed": [ { "id": "00000000-0000-0000-0000-000000000001", "text": "use v2", "early": true } ],
+    "readers_ended": [ { "pid": 106, "command": "cat", "shell": 105, "at": 5000 } ]
   }
 }

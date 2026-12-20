@@ -32,6 +32,10 @@ pub struct Proc {
     /// when closed or not read.
     #[serde(default)]
     pub stdin: Option<String>,
+    /// Its standard input is a pipe or a socket something may still write
+    /// to ([`stdin_open`]), read with `stdin`.
+    #[serde(default)]
+    pub stdin_open: bool,
 }
 
 const TAG: &str = "FACTORIUM_WORKER=";
@@ -54,6 +58,7 @@ pub fn list() -> Vec<Proc> {
     let read = beneath(&procs, |p| p.worker.is_some());
     for p in procs.iter_mut().filter(|p| read.contains(&p.pid) && !p.zombie) {
         p.stdin = stdin_of(p.pid);
+        p.stdin_open = stdin_open(p.pid);
     }
     procs
 }
@@ -71,7 +76,7 @@ fn parse(line: &str) -> Option<Proc> {
     let worker = rest.iter().find_map(|w| w.strip_prefix(TAG)).map(str::to_string);
     let command = rest.iter().take_while(|w| !w.contains('=') || !w.chars().next().is_some_and(char::is_uppercase));
     let command = command.copied().collect::<Vec<_>>().join(" ");
-    Some(Proc { pid, ppid, cpu, rss_kib, command, worker, zombie, cpu_cs, elapsed_s, stdin: None })
+    Some(Proc { pid, ppid, cpu, rss_kib, command, worker, zombie, cpu_cs, elapsed_s, stdin: None, stdin_open: false })
 }
 
 /// The pids of the processes of `all` that `root` picks, and of every one beneath them.
@@ -124,6 +129,37 @@ fn stdin_of(pid: u32) -> Option<String> {
         _ => "file",
     };
     Some(kind.into())
+}
+
+/// Whether `pid`'s descriptor 0 is a pipe or a socket whose other end is
+/// open: a read of it waits, where one whose writer is gone is at its end
+/// (`echo script | python3 -`, its script read whole). Read at the offsets
+/// of `<sys/proc_info.h>`'s `pipe_fdinfo` and `socket_fdinfo`, which libc
+/// does not declare.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub fn stdin_open(pid: u32) -> bool {
+    /// `PROC_PIDFDPIPEINFO`, its size, and where its `pipe_peerhandle` is: 0 once the peer is closed.
+    const PIPE: (libc::c_int, usize, usize) = (6, 184, 168);
+    /// `PROC_PIDFDSOCKETINFO`, its size, and where its `soi_state` is.
+    const SOCKET: (libc::c_int, usize, usize) = (3, 792, 192);
+    /// `SOI_S_CANTRCVMORE`: its peer sends no more.
+    const CANT_RECEIVE: u8 = 0x20;
+    let Ok(pid) = libc::c_int::try_from(pid) else { return false };
+    let read = |(flavor, size, at): (libc::c_int, usize, usize)| {
+        let mut info = [0u8; 1024];
+        // SAFETY: proc_pidfdinfo writes at most the 1024 bytes of `info`.
+        let wrote = unsafe { libc::proc_pidfdinfo(pid, 0, flavor, info.as_mut_ptr().cast(), 1024) };
+        (usize::try_from(wrote) == Ok(size)).then(|| info[at..at + 8].to_vec())
+    };
+    read(PIPE).is_some_and(|peer| peer.iter().any(|b| *b != 0))
+        || read(SOCKET).is_some_and(|state| state[0] & CANT_RECEIVE == 0)
+}
+
+/// Never on Linux, where `/proc` does not say whether a pipe's other end is open.
+#[cfg(not(target_os = "macos"))]
+pub fn stdin_open(_: u32) -> bool {
+    false
 }
 
 /// Raises this process's soft open-files limit to its hard one, capped on
@@ -266,6 +302,15 @@ pub fn alive(pid: u32) -> bool {
     // SAFETY: signal 0 only checks that the process exists; none is sent.
     let answered = unsafe { libc::kill(pid, 0) };
     answered == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Sends TERM to `pid` alone; whether it could be signalled.
+#[allow(unsafe_code)]
+pub fn terminate(pid: u32) -> bool {
+    // 0 is this process's own group, not a process.
+    let Some(pid) = libc::pid_t::try_from(pid).ok().filter(|p| *p > 0) else { return false };
+    // SAFETY: kill only signals a process; no memory is shared.
+    unsafe { libc::kill(pid, libc::SIGTERM) == 0 }
 }
 
 /// Runs `program` in place of this process, as the same pid, handed `args`

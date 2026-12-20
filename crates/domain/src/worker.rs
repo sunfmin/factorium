@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::outbox::Sender;
+use crate::reader::ReaderEnded;
 use crate::{command, no, only};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +155,9 @@ pub struct Worker {
     /// The comments for it that it is not known to have seen, oldest first:
     /// it hands in only once there is none.
     pub owed: Vec<Owed>,
+    /// The stdin readers its background shells waited on that factorium
+    /// ended, oldest first.
+    pub readers_ended: Vec<ReaderEnded>,
 }
 
 /// A comment for a worker, owed to it until it has seen it. Its text is
@@ -471,6 +475,9 @@ pub enum WorkerEvent {
     CommentsSeen {
         ids: Vec<Uuid>,
     },
+    /// Its background shell waited on this stdin reader past the stall
+    /// bound: factorium ends it.
+    ReaderEnded(ReaderEnded),
 }
 
 /// A worker's status, why, and since when, in ms.
@@ -550,6 +557,7 @@ impl Aggregate for Workers {
             WorkerEvent::DoneRefused { at } => s.done_refused = Some(at),
             WorkerEvent::CommentOwed(o) => s.owed.push(o),
             WorkerEvent::CommentsSeen { ids } => s.owed.retain(|o| !ids.contains(&o.id)),
+            WorkerEvent::ReaderEnded(r) => s.readers_ended.push(r),
             _ => {}
         }
     }

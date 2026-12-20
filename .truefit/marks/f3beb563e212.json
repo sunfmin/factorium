@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A stuck worker (ADR 0023) whose every background tree is one line of processes down to a stdin reader has the daemon end that reader, and is told.",
+  "source": "docs/adr/0083-a-stdin-reader-a-worker-waits-on-is-ended.md:15"
+}

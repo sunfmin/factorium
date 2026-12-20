@@ -90,6 +90,11 @@ pub struct FakeHost {
     pub procs: Mutex<Vec<Proc>>,
     /// Runs each time the processes are read, as every tick does.
     pub reading_procs: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Every process asked to end, oldest first; only those of `real` are signalled, as the
+    /// other pids of `procs` are made up.
+    pub terminated: Mutex<Vec<u32>>,
+    /// The pids of `procs` the scenario started itself.
+    pub real: Mutex<Vec<u32>>,
     /// Runs each time the shared temporary directory is named for a read, as a measured run's
     /// start and end read it: one that blocks stands for a read that takes minutes.
     pub reading_tmp: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -121,6 +126,8 @@ impl FakeHost {
             reading: Mutex::new(reading),
             procs: Mutex::default(),
             reading_procs: Mutex::default(),
+            terminated: Mutex::default(),
+            real: Mutex::default(),
             reading_tmp: Mutex::default(),
             holders: Mutex::default(),
             missing: Mutex::default(),
@@ -207,6 +214,10 @@ impl Host for FakeHost {
     }
     fn alive(&self, pid: u32) -> bool {
         pid == std::process::id() && !*self.gone.lock().unwrap()
+    }
+    fn terminate(&self, pid: u32) -> bool {
+        self.terminated.lock().unwrap().push(pid);
+        !self.real.lock().unwrap().contains(&pid) || factorium::host::procs::terminate(pid)
     }
     fn home(&self) -> PathBuf {
         home(&self.root)

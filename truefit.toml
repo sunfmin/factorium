@@ -2557,3 +2557,9 @@ name = "moon-tractor-sends-uncovered-items"
 says = "Only uncovered items go to the sender (ADRs 0046 and 0064). The sender's own record confirms delivery."
 source = "docs/adr/0081-moon-tractor-submits-a-keyed-notice.md:21"
 check = ["test existing_ask_and_goal_cards_cover_only_the_matching_items, only_opted_in_and_only_delivered_after_the_sender_succeeds"]
+
+[[promise]]
+name = "stuck-stdin-reader-ended"
+says = "A stuck worker (ADR 0023) whose every background tree is one line of processes down to a stdin reader has the daemon end that reader, and is told."
+source = "docs/adr/0083-a-stdin-reader-a-worker-waits-on-is-ended.md:15"
+check = ["test a_stdin_reader_stuck_in_a_worker_s_shell_is_ended_and_its_worker_told_with_no_watch_round, a_tree_still_unmoved_a_bound_after_its_reader_was_ended_goes_to_the_watch, a_stuck_process_that_waits_on_no_open_stdin_is_left_to_the_watch"]
