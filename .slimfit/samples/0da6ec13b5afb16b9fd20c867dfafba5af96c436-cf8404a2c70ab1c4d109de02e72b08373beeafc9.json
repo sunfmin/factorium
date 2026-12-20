@@ -1,0 +1,49 @@
+{
+  "tip": "0da6ec13b5afb16b9fd20c867dfafba5af96c436",
+  "from": "cf8404a2c70ab1c4d109de02e72b08373beeafc9",
+  "pool": 106,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/health.rs:98:9: replace Background::line -> String with String::new()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/reader.rs:88:13: replace && with || in reads_stdin",
+        "outcome": "killed",
+        "at": "21:13"
+      },
+      {
+        "name": "crates/domain/src/reader.rs:80:9: delete match arm \"tail\" in reads_stdin",
+        "outcome": "killed",
+        "at": "13:9"
+      },
+      {
+        "name": "crates/domain/src/reader.rs:73:60: delete ! in reads_stdin",
+        "outcome": "killed",
+        "at": "6:60"
+      },
+      {
+        "name": "crates/factorium/src/session/health.rs:165:9: replace App::end_reader -> Answer<Option<Value>> with Answer::from(Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/health.rs:165:9: replace App::end_reader -> Answer<Option<Value>> with Answer::new(Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/health.rs:113:9: replace App::worker_health -> Answer<Option<Value>> with Answer::from_iter([None])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/domain/src/reader.rs:88:75: replace == with != in reads_stdin",
+        "outcome": "killed",
+        "at": "21:75"
+      }
+    ]
+  }
+}

@@ -3,6 +3,8 @@
 
 use crate::fixture::WorkerCommands;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use factorium::host::Proc;
 use serde_json::json;
@@ -439,6 +441,7 @@ async fn a_worker_that_declared_a_wait_is_not_silent_within_it_and_is_past_it_wi
     w.tick().await;
     assert_eq!(w.worker_on("web", 1).await["status"], "working", "at its bound, not past it");
     w.advance(1);
+    assert_eq!(w.doctor().await["waiting"], json!([]), "past it, before the tick that finds it silent");
     w.tick().await;
     let silent = w.worker_on("web", 1).await;
     let why = silent["why"].as_str().unwrap();
@@ -731,6 +734,30 @@ async fn a_tree_still_unmoved_a_bound_after_its_reader_was_ended_goes_to_the_wat
 }
 
 #[tokio::test]
+async fn a_process_given_the_reader_s_pid_before_its_signal_is_let_be() {
+    let w = World::new();
+    let wk = w.working(CLAUDE, "a").await;
+    let tag = wk["worker"].as_str().unwrap().to_string();
+    w.claude_session(wk["worktree"].as_str().unwrap(), false, (w.app_now() / 1000) as u64);
+    *w.host.procs.lock().unwrap() = session_reading(&tag, "cat", "socket", true);
+    w.tick().await;
+    w.advance(10);
+    // The tick judges what it reads first; by its next read the pid is another's, and a
+    // reader of someone else's waits beside it.
+    let mut reused = session_reading(&tag, "node server.js", "socket", true);
+    reused.push(Proc { pid: 900, ppid: 1, command: "cat".into(), ..reused[6].clone() });
+    let (host, reads) = (Arc::downgrade(&w.host), AtomicU32::new(0));
+    *w.host.reading_procs.lock().unwrap() = Some(Box::new(move || {
+        if reads.fetch_add(1, Ordering::Relaxed) == 1 {
+            *host.upgrade().unwrap().procs.lock().unwrap() = reused.clone();
+        }
+    }));
+    w.tick().await;
+    assert_eq!(w.host.procs.lock().unwrap().len(), 8, "read again before the signal");
+    assert!(w.host.terminated.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_stuck_process_that_waits_on_no_open_stdin_is_left_to_the_watch() {
     // The last: `cat script | python3 -`, its script read whole, runs on.
     for (command, stdin, open) in
@@ -773,6 +800,7 @@ fn a_command_reads_stdin_only_when_it_names_no_file() {
         "",
         "cat notes.txt",
         "cat - notes.txt",
+        "cat --help",
         "python3",
         "python3 run.py -",
         "python3 -c x -",
