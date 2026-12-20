@@ -2272,6 +2272,15 @@
       "function": "App::fetch_lines (closure)",
       "hash": "e11345bf66838768",
       "reason": "The fetch runs in a blocking task. A failed git fetch is an ordinary Fetched error, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still record a failed fetch so stale refs are refused."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/kept.rs",
+      "start": 422,
+      "end": 423,
+      "function": "App::abandon (closure)",
+      "hash": "1f25744cabb2319a",
+      "reason": "Refusing abandon when a worker started and ended during git.keep_work protects the Worktrees.tla NoneMadeSince invariant; git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a concurrent worker start into that window."
     }
   ],
   "kept_mutants": [
