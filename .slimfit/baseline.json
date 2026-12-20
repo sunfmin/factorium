@@ -2290,6 +2290,15 @@
       "function": "read_state (closure)",
       "hash": "7b4beb51fd7cac4b",
       "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/main.rs",
+      "start": 33,
+      "end": 34,
+      "function": "run (closure)",
+      "hash": "bd267b6bdf6ec0ac",
+      "reason": "main::run calls app.service_revive() against Machine::new (real host launchd), and binary tests spawn the binary without llvm-cov; App::service_revive itself is tested through FakeHost, and these lines only print the revival notice to stderr."
     }
   ],
   "kept_mutants": [
