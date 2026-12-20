@@ -1,0 +1,22 @@
+{
+  "tree": "215b53dab5305e0c696b58ad247076115f4f99dd+d1fba762150c532c",
+  "picker": "codex:01a2954b-8e03-71e1-ac3b-fe2b59e60852:default",
+  "author": "claude-code:37c2def5-498a-5ce0-a1e1-b6c6cb78751d:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/host/src/clock.rs:163:41: replace >= with < in <impl Clock for ManualClock>::sleep",
+        "why": "The new clock tests check both readings but leave whether asynchronous sleepers wait for their wall-clock deadline unasserted.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:231:29: replace - with + in App::tick",
+        "why": "A zero awake origin can mask addition on the first tick, and the stall assertion accepts inflated durations on later ticks.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 52
+}
