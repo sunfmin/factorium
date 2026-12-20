@@ -2295,6 +2295,14 @@
       "commits_90d": 36,
       "commits_total": 36,
       "reason": "Single deep module for kept and abandoned worktrees (ADR 0021): centralizes WorkerBranch naming, holds_own/tip/nested policy, orphan discovery/auto-discard/findings, and the one App::abandon path with no pass-through wrappers or split concepts."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/session/mod.rs",
+      "prod_lines": 271,
+      "commits_90d": 40,
+      "commits_total": 40,
+      "reason": "Single session facade coordinating home resolution, screen+turn sight fusion, dialog dismissal readiness, confirmed terminal close, and orphan/unrecorded findings over its private submodules (health, launch, outbox, shell, tell)."
     }
   ],
   "kept_spans": [
