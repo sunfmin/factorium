@@ -5,15 +5,14 @@
 
 mod accounts;
 mod answers;
-mod apart;
 mod beside;
 mod changes;
 mod daemon;
 mod data;
 mod decided;
 mod doctor;
-mod duplicates;
 mod feishu;
+mod filing;
 mod gate;
 mod gate_needs;
 mod goals;
@@ -23,7 +22,6 @@ mod issues;
 mod kept;
 mod life;
 mod line;
-mod listeners;
 mod load;
 mod lock;
 mod moved;
@@ -39,7 +37,6 @@ mod spent;
 mod swap;
 mod tmp;
 mod told;
-mod upgrade;
 mod watch;
 mod work;
 mod workdir;
@@ -59,14 +56,13 @@ use factum_sqlite::SqliteStore;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-pub use apart::Apart;
 pub use daemon::{Tick, handed_lock};
 pub use data::{Data, LineDir};
 pub use doctor::Audience;
-pub use duplicates::Distinct;
 pub use factorium_domain::goal::Part;
 pub use factorium_host as host;
 pub use feishu::Feishu;
+pub use filing::{Apart, Distinct};
 pub use gate::OUTPUTS_KEPT;
 pub use goals::Share;
 pub use heavy::Exclusive;
@@ -316,8 +312,8 @@ struct Memory {
     last_fetch: std::collections::BTreeMap<String, (i64, Option<String>)>,
     /// When each checkout's version left to another host was last asked of Homebrew (ms).
     left_at: std::collections::BTreeMap<String, i64>,
-    /// The listeners for the owner's answers on Feishu, by the event each hears ([`listeners`]).
-    listeners: std::collections::BTreeMap<&'static str, listeners::Listener>,
+    /// The listeners for the owner's answers on Feishu, by the event each hears ([`answers`]).
+    listeners: std::collections::BTreeMap<&'static str, answers::Listener>,
     /// When the owner's chat was last listed for messages no listener heard (ms).
     listed_at: Option<i64>,
     /// The linked binary not swapped to, as its proof failed, or none, and the version linked;
