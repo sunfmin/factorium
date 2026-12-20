@@ -232,23 +232,19 @@ impl App {
                 json!({ "issue": v.ready.issue(), "urgent": row.urgent, "ahead": row.ahead, "holds": v.holds })
             })
             .collect();
-        let mut declared = Vec::new();
-        for w in self.rows(tracker::workers(Some(worker::Status::Working), false)).await? {
+        let (mut declared, mut readers) = (Vec::new(), Vec::new());
+        for w in self.live_workers().await? {
             let wk = self.state::<worker::Workers>(w.worker).await?;
-            if let Some(d) = wk.wait.declared().filter(|d| d.until >= self.now()) {
-                let issue = format!("{}#{}", w.checkout, w.number);
+            let issue = format!("{}#{}", w.checkout, w.number);
+            let working = wk.status == Status::Working;
+            if let Some(d) = wk.wait.declared().filter(|d| working && d.until >= self.now()) {
                 declared.push(json!({ "worker": w.worker, "issue": issue, "why": d.why, "until": d.until }));
             }
-        }
-        let mut readers = Vec::new();
-        for w in self.live_workers().await? {
-            let issue = format!("{}#{}", w.checkout, w.number);
-            for r in self.state::<worker::Workers>(w.worker).await?.readers_ended {
+            for r in &wk.readers_ended {
                 let utc = factorium_domain::when::utc(r.at);
                 readers.push(json!({ "worker": w.worker, "issue": issue, "pid": r.pid, "command": r.command, "at": r.at, "utc": utc }));
             }
         }
-        view["readers_ended"] = Value::Array(readers);
         // Each entry and the resource it waits for, down or its slots all held.
         let queue = &load.queue;
         view["heavy"] = Value::Array(
@@ -274,6 +270,7 @@ impl App {
         view["not_before"] = Value::Array(timed);
         view["reading"] = json!(reading);
         view["waiting"] = Value::Array(declared);
+        view["readers_ended"] = Value::Array(readers);
         // In plain words: `round: null` with episodes open does not say it.
         let not_running = (w.down.as_ref())
             .map(|d| format!("the watch is not running since {}: {}", factorium_domain::when::utc(d.since), d.why));

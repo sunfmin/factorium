@@ -81,17 +81,11 @@ pub fn reads_stdin(command: &str) -> bool {
         "grep" | "egrep" | "fgrep" => ("ABCDdefm", "rR"),
         _ => return false,
     };
-    let Some((flags, mut files)) = parsed(&args, valued) else { return false };
-    if flags.contains(|c| other.contains(c)) {
-        return false;
-    }
-    if program.ends_with("grep") && !flags.contains(['e', 'f']) {
-        if files.is_empty() {
-            return false;
-        }
-        files.remove(0);
-    }
-    files.iter().all(|f| *f == "-")
+    let Some((flags, operands)) = parsed(&args, valued) else { return false };
+    let mut files = operands.iter();
+    // A grep's first operand is its pattern, unless an option gives it.
+    let pattern = !program.ends_with("grep") || flags.contains(['e', 'f']) || files.next().is_some();
+    pattern && !flags.contains(|c| other.contains(c)) && files.all(|f| *f == "-")
 }
 
 /// The short options of `args`, and its operands: an option of `valued`

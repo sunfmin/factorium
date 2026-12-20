@@ -1,0 +1,10 @@
+{
+  "tree": "409be72f6c012d52d318fa028475962b9f4458d7+5f1323886c4e0f84",
+  "lines": 162,
+  "serves": "factorium#1016",
+  "considered": "the Verdict and event path of health.rs, Share.background and Stills (all reused); signal_session (ends a whole session, not one process); lsof instead of proc_pidfdinfo (a process per check, and no plain word for a closed peer)",
+  "reviewer": "codex:01a293bb-e31b-7262-a164-f42bbb5e4d97:default",
+  "author": "claude-code:8face2ee-2ed1-5f46-9c4b-e119e937fdb7:opus",
+  "cut": "crates/factorium/src/doctor.rs: collect readers_ended in the existing live-worker loop, reusing its issue label and worker state. crates/domain/src/reader.rs: replace files.is_empty() and files.remove(0) with a consuming iterator that skips the required grep pattern via next() and checks remaining operands with all().",
+  "answer": "made both: readers_ended is collected in the one live-worker loop, and reads_stdin walks its operands with one iterator"
+}
