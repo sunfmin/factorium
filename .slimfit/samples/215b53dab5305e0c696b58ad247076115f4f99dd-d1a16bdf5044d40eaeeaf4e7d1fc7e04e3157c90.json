@@ -1,0 +1,49 @@
+{
+  "tip": "215b53dab5305e0c696b58ad247076115f4f99dd",
+  "from": "d1a16bdf5044d40eaeeaf4e7d1fc7e04e3157c90",
+  "pool": 29,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/clock.rs:92:9: replace ManualClock::advance_wall with ()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:268:9: replace App::pass -> Answer<Tick> with Answer::from(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:213:9: replace App::tick -> Answer<Tick> with Answer::from_iter([Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:231:29: replace - with / in App::tick",
+        "outcome": "killed",
+        "at": "20:29"
+      },
+      {
+        "name": "crates/host/src/clock.rs:158:9: replace <impl Clock for ManualClock>::sleep -> Sleep<'_> with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/clock.rs:146:9: replace <impl Clock for ManualClock>::awake -> i64 with 0",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/clock.rs:142:9: replace <impl Clock for ManualClock>::now -> i64 with 0",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/clock.rs:142:9: replace <impl Clock for ManualClock>::now -> i64 with 1",
+        "outcome": "killed",
+        "at": "2:9"
+      }
+    ]
+  }
+}
