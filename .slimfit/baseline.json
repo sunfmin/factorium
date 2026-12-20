@@ -2299,6 +2299,15 @@
       "function": "run (closure)",
       "hash": "bd267b6bdf6ec0ac",
       "reason": "main::run calls app.service_revive() against Machine::new (real host launchd), and binary tests spawn the binary without llvm-cov; App::service_revive itself is tested through FakeHost, and these lines only print the revival notice to stderr."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/main.rs",
+      "start": 81,
+      "end": 82,
+      "function": "main",
+      "hash": "d726f5a0e887415a",
+      "reason": "cli::manual() is a compiled-in static manual verified by agent_help::check in the test suite; cli::manual().clap() cannot fail in a valid binary, and these lines only print a structured JSON refusal at the process edge."
     }
   ],
   "kept_mutants": [
