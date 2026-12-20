@@ -1,0 +1,40 @@
+{
+  "tree": "0da6ec13b5afb16b9fd20c867dfafba5af96c436+359479642af1a584",
+  "picker": "codex:01a293c5-27e7-7453-bcb0-00f424841846:default",
+  "author": "claude-code:6b8b0647-a9c1-5042-903e-0583a63aa017:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/health.rs:167:81: replace && with || in App::end_reader",
+        "why": "An unrelated stdin reader could authorize signalling a reused PID, and the scenarios keep the process list unchanged between observations.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/doctor.rs:240:68: replace && with || in App::operator_view",
+        "why": "The expanded live-worker loop could expose expired waits or active declarations from workers outside Working status.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/lib.rs:148:9: replace <impl Host for Machine>::terminate -> bool with true",
+        "why": "The scenarios use FakeHost and the host tests call procs directly, leaving production signal forwarding unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/reader.rs:100:27: replace match guard long.starts_with('-') with false in parsed",
+        "why": "The tested long option --recursive also contains the forbidden short flag r, masking acceptance of other ambiguous long options such as cat --help.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/reader.rs:104:44: replace + with * in parsed",
+        "why": "The mutation changes when a valued short option consumes the following word, potentially turning a filename into an option value and misclassifying the command as a stdin reader.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 174
+}

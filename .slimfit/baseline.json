@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 29850,
-      "test_lines": 33787,
-      "tests": 1054,
+      "prod_lines": 30012,
+      "test_lines": 33975,
+      "tests": 1060,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18734,
+      "covered_lines": 18841,
       "uncovered_lines": 107
     }
   },
@@ -1760,12 +1760,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::admission::a_worker_that_declared_a_wait_is_not_silent_within_it_and_is_past_it_with_what_it_said",
-      "hash": "c1f036c998f14076",
-      "reason": "A declared wait keeps a worker from silence within it, and past it says what it declared; the cap test holds a longer wait to two hours. Other bounds, other words checked."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::admission::a_ready_issue_starts_however_long_a_heavy_command_waits_and_however_busy_the_host",
       "hash": "955339a03edbcc82",
       "reason": "A ready issue starts however long a heavy command waits and however busy the host; readings.rs's test records the host's reading at a heavy run's start and end. Shared: a heavy run's setup."
@@ -1991,6 +1985,12 @@
       "test": "factorium::scenarios_owner::urgent::an_urgent_entry_goes_ahead_of_workers_that_waited_longer_behind_a_line_move_past_its_bound",
       "hash": "9281148e9546c4f6",
       "reason": "6ms pure domain test of Queue::may_start refusal message and resources waiting why strings for urgent entries and late line moves; one_order::on_random_queues tests randomized order transitivity without message strings."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_worker_that_declared_a_wait_is_not_silent_within_it_and_is_past_it_with_what_it_said",
+      "hash": "e5ad176d804187bd",
+      "reason": "A declared wait keeps a worker from silence within it, past it leaves doctor's waiting before any tick, and then says what it declared; the cap test holds a longer wait to two hours. Other bounds, other words checked."
     }
   ],
   "kept_files": [
@@ -2300,7 +2300,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 302,
-      "test_seconds": 789.981
+      "test_seconds": 797.659
     }
   }
 }

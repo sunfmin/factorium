@@ -4,7 +4,7 @@
 use std::io::Read;
 use std::process::{Command, Stdio};
 
-use factorium_host::{Proc, procs};
+use factorium_host::{Host, Machine, Proc, procs};
 
 /// Run by the tests below as a worker's process: spends a third of a
 /// second of CPU time, starts `cat` on its own stdin, a platform binary
@@ -93,6 +93,8 @@ fn a_worker_s_process_reading_a_socket_is_listed_with_stdin_a_socket() {
 /// `echo script | python3 -`: what reads a stdin already at its end does not wait on it.
 #[test]
 fn a_stdin_whose_writer_is_gone_is_not_open() {
+    let machine = Machine::new(std::env::temp_dir());
+    assert!(!machine.terminate(0), "0 names no process");
     let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
     let mut piped = Command::new("sleep").arg("60").stdin(Stdio::piped()).spawn().unwrap();
     let mut socket =
@@ -102,7 +104,7 @@ fn a_stdin_whose_writer_is_gone_is_not_open() {
     drop((piped.stdin.take(), ours));
     let after = (open(piped.id()), open(socket.id()));
     for child in [&mut piped, &mut socket] {
-        assert!(procs::terminate(child.id()));
+        assert!(machine.terminate(child.id()));
         assert!(!child.wait().unwrap().success(), "TERM ended it");
     }
     let told = cfg!(target_os = "macos");
