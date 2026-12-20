@@ -1542,7 +1542,7 @@ why = "each session's outbox is one record, typed in order by one daemon; outbox
 name = "comment-never-stops-turn"
 says = "never stopping its running turn"
 source = "docs/adr/0028-an-issue-s-comments-are-its-one-record.md:18"
-check = ["test behind_a_running_turn_every_message_queues_and_only_now_stops_the_turn_first"]
+check = ["test a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends"]
 why = "delivery goes through the one outbox; outbox.rs and comment.rs type behind a running turn"
 
 [[promise]]
@@ -2000,7 +2000,7 @@ check = ["test neither_the_watch_nor_a_worker_stops_the_daemon, the_guard_hook_r
 name = "every-message-through-the-outbox"
 says = "Every message to a session (a brief, a landing's red, a round, `watch tell` and `watch restart`, a comment, word that its role changed) goes through that session's outbox"
 source = "docs/adr/0027-a-session-is-told-only-through-its-outbox.md:15"
-check = ["test behind_a_running_turn_every_message_queues_and_only_now_stops_the_turn_first, a_known_dialog_is_dismissed_first_and_every_message_then_starts_a_turn_typed_once_as_its_sender_s"]
+check = ["test a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends, a_known_dialog_is_dismissed_first_and_every_message_then_starts_a_turn_typed_once_as_its_sender_s"]
 why = "factorium has no `truefit sim`, and no model has the outboxes; each session's outbox is one record, typed in order by one daemon; outbox.rs and comment.rs send each kind behind a running turn, a dialog and a missed one, each typed once"
 
 [[promise]]

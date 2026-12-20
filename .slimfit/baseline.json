@@ -2003,6 +2003,24 @@
       "test": "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir",
       "hash": "4d2ee1fc2d42eda0",
       "reason": "Runs a real cargo build --release checking CARGO_TARGET_DIR is unset, target/release/web executes, the artifact is persisted to the landing cache slot, and reused on the next landing; other_test checks chmod 555 trash deletion failure and sweep with no Cargo build or cache reuse."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::outbox::a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red_sends_its_worker_to_the_watch",
+      "hash": "60fe3950f32dce11",
+      "reason": "Injects send-refused across all 4 message kinds checking outbox not_typed, sender-specific refusals/watch escalation, no retry after fault clears, and gone-terminal comment delivery; other_test only checks comments resume after a red landing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::outbox::a_message_an_unknown_dialog_takes_is_missed_and_its_worker_goes_to_the_watch_at_once",
+      "hash": "ca96de3da9c22fc2",
+      "reason": "Opens an unknown dialog across all 4 message kinds checking no ESCAPE key is guessed, outbox missed, immediate watch escalation with sender-specific why, and delivery/resumed answers; other_test never opens a dialog or checks missed delivery."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::outbox::a_round_the_watch_s_session_missed_is_passed_again_on_the_next_look",
+      "hash": "9a7369ee1730a8ef",
+      "reason": "Tests an unknown dialog on the watch session recording round 1 as missed in the watch outbox and delivering it as submitted once the dialog clears on the same session; other_test kills the watch terminal to test a fresh session with no missed outcome."
     }
   ],
   "kept_files": [

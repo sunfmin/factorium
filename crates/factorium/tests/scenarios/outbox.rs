@@ -62,30 +62,6 @@ async fn last(w: &World, wk: &Value) -> Value {
     outbox["messages"].as_array().unwrap().last().cloned().expect("a message")
 }
 
-#[tokio::test]
-async fn behind_a_running_turn_every_message_queues_and_only_now_stops_the_turn_first() {
-    for kind in KINDS {
-        let w = World::new();
-        let wk = w.working(CLAUDE, "t").await;
-        let handle = wk["terminal"].as_str().unwrap();
-        kind.prepare(&w, &wk).await;
-        w.set_busy(handle, true, false);
-        let before = w.terminal(handle).sent.len();
-        kind.say(&w, &wk, false).await.unwrap();
-        assert_eq!(w.terminal(handle).sent.len(), before + 1, "{kind:?}: no key goes ahead of it");
-        assert!(w.terminal(handle).busy, "{kind:?}: its turn runs on");
-        assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "queued", "{kind:?}");
-        if matches!(kind, Kind::Tell | Kind::Restart) {
-            // With --now, the harness's own key goes first, then the text, and it reads it.
-            kind.prepare(&w, &wk).await;
-            assert_eq!(kind.say(&w, &wk, true).await.unwrap()["delivery"], "submitted", "{kind:?}");
-            let sent = w.terminal(handle).sent;
-            assert_eq!(sent[sent.len() - 2], ESCAPE, "{kind:?}: {sent:?}");
-            assert!(!w.terminal(handle).busy, "{kind:?}");
-        }
-    }
-}
-
 /// Claude Code's dialog after a turn ended, as two workers showed it on
 /// 2026-11-18 while their landing's red was typed at them.
 const AUTO_MODE_DIALOG: [&str; 4] = [
@@ -299,7 +275,10 @@ async fn a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends() {
         let handle = wk["terminal"].as_str().unwrap();
         kind.prepare(&w, &wk).await;
         w.set_busy(handle, true, false);
+        let before = w.terminal(handle).sent.len();
         kind.say(&w, &wk, false).await.unwrap();
+        assert_eq!(w.terminal(handle).sent.len(), before + 1, "{kit} {kind:?}: no key goes ahead of it");
+        assert!(w.terminal(handle).busy, "{kit} {kind:?}: its turn runs on");
         assert_eq!(last(&w, &wk).await["outcome"]["outcome"], "queued", "{kit} {kind:?}");
         let typed = w.terminal(handle).sent.len();
         // Its turn runs on: nothing is typed again.
@@ -318,6 +297,15 @@ async fn a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends() {
         w.advance(1);
         w.tick().await;
         assert_eq!(w.terminal(handle).sent.len(), typed + 1, "{kit} {kind:?}: submitted, not again");
+        if kit == CLAUDE && matches!(kind, Kind::Tell | Kind::Restart) {
+            // With --now, the harness's own key goes first, then the text, and it reads it.
+            w.set_busy(handle, true, false);
+            kind.prepare(&w, &wk).await;
+            assert_eq!(kind.say(&w, &wk, true).await.unwrap()["delivery"], "submitted", "{kind:?}");
+            let sent = w.terminal(handle).sent;
+            assert_eq!(sent[sent.len() - 2], ESCAPE, "{kind:?}: {sent:?}");
+            assert!(!w.terminal(handle).busy, "{kind:?}");
+        }
     }
 }
 
