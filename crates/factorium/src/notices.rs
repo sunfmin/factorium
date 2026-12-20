@@ -9,11 +9,12 @@
 //! (and with it the lightbox inbox card and looks, ADR 0055), and each ask's card replaced as it settles.
 //! How a notice looks and goes is [`crate::feishu`]'s.
 
-use factorium_domain::follow::{self, Course, End, Follow, Part};
 use factorium_domain::inbox::{self, Waiting};
 use factorium_domain::issue::{self, History, IssueRef, Status};
 use factorium_domain::notice::briefing::{self, Briefing};
-use factorium_domain::notice::{self, Ask, Cut, Digest, Human, Key, Notice, NoticeLog, Notices, Reply, Shown};
+use factorium_domain::notice::{
+    self, Ask, Course, Cut, Digest, End, Follow, Human, Key, Notice, NoticeLog, Notices, Part, Reply, Shown, follow_due,
+};
 use factorium_domain::settings::{Settings, Text, Time};
 use factorium_domain::when::{self, DAY};
 use factorium_domain::{tracker, watch, worker::Workers};
@@ -160,7 +161,7 @@ impl App {
         if parts.is_empty() {
             return Ok(());
         }
-        self.submit::<notice::QueueNotices>(notice::Queue { parts }).await
+        self.submit::<notice::QueueNotices>(parts).await
     }
 
     /// The sender beside the ticks: what the last one did, once it ended, collected; and one
@@ -415,7 +416,7 @@ impl App {
                 continue;
             }
             let course = cached(self, histories, &f.issue).await?.course(f.after).map_err(crate::fail("bad_event"))?;
-            for part in follow::due(&course, sent, feishu.now - f.at >= bound) {
+            for part in follow_due(&course, sent, feishu.now - f.at >= bound) {
                 let text = self.follow_text(f, part, &course, bound).await?;
                 let key = Key::Follow { answer: answer.clone(), part };
                 let reply = Reply { to: f.message_id.clone(), text, markdown: false };

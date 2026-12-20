@@ -9,8 +9,8 @@ use factum_core::{Aggregate, Rejection, Uuid};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+use crate::health::ReaderEnded;
 use crate::outbox::Sender;
-use crate::reader::ReaderEnded;
 use crate::{command, no, only};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

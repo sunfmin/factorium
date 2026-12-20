@@ -7,7 +7,7 @@ use factorium_domain::start::{Kind, Until};
 use factorium_domain::tmp::Leftovers;
 use factorium_domain::watch::Found;
 use factorium_domain::worker::{Status, Waiting, Workers};
-use factorium_domain::{outage, tracker, watch, worker};
+use factorium_domain::{tracker, watch, worker};
 use serde_json::{Value, json};
 
 use crate::{Answer, App};
@@ -92,7 +92,7 @@ impl App {
         // A scenario polls doctor beside a gate on one thread's stack.
         match Box::pin(read).await {
             Err(r) if operator && r.code == "store" => {
-                let found = outage::finding(&r.message, &self.data().root().display().to_string());
+                let found = watch::Outage::finding(&r.message, &self.data().root().display().to_string());
                 Ok(Some(json!({ "findings": [found], "unreadable": r.to_string() })))
             }
             other => other,

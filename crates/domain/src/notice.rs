@@ -162,7 +162,7 @@ pub enum Key {
     /// Part `part` of tell `id` (`<session>/<its message>`).
     Tell { id: String, part: usize },
     /// Reply `part` of the follow of answer `answer` (a tap's event_id, a message's message_id).
-    Follow { answer: String, part: crate::follow::Part },
+    Follow { answer: String, part: Part },
     /// Part `part` of the owner chat's answer to message `to`.
     Chat { to: String, part: usize },
     /// The acknowledgement of the owner's answer `id`: a tap's, or a message's reply.
@@ -346,7 +346,7 @@ pub struct Notices {
     pub heard_until: Option<i64>,
     /// Each answer followed on its issue (ADR 0043), by the answer's id; its replies are sent
     /// under [`Key::Follow`].
-    pub follows: BTreeMap<String, crate::follow::Follow>,
+    pub follows: BTreeMap<String, Follow>,
     /// Each notice queued, to be sent beside the ticks: sent once `sent` holds it.
     queued: BTreeMap<Key, Notice>,
     /// Each card's replacement queued, by its card's key: made once its `sent`'s `shown` holds it.
@@ -398,7 +398,7 @@ impl Notices {
     }
 
     /// Whether reply `part` of the follow of answer `answer` was sent.
-    pub fn followed(&self, answer: &str, part: crate::follow::Part) -> bool {
+    pub fn followed(&self, answer: &str, part: Part) -> bool {
         self.sent.contains_key(&Key::Follow { answer: answer.into(), part })
     }
 
@@ -678,21 +678,16 @@ pub fn on_record(
 pub struct StartFollow {
     #[serde(rename = "key")]
     pub answer: String,
-    pub follow: crate::follow::Follow,
+    pub follow: Follow,
 }
 
 command!(RecordFollow, "notice.follow", NoticeLog, StartFollow, |_p| notices_id(), |s, p, now| {
     crate::only(!s.follows.contains_key(&p.answer), NoticeEvent::Followed(p.clone()))
 });
 
-/// Notices to queue, each under its key: sent by [`Notices::unsent`]'s reader, each once.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Queue {
-    pub parts: Vec<(Key, Notice)>,
-}
-
-command!(QueueNotices, "notice.queue", NoticeLog, Queue, |_p| notices_id(), |s, p, now| {
-    let new = p.parts.iter().filter(|(k, _)| !s.knows(k));
+// Notices to queue, each under its key: sent by `Notices::unsent`'s reader, each once.
+command!(QueueNotices, "notice.queue", NoticeLog, Vec<(Key, Notice)>, |_p| notices_id(), |s, p, now| {
+    let new = p.iter().filter(|(k, _)| !s.knows(k));
     Ok(new.map(|(key, notice)| NoticeEvent::Queued { key: key.clone(), notice: notice.clone() }).collect())
 });
 
@@ -733,4 +728,72 @@ pub fn findings(failing: &BTreeMap<Key, Failing>, s: &crate::settings::Settings,
         };
         f.push(Found::new(format!("notice:{key}"), what, fix));
     }
+}
+
+/// The last issue event covered by an answer. Older follows kept a count
+/// in `from` instead (ADR 0025). Both forms read in events and snapshots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Start {
+    Event(factum_core::Uuid),
+    Count(usize),
+}
+
+/// An answer followed (ADR 0043): the issue it acted on, from where its events stood after the answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Follow {
+    pub issue: IssueRef,
+    /// The message the replies go in the thread of: the owner's message, or the tapped card's.
+    pub message_id: String,
+    #[serde(alias = "from")]
+    pub after: Start,
+    /// When the answer was applied (ms).
+    pub at: i64,
+}
+
+/// One reply of a follow, each sent at most once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    /// A worker started on it.
+    Taken,
+    /// The first comment a worker wrote on it.
+    Answer,
+    /// It landed, closed, or waits for the owner again: the follow ends.
+    End,
+    /// No worker started on it `follow_bound` after the answer.
+    NotTaken,
+}
+
+/// How a followed issue ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum End {
+    /// Landed as this commit.
+    Landed(String),
+    /// Closed, for this reason.
+    Closed(String),
+    /// It waits for the owner again.
+    Asks,
+}
+
+/// What became of a followed issue after the answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Course {
+    /// The worker that started on it after the answer, or held it as the answer came.
+    pub taken: Option<factum_core::Uuid>,
+    /// The first comment a worker wrote on it after the answer.
+    pub answer: Option<String>,
+    pub end: Option<End>,
+}
+
+/// The replies of course `c` due, in the order they are sent, none of those `sent` already;
+/// `late`, whether `follow_bound` has passed since the answer.
+pub fn follow_due(c: &Course, sent: impl Fn(Part) -> bool, late: bool) -> Vec<Part> {
+    let parts = [
+        (Part::Taken, c.taken.is_some()),
+        (Part::Answer, c.answer.is_some()),
+        (Part::End, c.end.is_some()),
+        (Part::NotTaken, late && c.taken.is_none() && c.end.is_none()),
+    ];
+    parts.into_iter().filter(|(p, now)| *now && !sent(*p)).map(|(p, _)| p).collect()
 }

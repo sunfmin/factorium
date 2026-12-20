@@ -14,8 +14,7 @@ use factorium_domain::{checkout_id, issue_id};
 use factum::{Aggregate, Command, StreamId};
 use serde_json::json;
 
-use crate::apart::Apart;
-use crate::duplicates::Distinct;
+use crate::filing::{Apart, Distinct};
 use crate::kept::Why;
 use crate::life::End;
 use crate::{Answer, App, Refusal};

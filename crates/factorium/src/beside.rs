@@ -119,7 +119,7 @@ kinds! {
     StackMerge(crate::line::Merging) => |m| Some(&m.end.ended),
     StackPush(crate::line::StackPush) => |p| Some(&p.end.ended),
     Typing(crate::session::Typing) => |t| Some(&t.run.ended),
-    Upgrade(crate::upgrade::Upgrading) => |u| Some(&u.0.ended),
+    Upgrade(crate::swap::Upgrading) => |u| Some(&u.0.ended),
     Repair(crate::probe::Repairing) => |r| Some(&r.1.ended),
     RoleCheck(crate::needs::RoleCheck) => |c| Some(&c.task.ended),
     GateCheck(crate::gate_needs::GateCheck) => |c| Some(&c.task.ended),

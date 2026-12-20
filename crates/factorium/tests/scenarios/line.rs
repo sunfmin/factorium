@@ -204,6 +204,38 @@ async fn a_failed_cut_is_a_finding_and_waits_for_a_new_promotion() {
     assert!(w.findings().await.is_empty(), "{:?}", w.findings().await);
 }
 
+#[tokio::test]
+async fn a_cut_whose_steps_leave_head_unreadable_records_its_failure_and_tags_nothing() {
+    let w = World::new();
+    w.checkout("web").await;
+    let remote = w.dir.join("remotes/web.git");
+    // A passing step leaves HEAD unborn: the cut fails as tagging failed, with no tag pushed.
+    w.push_by_hand(
+        "web",
+        "proving",
+        "factorium.toml",
+        "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"git checkout -q --orphan empty\"]\n",
+    );
+    w.app.promote("web").await.unwrap();
+    let cut = w.app.cut("web").await.unwrap();
+    let failed = cut["failed"].as_str().unwrap_or_else(|| panic!("recorded failed: {cut}"));
+    assert!(failed.starts_with("tagging failed: "), "{cut}");
+    assert!(w.git(&remote, &["rev-parse", "v0.1.0"]).is_err(), "nothing tagged");
+
+    // A failing step that also leaves HEAD unborn keeps the step's own error, not tagging failed.
+    w.push_by_hand(
+        "web",
+        "proving",
+        "factorium.toml",
+        "[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"git checkout -q --orphan empty && exit 7\"]\n",
+    );
+    w.app.promote("web").await.unwrap();
+    let cut = w.app.cut("web").await.unwrap();
+    let failed = cut["failed"].as_str().unwrap_or_else(|| panic!("recorded failed: {cut}"));
+    assert!(failed.contains("exit 7") && !failed.contains("tagging failed"), "{cut}");
+    assert!(w.git(&remote, &["rev-parse", "v0.1.0"]).is_err(), "nothing tagged");
+}
+
 /// Seen 2026-12-01: GitHub gave the tap's release job no macOS runner, and
 /// the cut's step failed; a cut by hand minutes later went through. A cut
 /// that failed in a step tries once more `cut_retry` later, under the queue

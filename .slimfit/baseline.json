@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30012,
-      "test_lines": 33975,
-      "tests": 1060,
+      "prod_lines": 29983,
+      "test_lines": 33974,
+      "tests": 1056,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18841,
+      "covered_lines": 18846,
       "uncovered_lines": 107
     }
   },
@@ -1190,12 +1190,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_worker::outbox::a_message_queued_behind_a_running_turn_is_typed_once_the_turn_ends",
-      "hash": "6d1ef4594f8e486b",
-      "reason": "holds a queued message not retyped while the turn runs and typed once when it ends, on Claude Code and Codex; the other stops at queued and checks --now"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_worker::outbox::before_its_harness_is_up_the_brief_is_held_and_what_comes_after_waits_on_it",
       "hash": "bf1c20d01a69dd7a",
       "reason": "holds nothing typed at the shell before the harness is up, a comment going into the brief, a tell refused not_up, later messages after the brief"
@@ -1991,6 +1985,60 @@
       "test": "factorium::scenarios_host::admission::a_worker_that_declared_a_wait_is_not_silent_within_it_and_is_past_it_with_what_it_said",
       "hash": "e5ad176d804187bd",
       "reason": "A declared wait keeps a worker from silence within it, past it leaves doctor's waiting before any tick, and then says what it declared; the cap test holds a longer wait to two hours. Other bounds, other words checked."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::goal::a_goal_s_time_is_its_longest_line_of_waits_at_its_checkouts_pace",
+      "hash": "63a3390164dc65a7",
+      "reason": "Checks pace-based time estimates over 5 prior landings, null since while a worker session opens, overrun stuck detection, and the owner card citing the longest landing; other_test explicitly asserts 'too few landings' with no prior landings, so the setups conflict."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir",
+      "hash": "4d2ee1fc2d42eda0",
+      "reason": "Runs a real cargo build --release checking CARGO_TARGET_DIR is unset, target/release/web executes, the artifact is persisted to the landing cache slot, and reused on the next landing; other_test checks chmod 555 trash deletion failure and sweep with no Cargo build or cache reuse."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::outbox::a_message_its_session_cannot_take_is_refused_to_whoever_asked_and_a_red_sends_its_worker_to_the_watch",
+      "hash": "60fe3950f32dce11",
+      "reason": "Injects send-refused across all 4 message kinds checking outbox not_typed, sender-specific refusals/watch escalation, no retry after fault clears, and gone-terminal comment delivery; other_test only checks comments resume after a red landing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::outbox::a_message_an_unknown_dialog_takes_is_missed_and_its_worker_goes_to_the_watch_at_once",
+      "hash": "ca96de3da9c22fc2",
+      "reason": "Opens an unknown dialog across all 4 message kinds checking no ESCAPE key is guessed, outbox missed, immediate watch escalation with sender-specific why, and delivery/resumed answers; other_test never opens a dialog or checks missed delivery."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::outbox::a_round_the_watch_s_session_missed_is_passed_again_on_the_next_look",
+      "hash": "9a7369ee1730a8ef",
+      "reason": "Tests an unknown dialog on the watch session recording round 1 as missed in the watch outbox and delivering it as submitted once the dialog clears on the same session; other_test kills the watch terminal to test a fresh session with no missed outcome."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::spent::a_hold_then_a_command_by_hand_then_a_park_are_each_its_own_part",
+      "hash": "0d245d926c652214",
+      "reason": "Checks spent's heavy_ran split (hold vs exclusive) and parks split (blocked on #2); other_test (readings) checks heavy_queued by_reason (room, cpu) and asserts neither heavy_ran nor parks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::proof::a_cuts_proof_of_a_slow_binary_runs_beside_the_ticks_and_the_cut_is_then_made",
+      "hash": "8146657ff33d6f0c",
+      "reason": "Holds a cut's new binary proof beside ticks and asserts ticks do not block or record early, then CutMade and restart on release; other_test (own_tmp) checks TMPDIR sweeping and worker tmpdir lifecycle."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::proof::a_cuts_proof_of_a_slow_binary_that_fails_records_the_cut_failed_with_the_proofs_reason",
+      "hash": "8f12c6ac8b47000c",
+      "reason": "Holds a failing cut binary proof beside ticks and asserts the cut fails with the proof's reason, restart is None, and a finding is raised; other_test (own_tmp) checks TMPDIR sweeping."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::proof::a_proof_on_a_database_written_to_all_the_time_ends_within_its_bound",
+      "hash": "442d5bfd91682e68",
+      "reason": "Populates 64 MB of SQLite ballast and writes every 5 ms concurrently to verify proving's database copy finishes within its bound without restarting on concurrent writes; other_test never writes concurrently to SQLite."
     }
   ],
   "kept_files": [
@@ -2225,6 +2273,30 @@
       "commits_90d": 55,
       "commits_total": 55,
       "reason": "Deep: idle work behind three calls (idle_check and idle_start from the tick, idle_now from the CLI), hiding what is due, its clone, the heavy turn that yields when the host is busy, the tasks a run prints filed into the checkout's one issue, and the record; the rules of due and overdue live in domain idle.rs. Its churn is idle work's own rules (the tasks window, overdue tasks yielding to nothing, the filing), each in its one place here; no caller reaches past the three calls."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/notices.rs",
+      "prod_lines": 404,
+      "commits_90d": 38,
+      "commits_total": 38,
+      "reason": "Single cohesive owner of notice queueing, async Feishu sending beside ticks, ask settlement, digests, lightbox inbox/reviews, moontractor briefings, and follow replies (follows.rs was already folded in by factorium#75); narrow App interface with no pass-through wrappers."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/kept.rs",
+      "prod_lines": 353,
+      "commits_90d": 36,
+      "commits_total": 36,
+      "reason": "Single deep module for kept and abandoned worktrees (ADR 0021): centralizes WorkerBranch naming, holds_own/tip/nested policy, orphan discovery/auto-discard/findings, and the one App::abandon path with no pass-through wrappers or split concepts."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/session/mod.rs",
+      "prod_lines": 271,
+      "commits_90d": 40,
+      "commits_total": 40,
+      "reason": "Single session facade coordinating home resolution, screen+turn sight fusion, dialog dismissal readiness, confirmed terminal close, and orphan/unrecorded findings over its private submodules (health, launch, outbox, shell, tell)."
     }
   ],
   "kept_spans": [
@@ -2272,6 +2344,42 @@
       "function": "App::fetch_lines (closure)",
       "hash": "e11345bf66838768",
       "reason": "The fetch runs in a blocking task. A failed git fetch is an ordinary Fetched error, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still record a failed fetch so stale refs are refused."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/kept.rs",
+      "start": 422,
+      "end": 423,
+      "function": "App::abandon (closure)",
+      "hash": "1f25744cabb2319a",
+      "reason": "Refusing abandon when a worker started and ended during git.keep_work protects the Worktrees.tla NoneMadeSince invariant; git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a concurrent worker start into that window."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/main.rs",
+      "start": 33,
+      "end": 34,
+      "function": "run (closure)",
+      "hash": "bd267b6bdf6ec0ac",
+      "reason": "main::run calls app.service_revive() against Machine::new (real host launchd), and binary tests spawn the binary without llvm-cov; App::service_revive itself is tested through FakeHost, and these lines only print the revival notice to stderr."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/main.rs",
+      "start": 81,
+      "end": 82,
+      "function": "main",
+      "hash": "d726f5a0e887415a",
+      "reason": "cli::manual() is a compiled-in static manual verified by agent_help::check in the test suite; cli::manual().clap() cannot fail in a valid binary, and these lines only print a structured JSON refusal at the process edge."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/lib.rs",
+      "start": 119,
+      "end": 120,
+      "function": "read_state (closure)",
+      "hash": "7b4beb51fd7cac4b",
+      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
     }
   ],
   "kept_mutants": [
@@ -2299,8 +2407,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 302,
-      "test_seconds": 797.659
+      "uncovered_lines": 301,
+      "test_seconds": 1340.798
     }
   }
 }

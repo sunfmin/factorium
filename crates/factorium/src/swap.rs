@@ -5,12 +5,18 @@
 //! binary's ticks all fail (factorium#143).
 use std::path::{Path, PathBuf};
 
-use factorium_domain::daemon::{HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, Refused, RolledBack, Swap};
+use factorium_domain::checkout::Checkout;
+use factorium_domain::daemon::{
+    self, HeldSwap, NoteRollback, NoteSwap, NoteSwapHeld, NoteUpgrade, Refused, RolledBack, Swap,
+};
 use factorium_domain::heavy::NoteSwapDrain;
-use factorium_domain::settings::{Setting, Settings};
+use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::tracker::TRACKER;
 use factum::codes;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::beside::{Task, Work};
 
 /// What a binary whose ticks all failed hands the kept one it execs: the
 /// rollback to record once that one ticks well, the binary not to swap
@@ -28,9 +34,13 @@ pub(crate) fn keg_of(binary: &Path) -> Option<&Path> {
 }
 
 /// The version (or formula) directory name of a binary placed as `<name>/bin/<bin>`.
-pub(crate) fn version_of(binary: &Path) -> String {
+fn version_of(binary: &Path) -> String {
     keg_of(binary).and_then(Path::file_name).map(|v| v.to_string_lossy().into_owned()).unwrap_or_default()
 }
+
+/// The upgrade of due formulae from the tap, running beside the ticks: what brew
+/// said, or why it failed.
+pub(crate) struct Upgrading(pub(crate) Task<Result<String, String>>);
 
 impl crate::App {
     /// This process runs the binary `me` (canonical): if Homebrew installed
@@ -308,5 +318,90 @@ impl crate::App {
             let bin = bin.canonicalize().map_err(|e| format!("cannot find {}: {e}", bin.display()))?;
             proofs.prove(&db, &bin, &dir)
         }
+    }
+
+    /// The tick's upgrade from the tap (factorium#269): one that ended is recorded, and
+    /// answers what it did; else one due is started beside the ticks.
+    pub(crate) async fn upgrade_from_tap(
+        &self,
+        checkouts: &[Checkout],
+        settings: &Settings,
+    ) -> crate::Answer<Option<Value>> {
+        if let Some(Upgrading(ended)) = self.beside_collect::<Upgrading>(|_| true).pop() {
+            let said = ended.result().await.unwrap_or_else(|e| Err(format!("brew panicked: {e}")));
+            let failed = said.err();
+            self.submit::<NoteUpgrade>(failed.clone()).await?;
+            return Ok(Some(json!({ "upgraded": failed.is_none(), "failed": failed })));
+        }
+        if self.beside_any::<Upgrading>(|_| true) || self.draining() {
+            return Ok(None);
+        }
+        let last = self.state::<daemon::Daemons>(daemon::daemon_id()).await?.upgrade;
+        let stale = last.as_ref().is_some_and(|u| u.failed.is_some());
+        let Some((formula, link)) = self.own_formula() else {
+            return self.clear_upgrade_failure(stale).await;
+        };
+        let gone = !link.exists();
+        let waiting = self.moves_run() || last.is_some_and(|u| self.now() - u.at < settings.ms(Time::UpgradeEvery));
+        if !gone && !stale && waiting {
+            return Ok(None);
+        }
+        let own_due = gone || !self.cuts(checkouts, &formula);
+        let backend = settings.backend();
+        let backend_due =
+            !gone && backend != formula && !self.cuts(checkouts, backend) && self.host.brew().installed(backend);
+        if !own_due && !backend_due {
+            return self.clear_upgrade_failure(stale).await;
+        }
+        if !gone && waiting {
+            return Ok(None);
+        }
+        let mut due = Vec::new();
+        if own_due {
+            due.push(formula.clone());
+        }
+        if backend_due {
+            due.push(backend.to_string());
+        }
+        let host = self.host.clone();
+        let (f, missing) = (formula, link.to_string_lossy().into_owned());
+        let shown = missing.clone();
+        let formulae = due.clone();
+        let upgrade = move || {
+            let names: Vec<&str> = formulae.iter().map(String::as_str).collect();
+            let said = host.brew().upgrade_newest(&names);
+            said.map_err(|e| if gone { format!("{shown} was gone, and installing {f} again failed: {e}") } else { e })
+        };
+        self.beside_add(Work::Upgrade(Upgrading(Task::blocking(upgrade))));
+        let mut out = json!({ "upgrading": due[0] });
+        if let Some(extra) = due.get(1) {
+            out["backend"] = json!(extra);
+        }
+        if gone {
+            out["missing"] = json!(missing);
+        }
+        Ok(Some(out))
+    }
+
+    async fn clear_upgrade_failure(&self, stale: bool) -> crate::Answer<Option<Value>> {
+        if stale {
+            self.submit::<NoteUpgrade>(None::<String>).await?;
+        }
+        Ok(None)
+    }
+
+    fn own_formula(&self) -> Option<(String, PathBuf)> {
+        let link = self.memory.lock().unwrap().running.clone()?.1;
+        let name = version_of(&link);
+        (!name.is_empty()).then_some((name, link))
+    }
+
+    fn cuts(&self, checkouts: &[Checkout], formula: &str) -> bool {
+        checkouts.iter().any(|c| {
+            let git = self.host.git(&c.path);
+            let declared = git.sha(&c.fetched_base()).ok().and_then(|tip| crate::declared_at(&git, &tip).ok());
+            let cut = declared.and_then(|d| d.cut).and_then(|cut| cut.formula);
+            cut.is_some_and(|f| f.rsplit('/').next() == Some(formula))
+        })
     }
 }

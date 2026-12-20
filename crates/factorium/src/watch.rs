@@ -3,11 +3,11 @@
 //! watch's own commands.
 
 use factorium_domain::health::{Sight, UP_BOUND_MS};
-use factorium_domain::outage::{Outage, Reach};
 use factorium_domain::outbox::Sender;
 use factorium_domain::settings::{Setting, Settings, Time};
 use factorium_domain::watch::{
-    self, FileReport, Filed, Look, LookNow, Running, StartWatch, UNHEARD_BOUND_MS, Watch, Watches, watch_id,
+    self, FileReport, Filed, Look, LookNow, Outage, Reach, Running, StartWatch, UNHEARD_BOUND_MS, Watch, Watches,
+    watch_id,
 };
 use factum::Value;
 use serde::Serialize;

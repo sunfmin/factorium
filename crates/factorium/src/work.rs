@@ -12,8 +12,7 @@ use factorium_host::Slimfit;
 use factum::{Command, Uuid};
 use serde_json::json;
 
-use crate::apart::Apart;
-use crate::duplicates::Distinct;
+use crate::filing::{Apart, Distinct};
 use crate::gate::At;
 use crate::goals::Share;
 use crate::heavy::Exclusive;

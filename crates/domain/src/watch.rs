@@ -528,3 +528,72 @@ command!(SeeHuman, "watch.seen", Watches, u64, |_p| watch_id(), |s, p, now| {
 command!(MarkDecidedRead, "watch.decided_read", Watches, (), |_p| watch_id(), |_s, _p, now| Ok(vec![
     WatchEvent::DecidedRead { at: now.0 }
 ]));
+
+/// How long an outage goes on before the watch is briefed of it again, ms.
+const OUTAGE_REPEAT: i64 = crate::when::HOUR;
+
+/// The watch's session as a look last read it from the store: where the
+/// daemon reaches it when the store cannot be read.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Reach {
+    pub terminal: String,
+    pub harness: String,
+    pub account: Option<String>,
+    #[serde(default)]
+    pub backend: Option<String>,
+}
+
+/// Looks failing in a row on the same store error, kept outside the store:
+/// one episode per error, one brief at its start and one each hour while it lasts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Outage {
+    pub error: String,
+    /// When the first of them failed, ms.
+    pub since: i64,
+    pub failures: u64,
+    /// When the watch was last briefed of it; `None`: not yet.
+    pub briefed: Option<i64>,
+}
+
+impl Outage {
+    /// The outage once one more look failed on `error` at `now`: the same
+    /// error goes on, another starts its own episode.
+    pub fn failed(before: Option<Outage>, error: &str, now: i64) -> Outage {
+        match before {
+            Some(o) if o.error == error => Outage { failures: o.failures + 1, ..o },
+            _ => Outage { error: error.into(), since: now, failures: 1, briefed: None },
+        }
+    }
+
+    /// Whether the watch is to be briefed of it at `now`.
+    pub fn due(&self, now: i64) -> bool {
+        self.briefed.is_none_or(|at| now - at >= OUTAGE_REPEAT)
+    }
+
+    /// The brief typed at the watch's session: `version` the daemon's, `data` its data directory.
+    pub fn brief(&self, version: &str, data: &str) -> String {
+        format!(
+            "factorium (the daemon, outside its store): every look has failed since {} ({} so far): {} — \
+             factorium {version} cannot read its store, so no episode, round or `factorium` command works now. \
+             Without them: read {data}/daemon.log, the data directory {data}, and Homebrew's factorium \
+             (`brew list --versions factorium`: the versions it keeps; `brew info factorium`). The service runs \
+             what Homebrew links, once restarted (`launchctl kickstart -k user/$(id -u)/com.github.sunfmin.factorium`). Tell the owner what you found. \
+             This comes again each hour while it lasts.",
+            crate::when::utc(self.since),
+            self.failures,
+            self.error
+        )
+    }
+
+    /// Doctor's one finding when it cannot read the store at all.
+    pub fn finding(error: &str, data: &str) -> Found {
+        Found::new(
+            "store".into(),
+            format!("factorium cannot read its store in {data}: {error}"),
+            format!(
+                "a binary and a database that do not match: see which factorium runs (`brew list --versions \
+                 factorium`) and {data}/daemon.log; link a version that reads this store, or migrate the store"
+            ),
+        )
+    }
+}
