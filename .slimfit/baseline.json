@@ -2279,6 +2279,14 @@
       "commits_90d": 55,
       "commits_total": 55,
       "reason": "Deep: idle work behind three calls (idle_check and idle_start from the tick, idle_now from the CLI), hiding what is due, its clone, the heavy turn that yields when the host is busy, the tasks a run prints filed into the checkout's one issue, and the record; the rules of due and overdue live in domain idle.rs. Its churn is idle work's own rules (the tasks window, overdue tasks yielding to nothing, the filing), each in its one place here; no caller reaches past the three calls."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/notices.rs",
+      "prod_lines": 404,
+      "commits_90d": 38,
+      "commits_total": 38,
+      "reason": "Single cohesive owner of notice queueing, async Feishu sending beside ticks, ask settlement, digests, lightbox inbox/reviews, moontractor briefings, and follow replies (follows.rs was already folded in by factorium#75); narrow App interface with no pass-through wrappers."
     }
   ],
   "kept_spans": [
