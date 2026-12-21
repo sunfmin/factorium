@@ -4,7 +4,7 @@
 # sleep, date and gh are faked, origin is a bare repo here.
 # The step commits the version and builds, and touches neither origin nor GitHub.
 # The wait dispatches the tap's workflow, waits for that run through failing
-# `gh` calls, dispatches it again when GitHub never gave it a runner, and fails
+# `gh` calls, dispatches it again when GitHub never gave a job of it a runner, and fails
 # with its annotations and log when it fails otherwise; a tag it pushed is gone
 # from origin when it ends by itself, after a run it left without a runner, or
 # one GitHub made though its dispatch failed, is
@@ -66,6 +66,9 @@ printf '#!/bin/sh\ncat "$FAKE_GH.clock"\n' >"$t/bin/date"
 #   ok       its step runs, and it ends green 413s after its dispatch
 #   red      its step fails, 60s after
 #   lost     GitHub gives it no runner, and fails it 1024s after
+#   partly   as lost, but one job alone: another ran green, a third was skipped
+#   mixed    as partly, but the job that ran failed
+#   skipped  it fails with no job but a skipped one
 #   stopped  someone cancels it in the queue, 60s after
 #   nojobs   it fails at once, with no job
 #   slow     it has a runner, and ends green 1200s after
@@ -88,7 +91,7 @@ of() {
     ok) takes=413 conclusion=success ;;
     slow) takes=1200 conclusion=success ;;
     red) takes=60 conclusion=failure ;;
-    lost) takes=1024 conclusion=failure ;;
+    lost | partly | mixed | skipped) takes=1024 conclusion=failure ;;
     stopped) takes=60 conclusion=cancelled ;;
     nojobs) takes=0 conclusion=failure ;;
     queued | unanswered) takes=999999 ;;
@@ -101,6 +104,16 @@ fails() {
     echo x >>"$s.$1"
     [ "$(wc -l <"$s.$1")" -le "$2" ] || return 1
     echo "gh: Server Error (HTTP 500)" >&2
+}
+# job (<id> <conclusion> <runner>)...: run $r's jobs; one with a runner ran a
+# step, and one whose run goes on has no conclusion yet.
+job() {
+    while [ $# -gt 0 ]; do
+        [ "$status" = completed ] && ended="\"$2\"" || ended=null
+        case "$3" in 0 | null) steps= ;; *) steps='{"name": "Build"}' ;; esac
+        echo "{\"id\": $1$r, \"conclusion\": $ended, \"runner_id\": $3, \"steps\": [$steps]}"
+        shift 3
+    done | jq -s '{jobs: .}'
 }
 case "$1 $2" in
 "workflow run")
@@ -144,8 +157,11 @@ case "$1 $2" in
     of "$r"
     case $kind in
     nojobs) echo '{"jobs": []}' ;;
-    lost | stopped | queued) echo "{\"jobs\": [{\"id\": 90$r, \"runner_id\": 0, \"steps\": []}]}" ;;
-    *) echo "{\"jobs\": [{\"id\": 90$r, \"runner_id\": 7, \"steps\": [{\"name\": \"Build\"}]}]}" ;;
+    lost | stopped | queued) job 90 cancelled 0 ;;
+    partly) job 80 success 7 81 skipped null 90 cancelled 0 ;;
+    mixed) job 80 failure 7 81 skipped null 90 cancelled 0 ;;
+    skipped) job 81 skipped null ;;
+    *) job 90 "$conclusion" 7 ;;
     esac | jq -r "$jq"
     ;;
 "api repos/sunfmin/homebrew-tap/check-runs/90"*/annotations)
@@ -153,6 +169,7 @@ case "$1 $2" in
     of "${r##*/90}"
     echo "[{\"annotation_level\": \"failure\", \"message\": \"why it was $kind\"}]" | jq -r "$jq"
     ;;
+"api repos/sunfmin/homebrew-tap/check-runs/8"*/annotations) echo '[]' | jq -r "$jq" ;;
 *) echo "the fake gh has no: $*" >&2; exit 1 ;;
 esac
 EOF
@@ -218,6 +235,11 @@ lost() {
         grep -q "why it was lost" "$t/out" || fail "the cut does not say why it dispatched again"
         [ -z "$(tagged)" ] || fail "the tag of a cut that dispatched again is still on origin"
     done
+    # So is one with a job that got no runner beside jobs that ran green.
+    run_cut "partly ok" || fail "a run one job of which got no runner, then a green one, fail the cut"
+    called 2 '^workflow run .* -f tag=v1.2.3$' "dispatches after a run one job of which got no runner"
+    grep -q "why it was partly" "$t/out" || fail "the cut does not say why it dispatched again"
+    [ -z "$(tagged)" ] || fail "the tag of a cut that dispatched again is still on origin"
 }
 
 # TERM, which a wait past [cut]'s limit or of a daemon that stops gets 2 s before
@@ -281,13 +303,13 @@ printf '%s\n' "$caveats" | grep -q 'rex server install' \
 [ -z "$(tagged)" ] || fail "the tag the cut pushed is still on origin"
 [ -z "$(git tag)" ] || fail "the cut left a tag here: factorium's own tag step would fail"
 
-# A run whose step failed, one someone cancelled in the queue, and one with no
-# job fail the cut at once.
-for kind in red stopped nojobs; do
+# A run whose step failed, whatever another job lacked, one someone cancelled in
+# the queue, and one with no job, or none but a skipped one, fail the cut at once.
+for kind in red mixed stopped nojobs skipped; do
     if run_cut "$kind ok"; then fail "a run that is $kind passes the cut"; fi
     called 1 '^workflow run' "dispatches after a run that is $kind"
     called 0 '^cancel' "cancels of a run that had ended"
-    [ "$kind" = nojobs ] || grep -q "why it was $kind" "$t/out" || fail "the annotations of a run that is $kind are not printed"
+    case "$kind" in nojobs | skipped) ;; *) false ;; esac || grep -q "why it was $kind" "$t/out" || fail "the annotations of a run that is $kind are not printed"
     grep -q "the run's failed log" "$t/out" || fail "a failed run's log is not printed"
     [ -z "$(tagged)" ] || fail "the tag of a failed cut is still on origin"
 done
