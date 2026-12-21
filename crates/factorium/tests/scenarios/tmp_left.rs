@@ -223,6 +223,40 @@ async fn an_entry_a_live_process_outside_the_gate_holds_is_not_its_leftover_and_
     );
 }
 
+/// A worker's script beside a gate made its entry, was still running as the gate ended, and ended
+/// while the holders were read: its entry was charged to the gate.
+#[tokio::test]
+async fn an_entry_whose_maker_ends_while_the_holders_are_read_is_no_leftover_and_one_ended_before_is() {
+    const MAKER: u32 = 999_999_998;
+    let gate = |w: &World| {
+        let tmp = w.dir.join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        // The second, no checkout's, has the holders read whatever becomes of the first.
+        format!("mkdir {0}/web-x.{MAKER}.Ab12Cd {0}/other.Ab12Cd", tmp.display())
+    };
+    at_once!(
+        async {
+            let w = World::new();
+            w.host.running.lock().unwrap().push(MAKER);
+            let host = Arc::downgrade(&w.host);
+            *w.host.holders.lock().unwrap() = Some(Arc::new(move || {
+                host.upgrade().unwrap().running.lock().unwrap().clear();
+                Ok(Vec::new())
+            }));
+            landed(&w, &gate(&w)).await;
+            assert!(filed(&w).await.is_empty(), "its maker ran as the gate ended: {:?}", filed(&w).await);
+            assert!(w.finding("tmp:web").await.is_none(), "nor a finding");
+            assert!(w.host.running.lock().unwrap().is_empty(), "the holders were read, the maker gone by then");
+        },
+        async {
+            let w = World::new();
+            landed(&w, &gate(&w)).await;
+            assert_eq!(filed(&w).await.len(), 1, "its maker had ended before the gate did");
+            assert!(w.finding("tmp:web").await.is_some(), "and a finding");
+        },
+    );
+}
+
 /// Every entry of `w`'s shared temporary directory is held by the process `by` answers.
 fn holding(w: &World, by: impl Fn() -> u32 + Send + Sync + 'static) {
     let tmp = w.dir.join("tmp");
@@ -352,12 +386,12 @@ fn a_run_left_the_new_entries_by_prefix_the_largest_first() {
         Entry { name: "web.Qq22Rr".into(), bytes: 1 << 20 },
         Entry { name: "cli-Pp33Ss".into(), bytes: 3 << 20 },
     ];
-    let by = left("/private/tmp/", &after, |_| false);
+    let by = left("/private/tmp/", &after);
     assert_eq!(
         by.iter().map(Left::line).collect::<Vec<_>>(),
         ["/private/tmp/cli-* 1 entries, 3.0 MiB", "/private/tmp/web.* 2 entries, 2.0 MiB"]
     );
-    assert!(left("/private/tmp", &[], |_| false).is_empty());
+    assert!(left("/private/tmp", &[]).is_empty());
 }
 
 #[test]
@@ -387,27 +421,18 @@ fn a_report_sample_or_spindump_writes_of_any_process_is_no_runs_leftover() {
         Entry { name: "web.Zz11Yy".into(), bytes: 1 << 10 },
     ];
     assert_eq!(
-        left("/private/tmp", &new, |_| false).iter().map(Left::line).collect::<Vec<_>>(),
+        left("/private/tmp", &new).iter().map(Left::line).collect::<Vec<_>>(),
         ["/private/tmp/web.* 1 entries, 1.0 KiB"]
     );
-    assert!(left("/private/tmp", &new[..1], |_| false).is_empty(), "a report alone files nothing");
+    assert!(left("/private/tmp", &new[..1]).is_empty(), "a report alone files nothing");
 }
 
 #[test]
-fn an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover() {
-    // tide-xcode's landing gates' entries, read as a gate of kith-and-kin ends.
+fn an_entrys_maker_is_the_pid_its_name_carries() {
     assert_eq!(maker("tide-xcode-hostbuild.78175.Ab12Cd"), Some(78175));
     for name in ["web-test.Ab12Cd", "web.12x.Ab12", "web..Ab12", "78175.Ab12Cd", "a.99999999999.b"] {
         assert_eq!(maker(name), None, "{name}");
     }
-    let new = [
-        Entry { name: "tide-xcode-hostbuild.78175.Ab12Cd".into(), bytes: 37 << 30 },
-        Entry { name: "web-test.6185.Zz11Yy".into(), bytes: 1 << 10 },
-    ];
-    let lines =
-        |running: fn(u32) -> bool| left("/private/tmp", &new, running).iter().map(Left::line).collect::<Vec<_>>();
-    assert_eq!(lines(|pid| pid == 78175), ["/private/tmp/web-test.6185.* 1 entries, 1.0 KiB"]);
-    assert_eq!(lines(|_| false).len(), 2, "a maker that ended left it");
 }
 
 #[test]

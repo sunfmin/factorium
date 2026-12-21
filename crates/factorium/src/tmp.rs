@@ -29,8 +29,8 @@ pub(crate) struct Measure {
 }
 
 /// What a measured run's end read: the directory, as its issue names it, and the new entries
-/// still there, each sized, but those another run holds; which of them are the run's is the app's to
-/// tell ([`App::tmp_after`]).
+/// still there, each sized, but those another run is making or holds; which of them are the run's is
+/// the app's to tell ([`App::tmp_after`]).
 pub(crate) struct Measured {
     dir: String,
     checkout: String,
@@ -63,9 +63,9 @@ impl Measure {
 
 impl App {
     /// Records and files on its checkout what a run left, as its end measured it: of the new
-    /// entries, those its checkout's name or a prefix it declares ties to it ([`tmp::of`]), but one
-    /// whose maker still runs, in progress. One whose entries' holders could not be read is recorded as
-    /// not judged, and files nothing. A run not measured, or that left nothing, does nothing.
+    /// entries, those its checkout's name or a prefix it declares ties to it ([`tmp::of`]).
+    /// One whose entries' holders could not be read is recorded as not judged, and files nothing. A
+    /// run not measured, or that left nothing, does nothing.
     pub(crate) async fn tmp_after(&self, measured: Option<Measured>) -> Answer<()> {
         let Some(Measured { dir, checkout, declared, what, at, before, since }) = measured else {
             return Ok(());
@@ -74,7 +74,7 @@ impl App {
         let listed: Vec<&str> = listed.iter().map(|c| c.name.as_str()).collect();
         let Since { count: after, mut new, unjudged } = since;
         new.retain(|e| tmp::of(&e.name, &checkout, &declared, &listed));
-        let left = tmp::left(&dir, &new, |pid| self.host.alive(pid));
+        let left = tmp::left(&dir, &new);
         if left.is_empty() {
             return Ok(());
         }

@@ -108,6 +108,8 @@ pub struct FakeHost {
     /// While set, this process reads as gone too: what a later process sees
     /// of one of its runs that died.
     pub gone: Mutex<bool>,
+    /// The pids that read as alive beside this process.
+    pub running: Mutex<Vec<u32>>,
     /// How far the host's local time is ahead of UTC, seconds.
     pub utc_offset: Mutex<i64>,
     /// The app's one clock: only the scenario moves it.
@@ -133,6 +135,7 @@ impl FakeHost {
             missing: Mutex::default(),
             ran: Mutex::default(),
             gone: Mutex::default(),
+            running: Mutex::default(),
             utc_offset: Mutex::new(0),
             clock,
             root: root.to_path_buf(),
@@ -213,7 +216,7 @@ impl Host for FakeHost {
         self.procs.lock().unwrap().clone()
     }
     fn alive(&self, pid: u32) -> bool {
-        pid == std::process::id() && !*self.gone.lock().unwrap()
+        (pid == std::process::id() && !*self.gone.lock().unwrap()) || self.running.lock().unwrap().contains(&pid)
     }
     fn terminate(&self, pid: u32) -> bool {
         self.terminated.lock().unwrap().push(pid);
