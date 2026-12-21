@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30005,
-      "test_lines": 34082,
-      "tests": 1058,
+      "prod_lines": 30040,
+      "test_lines": 34188,
+      "tests": 1060,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18866,
+      "covered_lines": 18894,
       "uncovered_lines": 107
     }
   },
@@ -1058,12 +1058,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::daemon::a_tick_is_logged_once_it_did_something_or_was_slow",
-      "hash": "75546b65caacc79e",
-      "reason": "which ticks daemon.log keeps: the tick-line test asserts a line's fields, not when one is logged"
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::one_cut::cut_by_hand_while_the_daemons_cut_runs_is_refused_and_one_version_commit_is_tagged",
       "hash": "bffa368a15b45171",
       "reason": "a cut by hand refused while the daemon's runs, one version commit tagged: the work-dirs test asserts the cut's work dir"
@@ -2039,6 +2033,12 @@
       "test": "factorium::scenarios_host::proof::a_proof_on_a_database_written_to_all_the_time_ends_within_its_bound",
       "hash": "442d5bfd91682e68",
       "reason": "Populates 64 MB of SQLite ballast and writes every 5 ms concurrently to verify proving's database copy finishes within its bound without restarting on concurrent writes; other_test never writes concurrently to SQLite."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::daemon::a_tick_is_logged_once_it_did_something_or_was_slow",
+      "hash": "27fdd2528580a9c8",
+      "reason": "which ticks daemon.log keeps: the tick-line test asserts a line's fields, not when one is logged"
     }
   ],
   "kept_files": [
@@ -2311,15 +2311,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/beside.rs",
-      "start": 172,
-      "end": 176,
-      "function": "Work::what (closure)",
-      "hash": "90ccf75b0cd21a2a",
-      "reason": "Each line is the literal name of one kind of work beside the ticks (typing, an upgrade, a repair, sending, a missed delivery), which doctor shows for what holds a swap. That path is asserted with the landing gate and the promotion; a test of these would restate the literals, deciding nothing."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/heavy.rs",
       "start": 498,
       "end": 499,
@@ -2380,6 +2371,15 @@
       "function": "read_state (closure)",
       "hash": "7b4beb51fd7cac4b",
       "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/beside.rs",
+      "start": 173,
+      "end": 178,
+      "function": "Work::what (closure)",
+      "hash": "b07fac22abd05cff",
+      "reason": "Each line is the literal name of one kind of work beside the ticks (typing, an upgrade, a global rolesmith sync, a repair, sending, a missed delivery), which doctor shows for what holds a swap. That path is asserted with the landing gate and the promotion; a test of these would restate the literals, deciding nothing."
     }
   ],
   "kept_mutants": [
@@ -2407,8 +2407,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 301,
-      "test_seconds": 777.376
+      "uncovered_lines": 302,
+      "test_seconds": 779.988
     }
   }
 }
