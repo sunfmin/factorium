@@ -282,6 +282,7 @@ impl App {
         let Some(synced) = synced else { return Ok(()) };
         let failed = synced.err();
         self.submit::<NoteGlobalSync>(failed.clone()).await?;
+        self.memory.lock().unwrap().global_sync_at = failed.as_ref().map(|_| self.now());
         if let Some(why) = failed {
             did["global_sync"] = json!(why);
         }

@@ -11,9 +11,10 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use factorium_domain::daemon::{Daemons, NoteRole, RoleChecked, daemon_id};
+use factorium_domain::daemon::{Daemons, NoteGlobalSync, NoteRole, RoleChecked, daemon_id};
 use factorium_domain::needs::Lacking;
 use factorium_host::rolesmith::{RECORD, Rolesmith};
+use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
 use crate::{Answer, App};
@@ -26,6 +27,14 @@ pub(crate) type Stamp = Vec<Option<SystemTime>>;
 /// How long a role found ready is trusted before it is checked again, though nothing it reads
 /// changed: an optokens Secret taken away shows only to a check.
 const RECHECK_MS: i64 = 15 * 60_000;
+
+/// How long after a failed `rolesmith sync --global` the daemon waits before retrying it beside
+/// the ticks: short enough to clear transient sleep/network failures and watch-mended hosts
+/// before another watch round, without hammering on every tick.
+const GLOBAL_SYNC_RETRY_MS: i64 = 5 * 60_000;
+
+/// A retry of `rolesmith source update && rolesmith sync --global`, running beside the ticks.
+pub(crate) struct GlobalSyncing(pub(crate) Task<Result<(), String>>);
 
 /// A role directory's check, running beside the ticks: the directory, when it began and on
 /// what stamp, and what it finds lacking.
@@ -95,5 +104,34 @@ impl App {
             self.submit::<NoteRole>(RoleChecked { dir, lacking }).await?;
         }
         Ok(())
+    }
+
+    /// Retries a failed `rolesmith source update && rolesmith sync --global` beside the ticks:
+    /// one that ended is recorded via [`NoteGlobalSync`] and answers what it did; else, while
+    /// `rolesmith:global` is open and past [`GLOBAL_SYNC_RETRY_MS`] since the last try, starts
+    /// one beside the ticks (never overlapping an in-flight retry or a swap drain).
+    pub(crate) async fn retry_global_sync(&self) -> Answer<Option<Value>> {
+        if let Some(GlobalSyncing(ended)) = self.beside_collect::<GlobalSyncing>(|_| true).pop() {
+            let said = ended.result().await.unwrap_or_else(|e| Err(format!("rolesmith panicked: {e}")));
+            let failed = said.err();
+            self.submit::<NoteGlobalSync>(failed.clone()).await?;
+            self.memory.lock().unwrap().global_sync_at = failed.as_ref().map(|_| self.now());
+            return Ok(Some(json!({ "synced": failed.is_none(), "failed": failed })));
+        }
+        if self.beside_any::<GlobalSyncing>(|_| true) || self.draining() {
+            return Ok(None);
+        }
+        if self.state::<Daemons>(daemon_id()).await?.global_sync.is_none() {
+            self.memory.lock().unwrap().global_sync_at = None;
+            return Ok(None);
+        }
+        if self.memory.lock().unwrap().global_sync_at.is_some_and(|at| self.now() - at < GLOBAL_SYNC_RETRY_MS) {
+            return Ok(None);
+        }
+        let host = self.host.clone();
+        self.beside_add(Work::GlobalSync(GlobalSyncing(Task::blocking(move || {
+            Rolesmith(host.programs()).sync_global()
+        }))));
+        Ok(Some(json!({ "syncing": true })))
     }
 }

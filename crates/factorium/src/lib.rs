@@ -334,6 +334,8 @@ struct Memory {
     roles: std::collections::BTreeMap<String, (i64, needs::Stamp)>,
     /// What the gates waiting to start need of the host, as last checked ([`gate_needs`]).
     gate_needs: std::collections::BTreeMap<gate_needs::Tree, gate_needs::Checked>,
+    /// When a failed `rolesmith sync --global` last ended (ms): rate-limits beside-the-ticks retries ([`needs`]).
+    global_sync_at: Option<i64>,
 }
 
 /// The host's clock, as the engine reads it.

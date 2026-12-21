@@ -120,6 +120,7 @@ kinds! {
     StackPush(crate::line::StackPush) => |p| Some(&p.end.ended),
     Typing(crate::session::Typing) => |t| Some(&t.run.ended),
     Upgrade(crate::swap::Upgrading) => |u| Some(&u.0.ended),
+    GlobalSync(crate::needs::GlobalSyncing) => |s| Some(&s.0.ended),
     Repair(crate::probe::Repairing) => |r| Some(&r.1.ended),
     RoleCheck(crate::needs::RoleCheck) => |c| Some(&c.task.ended),
     GateCheck(crate::gate_needs::GateCheck) => |c| Some(&c.task.ended),
@@ -134,9 +135,9 @@ impl Work {
         match self {
             // A partial delivery would type twice, and a repair could leave a VM half up.
             Work::Typing(_) | Work::Repair(_) => Restart::Ended,
-            // A tick records an upgrade before swapping, logs idempotent sends, handles
-            // the owner's missed messages and moves the line on what a gate or push did.
-            Work::Upgrade(_) | Work::Sending(_) | Work::Missed(_) => Restart::Collected,
+            // A tick records an upgrade or global sync retry before swapping, logs idempotent
+            // sends, handles the owner's missed messages and moves the line on what a gate or push did.
+            Work::Upgrade(_) | Work::GlobalSync(_) | Work::Sending(_) | Work::Missed(_) => Restart::Collected,
             _ if self.moves_line() => Restart::Collected,
             // Fetches, idle work, role and gate needs' checks and the work dir sweep can all start afresh.
             _ => Restart::Ends,
@@ -169,6 +170,7 @@ impl Work {
             Work::StackPush(p) => format!("the push of {}'s landings", p.checkout),
             Work::Typing(_) => "messages typed at sessions".into(),
             Work::Upgrade(_) => "the upgrade from the tap".into(),
+            Work::GlobalSync(_) => "the global rolesmith sync".into(),
             Work::Repair(r) => format!("the repair of {}", r.0),
             Work::Sending(_) => "the notices to the owner on Feishu".into(),
             Work::Missed(_) => "the listing of the owner's chat".into(),
