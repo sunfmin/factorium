@@ -1,9 +1,9 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30022,
-      "test_lines": 34279,
-      "tests": 1062,
+      "prod_lines": 30023,
+      "test_lines": 34303,
+      "tests": 1063,
       "failures": 0,
       "test_seconds": 186.755,
       "covered_lines": 18910,
@@ -1532,12 +1532,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios_host::tmp_left::an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover",
-      "hash": "c37297c86c01b044",
-      "reason": "An entry whose maker is alive is left out. The other groups and orders entries that all count."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios_host::binary::a_daemon_that_runs_a_newly_installed_binary_keeps_its_lock_and_a_second_is_refused",
       "hash": "fd9408b8f68247c3",
       "reason": "The daemon execs a new binary and keeps its lock and pid through it. The other starts once and checks where its programs are found."
@@ -2668,8 +2662,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 293,
-      "test_seconds": 814.672
+      "uncovered_lines": 294,
+      "test_seconds": 794.46
     }
   }
 }

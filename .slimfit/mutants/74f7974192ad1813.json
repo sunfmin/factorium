@@ -1,0 +1,27 @@
+{
+  "tree": "7dc2924e5f7982e462fcda7664aedf4c25d55ad0+d1fba762150c532c",
+  "picker": "codex:01a29aac-8a8c-7270-9166-627d9e5ca479:default",
+  "author": "claude-code:b5468e22-2ef2-531e-93e3-db73dc957dbe:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/host/src/tmp.rs:65:33: delete ! in Before::since",
+        "why": "Checks that moving the filter before the holders read excludes live makers while retaining entries whose makers already ended.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:74:57: replace > with >= in prefix",
+        "why": "The removed test checked the exact prefix of a PID-bearing leftover, while its replacement checks only that an issue and finding exist.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/tmp_left.rs:397: an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover"
+    ]
+  },
+  "added_lines": 5
+}
