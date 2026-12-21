@@ -2481,6 +2481,14 @@
       "commits_90d": 21,
       "commits_total": 21,
       "reason": "A promotion's or cut's flight, one lock and one owner through every phase, behind a few entry points (advance_flights, carry, stop_flights); callers never see its phases. Its churn is phases being added to that one state machine; splitting it would spread one flight over modules."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/harness/src/harness.rs",
+      "prod_lines": 265,
+      "commits_90d": 42,
+      "commits_total": 42,
+      "reason": "The Kind trait every harness module implements, and the Harness enum that dispatches to it: the one seam a harness plugs in at, with no default so a harness that leaves an item out does not compile. Its churn is harnesses and their screens being added, each its own module."
     }
   ],
   "kept_spans": [
