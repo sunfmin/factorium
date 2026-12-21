@@ -1482,6 +1482,12 @@ source = "docs/adr/0022-a-worker-hands-in-through-done.md:23"
 check = ["test a_worker_s_own_comment_is_kept_and_changes_nothing_else"]
 
 [[promise]]
+name = "done-refused-while-a-comment-is-unseen"
+says = "`worker done`, with or without `--no-landing`, is refused (`unseen_comments`) while a comment for the worker is one it has not seen"
+source = "docs/adr/0022-a-worker-hands-in-through-done.md:25"
+check = ["test done_is_refused_while_a_comment_is_queued_unseen_and_taken_once_it_showed_it, a_comment_done_showed_is_not_typed_again_nor_found_missed"]
+
+[[promise]]
 name = "work-never-lost"
 says = "its worktree is removed unless it holds work that is nowhere else"
 source = "docs/adr/0021-a-worktree-that-holds-work-is-kept.md:20"
