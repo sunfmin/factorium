@@ -2219,6 +2219,54 @@
       "test": "factorium::scenarios_worker::one_harness::a_harness_that_ran_and_fell_back_to_its_shell_is_started_again_without_the_watch",
       "hash": "d9c7851a2650337f",
       "reason": "It checks a working worker whose harness ran, committed work and fell back to its shell is ended, closed, not typed at, and resumed in its worktree without the watch; the other checks a worker already waiting for the watch: conflicting states."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_answers::a_listing_feishu_refuses_is_listed_again_at_the_next_tick_and_is_a_finding_until_one_answers",
+      "hash": "100e947db81e83ac",
+      "reason": "It checks a refused listing retries on the next tick, becomes a finding past listen_bound, and clears once it answers; the other checks a held listing does not block ticks: conflicting mocks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_answers::the_asks_acts_tapped_run_the_owner_s_commands_and_answer_the_card_with_its_outcome",
+      "hash": "c9c241a4c1cdeb1b",
+      "reason": "It checks all ask card tap acts (ready, close, comment_ready, choose, comment, refile, duplicate refile) and settled card text; the other faults answer-refused on one tap: different outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_answers::a_listener_that_exits_is_started_again_and_one_down_past_the_bound_is_a_finding",
+      "hash": "832c81dc56c5e378",
+      "reason": "It checks an exited listener restarts and an unready one past listen_bound is a finding that clears; the other checks an ask card is sent once across a restart: unrelated outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_answers::a_message_sent_while_no_listener_ran_is_handled_once_after_the_next_start",
+      "hash": "ffbb6ffd1845ce3a",
+      "reason": "It checks a post rich-text message sent while no listener ran is handled once after restart and deduplicated against live events; the other checks a slow held listing: different setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_answers::a_listing_feishu_holds_holds_no_tick_and_the_answer_it_lists_is_handled_once_it_answers",
+      "hash": "ddfd7d0828c0f8f9",
+      "reason": "It checks a held listing blocks no tick, runs one at a time, and logs slow; the other faults reply-refused on a quoted reply: conflicting mocks and outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_answers::another_operator_a_repeated_event_an_unknown_act_and_a_stale_button_change_nothing",
+      "hash": "06462590c4716388",
+      "reason": "It checks non-owner taps, unknown acts, cross-card acts, out-of-order timestamps, duplicate events, and partial disk failure; the other faults answer-refused on one valid tap: different cases."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_answers::a_quoted_reply_answers_its_card_and_any_other_message_gets_told_how",
+      "hash": "d67e4c9a58e664bf",
+      "reason": "It checks quoted replies to ask and digest cards, unquoted-message help text, and non-owner silence; the other faults reply-refused on one ask reply: conflicting reply fault."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::feishu_answers::a_record_s_overrule_and_choice_tapped_on_the_digest_overrule_it",
+      "hash": "77eb6c599b3ad7a6",
+      "reason": "It checks tapping choose and overrule on a two-decision digest card, invalid option refusal, and ambiguous quoted-reply refusal; the other checks a hand-written comment on another issue: different setups."
     }
   ],
   "kept_files": [
