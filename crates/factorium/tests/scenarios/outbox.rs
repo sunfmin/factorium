@@ -458,3 +458,28 @@ fn a_missed_message_is_lost_as_its_sender_s_word_and_a_role_notice_is_not_lost()
     );
     assert_eq!(missed(Sender::Role).lost(), None);
 }
+
+/// Before its harness is up, a body edited is already in the brief it waits to type, so the
+/// edit is the brief's, typed with it, not after it; a comment its brief cannot take (the
+/// file gone) is typed nowhere, and its outbox says why.
+#[tokio::test]
+async fn before_its_harness_is_up_a_body_edit_is_the_brief_s_and_a_comment_its_brief_cannot_take_says_why() {
+    use factorium_domain::issue::Edit;
+    let w = World::new();
+    let wk = w.at_shell().await;
+    let handle = wk["terminal"].as_str().unwrap();
+    let shown = w.app.issue_edit(Edit { body: Some("the new way".into()), ..Edit::of("web", 1) }).await.unwrap();
+    assert_eq!(shown["delivery"], "brief", "{shown}");
+    let m = last(&w, &wk).await;
+    assert_eq!((m["from"]["kind"].as_str(), m["outcome"]["outcome"].as_str()), (Some("body"), Some("brief")), "{m}");
+
+    let brief = w.data().brief("web-1-1");
+    std::fs::remove_file(&brief).unwrap();
+    let said = w.app.issue_comment("web", 1, "use v2").await.unwrap();
+    let m = last(&w, &wk).await;
+    assert_eq!((m["outcome"]["outcome"].as_str(), m["outcome"]["code"].as_str()), (Some("not_typed"), Some("io")), "{m}");
+    let why = m["outcome"]["why"].as_str().unwrap();
+    assert!(why.starts_with(&format!("its brief {}: ", brief.display())), "{why}");
+    assert_eq!(said["undelivered"].as_str(), Some(why), "{said}");
+    assert!(w.terminal(handle).sent.is_empty(), "the shell's prompt is not typed at");
+}
