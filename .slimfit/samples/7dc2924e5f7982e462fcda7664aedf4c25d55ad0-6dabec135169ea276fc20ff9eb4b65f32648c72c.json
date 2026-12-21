@@ -1,9 +1,34 @@
 {
   "tip": "7dc2924e5f7982e462fcda7664aedf4c25d55ad0",
   "from": "6dabec135169ea276fc20ff9eb4b65f32648c72c",
-  "pool": 9,
+  "pool": 8,
   "drawn": {
     "rust": [
+      {
+        "name": "crates/factorium/src/tmp.rs:70:9: replace App::tmp_after -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:127:5: replace left -> Vec<Left> with vec![Default::default()]",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:60:9: replace Before::since -> Since with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:70:9: replace App::tmp_after -> Answer<()> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/tmp.rs:70:9: replace App::tmp_after -> Answer<()> with Answer::new(())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
       {
         "name": "crates/domain/src/tmp.rs:128:37: delete ! in left",
         "outcome": "killed",
@@ -15,39 +40,9 @@
         "at": "2:9"
       },
       {
-        "name": "crates/domain/src/tmp.rs:127:5: replace left -> Vec<Left> with vec![Default::default()]",
-        "outcome": "killed",
-        "at": "2:5"
-      },
-      {
-        "name": "crates/host/src/tmp.rs:65:33: delete ! in Before::since",
-        "outcome": "killed",
-        "at": "7:33"
-      },
-      {
-        "name": "crates/factorium/src/tmp.rs:70:9: replace App::tmp_after -> Answer<()> with Answer::from_iter([()])",
-        "outcome": "unviable",
-        "at": "2:9"
-      },
-      {
-        "name": "crates/factorium/src/tmp.rs:70:9: replace App::tmp_after -> Answer<()> with Answer::new()",
-        "outcome": "unviable",
-        "at": "2:9"
-      },
-      {
         "name": "crates/domain/src/tmp.rs:127:5: replace left -> Vec<Left> with vec![]",
         "outcome": "killed",
         "at": "2:5"
-      },
-      {
-        "name": "crates/host/src/tmp.rs:60:9: replace Before::since -> Since with Default::default()",
-        "outcome": "unviable",
-        "at": "2:9"
-      },
-      {
-        "name": "crates/factorium/src/tmp.rs:70:9: replace App::tmp_after -> Answer<()> with Answer::new(())",
-        "outcome": "unviable",
-        "at": "2:9"
       }
     ]
   },
