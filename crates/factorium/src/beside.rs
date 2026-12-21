@@ -121,7 +121,7 @@ kinds! {
     Typing(crate::session::Typing) => |t| Some(&t.run.ended),
     Upgrade(crate::swap::Upgrading) => |u| Some(&u.0.ended),
     GlobalSync(crate::needs::GlobalSyncing) => |s| Some(&s.0.ended),
-    Repair(crate::probe::Repairing) => |r| Some(&r.1.ended),
+    Repair(crate::gate_needs::Repairing) => |r| Some(&r.1.ended),
     RoleCheck(crate::needs::RoleCheck) => |c| Some(&c.task.ended),
     GateCheck(crate::gate_needs::GateCheck) => |c| Some(&c.task.ended),
     Sending(crate::notices::Sending) => |s| Some(&s.run.ended),
