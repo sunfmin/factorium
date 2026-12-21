@@ -78,6 +78,7 @@ async fn a_landing_past_its_gate_s_limit_then_green_records_each_landing_with_it
     assert_eq!(gates(past), [json!("timed_out")], "each landing its own gate: {landings}");
     assert_eq!((gates(green), green["outcome"].clone()), (vec![json!("green")], json!("landed")), "{landings}");
     assert_eq!(green["commit"], commit);
+    assert_eq!(steps["heavy"], json!([]), "a landing's gates are not its worker's heavy runs: {steps}");
     assert!(ms(&green["checked"][0], "at") >= ms(green, "asked_at"), "its merge checked: {green}");
     let gate = &green["gates"][0];
     assert_eq!(gate["what"], "fast gate of web", "{green}");

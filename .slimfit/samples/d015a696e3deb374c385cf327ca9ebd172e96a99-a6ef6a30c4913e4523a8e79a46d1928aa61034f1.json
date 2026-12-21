@@ -1,0 +1,59 @@
+{
+  "tip": "d015a696e3deb374c385cf327ca9ebd172e96a99",
+  "from": "a6ef6a30c4913e4523a8e79a46d1928aa61034f1",
+  "pool": 160,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/spent.rs:415:68: replace && with || in steps",
+        "outcome": "survived",
+        "at": "3:68"
+      },
+      {
+        "name": "crates/domain/src/spent.rs:362:5: replace waits -> impl Iterator<Item =(Option<Held>, i64, i64)>+'_ with ::std::iter::once((Some(Default::default()), 0, 1))",
+        "outcome": "unviable",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/owner_chat.rs:375:43: replace < with == in App::read_told",
+        "outcome": "killed",
+        "at": "33:43"
+      },
+      {
+        "name": "crates/factorium/src/owner_chat.rs:401:9: replace App::given_by_chat -> Answer<Vec<(String, i64)>> with Answer::from(vec![(\"xyzzy\".into(), 1)])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/owner_chat.rs:371:55: delete ! in App::read_told",
+        "outcome": "killed",
+        "at": "29:55"
+      },
+      {
+        "name": "crates/domain/src/spent.rs:491:62: replace == with != in told",
+        "outcome": "killed",
+        "at": "9:62"
+      },
+      {
+        "name": "crates/factorium/src/owner_chat.rs:58:9: replace App::read_sessions -> Answer<Vec<Value>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/owner_chat.rs:401:9: replace App::given_by_chat -> Answer<Vec<(String, i64)>> with Answer::new(vec![])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/spent.rs:437:62: replace == with != in steps",
+        "outcome": "killed",
+        "at": "25:62"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
