@@ -39,7 +39,11 @@ impl std::str::FromStr for Distinct {
         let bad = || format!("`{s}`: name it as N: why, e.g. \"24: another crate's error\"");
         let (n, why) = s.split_once(':').ok_or_else(bad)?;
         let number = n.trim().trim_start_matches('#').parse().map_err(|_| bad())?;
-        Ok(Distinct { number, why: why.trim().into() })
+        let why = why.trim();
+        if why.is_empty() {
+            return Err(bad());
+        }
+        Ok(Distinct { number, why: why.into() })
     }
 }
 

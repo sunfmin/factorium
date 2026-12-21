@@ -103,7 +103,7 @@ async fn naming_each_listed_issue_distinct_files_and_keeps_the_whys() {
         "maybe_duplicate",
     );
 
-    for bad in ["2 not a cargo error", "two: not a cargo error"] {
+    for bad in ["2 not a cargo error", "two: not a cargo error", "2:   "] {
         assert!(distinct(bad).unwrap_err().contains("name it as N: why"), "{bad} is refused");
     }
     let both = [one[0].clone(), distinct(" #2 :  not a cargo error ").unwrap()];
