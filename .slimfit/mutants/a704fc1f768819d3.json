@@ -1,0 +1,7 @@
+{
+  "tree": "724343a33432b2b3f841f8eb9bfce933c157f727+d1fba762150c532c",
+  "picker": "codex:01a297b0-d7b9-7991-9c20-e9abffff9a6c:default",
+  "author": "claude-code:cf28ea9b-87f9-5014-aa3e-81df32db5c9c:opus",
+  "none": "The only mutant always returns Ok, which the explicit unwrap_err() assertions for malformed inputs and a whitespace-only reason already catch.",
+  "added_lines": 5
+}

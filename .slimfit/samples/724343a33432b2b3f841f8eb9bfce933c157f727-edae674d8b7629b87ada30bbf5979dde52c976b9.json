@@ -1,0 +1,14 @@
+{
+  "tip": "724343a33432b2b3f841f8eb9bfce933c157f727",
+  "from": "edae674d8b7629b87ada30bbf5979dde52c976b9",
+  "pool": 1,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/filing.rs:39:9: replace <impl std::str::FromStr for Distinct>::from_str -> Result<Distinct, String> with Ok(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      }
+    ]
+  }
+}
