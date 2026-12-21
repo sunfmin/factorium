@@ -604,8 +604,9 @@ impl Seen {
                 "rolesmith:global".into(),
                 format!("this host's global agent file may lack a new tool or role: {why}"),
                 "fix what rolesmith says (`rolesmith doctor --global`; rolesmith itself on the daemon's PATH), then \
-                 `rolesmith source update && rolesmith sync --global` mends the file now; factorium runs it again after \
-                 the next cut that installs a formula or promotion of a library, and one that works ends this",
+                 `rolesmith source update && rolesmith sync --global` mends the file now; the daemon retries it \
+                 beside the ticks every 5 minutes (and after the next cut that installs a formula or promotion of a \
+                 library), and one that works ends this",
             ));
         }
     }

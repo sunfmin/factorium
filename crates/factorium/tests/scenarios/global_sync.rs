@@ -1,11 +1,12 @@
 //! The global sync: after a cut that installs a formula (its tap moved) and after the promotion
 //! of a rolesmith library (its roles or `global.md` moved), factorium runs `rolesmith source
 //! update && rolesmith sync --global`, so a new tool or role reaches this host's agents. Its
-//! failure fails neither move: it is doctor's finding until one works.
+//! failure fails neither move: it is doctor's finding until one works, retried beside the ticks
+//! every 5 minutes so transient failures or watch-mended hosts clear on their own.
 
 use serde_json::json;
 
-use crate::fixture::World;
+use crate::fixture::{LOOK, OPENS, World, bounded, paused};
 
 /// The rolesmith commands run, oldest first, from the `n`th program run on.
 fn rolesmith_ran(w: &World, n: usize) -> Vec<String> {
@@ -68,5 +69,129 @@ async fn a_failed_sync_leaves_the_cut_installed_and_the_promotion_done_and_is_a_
     let cut = cut.unwrap_or_else(|| panic!("a cut ran: {:?}", t.lines));
     assert_eq!((&cut["installed"], &cut["global_sync"]), (&json!("web"), &json!(null)), "{cut}");
     assert_eq!(rolesmith_ran(&w, n), SYNC, "web is no library: its cut alone syncs, once");
+    assert_eq!(w.finding("rolesmith:global").await, None);
+}
+
+#[tokio::test]
+async fn a_failed_global_sync_retries_beside_the_ticks_and_clears_without_another_cut_or_promotion() {
+    let w = World::new();
+    w.host.programs.rolesmith.lock().unwrap().global_refused = Some("connection timed out".into());
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    w.lands("web", 1, "a").await;
+
+    let found = w.finding("rolesmith:global").await.expect("a finding");
+    assert!(found["what"].as_str().unwrap().contains("connection timed out"), "{found}");
+    assert!(found["fix"].as_str().unwrap().contains("retries it beside the ticks"), "{found}");
+
+    // Rate-limited: ticks before the retry interval run no extra rolesmith sync.
+    w.advance(4);
+    let n = ran_so_far(&w);
+    assert_eq!(w.tick().await.global_sync, None, "not due yet");
+    assert!(rolesmith_ran(&w, n).is_empty(), "no rolesmith call before retry interval");
+
+    // Once due, the retry runs beside the ticks without blocking a tick or overlapping itself.
+    w.advance(1);
+    let (hook, starts, end) = paused();
+    {
+        let mut rolesmith = w.host.programs.rolesmith.lock().unwrap();
+        rolesmith.global_refused = Some("still offline".into());
+        rolesmith.during = Some(hook);
+    }
+    let n = ran_so_far(&w);
+    let started = bounded("tick starting retry", w.tick_alone()).await;
+    assert_eq!(started.global_sync, Some(json!({ "syncing": true })), "{started:?}");
+    bounded("rolesmith starting", starts).await.unwrap();
+    assert_eq!(
+        bounded("tick while retry runs", w.tick_alone()).await.global_sync,
+        None,
+        "no overlapping retry while one is in flight"
+    );
+    assert!(w.app.restart_held(false), "an in-flight retry holds restart until collected");
+
+    end.send(()).unwrap();
+    bounded("retry ending", w.app.held_ended()).await;
+    let collected = w.tick_alone().await;
+    assert_eq!(collected.global_sync.as_ref().map(|g| &g["synced"]), Some(&json!(false)), "{collected:?}");
+    assert_eq!(rolesmith_ran(&w, n), SYNC);
+    let found = w.finding("rolesmith:global").await.expect("still open after a failed retry");
+    assert!(found["what"].as_str().unwrap().contains("still offline"), "{found}");
+
+    // Now rolesmith succeeds: still rate-limited until another 5 minutes pass.
+    w.host.programs.rolesmith.lock().unwrap().global_refused = None;
+    w.advance(4);
+    let n = ran_so_far(&w);
+    assert_eq!(w.tick().await.global_sync, None, "waits another retry interval after a failed retry");
+    assert!(rolesmith_ran(&w, n).is_empty());
+    assert!(w.finding("rolesmith:global").await.is_some());
+
+    // Once due again, the green retry clears rolesmith:global with no cut or promotion in between.
+    w.advance(1);
+    let n = ran_so_far(&w);
+    let (cuts, promos) = (w.recorded("CutMade"), w.recorded("Promoted"));
+    let t = w.tick().await;
+    assert_eq!(t.global_sync, Some(json!({ "synced": true, "failed": null })), "{t:?}");
+    assert_eq!(rolesmith_ran(&w, n), SYNC);
+    assert_eq!(w.finding("rolesmith:global").await, None);
+    assert_eq!((w.recorded("CutMade"), w.recorded("Promoted")), (cuts, promos));
+
+    // Once clear, later ticks run no extra rolesmith sync.
+    w.advance(10);
+    let n = ran_so_far(&w);
+    assert_eq!(w.tick().await.global_sync, None);
+    assert!(rolesmith_ran(&w, n).is_empty(), "clear finding runs no extra sync");
+}
+
+#[tokio::test]
+async fn a_global_sync_retry_waits_out_a_swap_drain_and_clears_after_restart() {
+    let w = World::new();
+    w.host.programs.rolesmith.lock().unwrap().global_refused = Some("offline".into());
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.issue_add("web", "a", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    w.lands("web", 1, "a").await;
+    assert!(w.finding("rolesmith:global").await.is_some());
+
+    // Hold a swap with an in-flight upgrade past `swap_hold_max` so the daemon drains.
+    w.running_as(&w.app, "factorium");
+    w.app.settings_set(Some("swap_hold_max"), Some(60)).await.unwrap();
+    let (hook, starts, end) = paused();
+    w.host.programs.brew.lock().unwrap().during = Some(hook);
+    let t = w.tick_alone().await;
+    assert!(t.upgrade.is_some(), "upgrade started: {t:?}");
+    bounded("upgrade starting", starts).await.unwrap();
+    w.links_newer("factorium", OPENS);
+    bounded("swap held", async {
+        while w.finding("daemon:swap-held:0.1.0").await.is_none() {
+            w.tick_alone().await;
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await;
+    // Past `swap_hold_max`: draining starts. Then past the 5-minute sync retry interval: still no retry.
+    w.advance(2);
+    assert_eq!(w.tick_alone().await.restart, None);
+    w.host.programs.rolesmith.lock().unwrap().global_refused = None;
+    w.advance(5);
+    let n = ran_so_far(&w);
+    let draining = w.tick_alone().await;
+    assert_eq!(draining.global_sync, None, "no global sync retry starts while draining for a swap");
+    assert!(rolesmith_ran(&w, n).is_empty());
+
+    // Finish the upgrade so the swap proceeds; a restarted daemon sees the recorded failure and clears it.
+    end.send(()).unwrap();
+    bounded("upgrade ending", w.app.held_ended()).await;
+    assert!(w.tick_alone().await.upgrade.is_some());
+    let restarted = w.run();
+    let n = ran_so_far(&w);
+    let started = restarted.tick().await.unwrap();
+    assert_eq!(started.global_sync, Some(json!({ "syncing": true })), "{started:?}");
+    bounded("retry ending", restarted.held_ended()).await;
+    let cleared = restarted.tick().await.unwrap();
+    assert_eq!(cleared.global_sync, Some(json!({ "synced": true, "failed": null })), "{cleared:?}");
+    assert_eq!(rolesmith_ran(&w, n), SYNC);
     assert_eq!(w.finding("rolesmith:global").await, None);
 }
