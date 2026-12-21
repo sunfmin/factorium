@@ -2213,6 +2213,12 @@
       "test": "factorium::scenarios_host::admission::what_a_worker_runs_in_its_heavy_slot_does_not_count_against_its_share",
       "hash": "9ab0e3d13ab53a9b",
       "reason": "It checks CPU load inside a worker's heavy slot does not count against its share while the same load outside does; the other checks silence past a heavy entry's hold bound: different outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::a_harness_that_ran_and_fell_back_to_its_shell_is_started_again_without_the_watch",
+      "hash": "d9c7851a2650337f",
+      "reason": "It checks a working worker whose harness ran, committed work and fell back to its shell is ended, closed, not typed at, and resumed in its worktree without the watch; the other checks a worker already waiting for the watch: conflicting states."
     }
   ],
   "kept_files": [
