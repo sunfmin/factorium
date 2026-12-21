@@ -368,6 +368,7 @@ pub enum CheckoutCmd {
     /// Puts a repo on the list. It needs an `origin` holding the base; a proving branch origin lacks is made at the base. Answers it, with `warnings`: each fit configured at the base's root that its gate never runs, as doctor finds it (`checkout show`). How the repo says what gates and cuts it: [`factorium help factorium-toml`](help:factorium-toml).
     #[command(verbatim_doc_comment)]
     Add {
+        /// Its name: ASCII letters, digits, `-`, `_` and `.`, nothing else (refused `invalid_name`). Its issues are written `<name>#N`, `N` a decimal from 1 without leading zeros, wherever factorium writes or reads one (`--blocked-by`, notes, `issue show`).
         name: String,
         path: PathBuf,
         #[arg(long, default_value = "main")]
@@ -571,10 +572,10 @@ pub enum IssueCmd {
         /// The model its worker starts on, by the id its engine starts it with (`agy models`: `claude-opus-5-5-high`): stablehand's pick is asked for it (`stablehand pick --model`), tried after the order's own where the order does not list it.
         #[arg(long, value_name = "MODEL", help_heading = agent_help::FIELDS, verbatim_doc_comment)]
         model: Option<String>,
-        /// A listed issue this one is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed. Kept on the new issue as one comment, a line `distinct from <checkout>#N: <why>` for each, in the order given, by its filer (`owner` here; `worker <id>` from `worker file`, after its `filed by worker <id>, working <checkout>#N`), before any other comment: a program reading `issue show` tells these filing notes from later comments by that form.
+        /// A listed issue this one is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed. Kept on the new issue as one comment, a line `distinct from <checkout>#N: <why>` for each, in the order given, by its filer (`owner` here; `worker <id>` from `worker file`, after its `filed by worker <id>, working <checkout>#N`), before any other comment: a program reading `issue show` tells these filing notes from later comments by that form. In it `<checkout>` is the checkout filed on (`checkout add` says what a name holds), `N` the number given, in decimal (a `#` before it dropped), `<why>` all after the first `:`, trimmed at both ends, line breaks inside it kept; refused without a number or a why.
         #[arg(long, value_name = "N: WHY", verbatim_doc_comment)]
         distinct_from: Vec<Distinct>,
-        /// Why it is apart from an issue of its checkout it waits for that no worker has started: `parallel`, `sooner` or `must` (One change, one issue, above) and a sentence, kept on the issue as a comment, `apart from what it waits for, <reason>: <sentence>`, by its filer as `--distinct-from`'s, right after them and before any other comment (from `issue block --apart`, the owner's, after the comments it has). The answer to `not_apart`.
+        /// Why it is apart from an issue of its checkout it waits for that no worker has started: `parallel`, `sooner` or `must` (One change, one issue, above) and a sentence, kept on the issue as a comment, `apart from what it waits for, <reason>: <sentence>` (`<reason>` exactly one of the three, `<sentence>` all after the first `:`, trimmed, never empty), by its filer as `--distinct-from`'s, right after them and before any other comment (from `issue block --apart`, the owner's, after the comments it has). The answer to `not_apart`.
         #[arg(long, value_name = "REASON: WHY", requires = "blocked_by", verbatim_doc_comment)]
         apart: Option<Apart>,
         /// The goal it is filed for, by its number (`goal list`): it is put in it.
@@ -847,7 +848,7 @@ pub enum WorkerCmd {
         /// Files nothing: your issue waits for issue N of the checkout, an open issue of the same defect, and your title and body are added to it as a comment. The answer to `maybe_duplicate`.
         #[arg(long, value_name = "N", conflicts_with_all = ["blocked_by", "independent", "distinct_from", "not_before"], verbatim_doc_comment)]
         same_as: Option<u64>,
-        /// A listed issue yours is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed. Kept on the new issue.
+        /// A listed issue yours is not the same as, and why: `"N: why"`, once for each issue `maybe_duplicate` listed. Kept on the new issue, in the form `issue add --help` gives.
         #[arg(long, value_name = "N: WHY", verbatim_doc_comment)]
         distinct_from: Vec<Distinct>,
         /// Files nothing: your title and body are put in issue N of the checkout, which no worker has started, as a comment its worker's brief carries. Refused `started` once one has. The answer to `not_apart` when it is one change with that issue.
