@@ -2207,6 +2207,12 @@
       "test": "factorium::scenarios_worker::pick::a_666kb_multi_file_diff_keeps_its_candidate_file_and_stays_under_the_harness_stdin_cap",
       "hash": "9eb4866a0aa6f684",
       "reason": "It checks a 666 KB multi-file diff keeps its candidate file and names each left out with its size; the other runs the scenario through a picker: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::what_a_worker_runs_in_its_heavy_slot_does_not_count_against_its_share",
+      "hash": "9ab0e3d13ab53a9b",
+      "reason": "It checks CPU load inside a worker's heavy slot does not count against its share while the same load outside does; the other checks silence past a heavy entry's hold bound: different outcomes."
     }
   ],
   "kept_files": [
