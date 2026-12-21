@@ -1,11 +1,11 @@
-//! Where a set of issues' time went, and where each attempt's time went
-//! (factorium#308), read from what factorium keeps of it and nothing written
-//! twice: its worker's events, its heavy runs' rows ([`crate::tracker::RunRow`]),
-//! and its session's outbox. Each attempt's time, from its start to its end (a
-//! live one's, to now; one before `--since`, from then), is cut into parts that
-//! do not overlap: a moment two steps share is the first's of waiting for a
-//! landing, a heavy command running, one queued, a park, a declared wait; one in
-//! none of them is the session's own (`rest`). The parts sum to `ms`.
+//! Where a set of issues' time went, and where each attempt's time went,
+//! read from what factorium keeps of it and nothing written twice: its worker's
+//! events, its heavy runs' rows ([`crate::tracker::RunRow`]), and its session's
+//! outbox. Each attempt's time, from its start to its end (a live one's, to
+//! now; one before `--since`, from then), is cut into parts that do not
+//! overlap: a moment two steps share is the first's of waiting for a landing, a
+//! heavy command running, one queued, a park, a declared wait; one in none of
+//! them is the session's own (`rest`). The parts sum to `ms`.
 
 use std::collections::BTreeMap;
 
