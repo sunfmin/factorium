@@ -2465,6 +2465,14 @@
       "commits_90d": 40,
       "commits_total": 40,
       "reason": "Single session facade coordinating home resolution, screen+turn sight fusion, dialog dismissal readiness, confirmed terminal close, and orphan/unrecorded findings over its private submodules (health, launch, outbox, shell, tell)."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/health.rs",
+      "prod_lines": 380,
+      "commits_90d": 32,
+      "commits_total": 32,
+      "reason": "One command, Observe, takes a tick's observation of a worker and answers its Verdict; the rules (up, fell, hot, hung, silent, stuck, quota, limit) and their clocks are private behind it. Its churn is rules being added, each a case of judge, not a shallow interface."
     }
   ],
   "kept_spans": [
