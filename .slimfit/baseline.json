@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30044,
-      "test_lines": 34276,
-      "tests": 1063,
+      "prod_lines": 30022,
+      "test_lines": 34278,
+      "tests": 1062,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18907,
+      "covered_lines": 18909,
       "uncovered_lines": 107
     }
   },
@@ -2617,15 +2617,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/lib.rs",
-      "start": 119,
-      "end": 120,
-      "function": "read_state (closure)",
-      "hash": "7b4beb51fd7cac4b",
-      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/beside.rs",
       "start": 173,
       "end": 178,
@@ -2641,6 +2632,15 @@
       "function": "App::roles_checked (closure)",
       "hash": "baf15de697c84f46",
       "reason": "The role check runs in a blocking task. A check that finds a lack, or fails to install, is an ordinary result, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still count as a lack, or a worker would start on a role never found ready."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/lib.rs",
+      "start": 117,
+      "end": 118,
+      "function": "read_state (closure)",
+      "hash": "7b4beb51fd7cac4b",
+      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
     }
   ],
   "kept_mutants": [
@@ -2668,8 +2668,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 293,
-      "test_seconds": 779.694
+      "uncovered_lines": 294,
+      "test_seconds": 1346.064
     }
   }
 }
