@@ -28,7 +28,8 @@
 #                             push the tag on HEAD, what `cut` left, to
 #                             origin, run the tap's release.yml on it and wait
 #                             for that run, a failing read by `gh` asked
-#                             again. A run GitHub never gave a runner is
+#                             again. A run with a job GitHub never gave a
+#                             runner, and none that ran and failed, is
 #                             dispatched again on the same tag, until
 #                             RELEASE_WAIT_LIMIT seconds from publish's start
 #                             (default 3000); any other red run fails at once.
@@ -250,12 +251,14 @@ latest_run() {
         --jq "[.[] | select(.displayTitle == \"factorium $tag\") | .databaseId] | max // empty"
 }
 
-# run_jobs <run>: the run's jobs, a line each: its id, its runner's id (0: GitHub
-# gave it none) and how many steps it ran. A read that fails says nothing: `gh
-# api` prints an HTTP error's body on stdout.
+# run_jobs <run>: the run's jobs, a line each: its id and how it went: `skipped`,
+# `unstarted` (GitHub gave it no runner, and it ran no step), `running`, else
+# the conclusion of a job that ran. A read that fails says nothing: `gh api`
+# prints an HTTP error's body on stdout.
 run_jobs() {
     jobs=$(gh api "repos/$TAP/actions/runs/$1/jobs" \
-        --jq '.jobs[] | "\(.id) \(.runner_id // 0) \(.steps | length)"') || return 1
+        --jq '.jobs[] | "\(.id) \(if .conclusion != "skipped" and (.runner_id // 0) == 0 and .steps == []
+            then "unstarted" else .conclusion // "running" end)"') || return 1
     echo "$jobs"
 }
 
@@ -270,7 +273,14 @@ annotations() {
 
 # had_runner <jobs>: one of them had a runner, or ran a step.
 had_runner() {
-    printf '%s' "$1" | grep -qv ' 0 0$'
+    printf '%s' "$1" | grep -Eqv ' (unstarted|skipped)$'
+}
+
+# lacked_runner <jobs>: a job never had a runner, and none that ran failed: one
+# that ran is green, or was cancelled with its run's others.
+lacked_runner() {
+    echo "$1" | grep -q ' unstarted$' &&
+        ! echo "$1" | grep -Eqv ' (unstarted|skipped|success|cancelled)$'
 }
 
 # in_time: the limit on waiting for a runner is not up.
@@ -342,7 +352,7 @@ started=$(date +%s)
 # the third's wait. A run that has its runner is not held to it (at most 780s
 # more, its mirror among them): [cut]'s limit in factorium.toml leaves 1500s.
 limit=${RELEASE_WAIT_LIMIT:-3000}
-# What a wait that gives up adds to its reason: the runs that got no runner.
+# What a wait that gives up adds to its reason: the runs a job of which got no runner.
 lost=
 
 before=$(latest_run)
@@ -363,10 +373,10 @@ while :; do
         done
         annotations "$jobs" >&2
         # Only a failure: a run cancelled in the queue was stopped by someone.
-        if [ "$state" = "completed failure" ] && [ -n "$jobs" ] && ! had_runner "$jobs"; then
+        if [ "$state" = "completed failure" ] && lacked_runner "$jobs"; then
             lost="${lost:-; GitHub gave no runner to run} $run"
             if in_time; then
-                echo "release: run $run of factorium $tag got no runner: dispatching it again" >&2
+                echo "release: run $run of factorium $tag had a job that got no runner: dispatching it again" >&2
                 before=$run
                 dispatch
                 continue

@@ -25,9 +25,10 @@ factorium holds no signing secret and no release workflow.
   commits it and the tag goes on that commit, so
   `build` at the tag only checks Cargo.toml says the tag's version.
 - **The cut waits** for the tap's run it dispatched, bounded, in `[cut]`'s
-  `wait`, off the heavy queue (ADR 0077). A run GitHub
-  never gave a runner says nothing of the commit: it is dispatched again on
-  the same tag and build while the bound leaves time. Any other red run fails
+  `wait`, off the heavy queue (ADR 0077). A run with a job
+  GitHub never gave a runner, and none that ran and failed, says nothing of the
+  commit: it is dispatched again, whole, on the same tag and build while the
+  bound leaves time. Any other red run fails
   the cut. The tag the cut pushed is taken away when it ends.
 - **The bound is on waiting for a runner**, and holds two lost runs and the
   wait of a third (`packaging/release.sh` has the numbers); past it the cut

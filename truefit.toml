@@ -2362,8 +2362,8 @@ check = ["test an_ask_is_sent_once_as_a_card_and_a_restart_sends_it_no_second_ti
 
 [[promise]]
 name = "tap-run-without-runner-dispatched-again"
-says = "it is dispatched again on the same tag and build while the bound leaves time"
-source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:29"
+says = "A run with a job GitHub never gave a runner, and none that ran and failed, says nothing of the commit: it is dispatched again, whole, on the same tag and build while the bound leaves time"
+source = "docs/adr/0004-cuts-are-signed-and-notarized-by-the-taps-workflow.md:28"
 check = ["test a_run_github_gave_no_runner_is_dispatched_again_on_the_same_tag"]
 
 [[promise]]
