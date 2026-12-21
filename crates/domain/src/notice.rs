@@ -126,9 +126,9 @@ pub enum Notice {
     /// A reaction on one of the owner's messages.
     React(React),
     /// The daily card of what is new to the owner in lightbox (ADR 0055).
-    Inbox(crate::inbox::Inbox),
+    Inbox(Inbox),
     /// A review an agent waits on, sent at once (ADR 0055).
-    Look(crate::inbox::Look),
+    Look(Look),
     /// A goal done, or not moving (ADR 0069).
     Goal(crate::goal::Told),
     /// A changes-only digest or an exceptional alert.
@@ -796,4 +796,77 @@ pub fn follow_due(c: &Course, sent: impl Fn(Part) -> bool, late: bool) -> Vec<Pa
         (Part::NotTaken, late && c.taken.is_none() && c.end.is_none()),
     ];
     parts.into_iter().filter(|(p, now)| *now && !sent(*p)).map(|(p, _)| p).collect()
+}
+
+/// A review a `lightbox review` opened and the owner has yet to submit: an agent waits on it (ADR 0055).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Awaited {
+    pub review: u64,
+    pub batch: u64,
+    /// When its batch was added (ms).
+    pub since: i64,
+}
+
+/// What is new to the owner in a lightbox project. A picture he never looked at is not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct New {
+    /// Pictures whose comments of his were acted on, not looked at since.
+    #[serde(default)]
+    pub acted: u64,
+    /// Pictures aligned with him that changed visibly since he looked.
+    #[serde(default)]
+    pub changed: u64,
+    /// Text items waiting (lightbox ADR 0013): expectations an agent wrote, to accept or ignore.
+    #[serde(default)]
+    pub texts: u64,
+}
+
+impl New {
+    pub fn any(self) -> bool {
+        self != New::default()
+    }
+}
+
+/// A project of lightbox's inbox.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    /// `host/owner/repo`.
+    pub project: String,
+    #[serde(flatten)]
+    pub new: New,
+    pub awaited: Vec<Awaited>,
+}
+
+/// The daily inbox card: a line for each project with something new.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Inbox {
+    /// When it was read (ms).
+    pub at: i64,
+    pub lines: Vec<Waiting>,
+}
+
+impl Inbox {
+    /// The daily card at `now` of `waiting`: none with nothing new in any project.
+    pub fn daily(mut waiting: Vec<Waiting>, now: i64) -> Option<Inbox> {
+        waiting.retain(|w| w.new.any());
+        (!waiting.is_empty()).then_some(Inbox { at: now, lines: waiting })
+    }
+}
+
+/// One review an agent waits on, of `project`, sent at once.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    pub project: String,
+    #[serde(flatten)]
+    pub new: New,
+    pub awaited: Awaited,
+}
+
+impl Look {
+    /// Each review an agent waits on in `waiting`, as its card shows it.
+    pub fn of(waiting: &[Waiting]) -> impl Iterator<Item = Look> + '_ {
+        waiting
+            .iter()
+            .flat_map(|w| w.awaited.iter().map(|a| Look { project: w.project.clone(), new: w.new, awaited: a.clone() }))
+    }
 }

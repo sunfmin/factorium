@@ -11,10 +11,11 @@ use std::time::Duration;
 
 use factorium_domain::decided::{Labeled, chosen, labeled};
 use factorium_domain::goal::{Cause, News, Stuck, Told};
-use factorium_domain::inbox::{Inbox, Look, New, Waiting};
 use factorium_domain::issue::Status;
 use factorium_domain::notice::briefing::{Briefing, Reason};
-use factorium_domain::notice::{Act, Ask, Digest, Entry, Human, Notice, Outcome, Sent, Shown, Tell};
+use factorium_domain::notice::{
+    Act, Ask, Digest, Entry, Human, Inbox, Look, New, Notice, Outcome, Sent, Shown, Tell, Waiting,
+};
 use factorium_domain::settings::{Settings, Text};
 use factorium_domain::when;
 use factorium_host::{Followed, Programs};

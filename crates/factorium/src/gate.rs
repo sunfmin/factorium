@@ -3,8 +3,7 @@
 //! same tree is never gated twice. The one writer of gate records, and of
 //! the files that keep each run's whole output.
 
-use factorium_domain::declared::{Gating, Kind};
-use factorium_domain::gate::{Gates, Ran as GateRan, RecordGate, record_id, record_key};
+use factorium_domain::declared::{Gates, Gating, Kind, Ran as GateRan, RecordGate, record_id, record_key};
 use factorium_domain::heavy::{self, Loads};
 use factorium_domain::named;
 use factorium_domain::settings::Settings;

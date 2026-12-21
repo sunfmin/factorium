@@ -2,8 +2,7 @@
 //! carries, both read from its started attempts.
 
 use factorium_domain::issue::Issue;
-use factorium_domain::spent;
-use factorium_domain::steps::Steps;
+use factorium_domain::spent::{self, Steps};
 use factorium_domain::tracker;
 use factorium_domain::when::Since;
 use factorium_domain::worker::{Started, Status as WorkerStatus, Tokens, Workers};
@@ -136,7 +135,7 @@ impl App {
         let outbox: Vec<(i64, OutboxEvent)> =
             self.timed(factum::StreamId::new(Outboxes::NAME, outbox_id(&st.terminal))).await?;
         let runs = self.rows(tracker::runs_of(worker)).await?;
-        Ok(factorium_domain::steps::steps(&events, &runs, &outbox, self.now()))
+        Ok(spent::steps(&events, &runs, &outbox, self.now()))
     }
 
     /// The events of `stream`, each as its aggregate's own type, with the time the log took it.

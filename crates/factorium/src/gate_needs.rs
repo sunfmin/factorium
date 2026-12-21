@@ -13,8 +13,8 @@ use factorium_domain::daemon::{Daemons, GateLacks, NoteGateLacks, daemon_id};
 use factorium_domain::needs::{CHECK_LIMIT_S, GateLack, RECHECK_S};
 
 use crate::beside::{Task, Work};
-use crate::probe::{said, shell};
 use crate::{Answer, App, Refusal};
+use factorium_host::{Priority, Ran};
 
 /// A checkout and the tree its gate runs on: the checks are that tree's own.
 pub(crate) type Tree = (String, String);
@@ -133,4 +133,93 @@ impl App {
         self.submit::<NoteGateLacks>(lacks).await?;
         Ok(())
     }
+
+    /// The tick's probes: each declared resource with a probe is probed (but one whose repair
+    /// runs), the resources down recorded on the heavy queue, a repair that ended collected, and
+    /// one started for each down resource that has had none in this episode, enough failed probes
+    /// in a row, is wanted back (an entry waiting for it, or down past `down_bound`) and has no holder.
+    /// Answers what changed: down, up, repairing, repaired.
+    pub(crate) async fn probe_resources(
+        &self,
+        settings: &factorium_domain::settings::Settings,
+    ) -> Answer<Vec<serde_json::Value>> {
+        use factorium_domain::heavy::{self, Down, Downs, NoteDown, Repair};
+        use factorium_domain::settings::Time;
+        use serde_json::json;
+
+        let q = self.state::<heavy::Heavy>(heavy::queue_id()).await?;
+        let (mut down, mut did, now, home) = (q.down.clone(), Vec::new(), self.now(), self.host.home());
+        for Repairing(name, task) in self.beside_collect::<Repairing>(|_| true) {
+            let ended = match task.result().await {
+                Ok(ran) => (ran.ok, said(&ran, REPAIR_LIMIT)),
+                Err(e) => (false, format!("it panicked: {e}")),
+            };
+            did.push(json!({ "repaired": name, "ok": ended.0, "said": ended.1 }));
+            if let Some(d) = down.get_mut(&name) {
+                d.repair = Some(Repair { at: d.repair.as_ref().map_or(now, |r| r.at), ended: Some(ended) });
+            }
+        }
+        down.retain(|name, _| settings.resources.get(name).is_some_and(|r| r.probe.is_some()));
+        for (name, r) in &settings.resources {
+            let Some(probe) = r.probe.clone() else { continue };
+            if self.beside_any::<Repairing>(|k| &k.0 == name) {
+                continue;
+            }
+            let ran = tokio::task::spawn_blocking(shell(&home, probe, PROBE_LIMIT)).await;
+            let why = match ran {
+                Ok(ran) if ran.ok => None,
+                Ok(ran) => Some(said(&ran, PROBE_LIMIT)),
+                Err(e) => Some(format!("its probe panicked: {e}")),
+            };
+            match (why, down.get_mut(name)) {
+                (None, Some(_)) => {
+                    down.remove(name);
+                    did.push(json!({ "up": name }));
+                }
+                (None, None) => {}
+                (Some(why), Some(d)) => d.failed_again(why),
+                (Some(why), None) => {
+                    did.push(json!({ "down": name, "why": why }));
+                    down.insert(name.clone(), Down::new(now, why));
+                }
+            }
+        }
+        let bound = settings.ms(Time::DownBound);
+        let needed = |name: &str, d: &Down| q.wanted(name, d, now, bound) && q.holders(name).next().is_none();
+        let due = |name: &str, d: &Down| d.repair.is_none() && d.repair_due() && needed(name, d);
+        for (name, d) in down.iter_mut().filter(|(name, d)| due(name, d)) {
+            let Some(repair) = settings.resources.get(name).and_then(|r| r.repair.clone()) else { continue };
+            self.beside_add(Work::Repair(Repairing(name.clone(), Task::blocking(shell(&home, repair, REPAIR_LIMIT)))));
+            d.repair = Some(Repair { at: now, ended: None });
+            did.push(json!({ "repairing": name }));
+        }
+        self.submit::<NoteDown>(Downs { down }).await?;
+        Ok(did)
+    }
+}
+
+/// How long a probe runs before it counts as failed: a hung daemon answers no sooner.
+const PROBE_LIMIT: Duration = Duration::from_secs(10);
+
+/// How long a repair runs before it is ended: a VM's restart took 18 s and 44 s (2026-12-04).
+const REPAIR_LIMIT: Duration = Duration::from_secs(600);
+
+/// A down resource's repair, running beside the ticks: the resource, and how it ran.
+pub(crate) struct Repairing(pub(crate) String, pub(crate) Task<Ran>);
+
+/// What a probe, a repair or a gate need's check said, as a finding quotes it: its last lines.
+fn said(ran: &Ran, limit: Duration) -> String {
+    let lines: Vec<&str> = ran.said.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let last = lines[lines.len().saturating_sub(factorium_domain::needs::SAID_LINES)..].join(" / ");
+    match (ran.timed_out, ran.code) {
+        (true, _) => format!("it ran past {} s: {last}", limit.as_secs()),
+        (false, Some(code)) => format!("exit {code}: {last}"),
+        (false, None) => format!("ended by a signal: {last}"),
+    }
+}
+
+/// `line` run by the shell in `dir`, ended past `limit`: to run on a blocking thread.
+fn shell(dir: &Path, line: String, limit: Duration) -> impl FnOnce() -> Ran + Send + 'static {
+    let dir = dir.to_path_buf();
+    move || factorium_host::run(&dir, &line, &[], limit, Priority::Normal, &|_| {}, &|| false)
 }

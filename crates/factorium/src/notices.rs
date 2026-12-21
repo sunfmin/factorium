@@ -9,11 +9,11 @@
 //! (and with it the lightbox inbox card and looks, ADR 0055), and each ask's card replaced as it settles.
 //! How a notice looks and goes is [`crate::feishu`]'s.
 
-use factorium_domain::inbox::{self, Waiting};
 use factorium_domain::issue::{self, History, IssueRef, Status};
 use factorium_domain::notice::briefing::{self, Briefing};
 use factorium_domain::notice::{
-    self, Ask, Course, Cut, Digest, End, Follow, Human, Key, Notice, NoticeLog, Notices, Part, Reply, Shown, follow_due,
+    self, Ask, Course, Cut, Digest, End, Follow, Human, Inbox, Key, Look, Notice, NoticeLog, Notices, Part, Reply,
+    Shown, Waiting, follow_due,
 };
 use factorium_domain::settings::{Settings, Text, Time};
 use factorium_domain::when::{self, DAY};
@@ -304,7 +304,7 @@ impl App {
         &self,
         settings: &Settings,
         log: &Notices,
-        inbox: &Result<Vec<factorium_domain::inbox::Waiting>, String>,
+        inbox: &Result<Vec<Waiting>, String>,
     ) -> Value {
         let Some(owner) = settings.text(Text::FeishuOwner) else {
             return json!({
@@ -364,10 +364,10 @@ impl App {
     /// each; and, `due` the digest's slot when it was cut this tick, the daily inbox card.
     pub(crate) async fn notify_inbox(&self, feishu: &Feishu<'_>, due: Option<i64>) -> Answer<()> {
         let Ok(waiting) = self.inbox() else { return Ok(()) };
-        let looks = inbox::looks(&waiting).map(|l| (Key::Look(l.awaited.review), Notice::Look(l)));
+        let looks = Look::of(&waiting).map(|l| (Key::Look(l.awaited.review), Notice::Look(l)));
         self.queue(looks.collect()).await?;
         let Some(slot) = due else { return Ok(()) };
-        if let Some(card) = inbox::daily(waiting, feishu.now) {
+        if let Some(card) = Inbox::daily(waiting, feishu.now) {
             self.queue(vec![(Key::Inbox(slot), Notice::Inbox(card))]).await?;
         }
         Ok(())

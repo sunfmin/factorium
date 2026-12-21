@@ -30,13 +30,11 @@ mod notices;
 mod owner;
 mod owner_chat;
 mod pick;
-mod probe;
 mod service;
 mod session;
 mod spent;
 mod swap;
 mod tmp;
-mod told;
 mod watch;
 mod work;
 mod workdir;
@@ -139,7 +137,7 @@ pub fn store(db: &agent_help::Db, var: impl Fn(&str) -> Option<std::ffi::OsStrin
 /// command is registered here, beside the engine (docs/adr/0001).
 fn model() -> Model {
     use factorium_domain::{
-        checkout, daemon, decided, gate, goal, health, heavy, idle, issue, kit, line, notice, outbox, owner_chat,
+        checkout, daemon, decided, declared, goal, health, heavy, idle, issue, kit, line, notice, outbox, owner_chat,
         settings, stack, tmp, tracker, watch, worker,
     };
     Model::new()
@@ -184,8 +182,8 @@ fn model() -> Model {
         .command::<worker::OweComment>()
         .command::<worker::SeeComments>()
         .command::<health::Observe>()
-        .aggregate::<gate::Gates>()
-        .command::<gate::RecordGate>()
+        .aggregate::<declared::Gates>()
+        .command::<declared::RecordGate>()
         .aggregate::<goal::GoalList>()
         .command::<goal::AddGoal>()
         .command::<goal::EditGoal>()
