@@ -2123,6 +2123,36 @@
       "test": "factorium::scenarios_host::own_tmp::an_ended_worker_s_tmpdir_stays_as_long_as_its_kept_worktree",
       "hash": "e8944898ae837780",
       "reason": "It checks an ended worker's TMPDIR lives as long as its kept worktree; the other checks a worker's part goes to the unstarted issue: unrelated outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::a_turn_s_end_is_read_to_the_second_on_any_day",
+      "hash": "a3fa00c7a1a87d8c",
+      "reason": "It checks a turn's end read to the second on year's end, a leap day and a month's first; the other checks which of several sessions speaks: different inputs and outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::a_codex_worker_is_told_the_repos_rules_and_runs_on_the_host_s_model_settings_only",
+      "hash": "c5d9bb8123855598",
+      "reason": "It checks codex's line carries the repo's rules and only the host's model settings; the other checks a pinned checkout starts on its harness: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::agy_keeps_its_own_unlocked_default_keychain_across_starts",
+      "hash": "9332360cc0ec1d41",
+      "reason": "It checks agy's kept home keeps its own unlocked default keychain across starts, on macOS alone; the other checks agy's quota parks it: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::a_dialog_is_dismissed_only_where_its_own_harness_opened_it",
+      "hash": "c85c3747d4a9669a",
+      "reason": "It checks a dialog's text is not dismissed on another harness's screen; the other checks a queued message is typed after a turn: opposite case, no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::a_worker_waiting_for_the_watch_whose_harness_fell_is_started_again",
+      "hash": "3b0f397c954098d6",
+      "reason": "It checks a worker already waiting for the watch is restarted when its harness falls; folding it into the working worker's case would change the state that one checks."
     }
   ],
   "kept_files": [
