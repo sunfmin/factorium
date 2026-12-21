@@ -125,6 +125,8 @@ pub struct FakeBackend {
     pub down: Mutex<Option<String>>,
     /// It refuses to remove worktrees while set ([`FakeBackend::fault`]).
     refuse_rm: Mutex<bool>,
+    /// It refuses to name a worktree (`worktree set --name`) while set.
+    pub refuse_name: Mutex<bool>,
     /// It refuses to close a terminal while set, a worktree's all among them.
     pub refuse_close: Mutex<bool>,
     /// While set, it answers a terminal's close, or a worktree's, and leaves it as it was.
@@ -233,6 +235,9 @@ impl FakeBackend {
             ["worktree", "set"] => {
                 if args.contains(&"--name") {
                     self.during(BackendCall::Name, flag(args, "--path"));
+                    if *self.refuse_name.lock().unwrap() {
+                        return refused(format!("{}: no such worktree", flag(args, "--path")));
+                    }
                 }
                 if let Some((name, comment)) = self.made.lock().unwrap().get_mut(&path()) {
                     if args.contains(&"--name") {
