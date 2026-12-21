@@ -5,7 +5,7 @@
 //! ([`of`]) are what it left, told by their names' prefixes, but the reports
 //! `sample` and `spindump` write there, any session's, an entry whose name carries the
 //! pid of a process still running (another run in progress: the run's own have ended
-//! as it ends), and one a live process of another run holds, which the host
+//! as it ends), and one a live process of another run holds, both of which the host
 //! leaves out as it reads (where it cannot tell, the run is not judged: it
 //! is charged with nothing, and a finding says why). Each is recorded
 //! against the run's checkout, a doctor finding and an issue of that
@@ -122,11 +122,10 @@ pub fn of(name: &str, checkout: &str, declared: &[String], listed: &[&str]) -> b
         || listed.iter().filter(names).max_by_key(|c| c.len()).is_some_and(|c| *c == checkout)
 }
 
-/// What a run left in `dir`, its `new` entries by prefix, the largest first: but the
-/// [`report`]s, and those whose [`maker`] is `running` as the run ends, another run's in progress.
-pub fn left(dir: &str, new: &[Entry], running: impl Fn(u32) -> bool) -> Vec<Left> {
+/// What a run left in `dir`, its `new` entries by prefix, the largest first, but the [`report`]s.
+pub fn left(dir: &str, new: &[Entry]) -> Vec<Left> {
     let pattern = |e: &Entry| format!("{}/{}*", dir.trim_end_matches('/'), prefix(&e.name));
-    let new = new.iter().filter(|e| !report(&e.name) && !maker(&e.name).is_some_and(&running));
+    let new = new.iter().filter(|e| !report(&e.name));
     let by = summed(new.map(|e| ((), Left { pattern: pattern(e), entries: 1, bytes: e.bytes })));
     by.into_iter().map(|(_, l)| l).collect()
 }

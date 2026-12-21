@@ -12,7 +12,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use factorium_domain::tmp::Entry;
+use factorium_domain::tmp::{Entry, maker};
 
 use crate::shell::Programs;
 use crate::{Host, procs};
@@ -28,7 +28,8 @@ pub type Holders = Result<Vec<(u32, String)>, String>;
 pub struct Since {
     /// How many entries the run user has there.
     pub count: u64,
-    /// The new ones, each with its size, but those a live process of another run holds.
+    /// The new ones, each with its size, but those whose [`maker`] ran as they were listed and those
+    /// a live process of another run holds.
     pub new: Vec<Entry>,
     /// Why `new` may hold another run's: the holders could not be read.
     pub unjudged: Option<String>,
@@ -60,6 +61,8 @@ impl Before {
         let count = all.len() as u64;
         let mut new: Vec<_> =
             all.into_iter().filter(|(name, _, made)| *made >= self.at && !self.names.contains(name)).collect();
+        // Asked now, before `lsof`: a maker may end, its entry still there, while the holders are read.
+        new.retain(|(name, ..)| !maker(name).is_some_and(|pid| host.alive(pid)));
         let mut unjudged = None;
         if !new.is_empty() {
             match host.holders(dir) {
