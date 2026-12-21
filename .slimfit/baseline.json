@@ -2473,6 +2473,14 @@
       "commits_90d": 32,
       "commits_total": 32,
       "reason": "One command, Observe, takes a tick's observation of a worker and answers its Verdict; the rules (up, fell, hot, hung, silent, stuck, quota, limit) and their clocks are private behind it. Its churn is rules being added, each a case of judge, not a shallow interface."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/moves.rs",
+      "prod_lines": 535,
+      "commits_90d": 21,
+      "commits_total": 21,
+      "reason": "A promotion's or cut's flight, one lock and one owner through every phase, behind a few entry points (advance_flights, carry, stop_flights); callers never see its phases. Its churn is phases being added to that one state machine; splitting it would spread one flight over modules."
     }
   ],
   "kept_spans": [
