@@ -477,7 +477,11 @@ async fn before_its_harness_is_up_a_body_edit_is_the_brief_s_and_a_comment_its_b
     std::fs::remove_file(&brief).unwrap();
     let said = w.app.issue_comment("web", 1, "use v2").await.unwrap();
     let m = last(&w, &wk).await;
-    assert_eq!((m["outcome"]["outcome"].as_str(), m["outcome"]["code"].as_str()), (Some("not_typed"), Some("io")), "{m}");
+    assert_eq!(
+        (m["outcome"]["outcome"].as_str(), m["outcome"]["code"].as_str()),
+        (Some("not_typed"), Some("io")),
+        "{m}"
+    );
     let why = m["outcome"]["why"].as_str().unwrap();
     assert!(why.starts_with(&format!("its brief {}: ", brief.display())), "{why}");
     assert_eq!(said["undelivered"].as_str(), Some(why), "{said}");
