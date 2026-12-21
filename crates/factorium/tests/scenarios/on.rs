@@ -553,6 +553,38 @@ async fn no_restart_is_due_while_a_role_note_is_typed_beside_the_ticks() {
     assert!(w.tick_alone().await.restart.is_some(), "due again once its outcome is recorded");
 }
 
+/// A message told to a session typed at beside the ticks waits until that typing ended: nothing
+/// is typed at one session from two places at once.
+#[tokio::test]
+async fn a_tell_to_a_session_typed_at_beside_the_ticks_waits_until_that_typing_ended() {
+    let w = World::new();
+    w.kit_of(&[CLAUDE]).await;
+    let ios = role_at(&w, "ios", "You are the ios-app-coder.\n", "xcode");
+    checkout_as(&w, "web", &ios).await;
+    w.app.issue_add("web", "Build the app", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let wk = w.worker_on("web", 1).await;
+    let handle = wk["terminal"].as_str().unwrap().to_string();
+    w.set_busy(&handle, true, false);
+    let typing = w.host.programs.backend.hold_typing();
+    std::fs::write(w.host.home().join("roles/ios").join(SKILLS).join("xcode/SKILL.md"), "xcode 2\n").unwrap();
+    assert_eq!(w.tick_alone().await.roles.len(), 1, "its role note is typed beside the ticks");
+    // Its turn ended: a delivery now is held by nothing but the typing beside.
+    w.set_busy(&handle, false, false);
+    let mut tell = std::pin::pin!(w.app.watch_tell(id(&wk), "use v2", false));
+    tokio::select! {
+        biased;
+        told = &mut tell => panic!("told while its role note is typed beside the ticks: {told:?}"),
+        () = tokio::time::sleep(std::time::Duration::from_millis(200)) => {}
+    }
+    drop(typing);
+    crate::fixture::bounded("the tell, once the typing beside ended", &mut tell).await.unwrap();
+    w.app.held_ended().await;
+    let sent = w.terminal(&handle).sent;
+    let at = |line: &str| sent.iter().position(|s| s.starts_with(line));
+    assert!(at("factorium (your role changed)") < at("factorium (the watch): use v2"), "{sent:?}");
+}
+
 /// factorium#281: on 0.1.98 the step that told 5 workers their role changed
 /// took 28.1 s, two of them missed, each waited out a grace after the backend's
 /// window. A notice missed waits for the next look instead, and that look
