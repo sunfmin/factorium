@@ -118,9 +118,20 @@ async fn a_worker_is_hot_only_past_each_of_its_shares() {
     let many = |n: u64| move |t: String| (0..n).map(|i| Proc { pid: 1000 + i as u32, ..proc(&t, 0.0, 1) }).collect();
     at_once!(
         async { assert_eq!(after_holding(|t| vec![proc(&t, 50.0 * cores(), 10)]).await, working) },
+        // Over, but not for long, it works on; held over, it is hot, with its processes' evidence.
         async {
-            let (status, why) = after_holding(|t| vec![proc(&t, 51.0 * cores(), 10)]).await;
-            assert!(status == "waiting" && why.starts_with("hot: cpu 51% over its share of 50%"), "{why}");
+            let w = World::new();
+            let tag = w.working(CLAUDE, "a").await["worker"].as_str().unwrap().to_string();
+            *w.host.procs.lock().unwrap() = vec![proc(&tag, 51.0 * cores(), 10)];
+            w.tick().await;
+            assert_eq!(worker(&w.app).await["status"], "working", "over, but not for long");
+            w.advance(3);
+            w.tick().await;
+            let hot = worker(&w.app).await;
+            let why = hot["why"].as_str().unwrap();
+            assert!(hot["status"] == "waiting" && why.starts_with("hot: cpu 51% over its share of 50%"), "{why}");
+            let evidence = std::path::PathBuf::from(why.rsplit("evidence in ").next().unwrap());
+            assert!(std::fs::read_to_string(evidence).unwrap().contains("cargo build"), "its evidence: {why}");
         },
         async { assert_eq!(after_holding(|t| vec![proc(&t, 1.0, gib16)]).await, working) },
         async {
