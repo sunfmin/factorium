@@ -1,0 +1,40 @@
+{
+  "tree": "2cbc34d6abe09ffda821ebd0de9a30dfcf9efa16+d1fba762150c532c",
+  "picker": "codex:01a29949-b5b2-7442-9a06-3ad152e3a5ee:default",
+  "author": "claude-code:d07428e8-661f-5f76-80aa-3d8b88f393ce:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/load.rs:114:9: replace Load::granted -> BTreeSet<u32> with BTreeSet::new()",
+        "why": "The merged hot-worker case uses an ordinary process, so it may miss heavy-slot processes being charged against the worker's share.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/data.rs:89:9: replace Data::kept_on -> PathBuf with Default::default()",
+        "why": "The merged agy assertions check the launch line and hooks but may miss an incorrect path for the kept workspace.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:775:5: replace program_dir -> Option<String> with None",
+        "why": "The agy hook checks two PATH entries but may miss omission of the harness executable's own directory.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/outbox.rs:172:9: replace App::after_typing with ()",
+        "why": "The new outbox scenario ends before typing succeeds, leaving the subsequent delivery bookkeeping unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/admission.rs:77: a_worker_over_its_share_long_enough_is_hot_with_its_evidence",
+      "crates/factorium/tests/scenarios/one_harness.rs:837: an_agy_worker_s_line_adds_no_directory_so_its_commands_run_in_its_worktree"
+    ]
+  },
+  "added_lines": 0
+}
