@@ -2153,6 +2153,18 @@
       "test": "factorium::scenarios_worker::one_harness::a_worker_waiting_for_the_watch_whose_harness_fell_is_started_again",
       "hash": "3b0f397c954098d6",
       "reason": "It checks a worker already waiting for the watch is restarted when its harness falls; folding it into the working worker's case would change the state that one checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::cut_wait::a_cut_whose_wait_is_ended_by_its_limit_leaves_a_version_the_next_ticks_wait_for",
+      "hash": "c72c1f15044171de",
+      "reason": "It checks a wait ended by its limit leaves a tagged version waited for, not cut again; the other checks an install in flight past its bound: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::cut_wait::a_cut_waiting_past_the_hold_bound_for_its_release_holds_no_one_up_and_is_made",
+      "hash": "137d3379616607d4",
+      "reason": "It checks a cut's wait holds no heavy slot past the hold bound and is then made; the other checks an install in flight past its bound: no assertion maps."
     }
   ],
   "kept_files": [
