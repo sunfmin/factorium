@@ -46,7 +46,7 @@ pub(crate) struct Job<'a> {
     steps: &'a [String],
     env: Vec<(String, String)>,
     limit: Duration,
-    /// `limit` is the whole run's, on the app's clock: idle work's, and a cut's wait.
+    /// `limit` is the whole run's, on the app's awake clock: idle work's, and a cut's wait.
     whole: bool,
     priority: Priority,
     /// The resources it asks for, all at once (none: the host).
@@ -217,7 +217,7 @@ pub(crate) struct Running {
     pub(crate) steps: StepsRun,
 }
 
-/// A job's steps on a thread of their own, within `deadline` on the app's clock, ended once `stop`.
+/// A job's steps on a thread of their own, within `deadline` on the app's awake clock, ended once `stop`.
 /// By itself, a job off the queue, a cut's wait for its release: it uses nothing of the host and
 /// holds no one up, so no hold bound ends it.
 pub(crate) struct StepsRun {
@@ -780,7 +780,7 @@ impl App {
     /// The last of `rans`, failed past `deadline`, ran out of its time.
     fn past_deadline(&self, rans: &mut [Ran], deadline: Option<i64>) {
         if let Some(last) = rans.last_mut().filter(|l| !l.ok) {
-            last.timed_out |= deadline.is_some_and(|d| self.now() >= d);
+            last.timed_out |= deadline.is_some_and(|d| self.awake() >= d);
         }
     }
 
@@ -788,7 +788,7 @@ impl App {
     /// all, gone before this answers (ADR 0078); what they leave in the shared temporary
     /// directory read if `measured`.
     pub(crate) fn start_steps(&self, job: &Job<'_>, settings: &Settings, measured: bool) -> StepsRun {
-        let deadline = job.whole.then(|| self.now().saturating_add(job.limit.as_millis() as i64));
+        let deadline = job.whole.then(|| self.awake().saturating_add(job.limit.as_millis() as i64));
         let (stop, (session, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
         let (dir, steps, mut env, priority) =
             (job.dir.to_path_buf(), job.steps.to_vec(), job.env.clone(), job.priority);
@@ -803,14 +803,14 @@ impl App {
             };
             env.push((TMPDIR.into(), own.path().to_string_lossy().into_owned()));
             let measure = measured.then(|| Measure::start(&*host, &asker, &what, &dir)).flatten();
-            let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.now() >= d);
+            let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.awake() >= d);
             let (started, mut rans) = (|s| session.send(s).unwrap_or(()), Vec::<Ran>::new());
             while rans.len() < steps.len() && rans.last().is_none_or(|r| r.ok) {
                 let step = &steps[rans.len()];
                 let ran = match &via {
                     Some((backend, group, title)) => {
                         let timeout_secs = match deadline {
-                            Some(d) => ((d - clock.now()).max(0) as u64).div_ceil(1000),
+                            Some(d) => ((d - clock.awake()).max(0) as u64).div_ceil(1000),
                             None => limit.as_millis().div_ceil(1000) as u64,
                         };
                         let spec = TerminalRun {

@@ -222,6 +222,83 @@ async fn idle_work_past_its_limit_ends_red_with_its_tail() {
     assert!(w.finding(&format!("idle:web:{}", w.remote_tip("web", "main"))).await.is_some());
 }
 
+/// OS sleep mid-run advances wall-clock `now()` without advancing awake time:
+/// a whole-run deadline checks `Clock::awake()`, so wall-clock jumps past `limit`
+/// neither end the running step, shrink the next step's `--timeout`, nor mark a
+/// failing step as timed out; advancing awake time past `limit` still ends the
+/// run as `past its limit`.
+#[tokio::test]
+async fn idle_work_deadline_uses_awake_time_across_os_sleep() {
+    let w = World::new();
+    let (dir1, dir2) = (w.dir.join("sleep1"), w.dir.join("sleep2"));
+    let steps = [format!("echo step-one; {}", w.holds(&dir1)), format!("echo step-two; {}", w.holds(&dir2))];
+    let web = declares(&w, &steps, 3600, 60).await;
+
+    // Start run 1 with wall-clock already ahead of awake time (prior OS sleep),
+    // so `deadline` must anchor on `awake()` rather than `now()`.
+    w.clock.advance_wall(300_000);
+    w.host.ran.lock().unwrap().clear();
+    assert!(started(&w.tick().await.idle));
+    until_file(&dir1.join("started")).await;
+
+    // Simulated OS sleep past the 60s limit while step 1 runs: wall jumps 120s,
+    // awake advances 10s. Step 1 must keep running.
+    w.clock.advance_wall(120_000);
+    w.clock.advance(10_000);
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    std::fs::write(dir1.join("release"), "").unwrap();
+
+    // Step 2 starts with 50s of awake budget left (`--timeout 50`), not clamped to 1s.
+    until_file(&dir2.join("started")).await;
+    let calls = w.host.ran.lock().unwrap().clone();
+    assert!(
+        calls.iter().any(|c| c.contains("step-two") && c.contains("--timeout 50 ")),
+        "step 2 should get remaining awake timeout (50s), not wall-clock: {calls:?}"
+    );
+    w.clock.advance_wall(120_000);
+    std::fs::write(dir2.join("release"), "").unwrap();
+    let run = ended(&w).await;
+    assert_eq!(run["green"], true, "{run}");
+    assert!(run["tail"].as_str().unwrap().contains("step-two"), "{run}");
+
+    // Run 2: wall-clock jumps past `limit`, then the step exits non-zero.
+    // `past_deadline` checks `awake()`, so a normal failure is not reclassified as `timed_out`.
+    let fail_dir = w.dir.join("fail-after-sleep");
+    let toml = format!(
+        "[gate]\nfast = \"true\"\n\n[idle]\nsteps = [{:?}]\nevery = 3600\nlimit = 60\n",
+        format!("echo broken; ({}); exit 1", w.holds(&fail_dir))
+    );
+    w.land_by_hand("web", "factorium.toml", &toml);
+    w.git(&web, &["fetch", "-q", "origin"]).unwrap();
+    w.advance(61);
+    assert!(started(&w.tick().await.idle));
+    until_file(&fail_dir.join("started")).await;
+    w.clock.advance_wall(120_000);
+    std::fs::write(fail_dir.join("release"), "").unwrap();
+    let failed = ended(&w).await;
+    assert_eq!(failed["green"], false, "{failed}");
+    let tail = failed["tail"].as_str().unwrap();
+    assert!(!tail.contains("past its limit") && tail.contains("broken"), "{tail}");
+
+    // Run 3: advancing awake time past `limit` (with wall-clock far ahead of awake)
+    // still ends the run as `past its limit of 60s`.
+    let stuck_dir = w.dir.join("awake-timeout");
+    let toml = format!(
+        "[gate]\nfast = \"true\"\n\n[idle]\nsteps = [{:?}]\nevery = 3600\nlimit = 60\n",
+        format!("echo still working; {}", w.holds(&stuck_dir))
+    );
+    w.land_by_hand("web", "factorium.toml", &toml);
+    w.git(&web, &["fetch", "-q", "origin"]).unwrap();
+    w.advance(61);
+    assert!(started(&w.tick().await.idle));
+    until_file(&stuck_dir.join("started")).await;
+    w.clock.advance(61_000);
+    let timed_out = ended(&w).await;
+    assert_eq!(timed_out["green"], false, "{timed_out}");
+    let tail = timed_out["tail"].as_str().unwrap();
+    assert!(tail.contains("past its limit of 60s") && tail.contains("still working"), "{tail}");
+}
+
 #[tokio::test]
 async fn idle_work_runs_below_factoriums_priority() {
     let w = World::new();
