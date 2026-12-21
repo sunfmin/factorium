@@ -1,0 +1,28 @@
+{
+  "tree": "f13d8a1bc7a867eecaa6ede353f7b1ca981128c7+d1fba762150c532c",
+  "picker": "codex:01a2964c-394c-7541-a72e-b9a5050f50ed:default",
+  "author": "claude-code:e052f395-1d9c-5e7e-bdff-da8a93542487:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/beside.rs:140:13: delete match arm Work::Upgrade(_) | Work::GlobalSync(_) | Work::Sending(_) | Work::Missed(_) in Work::restart",
+        "why": "The retry test checks restart while work runs but may miss a restart after completion and before collection loses the result.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:166:9: replace Work::what -> String with \"xyzzy\".into()",
+        "why": "The new scenarios never check that a held restart identifies the global rolesmith sync by name.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/needs.rs:128:88: replace < with <= in App::retry_global_sync",
+        "why": "The five-minute advances may overshoot the exact deadline if the fixture clock also advances during ticks, masking a delayed retry.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 39
+}
