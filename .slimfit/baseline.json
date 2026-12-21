@@ -2165,6 +2165,48 @@
       "test": "factorium::scenarios::cut_wait::a_cut_waiting_past_the_hold_bound_for_its_release_holds_no_one_up_and_is_made",
       "hash": "137d3379616607d4",
       "reason": "It checks a cut's wait holds no heavy slot past the hold bound and is then made; the other checks an install in flight past its bound: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_picker_say_why_none",
+      "hash": "f5a01004880721c8",
+      "reason": "It checks a change with source lines but no candidates still asks a picker and records its none; the other checks unlisted picks dropped: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::on_a_grouped_listing_a_pick_slimfit_lists_only_under_its_function_is_taken",
+      "hash": "7fb09e6da9642351",
+      "reason": "It checks a pick listed only under its function is asked of slimfit by function; the other checks the fallback to the worker's own harness: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_diff_past_what_a_question_holds_leaves_out_its_largest_files_those_with_candidates_last",
+      "hash": "2b03a5a8d2dda24d",
+      "reason": "It checks the picker's and reviewer's question leave out the largest files, candidates' last; the other checks a target's range: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_picker_answering_four_listed_names_and_one_unlisted_gets_the_four_kept",
+      "hash": "8edfe61d3b254134",
+      "reason": "It checks listed picks kept and an unlisted one dropped and named; the other checks a none answer's record: different answers and outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_picker_stablehand_picks_none_of_the_other_harnesses_for_runs_on_the_worker_s_own",
+      "hash": "92e82aa5e32ad8eb",
+      "reason": "It checks the fallback to the worker's own harness and the refusal naming each; the other checks a none answer's record: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_listing_of_a_thousand_functions_and_its_diff_fit_one_question_the_listing_whole",
+      "hash": "eda7232b7ba11a9a",
+      "reason": "It checks a 264 KB grouped listing goes in whole and compact beside its diff; the other checks a 666 KB multi-file diff keeps its candidate file: different inputs."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_666kb_multi_file_diff_keeps_its_candidate_file_and_stays_under_the_harness_stdin_cap",
+      "hash": "9eb4866a0aa6f684",
+      "reason": "It checks a 666 KB multi-file diff keeps its candidate file and names each left out with its size; the other runs the scenario through a picker: no assertion maps."
     }
   ],
   "kept_files": [
