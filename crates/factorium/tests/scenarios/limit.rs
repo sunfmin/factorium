@@ -389,3 +389,33 @@ async fn a_first_turn_claude_limit_parks_even_after_a_time_block_is_undone() {
     assert_eq!(w.worker_on("web", 1).await["status"], "working");
     assert_eq!(sent(&w, &wk), typed);
 }
+
+/// A Claude Code worker on the host's own login (stablehand says no account) at its usage
+/// limit rests that login, not stablehand's books: until its reset, no worker starts on it.
+#[tokio::test]
+async fn a_worker_on_the_host_s_own_login_at_its_limit_rests_that_login_until_the_reset() {
+    let w = World::tokyo();
+    w.advance(11 * 60 + 56);
+    w.checkout("web").await;
+    w.kit_of(&[CLAUDE]).await;
+    w.host.programs.stablehand.lock().unwrap().fault = Some("its books are of a schema it cannot read".into());
+    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
+    w.tick().await;
+    let wk = crate::fixture::worker(&w.app).await;
+    assert_eq!(wk["account"], json!(null), "{wk}");
+    let (terminal, tree) = (wk["terminal"].as_str().unwrap(), wk["worktree"].as_str().unwrap());
+    w.set_busy(terminal, false, false);
+    w.claude_session(tree, false, (w.app_now() / 1000) as u64);
+    w.set_screen(terminal, &["∷ Usage limit reached · set to continue automatically at 6:50am", ""]);
+    let until = w.app_now() + (60 + 54) * 60_000;
+    let t = w.tick().await;
+    assert_eq!(t.seen[0]["limited"], json!(until), "{t:?}");
+    assert!(w.host.programs.stablehand.lock().unwrap().limits.is_empty(), "stablehand is not told");
+
+    w.checkout("api").await;
+    w.app.issue_add("api", "u", "body", false, &[]).await.unwrap();
+    let t = w.tick().await;
+    assert!(t.started.is_none(), "{t:?}");
+    let ready = w.doctor().await["ready"].clone();
+    assert!(ready.to_string().contains(&format!("at its limit until {until}")), "{ready}");
+}

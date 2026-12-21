@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 30044,
-      "test_lines": 34188,
-      "tests": 1060,
+      "test_lines": 34248,
+      "tests": 1062,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18899,
+      "covered_lines": 18905,
       "uncovered_lines": 107
     }
   },
@@ -2039,6 +2039,174 @@
       "test": "factorium::scenarios::daemon::a_tick_is_logged_once_it_did_something_or_was_slow",
       "hash": "27fdd2528580a9c8",
       "reason": "which ticks daemon.log keeps: the tick-line test asserts a line's fields, not when one is logged"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::an_idle_worker_whose_background_command_works_through_short_lived_children_is_not_stuck",
+      "hash": "a868d38c1ca0055d",
+      "reason": "It checks a tree that moves only through short-lived children is not stuck; the other checks an entry past the hold bound is silent: opposite verdicts on different process trees."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_stuck_process_that_waits_on_no_open_stdin_is_left_to_the_watch",
+      "hash": "c3e7bee5150dc0e1",
+      "reason": "It checks three stuck commands with no open stdin are not signalled and go to the watch; the other checks a reader that gains CPU is not stuck: different verdicts."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::an_idle_worker_whose_background_command_gains_cpu_is_not_stuck_and_silent_names_what_is_still",
+      "hash": "dde2f822227c3f84",
+      "reason": "It checks a moving reader is not stuck and silence names the still tail; the other checks the declared-wait cap of two hours: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_tree_still_unmoved_a_bound_after_its_reader_was_ended_goes_to_the_watch",
+      "hash": "6f91089b49570624",
+      "reason": "It checks a reader signalled once and still unmoved goes to the watch, not signalled again; the other checks a reused pid is let be: different outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_stdin_reader_stuck_in_a_worker_s_shell_is_ended_and_its_worker_told_with_no_watch_round",
+      "hash": "566e8cd2747b8d0e",
+      "reason": "It ends a real stdin reader and checks the shell runs on, the worker told, the issue and doctor record it; the other checks a still reader is stuck: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_worker_whose_heavy_entry_runs_past_the_hold_bound_is_silent_the_bound_after",
+      "hash": "f6b062986e80cb7e",
+      "reason": "It checks silence counts from the hold bound of a still-running entry; the other checks a heavy slot's load is not the worker's share: different outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::an_idle_worker_whose_background_command_gains_no_cpu_is_stuck_before_its_declared_wait_ends",
+      "hash": "fc204da3d69718e7",
+      "reason": "It checks a still reader is stuck within a declared wait, naming only its own commands; the other checks the cap on a declared wait: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_worker_s_hot_clock_survives_a_restart_and_stops_once_it_is_back_within_its_share",
+      "hash": "cb56a3c5089ba644",
+      "reason": "It checks the hot clock restarts when back within share and survives a daemon restart; the other checks a terminal the backend forgot is gone: different outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::settings_list_each_with_its_unit_refuse_an_unknown_name_and_bound_in_their_unit",
+      "hash": "d6fcd65267ac7d41",
+      "reason": "It checks the settings list, unknown names refused and bounds in their units; the other checks memory then disk each hold admission: folding them would hide which failed."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::admission::a_process_given_the_reader_s_pid_before_its_signal_is_let_be",
+      "hash": "582c456ed096f114",
+      "reason": "It checks a pid reused between reads is not signalled; the other checks an attempt with no role answers null: unrelated outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::own_tmp::every_gate_cut_and_idle_run_has_a_tmpdir_of_its_own_gone_once_it_ends",
+      "hash": "9c338aed63ed151d",
+      "reason": "It checks each gate, cut and idle run gets a new empty TMPDIR removed at its end; the other checks the sweep of dead runs' dirs and a worker's: different runs and outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::own_tmp::a_tmpdir_whose_run_died_is_swept_and_a_worker_s_goes_with_its_worktree",
+      "hash": "5c9154a272c990ff",
+      "reason": "It checks the sweep removes dead and failed runs' dirs and leaves others' names; the other checks a slow directory read holds up no tick: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::own_tmp::a_command_by_hand_has_its_own_tmpdir_green_red_ended_by_its_limit_or_beside_another",
+      "hash": "9592d1475a280b51",
+      "reason": "It checks a heavy command's TMPDIR green, red, killed at its limit and beside another; the other checks a heavy slot's load and share: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::own_tmp::an_ended_worker_s_tmpdir_stays_as_long_as_its_kept_worktree",
+      "hash": "e8944898ae837780",
+      "reason": "It checks an ended worker's TMPDIR lives as long as its kept worktree; the other checks a worker's part goes to the unstarted issue: unrelated outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::a_turn_s_end_is_read_to_the_second_on_any_day",
+      "hash": "a3fa00c7a1a87d8c",
+      "reason": "It checks a turn's end read to the second on year's end, a leap day and a month's first; the other checks which of several sessions speaks: different inputs and outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::a_codex_worker_is_told_the_repos_rules_and_runs_on_the_host_s_model_settings_only",
+      "hash": "c5d9bb8123855598",
+      "reason": "It checks codex's line carries the repo's rules and only the host's model settings; the other checks a pinned checkout starts on its harness: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::agy_keeps_its_own_unlocked_default_keychain_across_starts",
+      "hash": "9332360cc0ec1d41",
+      "reason": "It checks agy's kept home keeps its own unlocked default keychain across starts, on macOS alone; the other checks agy's quota parks it: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::a_dialog_is_dismissed_only_where_its_own_harness_opened_it",
+      "hash": "c85c3747d4a9669a",
+      "reason": "It checks a dialog's text is not dismissed on another harness's screen; the other checks a queued message is typed after a turn: opposite case, no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::one_harness::a_worker_waiting_for_the_watch_whose_harness_fell_is_started_again",
+      "hash": "3b0f397c954098d6",
+      "reason": "It checks a worker already waiting for the watch is restarted when its harness falls; folding it into the working worker's case would change the state that one checks."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::cut_wait::a_cut_whose_wait_is_ended_by_its_limit_leaves_a_version_the_next_ticks_wait_for",
+      "hash": "c72c1f15044171de",
+      "reason": "It checks a wait ended by its limit leaves a tagged version waited for, not cut again; the other checks an install in flight past its bound: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::cut_wait::a_cut_waiting_past_the_hold_bound_for_its_release_holds_no_one_up_and_is_made",
+      "hash": "137d3379616607d4",
+      "reason": "It checks a cut's wait holds no heavy slot past the hold bound and is then made; the other checks an install in flight past its bound: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_change_that_adds_source_lines_slimfit_lists_no_candidates_of_has_its_picker_say_why_none",
+      "hash": "f5a01004880721c8",
+      "reason": "It checks a change with source lines but no candidates still asks a picker and records its none; the other checks unlisted picks dropped: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::on_a_grouped_listing_a_pick_slimfit_lists_only_under_its_function_is_taken",
+      "hash": "7fb09e6da9642351",
+      "reason": "It checks a pick listed only under its function is asked of slimfit by function; the other checks the fallback to the worker's own harness: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_diff_past_what_a_question_holds_leaves_out_its_largest_files_those_with_candidates_last",
+      "hash": "2b03a5a8d2dda24d",
+      "reason": "It checks the picker's and reviewer's question leave out the largest files, candidates' last; the other checks a target's range: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_picker_answering_four_listed_names_and_one_unlisted_gets_the_four_kept",
+      "hash": "8edfe61d3b254134",
+      "reason": "It checks listed picks kept and an unlisted one dropped and named; the other checks a none answer's record: different answers and outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_picker_stablehand_picks_none_of_the_other_harnesses_for_runs_on_the_worker_s_own",
+      "hash": "92e82aa5e32ad8eb",
+      "reason": "It checks the fallback to the worker's own harness and the refusal naming each; the other checks a none answer's record: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_listing_of_a_thousand_functions_and_its_diff_fit_one_question_the_listing_whole",
+      "hash": "eda7232b7ba11a9a",
+      "reason": "It checks a 264 KB grouped listing goes in whole and compact beside its diff; the other checks a 666 KB multi-file diff keeps its candidate file: different inputs."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_worker::pick::a_666kb_multi_file_diff_keeps_its_candidate_file_and_stays_under_the_harness_stdin_cap",
+      "hash": "9eb4866a0aa6f684",
+      "reason": "It checks a 666 KB multi-file diff keeps its candidate file and names each left out with its size; the other runs the scenario through a picker: no assertion maps."
     }
   ],
   "kept_files": [
@@ -2297,6 +2465,30 @@
       "commits_90d": 40,
       "commits_total": 40,
       "reason": "Single session facade coordinating home resolution, screen+turn sight fusion, dialog dismissal readiness, confirmed terminal close, and orphan/unrecorded findings over its private submodules (health, launch, outbox, shell, tell)."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/domain/src/health.rs",
+      "prod_lines": 380,
+      "commits_90d": 32,
+      "commits_total": 32,
+      "reason": "One command, Observe, takes a tick's observation of a worker and answers its Verdict; the rules (up, fell, hot, hung, silent, stuck, quota, limit) and their clocks are private behind it. Its churn is rules being added, each a case of judge, not a shallow interface."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/line/moves.rs",
+      "prod_lines": 535,
+      "commits_90d": 21,
+      "commits_total": 21,
+      "reason": "A promotion's or cut's flight, one lock and one owner through every phase, behind a few entry points (advance_flights, carry, stop_flights); callers never see its phases. Its churn is phases being added to that one state machine; splitting it would spread one flight over modules."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/harness/src/harness.rs",
+      "prod_lines": 265,
+      "commits_90d": 42,
+      "commits_total": 42,
+      "reason": "The Kind trait every harness module implements, and the Harness enum that dispatches to it: the one seam a harness plugs in at, with no default so a harness that leaves an item out does not compile. Its churn is harnesses and their screens being added, each its own module."
     }
   ],
   "kept_spans": [
@@ -2380,6 +2572,15 @@
       "function": "Work::what (closure)",
       "hash": "b07fac22abd05cff",
       "reason": "Each line is the literal name of one kind of work beside the ticks (typing, an upgrade, a global rolesmith sync, a repair, sending, a missed delivery), which doctor shows for what holds a swap. That path is asserted with the landing gate and the promotion; a test of these would restate the literals, deciding nothing."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/needs.rs",
+      "start": 95,
+      "end": 96,
+      "function": "App::roles_checked (closure)",
+      "hash": "baf15de697c84f46",
+      "reason": "The role check runs in a blocking task. A check that finds a lack, or fails to install, is an ordinary result, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still count as a lack, or a worker would start on a role never found ready."
     }
   ],
   "kept_mutants": [
@@ -2407,8 +2608,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 301,
-      "test_seconds": 788.01
+      "uncovered_lines": 295,
+      "test_seconds": 781.522
     }
   }
 }

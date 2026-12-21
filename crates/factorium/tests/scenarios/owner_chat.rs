@@ -449,3 +449,16 @@ async fn a_turn_s_reply_that_fails_is_tried_each_tick_and_past_its_bound_is_a_fi
     assert_eq!(replies(&w), vec![("om_m1".to_string(), "都好".to_string())]);
     assert!(w.findings().await.iter().all(|f| f["key"] != "notice:chat:om_m1/0"), "sent: cleared");
 }
+
+#[tokio::test]
+async fn an_owner_chat_dir_that_is_no_directory_fails_the_turn_and_opens_no_terminal() {
+    let (w, dir) = chatting().await;
+    std::fs::remove_dir(&dir).unwrap();
+    say(&w, "om_m1", "在吗", 1_000);
+    w.tick().await;
+    let (to, told) = &replies(&w)[0];
+    assert_eq!(to, "om_m1");
+    assert!(told.contains("is no directory"), "{told}");
+    assert!(terminals(&w).is_empty());
+    assert!(w.finding("owner_chat").await.is_some());
+}

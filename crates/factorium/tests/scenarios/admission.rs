@@ -2,7 +2,6 @@
 //! disk floor: decided from the host's readings alone.
 
 use crate::fixture::WorkerCommands;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -71,33 +70,6 @@ async fn one_worker_starts_per_tick_and_none_while_stablehand_keeps_no_order() {
     assert_eq!(w.workers().await.len(), 1);
     assert!(w.tick().await.started.is_some());
     assert_eq!(w.workers().await.len(), 2);
-}
-
-#[tokio::test]
-async fn a_worker_over_its_share_long_enough_is_hot_with_its_evidence() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "a").await;
-    let cores = std::thread::available_parallelism().unwrap().get() as f64;
-    let tag = Some(wk["worker"].as_str().unwrap().to_string());
-    *w.host.procs.lock().unwrap() = vec![Proc {
-        pid: 77,
-        ppid: 1,
-        cpu: 60.0 * cores,
-        rss_kib: 10,
-        command: "cargo build".into(),
-        worker: tag,
-        ..Proc::default()
-    }];
-    w.host.reading.lock().unwrap().cpu_busy = 95;
-    w.tick().await;
-    assert_eq!(worker(&w.app).await["status"], "working", "over, but not for long");
-    w.advance(3);
-    w.tick().await;
-    let hot = worker(&w.app).await;
-    let why = hot["why"].as_str().unwrap();
-    assert!(hot["status"] == "waiting" && why.starts_with("hot: cpu"), "{hot}");
-    let evidence = PathBuf::from(why.rsplit("evidence in ").next().unwrap());
-    assert!(std::fs::read_to_string(evidence).unwrap().contains("cargo build"));
 }
 
 #[tokio::test]

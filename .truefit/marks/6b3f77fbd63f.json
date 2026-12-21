@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/factorium/src/work.rs was changed by 3 fixes in 180 days, and no registered promise's check covers it",
+  "why": "Of the three fixes, two only changed imports (modules a fold renamed, a type a review cut). The third keeps ADR 0022's promise that worker done is refused while a comment for the worker is unseen, now registered as done-refused-while-a-comment-is-unseen; its check is a test, whose code truefit cannot tie to work.rs."
+}

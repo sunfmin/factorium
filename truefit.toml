@@ -978,7 +978,7 @@ name = "line"
 spec = "models/Line.tla"
 config = "models/Line.cfg"
 limit = 60
-commit = "57e68e869011ac0470398c63f25a84f6fd206958"
+commit = "9d4e474211509734707f9dfe77fa7ad9661d3360"
 covers = [
   { action = "Done", file = "crates/domain/src/worker.rs", function = "AskLanding" },
   { action = "StackOn", file = "crates/factorium/src/line/stack.rs", function = "App::advance_stack, App::stack_start, App::stack_merged, merge_each, merge_onto" },
@@ -1480,6 +1480,12 @@ name = "worker-comment-changes-nothing"
 says = "a comment on its issue that changes nothing else and goes to no one"
 source = "docs/adr/0022-a-worker-hands-in-through-done.md:23"
 check = ["test a_worker_s_own_comment_is_kept_and_changes_nothing_else"]
+
+[[promise]]
+name = "done-refused-while-a-comment-is-unseen"
+says = "`worker done`, with or without `--no-landing`, is refused (`unseen_comments`) while a comment for the worker is one it has not seen"
+source = "docs/adr/0022-a-worker-hands-in-through-done.md:25"
+check = ["test done_is_refused_while_a_comment_is_queued_unseen_and_taken_once_it_showed_it, a_comment_done_showed_is_not_typed_again_nor_found_missed"]
 
 [[promise]]
 name = "work-never-lost"

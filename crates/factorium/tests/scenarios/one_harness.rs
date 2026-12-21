@@ -784,7 +784,8 @@ async fn an_agy_worker_s_kept_hooks_have_the_real_guard_deny_its_push_as_agy_rea
 /// it and started the session; else what agy reads from a quiet hook, and
 /// nothing at all before a call, which agy would take for a denial. The
 /// commands its tools run get the host user's home back from the kept
-/// `.zshenv`.
+/// `.zshenv`. Its line adds no directory, so those commands run in its
+/// worktree; it trusts both, and reads its rules by their path.
 #[tokio::test]
 async fn an_agy_worker_s_kept_hooks_report_to_orca_with_the_host_user_s_home() {
     let w = World::new();
@@ -795,7 +796,14 @@ async fn an_agy_worker_s_kept_hooks_report_to_orca_with_the_host_user_s_home() {
         &orca,
         "#!/bin/sh\ncat >/dev/null\nprintf '%s %s\\n' \"$ORCA_ANTIGRAVITY_EVENT\" \"$HOME\"\n",
     );
-    w.working("agy=agy", "t").await;
+    let wk = w.working("agy=agy", "t").await;
+    // Its line adds no directory, as agy runs every command in one added with `--add-dir`
+    // (agy 1.5.14), so its commands run in its worktree; it trusts both.
+    let line = w.terminal(wk["terminal"].as_str().unwrap()).line;
+    let worktree = wk["worktree"].as_str().unwrap();
+    assert!(!line.contains("--add-dir"), "{line}");
+    assert!(line.starts_with(&format!("cd '{worktree}' && ")), "{line}");
+    assert!(line.contains("trustedWorkspaces") && line.contains(worktree), "{line}");
     let home = w.kept_home("agy");
     let hooks: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(home.join(".gemini/config/hooks.json")).unwrap()).unwrap();
@@ -828,18 +836,4 @@ async fn an_agy_worker_s_kept_hooks_report_to_orca_with_the_host_user_s_home() {
     let (said_home, path) = said.split_once('\n').unwrap();
     assert_eq!(said_home, user.to_string_lossy());
     assert!(path.starts_with("/session/bin:") && path.contains("/brew/bin"), "the session's PATH first: {path}");
-}
-
-/// An agy worker's commands run in its worktree: agy runs every command in
-/// a directory added with `--add-dir` (agy 1.5.14, factorium#201's real run),
-/// so its line adds none; it trusts both, and reads its rules by their path.
-#[tokio::test]
-async fn an_agy_worker_s_line_adds_no_directory_so_its_commands_run_in_its_worktree() {
-    let w = World::new();
-    let wk = w.working("agy=agy", "t").await;
-    let line = w.terminal(wk["terminal"].as_str().unwrap()).line;
-    let worktree = wk["worktree"].as_str().unwrap();
-    assert!(!line.contains("--add-dir"), "{line}");
-    assert!(line.starts_with(&format!("cd '{worktree}' && ")), "{line}");
-    assert!(line.contains("trustedWorkspaces") && line.contains(worktree), "{line}");
 }

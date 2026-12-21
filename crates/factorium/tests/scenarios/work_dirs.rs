@@ -345,6 +345,25 @@ async fn idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start()
     assert!(found["what"].as_str().unwrap().contains(&no_path("idle-api")), "{found}");
 }
 
+/// A work dir the backend made but will not name for its job is removed, and its job does not
+/// run there: doctor names why.
+#[tokio::test]
+async fn a_work_dir_the_backend_will_not_name_is_removed_and_its_job_does_not_start() {
+    let w = World::new();
+    w.kit().await;
+    let path = w.checkout("api").await;
+    w.land_by_hand("api", "factorium.toml", "[idle]\nsteps = [\"true\"]\nevery = 3600\nlimit = 60\n");
+    w.git(&path, &["fetch", "-q", "origin"]).unwrap();
+    *w.host.programs.backend.refuse_name.lock().unwrap() = true;
+    let t = w.tick_alone().await;
+    assert!(!t.idle.iter().any(|v| v["idle"] == "api" && v["started"] == true), "{t:?}");
+    let found = w.finding("failing:api").await.expect("doctor names api");
+    assert!(found["what"].as_str().unwrap().contains("no such worktree"), "{found}");
+    let removed = w.host.programs.backend.removed.lock().unwrap().clone();
+    assert!(removed.iter().any(|p| p.to_string_lossy().contains("idle-api")), "{removed:?}");
+    assert!(line_dirs(&w).is_empty(), "{:?}", line_dirs(&w));
+}
+
 #[tokio::test]
 async fn a_tick_that_asks_for_several_work_dirs_lists_the_backend_s_worktrees_once_for_them() {
     let w = World::new();
