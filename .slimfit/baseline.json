@@ -2099,6 +2099,30 @@
       "test": "factorium::scenarios_host::admission::a_process_given_the_reader_s_pid_before_its_signal_is_let_be",
       "hash": "582c456ed096f114",
       "reason": "It checks a pid reused between reads is not signalled; the other checks an attempt with no role answers null: unrelated outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::own_tmp::every_gate_cut_and_idle_run_has_a_tmpdir_of_its_own_gone_once_it_ends",
+      "hash": "9c338aed63ed151d",
+      "reason": "It checks each gate, cut and idle run gets a new empty TMPDIR removed at its end; the other checks the sweep of dead runs' dirs and a worker's: different runs and outcomes."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::own_tmp::a_tmpdir_whose_run_died_is_swept_and_a_worker_s_goes_with_its_worktree",
+      "hash": "5c9154a272c990ff",
+      "reason": "It checks the sweep removes dead and failed runs' dirs and leaves others' names; the other checks a slow directory read holds up no tick: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::own_tmp::a_command_by_hand_has_its_own_tmpdir_green_red_ended_by_its_limit_or_beside_another",
+      "hash": "9592d1475a280b51",
+      "reason": "It checks a heavy command's TMPDIR green, red, killed at its limit and beside another; the other checks a heavy slot's load and share: no assertion maps."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::own_tmp::an_ended_worker_s_tmpdir_stays_as_long_as_its_kept_worktree",
+      "hash": "e8944898ae837780",
+      "reason": "It checks an ended worker's TMPDIR lives as long as its kept worktree; the other checks a worker's part goes to the unstarted issue: unrelated outcomes."
     }
   ],
   "kept_files": [
