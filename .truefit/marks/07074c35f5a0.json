@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/factorium/src/lib.rs was changed by 5 fixes in 180 days, and no registered promise's check covers it",
+  "why": "lib.rs is the app's wiring: in each fix it only registered the fix's commands (RecordMerge, OweComment, SeeComments, ShowMessages, ClaimIssue, UnclaimIssue), renamed modules a fold moved, or passed the engine's clock to what runs beside it. The promises those fixes keep (a moved base promoted again, a comment never lost at hand-in, one claim at a time, idle work's limit on the app's clock) live in line, worker, issue and idle, not here."
+}
