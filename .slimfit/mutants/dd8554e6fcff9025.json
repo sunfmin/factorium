@@ -1,0 +1,27 @@
+{
+  "tree": "7dc2924e5f7982e462fcda7664aedf4c25d55ad0+e2dbb26d7302d303",
+  "picker": "agy:3484e793-6a48-419a-bb24-19a4aeeaecb7:default",
+  "author": "agy:777f5d59-7f62-5363-862b-a17e7b8d4f25:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/tmp.rs:74:57: replace > with >= in prefix",
+        "why": "Boundary guard on a line the removed test ran; remaining left tests use non-boundary names like web.Qq22Rr and cli-Pp33Ss that may not distinguish > from >=.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/tmp.rs:77:25: replace && with || in prefix",
+        "why": "Compound suffix predicate on a line the removed test ran; remaining left tests pass random suffixes that satisfy both halves, so weakening && to || may survive unless a non-random or short suffix is checked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/tmp_left.rs:397: an_entry_whose_maker_still_runs_is_another_runs_in_progress_and_no_leftover"
+    ]
+  },
+  "added_lines": 5
+}

@@ -376,6 +376,8 @@ fn a_prefix_is_the_name_short_of_its_random_tail() {
     assert_eq!(prefix("mattpocock-cli-x7Yq9Z"), "mattpocock-cli-");
     assert_eq!(prefix(".tmpAb12Cd"), ".tmp");
     assert_eq!(prefix("tmp.ABCDEF1234"), "tmp.");
+    assert_eq!(prefix("a.txt"), "a.txt");
+    assert_eq!(prefix("web.a+b+c"), "web");
     assert_eq!(prefix("lock"), "lock");
 }
 
