@@ -1,0 +1,39 @@
+{
+  "tip": "e8d121e309f4296873d665f086cb0d066b4e7cf7",
+  "from": "8b85f478583ce222f842303ccd4e76a5bdeacef0",
+  "pool": 7,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:806:57: replace || with && in App::start_steps",
+        "outcome": "killed",
+        "at": "17:57"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:813:44: replace - with / in App::start_steps",
+        "outcome": "killed",
+        "at": "24:44"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:783:69: replace >= with < in App::past_deadline",
+        "outcome": "killed",
+        "at": "3:69"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:806:99: replace >= with < in App::start_steps",
+        "outcome": "killed",
+        "at": "17:99"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:791:9: replace App::start_steps -> StepsRun with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:813:44: replace - with + in App::start_steps",
+        "outcome": "killed",
+        "at": "24:44"
+      }
+    ]
+  }
+}

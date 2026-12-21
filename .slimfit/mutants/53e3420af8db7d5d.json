@@ -1,0 +1,22 @@
+{
+  "tree": "e8d121e309f4296873d665f086cb0d066b4e7cf7+d1fba762150c532c",
+  "picker": "codex:01a2962f-d9d2-7521-93d2-776f172efe3e:default",
+  "author": "claude-code:0622c445-0448-51c6-b942-dd13e49ef38b:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:783:28: replace |= with &= in App::past_deadline",
+        "why": "The timeout scenario may already receive a timeout flag from the runner, leaving independent deadline classification and preservation of earlier timeouts untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:782:56: delete ! in App::past_deadline",
+        "why": "The successful run finishes before its awake deadline, so the tests may miss a successful step incorrectly marked timed out after the deadline.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 4
+}
