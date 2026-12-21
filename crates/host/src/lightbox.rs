@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use factorium_domain::inbox::{Awaited, New, Waiting};
+use factorium_domain::notice::{Awaited, New, Waiting};
 use serde_json::Value;
 
 use crate::shell::Programs;

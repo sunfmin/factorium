@@ -1,18 +1,20 @@
-//! Where a set of issues' time went, read from each
-//! attempt's steps ([`crate::steps`]) and what it spent: nothing kept of its
-//! own. Each attempt's time, from its start to its end (a live one's, to
-//! now; one before `--since`, from then), is cut into parts that do not
-//! overlap: a moment two steps share is the first's of waiting for a
-//! landing, a heavy command running, one queued, a park, a declared wait;
-//! one in none of them is the session's own (`rest`). The parts sum to `ms`.
+//! Where a set of issues' time went, and where each attempt's time went
+//! (factorium#308), read from what factorium keeps of it and nothing written
+//! twice: its worker's events, its heavy runs' rows ([`crate::tracker::RunRow`]),
+//! and its session's outbox. Each attempt's time, from its start to its end (a
+//! live one's, to now; one before `--since`, from then), is cut into parts that
+//! do not overlap: a moment two steps share is the first's of waiting for a
+//! landing, a heavy command running, one queued, a park, a declared wait; one in
+//! none of them is the session's own (`rest`). The parts sum to `ms`.
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
 
 use crate::heavy::queue::Held;
-use crate::steps::{Run, Steps};
-use crate::worker::Tokens;
+use crate::outbox::{Message, OutboxEvent, Sender};
+use crate::tracker::RunRow;
+use crate::worker::{RedKind, Status, Tokens, WorkerEvent};
 
 /// One attempt: its time from `from` to `to`, ms, what its session spent,
 /// and its steps.
@@ -291,7 +293,7 @@ fn split(a: &Attempt, into: [&mut Split; 2]) {
     }
     for r in &s.heavy {
         let what = command(r);
-        spans.extend(crate::steps::waits(&r.run, a.to).map(|(why, f, t)| (f, t, Took::Queued(what, why))));
+        spans.extend(waits(&r.run, a.to).map(|(why, f, t)| (f, t, Took::Queued(what, why))));
         if let Some(st) = r.run.started_at {
             spans.push((st, r.run.ended_at.unwrap_or(a.to), Took::Ran(what)));
         }
@@ -313,4 +315,187 @@ fn split(a: &Attempt, into: [&mut Split; 2]) {
         mine.add(took, w[1] - w[0]);
         all.add(took, w[1] - w[0]);
     }
+}
+
+/// An attempt's steps: each has its start and end, in ms; one still open, none.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Steps {
+    /// Each heavy command it ran (`worker gate`, `worker exclusive`, a hold).
+    heavy: Vec<Run>,
+    /// Each `done`, from the ask to how it ended.
+    landings: Vec<LandingStep>,
+    /// Each wait it declared (`worker waiting`), until when it declared it.
+    waits: Vec<Span>,
+    /// Each time it was parked: behind what its issue waits for, or on its engine's limit.
+    parks: Vec<Span>,
+    /// Each message passed to its session: who from, when given, and when it reached it.
+    messages: Vec<Told>,
+}
+
+/// One heavy command as its row keeps it, with its wait and its run apart.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Run {
+    #[serde(flatten)]
+    run: RunRow,
+    queued_ms: i64,
+    ran_ms: Option<i64>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    held: BTreeMap<Held, i64>,
+}
+
+impl Run {
+    fn of(r: &RunRow, now: i64) -> Run {
+        let granted_or = r.started_at.or(r.ended_at).unwrap_or(now);
+        let ran_ms = r.started_at.map(|s| (r.ended_at.unwrap_or(now) - s).max(0));
+        let mut held = BTreeMap::new();
+        for (kind, from, to) in waits(r, now) {
+            if let Some(k) = kind {
+                *held.entry(k).or_default() += to - from;
+            }
+        }
+        Run { run: r.clone(), queued_ms: (granted_or - r.asked_at).max(0), ran_ms, held }
+    }
+}
+
+/// `r`'s wait in spans, each with the kind of reason that held it.
+fn waits(r: &RunRow, now: i64) -> impl Iterator<Item = (Option<Held>, i64, i64)> + '_ {
+    let granted_or = r.started_at.or(r.ended_at).unwrap_or(now);
+    let first = r.held_from.first().map_or(granted_or, |h| h.at.min(granted_or));
+    let ends = r.held_from.iter().skip(1).map(|h| h.at).chain([granted_or]);
+    let kept = r.held_from.iter().zip(ends).map(|(h, to)| (Some(h.kind), h.at, to.max(h.at)));
+    [(None, r.asked_at, first)].into_iter().chain(kept)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+struct LandingStep {
+    asked_at: i64,
+    checked: Vec<Checked>,
+    gates: Vec<Run>,
+    ended_at: Option<i64>,
+    outcome: Option<String>,
+    commit: Option<String>,
+    red: Option<Red>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Checked {
+    at: i64,
+    tip: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Red {
+    kind: Option<RedKind>,
+    files: Vec<String>,
+    tip: Option<String>,
+    moved: bool,
+    told: Option<Told>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Span {
+    why: String,
+    at: i64,
+    until: Option<i64>,
+    ended_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Told {
+    n: u64,
+    from: Sender,
+    at: i64,
+    delivery: Option<&'static str>,
+    reached_at: Option<i64>,
+}
+
+/// The steps of an attempt from `events`, `runs`, and `outbox`; `now` ends nothing.
+pub fn steps(events: &[(i64, WorkerEvent)], runs: &[RunRow], outbox: &[(i64, OutboxEvent)], now: i64) -> Steps {
+    let shown =
+        |lands: bool| runs.iter().filter(move |r| r.lands == lands && (r.started_at.is_some() || r.ended_at.is_none()));
+    let mut s =
+        Steps { heavy: shown(false).map(|r| Run::of(r, now)).collect(), messages: told(outbox), ..Steps::default() };
+    let span = |why: String, at: i64, until: Option<i64>| Span { why, at, until, ended_at: None };
+    for (at, e) in events {
+        let at = *at;
+        if let Some(st) = e.standing() {
+            if let Some(l) = s.landings.last_mut().filter(|l| l.ended_at.is_none() && st.status != Status::Landing) {
+                l.ended_at = Some(at);
+                l.outcome = Some(word(st.status, e));
+            }
+            close(&mut s.waits, at);
+        }
+        let landing = s.landings.last_mut();
+        match e {
+            WorkerEvent::LandingAsked { at } => {
+                s.landings.push(LandingStep { asked_at: *at, ..LandingStep::default() })
+            }
+            WorkerEvent::MergeChecked { tip } => {
+                landing.into_iter().for_each(|l| l.checked.push(Checked { at, tip: tip.clone() }))
+            }
+            WorkerEvent::LandingRed { at: red_at, tip, moved, kind, files, .. } => {
+                let told = s.messages.iter().find(|m| m.from == Sender::Factorium && m.at >= *red_at).cloned();
+                if let Some(l) = landing {
+                    l.red = Some(Red { kind: *kind, files: files.clone(), tip: tip.clone(), moved: *moved, told });
+                }
+            }
+            WorkerEvent::WorkerLanded { commit, .. } => {
+                landing.into_iter().for_each(|l| l.commit = Some(commit.clone()))
+            }
+            WorkerEvent::WaitDeclared(d) => s.waits.push(span(d.why.clone(), d.at, Some(d.until))),
+            WorkerEvent::WaitEnded => close(&mut s.waits, at),
+            WorkerEvent::WorkerParked => s.parks.push(span("(no reason given)".into(), at, None)),
+            WorkerEvent::ParkedBehind { why } => s.parks.push(span(why.clone(), at, None)),
+            WorkerEvent::WorkerLimited(l) => {
+                s.parks.push(span(format!("its engine is at its limit: {}", l.said), l.at, Some(l.until)))
+            }
+            _ => {}
+        }
+        if matches!(
+            e,
+            WorkerEvent::WorkerUnparked
+                | WorkerEvent::WorkerResumed { .. }
+                | WorkerEvent::WorkerLanded { .. }
+                | WorkerEvent::WorkerEnded { .. }
+        ) {
+            close(&mut s.parks, at);
+        }
+    }
+    for l in &mut s.landings {
+        let within = |r: &&RunRow| r.asked_at >= l.asked_at && l.ended_at.is_none_or(|e| r.asked_at <= e);
+        l.gates = shown(true).filter(within).map(|r| Run::of(r, now)).collect();
+    }
+    s
+}
+
+fn close(spans: &mut [Span], at: i64) {
+    spans.iter_mut().filter(|s| s.ended_at.is_none()).for_each(|s| s.ended_at = Some(at));
+}
+
+fn word(status: Status, e: &WorkerEvent) -> String {
+    match e {
+        WorkerEvent::LandingRed { .. } => "red".into(),
+        WorkerEvent::WorkerLanded { .. } => "landed".into(),
+        _ => crate::named(status),
+    }
+}
+
+fn told(outbox: &[(i64, OutboxEvent)]) -> Vec<Told> {
+    let mut all: Vec<Told> = Vec::new();
+    for (at, e) in outbox {
+        match e {
+            OutboxEvent::Given(Message { n, from, at: given, .. }) => {
+                all.push(Told { n: *n, from: from.clone(), at: *given, delivery: None, reached_at: None })
+            }
+            OutboxEvent::Tried { n, outcome } => {
+                if let Some(m) = all.iter_mut().find(|m| m.n == *n) {
+                    m.delivery = Some(outcome.word());
+                    if outcome.arrived() && m.reached_at.is_none() {
+                        m.reached_at = Some(*at);
+                    }
+                }
+            }
+        }
+    }
+    all
 }
