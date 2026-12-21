@@ -1,0 +1,45 @@
+{
+  "tree": "d015a696e3deb374c385cf327ca9ebd172e96a99+f88a88382eb17d5d",
+  "picker": "codex:01a299cc-dd73-7290-9304-6c24298ef566:default",
+  "author": "claude-code:766ed420-442d-5de9-b032-bb6e05c30eb9:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/declared.rs:212:5: replace record_id -> factum_core::Uuid with Default::default()",
+        "why": "A single gate stream could pass isolated tests while leaking a green result across trees, checkouts or gate kinds.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate_needs.rs:212:5: replace said -> String with String::new()",
+        "why": "Probe and repair tests may verify state transitions without checking that failure diagnostics retain the exit status and output.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/owner_chat.rs:416:5: replace unread -> Option<String> with None",
+        "why": "Suppressing unread messages could escape tests that exercise only already-read sessions.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/owner_chat.rs:433:5: replace asked -> String with String::new()",
+        "why": "Tests may verify that a question is reported without checking that its original wording survives.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/feishu.rs:222:9: replace Feishu<'_>::since -> Result<Vec<Message>, String> with Ok(vec![])",
+        "why": "The removed quoted-reply scenario exercised message retrieval, and remaining live-listener tests may miss a broken catch-up path after a refused reply.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/feishu_answers.rs:373: a_quoted_reply_applied_whose_reply_feishu_refuses_stands_and_is_not_applied_again"
+    ]
+  },
+  "added_lines": 472
+}
