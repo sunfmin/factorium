@@ -2380,6 +2380,15 @@
       "function": "Work::what (closure)",
       "hash": "b07fac22abd05cff",
       "reason": "Each line is the literal name of one kind of work beside the ticks (typing, an upgrade, a global rolesmith sync, a repair, sending, a missed delivery), which doctor shows for what holds a swap. That path is asserted with the landing gate and the promotion; a test of these would restate the literals, deciding nothing."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/needs.rs",
+      "start": 95,
+      "end": 96,
+      "function": "App::roles_checked (closure)",
+      "hash": "baf15de697c84f46",
+      "reason": "The role check runs in a blocking task. A check that finds a lack, or fails to install, is an ordinary result, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still count as a lack, or a worker would start on a role never found ready."
     }
   ],
   "kept_mutants": [
