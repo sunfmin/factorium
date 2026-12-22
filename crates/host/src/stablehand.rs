@@ -78,8 +78,6 @@ pub struct Credential {
 #[derive(serde::Serialize)]
 pub struct Book {
     pub name: String,
-    pub engine: String,
-    pub off: bool,
     /// Whether its newest reading can be judged by: stablehand's own `reading`, `old` past a day,
     /// `none` for one never read.
     pub fresh: bool,
@@ -213,17 +211,18 @@ impl Stablehand<'_> {
     /// walks (`stablehand order show`) or in `pinned`.
     pub fn pickable(&self, pinned: &[String]) -> Result<Vec<Book>, Failed> {
         let order = self.call(&["order", "show"])?["order"].take();
-        let walked = |e: &str| order.as_array().into_iter().flatten().any(|s| s["engine"] == e);
+        let starts = |engine: &Value| {
+            order.as_array().into_iter().flatten().any(|s| s["engine"] == *engine) || pinned.iter().any(|p| engine == p)
+        };
         let status = self.status()?;
-        let books = status.as_array().into_iter().flatten().map(|a| Book {
+        let on = status.as_array().into_iter().flatten().filter(|a| a["off"] != true && starts(&a["engine"]));
+        let books = on.map(|a| Book {
             name: text(a, "name").unwrap_or_default(),
-            engine: text(a, "engine").unwrap_or_default(),
-            off: a["off"] == true,
             fresh: a["reading"] == "fresh",
             age: text(a, "read_age"),
             failed: text(a, "failed"),
         });
-        Ok(books.filter(|b| !b.off && (walked(&b.engine) || pinned.contains(&b.engine))).collect())
+        Ok(books.collect())
     }
 
     /// Has it read `account` from its engine (`stablehand read`), at most once an hour, as it
