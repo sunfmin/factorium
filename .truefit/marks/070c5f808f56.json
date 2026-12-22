@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A line has moved when within `stall_bound` it had a landing, promotion, cut, job start or landing gate's end, green or red, or its own ask: one waiting behind landings that move is no stall.",
+  "source": "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:23"
+}

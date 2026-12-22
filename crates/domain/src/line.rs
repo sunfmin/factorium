@@ -910,15 +910,15 @@ impl Stalls<'_> {
         issue: &IssueRef,
         since: i64,
         line: Option<&Line>,
-        green: Option<i64>,
+        stack: Option<i64>,
     ) -> Option<Found> {
         let (q, now) = (self.queue, self.now);
         let stall = self.settings.ms(Time::StallBound);
         let IssueRef { checkout, number } = issue;
         let held = line.is_some_and(|l| l.held.is_some());
-        // Behind others on a line that moves (a landing, promotion, cut, job start or landing
-        // gate's green end, which the next tick lands) it waits its turn.
-        let moved = line.and_then(|l| l.moved).max(q.started(checkout)).max(green).unwrap_or(since).max(since);
+        // Behind others on a line that moves (a landing, promotion, cut, job start, or
+        // `stack`, its landing stack's last move, which the next tick acts on) it waits its turn.
+        let moved = line.and_then(|l| l.moved).max(q.started(checkout)).max(stack).unwrap_or(since).max(since);
         // Its gate waiting in the queue, whether the queue moves is the `queue:` finding's to say.
         if held || now - moved <= stall || q.asked(checkout, LineJob::Gate(Kind::Fast)) {
             return None;

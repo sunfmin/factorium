@@ -20,9 +20,9 @@ the watch on nothing.
 - A finding past a declared wait (`worker waiting`) names what the worker
   said.
 - So does a line that stopped: whatever it owes is done within its bound or is a finding — a heavy queue that starts nothing past `stall_bound`, a landing no fast gate of its checkout runs or waits for on a line that has not moved for `stall_bound`, the oldest unpromoted landing past `promotion_bound` with no promotion running, the oldest uncut promotion past `cut_bound` with no cut running.
-- A line has moved when a landing, promotion, cut or line job started on
-  its checkout in the last `stall_bound`, or its own ask did: one that waits
-  its turn behind landings that move is no stall.
+- A line has moved when within `stall_bound` it had a landing, promotion, cut,
+  job start or landing gate's end, green or red, or its own ask: one waiting
+  behind landings that move is no stall.
 - A landing whose fast gate waits in the heavy queue is no stall of its line:
   whether the queue moves is the queue's finding to say, its oldest entry past
   `hold_bound` and `stall_bound` among it. A gate waiting under replaced rules

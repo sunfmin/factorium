@@ -196,10 +196,10 @@ impl App {
             let issue = IssueRef::new(&w.checkout, w.number);
             let current = lines.get(&w.checkout);
             let line = current.map(|(line, _)| line);
-            let green = current.and_then(|(_, stack)| stack.green_at());
+            let moved = current.and_then(|(_, stack)| stack.moved);
             let lacks = lacks(&w.checkout);
             if lacks.is_empty() {
-                found.extend(stalls.landing(&w.worker.to_string(), &issue, w.state.since, line, green));
+                found.extend(stalls.landing(&w.worker.to_string(), &issue, w.state.since, line, moved));
             }
             if view.is_some() {
                 let same = asks.iter().filter(|(o, _)| o.checkout == w.checkout);
