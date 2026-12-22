@@ -263,7 +263,9 @@ impl Ticket {
                 self.here = Some(app.promotion_dir(c, &tip, &self.backend)?);
                 self.at(Phase::Listing, app.now());
                 let host = app.host.clone();
-                let at = self.here.as_ref().unwrap().dir.to_string_lossy().into_owned();
+                let dir = &self.here.as_ref().unwrap().dir;
+                app.work_dir_touched(dir);
+                let at = dir.to_string_lossy().into_owned();
                 let task = Task::blocking(move || Slimfit(host.programs()).promotion(&at, &target));
                 Ok(Stage::Listing { tip, base, task })
             }

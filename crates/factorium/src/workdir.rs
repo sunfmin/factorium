@@ -141,6 +141,14 @@ struct Leftover {
     holds: Result<Option<String>, String>,
 }
 
+/// A line move's work dir as it was made at `rev`, nothing run in it since: a move waiting its
+/// turn, which asks each tick, is answered with it as it is ([`App::work_dir`]).
+pub(crate) struct Untouched {
+    backend: String,
+    rev: String,
+    here: Git,
+}
+
 /// What makes and ends the work dirs, apart from the app: a job that makes its own beside the
 /// ticks (a landing's stacking) takes it to its thread. The app's own record of the work dirs a
 /// tick asks for is [`App::work_dir_used`]'s.
@@ -370,7 +378,8 @@ impl App {
         }
     }
 
-    /// The work dir of `c`'s job of `kind`, as [`Dirs::make`] makes it, used by this process. A
+    /// The work dir of `c`'s job of `kind`, as [`Dirs::make`] makes it, used by this process; the
+    /// one it made at `rev` as it is, unless something ran in it since ([`App::work_dir_touched`]). A
     /// tick's work dirs share one listing of the backend's worktrees, read at the first it asks
     /// for; one asked for by hand lists them itself.
     pub(crate) fn work_dir(
@@ -382,16 +391,31 @@ impl App {
         about: &str,
         rev: &str,
     ) -> Answer<Git> {
-        let dirs = self.dirs(backend);
-        let ticks = dirs.ticks;
-        let mut listed = if ticks { self.memory.lock().unwrap().worktrees.take() } else { None };
-        let made = dirs.make(&mut listed, c, kind, 0, (label, about), rev);
-        if ticks {
-            self.memory.lock().unwrap().worktrees = listed;
-        }
-        let here = made?;
+        let (name, _) = named(kind, label, about);
+        let kept = self.memory.lock().unwrap().untouched.remove(&name);
+        let here = match kept.filter(|u| u.backend == backend && u.rev == rev && u.here.dir.is_dir()) {
+            Some(u) => u.here,
+            None => {
+                let dirs = self.dirs(backend);
+                let ticks = dirs.ticks;
+                let mut listed = if ticks { self.memory.lock().unwrap().worktrees.take() } else { None };
+                let made = dirs.make(&mut listed, c, kind, 0, (label, about), rev);
+                if ticks {
+                    self.memory.lock().unwrap().worktrees = listed;
+                }
+                made?
+            }
+        };
         self.work_dir_used(&here.dir);
+        let untouched = Untouched { backend: backend.into(), rev: rev.into(), here: here.clone() };
+        self.memory.lock().unwrap().untouched.insert(name, untouched);
         Ok(here)
+    }
+
+    /// Something runs in the work dir `dir`, or changes it, and its job may ask for it again: it is
+    /// reset then.
+    pub(crate) fn work_dir_touched(&self, dir: &Path) {
+        self.memory.lock().unwrap().untouched.retain(|_, u| u.here.dir != dir);
     }
 
     /// The work dir `dir` this process made is used: by a tick's job, the sweep leaves it while a
@@ -437,6 +461,7 @@ impl App {
         dir: &Path,
         parts: Parts<'_>,
     ) -> Result<(), String> {
+        self.work_dir_touched(dir);
         {
             let mut m = self.memory.lock().unwrap();
             m.work_dirs.remove(dir);
@@ -727,7 +752,8 @@ fn keep_mtimes(here: &Git, cache: &Path) {
 }
 
 /// Gives each file tracked in the new work dir `here` whose content is as
-/// `cache` kept it the mtime it had then; every other file stays new.
+/// `cache` kept it the mtime it had then; every other file stays new. One that holds that mtime
+/// is left be: setting it moves the file's ctime, and git then reads the file again.
 fn restore_mtimes(here: &Git, cache: &Path) {
     let read = std::fs::read_to_string(cache.join(MTIMES)).ok();
     let Some(kept) = read.and_then(|t| serde_json::from_str::<BTreeMap<String, (String, u64)>>(&t).ok()) else {
@@ -737,7 +763,7 @@ fn restore_mtimes(here: &Git, cache: &Path) {
         let Some((_, ns)) = kept.get(&path).filter(|(was, _)| *was == id) else { continue };
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_nanos(*ns);
         let file = here.dir.join(&path);
-        if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+        if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.modified().ok() != Some(at)) {
             let _ = std::fs::File::open(&file).and_then(|f| f.set_modified(at));
         }
     }

@@ -422,6 +422,77 @@ async fn a_work_dir_made_and_ended_in_a_tick_leaves_the_one_a_later_job_takes_ag
     .await;
 }
 
+/// A cut waits for room over several ticks. The second of its checkout, so its files get back the
+/// mtimes the first left.
+#[tokio::test]
+async fn a_cut_waiting_its_turn_keeps_its_work_dir_as_made_until_its_base_moves() {
+    use std::os::unix::fs::MetadataExt;
+    let w = World::new();
+    let saw = w.dir.join("saw");
+    let toml = format!("[gate]\nfast = \"true\"\n\n[cut]\nsteps = [\"cat moved >> {0}; ls >> {0}\"]\n", saw.display());
+    declares(&w, &w.dir.join("long"), &toml).await;
+    one_done(&w).await;
+    w.ticks_to(&saw).await;
+    bounded("its record", async { while !w.tick().await.lines.iter().any(|l| l["cut"] == "web") {} }).await;
+    std::fs::remove_file(&saw).unwrap();
+    // #3 keeps working: the daemon promotes and cuts only once the bound passed.
+    w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
+    for title in ["b", "c"] {
+        w.app.issue_add("web", title, "body", false, &[]).await.unwrap();
+        w.tick().await;
+    }
+    w.worker_on("web", 3).await;
+    w.done(&w.worker_on("web", 2).await, "b", "x").await;
+    assert_eq!(w.until_landed().await.landed[0]["landed"], "web#2");
+    assert_eq!(w.run().promote("web").await.unwrap()["promoted"], "web");
+    let cut = || line_dirs(&w).into_iter().find(|(_, n, _)| n == "cut web v0.1.1").map(|(p, ..)| p);
+    let ctime = |at: &Path| {
+        let m = std::fs::metadata(at.join("a")).unwrap();
+        (m.ctime(), m.ctime_nsec())
+    };
+    w.while_busy(async {
+        w.advance(24 * 60 + 1);
+        bounded("its cut asked for", async {
+            while cut().is_none() {
+                w.tick().await;
+            }
+        })
+        .await;
+        let at = cut().unwrap();
+        let set = ctime(&at);
+        // What a checkout would put back, and a clean remove.
+        std::fs::write(at.join("README"), "changed").unwrap();
+        std::fs::write(at.join("stray"), "x").unwrap();
+        w.host.ran.lock().unwrap().clear();
+        for _ in 0..3 {
+            w.tick().await;
+        }
+        assert_eq!(cut().as_ref(), Some(&at));
+        assert_eq!(std::fs::read_to_string(at.join("README")).unwrap(), "changed", "no checkout while it waits");
+        assert!(at.join("stray").exists(), "no clean while it waits");
+
+        // Its base moves: the same dir, reset to it, what lay there gone.
+        w.land_by_hand("web", "moved", "to here\n");
+        bounded("its reset", async {
+            while !at.join("moved").exists() {
+                w.tick().await;
+            }
+        })
+        .await;
+        assert_eq!(cut().as_ref(), Some(&at));
+        assert!(!at.join("stray").exists(), "a clean tree");
+        assert_ne!(std::fs::read_to_string(at.join("README")).unwrap(), "changed", "a clean tree");
+        let ran = w.host.ran.lock().unwrap().clone();
+        assert!(!ran.iter().any(|r| r.contains("worktree create")), "made once: {ran:?}");
+        assert_eq!(ctime(&at), set, "a file that holds its kept mtime is not touched");
+    })
+    .await;
+    w.ticks_to(&saw).await;
+    bounded("its record", async { while !w.tick().await.lines.iter().any(|l| l["cut"] == "web") {} }).await;
+    let saw = std::fs::read_to_string(&saw).unwrap();
+    assert!(saw.starts_with("to here\n") && !saw.contains("stray"), "it runs at the new base: {saw}");
+}
+
 /// `web`, whose base ignores `.slimfit/out/`, one landing landed: where its work dir was.
 async fn landed_once(w: &World) -> PathBuf {
     let web = w.checkout("web").await;

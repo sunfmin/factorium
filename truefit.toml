@@ -2492,6 +2492,12 @@ why = "setting aside runs synchronously inside one tick under the daemon's lock 
 why_forever = true
 
 [[promise]]
+name = "waiting-move-keeps-its-work-dir"
+says = "A move waiting its turn keeps its work dir as made until its rev moves or something ran in it"
+source = "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:39"
+check = ["test a_cut_waiting_its_turn_keeps_its_work_dir_as_made_until_its_base_moves"]
+
+[[promise]]
 name = "unrun-fit"
 says = "factorium finds a fit its gate never runs by the fit's call."
 source = "docs/adr/0072-truefit-s-check-is-truefit-check-and-its-contract-still-runs.md:7"
