@@ -3,6 +3,7 @@
 
 use std::io::Read;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use factorium_host::{Host, Machine, Proc, procs};
 
@@ -53,7 +54,7 @@ fn listed(tag: &str, stdin: Stdio, close: impl FnOnce()) -> (Proc, Proc, Vec<Pro
         if found(&all).is_some() {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
         all = procs::list();
     }
     close();
@@ -99,10 +100,18 @@ fn a_stdin_whose_writer_is_gone_is_not_open() {
     let mut piped = Command::new("sleep").arg("60").stdin(Stdio::piped()).spawn().unwrap();
     let mut socket =
         Command::new("sleep").arg("60").stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs))).spawn().unwrap();
-    let open = |pid| procs::stdin_open(pid);
-    let before = (open(piped.id()), open(socket.id()));
-    drop((piped.stdin.take(), ours));
-    let after = (open(piped.id()), open(socket.id()));
+    let writer = piped.stdin.take().unwrap();
+    let open = || (procs::stdin_open(piped.id()), procs::stdin_open(socket.id()));
+    let before = open();
+    drop((writer, ours));
+    // Under load macOS can still report both peers open just after the writers close.
+    // Wait for both closures while the readers are still alive.
+    let at = Instant::now();
+    let mut after = open();
+    while after != (false, false) && at.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(20));
+        after = open();
+    }
     for child in [&mut piped, &mut socket] {
         assert!(machine.terminate(child.id()));
         assert!(!child.wait().unwrap().success(), "TERM ended it");
