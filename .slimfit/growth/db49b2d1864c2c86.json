@@ -1,0 +1,10 @@
+{
+  "tree": "70b16555f79a90347c7107150bc739a566438410+d1fba762150c532c",
+  "lines": 86,
+  "serves": "The daemon has stablehand read the engine accounts every hour, and doctor finds one whose reading is over a day old",
+  "considered": "Stablehand::call, status and Programs::run_session, reused; beside.rs's Task and kinds, reused; the retry of the global rolesmith sync, whose timing is of a failure and not of a period",
+  "reviewer": "codex:01a29b88-81bf-7e61-bb38-e0c4663665ab:default",
+  "author": "claude-code:3c717346-7741-53bd-a70f-d6ea848b8adb:opus",
+  "cut": "crates/factorium/src/accounts.rs: load Kits once in account_findings and pass its pins to unread_findings, removing the second state lookup and the pinned helper. crates/host/src/stablehand.rs: remove Book’s unused Serialize derive and return the three logged read fields as JSON directly, dropping Read and its conversion in accounts.rs. crates/factorium/examples/standin/readers.rs: access those JSON fields directly in the read projection.",
+  "answer": "All made: the kit is read once and its pins passed in, the helper is gone; Book has no Serialize; Read is gone, its fields answered as JSON, and the contract's reader takes them so. 104 lines became 86."
+}
