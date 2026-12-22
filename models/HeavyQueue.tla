@@ -658,6 +658,19 @@ OneRules == MaxRules > 1 \/ rules = 0
 WorkersYield ==
     \/ BoundLag > 0 \/ Urgent \/ Keep > 0 \/ Unqueues \/ MaxRules > 1
     \/ \A i \in Ids : q[i].yields => ask[i].worker # NoWorker
+\* With no urgent halt (and where `yields` is not read, as in WorkersYield),
+\* no hold ever holds "host", so an entry asking only for "host" is never
+\* covered by a hold and its worker is never read.
+HostWorker ==
+    \/ BoundLag > 0 \/ Urgent \/ Keep > 0 \/ Unqueues \/ MaxRules > 1
+    \/ \A i \in Ids : ask[i].res = {"host"} => ask[i].worker = NoWorker
+\* NoteRun only marks q[i].noted, which no step or property reads (heavy-ends
+\* covers NoteRun).
+Unnoted == \A i \in Ids : ~q[i].noted
+\* Entries arrive in id order: renaming ids leaves every step and property
+\* unchanged except `by_id` (which heavy-starts checks without this).
+InIdOrder ==
+    \A i, j \in Ids : i < j /\ waiter[j].phase # "none" => waiter[i].phase # "none"
 
 -----------------------------------------------------------------------------
 (* The properties, in ADR 0010's words. An action property reads,          *)
