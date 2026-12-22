@@ -2669,6 +2669,14 @@
       "commits_90d": 42,
       "commits_total": 42,
       "reason": "The Kind trait every harness module implements, and the Harness enum that dispatches to it: the one seam a harness plugs in at, with no default so a harness that leaves an item out does not compile. Its churn is harnesses and their screens being added, each its own module."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/answers.rs",
+      "prod_lines": 381,
+      "commits_90d": 27,
+      "commits_total": 27,
+      "reason": "The tick and between-tick pass use hear and a cheap any_heard probe. Supervision, missed-message listing, deduplication, card checks and applying commands stay together. The probe avoids an idle store read, and only the tick restarts listeners. Scenarios exercise both through daemon behavior."
     }
   ],
   "kept_spans": [
