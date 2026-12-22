@@ -2249,6 +2249,36 @@
       "test": "factorium::scenarios_owner::cuts_held::a_goal_stuck_only_on_cuts_held_for_a_person_opens_no_round_and_the_owner_is_told",
       "hash": "ae8e7b0384ab35e3",
       "reason": "The goal needs web#3 blocked on the failed cut before the hold, a configured owner, a later cycle and a release by readying web#2. The other scenario needs web#3 free to land and promote during the hold, then closes web#2. It cannot check quiet rounds, a single owner card or a return to actionable goal rounds on that setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_listing_succeeds",
+      "hash": "b09e4d707862868c",
+      "reason": "After the same first refusal, this keeps tracking enabled to check one listing, a persistent diagnostic across restart, a combined range on the second miss and clearance on success. The other removes mutants_target on that second promotion to clear the finding without a success."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_waits_its_turn",
+      "hash": "2882dffc670bc1c3",
+      "reason": "The queue scenario expects no findings after promotion. A refused listing must leave one finding and exactly one invocation across repeated busy ticks and the eventual promotion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_of_an_old_tip_cannot_file_for_the_new_one",
+      "hash": "1080fe752188692f",
+      "reason": "The old tip must be listed before an external push, the new one listed again and promoted without filing. The checkout without mutants_target must make zero listings and later start an ordinary worker."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_mutants_issue_stays_open_when_origins_base_moved_past_its_range_with_no_record",
+      "hash": "fa80957ecef24b7d",
+      "reason": "An external push advances origin without a record while a worker is live. Fetch must neither close its issue nor stop it. The bound and admission cases advance the base locally after a timeout or without a worker, bypassing that reconciliation."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_tick_goes_on_while_the_mutants_listing_runs",
+      "hash": "dc27211cd685d17a",
+      "reason": "This drives individual ticks to completion while a listing is held and checks no early filing or duplicate listing. The other drives the fixture's waiting tick and requires zero intervening ticks. Running a tick during that wait would invalidate the observation."
     }
   ],
   "kept_files": [
