@@ -1,0 +1,45 @@
+{
+  "tree": "c019456df6b2f3c4a8837c7b2cb03bd7cb0d9b69+d1fba762150c532c",
+  "picker": "agy:9a6d412c-5bd4-4971-aba3-9b732d8038ef:default",
+  "author": "codex:1f26525f-9ff9-578a-b5d4-9342b05ec630:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/domain/src/idle.rs:28:5: replace queued -> Option<&'a crate::heavy::Entry> with None",
+        "why": "Tests checking that a checkout's own queued entry does not block it still pass if queued always returns None; only a test asserting another idle entry blocks a second idle run kills it, and an idle queue refusal test was removed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/idle.rs:308:35: delete ! in App::idle_ready",
+        "why": "Flips a boolean guard on a changed line in App::idle_ready, which will survive if tests do not exercise both sides of that readiness condition.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:255:9: replace Dirs::end -> Result<(), String> with Ok(())",
+        "why": "Dirs::end cleans up work dirs on background failure paths whose Result is discarded (such as merge_onto), so skipping cleanup survives unless tests assert disk cleanup after a failed merge or prepare.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:43:5: replace stacked -> Value with Default::default()",
+        "why": "stacked formats the diagnostic JSON detail where the new unasked-gate message was added, so returning Null survives unless tests assert the contents of that finding payload.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:454:9: replace App::stack_pushing_from -> Option<String> with None",
+        "why": "Drives the new owned-stack guard in advance_stack that keeps waiting gates asked while a push is in flight, surviving if tests do not tick mid-push or if falling through to stack_pass masks the missing ownership check.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/idle.rs:316: idle_work_refused_its_start_leaves_the_queue_as_it_found_it"
+    ]
+  },
+  "added_lines": 169
+}

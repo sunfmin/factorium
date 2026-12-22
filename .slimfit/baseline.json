@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30172,
-      "test_lines": 34752,
-      "tests": 1071,
+      "prod_lines": 30248,
+      "test_lines": 34976,
+      "tests": 1077,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19019,
+      "covered_lines": 19083,
       "uncovered_lines": 107
     }
   },
@@ -362,12 +362,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::idle_work_runs_in_a_work_dir_named_for_its_checkout_removed_once_it_ends",
-      "hash": "7002b5004aaa0af1",
-      "reason": "No assertion maps: idle's red-again test asserts a red run runs again after a promotion; this asserts idle work's dir is named for its checkout and removed when it ends."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::idle::a_landed_task_is_held_back_until_its_landing_is_in_the_tip_read",
       "hash": "4ca3bbd6faa54c89",
       "reason": "No assertion maps: line's promotion test asserts which gates run; this asserts a task whose issue landed on proving is held back until a run reads a tip holding it, then filed again if still listed."
@@ -593,24 +587,6 @@
       "test": "factorium::scenarios::work_dirs::a_slot_s_previous_cache_goes_to_the_trash_and_the_work_dir_s_takes_its_place",
       "hash": "44737779861b7f79",
       "reason": "At a landing's end the slot's previous cache is renamed whole into the trash, the work dir's target takes the slot, and the sweep later deletes the old copy; the queue test has no cache slot"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start",
-      "hash": "77c950decf011411",
-      "reason": "With two checkouts, one's idle work dir failing lets the other's idle work start in the same tick; the idle test has one checkout, so cannot show another is left free"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_go_on",
-      "hash": "b3c59d066de8aadb",
-      "reason": "A landing's work dir, its removal held, frees its path at once, waits as the only trash entry and is deleted and forgotten once released; holding the worker's worktree removal too would change the trash count it asserts"
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::work_dirs::a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_which_go_on",
-      "hash": "9977c5641f289f06",
-      "reason": "A landed worker's worktree, its removal held, frees its path while ticks go on, and once released its branch and git worktree registration are gone; the answers test only re-lands after a daemon restart"
     },
     {
       "suite": "rust",
@@ -1259,12 +1235,6 @@
       "test": "factorium::scenarios_owner::across::an_issue_blocked_by_another_checkouts_starts_once_that_one_lands",
       "hash": "fd2ba61a5362ae26",
       "reason": "Checks cross-checkout blocker and own-checkout worker_file follow-up (waiting for worker's issue vs independent starting immediately) starting when web#1 lands; daemon only checks fetch/slow-move logging."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios_worker::terminals::line_idle_and_program_jobs_run_through_the_backend_while_worker_commands_stay_local",
-      "hash": "5a33db18deec6396",
-      "reason": "Gates, cut, idle work and heavy program runs go through the backend's terminal run with title, group, timeout, env and nice, idle work follows a backend switch, and worker exclusive and gate stay local; the priority test checks only nice levels, under a conflicting toml"
     },
     {
       "suite": "rust",
@@ -2664,24 +2634,6 @@
   "kept_spans": [
     {
       "suite": "rust",
-      "file": "crates/factorium/src/heavy.rs",
-      "start": 498,
-      "end": 499,
-      "function": "App::beside (closure)",
-      "hash": "79efaeb5888ad464",
-      "reason": "App::beside puts back the picked jobs it has not looked at when ready() fails, which only a store read or write failing does (the heavy queue's state, a run noted); no tick or command can make the store fail in a test without a full scenario, and the lines only keep those jobs from being lost."
-    },
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/heavy.rs",
-      "start": 508,
-      "end": 509,
-      "function": "App::beside (closure)",
-      "hash": "79efaeb5888ad464",
-      "reason": "App::beside puts back the picked jobs left when collect_turn() fails, which only a store write ending the entry, or the steps' thread panicking, does; no tick or command can force either in a fast test, and the lines only keep those jobs from being lost."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/line/fetch.rs",
       "start": 79,
       "end": 82,
@@ -2715,15 +2667,6 @@
       "function": "main",
       "hash": "d726f5a0e887415a",
       "reason": "cli::manual() is a compiled-in static manual verified by agent_help::check in the test suite; cli::manual().clap() cannot fail in a valid binary, and these lines only print a structured JSON refusal at the process edge."
-    },
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/workdir.rs",
-      "start": 549,
-      "end": 550,
-      "function": "App::work_dir_findings (closure)",
-      "hash": "05e103aa9ec11178",
-      "reason": "Doctor can skip an ignored leftover or report an unreadable one only after leftovers lists real Git worktrees and checks the directory against Git ignore rules. The app interface always spawns Git before either result can be observed."
     },
     {
       "suite": "rust",
@@ -2761,7 +2704,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 288,
-      "test_seconds": 803.761
+      "test_seconds": 832.813
     }
   }
 }
