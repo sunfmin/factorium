@@ -34,6 +34,24 @@ async fn held(w: &World) -> String {
     main
 }
 
+/// How many listings of a range's mutants slimfit was asked for.
+fn listed(w: &World) -> usize {
+    w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count()
+}
+
+/// Ticks until one starts a listing, and until that ended, no tick having collected it. Not the
+/// tick that tells a landing: it releases the worker's worktree beside it, git can refuse the
+/// promotion's while the last one's record goes, and then a later tick lists.
+async fn until_listed(w: &World) {
+    bounded("a listing", async {
+        while listed(w) == 0 {
+            w.tick_fetched().await;
+            w.app.held_ended().await;
+        }
+    })
+    .await;
+}
+
 /// The issue `web`#`n`, as `issue show` answers it.
 async fn shown(w: &World, n: u64) -> Value {
     w.app.issue_show("web", n).await.unwrap()
@@ -88,7 +106,6 @@ async fn a_promotion_files_its_mutants_issue_waits_for_its_landing_then_promotes
     let w = World::new();
     let main = held(&w).await;
     // slimfit's listing runs beside the ticks: asked once, by a tick before the one that files.
-    let listed = |w: &World| w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count();
     let (mut t, mut before) = (factorium::Tick::default(), 0);
     for _ in 0..10 {
         if t.lines.iter().any(|l| l["mutants"].is_string()) {
@@ -182,7 +199,6 @@ async fn a_tick_goes_on_while_the_mutants_listing_runs() {
     w.host.programs.slimfit.lock().unwrap().during = Some(Box::new(move || {
         let _ = ends.recv();
     }));
-    let listed = |w: &World| w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count();
     let quick = std::time::Duration::from_secs(20);
     let mut lines = Vec::new();
     for _ in 0..10 {
@@ -380,7 +396,6 @@ async fn a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_lis
     let w = World::new();
     let main = held(&w).await;
     w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), REFUSED.into());
-    let listed = |w: &World| w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count();
     let t = w.tick().await;
     assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
     let tip = w.remote_tip("web", "proving");
@@ -456,7 +471,6 @@ async fn a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_wait
     w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), REFUSED.into());
     w.done(&w.worker_on("web", 1).await, "slimfit.toml", HELD).await;
     assert_eq!(w.tick().await.landed[0]["landed"], "web#1");
-    let listed = |w: &World| w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count();
     let lines = w
         .while_busy(async {
             w.advance(31);
@@ -498,9 +512,7 @@ fn a_failed_listing_keeps_slimfits_fault_and_fix_else_the_end_of_its_output() {
 async fn a_listing_of_an_old_tip_cannot_file_for_the_new_one() {
     let w = World::new();
     let main = held(&w).await;
-    w.gated().await;
-    w.until_landed().await;
-    bounded("the old listing", w.app.held_ended()).await;
+    until_listed(&w).await;
     w.push_by_hand("web", "proving", "new", "new tip");
     let tip = w.remote_tip("web", "proving");
     w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&main, 0, &[]));
@@ -511,7 +523,7 @@ async fn a_listing_of_an_old_tip_cannot_file_for_the_new_one() {
     t.then(w.tick().await);
     assert!(t.lines.iter().any(|l| l["promoted"] == "web" && l["tip"] == tip), "{:?}", t.lines);
     assert!(w.app.issue_show("web", 2).await.is_err());
-    assert_eq!(w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count(), 2);
+    assert_eq!(listed(&w), 2);
 }
 
 /// `web`'s mutants issue #2 at work, its range `main..tip` (answered): another host's clone then
