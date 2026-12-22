@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use crate::doctor::Audience;
-use crate::session::{Opened, Role};
+use crate::session::{Opened, Role, Session};
 use crate::{Answer, App, Refusal};
 
 impl App {
@@ -28,7 +28,7 @@ impl App {
     /// long with none started: whatever keeps it from taking one (a screen
     /// read as at its limit, a turn that does not end), a fresh session
     /// takes it.
-    pub(crate) async fn ensure_watch(&self, before: &watch::Watch, settings: &Settings) -> Answer<Option<String>> {
+    async fn ensure_watch(&self, before: &watch::Watch, settings: &Settings) -> Answer<Option<String>> {
         if let Some(s) = self.watch_session(before) {
             let sight = self.see(&s, None);
             let now = self.now();
@@ -93,18 +93,12 @@ impl App {
         let before = self.state::<Watches>(watch_id()).await?;
         let terminal = self.ensure_watch(&before, settings).await?;
         let started = self.state::<Watches>(watch_id()).await?;
-        let session = match (&terminal, self.watch_session(&started)) {
-            (Some(_), Some(s)) => {
-                self.retry(&[&s]).await?;
-                self.watch_ready(&started).await?
-            }
-            _ => None,
-        };
+        let (running, session) = self.watch_status(&started, terminal.is_some()).await?;
         let ready = session.is_some();
-        let running = self.watch_running(&started, terminal.is_some());
         let (bound, again) = (settings.ms(Time::RoundBound), settings.ms(Time::RoundAgain));
         let rounds_max = settings.get(Setting::RoundsMax) as u32;
-        self.submit::<LookNow>(Look { found: found.clone(), bound, again, rounds_max, ready, running }).await?;
+        let findings = found.len();
+        self.submit::<LookNow>(Look { found, bound, again, rounds_max, ready, running }).await?;
         let after = self.state::<Watches>(watch_id()).await?;
         // The running round, passed once to each watch session, when it can take it.
         if let (Some(r), Some(s)) = (&after.round, &session)
@@ -136,25 +130,32 @@ impl App {
         // The look read the store through: no outage, and where the watch is reached without it.
         self.keep_reach(&after);
         Ok(Some(
-            json!({ "findings": found.len(), "episodes": after.episodes.len(), "round": after.round, "watch": terminal }),
+            json!({ "findings": findings, "episodes": after.episodes.len(), "round": after.round, "watch": terminal }),
         ))
     }
 
-    /// Whether the watch's session `w` runs: its harness up in its terminal.
+    /// After retrying held messages, read the watch once for this look. Answer whether
+    /// it runs and, only if handed its brief and idle, the session that can take a round.
     /// `opened`: a session was found or started for it this look.
-    fn watch_running(&self, w: &watch::Watch, opened: bool) -> Running {
-        match self.watch_session(w).filter(|_| opened).map(|s| self.see(&s, None)) {
-            // No session, and one ran before: the kit could start none.
-            None if w.terminal.is_none() && !w.opened.is_empty() => {
+    async fn watch_status(&self, w: &Watch, opened: bool) -> Answer<(Running, Option<Session>)> {
+        let Some(s) = self.watch_session(w).filter(|_| opened) else {
+            let running = if w.terminal.is_none() && !w.opened.is_empty() {
                 Running::No("no session of it runs: the kit has no harness free to start one".into())
-            }
-            // The backend gave no answer, or none ever ran: no watch that stopped.
-            None | Some(None) => Running::Unknown,
-            Some(Some(Sight::Gone)) => Running::No("its session's terminal is gone".into()),
-            Some(Some(Sight::Down(why))) => Running::No(format!("its harness is not up in its terminal: {why}")),
-            Some(Some(Sight::Stopped(said))) => Running::No(format!("its harness stopped: {said}")),
-            Some(Some(_)) => Running::Yes,
-        }
+            } else {
+                Running::Unknown
+            };
+            return Ok((running, None));
+        };
+        let handed = self.retry_held(&s).await?;
+        let running = match self.see(&s, None) {
+            None => Running::Unknown,
+            Some(Sight::Gone) => Running::No("its session's terminal is gone".into()),
+            Some(Sight::Down(why)) => Running::No(format!("its harness is not up in its terminal: {why}")),
+            Some(Sight::Stopped(said)) => Running::No(format!("its harness stopped: {said}")),
+            Some(Sight::Closed(Some(_))) if handed => return Ok((Running::Yes, Some(s))),
+            Some(_) => Running::Yes,
+        };
+        Ok((running, None))
     }
 
     /// `factorium watch next`: the round running now and every open episode.
