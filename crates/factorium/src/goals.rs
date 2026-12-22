@@ -10,7 +10,7 @@ use factorium_domain::goal::{
 };
 use factorium_domain::heavy::{Heavy, Queue, queue_id};
 use factorium_domain::issue::{Filed, Issue, IssueRef, Issues, Status};
-use factorium_domain::line::{self, Landing, Line, LineEvent, Lines};
+use factorium_domain::line::{self, Landing, Line, LineEvent, Lines, NoCut};
 use factorium_domain::notice::{Key, Notice, Notices};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::worker::{Status as WorkerStatus, Waiting, Workers};
@@ -34,7 +34,7 @@ pub enum Share {
 struct Cutting {
     line: Line,
     cuts: bool,
-    never: Option<String>,
+    never: Option<NoCut>,
 }
 
 impl App {
@@ -214,7 +214,7 @@ impl App {
         let (cuts, never) = match declared {
             Ok(d) => (d.cut.is_some(), line.no_cut(s.ms(Time::CutRetry))),
             Err(e) if e.of_store() => return Err(e),
-            Err(e) => (true, Some(format!("cannot verify the cut of {checkout}: {e}"))),
+            Err(e) => (true, Some(NoCut::Stopped(format!("cannot verify the cut of {checkout}: {e}")))),
         };
         Ok(Cutting { line, cuts, never })
     }

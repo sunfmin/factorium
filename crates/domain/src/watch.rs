@@ -19,6 +19,7 @@ pub fn watch_id() -> factum_core::Uuid {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Episode {
+    /// Its finding's words when it opened, or at the last look a round of it started or ran.
     pub what: String,
     pub fix: String,
     pub opened_at: i64,
@@ -228,6 +229,13 @@ pub enum WatchEvent {
     EpisodeClosed {
         key: String,
     },
+    /// The finding of the episode whose round starts or runs says something
+    /// else than when it was last kept.
+    EpisodeSaid {
+        key: String,
+        what: String,
+        fix: String,
+    },
     /// An open episode's finding turned quiet, or loud ([`Found::quiet`]).
     EpisodeQuiet {
         key: String,
@@ -319,6 +327,11 @@ impl Aggregate for Watches {
                 }
             }
             WatchEvent::EpisodeClosed { key } => _ = s.episodes.remove(&key),
+            WatchEvent::EpisodeSaid { key, what, fix } => {
+                if let Some(e) = s.episodes.get_mut(&key) {
+                    (e.what, e.fix) = (what, fix);
+                }
+            }
             WatchEvent::EpisodeQuiet { key, quiet } => {
                 if let Some(e) = s.episodes.get_mut(&key) {
                     e.quiet = quiet;
@@ -445,7 +458,8 @@ pub struct Look {
 // past its bound ends; and, with none running, the oldest episode due a
 // round starts one, once the watch's session can take it: one never
 // rounded first, then one still standing `again` after its round ended.
-// A quiet one starts none.
+// A quiet one starts none. The episode whose round starts or runs says its
+// finding as it is now.
 command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
     let mut ev = vec![WatchEvent::Looked { at: now.0 }];
     match (&p.running, &s.down) {
@@ -476,16 +490,25 @@ command!(LookNow, "watch.look", Watches, Look, |_p| watch_id(), |s, p, now| {
     if let Some(r) = timed_out {
         ev.push(WatchEvent::RoundEnded { n: r.n, why: "past its bound".into() });
     }
-    if (s.round.is_none() || timed_out.is_some()) && p.ready {
+    let mut rounded = s.round.as_ref().filter(|_| timed_out.is_none()).map(|r| r.episode.clone());
+    if rounded.is_none() && p.ready {
         let ended = timed_out.map(|r| &r.episode);
         let next = (s.episodes.iter())
             .filter(|(k, e)| e.due(now.0, p.again, p.rounds_max) && !gone.contains(k) && ended != Some(*k))
             .min_by_key(|(_, e)| (e.round.is_some(), e.ended.as_ref().map_or(e.opened_at, |d| d.at)))
             .map(|(k, _)| k.clone())
             .or_else(|| p.found.iter().find(|f| !f.quiet && !s.episodes.contains_key(&f.key)).map(|f| f.key.clone()));
-        if let Some(episode) = next {
-            ev.push(WatchEvent::RoundStarted { n: s.rounds + 1, episode, at: now.0 });
+        if let Some(episode) = &next {
+            ev.push(WatchEvent::RoundStarted { n: s.rounds + 1, episode: episode.clone(), at: now.0 });
         }
+        rounded = next;
+    }
+    // Kept for the round's episode alone: many a finding counts minutes, and says another at each look.
+    if let Some(key) = rounded
+        && let (Some(e), Some(f)) = (s.episodes.get(&key), p.found.iter().find(|f| f.key == key))
+        && (&e.what, &e.fix) != (&f.what, &f.fix)
+    {
+        ev.push(WatchEvent::EpisodeSaid { key, what: f.what.clone(), fix: f.fix.clone() });
     }
     Ok(ev)
 });

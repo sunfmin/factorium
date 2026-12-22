@@ -92,6 +92,15 @@ impl CutsHeld {
     }
 }
 
+/// Why what a checkout landed gets in no cut as things are ([`Line::no_cut`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoCut {
+    /// Its cuts are held for an issue that waits for a person, who alone can clear it.
+    Held(CutsHeld),
+    /// Anything else, in words.
+    Stopped(String),
+}
+
 /// A cut made: its version, and the commit it tagged.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Made {
@@ -470,11 +479,13 @@ impl Line {
     /// Why what landed gets in no cut as things are, if so: its cuts are held for an issue, its
     /// slow gate is red on the proving tip, or its cut failed and is not tried again (`cut_retry`,
     /// ms, after a step failed).
-    pub fn no_cut(&self, cut_retry: i64) -> Option<String> {
-        let held = self.cuts_held.as_ref().map(CutsHeld::said);
+    pub fn no_cut(&self, cut_retry: i64) -> Option<NoCut> {
+        if let Some(held) = &self.cuts_held {
+            return Some(NoCut::Held(held.clone()));
+        }
         let red = self.red.as_ref().map(|(tip, _)| format!("its slow gate is red on proving tip {tip}"));
         let failed = self.cut_failed.as_ref().filter(|f| f.retry_at(cut_retry).is_none());
-        held.or(red).or_else(|| failed.map(|f| format!("cutting {} failed", f.version)))
+        red.or_else(|| failed.map(|f| format!("cutting {} failed", f.version))).map(NoCut::Stopped)
     }
 
     /// What the line owes of `mv` at `now`: a promotion of its oldest

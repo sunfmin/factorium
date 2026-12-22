@@ -10,6 +10,7 @@ use factum_core::{Aggregate, Rejection, Uuid};
 use serde::{Deserialize, Serialize};
 
 use crate::issue::{Across, IssueRef};
+use crate::line::{CutsHeld, NoCut};
 use crate::settings::{Setting, Settings, Time};
 use crate::watch::{Found, Watch};
 use crate::when::minutes;
@@ -275,7 +276,7 @@ pub enum Stand {
     /// recorded yet, so how long it has taken is unknown.
     UnderWay { since: Option<i64>, at: At },
     /// Landed, and its checkout cuts: in no installed cut yet, since it landed.
-    Uncut { since: i64, never: Option<String> },
+    Uncut { since: i64, never: Option<NoCut> },
     /// Closed, with its reason. `finished`: its work done, landed (and
     /// installed, where its checkout cuts) or changing no code.
     Closed { finished: bool, reason: String },
@@ -373,8 +374,30 @@ pub enum Cause {
     Circled { on: IssueRef, through: IssueRef },
     /// It waits for a cut of the checkout, or is in none, and none is made as things are.
     Uncut { checkout: String, why: String },
+    /// As `Uncut`, the checkout's cuts being held for an issue that waits for a person.
+    CutHeld {
+        checkout: String,
+        #[serde(flatten)]
+        held: CutsHeld,
+    },
     /// It is under way longer than any of its checkout's recent landings took.
     Long { ms: i64, longest: i64, landings: usize },
+}
+
+impl Cause {
+    /// `checkout` makes no cut as things are, for `never`.
+    fn no_cut(checkout: &str, never: &NoCut) -> Cause {
+        let checkout = checkout.to_string();
+        match never.clone() {
+            NoCut::Held(held) => Cause::CutHeld { checkout, held },
+            NoCut::Stopped(why) => Cause::Uncut { checkout, why },
+        }
+    }
+
+    /// Whether only a person can clear it, by the issue that asks them.
+    fn asks_a_person(&self) -> bool {
+        matches!(self, Cause::Person { .. } | Cause::CutHeld { .. })
+    }
 }
 
 impl std::fmt::Display for Cause {
@@ -390,6 +413,7 @@ impl std::fmt::Display for Cause {
                 write!(f, "it waits for {on}, which is in a circle of waits through {through}")
             }
             Cause::Uncut { checkout, why } => write!(f, "{checkout} makes no cut as things are: {why}"),
+            Cause::CutHeld { checkout, held } => write!(f, "{checkout} makes no cut as things are: {}", held.said()),
             Cause::Long { ms, longest, landings } => write!(
                 f,
                 "under way {} min, longer than any of its checkout's last {landings} landings took ({} min at most)",
@@ -559,9 +583,7 @@ impl Facts {
             }
             let cause = match &s.stand {
                 Stand::Closed { finished: false, reason } => Some(Cause::Unlanded { on, reason: reason.clone() }),
-                Stand::Uncut { never: Some(why), .. } if a.cut => {
-                    Some(Cause::Uncut { checkout: a.checkout.clone(), why: why.clone() })
-                }
+                Stand::Uncut { never: Some(never), .. } if a.cut => Some(Cause::no_cut(&a.checkout, never)),
                 Stand::Closed { .. } | Stand::Uncut { .. } => None,
                 Stand::Waits => {
                     let child = self.delay(&on, known);
@@ -592,9 +614,7 @@ impl Facts {
     /// Why `issue` does not move as things are, if it does not.
     fn stuck(&self, issue: &IssueRef, s: &Seen) -> Option<Cause> {
         match &s.stand {
-            Stand::Uncut { never: Some(why), .. } => {
-                Some(Cause::Uncut { checkout: issue.checkout.clone(), why: why.clone() })
-            }
+            Stand::Uncut { never: Some(never), .. } => Some(Cause::no_cut(&issue.checkout, never)),
             Stand::UnderWay { since, .. } => {
                 let took = &self.paces.get(&issue.checkout)?.took;
                 let (ms, longest) = (self.now - (*since)?, *took.iter().max()?);
@@ -754,7 +774,7 @@ impl Standing {
                    <it> --undo`) if the issue can do without it, else file again what it needs; for one under way too \
                    long, read its worker's terminal and tell or restart it; for a cut, mend what its checkout's own \
                    finding names. Past your rounds the owner is told";
-        let quiet = self.stuck.iter().all(|s| matches!(s.cause, Cause::Person { .. }));
+        let quiet = self.stuck.iter().all(|s| s.cause.asks_a_person());
         Some(Found { quiet, ..Found::new(finding_key(self.goal), what, fix) })
     }
 }

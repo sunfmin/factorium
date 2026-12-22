@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use factorium::host::{Clock, Host, Proc};
-use factorium_domain::line::{self, Bounds, Due, Line, LineEvent, Look, Move, NotDue};
+use factorium_domain::line::{self, Bounds, Due, Line, LineEvent, Look, Move, NoCut, NotDue};
 
 use crate::fixture::{CLAUDE, NEEDS_NEWER, World, findings, id, proved, worker, worktree};
 
@@ -928,7 +928,7 @@ async fn a_red_promotion_clears_once_origins_base_reaches_the_red_proving_tip() 
         assert!(w.tick().await.lines.is_empty());
         let doctor = w.app.doctor().await.unwrap();
         assert!(findings(&doctor).iter().any(|f| f["key"] == key), "{doctor}");
-        assert!(line_state(&w, "web").no_cut(0).is_some_and(|s| s.contains(&tip)));
+        assert!(line_state(&w, "web").no_cut(0).is_some_and(|n| matches!(n, NoCut::Stopped(s) if s.contains(&tip))));
 
         // Another host promotes the same tip to origin/main, leaving origin/main == origin/proving.
         w.git(&w.dir.join("remotes/web.git"), &["update-ref", "refs/heads/main", &tip]).unwrap();
