@@ -2,8 +2,8 @@
   "suites": {
     "rust": {
       "prod_lines": 30173,
-      "test_lines": 34716,
-      "tests": 1072,
+      "test_lines": 34698,
+      "tests": 1069,
       "failures": 0,
       "test_seconds": 186.755,
       "covered_lines": 19010,
@@ -2345,6 +2345,48 @@
       "test": "factorium::scenarios_host::global_sync::a_failed_global_sync_retries_beside_the_ticks_and_clears_without_another_cut_or_promotion",
       "hash": "af4335ba402fbdfe",
       "reason": "The retry test needs a failed install-time sync, a paused second failure, two timed retry windows and a count of calls after recovery. The TMPDIR sweep checks the exact contents left after a clean worker teardown. Adding in-flight programs would obscure which cleanup or retry failed."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::a_comment_factorium_writes_itself_is_typed_at_no_one",
+      "hash": "35743ddb08bce1d3",
+      "reason": "The generated comment is checked on every terminal immediately after starting over a human-held issue. The removal race readies it first, runs a concurrent tick in the remove hook and checks admission and the abandoned branch."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::a_comment_that_cannot_be_typed_is_kept_for_the_next_brief",
+      "hash": "c8fb2bb90f7cee5d",
+      "reason": "Refusing a send then killing the terminal must retain both owner comments in the next attempt's brief. The edit case needs a live terminal and checks successful delivery and rewrites of the current brief."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::a_copy_of_a_comment_older_code_kept_on_its_worker_is_ignored",
+      "hash": "1a4a0af8e47bd3f8",
+      "reason": "Only a legacy stream has a duplicate worker event. It must fold once and accept a new escalation. The current restart case checks two fresh comments delivered via the outbox without a log rewrite."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::a_worker_s_own_comment_is_kept_and_changes_nothing_else",
+      "hash": "90c7fe7d308e59e0",
+      "reason": "A worker's own measurement must leave it working through a tick with no round or episode, and blank input is refused. An escalation instead creates a waiting worker and an episode and must be the sole recorded comment."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::what_the_watch_tells_a_worker_is_kept_on_its_issue_and_typed_once",
+      "hash": "b6e3907406d32359",
+      "reason": "Watch tell checks exact watch authorship and a single delivery, then persistence after refusal. The body edit needs an owner comment first, successful delivery and no subsequent send for a title edit, changing both the comment order and the delivery history."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::a_comment_made_while_its_worker_waited_is_typed_with_its_restart",
+      "hash": "613dfd2dd667302f",
+      "reason": "Two comments must wait for restart, share one outbox delivery and stay out of the next live delivery. The overrule scenario requires a working worker reached immediately with a decision and its undo text."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::the_watch_s_decided_record_is_by_the_watch",
+      "hash": "533d499474125907",
+      "reason": "The watch must author a comment and be the sole decision in doctor. The tracker test must find only a body record following inline code. Combining sources could mask a broken parser or change both exact lists."
     }
   ],
   "kept_files": [
@@ -2756,7 +2798,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 288,
-      "test_seconds": 817.837
+      "test_seconds": 811.235
     }
   }
 }
