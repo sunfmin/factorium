@@ -2333,6 +2333,18 @@
       "test": "factorium::scenarios_host::limit::a_reset_at_a_time_of_day_alone_is_its_next_on_the_host_s_clock",
       "hash": "6a3a98cc44099fe9",
       "reason": "Direct clock checks include equality and tomorrow across a Tokyo midnight. The worker scenario exercises one later reset only, and cannot distinguish an equal wall time from one already past on that setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::global_sync::a_global_sync_retry_waits_out_a_swap_drain_and_clears_after_restart",
+      "hash": "8f6ce44414d86557",
+      "reason": "A swap held by an upgrade must drain past the retry deadline with no calls and recover the persisted failure in a fresh App. The uninterrupted daemon must start a retry at the deadline and hold restart while it runs."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::global_sync::a_failed_global_sync_retries_beside_the_ticks_and_clears_without_another_cut_or_promotion",
+      "hash": "af4335ba402fbdfe",
+      "reason": "The retry test needs a failed install-time sync, a paused second failure, two timed retry windows and a count of calls after recovery. The TMPDIR sweep checks the exact contents left after a clean worker teardown. Adding in-flight programs would obscure which cleanup or retry failed."
     }
   ],
   "kept_files": [
