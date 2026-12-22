@@ -2243,6 +2243,12 @@
       "test": "factorium::scenarios_owner::feishu_answers::a_record_s_overrule_and_choice_tapped_on_the_digest_overrule_it",
       "hash": "77eb6c599b3ad7a6",
       "reason": "It checks tapping choose and overrule on a two-decision digest card, invalid option refusal, and ambiguous quoted-reply refusal; the other checks a hand-written comment on another issue: different setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::cuts_held::a_goal_stuck_only_on_cuts_held_for_a_person_opens_no_round_and_the_owner_is_told",
+      "hash": "ae8e7b0384ab35e3",
+      "reason": "The goal needs web#3 blocked on the failed cut before the hold, a configured owner, a later cycle and a release by readying web#2. The other scenario needs web#3 free to land and promote during the hold, then closes web#2. It cannot check quiet rounds, a single owner card or a return to actionable goal rounds on that setup."
     }
   ],
   "kept_files": [
