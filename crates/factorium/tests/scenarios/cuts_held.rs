@@ -5,7 +5,7 @@
 
 use clap::Parser;
 use factorium::Answer;
-use factorium_domain::issue::{Across, Blocker, Wait};
+use factorium_domain::issue::{Across, Blocker, IssueRef, Wait};
 use serde_json::{Value, json};
 
 use crate::cli::Cli;
@@ -107,4 +107,73 @@ async fn cuts_held_for_an_issue_a_person_moves_start_none_and_open_no_round_unti
     assert!(t.lines.iter().any(|l| l["cuts_released"] == true), "{:?}", t.lines);
     assert!(t.lines.iter().any(|l| l["cut"] == "web"), "the cut starts: {:?}", t.lines);
     assert_eq!(w.doctor().await["cuts_held"], json!([]));
+}
+
+/// The episode of the round the next look has running, the watch's session at rest.
+async fn round(w: &World) -> Value {
+    w.watch_session(false);
+    w.advance(5);
+    w.tick().await.watch.unwrap()["round"]["episode"].clone()
+}
+
+/// Seen 2026-12-22: a goal that waited only for a cut held for a person's issue got round after
+/// round the watch could clear nothing in.
+#[tokio::test]
+async fn a_goal_stuck_only_on_cuts_held_for_a_person_opens_no_round_and_the_owner_is_told() {
+    let w = World::new();
+    failed_twice(&w).await;
+    w.owner_set().await;
+    w.app.issue_add("web", "No Developer ID on this host", "body", true, &[]).await.unwrap();
+    let cut = Blocker::Across(Across { checkout: "web".into(), number: 1, cut: true, why: None });
+    w.app.issue_add("web", "uses a", "body", false, &[Wait::new(cut, "needs a installed")]).await.unwrap();
+    let parts = ["web#1", "web#3"].map(|p| p.parse().unwrap());
+    w.app.goal_add("a installed", "a, installed", &parts).await.unwrap();
+
+    // Held for nobody, the failed cut is the watch's.
+    let found = w.finding("goal:1").await.unwrap();
+    assert_eq!(found.get("quiet"), None, "{found}");
+    assert_eq!(round(&w).await, "cut:web:v0.1.0");
+    w.app.watch_report("No certificate.", None).await.unwrap();
+    assert_eq!(round(&w).await, "goal:1", "a cut that failed with no hold");
+    w.app.watch_report("Held its cuts for web#2.", None).await.unwrap();
+
+    hold(&w, &["--cuts", "--by", "web#2", "--why", "no certificate"]).await.unwrap();
+    let g = w.run().goal_show(1).await.unwrap();
+    for s in g["stuck"].as_array().unwrap() {
+        let held = &s["cause"]["cut_held"];
+        assert_eq!((&held["checkout"], &held["on"]), (&json!("web"), &json!("web#2")), "{g}");
+    }
+    assert_eq!(w.finding("goal:1").await.unwrap()["quiet"], true, "a person's to clear");
+    for _ in 0..50 {
+        assert_eq!(round(&w).await, json!(null), "no round while its cuts are held");
+    }
+    let told: Vec<String> = w.cards().iter().map(|(_, c)| c.to_string()).filter(|c| c.contains("没有进展")).collect();
+    assert_eq!(told.len(), 1, "the owner is told once: {told:?}");
+    assert!(told[0].contains("web 的新版本在等 web#2，它在等你决定（no certificate）"), "{told:?}");
+
+    // One more of its issues stuck for a cause the watch can clear: rounds again.
+    w.app.issue_add("web", "its size", "body", true, &[]).await.unwrap();
+    let on = |number| Blocker::Across(Across { checkout: "web".into(), number, cut: false, why: None });
+    w.app.issue_add("web", "its weight", "body", false, &[Wait::new(on(4), "needs it")]).await.unwrap();
+    w.app.issue_ready("web", 4).await.unwrap();
+    w.app.issue_block("web", 4, on(5), Some("needs it"), false).await.unwrap();
+    w.app.goal_put(1, &["web#5".parse().unwrap()]).await.unwrap();
+    assert_eq!(w.finding("goal:1").await.unwrap().get("quiet"), None);
+    round(&w).await;
+    assert_eq!(round(&w).await, "goal:1", "web#5 is the watch's");
+    w.app.watch_report("Took web#5 out.", None).await.unwrap();
+    w.app.goal_take(1, &[IssueRef::new("web", 5)]).await.unwrap();
+    assert_eq!(round(&w).await, json!(null));
+
+    // The issue readied, the cut is tried again, and fails for good: the watch's again.
+    w.app.issue_ready("web", 2).await.unwrap();
+    let mut rounds = Vec::new();
+    for _ in 0..8 {
+        let r = round(&w).await;
+        if r != json!(null) {
+            w.app.watch_report("Looked.", None).await.unwrap();
+        }
+        rounds.push(r);
+    }
+    assert!(rounds.contains(&json!("goal:1")), "{rounds:?}");
 }

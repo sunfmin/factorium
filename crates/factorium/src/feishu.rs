@@ -441,6 +441,9 @@ fn cause(c: &Cause) -> String {
         }
         Cause::Circle { on } => format!("和 {on} 互相等"),
         Cause::Circled { on, through } => format!("在等 {on}，{on} 和 {through} 互相等"),
+        Cause::CutHeld { checkout, held } => {
+            format!("{checkout} 的新版本在等 {}，它在等你决定（{}）", held.on, cut(&held.why, 200))
+        }
         Cause::Uncut { checkout, why } => format!("{checkout} 发不出新版本（{why}）"),
         Cause::Long { ms, longest, landings } => {
             format!(

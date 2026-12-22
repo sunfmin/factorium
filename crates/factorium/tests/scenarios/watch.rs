@@ -727,3 +727,40 @@ async fn a_watch_that_takes_no_round_past_the_unheard_bound_is_started_again_and
     w.advance(5);
     assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 2, "it takes its round");
 }
+
+/// Seen 2026-12-22: a goal's later rounds said why it was stuck when its episode opened, a cause
+/// gone since. A round's line and `watch next` give the finding as it is now.
+#[tokio::test]
+async fn a_later_round_on_an_episode_says_its_finding_as_it_is_then() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    // Two pairs, each issue waiting for the other: web#1 and web#2, web#3 and web#4.
+    let on = |n: u64| n.to_string().parse::<factorium_domain::issue::Blocker>().unwrap();
+    for n in 1..=4 {
+        w.app.issue_add("web", &format!("t{n}"), "body", false, &[]).await.unwrap();
+    }
+    for (n, other) in [(1, 2), (2, 1), (3, 4), (4, 3)] {
+        w.app.issue_block("web", n, on(other), Some("needs it"), false).await.unwrap();
+    }
+    w.app.goal_add("g", "words", &["web#2".parse().unwrap()]).await.unwrap();
+    w.tick().await;
+    w.advance(5);
+    w.tick().await;
+    w.watch_session(false);
+    w.advance(5);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["episode"], "goal:1");
+    let sent = |w: &World| w.terminal(&watch_terminal(w)).sent.last().unwrap().clone();
+    assert!(sent(&w).contains("web#2: it waits for web#1"), "{}", sent(&w));
+    w.app.watch_report("Looked.", None).await.unwrap();
+
+    w.app.goal_put(1, &["web#4".parse().unwrap()]).await.unwrap();
+    w.app.goal_take(1, &[factorium_domain::issue::IssueRef::new("web", 2)]).await.unwrap();
+    w.advance(35);
+    assert_eq!(w.tick().await.watch.unwrap()["round"]["n"], 2);
+    let line = sent(&w);
+    assert!(line.contains("round 2") && line.contains("web#4: it waits for web#3"), "{line}");
+    assert!(!line.contains("web#2"), "the cause it opened with is gone: {line}");
+    let next = w.app.watch_next().await.unwrap();
+    assert!(next["episode"]["what"].as_str().unwrap().contains("web#4"), "{next}");
+}
