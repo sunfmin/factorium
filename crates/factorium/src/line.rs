@@ -115,7 +115,7 @@ pub(crate) struct Pass {
     pub failed: Vec<Failed>,
     /// Each checkout's fetch, with its ms.
     pub fetched: Vec<Fetched>,
-    /// Each move that took [`MOVE_KEPT_MS`] or more, with its ms, in order.
+    /// Each move, and each part of the pass around them, that took [`MOVE_KEPT_MS`] or more, with its ms, in order.
     pub moves: Vec<Step>,
 }
 
@@ -128,17 +128,18 @@ impl App {
         settings: &Settings,
     ) -> Answer<Pass> {
         let mut flights = moves::Flights::default();
-        let fetched = self.fetch_lines(checkouts, live, &mut flights).await?;
+        let mut moves = Steps::at(self.now());
+        let fetched = self.fetch_lines(checkouts, live, &mut flights, &mut moves).await?;
         // Skipped while it fetches, a checkout is not judged this tick: what it asked keeps its place.
         for c in checkouts.iter().filter(|c| self.fetching(&c.name)) {
             self.still_asked(|a| a.line().is_some_and(|(of, _)| of == c.name)).await?;
         }
-        let mut moves = Steps::at(self.now());
         Box::pin(self.advance_flights(live, &mut moves, &mut flights, settings)).await?;
         let landed = Box::pin(self.landings(checkouts, live, &mut flights.failed, &mut moves, settings)).await?;
         for c in checkouts.iter().filter(|c| !self.fetching(&c.name)) {
             self.carry_due(c, live, &mut flights, &mut moves, settings).await?;
             flights.lines.extend(follow_base(c, &self.host.git(&c.path), &c.fetched_base()));
+            moves.ended(&format!("following the base of {}", c.name), self.now());
         }
         let moves = moves.all.into_iter().filter(|m| m.ms >= MOVE_KEPT_MS).collect();
         Ok(Pass { landed, lines: flights.lines, failed: flights.failed, fetched, moves })

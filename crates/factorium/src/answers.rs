@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
 use crate::feishu::{self, Feishu, MESSAGES, Message, TAPS, Tap};
+use crate::kept::Removal;
 use crate::notices::SLOW_MS;
 use crate::{Answer, App, Refusal};
 
@@ -163,7 +164,8 @@ impl App {
                     self.issue_ready(&i.checkout, i.number).await.map(|_| (format!("{on} 继续做"), Some(i.clone())))
                 }
                 (Step::Close, Target::Issue(i)) => {
-                    let closed = self.issue_close(&i.checkout, i.number, "Felix said not to do it, on Feishu").await;
+                    let why = "Felix said not to do it, on Feishu";
+                    let closed = self.close_abandoning(&i.checkout, i.number, why, Removal::BesideTicks).await;
                     closed.map(|_| (format!("{on} 不做了"), None))
                 }
                 (Step::Comment(t), Target::Issue(i)) => self

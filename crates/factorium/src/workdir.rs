@@ -46,7 +46,7 @@ use factorium_host::{Changes, Git, Listed};
 use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
-use crate::kept::WorkerBranch;
+use crate::kept::{WorkerBranch, real};
 use crate::{Answer, App, LineDir, Refusal, fail};
 
 /// How the comment of every work dir factorium makes ends, before the pid
@@ -494,6 +494,30 @@ impl App {
         self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("backend"))
     }
 
+    /// Whether the tree that was at `dir` is being removed beside the ticks.
+    pub(crate) fn removing(&self, dir: &Path) -> bool {
+        self.beside_any::<Removing>(|r| r.dir.as_deref().is_some_and(|d| real(d) == real(dir)))
+    }
+
+    /// Drops the `free` worktrees nested in a worker's, before what holds them is committed (they are
+    /// no work of its own) or removed: git's record of each now, its files deleted beside the ticks;
+    /// those of one that cannot be renamed, now.
+    pub(crate) fn release_nested(&self, git: &Git, free: Vec<PathBuf>) -> Answer<()> {
+        for inner in free {
+            let trash = self.dirs("").trash(&inner);
+            git.worktree_remove(&inner).map_err(fail("git"))?;
+            let _ = trash.map(|t| self.delete_beside(t));
+        }
+        Ok(())
+    }
+
+    /// Deletes what is at `trash` beside the ticks: files alone, no worktree of a backend's.
+    fn delete_beside(&self, trash: PathBuf) {
+        let ending =
+            Ending::Aside { backend: String::new(), identity: None, placement: None, trash, changes: Changes::Discard };
+        let _ = self.tree_ending(None, ending, || ());
+    }
+
     /// Ends the tree that was at `dir`, set aside as `ending`, beside the ticks ([`Removing`]):
     /// removed through the backend, its files deleted, then `after`, once it is removed. One removed
     /// already, or not, is answered now, `after` run if it is.
@@ -668,14 +692,7 @@ impl App {
         let left = std::fs::read_dir(self.data().trash()).into_iter().flatten().flatten().map(|e| e.path());
         for trash in left.filter(|t| deleting.as_ref().is_some_and(|d| !d.contains(t))) {
             did.push(json!({ "trash": trash, "deleting": true }));
-            let ending = Ending::Aside {
-                backend: backend.into(),
-                identity: None,
-                placement: None,
-                trash,
-                changes: Changes::Discard,
-            };
-            let _ = self.tree_ending(None, ending, || ());
+            self.delete_beside(trash);
         }
         let used: BTreeSet<PathBuf> = {
             let mut m = self.memory.lock().unwrap();

@@ -158,7 +158,7 @@ tick! {
     took_ms: i64 => kept quiet,
     /// Each checkout's fetch by the lines' pass, with its ms.
     fetched: Vec<crate::line::Fetched> => merged logged,
-    /// Each line move that took 100 ms or more, with its ms, in order.
+    /// Each part of the lines' pass that took 100 ms or more, with its ms, in order.
     moves: Vec<Step> => merged quiet,
     /// Each step it ended and its ms, in order.
     steps: Vec<Step> => kept quiet,
