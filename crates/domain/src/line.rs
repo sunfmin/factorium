@@ -873,15 +873,29 @@ pub struct Stalls<'a> {
     pub queue: &'a Queue,
     pub settings: &'a Settings,
     pub now: i64,
-    /// The swap the daemon drains for and that holds the landings ([`HeldSwap::holds_landings`]).
-    pub drain: Option<&'a HeldSwap>,
+    /// The swap the daemon holds back, draining for it or not yet: each finding asks it whether
+    /// it holds what the finding is of ([`HeldSwap::drains`], [`HeldSwap::holds_landings`]).
+    pub swap: Option<&'a HeldSwap>,
 }
 
 const UNQUEUE: &str = "if an entry of the heavy queue (doctor's `heavy`) does not move — its owner no longer asks for it, \
                    or it runs past the hold bound — take it off with `factorium unqueue <entry>`; an owner still \
                    alive queues again behind the rest";
 
+/// The fix of what a swap's drain holds: none but the swap's own, which `does` it after.
+fn after_swap(does: &str) -> String {
+    format!(
+        "nothing: the next tick after the swap {does} it; if the swap stays held, its finding \
+         (`daemon:swap-held:`) says what to fix"
+    )
+}
+
 impl Stalls<'_> {
+    /// The swap whose drain holds the landings unstacked.
+    pub fn holds_landings(&self) -> Option<&HeldSwap> {
+        self.swap.filter(|h| h.holds_landings(self.now, self.settings))
+    }
+
     /// The heavy queue starts nothing, or its oldest entry waited past the hold bound too.
     pub fn queue(&self) -> Option<Found> {
         let (q, s, now) = (self.queue, self.settings, self.now);
@@ -935,7 +949,7 @@ impl Stalls<'_> {
             return None;
         }
         // Held on purpose: the swap's own finding starts a watch round once draining did not end it.
-        if let Some(swap) = self.drain {
+        if let Some(swap) = self.holds_landings() {
             return Some(Found::quiet(
                 format!("landing:{id}"),
                 format!(
@@ -943,8 +957,7 @@ impl Stalls<'_> {
                     minutes(now - since),
                     swap.draining(now)
                 ),
-                "nothing: the next tick after the swap stacks it; if the swap stays held, its finding \
-                 (`daemon:swap-held:`) says what to fix",
+                after_swap("stacks"),
             ));
         }
         Some(Found::new(
@@ -977,6 +990,16 @@ impl Stalls<'_> {
             let ago = minutes(now - e.queued_at);
             format!("; the heavy queue's oldest waiting is {}, queued {ago} min ago", e.named())
         });
+        // Whatever holds the swap, a cut too, its drain starts no move: `why` and `fix` are then not it.
+        let drain = self.swap.filter(|h| h.drains(now, s));
+        let overdue = |key: String, what: String, why: String, fix: String| match drain {
+            Some(swap) => Found::quiet(
+                key,
+                format!("{what}, and is not started while {}", swap.draining(now)),
+                after_swap("starts"),
+            ),
+            None => Found::new(key, format!("{what}, and {why}"), fix),
+        };
         let (runs, b) = (|mv: Move| moving.iter().any(|m| m.mv == mv), bounds(s));
         if let (Some(o), Some(owed)) = (line.unpromoted.first(), line.owed(Move::Promote, now, &b))
             && owed.overdue()
@@ -985,15 +1008,15 @@ impl Stalls<'_> {
             // Its open mutants issue, within its bound, holds the promotion back on purpose.
             && !waiting
         {
-            f.push(Found::new(
+            f.push(overdue(
                 format!("unpromoted:{checkout}"),
                 format!(
-                    "{checkout}#{} landed {} min ago and is not promoted, past the promotion bound of {} min, and \
-                     no promotion runs{head}",
+                    "{checkout}#{} landed {} min ago and is not promoted, past the promotion bound of {} min",
                     o.number,
                     minutes(now - owed.since),
                     minutes(owed.bound)
                 ),
+                format!("no promotion runs{head}"),
                 format!("{UNQUEUE}; then the next tick promotes, or `factorium promote {checkout}` promotes now"),
             ));
         }
@@ -1021,14 +1044,14 @@ impl Stalls<'_> {
             && !queued.as_ref().is_some_and(|(waits, _)| *waits)
         {
             let runs = queued.map_or(format!("no cut runs{head}"), |(_, what)| what);
-            f.push(Found::new(
+            f.push(overdue(
                 format!("uncut:{checkout}"),
                 format!(
-                    "{checkout}: what landed {} min ago is promoted and not cut, past the cut bound of {} min, and \
-                     {runs}",
+                    "{checkout}: what landed {} min ago is promoted and not cut, past the cut bound of {} min",
                     minutes(now - owed.since),
                     minutes(owed.bound)
                 ),
+                runs,
                 format!("{UNQUEUE}; then the next tick cuts, or `factorium cut {checkout}` cuts now"),
             ));
         }
