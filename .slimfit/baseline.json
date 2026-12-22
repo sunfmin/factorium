@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30130,
-      "test_lines": 34589,
-      "tests": 1069,
+      "prod_lines": 30173,
+      "test_lines": 34688,
+      "tests": 1071,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18990,
+      "covered_lines": 19004,
       "uncovered_lines": 107
     }
   },
@@ -818,33 +818,15 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::mutants::a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_listing_succeeds",
-      "hash": "21dc5257d661e389",
-      "reason": "Repeated refusal must extend the range across promotions and survive restart until a successful listing. Removing the policy prevents that recovery path."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::mutants::a_failed_listing_is_no_finding_once_slimfit_holds_no_record_at_the_base",
       "hash": "ffced848a0696d50",
       "reason": "Only removing mutants_target after a refusal clears a finding without a good listing. A failed terminal close exercises a different doctor key."
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::mutants::a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_waits_its_turn",
-      "hash": "194b1d60eafe8820",
-      "reason": "A persistently refused listing must be reused through four busy ticks and leave a finding. The ordinary early gate expects no findings."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::mutants::promote_by_hand_lists_the_range_and_goes_on_past_what_it_owes",
       "hash": "7518162f27cc9871",
       "reason": "Manual promotion pauses in listing with main unmoved, then advances without filing despite debt. A local fast-forward alone cannot show this override."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::mutants::a_tick_goes_on_while_the_mutants_listing_runs",
-      "hash": "586ea7523f8f1ec3",
-      "reason": "Explicit ticks must return during a blocked listing without filing early and eventually file once. The waiting fixture deliberately avoids another tick."
     },
     {
       "suite": "rust",
@@ -2653,8 +2635,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 291,
-      "test_seconds": 736.768
+      "uncovered_lines": 294,
+      "test_seconds": 820.311
     }
   }
 }
