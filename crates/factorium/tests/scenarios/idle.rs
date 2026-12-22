@@ -383,13 +383,7 @@ async fn ticks_go_on_while_idle_work_s_work_dir_is_made_and_no_second_run_starts
         std::fs::remove_dir_all(w.land_by_hand(c, "factorium.toml", toml)).unwrap();
         w.git(&path, &["fetch", "-q", "origin"]).unwrap();
     }
-    let (making, makes) = std::sync::mpsc::channel();
-    let (release, released) = std::sync::mpsc::channel::<()>();
-    let released = std::sync::Mutex::new(released);
-    w.host.programs.backend.on(BackendCall::Create, move |name: &str| {
-        let _ = making.send(name.to_string());
-        let _ = released.lock().unwrap().recv();
-    });
+    let (makes, release) = crate::work_dirs::backend_held(&w, BackendCall::Create, "idle");
     assert_eq!(bounded("a tick", w.tick_alone()).await.idle, Vec::<Value>::new());
     let first = makes.recv_timeout(STUCK).unwrap();
     for _ in 0..3 {

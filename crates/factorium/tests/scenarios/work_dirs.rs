@@ -488,13 +488,17 @@ fn trash(w: &World) -> Vec<PathBuf> {
     entries.map(|e| e.path()).collect()
 }
 
-/// The backend's removal of a tree whose dir is `named` holds until the scenario sends on
-/// what this answers; the other, its path once it starts.
-fn removal_held(w: &World, named: &'static str) -> (std::sync::mpsc::Receiver<String>, std::sync::mpsc::Sender<()>) {
+/// The backend's `call` on a tree whose dir is `named` holds until the scenario sends on
+/// what this answers, or drops it; the other, what it was called with once it starts.
+pub(crate) fn backend_held(
+    w: &World,
+    call: BackendCall,
+    named: &'static str,
+) -> (std::sync::mpsc::Receiver<String>, std::sync::mpsc::Sender<()>) {
     let (started, starts) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let released = std::sync::Mutex::new(released);
-    w.host.programs.backend.on(BackendCall::Remove, move |sel: &str| {
+    w.host.programs.backend.on(call, move |sel: &str| {
         if sel.contains(named) {
             let _ = started.send(sel.to_string());
             let _ = released.lock().unwrap().recv();
@@ -535,7 +539,7 @@ async fn a_landing_waits_for_its_work_dir_while_ticks_go_on() {
 async fn a_work_dir_waits_for_the_backend_to_forget_its_path_before_reusing_it() {
     let w = World::new();
     declares(&w, &w.dir.join("long"), "[idle]\nsteps = [\"test -f README\"]\nevery = 60\n").await;
-    let (starts, release) = removal_held(&w, "idle-web");
+    let (starts, release) = backend_held(&w, BackendCall::Remove, "idle-web");
     assert_eq!(w.tick().await.idle[0]["started"], true);
     bounded("the first job ending", w.app.beside_ended()).await;
     assert_eq!(w.tick_alone().await.idle[0]["green"], true);
@@ -566,7 +570,7 @@ async fn a_landing_s_work_dir_slow_to_remove_is_removed_beside_the_ticks_which_g
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    let (starts, release) = removal_held(&w, "landing-web");
+    let (starts, release) = backend_held(&w, BackendCall::Remove, "landing-web");
     one_done(&w).await;
     w.gated().await;
     let at = line_dirs(&w).into_iter().map(|(p, ..)| p).next().expect("its work dir");
@@ -639,7 +643,7 @@ async fn a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_w
     let w = World::new();
     w.checkout("web").await;
     w.kit().await;
-    let (starts, release) = removal_held(&w, "web-1-1");
+    let (starts, release) = backend_held(&w, BackendCall::Remove, "web-1-1");
     one_done(&w).await;
     let tree = crate::fixture::worktree(&worker(&w.app).await);
     w.gated().await;

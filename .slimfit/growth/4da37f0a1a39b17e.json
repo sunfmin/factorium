@@ -1,0 +1,10 @@
+{
+  "tree": "fd12f9301236d1d310320809a4d34517e25eb964+b77fa792a27addf6",
+  "lines": 56,
+  "serves": "factorium#1039",
+  "considered": "Dirs::end, App::work_dir_done, tree_ending and Task, all reused; before the review: the Leaving struct, trash_for, the Preparing enum, queued_here, idle_behind_another, daemon.rs's extra case and idle_dir_ended, all deleted",
+  "reviewer": "codex:01a29efc-bba7-7852-8d11-a728e2e894d5:default",
+  "author": "claude-code:1fe8bae9-133b-5242-aa2d-df1cb9fd4f1b:opus",
+  "cut": "crates/factorium/src/workdir.rs: collect Removing.trash values into Option<BTreeSet<PathBuf>> so None skips the trash sweep without a separate beside_any pass; crates/factorium/tests/scenarios/idle.rs and work_dirs.rs: generalize removal_held to accept BackendCall and reuse its channel and blocking-hook setup for the slow-create test.",
+  "answer": "Made both: Removing.trash is collected into Option<BTreeSet<PathBuf>>, the separate beside_any pass gone; removal_held became backend_held, given the BackendCall, and the slow-create scenario uses it"
+}

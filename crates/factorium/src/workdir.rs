@@ -638,10 +638,10 @@ impl App {
         }
         did.extend(self.sweep_tmp(backend).await);
         // One set aside beside the ticks may be any there: what is left waits until it ended.
-        let aside = self.beside_any::<Removing>(|r| r.trash.is_none());
-        let deleting: BTreeSet<PathBuf> = self.beside_find::<Removing, _>(|r| r.trash.clone()).into_iter().collect();
+        let deleting: Option<BTreeSet<PathBuf>> =
+            self.beside_find::<Removing, _>(|r| Some(r.trash.clone())).into_iter().collect();
         let left = std::fs::read_dir(self.data().trash()).into_iter().flatten().flatten().map(|e| e.path());
-        for trash in left.filter(|t| !aside && !deleting.contains(t)) {
+        for trash in left.filter(|t| deleting.as_ref().is_some_and(|d| !d.contains(t))) {
             did.push(json!({ "trash": trash, "deleting": true }));
             let ending = Ending::Aside {
                 backend: backend.into(),
