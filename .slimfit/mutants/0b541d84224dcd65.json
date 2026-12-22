@@ -1,0 +1,22 @@
+{
+  "tree": "f12884b798fc781580edceaaf8c73a47b42da087+d1fba762150c532c",
+  "picker": "agy:c5384904-7be4-4812-bfea-4b76d39ac2d6:default",
+  "author": "codex:e3d4072a-bf33-58ca-a1f2-a14638155de6:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/kept.rs:339:54: replace == with != in App::kept_findings",
+        "why": "No test checks kept_findings/doctor on a set-aside worktree when removing() is false (after a crash before the next tick discards it), and for normal orphans set_aside is false either way.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:524:34: replace && with || in set_aside",
+        "why": "Tests only hit set_aside with both halves true (crash after set-aside) or both false (normal on-disk un-abandoned orphan), never a missing directory without a kept branch or an on-disk tree whose kept branch already holds its commits.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 77
+}

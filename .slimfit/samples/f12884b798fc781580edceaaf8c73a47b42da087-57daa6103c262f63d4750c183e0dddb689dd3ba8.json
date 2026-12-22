@@ -1,0 +1,59 @@
+{
+  "tip": "f12884b798fc781580edceaaf8c73a47b42da087",
+  "from": "57daa6103c262f63d4750c183e0dddb689dd3ba8",
+  "pool": 68,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/kept.rs:282:41: replace || with && in App::orphaned",
+        "outcome": "killed",
+        "at": "7:41"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:499:9: replace App::removing -> bool with true",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:79:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable",
+        "at": "8:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:133:9: replace App::close_recorded -> Answer<Option<Value>> with Answer::from(None)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/answers.rs:149:9: replace App::steps -> Answer<Result<Done, String>> with Answer::from_iter([Ok(Default::default())])",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:433:9: replace App::issue_close -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/answers.rs:149:9: replace App::steps -> Answer<Result<Done, String>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:681:9: replace App::sweep_work_dirs -> Vec<Value> with vec![]",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:524:5: replace set_aside -> bool with true",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/kept.rs:424:9: replace App::abandon -> Answer<Abandoned> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "8:9"
+      }
+    ]
+  }
+}
