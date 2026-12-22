@@ -20,7 +20,8 @@
 //! A job's end only sets its work dir aside, renamed into the trash
 //! ([`Dirs::set_aside`]); its removal through the backend and the delete of its
 //! files run beside the ticks ([`Removing`]), as they take as long as its
-//! files are many. A backend that removes by path could delete the next job's
+//! files are many. Idle work's is set aside there too ([`App::work_dir_ended`]).
+//! A backend that removes by path could delete the next job's
 //! worktree there. From before the rename until that backend call ends,
 //! [`Dirs::make`] waits or leaves the job for the next tick. What a failed
 //! removal left the sweep removes.
@@ -58,10 +59,10 @@ const KEPT: &str = "Its job is gone; factorium kept it, as it holds commits foun
 
 /// A work dir's removal beside the ticks ([`Ending::finish`]), or the delete of what a failed
 /// one left in the trash: the path it was at, which the sweep leaves while the backend lists it there;
-/// where its files are; and its task, which answers why it failed, if it did.
+/// where its files are, `None` while it is set aside there too; and its task, which answers why it failed, if it did.
 pub(crate) struct Removing {
     pub(crate) dir: Option<PathBuf>,
-    trash: PathBuf,
+    trash: Option<PathBuf>,
     pub(crate) run: Task<Result<(), String>>,
 }
 
@@ -73,6 +74,9 @@ static HELD: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 /// The cache of each work dir an app made, by its path: where its
 /// caches go back to when its job ends.
 pub(crate) type Caches = std::sync::Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>;
+
+/// Told each part of a work dir's end, or of a move, as it ends.
+pub(crate) type Parts<'a> = &'a mut (dyn FnMut(&str) + Send);
 
 /// The file in a cache that keeps each tracked file's content id and mtime,
 /// as the last job of its kind left them: path to `[id, mtime ns]`.
@@ -161,8 +165,8 @@ impl Dirs {
             .map_err(failed)?;
         if removing {
             file.lock_shared().map_err(failed)?;
-        } else if !self.ticks || kind == LineDir::Landing {
-            // Stacking runs on its own thread and commands by hand can wait too.
+        } else if !self.ticks || matches!(kind, LineDir::Landing | LineDir::Idle) {
+            // Stacking and idle work make theirs on their own thread, and commands by hand can wait too.
             file.lock().map_err(failed)?;
         } else {
             file.try_lock().map_err(|e| match e {
@@ -248,7 +252,7 @@ impl Dirs {
     /// [`Ending::finish`]. Answers why it is not removed, if it is not. For a job's own thread,
     /// which waits on nothing the ticks do.
     pub(crate) fn end(&self, kind: LineDir, checkout: &str, dir: &Path) -> Result<(), String> {
-        self.set_aside(kind, checkout, dir, &mut |_| ()).finish(&self.host)
+        self.set_aside(kind, checkout, dir, self.placement(kind, checkout, true), &mut |_| ()).finish(&self.host)
     }
 
     /// What of the end of the work dir at `dir` of `checkout`'s job of `kind` is quick: its
@@ -259,7 +263,15 @@ impl Dirs {
     /// which takes as long as its files are many: its worktree removed through the backend and its
     /// files deleted ([`Ending::finish`]). One that cannot be renamed (another volume) is
     /// removed through the backend where it is, by the rest.
-    fn set_aside(&self, kind: LineDir, checkout: &str, dir: &Path, parts: &mut (dyn FnMut(&str) + Send)) -> Ending {
+    /// Its path's `placement` is held from before it, so no job is made there until it ended.
+    fn set_aside(
+        &self,
+        kind: LineDir,
+        checkout: &str,
+        dir: &Path,
+        placement: Answer<File>,
+        parts: Parts<'_>,
+    ) -> Ending {
         HELD.lock().unwrap().remove(dir);
         let cache = self.caches.lock().unwrap().remove(dir).unwrap_or_else(|| self.data.cache(kind, checkout, 0));
         if dir.is_dir() {
@@ -278,7 +290,7 @@ impl Dirs {
             }
             parts("its caches moved out");
         }
-        let ending = match self.placement(kind, checkout, true) {
+        let ending = match placement {
             Ok(placement) => self.aside(dir, Some(placement), Changes::Discard),
             Err(e) => Ending::Ended(Err(e.to_string())),
         };
@@ -423,7 +435,7 @@ impl App {
         kind: LineDir,
         checkout: &str,
         dir: &Path,
-        parts: &mut (dyn FnMut(&str) + Send),
+        parts: Parts<'_>,
     ) -> Result<(), String> {
         {
             let mut m = self.memory.lock().unwrap();
@@ -432,8 +444,20 @@ impl App {
                 l.retain(|l| l.path != dir);
             }
         }
-        let ending = self.dirs(backend).set_aside(kind, checkout, dir, parts);
+        let dirs = self.dirs(backend);
+        let ending = dirs.set_aside(kind, checkout, dir, dirs.placement(kind, checkout, true), parts);
         self.tree_ending(Some(dir), ending, || ())
+    }
+
+    /// Ends the work dir of `idle` beside the ticks, its setting aside
+    /// too. Why it is not removed, if it is not, a later tick's sweep says.
+    pub(crate) fn work_dir_ended(&self, idle: &crate::idle::Running) {
+        let (dirs, checkout, at) = (self.dirs(&idle.backend), idle.checkout.clone(), idle.dir.clone());
+        let placement = dirs.placement(LineDir::Idle, &checkout, true);
+        let run = Task::blocking(move || {
+            dirs.set_aside(LineDir::Idle, &checkout, &at, placement, &mut |_| ()).finish(&dirs.host)
+        });
+        self.beside_add(Work::Removing(Removing { dir: Some(idle.dir.clone()), trash: None, run }));
     }
 
     /// Release a worker's worktree beside the ticks. Forget its branch only
@@ -458,7 +482,7 @@ impl App {
         let trash = trash.clone();
         let host = self.host.clone();
         let run = Task::blocking(move || ending.finish(&host).map(|()| after()));
-        self.beside_add(Work::Removing(Removing { dir: dir.map(Path::to_path_buf), trash, run }));
+        self.beside_add(Work::Removing(Removing { dir: dir.map(Path::to_path_buf), trash: Some(trash), run }));
         Ok(())
     }
 
@@ -483,7 +507,7 @@ impl App {
 
     /// Each directory left at a path of `checkouts`' work dirs: named as one, beside where the backend last
     /// placed one, with no `.git`, neither the backend's nor a worktree of the repo, and of no job that may
-    /// be making its work dir now (a stacking; a promotion or a cut, by its lock).
+    /// be making its work dir now (a stacking, idle work's; a promotion or a cut, by its lock).
     fn leftovers(&self, checkouts: &[Checkout], backend: &str) -> Vec<Leftover> {
         let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let mut left = Vec::new();
@@ -573,7 +597,7 @@ impl App {
                 let run = Task::blocking(move || {
                     factorium_host::Scratch::remove(&at).map_err(|e| format!("{}: {e}", at.display()))
                 });
-                self.beside_add(Work::Removing(Removing { dir: None, trash, run }));
+                self.beside_add(Work::Removing(Removing { dir: None, trash: Some(trash), run }));
                 json!({ "tmp": dir, "removed": true })
             }
             Err(e) => json!({ "tmp": dir, "error": e.to_string() }),
@@ -613,10 +637,11 @@ impl App {
             }
         }
         did.extend(self.sweep_tmp(backend).await);
-        let deleting: BTreeSet<PathBuf> =
+        // One set aside beside the ticks may be any there: what is left waits until it ended.
+        let deleting: Option<BTreeSet<PathBuf>> =
             self.beside_find::<Removing, _>(|r| Some(r.trash.clone())).into_iter().collect();
         let left = std::fs::read_dir(self.data().trash()).into_iter().flatten().flatten().map(|e| e.path());
-        for trash in left.filter(|t| !deleting.contains(t)) {
+        for trash in left.filter(|t| deleting.as_ref().is_some_and(|d| !d.contains(t))) {
             did.push(json!({ "trash": trash, "deleting": true }));
             let ending = Ending::Aside {
                 backend: backend.into(),
@@ -646,11 +671,11 @@ impl App {
             let runs = match m.pid {
                 None => true, // kept: the owner's now
                 Some(pid) if pid == me => {
-                    // A stacking beside the ticks makes its landings' work dirs before a tick asks for them.
+                    // A stacking and idle work make their work dirs beside the ticks, before a tick asks for them.
                     // A checkout whose fetch runs this tick left be: what it asked keeps its place.
                     used.contains(&m.path)
                         || self.fetching(&m.checkout)
-                        || (m.kind == LineDir::Landing && self.landing_motion(Some(&m.checkout)).active())
+                        || (matches!(m.kind, LineDir::Landing | LineDir::Idle) && self.runs(&m.checkout, m.kind))
                 }
                 Some(pid) => self.host.alive(pid),
             };

@@ -35,7 +35,7 @@ unnamed "Detached HEAD" workspaces.
   free at once. Orca's removal, by the identity it listed (a work dir made
   since at the path is another), and the delete run beside the ticks: a
   25k-file `.build` held a tick 58 s. What a failed one leaves, the sweep
-  removes.
+  removes. Idle work's dir is made and set aside beside them too (41 s of a tick).
 - Each tick, the daemon removes a work dir whose job no longer runs. One
   holding commits no ref holds (a landing's merge aside) is kept, its
   comment saying so, and doctor names it.

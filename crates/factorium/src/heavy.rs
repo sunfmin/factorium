@@ -154,7 +154,8 @@ pub(crate) enum Turn {
     /// Asks once and, let start, runs beside the daemon's ticks ([`App::beside`]), returning the
     /// running turn to its owner. With
     /// a `key`, it keeps its place under it until a tick's [`App::asking_once`] does not ask
-    /// again: a line's move. Without one, refused, it leaves the queue: idle work. One that
+    /// again: a line's move, overdue idle work. Without one, refused, it leaves the queue: idle work
+    /// of an idle host. One that
     /// `yields` gives way.
     Beside { key: Option<String>, yields: bool },
 }

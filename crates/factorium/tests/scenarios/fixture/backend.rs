@@ -87,6 +87,7 @@ type Hook = Box<dyn FnMut(&str) + Send>;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BackendCall {
     Close,
+    Create,
     Open,
     Send,
     Remove,
@@ -171,7 +172,7 @@ fn done() -> Said {
 }
 
 impl FakeBackend {
-    /// Run before each call, with the handle (close), directory (open, remove, name)
+    /// Run before each call, with the handle (close), directory (open, remove), name (create, name)
     /// or text (send or deliver). Take it out first so a nested call can run.
     pub fn on(&self, call: BackendCall, hook: impl FnMut(&str) + Send + 'static) {
         self.during.lock().unwrap().insert(call, Box::new(hook));
@@ -221,7 +222,10 @@ impl FakeBackend {
         }
         let path = || PathBuf::from(flag(args, "--path"));
         match args.get(..2).unwrap_or_default() {
-            ["worktree", "create"] => self.create(root, args),
+            ["worktree", "create"] => {
+                self.during(BackendCall::Create, flag(args, "--name"));
+                self.create(root, args)
+            }
             ["worktree", "list"] => {
                 self.lists.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let made = self.made.lock().unwrap();

@@ -2,6 +2,8 @@
 //! the host is idle, at most once per `every`, each run that ends recorded;
 //! and the one issue of its checkout that lists the tasks a run finds.
 
+use std::collections::BTreeSet;
+
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,10 +22,10 @@ pub fn job(checkout: &str) -> String {
     format!("idle work of {checkout}")
 }
 
-/// The idle work the queue holds, waiting or running, if any: the host runs
+/// The idle work the queue holds, waiting or running, if any but the caller's `own`: the host runs
 /// one at a time, however it was started.
-pub fn queued(queue: &Queue) -> Option<&crate::heavy::Entry> {
-    queue.entries.iter().find(|e| matches!(e.ask.asker, Asker::Idle { .. }))
+pub fn queued<'a>(queue: &'a Queue, own: &BTreeSet<Uuid>) -> Option<&'a crate::heavy::Entry> {
+    queue.entries.iter().find(|e| matches!(e.ask.asker, Asker::Idle { .. }) && !own.contains(&e.ask.id))
 }
 
 /// One run that ended: when it started, on which base tip, and how it went.

@@ -459,6 +459,8 @@ async fn line_idle_and_program_jobs_run_through_the_backend_while_worker_command
     // Switching `backend` routes subsequent idle work to the newly configured backend.
     w.app.settings_set_given(Some("backend"), Some("factorium-orca")).await.unwrap();
     w.host.ran.lock().unwrap().clear();
+    // The first run ended: the host runs one at a time.
+    w.app.beside_ended().await;
     w.advance(61);
     w.tick().await;
     assert!(has("factorium-orca", "idle work of web", "nice -n 10"), "idle work follows backend setting");

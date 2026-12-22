@@ -115,6 +115,8 @@ kinds! {
     Heavy(crate::heavy::Beside) => |b| Some(&b.0.steps.run.ended),
     // A checkout's promotion or cut in flight, whatever its phase: [`crate::line::Flight`].
     Move(Box<crate::line::Flight>) => |f| f.ended(),
+    // Idle work before its run: [`crate::idle::Preparing`].
+    Idle(crate::idle::Preparing) => |p| Some(&p.run.ended),
     Fetch(crate::line::Fetching) => |f| Some(&f.end.ended),
     StackMerge(crate::line::Merging) => |m| Some(&m.end.ended),
     StackPush(crate::line::StackPush) => |p| Some(&p.end.ended),
@@ -177,9 +179,7 @@ impl Work {
             Work::Sending(_) => "the notices to the owner on Feishu".into(),
             Work::Missed(_) => "the listing of the owner's chat".into(),
             // A restart ends these: never named as what holds it.
-            Work::Fetch(_) | Work::RoleCheck(_) | Work::GateCheck(_) | Work::Removing(_) | Work::AccountsRead(_) => {
-                String::new()
-            }
+            _ => String::new(),
         }
     }
 
@@ -193,6 +193,7 @@ impl Work {
             Work::Heavy(b) => Some(b.1.dir()),
             Work::Removing(r) => r.dir.as_deref(),
             Work::Move(f) => f.dir(),
+            Work::Idle(p) => p.dir.as_deref(),
             _ => None,
         }
     }
