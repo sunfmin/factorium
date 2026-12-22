@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::shell::{Programs, Said};
 
@@ -75,7 +75,6 @@ pub struct Credential {
 }
 
 /// An account as its books say now (`stablehand status`), as far as its reading goes.
-#[derive(serde::Serialize)]
 pub struct Book {
     pub name: String,
     /// Whether its newest reading can be judged by: stablehand's own `reading`, `old` past a day,
@@ -85,16 +84,6 @@ pub struct Book {
     pub age: Option<String>,
     /// Why its last try failed, with the fix, if it did.
     pub failed: Option<String>,
-}
-
-/// What came of having an account read.
-#[derive(serde::Serialize)]
-pub struct Read {
-    pub account: String,
-    /// `read`, `failed`, `refused` or `waits`, as stablehand says it.
-    pub outcome: String,
-    /// Why it failed or was refused, with the fix.
-    pub error: Option<String>,
 }
 
 fn text(v: &Value, k: &str) -> Option<String> {
@@ -226,8 +215,9 @@ impl Stablehand<'_> {
     }
 
     /// Has it read `account` from its engine (`stablehand read`), at most once an hour, as it
-    /// holds itself; ended, with all it started, past [`READ_LIMIT`].
-    pub fn read(&self, account: &str) -> Result<Read, Failed> {
+    /// holds itself; ended, with all it started, past [`READ_LIMIT`]. Answers its `outcome`
+    /// (`read`, `failed`, `refused` or `waits`) and, failed or refused, the `error` with its fix.
+    pub fn read(&self, account: &str) -> Result<Value, Failed> {
         let args = ["read", account];
         let ran = self.0.run_session("stablehand", &args, READ_LIMIT, &|_| (), &|| false);
         if ran.timed_out {
@@ -237,10 +227,6 @@ impl Stablehand<'_> {
         let err = ran.spawn_err.unwrap_or(ran.said.err);
         let answer = Self::answer(&args, Said { err, ..ran.said })?;
         let read = &answer["reads"][0];
-        Ok(Read {
-            account: account.to_string(),
-            outcome: text(read, "outcome").unwrap_or_default(),
-            error: text(read, "error"),
-        })
+        Ok(json!({ "account": account, "outcome": read["outcome"], "error": read["error"] }))
     }
 }

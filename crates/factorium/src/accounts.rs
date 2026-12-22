@@ -140,11 +140,6 @@ impl App {
 }
 
 impl App {
-    /// The engines checkouts are pinned to, which their starts pick from whatever the order.
-    async fn pinned(&self) -> Answer<Vec<String>> {
-        Ok(self.state::<Kits>(kit_id()).await?.pins.into_values().collect())
-    }
-
     /// Has stablehand read each account a start can pick, beside the ticks: a round as the daemon
     /// starts, and one [`READ_AGAIN_MS`] after each ended. Answers what a round that ended came
     /// to; one that failed changes no start, and is tried again with the next.
@@ -157,14 +152,12 @@ impl App {
         if self.beside_any::<Reads>(|_| true) || last.is_some_and(|at| self.now() - at < READ_AGAIN_MS) {
             return Ok(Vec::new());
         }
-        let (host, pinned) = (self.host.clone(), self.pinned().await?);
+        let (host, kit) = (self.host.clone(), self.state::<Kits>(kit_id()).await?);
         self.beside_add(Work::AccountsRead(Reads(Task::blocking(move || {
             let stablehand = host.stablehand();
-            let read = |name: &str| match stablehand.read(name) {
-                Ok(read) => json!(read),
-                Err(f) => json!({ "account": name, "error": f.why }),
-            };
-            match stablehand.pickable(&pinned) {
+            let read =
+                |name: &str| stablehand.read(name).unwrap_or_else(|f| json!({ "account": name, "error": f.why }));
+            match stablehand.pickable(&kit.pins.into_values().collect::<Vec<_>>()) {
                 Ok(books) => books.iter().map(|b| read(&b.name)).collect(),
                 Err(f) => vec![json!({ "error": f.why })],
             }
@@ -173,10 +166,10 @@ impl App {
     }
 
     /// Each account a start can pick whose reading stablehand calls old, or that has none.
-    async fn unread_findings(&self) -> Answer<Vec<Found>> {
-        // Stablehand failing is a finding of its own.
-        let books = self.host.stablehand().pickable(&self.pinned().await?).unwrap_or_default();
-        let unread = books.into_iter().filter(|b| !b.fresh).map(|b| {
+    /// Stablehand failing is a finding of its own.
+    fn unread_findings(&self, pinned: &[String]) -> impl Iterator<Item = Found> {
+        let books = self.host.stablehand().pickable(pinned).unwrap_or_default();
+        books.into_iter().filter(|b| !b.fresh).map(|b| {
             let name = b.name;
             let age = b.age.map_or("never read".into(), |age| format!("last read {age} ago"));
             let fix = match b.failed {
@@ -188,14 +181,14 @@ impl App {
                 format!("the engine account {name} was {age}: stablehand picks it without knowing its usage windows"),
                 format!("{fix}. The finding goes once it is read"),
             )
-        });
-        Ok(unread.collect())
+        })
     }
 
     /// Stablehand as a start asks it, the accounts it has not read for over a day, then kit
     /// commands it refused and still lacks.
     pub(crate) async fn account_findings(&self) -> Answer<Vec<Found>> {
         let mut f = Vec::new();
+        let kit = self.state::<Kits>(kit_id()).await?;
         let found = self.host.programs().found("stablehand");
         let failure = if found {
             let running = self.running().await?;
@@ -217,9 +210,8 @@ impl App {
                 &fix,
             ));
         } else {
-            f.extend(self.unread_findings().await?);
+            f.extend(self.unread_findings(&kit.pins.values().cloned().collect::<Vec<_>>()));
         }
-        let kit = self.state::<Kits>(kit_id()).await?;
         let kept = self.kept_commands().unwrap_or_default();
         for (engine, Refused { command, why }) in kit.refused.iter().filter(|(e, _)| !kept.contains_key(*e)) {
             f.push(Found::new(
