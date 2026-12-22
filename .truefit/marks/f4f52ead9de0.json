@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A move waiting its turn keeps its work dir as made until its rev moves or something ran in it: reset each tick, git wrote every file again (52 s).",
+  "source": "docs/adr/0017-the-line-s-jobs-run-in-work-dirs.md:39"
+}

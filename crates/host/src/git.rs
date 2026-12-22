@@ -320,9 +320,12 @@ impl Git {
     /// in it: the branch it was made on (the backend makes each on one) deleted.
     /// A worktree of the checkout sees its tags and remote-tracking refs
     /// as the checkout has them, so a gate here measures against the base
-    /// the checkout has.
+    /// the checkout has. A file whose content `rev` does not change is left be, whatever its times:
+    /// a forced checkout writes anew each whose times are not the index's, so that is refreshed first.
     pub fn detached(&self, rev: &str) -> Result<(), String> {
         let branch = self.run(&["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
+        // It fails where a file did change: the checkout puts that one back.
+        let _ = self.run(&["update-index", "-q", "--refresh"]);
         self.run(&["checkout", "--quiet", "--detach", "--force", rev])?;
         self.run(&["clean", "-fdq"])?;
         match branch {

@@ -190,6 +190,7 @@ impl App {
             let commits = git.commits(tip, base).map_err(fail("git"))?;
             let at = git.committed_at(tip).and_then(|t| Ok(t.max(git.committed_at(base)?))).map_err(fail("git"))?;
             promotion.merged = Some(line::Merged { base: base.clone(), onto: tip.clone(), commits });
+            self.work_dir_touched(&here.dir);
             match here.clone().dated_at(at).merge(base, &message, &records) {
                 Ok((sha, regenerated)) => {
                     keep_verdicts(here, base, &regenerated)?;

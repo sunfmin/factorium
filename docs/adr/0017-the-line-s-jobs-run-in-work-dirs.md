@@ -36,6 +36,8 @@ unnamed "Detached HEAD" workspaces.
   since at the path is another), and the delete run beside the ticks: a
   25k-file `.build` held a tick 58 s. What a failed one leaves, the sweep
   removes. Idle work's dir is made and set aside beside them too (41 s of a tick).
+- A move waiting its turn keeps its work dir as made until its rev moves or
+  something ran in it: reset each tick, git wrote every file again (52 s).
 - Each tick, the daemon removes a work dir whose job no longer runs. One
   holding commits no ref holds (a landing's merge aside) is kept, its
   comment saying so, and doctor names it.
