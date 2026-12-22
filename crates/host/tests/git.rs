@@ -148,44 +148,62 @@ fn a_fetch_with_tags_refused_fetches_the_branch_without_them() {
 }
 
 #[test]
-fn a_fetch_of_a_repo_another_is_fetching_waits_for_it_and_both_succeed() {
-    let (home, dir) = scratch("fetch-twice");
-    let origin = Git::new(&home, dir.join("origin"));
-    origin.init("one").unwrap();
-    Git::new(&home, &dir).run(&["clone", "--quiet", &origin.dir.to_string_lossy(), "here"]).unwrap();
-    let here = Git::new(&home, dir.join("here"));
-    let branch = origin.run(&["symbolic-ref", "--short", "HEAD"]).unwrap();
-    // The first fetch to update a ref stops there, the ref's lock held, until `hold` goes.
-    let (hold, entered) = (dir.join("hold"), dir.join("entered"));
-    let hook = here.dir.join(".git/hooks/reference-transaction");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    let once = dir.join("once");
-    let (once, entered_at, hold_at) = (once.display(), entered.display(), hold.display());
-    let script = format!(
-        "#!/bin/sh\ncat >/dev/null\n[ \"$1\" = prepared ] && mkdir {once} 2>/dev/null || exit 0\n\
-         touch {entered_at}\nwhile [ -e {hold_at} ]; do sleep 0.01; done\n"
-    );
-    std::fs::write(&hook, script).unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::write(&hold, "").unwrap();
-    commit(&origin, "f", "at two\n");
-    let fetch = || {
-        let (git, branch, (tx, rx)) = (here.clone(), branch.clone(), std::sync::mpsc::channel());
-        std::thread::spawn(move || tx.send(git.fetch(&branch)).unwrap());
-        rx
+fn a_fetch_and_a_push_of_a_repo_wait_for_the_one_moving_its_tracking_refs_and_all_succeed() {
+    type Move = fn(&Git, &str) -> Result<(), String>;
+    let fetch: Move = |git, branch| git.fetch(branch).map(drop);
+    let push: Move = |git, branch| {
+        let was = git.origin_tip(branch)?;
+        git.push_requiring(&commit(git, "g", "pushed\n"), branch, was.as_deref())
     };
-    let first = fetch();
-    while !entered.exists() {
-        std::thread::sleep(std::time::Duration::from_millis(10));
+    for (name, first, second) in
+        [("fetch-fetch", fetch, fetch), ("push-fetch", push, fetch), ("fetch-push", fetch, push)]
+    {
+        let (home, dir) = scratch(name);
+        let origin = Git::new(&home, dir.join("origin"));
+        origin.init("one").unwrap();
+        // Its checked-out branch takes a push.
+        origin.run(&["config", "receive.denyCurrentBranch", "ignore"]).unwrap();
+        Git::new(&home, &dir).run(&["clone", "--quiet", &origin.dir.to_string_lossy(), "here"]).unwrap();
+        let here = Git::new(&home, dir.join("here"));
+        let branch = origin.run(&["symbolic-ref", "--short", "HEAD"]).unwrap();
+        let tracking = format!("refs/remotes/origin/{branch}");
+        // The first to update the tracking ref stops there, the ref's lock held, until `hold` goes.
+        let (hold, entered) = (dir.join("hold"), dir.join("entered"));
+        let hook = here.dir.join(".git/hooks/reference-transaction");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        let once = dir.join("once");
+        let (once, entered_at, hold_at) = (once.display(), entered.display(), hold.display());
+        let script = format!(
+            "#!/bin/sh\ngrep -q {tracking} && [ \"$1\" = prepared ] && mkdir {once} 2>/dev/null || exit 0\n\
+             touch {entered_at}\nwhile [ -e {hold_at} ]; do sleep 0.01; done\n"
+        );
+        std::fs::write(&hook, script).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(&hold, "").unwrap();
+        if name != "push-fetch" {
+            commit(&origin, "f", "at two\n");
+        }
+        let start = |of: Move| {
+            let (git, branch, (tx, rx)) = (here.clone(), branch.clone(), std::sync::mpsc::channel());
+            std::thread::spawn(move || tx.send(of(&git, &branch)).unwrap());
+            rx
+        };
+        let first = start(first);
+        while !entered.exists() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if name != "fetch-push" {
+            commit(&origin, "f", "at three\n");
+        }
+        let second = start(second);
+        // Unlocked, the second meets the first's ref lock and is refused at once; locked, it waits.
+        let early = second.recv_timeout(std::time::Duration::from_millis(500)).ok();
+        std::fs::remove_file(&hold).unwrap();
+        assert_eq!(first.recv().unwrap(), Ok(()), "{name}");
+        assert_eq!(early.unwrap_or_else(|| second.recv().unwrap()), Ok(()), "{name}");
+        assert_eq!(here.sha(&tracking).unwrap(), head(&origin), "{name}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
-    let three = commit(&origin, "f", "at three\n");
-    let second = fetch();
-    // Unlocked, the second meets the first's ref lock and is refused at once; locked, it waits.
-    let early = second.recv_timeout(std::time::Duration::from_millis(500)).ok();
-    std::fs::remove_file(&hold).unwrap();
-    assert!(first.recv().unwrap().is_ok());
-    assert_eq!(early.unwrap_or_else(|| second.recv().unwrap()), Ok(three));
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
