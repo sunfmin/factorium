@@ -1,0 +1,22 @@
+{
+  "tree": "a3082be81de7174f1d20b73ed076e53bda4282db+d1fba762150c532c",
+  "picker": "codex:01a29b97-8945-7b62-8083-ee51e0c0c828:default",
+  "author": "claude-code:9dfbf869-4892-5377-9428-2e871eb91df1:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/accounts.rs:152:47: replace || with && in App::read_accounts",
+        "why": "A duplicate round can start asynchronously after the tick returns, potentially escaping the immediate assertion that no overlapping read began.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:142:18: replace match guard self.moves_line() with true in Work::restart",
+        "why": "Checks whether a pending account read actually holds a daemon restart through the shared work classification.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 92
+}
