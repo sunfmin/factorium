@@ -491,6 +491,14 @@ async fn waiting_gate(w: &World) -> (Value, Value) {
     (gate["id"].clone(), gate["queued_at"].clone())
 }
 
+/// A tick, a minute on, and once the merges it started ended: one, where [`World::tick_stacked`]
+/// ticks on for as long as each starts another.
+async fn tick_merged(w: &World) {
+    w.advance(1);
+    w.tick_fetched().await;
+    bounded("its merges ending", w.app.landing_motion(Some("web")).until_stacked()).await;
+}
+
 /// Counts the work dirs `slug` made from now on, one for each merge there.
 fn merges_in(w: &World, slug: &'static str) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
     let made = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -542,8 +550,7 @@ async fn a_waiting_gate_keeps_its_place_while_a_conflicting_landing_merges_once_
     bounded("#2's merge ending", w.app.landing_motion(Some("web")).until_stacked()).await;
     let merges = merges_in(&w, "landing-web-2");
     for _ in 0..4 {
-        w.advance(1);
-        w.tick_stacked().await;
+        tick_merged(&w).await;
         assert_eq!(waiting_gate(&w).await, place, "it keeps its place after #2's merge");
     }
     assert_eq!(merges.load(std::sync::atomic::Ordering::SeqCst), 0, "#2 is not merged again: nothing below it changed");
@@ -563,11 +570,16 @@ async fn a_landing_that_waits_for_one_below_it_is_merged_again_once_its_branch_m
     w.done(&wk[0], "README", "one\n").await;
     w.advance(1);
     w.done(&wk[1], "README", "two\n").await;
-    w.tick_stacked().await;
-    w.tick_stacked().await;
+    let merges = merges_in(&w, "landing-web-2");
+    for _ in 0..4 {
+        tick_merged(&w).await;
+    }
     assert!(stack_of(&w, "web#2").await.is_null(), "#2 conflicts with #1");
+    assert_eq!(merges.load(std::sync::atomic::Ordering::SeqCst), 1, "merged once while its branch stays");
     w.commit(&crate::fixture::worktree(&wk[1]), "README", "one\n");
-    w.tick_stacked().await;
+    for _ in 0..2 {
+        tick_merged(&w).await;
+    }
     assert_eq!(stack_of(&w, "web#2").await["depth"], 2, "#2 is stacked on #1");
 }
 
@@ -586,15 +598,14 @@ async fn a_waiting_gate_keeps_its_place_while_the_landing_below_it_is_pushed() {
     w.advance(1);
     w.done(&wk[1], "factorium.toml", NEEDS_MAC).await;
     w.tick_stacked().await;
-    let (place, id) = (waiting_gate(&w).await, |e: &(Value, Value)| e.0.clone());
+    let place = waiting_gate(&w).await;
     until_running(&w, 0).await;
     w.tick_alone().await;
     w.until(async || push.join("started").exists()).await;
     for _ in 0..3 {
         w.advance(1);
         w.tick_alone().await;
-        let now = waiting_gate(&w).await;
-        assert_eq!((id(&now), &now), (id(&place), &place), "it keeps its place while #1 is pushed");
+        assert_eq!(waiting_gate(&w).await, place, "it keeps its place while #1 is pushed");
     }
     std::fs::write(push.join("release"), "").unwrap();
     let landed = settled_until(&w, 0, 10, "#1 lands", |t| t.iter().any(|l| l["landed"] == "web#1")).await;
@@ -616,13 +627,14 @@ async fn an_urgent_landing_that_conflicts_with_a_running_one_leaves_the_waiting_
     w.until(async || dir.join("started").exists()).await;
     w.mark_urgent("web", 3, true).await.unwrap();
     w.done(&wk[2], "README", "three\n").await;
-    w.advance(1);
-    w.tick_stacked().await;
-    w.tick_stacked().await;
-    let place = waiting_gate(&w).await;
+    // The first takes #2 off for it, the second stacks #2 again: #3 is found to conflict with #1.
+    for _ in 0..2 {
+        tick_merged(&w).await;
+    }
+    let (place, stacked) = (waiting_gate(&w).await, w.recorded("Stacked"));
     for _ in 0..3 {
-        w.advance(1);
-        w.tick_stacked().await;
+        tick_merged(&w).await;
+        assert_eq!(w.recorded("Stacked"), stacked, "#2 is not stacked again for #3");
         assert_eq!(waiting_gate(&w).await, place, "#2 stays stacked while #3 waits for #1");
     }
     std::fs::write(dir.join("release"), "").unwrap();
