@@ -2617,6 +2617,15 @@
       "function": "App::work_dir_findings (closure)",
       "hash": "05e103aa9ec11178",
       "reason": "Doctor can skip an ignored leftover or report an unreadable one only after leftovers lists real Git worktrees and checks the directory against Git ignore rules. The app interface always spawns Git before either result can be observed."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/host/src/follow.rs",
+      "start": 92,
+      "end": 93,
+      "function": "Running::drop",
+      "hash": "abd63721bc1edeb6",
+      "reason": "Ending a Feishu listener must kill and reap a child that outlives the two-second grace after stdin closes. Only a real spawned child still running after that wait can show either effect through Programs::follow."
     }
   ],
   "kept_mutants": [
