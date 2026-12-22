@@ -1,0 +1,7 @@
+{
+  "tree": "3ffc726421574b397cdcde2b75f4b2ffaad177e3+d1fba762150c532c",
+  "picker": "agy:862683ee-484d-4de8-bd1f-c871de40a9bf:default",
+  "author": "codex:7aa14fca-34fd-53e1-abc6-e36c3c5b29c0:default",
+  "none": "Every listed candidate is a whole-body replacement that either cannot build (Default/Answer constructors) or is directly killed by the diff's assertions in stall.rs and beside.rs on quiet, key, fix, and finding presence.",
+  "added_lines": 30
+}
