@@ -8,6 +8,8 @@
 //! ended, and what left it; each pass it decides from one look at the checkout what leaves, what
 //! lands, whose red is told and what is gated and stacked ([`Stack::decide`]).
 
+use std::collections::BTreeMap;
+
 use factum_core::{Aggregate, Uuid};
 use serde::{Deserialize, Serialize};
 
@@ -102,12 +104,19 @@ impl Stack {
     /// - one whose gate waits its turn and whose work dir is gone (its gate ended early);
     /// - every layer, when the push is refused: proving moved under the stack;
     /// - the layer above those pushed, merged onto a commit that is not the one pushed.
+    ///
+    /// A landing that conflicts with a merge that stays is not stacked, nor, urgent, does any layer
+    /// leave for it: it could only conflict again.
     pub fn decide(&self, seen: &Seen) -> Decision {
         let ls = &self.layers;
         let at = |i: usize| seen.layers.get(i).cloned().unwrap_or_default();
         let waits = |i: usize| !ls[i].gated() && !at(i).gate_runs;
         let first_waiting = (0..ls.len()).find(|i| waits(*i));
-        let urgent = seen.urgent.iter().any(|a| self.of(*a).is_none());
+        let conflicts =
+            |w: Uuid, below: &[Layer]| seen.conflicts.get(&w).is_some_and(|on| below.iter().any(|l| &l.merged == on));
+        // What an urgent landing goes on: the layers below the first whose gate waits.
+        let firm = &ls[..first_waiting.unwrap_or(ls.len())];
+        let urgent = seen.urgent.iter().any(|a| self.of(*a).is_none() && !conflicts(*a, firm));
         let landable = self.landable().len();
         let why = |i: usize| {
             let s = at(i);
@@ -154,7 +163,7 @@ impl Stack {
         let mut taken: Vec<usize> = (lands..ls.len()).filter(busy).map(|i| ls[i].slot).collect();
         let stays = |w: Uuid| ls.iter().position(|l| l.worker == w).is_some_and(|i| i < kept || !waits(i));
         let mut stack = Vec::new();
-        for a in seen.asks.iter().filter(|a| !stays(**a)) {
+        for a in seen.asks.iter().filter(|a| !stays(**a) && !conflicts(**a, &ls[..kept])) {
             let slot = (0..).find(|s| !taken.contains(s)).expect("a free slot");
             taken.push(slot);
             stack.push((*a, slot));
@@ -187,6 +196,9 @@ pub struct Seen {
     pub asks: Vec<Uuid>,
     /// Those of them whose issue is urgent.
     pub urgent: Vec<Uuid>,
+    /// Those of them found to conflict with a stacked merge, that merge's commit, their branch not
+    /// moved since.
+    pub conflicts: BTreeMap<Uuid, String>,
 }
 
 /// Why a layer leaves the stack, with every layer above it.

@@ -43,10 +43,14 @@ pub(crate) struct StackPush {
     pub(crate) end: Task<Result<(), String>>,
 }
 
-/// Successful waiting checks last until the branch head or proving tip changes.
+/// How the merge of each landing that waits was last found, so none is tried again for the same answer.
 #[derive(Default)]
 pub(crate) struct MergeChecks {
+    /// The proving tip and the branch head that merge: it lasts until either changes.
     checked: Mutex<BTreeMap<Uuid, (String, String)>>,
+    /// The branch head and the stacked merge it conflicts with ([`Merge::Waits`]): it lasts until the
+    /// branch moves or that merge is no longer in the stack.
+    conflicts: Mutex<BTreeMap<Uuid, (String, String)>>,
 }
 
 enum Failure<'a> {
@@ -149,8 +153,9 @@ impl App {
         Ok(landed)
     }
 
-    /// A push or a merge owns the stack until collected. Even after a failed merge,
-    /// renew the remaining gates' queue entries before returning the failure.
+    /// A push or a merge owns the stack until collected: its waiting gates only keep their places
+    /// in the queue. Even after a failed merge, renew the remaining gates' queue entries before
+    /// returning the failure.
     async fn advance_stack(
         &self,
         c: &Checkout,
@@ -159,19 +164,22 @@ impl App {
         settings: &Settings,
     ) -> Answer<()> {
         let before = did.len();
-        self.stack_pushed(c, did).await?;
-        if self.stack_pushing_from(&c.name).is_some() {
-            return Ok(());
-        }
         let git = self.host.git(&c.path);
-        let merged = self.stack_merged(c, &git, did, settings).await;
-        if self.stacking(&c.name) {
-            return Ok(());
+        let mut collected = self.stack_pushed(c, did).await;
+        let mut owned = collected.is_err() || self.stack_pushing_from(&c.name).is_some();
+        if !owned {
+            collected = self.stack_merged(c, &git, did, settings).await;
+            owned = self.stacking(&c.name);
+        }
+        if owned {
+            let stack = self.state::<Stacks>(stack_id(&c.name)).await?;
+            self.still_asked(|a| a.lands() && a.of().is_some_and(|w| stack.of(w).is_some())).await?;
+            return collected;
         }
         // New asks wait a tick after a failure or a change to the live workers.
-        let asks = if merged.is_ok() && did.len() == before { live } else { &[] };
+        let asks = if collected.is_ok() && did.len() == before { live } else { &[] };
         self.stack_pass(c, &git, asks, did, settings).await?;
-        merged
+        collected
     }
 
     /// Carry out the stack's decision. A gate can finish as we ask for it (a cached
@@ -232,12 +240,13 @@ impl App {
         live: &[WorkerRow],
         settings: &Settings,
     ) -> Answer<Seen> {
+        let head = |wk: &w::Worker| wk.started.as_ref().and_then(|st| git.sha(&st.branch).ok());
         let mut layers = Vec::new();
         for l in &stack.layers {
             let wk = self.state::<Workers>(l.worker).await?;
             layers.push(LayerSeen {
                 landing: wk.status == w::Status::Landing,
-                head: wk.started.as_ref().and_then(|st| git.sha(&st.branch).ok()),
+                head: head(&wk),
                 gate_runs: self.gate_runs(&c.name, l),
                 dir: std::path::Path::new(&l.dir).is_dir(),
             });
@@ -245,7 +254,15 @@ impl App {
         let (l, look, workers) = self.line_look(c, false, live, settings).await?;
         let asks = l.landings(&look);
         let urgent = workers.into_iter().filter(|w| w.urgent && asks.contains(&w.worker)).map(|w| w.worker).collect();
-        Ok(Seen { layers, held: l.held.is_some(), asks, urgent })
+        let mut conflicts = self.merge_checks.conflicts.lock().unwrap().clone();
+        conflicts.retain(|worker, _| asks.contains(worker));
+        let mut conflicting = BTreeMap::new();
+        for (worker, (at, on)) in conflicts {
+            if head(&self.state::<Workers>(worker).await?).as_ref() == Some(&at) {
+                conflicting.insert(worker, on);
+            }
+        }
+        Ok(Seen { layers, held: l.held.is_some(), asks, urgent, conflicts: conflicting })
     }
 
     /// Whether the gate of `layer` of `checkout` runs beside the ticks.
@@ -296,7 +313,9 @@ impl App {
                         self.submit::<StackLanding>(stacking).await?;
                         Box::pin(self.ask_gate(c, layer, settings)).await?;
                     }
-                    Merge::Waits => {}
+                    Merge::Waits { worker, head, on } => {
+                        self.merge_checks.conflicts.lock().unwrap().insert(worker, (head, on));
+                    }
                     Merge::Red(worker, e) => {
                         let wk = self.state::<Workers>(worker).await?;
                         if wk.status == w::Status::Landing {
@@ -610,8 +629,9 @@ pub(crate) struct Merging {
 pub(crate) enum Merge {
     /// Merged: its layer, to stack.
     Stacked(Box<Layer>),
-    /// It conflicts with a landing below it, not with proving: it waits for them.
-    Waits,
+    /// Its branch at `head` conflicts with `on`, the merge below it, not with proving: it waits
+    /// for the landings there.
+    Waits { worker: Uuid, head: String, on: String },
     /// It does not merge onto the proving tip: its worker's red.
     Red(Uuid, NoMerge),
     /// Its work dir, or a read of git, failed: those above it are not merged.
@@ -688,7 +708,7 @@ fn merge_onto(
             let _ = dirs.end(LineDir::Landing, &c.name, &here.dir);
             // It conflicts with a landing below it, not with proving: it waits for them.
             if below.is_some() && git.merges(tip, &l.branch, &records).is_ok() {
-                return Ok(Merge::Waits);
+                return Ok(Merge::Waits { worker: l.worker, head, on });
             }
             return Ok(Merge::Red(l.worker, e));
         }

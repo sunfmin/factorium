@@ -131,7 +131,7 @@ impl App {
         let fetched = self.fetch_lines(checkouts, live, &mut flights).await?;
         // Skipped while it fetches, a checkout is not judged this tick: what it asked keeps its place.
         for c in checkouts.iter().filter(|c| self.fetching(&c.name)) {
-            self.still_asked(&c.name).await?;
+            self.still_asked(|a| a.line().is_some_and(|(of, _)| of == c.name)).await?;
         }
         let mut moves = Steps::at(self.now());
         Box::pin(self.advance_flights(live, &mut moves, &mut flights, settings)).await?;
