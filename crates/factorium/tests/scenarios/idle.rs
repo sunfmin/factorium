@@ -11,7 +11,9 @@ use factorium_domain::heavy::Asker;
 use factorium_domain::settings::Resource;
 use serde_json::{Value, json};
 
-use crate::fixture::{LOOK, POLL, STUCK, World, entry, escaped, escaping, nice_is, own_nice, until_file, worker};
+use crate::fixture::{
+    BackendCall, LOOK, POLL, STUCK, World, bounded, entry, escaped, escaping, nice_is, own_nice, until_file, worker,
+};
 
 /// A checkout `web` whose base declares `[idle]` with `steps`, `every`
 /// seconds apart and within `limit`, as last fetched; and a kit.
@@ -308,27 +310,98 @@ async fn idle_work_runs_below_factoriums_priority() {
     assert_eq!(run["green"], true, "{run}");
 }
 
-/// Idle work asks the heavy queue once. Refused, its entry leaves the queue
-/// again, so it holds nothing up: overdue tasks wait behind what runs on a
-/// host with no room, and under rules a newer binary replaced (the daemon
-/// execs that binary after the tick, as for any job it asks once).
-#[tokio::test]
-async fn idle_work_refused_its_start_leaves_the_queue_as_it_found_it() {
-    let w = World::new();
-    let answer = finds_tasks(&w).await;
+/// How many work dirs the backend was asked to make for idle work.
+fn creates(w: &World) -> usize {
+    let ran = w.host.ran.lock().unwrap();
+    ran.iter().filter(|c| c.contains("worktree create") && c.contains("idle ")).count()
+}
+
+/// `web`'s tasks overdue, the tasks window open.
+async fn overdue(w: &World) {
+    let answer = finds_tasks(w).await;
     std::fs::write(&answer, next(&[("deepen", "a.rs")])).unwrap();
     w.app.settings_set(Some("tasks_bound"), Some(600)).await.unwrap();
+    // At 08:00 the tasks window is closed: off, it holds nothing here (tasks_window.rs tests it).
+    w.app.settings_set_given(Some("tasks_window"), Some("off")).await.unwrap();
+}
+
+/// Seen 2026-12-23: with no room in the queue, each tick made overdue idle work's work dir and
+/// threw it away, 41 s of a 62 s tick. It waits in one work dir, its one entry keeping its place,
+/// also under rules a newer binary replaced (the daemon execs that binary after the tick).
+#[tokio::test]
+async fn overdue_idle_work_without_room_waits_in_one_work_dir_at_one_place_and_starts_once_there_is_room() {
+    let w = World::new();
+    overdue(&w).await;
+    let web = Asker::Idle { checkout: "web".into() };
+    w.while_busy(async {
+        w.advance(1);
+        assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "it waits behind what runs");
+        let place = (entry(&w, &web).await, w.queued_entry("idle work of web").await["queued_at"].clone());
+        for _ in 0..3 {
+            w.advance(1);
+            assert_eq!(w.tick().await.idle, Vec::<Value>::new());
+        }
+        let now = (entry(&w, &web).await, w.queued_entry("idle work of web").await["queued_at"].clone());
+        assert_eq!(now, place, "it keeps its place");
+        assert_eq!(creates(&w), 1, "one work dir, however many ticks it waits");
+    })
+    .await;
+    let run = ended(&w).await;
+    assert_eq!((run["green"].clone(), run["filed"].clone()), (json!(true), json!([1])), "{run}");
+    assert_eq!(creates(&w), 1);
+    assert_eq!(w.queued().await, Vec::<String>::new());
+}
+
+/// Waiting, it is due no more: its idle work turned off here, it leaves the queue and its work dir goes.
+#[tokio::test]
+async fn overdue_idle_work_no_longer_due_while_it_waits_leaves_the_queue_and_its_work_dir() {
+    let w = World::new();
+    overdue(&w).await;
     w.while_busy(async {
         let running = w.queued().await;
         w.advance(1);
-        assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "it waits behind what runs");
+        w.tick().await;
+        assert_eq!(w.queued().await.len(), running.len() + 1);
+        w.app.checkout_edit("web", None, Some(false)).await.unwrap();
+        for _ in 0..3 {
+            w.tick().await;
+        }
         assert_eq!(w.queued().await, running);
-        // A newer binary's daemon starts: its rules replace this one's.
-        w.run().under_rules("99.0.0").run(&std::sync::atomic::AtomicBool::new(true), None).await.unwrap();
-        assert_eq!(w.tick().await.idle, Vec::<Value>::new(), "refused under replaced rules");
-        assert_eq!(w.queued().await, running);
+        w.app.beside_ended().await;
+        assert!(!w.dir.join("worktrees/idle-web").exists(), "its work dir is gone");
     })
     .await;
+}
+
+/// The backend slow to make the work dir holds no tick, and no second run starts beside it.
+#[tokio::test]
+async fn ticks_go_on_while_idle_work_s_work_dir_is_made_and_no_second_run_starts() {
+    let w = World::new();
+    for c in ["api", "web"] {
+        let path = w.checkout(c).await;
+        let toml = "[idle]\nsteps = [\"true\"]\nevery = 3600\nlimit = 60\n";
+        std::fs::remove_dir_all(w.land_by_hand(c, "factorium.toml", toml)).unwrap();
+        w.git(&path, &["fetch", "-q", "origin"]).unwrap();
+    }
+    let (making, makes) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = std::sync::Mutex::new(released);
+    w.host.programs.backend.on(BackendCall::Create, move |name: &str| {
+        let _ = making.send(name.to_string());
+        let _ = released.lock().unwrap().recv();
+    });
+    assert_eq!(bounded("a tick", w.tick_alone()).await.idle, Vec::<Value>::new());
+    let first = makes.recv_timeout(STUCK).unwrap();
+    for _ in 0..3 {
+        assert_eq!(bounded("a tick", w.tick_alone()).await.idle, Vec::<Value>::new());
+    }
+    assert_eq!(makes.try_recv().ok(), None, "no other beside {first}");
+    assert_eq!(creates(&w), 1);
+    // Every later create goes through at once.
+    drop(release);
+    let mut ran = [ended(&w).await, ended(&w).await].map(|r| r["idle"].as_str().unwrap().to_string());
+    ran.sort();
+    assert_eq!(ran, ["api", "web"], "one after the other");
 }
 
 /// What slimfit's `next --all` answers with tasks of each `(kind, file)`.

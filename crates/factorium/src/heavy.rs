@@ -154,7 +154,8 @@ pub(crate) enum Turn {
     /// Asks once and, let start, runs beside the daemon's ticks ([`App::beside`]), returning the
     /// running turn to its owner. With
     /// a `key`, it keeps its place under it until a tick's [`App::asking_once`] does not ask
-    /// again: a line's move. Without one, refused, it leaves the queue: idle work. One that
+    /// again: a line's move, overdue idle work. Without one, refused, it leaves the queue: idle work
+    /// of an idle host. One that
     /// `yields` gives way.
     Beside { key: Option<String>, yields: bool },
 }
@@ -428,6 +429,11 @@ impl App {
             self.end_heavy(End { id, ..End::default() }).await?;
         }
         Ok(done)
+    }
+
+    /// Whether the entry `id` is this daemon's own, waiting: one it asks for each tick.
+    pub(crate) fn queued_here(&self, id: Uuid) -> bool {
+        self.memory.lock().unwrap().queued.contains(&id)
     }
 
     /// `checkout`'s line moves and landings' gates waiting in the queue, kept as asked this tick:

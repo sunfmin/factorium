@@ -20,7 +20,7 @@
 //! A job's end only sets its work dir aside, renamed into the trash
 //! ([`Dirs::set_aside`]); its removal through the backend and the delete of its
 //! files run beside the ticks ([`Removing`]), as they take as long as its
-//! files are many. A backend that removes by path could delete the next job's
+//! files are many. Idle work's is set aside there too ([`App::work_dir_ended`]). A backend that removes by path could delete the next job's
 //! worktree there. From before the rename until that backend call ends,
 //! [`Dirs::make`] waits or leaves the job for the next tick. What a failed
 //! removal left the sweep removes.
@@ -161,8 +161,8 @@ impl Dirs {
             .map_err(failed)?;
         if removing {
             file.lock_shared().map_err(failed)?;
-        } else if !self.ticks || kind == LineDir::Landing {
-            // Stacking runs on its own thread and commands by hand can wait too.
+        } else if !self.ticks || matches!(kind, LineDir::Landing | LineDir::Idle) {
+            // Stacking and idle work make theirs on their own thread, and commands by hand can wait too.
             file.lock().map_err(failed)?;
         } else {
             file.try_lock().map_err(|e| match e {
@@ -248,7 +248,13 @@ impl Dirs {
     /// [`Ending::finish`]. Answers why it is not removed, if it is not. For a job's own thread,
     /// which waits on nothing the ticks do.
     pub(crate) fn end(&self, kind: LineDir, checkout: &str, dir: &Path) -> Result<(), String> {
-        self.set_aside(kind, checkout, dir, &mut |_| ()).finish(&self.host)
+        self.set_aside(kind, checkout, dir, self.leaving(kind, checkout, dir), &mut |_| ()).finish(&self.host)
+    }
+
+    /// What the end of the work dir at `dir` holds from its start on: the path is made at again only
+    /// once it ended.
+    fn leaving(&self, kind: LineDir, checkout: &str, dir: &Path) -> Leaving {
+        Leaving { placement: self.placement(kind, checkout, true), trash: self.trash_for(dir) }
     }
 
     /// What of the end of the work dir at `dir` of `checkout`'s job of `kind` is quick: its
@@ -259,7 +265,14 @@ impl Dirs {
     /// which takes as long as its files are many: its worktree removed through the backend and its
     /// files deleted ([`Ending::finish`]). One that cannot be renamed (another volume) is
     /// removed through the backend where it is, by the rest.
-    fn set_aside(&self, kind: LineDir, checkout: &str, dir: &Path, parts: &mut (dyn FnMut(&str) + Send)) -> Ending {
+    fn set_aside(
+        &self,
+        kind: LineDir,
+        checkout: &str,
+        dir: &Path,
+        leaving: Leaving,
+        parts: &mut (dyn FnMut(&str) + Send),
+    ) -> Ending {
         HELD.lock().unwrap().remove(dir);
         let cache = self.caches.lock().unwrap().remove(dir).unwrap_or_else(|| self.data.cache(kind, checkout, 0));
         if dir.is_dir() {
@@ -269,7 +282,7 @@ impl Dirs {
                 let (there, kept) = (dir.join(&d), cache.join(&d));
                 if there.exists() {
                     // Leave the old cache for the sweep unless the rename fails.
-                    if kept.exists() && self.trash(&kept).is_err() {
+                    if kept.exists() && self.trash(&kept, &self.trash_for(&kept)).is_err() {
                         let _ = std::fs::remove_dir_all(&kept);
                     }
                     let _ = std::fs::create_dir_all(kept.parent().unwrap_or(&cache));
@@ -278,37 +291,37 @@ impl Dirs {
             }
             parts("its caches moved out");
         }
-        let ending = match self.placement(kind, checkout, true) {
-            Ok(placement) => self.aside(dir, Some(placement), Changes::Discard),
+        let ending = match leaving.placement {
+            Ok(placement) => self.aside(dir, leaving.trash, Some(placement), Changes::Discard),
             Err(e) => Ending::Ended(Err(e.to_string())),
         };
         parts("its work dir set aside");
         ending
     }
 
-    /// Move a cache or worktree into the trash for deletion beside the ticks.
-    fn trash(&self, dir: &Path) -> std::io::Result<PathBuf> {
+    /// Where in the trash `dir` goes: a name no other has.
+    fn trash_for(&self, dir: &Path) -> PathBuf {
         let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
         let name = dir.file_name().unwrap_or_default().to_string_lossy();
-        let trash = self.data.trash().join(format!("{name}.{at}.{}", std::process::id()));
-        std::fs::create_dir_all(self.data.trash())?;
-        std::fs::rename(dir, &trash)?;
-        Ok(trash)
+        self.data.trash().join(format!("{name}.{at}.{}", std::process::id()))
     }
 
-    /// Sets the worktree at `dir` aside, a work dir or a worker's: renamed into the data
-    /// directory's trash if the backend lists it and the rename can be made, else removed
+    /// Moves a cache or worktree to `trash` ([`Dirs::trash_for`]) for deletion beside the ticks.
+    fn trash(&self, dir: &Path, trash: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(self.data.trash())?;
+        std::fs::rename(dir, trash)
+    }
+
+    /// Sets the worktree at `dir` aside, a work dir or a worker's: renamed to `trash` if the backend lists it and the rename can be made, else removed
     /// through the backend now. A work dir's `placement` stays locked for a removal by path
     /// until the backend returns ([`Ending::finish`]). Its uncommitted `changes` go with it, or
     /// hold it, as the backend's removal is told.
-    fn aside(&self, dir: &Path, placement: Option<File>, changes: Changes) -> Ending {
+    fn aside(&self, dir: &Path, trash: PathBuf, placement: Option<File>, changes: Changes) -> Ending {
         let backend = self.host.backend(&self.backend);
         let listed = backend.worktrees().map(|l| l.into_iter().find(|l| l.path == dir));
         let identity = listed.ok().flatten().map(|l| l.identity).filter(|i| !i.is_empty());
         if let Some(identity) = identity {
-            if dir.exists()
-                && let Ok(trash) = self.trash(dir)
-            {
+            if dir.exists() && self.trash(dir, &trash).is_ok() {
                 let placement = placement.filter(|_| Path::new(&identity) == dir);
                 let backend = self.backend.clone();
                 return Ending::Aside { backend, placement, identity: Some(identity), trash, changes };
@@ -318,6 +331,13 @@ impl Dirs {
         }
         Ending::Ended(backend.remove(dir, changes))
     }
+}
+
+/// What a work dir's end holds from its start ([`Dirs::leaving`]): the lock of its path, or why it
+/// has none, and where in the trash its files go.
+struct Leaving {
+    placement: Answer<File>,
+    trash: PathBuf,
 }
 
 /// What is left of a work dir's end once it is set aside ([`Dirs::set_aside`]).
@@ -425,22 +445,40 @@ impl App {
         dir: &Path,
         parts: &mut (dyn FnMut(&str) + Send),
     ) -> Result<(), String> {
-        {
-            let mut m = self.memory.lock().unwrap();
-            m.work_dirs.remove(dir);
-            if let Some(l) = &mut m.worktrees {
-                l.retain(|l| l.path != dir);
-            }
-        }
-        let ending = self.dirs(backend).set_aside(kind, checkout, dir, parts);
+        self.work_dir_unused(dir);
+        let dirs = self.dirs(backend);
+        let ending = dirs.set_aside(kind, checkout, dir, dirs.leaving(kind, checkout, dir), parts);
         self.tree_ending(Some(dir), ending, || ())
+    }
+
+    /// Ends the work dir at `dir` of `checkout`'s job of `kind` beside the ticks, its setting aside
+    /// too. Why it is not removed, if it is not, a later tick's sweep says.
+    pub(crate) fn work_dir_ended(&self, backend: &str, kind: LineDir, checkout: &str, dir: &Path) {
+        self.work_dir_unused(dir);
+        let dirs = self.dirs(backend);
+        // Its path held before this answers: a job made after it waits for this end.
+        let leaving = dirs.leaving(kind, checkout, dir);
+        let trash = leaving.trash.clone();
+        let (checkout, at) = (checkout.to_string(), dir.to_path_buf());
+        let run = Task::blocking(move || dirs.set_aside(kind, &checkout, &at, leaving, &mut |_| ()).finish(&dirs.host));
+        self.beside_add(Work::Removing(Removing { dir: Some(dir.to_path_buf()), trash, run }));
+    }
+
+    /// No tick's job uses the work dir `dir` any more.
+    fn work_dir_unused(&self, dir: &Path) {
+        let mut m = self.memory.lock().unwrap();
+        m.work_dirs.remove(dir);
+        if let Some(l) = &mut m.worktrees {
+            l.retain(|l| l.path != dir);
+        }
     }
 
     /// Release a worker's worktree beside the ticks. Forget its branch only
     /// after removal succeeds through the backend that opened it.
     pub(crate) fn release_tree(&self, git: Git, st: &factorium_domain::worker::Started) -> Answer<()> {
         let path = Path::new(&st.worktree);
-        let ending = self.dirs(factorium_host::opened_on(st.tree_backend())).aside(path, None, Changes::Keep);
+        let dirs = self.dirs(factorium_host::opened_on(st.tree_backend()));
+        let ending = dirs.aside(path, dirs.trash_for(path), None, Changes::Keep);
         let (at, branch) = (path.to_path_buf(), st.branch.clone());
         self.tree_ending(Some(path), ending, move || git.forget(&at, &branch)).map_err(fail("backend"))
     }
@@ -483,7 +521,7 @@ impl App {
 
     /// Each directory left at a path of `checkouts`' work dirs: named as one, beside where the backend last
     /// placed one, with no `.git`, neither the backend's nor a worktree of the repo, and of no job that may
-    /// be making its work dir now (a stacking; a promotion or a cut, by its lock).
+    /// be making its work dir now (a stacking, idle work's; a promotion or a cut, by its lock).
     fn leftovers(&self, checkouts: &[Checkout], backend: &str) -> Vec<Leftover> {
         let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let mut left = Vec::new();
@@ -567,7 +605,11 @@ impl App {
     /// the ticks, what they hold not writable too. Answers each.
     async fn sweep_tmp(&self, backend: &str) -> Vec<Value> {
         let (dirs, tmp) = (self.dirs(backend), self.data().tmp());
-        let aside = |dir: &Path| match dirs.trash(dir) {
+        let trash = |dir: &Path| {
+            let at = dirs.trash_for(dir);
+            dirs.trash(dir, &at).map(|()| at)
+        };
+        let aside = |dir: &Path| match trash(dir) {
             Ok(trash) => {
                 let at = trash.clone();
                 let run = Task::blocking(move || {
@@ -646,11 +688,11 @@ impl App {
             let runs = match m.pid {
                 None => true, // kept: the owner's now
                 Some(pid) if pid == me => {
-                    // A stacking beside the ticks makes its landings' work dirs before a tick asks for them.
+                    // A stacking and idle work make their work dirs beside the ticks, before a tick asks for them.
                     // A checkout whose fetch runs this tick left be: what it asked keeps its place.
                     used.contains(&m.path)
                         || self.fetching(&m.checkout)
-                        || (m.kind == LineDir::Landing && self.landing_motion(Some(&m.checkout)).active())
+                        || (matches!(m.kind, LineDir::Landing | LineDir::Idle) && self.runs(&m.checkout, m.kind))
                 }
                 Some(pid) => self.host.alive(pid),
             };

@@ -70,9 +70,12 @@ async fn ends_with_none(w: &World, dir: &Path) -> Vec<Value> {
     std::fs::write(dir.join("release"), "").unwrap();
     tokio::time::timeout(STUCK, w.app.beside_ended()).await.expect("its steps end");
     let mut t = w.tick_alone().await;
-    assert_eq!(line_dirs(w), Vec::new(), "the work dir is removed once the job ends");
+    // Idle work's is set aside beside the ticks too.
+    let at_once = line_dirs(w).into_iter().filter(|(_, name, _)| !name.starts_with("idle ")).collect::<Vec<_>>();
+    assert_eq!(at_once, Vec::new(), "the work dir is removed once the job ends");
     // Its finish (a push, a cut's tag and install) beside the ticks, then the tick that records it.
     tokio::time::timeout(STUCK, w.app.beside_ended()).await.expect("its finish ends");
+    assert_eq!(line_dirs(w), Vec::new(), "no work dir is left");
     t.then(w.tick_alone().await);
     assert!(w.host.ran.lock().unwrap().contains(&remove), "expected {remove}");
     t.lines.into_iter().chain(t.landed).chain(t.idle).collect()
@@ -130,7 +133,7 @@ async fn idle_work_runs_in_a_work_dir_named_for_its_checkout_removed_once_it_end
     let w = World::new();
     let dir = w.dir.join("long");
     declares(&w, &dir, "[idle]\nsteps = [\"{long}\"]\nevery = 3600\nlimit = 60\n").await;
-    let t = w.tick_alone().await;
+    let t = w.tick().await;
     assert!(t.idle.iter().any(|v| v["idle"] == "web" && v["started"] == true), "{:?}", t.idle);
     runs_in_one(&w, &dir, "idle web", "idle work of web").await;
     let did = ends_with_none(&w, &dir).await;
@@ -339,7 +342,7 @@ async fn idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start()
         w.git(&path, &["fetch", "-q", "origin"]).unwrap();
     }
     w.names_taken("idle-api");
-    let t = w.tick_alone().await;
+    let t = w.tick().await;
     assert!(t.idle.iter().any(|v| v["idle"] == "web" && v["started"] == true), "{t:?}");
     let found = w.finding("failing:api").await.expect("doctor names api");
     assert!(found["what"].as_str().unwrap().contains(&no_path("idle-api")), "{found}");
@@ -355,7 +358,7 @@ async fn a_work_dir_the_backend_will_not_name_is_removed_and_its_job_does_not_st
     w.land_by_hand("api", "factorium.toml", "[idle]\nsteps = [\"true\"]\nevery = 3600\nlimit = 60\n");
     w.git(&path, &["fetch", "-q", "origin"]).unwrap();
     *w.host.programs.backend.refuse_name.lock().unwrap() = true;
-    let t = w.tick_alone().await;
+    let t = w.tick().await;
     assert!(!t.idle.iter().any(|v| v["idle"] == "api" && v["started"] == true), "{t:?}");
     let found = w.finding("failing:api").await.expect("doctor names api");
     assert!(found["what"].as_str().unwrap().contains("no such worktree"), "{found}");
@@ -500,7 +503,7 @@ fn removal_held(w: &World, named: &'static str) -> (std::sync::mpsc::Receiver<St
     (starts, release)
 }
 
-/// Unlike an idle job started by a tick, a landing merges on its own thread.
+/// A landing merges on its own thread.
 /// It must wait for the path there, without a tick having to retry the merge.
 #[tokio::test]
 async fn a_landing_waits_for_its_work_dir_while_ticks_go_on() {
@@ -533,7 +536,7 @@ async fn a_work_dir_waits_for_the_backend_to_forget_its_path_before_reusing_it()
     let w = World::new();
     declares(&w, &w.dir.join("long"), "[idle]\nsteps = [\"test -f README\"]\nevery = 60\n").await;
     let (starts, release) = removal_held(&w, "idle-web");
-    assert_eq!(w.tick_alone().await.idle[0]["started"], true);
+    assert_eq!(w.tick().await.idle[0]["started"], true);
     bounded("the first job ending", w.app.beside_ended()).await;
     assert_eq!(w.tick_alone().await.idle[0]["green"], true);
     let at = PathBuf::from(starts.recv_timeout(STUCK).unwrap());
@@ -548,7 +551,7 @@ async fn a_work_dir_waits_for_the_backend_to_forget_its_path_before_reusing_it()
     release.send(()).unwrap();
     bounded("the backend forgetting the old tree", w.app.beside_ended()).await;
     w.host.programs.backend.off(BackendCall::Remove);
-    let next = w.tick_alone().await;
+    let next = w.tick().await;
     assert!(next.idle.iter().any(|v| v["started"] == true), "{next:?}");
     assert!(at.join(".git").is_file() && at.join("README").is_file());
     bounded("the new job ending", w.app.beside_ended()).await;

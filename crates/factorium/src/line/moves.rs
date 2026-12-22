@@ -431,9 +431,11 @@ impl Flights {
 }
 
 impl App {
+    /// Whether `checkout`'s job of `kind` runs beside the ticks: idle work's, while its work dir is made.
     pub(crate) fn runs(&self, checkout: &str, kind: LineDir) -> bool {
         match kind {
             LineDir::Landing => self.landing_motion(Some(checkout)).active(),
+            LineDir::Idle => self.idle_making(checkout),
             _ => self.beside_any::<Box<Flight>>(|f| f.ticket.c.name == checkout && f.ticket.kind == kind),
         }
     }

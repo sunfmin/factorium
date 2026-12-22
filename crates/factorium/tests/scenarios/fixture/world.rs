@@ -281,13 +281,13 @@ impl World {
         self.tick_alone().await
     }
 
-    /// A tick, and while what it started beside the ticks holds a restart back, once that
-    /// ended, the tick that collects it: what they did, as one. Each tick's work beside the
+    /// A tick, and while what it started beside the ticks holds a restart back, or makes idle
+    /// work's work dir, once that ended, the tick that collects it: what they did, as one. Each tick's work beside the
     /// ticks is waited out: how each message typed went is then in its outbox.
     pub async fn tick(&self) -> Tick {
         let mut t = self.tick_fetched().await;
         bounded("what runs beside the ticks ending", self.app.held_ended()).await;
-        while self.app.restart_held(false) {
+        while bounded("idle work's work dir", self.app.idle_made()).await || self.app.restart_held(false) {
             let n = self.tick_fetched().await;
             bounded("what runs beside the ticks ending", self.app.held_ended()).await;
             t.then(n);
