@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 30173,
-      "test_lines": 34688,
-      "tests": 1071,
+      "test_lines": 34716,
+      "tests": 1072,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19004,
+      "covered_lines": 19010,
       "uncovered_lines": 107
     }
   },
@@ -2279,6 +2279,60 @@
       "test": "factorium::scenarios::mutants::a_tick_goes_on_while_the_mutants_listing_runs",
       "hash": "dc27211cd685d17a",
       "reason": "This drives individual ticks to completion while a listing is held and checks no early filing or duplicate listing. The other drives the fixture's waiting tick and requires zero intervening ticks. Running a tick during that wait would invalidate the observation."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::agy_s_quota_with_no_reset_ends_its_worker_and_rests_its_account_until_stablehand_reads_it",
+      "hash": "7d313073500c1aff",
+      "reason": "Without a reset or alternate account, agy must stay idle even after an hour, without a finding, until reread. Claude's dated dialog books a reset and immediately moves the issue to another account."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_word_submitted_just_before_the_quota_showed_is_typed_again_at_the_reset",
+      "hash": "c1e0e74d7489b5ec",
+      "reason": "Two submitted messages of different ages distinguish replay of only the recent one before the reset notice. The escalated worker starts waiting with a finding and no submitted messages."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_claude_code_worker_at_its_usage_limit_line_is_parked_until_its_reset_and_goes_on_by_itself",
+      "hash": "882be4e7fc79d693",
+      "reason": "This completed turn goes silent, records a park, and shows a new reset row as the session reopens. The first-turn case has no assistant response, undoes a block and retains the old quota screen."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_worker_waiting_for_the_watch_at_agy_s_quota_is_parked_until_the_reset",
+      "hash": "74eb80d04c1fae27",
+      "reason": "An already escalated worker loses its finding on a wrapped quota and resumes at the exact reset. A refused reset starts from a working worker and must leave a waiting worker with a finding."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_checkout_not_pinned_starts_its_next_worker_on_another_harness_while_agy_is_spent",
+      "hash": "add4cfed3f22486c",
+      "reason": "An unpinned two-engine kit needs a live agy screen with a quota and a second issue to admit on Claude. Deleting the terminal instead must report the first worker gone."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_worker_on_the_host_s_own_login_at_its_limit_rests_that_login_until_the_reset",
+      "hash": "d0922fb8360be959",
+      "reason": "Unreadable books force a null account and must leave stablehand untouched while another checkout waits on the host login. The first-turn case requires a portable account and a recorded limit."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_first_turn_claude_limit_parks_even_after_a_time_block_is_undone",
+      "hash": "81cde6390fd7fab1",
+      "reason": "The undone block must leave an independent second park, zero tokens, no issue waits and a booked portable account on a busy first turn. The stale-line case needs an already finished turn with no earlier block."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_claude_code_worker_paused_at_its_limit_line_goes_on_at_its_reset_though_its_line_is_still_shown",
+      "hash": "a22112804b401106",
+      "reason": "The quota row stays on screen through the exact reset and a later tick, with no typing or second park. The silence expiry case cannot show a quota or its expected silence finding would be suppressed."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_reset_at_a_time_of_day_alone_is_its_next_on_the_host_s_clock",
+      "hash": "6a3a98cc44099fe9",
+      "reason": "Direct clock checks include equality and tomorrow across a Tokyo midnight. The worker scenario exercises one later reset only, and cannot distinguish an equal wall time from one already past on that setup."
     }
   ],
   "kept_files": [
@@ -2689,8 +2743,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 294,
-      "test_seconds": 820.311
+      "uncovered_lines": 288,
+      "test_seconds": 817.837
     }
   }
 }

@@ -53,18 +53,26 @@ async fn a_pinned_checkout_asks_the_pick_of_its_engine_alone() {
 }
 
 #[tokio::test]
-async fn an_issue_s_own_model_is_asked_of_the_pick() {
+async fn an_issue_s_own_model_is_asked_of_the_pick_and_capacity_sends_the_worker_to_the_watch() {
     let w = world(&["codex", "claude-code@opus"]).await;
     let on = On { model: Some("sonnet".into()), ..On::default() };
     w.app.issue_add_on("web", "t", "body", None, &[], on).await.unwrap();
-    assert_eq!(w.app.issue_show("web", 1).await.unwrap()["model"], "sonnet");
+    assert_eq!(w.app.issue_show("web", 1).await.unwrap()["model"], "sonnet", "the issue keeps its model");
     w.tick().await;
     let wk = worker(&w.app).await;
     let pick = format!("--machine {} --model sonnet", this_machine());
-    assert!(picks(&w).contains(&pick), "{:?}", picks(&w));
+    assert!(picks(&w).contains(&pick), "the pick asks for sonnet: {:?}", picks(&w));
     // Not in the order: tried on each engine after the rest, codex first.
-    assert_eq!(wk["harness"], "codex");
-    assert!(w.terminal(wk["terminal"].as_str().unwrap()).line.contains("sonnet"));
+    assert_eq!(wk["harness"], "codex", "the first engine gets the model");
+    let terminal = wk["terminal"].as_str().unwrap();
+    assert!(w.terminal(terminal).line.contains("sonnet"), "Codex starts with sonnet");
+
+    w.set_screen(terminal, &["Selected model is at capacity. Please try a different model."]);
+    let t = w.tick().await;
+    assert!(
+        t.seen[0]["waits"].as_str().unwrap().starts_with("its harness stopped: Selected model"),
+        "Codex's refusal sends the worker to the watch: {t:?}"
+    );
 }
 
 #[tokio::test]
