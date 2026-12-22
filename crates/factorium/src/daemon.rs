@@ -370,7 +370,6 @@ impl App {
         t.global_sync = self.retry_global_sync().await?;
         steps.begin(PROVING, self.awake());
         t.restart = self.swap_now(&settings).await?.map(|b| b.to_string_lossy().into_owned());
-        self.note_refusal().await?;
         Ok(t)
     }
 
