@@ -81,6 +81,20 @@ async fn a_landing_taken_back_takes_its_need_s_finding_with_it() {
     assert_eq!(w.finding("need:web:ffmpeg").await, None, "no gate asks for it");
 }
 
+#[test]
+fn a_gate_by_hand_is_refused_when_its_checks_are_cancelled() {
+    let w = World::new();
+    // Once block_on drops its runtime, its handle cancels any new check task.
+    let (wk, stopped) =
+        crate::fixture::block_on(async { (w.working(CLAUDE, "a").await, tokio::runtime::Handle::current()) });
+    let (has, ran, toml) = needing(&w);
+    std::fs::write(has, "").unwrap();
+    w.commit(&crate::fixture::worktree(&wk), "factorium.toml", &toml);
+
+    refused(stopped.block_on(w.app.worker_gate(id(&wk))), "host_lacks");
+    assert!(!ran.exists(), "the gate needs a positive check before it runs");
+}
+
 #[tokio::test]
 async fn a_gate_by_hand_is_refused_and_a_promotion_waits_on_a_host_that_lacks_a_need() {
     let w = World::new();
