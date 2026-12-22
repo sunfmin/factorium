@@ -1,0 +1,24 @@
+{
+  "tip": "36b62765234c3945cb6d82ce34b543748bf71222",
+  "from": "0dfc21eb9114ccc8fde92e9479b554db95a82b9e",
+  "pool": 3,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/service.rs:108:9: replace App::service_plist -> String with String::new()",
+        "outcome": "killed",
+        "at": "3:9"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:119:17: replace && with || in App::service_plist",
+        "outcome": "unviable",
+        "at": "14:17"
+      },
+      {
+        "name": "crates/factorium/src/service.rs:108:9: replace App::service_plist -> String with \"xyzzy\".into()",
+        "outcome": "killed",
+        "at": "3:9"
+      }
+    ]
+  }
+}

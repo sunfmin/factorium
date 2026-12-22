@@ -1,0 +1,16 @@
+{
+  "tree": "36b62765234c3945cb6d82ce34b543748bf71222+d1fba762150c532c",
+  "picker": "agy:5a64ac0a-4a6f-4c71-93c4-cce3aae11d65:default",
+  "author": "codex:4304508b-2196-51a5-adaf-01736a79c740:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/service.rs:119:20: delete ! in App::service_plist",
+        "why": "Inverts the new non-empty proxy guard so only empty proxy vars are emitted, and the test asserting proxy inclusion/omission is ignored off macOS.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 19
+}
