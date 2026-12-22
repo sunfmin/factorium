@@ -14,7 +14,6 @@ mod doctor;
 mod feishu;
 mod filing;
 mod gate;
-mod gate_needs;
 mod goals;
 mod heavy;
 mod idle;
@@ -326,13 +325,8 @@ struct Memory {
     draining: bool,
     /// Draining with no cut holding the swap ([`factorium_domain::daemon::HeldSwap::holds_landings`]): no landing is stacked.
     holds_landings: bool,
-    /// Each role directory its last check found ready ([`needs`]): when it began, on what stamp.
-    /// A start reads it, never rolesmith.
-    roles: std::collections::BTreeMap<String, (i64, needs::Stamp)>,
-    /// What the gates waiting to start need of the host, as last checked ([`gate_needs`]).
-    gate_needs: std::collections::BTreeMap<gate_needs::Tree, gate_needs::Checked>,
-    /// When a failed `rolesmith sync --global` last ended (ms): rate-limits beside-the-ticks retries ([`needs`]).
-    global_sync_at: Option<i64>,
+    /// What the host checks before starting workers and gates, including the global sync retry.
+    needs: needs::Checks,
     /// When this process last had the engine accounts read (ms): none yet, so a round is due as it starts ([`accounts`]).
     accounts_read_at: Option<i64>,
 }
