@@ -144,6 +144,17 @@ fn answered(ok: bool, out: &str) -> factorium_host::Said {
 }
 
 #[test]
+fn a_screen_missing_lines_or_with_an_unknown_status_is_unreadable() {
+    for (out, why) in [(r#"{"status":"running"}"#, "no lines"), (r#"{"status":"starting"}"#, "unknown status")] {
+        let rex = Noted(Default::default(), |_: &[&str]| answered(true, out));
+        assert_eq!(
+            Backend::new(&rex, "rex").screen("worker"),
+            factorium_host::Term::Unreadable(format!("rex terminal screen gave {why}: {out}"))
+        );
+    }
+}
+
+#[test]
 fn a_worktree_is_removed_with_force_only_when_its_changes_are_discarded() {
     use factorium_host::Changes;
     // As factorium-rex: a remove without `--force` of a worktree holding changes is refused.

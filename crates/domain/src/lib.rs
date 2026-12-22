@@ -11,7 +11,6 @@ pub mod checkout;
 pub mod daemon;
 pub mod decided;
 pub mod declared;
-pub mod fits;
 pub mod goal;
 pub mod health;
 pub mod heavy;

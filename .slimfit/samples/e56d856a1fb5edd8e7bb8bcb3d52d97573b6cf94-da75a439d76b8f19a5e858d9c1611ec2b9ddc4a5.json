@@ -1,0 +1,59 @@
+{
+  "tip": "e56d856a1fb5edd8e7bb8bcb3d52d97573b6cf94",
+  "from": "da75a439d76b8f19a5e858d9c1611ec2b9ddc4a5",
+  "pool": 204,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/swap.rs:117:9: replace crate::App::swap_now -> crate::Answer<Option<PathBuf>> with Answer::new(Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/tmp.rs:230:5: replace writable with ()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/watch.rs:141:9: replace App::watch_status -> Answer<(Running, Option<Session>)> with Answer::new((Default::default(), None))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/needs.rs:283:9: replace App::probe_resources -> Answer<Vec<Value>> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/needs.rs:180:5: replace check_gate -> Vec<GateLack> with vec![Default::default()]",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/needs.rs:251:37: replace - with / in App::note_gate_lacks",
+        "outcome": "killed",
+        "at": "7:37"
+      },
+      {
+        "name": "crates/factorium/src/needs.rs:91:9: replace App::role_ready -> Answer<bool> with Answer::from_iter([true])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/needs.rs:91:9: replace App::role_ready -> Answer<bool> with Answer::from_iter([false])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/declared.rs:342:71: delete ! in scripts",
+        "outcome": "killed",
+        "at": "4:71"
+      },
+      {
+        "name": "crates/factorium/src/needs.rs:202:9: replace App::gate_needs_met -> Answer<bool> with Answer::new(true)",
+        "outcome": "unviable",
+        "at": "9:9"
+      }
+    ]
+  }
+}

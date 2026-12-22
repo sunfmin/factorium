@@ -14,7 +14,6 @@ mod doctor;
 mod feishu;
 mod filing;
 mod gate;
-mod gate_needs;
 mod goals;
 mod heavy;
 mod idle;
@@ -44,7 +43,6 @@ use std::sync::Arc;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared::{self, Declared};
-use factorium_domain::fits;
 use factorium_domain::settings::{HostSettings, Settings, settings_id};
 use factorium_domain::tracker::{Rows, TRACKER};
 use factorium_domain::{checkout::Checkouts, checkout_id};
@@ -327,13 +325,8 @@ struct Memory {
     draining: bool,
     /// Draining with no cut holding the swap ([`factorium_domain::daemon::HeldSwap::holds_landings`]): no landing is stacked.
     holds_landings: bool,
-    /// Each role directory its last check found ready ([`needs`]): when it began, on what stamp.
-    /// A start reads it, never rolesmith.
-    roles: std::collections::BTreeMap<String, (i64, needs::Stamp)>,
-    /// What the gates waiting to start need of the host, as last checked ([`gate_needs`]).
-    gate_needs: std::collections::BTreeMap<gate_needs::Tree, gate_needs::Checked>,
-    /// When a failed `rolesmith sync --global` last ended (ms): rate-limits beside-the-ticks retries ([`needs`]).
-    global_sync_at: Option<i64>,
+    /// What the host checks before starting workers and gates, including the global sync retry.
+    needs: needs::Checks,
     /// When this process last had the engine accounts read (ms): none yet, so a round is due as it starts ([`accounts`]).
     accounts_read_at: Option<i64>,
 }
@@ -470,10 +463,10 @@ impl App {
     }
 
     /// The fits configured at the repo's root at `rev`, and whether the gate
-    /// `declared` there runs each ([`fits::of`]); none where `rev` does not read.
-    fn fits(&self, git: &Git, rev: &str, declared: &Declared) -> Vec<fits::Fitted> {
+    /// `declared` there runs each ([`declared::Gate::fits`]); none where `rev` does not read.
+    fn fits(&self, git: &Git, rev: &str, declared: &Declared) -> Vec<declared::Fitted> {
         let Ok((tree, id)) = git.sha(rev).and_then(|id| Ok((git.files(&id)?, id))) else { return Vec::new() };
-        fits::of(declared, &tree, |files| git.texts(&id, files))
+        declared.gate.fits(&tree, |files| git.texts(&id, files))
     }
 
     fn data(&self) -> Data {

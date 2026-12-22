@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30173,
-      "test_lines": 34688,
-      "tests": 1071,
+      "prod_lines": 30156,
+      "test_lines": 34709,
+      "tests": 1070,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19004,
+      "covered_lines": 19006,
       "uncovered_lines": 107
     }
   },
@@ -2243,6 +2243,150 @@
       "test": "factorium::scenarios_owner::feishu_answers::a_record_s_overrule_and_choice_tapped_on_the_digest_overrule_it",
       "hash": "77eb6c599b3ad7a6",
       "reason": "It checks tapping choose and overrule on a two-decision digest card, invalid option refusal, and ambiguous quoted-reply refusal; the other checks a hand-written comment on another issue: different setups."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::cuts_held::a_goal_stuck_only_on_cuts_held_for_a_person_opens_no_round_and_the_owner_is_told",
+      "hash": "ae8e7b0384ab35e3",
+      "reason": "The goal needs web#3 blocked on the failed cut before the hold, a configured owner, a later cycle and a release by readying web#2. The other scenario needs web#3 free to land and promote during the hold, then closes web#2. It cannot check quiet rounds, a single owner card or a return to actionable goal rounds on that setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_listing_succeeds",
+      "hash": "b09e4d707862868c",
+      "reason": "After the same first refusal, this keeps tracking enabled to check one listing, a persistent diagnostic across restart, a combined range on the second miss and clearance on success. The other removes mutants_target on that second promotion to clear the finding without a success."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_waits_its_turn",
+      "hash": "2882dffc670bc1c3",
+      "reason": "The queue scenario expects no findings after promotion. A refused listing must leave one finding and exactly one invocation across repeated busy ticks and the eventual promotion."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_of_an_old_tip_cannot_file_for_the_new_one",
+      "hash": "1080fe752188692f",
+      "reason": "The old tip must be listed before an external push, the new one listed again and promoted without filing. The checkout without mutants_target must make zero listings and later start an ordinary worker."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_mutants_issue_stays_open_when_origins_base_moved_past_its_range_with_no_record",
+      "hash": "fa80957ecef24b7d",
+      "reason": "An external push advances origin without a record while a worker is live. Fetch must neither close its issue nor stop it. The bound and admission cases advance the base locally after a timeout or without a worker, bypassing that reconciliation."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_tick_goes_on_while_the_mutants_listing_runs",
+      "hash": "dc27211cd685d17a",
+      "reason": "This drives individual ticks to completion while a listing is held and checks no early filing or duplicate listing. The other drives the fixture's waiting tick and requires zero intervening ticks. Running a tick during that wait would invalidate the observation."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::agy_s_quota_with_no_reset_ends_its_worker_and_rests_its_account_until_stablehand_reads_it",
+      "hash": "7d313073500c1aff",
+      "reason": "Without a reset or alternate account, agy must stay idle even after an hour, without a finding, until reread. Claude's dated dialog books a reset and immediately moves the issue to another account."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_word_submitted_just_before_the_quota_showed_is_typed_again_at_the_reset",
+      "hash": "c1e0e74d7489b5ec",
+      "reason": "Two submitted messages of different ages distinguish replay of only the recent one before the reset notice. The escalated worker starts waiting with a finding and no submitted messages."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_claude_code_worker_at_its_usage_limit_line_is_parked_until_its_reset_and_goes_on_by_itself",
+      "hash": "882be4e7fc79d693",
+      "reason": "This completed turn goes silent, records a park, and shows a new reset row as the session reopens. The first-turn case has no assistant response, undoes a block and retains the old quota screen."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_worker_waiting_for_the_watch_at_agy_s_quota_is_parked_until_the_reset",
+      "hash": "74eb80d04c1fae27",
+      "reason": "An already escalated worker loses its finding on a wrapped quota and resumes at the exact reset. A refused reset starts from a working worker and must leave a waiting worker with a finding."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_checkout_not_pinned_starts_its_next_worker_on_another_harness_while_agy_is_spent",
+      "hash": "add4cfed3f22486c",
+      "reason": "An unpinned two-engine kit needs a live agy screen with a quota and a second issue to admit on Claude. Deleting the terminal instead must report the first worker gone."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_worker_on_the_host_s_own_login_at_its_limit_rests_that_login_until_the_reset",
+      "hash": "d0922fb8360be959",
+      "reason": "Unreadable books force a null account and must leave stablehand untouched while another checkout waits on the host login. The first-turn case requires a portable account and a recorded limit."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_first_turn_claude_limit_parks_even_after_a_time_block_is_undone",
+      "hash": "81cde6390fd7fab1",
+      "reason": "The undone block must leave an independent second park, zero tokens, no issue waits and a booked portable account on a busy first turn. The stale-line case needs an already finished turn with no earlier block."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_claude_code_worker_paused_at_its_limit_line_goes_on_at_its_reset_though_its_line_is_still_shown",
+      "hash": "a22112804b401106",
+      "reason": "The quota row stays on screen through the exact reset and a later tick, with no typing or second park. The silence expiry case cannot show a quota or its expected silence finding would be suppressed."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::limit::a_reset_at_a_time_of_day_alone_is_its_next_on_the_host_s_clock",
+      "hash": "6a3a98cc44099fe9",
+      "reason": "Direct clock checks include equality and tomorrow across a Tokyo midnight. The worker scenario exercises one later reset only, and cannot distinguish an equal wall time from one already past on that setup."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::global_sync::a_global_sync_retry_waits_out_a_swap_drain_and_clears_after_restart",
+      "hash": "8f6ce44414d86557",
+      "reason": "A swap held by an upgrade must drain past the retry deadline with no calls and recover the persisted failure in a fresh App. The uninterrupted daemon must start a retry at the deadline and hold restart while it runs."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::global_sync::a_failed_global_sync_retries_beside_the_ticks_and_clears_without_another_cut_or_promotion",
+      "hash": "af4335ba402fbdfe",
+      "reason": "The retry test needs a failed install-time sync, a paused second failure, two timed retry windows and a count of calls after recovery. The TMPDIR sweep checks the exact contents left after a clean worker teardown. Adding in-flight programs would obscure which cleanup or retry failed."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::a_comment_factorium_writes_itself_is_typed_at_no_one",
+      "hash": "35743ddb08bce1d3",
+      "reason": "The generated comment is checked on every terminal immediately after starting over a human-held issue. The removal race readies it first, runs a concurrent tick in the remove hook and checks admission and the abandoned branch."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::a_comment_that_cannot_be_typed_is_kept_for_the_next_brief",
+      "hash": "c8fb2bb90f7cee5d",
+      "reason": "Refusing a send then killing the terminal must retain both owner comments in the next attempt's brief. The edit case needs a live terminal and checks successful delivery and rewrites of the current brief."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::a_copy_of_a_comment_older_code_kept_on_its_worker_is_ignored",
+      "hash": "1a4a0af8e47bd3f8",
+      "reason": "Only a legacy stream has a duplicate worker event. It must fold once and accept a new escalation. The current restart case checks two fresh comments delivered via the outbox without a log rewrite."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::a_worker_s_own_comment_is_kept_and_changes_nothing_else",
+      "hash": "90c7fe7d308e59e0",
+      "reason": "A worker's own measurement must leave it working through a tick with no round or episode, and blank input is refused. An escalation instead creates a waiting worker and an episode and must be the sole recorded comment."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::what_the_watch_tells_a_worker_is_kept_on_its_issue_and_typed_once",
+      "hash": "b6e3907406d32359",
+      "reason": "Watch tell checks exact watch authorship and a single delivery, then persistence after refusal. The body edit needs an owner comment first, successful delivery and no subsequent send for a title edit, changing both the comment order and the delivery history."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::a_comment_made_while_its_worker_waited_is_typed_with_its_restart",
+      "hash": "613dfd2dd667302f",
+      "reason": "Two comments must wait for restart, share one outbox delivery and stay out of the next live delivery. The overrule scenario requires a working worker reached immediately with a decision and its undo text."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_owner::comment::the_watch_s_decided_record_is_by_the_watch",
+      "hash": "533d499474125907",
+      "reason": "The watch must author a comment and be the sole decision in doctor. The tracker test must find only a body record following inline code. Combining sources could mask a broken parser or change both exact lists."
     }
   ],
   "kept_files": [
@@ -2525,18 +2669,17 @@
       "commits_90d": 42,
       "commits_total": 42,
       "reason": "The Kind trait every harness module implements, and the Harness enum that dispatches to it: the one seam a harness plugs in at, with no default so a harness that leaves an item out does not compile. Its churn is harnesses and their screens being added, each its own module."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/answers.rs",
+      "prod_lines": 381,
+      "commits_90d": 27,
+      "commits_total": 27,
+      "reason": "The tick and between-tick pass use hear and a cheap any_heard probe. Supervision, missed-message listing, deduplication, card checks and applying commands stay together. The probe avoids an idle store read, and only the tick restarts listeners. Scenarios exercise both through daemon behavior."
     }
   ],
   "kept_spans": [
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/gate_needs.rs",
-      "start": 46,
-      "end": 48,
-      "function": "panicked",
-      "hash": "67a55414bc292405",
-      "reason": "The checks run in a blocking task. A check that fails or times out is an ordinary result, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still count as a lack, or the gate would start unchecked."
-    },
     {
       "suite": "rust",
       "file": "crates/factorium/src/heavy.rs",
@@ -2593,21 +2736,21 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/needs.rs",
-      "start": 95,
-      "end": 96,
-      "function": "App::roles_checked (closure)",
-      "hash": "baf15de697c84f46",
-      "reason": "The role check runs in a blocking task. A check that finds a lack, or fails to install, is an ordinary result, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still count as a lack, or a worker would start on a role never found ready."
+      "file": "crates/factorium/src/workdir.rs",
+      "start": 549,
+      "end": 550,
+      "function": "App::work_dir_findings (closure)",
+      "hash": "05e103aa9ec11178",
+      "reason": "Doctor can skip an ignored leftover or report an unreadable one only after leftovers lists real Git worktrees and checks the directory against Git ignore rules. The app interface always spawns Git before either result can be observed."
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/lib.rs",
-      "start": 117,
-      "end": 118,
-      "function": "read_state (closure)",
-      "hash": "7b4beb51fd7cac4b",
-      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
+      "file": "crates/host/src/follow.rs",
+      "start": 92,
+      "end": 93,
+      "function": "Running::drop",
+      "hash": "abd63721bc1edeb6",
+      "reason": "Ending a Feishu listener must kill and reap a child that outlives the two-second grace after stdin closes. Only a real spawned child still running after that wait can show either effect through Programs::follow."
     }
   ],
   "kept_mutants": [
@@ -2635,8 +2778,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 294,
-      "test_seconds": 820.311
+      "uncovered_lines": 287,
+      "test_seconds": 805.566
     }
   }
 }

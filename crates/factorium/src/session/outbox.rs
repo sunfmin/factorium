@@ -121,12 +121,13 @@ impl App {
         self.tell(s, Sender::Brief, typed, false).await
     }
 
-    /// Tries again what each of `sessions` holds, the sessions at once: on
-    /// each look at them. One being typed at beside the ticks is left to
-    /// the look after that ended.
-    pub(crate) async fn retry(&self, sessions: &[&Session]) -> Answer<()> {
-        let asked: Vec<_> = sessions.iter().filter(|s| !self.typing(|h| h == s.terminal)).map(|s| (*s, None)).collect();
-        self.flush(&asked).await.map(drop)
+    /// Retry a session's messages unless already typing beside the ticks.
+    /// Answer whether its outbox is now clear of held messages.
+    pub(crate) async fn retry_held(&self, s: &Session) -> Answer<bool> {
+        if !self.typing(|h| h == s.terminal) {
+            self.flush(&[(s, None)]).await?;
+        }
+        Ok(self.outbox(s).await?.held().is_none())
     }
 
     /// Tries what each of `sessions` holds beside the ticks, as

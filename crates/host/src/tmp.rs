@@ -8,8 +8,11 @@
 //! another run still uses. A directory that cannot be read reads empty.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::fs::{DirBuilder, File};
+use std::io::{Error, ErrorKind};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use factorium_domain::tmp::{Entry, maker};
@@ -117,7 +120,7 @@ pub fn holders(programs: &dyn Programs, dir: &Path) -> Holders {
 }
 
 /// The run user's entries of `dir`: each name, path and when it was made.
-fn mine(dir: &Path) -> impl Iterator<Item = (String, std::path::PathBuf, SystemTime)> {
+fn mine(dir: &Path) -> impl Iterator<Item = (String, PathBuf, SystemTime)> {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
     entries.filter_map(|e| {
         let m = e.metadata().ok().filter(|m| m.uid() == uid())?;
@@ -145,4 +148,86 @@ fn size(path: &Path) -> u64 {
     }
     let under = std::fs::read_dir(path).into_iter().flatten().flatten();
     m.len() + under.map(|e| size(&e.path())).sum::<u64>()
+}
+
+/// The variable a program reads its temporary directory from.
+pub const TMPDIR: &str = "TMPDIR";
+
+/// How long each try to remove a directory waits before it: a process of its run that is
+/// ending may still write there.
+const TRIES: [Duration; 4] =
+    [Duration::ZERO, Duration::from_millis(50), Duration::from_millis(200), Duration::from_secs(1)];
+
+/// A run's own `TMPDIR` (ADR 0078). An exclusive lock identifies a live run
+/// even after PID reuse. [`Scratch::left`] finds what drop could not remove.
+pub struct Scratch {
+    dir: PathBuf,
+    _held: File,
+}
+
+impl Scratch {
+    /// A new, empty one in `parent`.
+    pub fn new(parent: &Path) -> std::io::Result<Scratch> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        std::fs::create_dir_all(parent)?;
+        loop {
+            let dir = parent.join(format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            match DirBuilder::new().mode(0o700).create(&dir) {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                made => made?,
+            }
+            // A sweep that met it before it was locked took it: the next name is tried.
+            if let Some(_held) = lock(&dir) {
+                return Ok(Scratch { dir, _held });
+            }
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The lock on `dir`, if it is a run's directory whose maker is gone: whoever moves or removes it
+    /// holds that meanwhile.
+    pub fn left(dir: &Path) -> Option<File> {
+        let number = |s: &str| s.parse::<u64>().is_ok();
+        let (pid, n) = dir.file_name()?.to_str()?.split_once('-')?;
+        (number(pid) && number(n)).then(|| lock(dir))?
+    }
+
+    /// Removes `dir` and all under it, a directory its maker left not writable too (Go's module
+    /// cache is all such).
+    pub fn remove(dir: &Path) -> std::io::Result<()> {
+        let mut last = Error::from(ErrorKind::NotFound);
+        for wait in TRIES {
+            std::thread::sleep(wait);
+            match std::fs::remove_dir_all(dir) {
+                Err(e) if e.kind() != ErrorKind::NotFound => last = e,
+                _ => return Ok(()),
+            }
+            if last.kind() == ErrorKind::PermissionDenied {
+                writable(dir);
+            }
+        }
+        Err(last)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = Self::remove(&self.dir);
+    }
+}
+
+/// The lock on `dir`, if no other holds it and it is still there.
+fn lock(dir: &Path) -> Option<File> {
+    let held = File::open(dir).ok()?;
+    (held.try_lock().is_ok() && dir.exists()).then_some(held)
+}
+
+/// Gives their owner back every right on `dir` and the directories under it, links not followed.
+fn writable(dir: &Path) {
+    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    let under = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    under.filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).for_each(|e| writable(&e.path()));
 }

@@ -8,37 +8,28 @@ use serde_json::json;
 use crate::fixture::{CLAUDE, World, id, worktree};
 
 #[tokio::test]
-async fn a_comment_with_no_worker_on_the_issue_is_only_recorded() {
-    let w = World::new();
-    w.checkout("web").await;
-    w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
-    let shown = w.app.issue_comment("web", 1, "use the v2 API").await.unwrap();
-    assert_eq!(shown["delivery"], "none");
-    assert_eq!(shown["undelivered"], json!(null), "nothing failed: no one to tell");
-    assert_eq!(shown["comments"], json!([{ "text": "use the v2 API", "by": "owner", "at": 1_800_000_000_000_i64 }]));
-}
-
-#[tokio::test]
 async fn a_comment_for_a_waiting_worker_goes_to_its_watch_episode_not_its_session() {
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
     let handle = wk["terminal"].as_str().unwrap();
     w.advance(1);
+    w.app.issue_comment("web", 1, "said while working").await.unwrap();
+    w.advance(1);
     w.app.worker_escalate(id(&wk), "which API version?").await.unwrap();
     w.tick().await;
     let next = w.app.watch_next().await.unwrap();
     let key = format!("worker:{}", id(&wk));
-    assert_eq!(next["episodes"][&key]["heard"], json!([]), "{next}");
+    assert_eq!(next["episodes"][&key]["heard"], json!([]), "what was said while working is excluded: {next}");
     let before = w.terminal(handle).sent.len();
 
     w.advance(1);
     let shown = w.app.issue_comment("web", 1, "use the v2 API").await.unwrap();
-    assert_eq!(shown["delivery"], "watch");
+    assert_eq!(shown["delivery"], "watch", "routed to the watch");
     assert_eq!(w.terminal(handle).sent.len(), before, "a waiting worker is not typed at");
     let looked = w.tick().await.watch;
     assert!(looked.is_some(), "the comment makes the look due");
     let next = w.app.watch_next().await.unwrap();
-    assert_eq!(next["episodes"][&key]["heard"], json!(["use the v2 API"]), "{next}");
+    assert_eq!(next["episodes"][&key]["heard"], json!(["use the v2 API"]), "only the comment since escalation: {next}");
 
     // Sent back to work, the worker starts afresh: a later wait hears nothing old.
     w.app.watch_restart(id(&wk), "v2", false).await.unwrap();
@@ -49,29 +40,7 @@ async fn a_comment_for_a_waiting_worker_goes_to_its_watch_episode_not_its_sessio
     w.advance(1);
     w.tick().await;
     let next = w.app.watch_next().await.unwrap();
-    assert_eq!(next["episodes"][&key]["heard"], json!([]), "{next}");
-}
-
-/// A waiting worker's episode carries what the owner said since it started
-/// waiting, and nothing said before.
-#[tokio::test]
-async fn a_waiting_worker_hears_only_what_was_said_since_it_started_waiting() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "t").await;
-    w.advance(1);
-    w.app.issue_comment("web", 1, "said while working").await.unwrap();
-    w.advance(1);
-    w.app.worker_escalate(id(&wk), "which API version?").await.unwrap();
-    w.tick().await;
-    let key = format!("worker:{}", id(&wk));
-    let next = w.app.watch_next().await.unwrap();
-    assert_eq!(next["episodes"][&key]["heard"], json!([]), "{next}");
-
-    w.advance(1);
-    assert_eq!(w.app.issue_comment("web", 1, "said while waiting").await.unwrap()["delivery"], "watch");
-    assert!(w.tick().await.watch.is_some(), "the comment makes the look due");
-    let next = w.app.watch_next().await.unwrap();
-    assert_eq!(next["episodes"][&key]["heard"], json!(["said while waiting"]), "{next}");
+    assert_eq!(next["episodes"][&key]["heard"], json!([]), "a later wait hears nothing old: {next}");
 }
 
 /// How a comment is typed, or why not, is the outbox's (`outbox.rs`); the
@@ -106,23 +75,6 @@ async fn a_comment_factorium_writes_itself_is_typed_at_no_one() {
     for t in terminals.values() {
         assert!(!t.sent.iter().any(|s| s.contains("a comment on your issue")), "{:?}", t.sent);
     }
-}
-
-#[tokio::test]
-async fn an_escalation_is_kept_on_the_issue_and_not_typed_back_at_its_worker() {
-    let w = World::new();
-    let wk = w.working(CLAUDE, "t").await;
-    let handle = wk["terminal"].as_str().unwrap();
-    let before = w.terminal(handle).sent.len();
-    w.advance(1);
-    w.app.worker_escalate(id(&wk), "which API version?").await.unwrap();
-    let by = format!("worker {}", id(&wk));
-    let at = 1_800_000_000_000_i64 + 60_000;
-    assert_eq!(w.comments("web", 1).await, [json!({ "text": "which API version?", "by": by, "at": at })]);
-    assert_eq!(w.terminal(handle).sent.len(), before, "not typed back at it");
-    w.tick().await;
-    let next = w.app.watch_next().await.unwrap();
-    assert_eq!(next["episodes"][format!("worker:{}", id(&wk))]["heard"], json!([]), "not heard twice: {next}");
 }
 
 /// A worker's record (a measurement) is its comment, and only that: the
@@ -172,15 +124,32 @@ async fn what_the_watch_restarts_a_worker_with_is_kept_on_its_issue_and_typed_on
     let w = World::new();
     let wk = w.working(CLAUDE, "t").await;
     let handle = wk["terminal"].as_str().unwrap();
-    w.app.worker_escalate(id(&wk), "which API version?").await.unwrap();
     let before = w.terminal(handle).sent.len();
+    w.advance(1);
+    w.app.worker_escalate(id(&wk), "which API version?").await.unwrap();
+    let by = format!("worker {}", id(&wk));
+    let at = 1_800_000_000_000_i64 + 60_000;
+    assert_eq!(
+        w.comments("web", 1).await,
+        [json!({ "text": "which API version?", "by": by, "at": at })],
+        "the escalation is recorded"
+    );
+    assert_eq!(w.terminal(handle).sent.len(), before, "not typed back at it");
+    w.tick().await;
+    let next = w.app.watch_next().await.unwrap();
+    assert_eq!(next["episodes"][format!("worker:{}", id(&wk))]["heard"], json!([]), "not heard twice: {next}");
+
     w.app.watch_restart(id(&wk), "use the v2 API.", false).await.unwrap();
     let said = w.comments("web", 1).await;
-    assert_eq!((said[1]["by"].as_str(), said[1]["text"].as_str()), (Some("watch"), Some("use the v2 API.")));
+    assert_eq!(
+        (said[1]["by"].as_str(), said[1]["text"].as_str()),
+        (Some("watch"), Some("use the v2 API.")),
+        "the watch answer follows the escalation"
+    );
     w.tick().await;
     let sent = &w.terminal(handle).sent[before..];
-    assert_eq!(sent.len(), 1, "{sent:?}");
-    assert!(sent[0].starts_with("factorium (the watch): use the v2 API. Then go on"), "{sent:?}");
+    assert_eq!(sent.len(), 1, "one restart message: {sent:?}");
+    assert!(sent[0].starts_with("factorium (the watch): use the v2 API. Then go on"), "restart instructions: {sent:?}");
 
     // The next worker's brief carries all of it, each with who said it.
     w.app.issue_wait_for_human("web", 1, "again").await.unwrap();
@@ -188,7 +157,7 @@ async fn what_the_watch_restarts_a_worker_with_is_kept_on_its_issue_and_typed_on
     w.tick().await;
     let brief = std::fs::read_to_string(w.data().brief("web-1-2")).unwrap();
     let want = format!("## Comments\n\n- worker {}: which API version?\n- watch: use the v2 API.\n", id(&wk));
-    assert!(brief.contains(&want), "{brief}");
+    assert!(brief.contains(&want), "both authors in the next brief: {brief}");
 }
 
 /// A comment kept before comments kept their author and time still reads:
@@ -198,7 +167,15 @@ async fn a_comment_kept_before_authors_were_kept_still_reads() {
     let w = World::new();
     w.checkout("web").await;
     w.app.issue_add("web", "t", "body", false, &[]).await.unwrap();
-    w.app.issue_comment("web", 1, "use the v2 API").await.unwrap();
+    let shown = w.app.issue_comment("web", 1, "use the v2 API").await.unwrap();
+    assert_eq!(shown["delivery"], "none", "no worker to tell");
+    assert_eq!(shown["undelivered"], json!(null), "nothing failed: no one to tell");
+    assert_eq!(
+        shown["comments"],
+        json!([{ "text": "use the v2 API", "by": "owner", "at": 1_800_000_000_000_i64 }]),
+        "new comment has author and time"
+    );
+
     w.app.issue_comment("web", 1, "Started over: attempt 1's worktree was discarded").await.unwrap();
     w.comments_as_their_first_version_wrote_them();
     let shown = w.run().issue_show("web", 1).await.unwrap();
@@ -207,7 +184,8 @@ async fn a_comment_kept_before_authors_were_kept_still_reads() {
         json!([
             { "text": "use the v2 API", "by": "owner", "at": null },
             { "text": "Started over: attempt 1's worktree was discarded", "by": "factorium", "at": null },
-        ])
+        ]),
+        "old comments recover authors without inventing times"
     );
 }
 

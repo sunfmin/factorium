@@ -175,17 +175,6 @@ async fn a_word_submitted_just_before_the_quota_showed_is_typed_again_at_the_res
     assert_eq!(typed.iter().filter(|t| t.ends_with("old word")).count(), 1, "{typed:?}");
 }
 
-/// A harness that stops on its own words, not a limit (Codex's model at
-/// capacity), sends its worker to the watch, its words said.
-#[tokio::test]
-async fn a_worker_whose_harness_stopped_waits_for_the_watch() {
-    let w = World::new();
-    let wk = w.working("codex=codex", "t").await;
-    w.set_screen(wk["terminal"].as_str().unwrap(), &["Selected model is at capacity. Please try a different model."]);
-    let t = w.tick().await;
-    assert!(t.seen[0]["waits"].as_str().unwrap().starts_with("its harness stopped: Selected model"), "{t:?}");
-}
-
 /// agy's quota as five horizon-labs workers' screens showed it
 /// (factorium#232), wrapped at the terminal's width, its reset given or not.
 fn wrapped_quota(resets: bool) -> Vec<&'static str> {

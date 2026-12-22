@@ -31,7 +31,7 @@ use moves::{Progress, Record, Stage};
 pub(crate) use stack::{MergeChecks, Merging, StackPush};
 
 use factorium_domain::checkout::Checkout;
-use factorium_domain::daemon::{Failed, NoteGlobalSync, Step, Steps};
+use factorium_domain::daemon::{Failed, Step, Steps};
 use factorium_domain::declared::{self, Gating};
 use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, Lines, Move};
@@ -280,10 +280,7 @@ impl App {
     /// until one works, and the move's answer names it (`global_sync`).
     async fn global_synced(&self, synced: Synced, did: &mut Value) -> Answer<()> {
         let Some(synced) = synced else { return Ok(()) };
-        let failed = synced.err();
-        self.submit::<NoteGlobalSync>(failed.clone()).await?;
-        self.memory.lock().unwrap().global_sync_at = failed.as_ref().map(|_| self.now());
-        if let Some(why) = failed {
+        if let Some(why) = self.record_global_sync(synced).await? {
             did["global_sync"] = json!(why);
         }
         Ok(())

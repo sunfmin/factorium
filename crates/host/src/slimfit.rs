@@ -30,21 +30,24 @@ impl Slimfit<'_> {
     pub fn functions(&self, repo: &str, target: Option<&str>, functions: &[String]) -> Result<Value, String> {
         let mut args = check(repo, target);
         args.extend(functions.iter().flat_map(|f| ["--function", f.as_str()]));
-        let out = self.output(&args)?;
-        serde_json::from_str(&out).map_err(|e| format!("slimfit {}: {e}: {out}", args.join(" ")))
+        self.json(&args)
     }
 
     /// Whether the change since its merge base with `target` owes a growth
     /// record, read from git alone (`slimfit check --growth`): seconds.
     pub fn growth(&self, repo: &str, target: &str) -> Result<Value, String> {
         let args = ["check", "--repo", repo, "--growth", "--target", target];
-        let out = self.output(&args)?;
-        serde_json::from_str(&out).map_err(|e| format!("slimfit {}: {e}: {out}", args.join(" ")))
+        self.json(&args)
     }
 
     pub fn promotion(&self, repo: &str, target: &str) -> mutants::ListingAnswer {
         let said = self.0.run("slimfit", &check(repo, Some(target)));
         mutants::listed(said.ok, &said.out, &said.err)
+    }
+
+    fn json(&self, args: &[&str]) -> Result<Value, String> {
+        let out = self.output(args)?;
+        serde_json::from_str(&out).map_err(|e| format!("slimfit {}: {e}: {out}", args.join(" ")))
     }
 
     /// slimfit prints refusals on stdout. Keep both streams on failure.
