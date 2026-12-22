@@ -1,0 +1,59 @@
+{
+  "tip": "42da944ee7a4c553074d9c1c2ff21ac09e8c8f44",
+  "from": "546e448c2a64bfadf970fddacf7d4989b45f984e",
+  "pool": 18,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/goal.rs:399:9: replace Cause::asks_a_person -> bool with true",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:768:9: replace Standing::finding -> Option<Found> with Some(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:211:9: replace App::cutting -> Answer<Cutting> with Answer::new(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:483:9: replace Line::no_cut -> Option<NoCut> with Some(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:390:9: replace Cause::no_cut -> Cause with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/feishu.rs:436:5: replace cause -> String with String::new()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/watch.rs:300:9: replace <impl Aggregate for Watches>::evolve with ()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:211:9: replace App::cutting -> Answer<Cutting> with Answer::new()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/feishu.rs:436:5: replace cause -> String with \"xyzzy\".into()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:768:9: replace Standing::finding -> Option<Found> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      }
+    ]
+  }
+}

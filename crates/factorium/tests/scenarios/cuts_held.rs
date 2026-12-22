@@ -151,18 +151,21 @@ async fn a_goal_stuck_only_on_cuts_held_for_a_person_opens_no_round_and_the_owne
     assert_eq!(told.len(), 1, "the owner is told once: {told:?}");
     assert!(told[0].contains("web 的新版本在等 web#2，它在等你决定（no certificate）"), "{told:?}");
 
-    // One more of its issues stuck for a cause the watch can clear: rounds again.
-    w.app.issue_add("web", "its size", "body", true, &[]).await.unwrap();
+    // A wait for web#1's landing alone is met even while its cut is held.
     let on = |number| Blocker::Across(Across { checkout: "web".into(), number, cut: false, why: None });
+    w.app.issue_add("web", "its size", "body", false, &[Wait::new(on(1), "needs a landed")]).await.unwrap();
+    let g = w.app.goal_put(1, &["web#4".parse().unwrap()]).await.unwrap();
+    let stuck: Vec<_> = g["stuck"].as_array().unwrap().iter().map(|s| &s["issue"]).collect();
+    assert_eq!(stuck, ["web#1", "web#3"], "{g}");
+
+    // One more of its issues stuck for a cause the watch can clear: rounds again.
     w.app.issue_add("web", "its weight", "body", false, &[Wait::new(on(4), "needs it")]).await.unwrap();
-    w.app.issue_ready("web", 4).await.unwrap();
     w.app.issue_block("web", 4, on(5), Some("needs it"), false).await.unwrap();
-    w.app.goal_put(1, &["web#5".parse().unwrap()]).await.unwrap();
     assert_eq!(w.finding("goal:1").await.unwrap().get("quiet"), None);
     round(&w).await;
-    assert_eq!(round(&w).await, "goal:1", "web#5 is the watch's");
-    w.app.watch_report("Took web#5 out.", None).await.unwrap();
-    w.app.goal_take(1, &[IssueRef::new("web", 5)]).await.unwrap();
+    assert_eq!(round(&w).await, "goal:1", "web#4 is the watch's");
+    w.app.watch_report("Took web#4 out.", None).await.unwrap();
+    w.app.goal_take(1, &[IssueRef::new("web", 4)]).await.unwrap();
     assert_eq!(round(&w).await, json!(null));
 
     // The issue readied, the cut is tried again, and fails for good: the watch's again.

@@ -1,0 +1,40 @@
+{
+  "tree": "42da944ee7a4c553074d9c1c2ff21ac09e8c8f44+e374825e02a4e4b7",
+  "picker": "agy:8abaf261-81ca-4b00-a486-a9c60afa8c42:default",
+  "author": "codex:996dda92-1743-51da-8147-006097c9d729:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/goals.rs:216:23: replace match guard e.of_store() with false in App::cutting",
+        "why": "Swallowing store errors into NoCut::Stopped instead of propagating Err(e) is rarely exercised unless a test injects a store failure in App::cutting.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/goals.rs:216:23: replace match guard e.of_store() with true in App::cutting",
+        "why": "Propagating non-store declaration errors as Err(e) instead of falling back to NoCut::Stopped survives if no test triggers a declaration error during goal cutting lookup.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:586:60: replace match guard a.cut with true in Facts::delay",
+        "why": "Ignoring a.cut falsely attributes Cause::no_cut to a non-cut wait on a landed-but-uncut issue, which survives if no test pairs a cut:false wait with Stand::Uncut { never: Some(..) }.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:586:60: replace match guard a.cut with false in Facts::delay",
+        "why": "Disabling Cause::no_cut for @cut waiters in Facts::delay escapes the new cuts_held test because web#1 is also in the goal and the test loops over stuck without asserting both issues are listed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/domain/src/goal.rs:617:13: delete match arm Stand::Uncut{never:Some(never), ..} in Facts::stuck",
+        "why": "Dropping the direct Stand::Uncut arm in Facts::stuck escapes the new cuts_held test because web#3 still produces the cut_held stuck entry via Facts::delay.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 60
+}
