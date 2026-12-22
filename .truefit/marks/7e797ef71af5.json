@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "factorium's daemon has stablehand read (`stablehand read`), as it starts and each hour, every account a start can pick: not off, its engine in stablehand's order or pinned by a checkout.",
+  "source": "docs/adr/0009-accounts-are-stablehands.md:30",
+  "why": "the reason the daemon has the accounts read, not a promise of its own"
+}

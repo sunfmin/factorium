@@ -127,6 +127,7 @@ kinds! {
     Sending(crate::notices::Sending) => |s| Some(&s.run.ended),
     Missed(crate::answers::Missing) => |m| Some(&m.run.ended),
     Removing(crate::workdir::Removing) => |r| Some(&r.run.ended),
+    AccountsRead(crate::accounts::Reads) => |r| Some(&r.0.ended),
 }
 
 impl Work {
@@ -139,7 +140,8 @@ impl Work {
             // sends, handles the owner's missed messages and moves the line on what a gate or push did.
             Work::Upgrade(_) | Work::GlobalSync(_) | Work::Sending(_) | Work::Missed(_) => Restart::Collected,
             _ if self.moves_line() => Restart::Collected,
-            // Fetches, idle work, role and gate needs' checks and the work dir sweep can all start afresh.
+            // Fetches, idle work, role and gate needs' checks, the work dir sweep and the accounts'
+            // readings can all start afresh.
             _ => Restart::Ends,
         }
     }
@@ -175,7 +177,9 @@ impl Work {
             Work::Sending(_) => "the notices to the owner on Feishu".into(),
             Work::Missed(_) => "the listing of the owner's chat".into(),
             // A restart ends these: never named as what holds it.
-            Work::Fetch(_) | Work::RoleCheck(_) | Work::GateCheck(_) | Work::Removing(_) => String::new(),
+            Work::Fetch(_) | Work::RoleCheck(_) | Work::GateCheck(_) | Work::Removing(_) | Work::AccountsRead(_) => {
+                String::new()
+            }
         }
     }
 

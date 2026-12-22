@@ -1,4 +1,24 @@
 {
-  "date": "2026-12-12",
-  "version": "stablehand 0.1.124"
+  "by": "truefit 0.1.56",
+  "cases": {
+    "bound": "agree",
+    "commands": "agree",
+    "limit-refused": "agree",
+    "no-account": "agree",
+    "order": "agree",
+    "read": "agree"
+  },
+  "date": "2026-12-22",
+  "digest": "9e77d24022cfef85e37214f2babc41edcea3567568c60e1fe8e892ec4ff6c134",
+  "inputs": {
+    "crates/factorium/tests/contract/stablehand-read/bin/codex": "1aff1c67529ed1fd8b06f676bd3d6686345349fce9e94c5fc943b5b4bcc49e92",
+    "crates/factorium/tests/contract/stablehand-read/bin/curl": "954d2071a09f5338c0fe524964d18de73d3d7eca7ed5db4912887769b23dce96",
+    "crates/factorium/tests/contract/stablehand-read/home/day/auth.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "crates/factorium/tests/contract/stablehand-read/home/out/auth.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "crates/factorium/tests/contract/stablehand-read/home/spent/.credentials.yaml": "63a179aba687e880c70a08e9e98460af82129d21b0b8a262e320559211a74d59",
+    "crates/factorium/tests/contract/standin": "3d36eac30005a63c11782e34216a3839e1add83096519efa6d7d1bdf15e89642",
+    "truefit.toml [[standin]]": "e36f565d980cc0c34ca39a5d10f7ee5171b3f1ceea64a1ed6b418c3a1918bfc3"
+  },
+  "target": null,
+  "version": "stablehand 0.1.160"
 }

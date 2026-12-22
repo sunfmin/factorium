@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A pick judges the books as they are, and they are fresh only if something always running has them read: a status line reads only while a session is open.",
+  "source": "docs/adr/0009-accounts-are-stablehands.md:32",
+  "why": "the reason the daemon has the accounts read, not a promise of its own"
+}

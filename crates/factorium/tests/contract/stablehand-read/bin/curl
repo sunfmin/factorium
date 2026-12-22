@@ -1,0 +1,5 @@
+#!/bin/sh
+# curl as stablehand's dsh reader runs it, in the `read` case alone, so no request leaves
+# the host: the grant refused, HTTP 401, the status on the last line.
+cat >/dev/null
+printf '{"code":40003,"msg":"no such grant"}\n401'

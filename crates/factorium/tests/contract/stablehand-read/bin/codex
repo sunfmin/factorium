@@ -1,0 +1,13 @@
+#!/bin/sh
+# `codex app-server` as stablehand reads it, in the `read` case alone: the login in
+# home/day answers its windows, any other that it is logged out.
+while IFS= read -r line; do
+    case "$line" in
+    *account/rateLimits/read*)
+        case "$CODEX_HOME" in
+        */day) echo '{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":4070908800}}}}' ;;
+        *) echo '{"id":1,"error":{"code":-32600,"message":"codex account authentication required"}}' ;;
+        esac
+        ;;
+    esac
+done

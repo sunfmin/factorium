@@ -87,6 +87,11 @@ fn set(fake: &FakeHost, to: &Value) {
         pairs.map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()
     };
     fake.programs.slimfit.lock().unwrap().answers.extend(strings(&to["slimfit"]));
+    for (name, outcome) in strings(&to["engine_says"]) {
+        let outcome = if outcome == "refused" { "refused" } else { "failed" };
+        let mut books = fake.programs.stablehand.lock().unwrap();
+        books.accounts.get_mut(&name).unwrap().engine_says = Some((outcome, "why, with the fix".into()));
+    }
     let mut brew = fake.programs.brew.lock().unwrap();
     // A contract installation comes from its tap. Preserve an explicit tap
     // version, including one supplied by an earlier step before an upgrade.
