@@ -29,7 +29,7 @@ struct Handoff {
 }
 
 /// The keg or formula directory of a binary placed as `<dir>/bin/<name>`.
-pub(crate) fn keg_of(binary: &Path) -> Option<&Path> {
+fn keg_of(binary: &Path) -> Option<&Path> {
     binary.parent()?.parent()
 }
 
@@ -110,7 +110,9 @@ impl crate::App {
     /// (doctor's held swap); held past `swap_hold_max`, the daemon drains ([`Self::draining`]),
     /// so what holds it ends and a later tick swaps. Nothing running is ended. A newer version
     /// linked meanwhile, its proof running or passed, keeps the hold's count: only a swap, or no
-    /// version left to swap to, ends it.
+    /// version left to swap to, ends it. Before returning, record the proof outcome and try
+    /// to restore the running keg on a refusal. A failed tick can still ask for a proven
+    /// binary without writing to a store it may be unable to read.
     pub(crate) async fn swap_now(&self, settings: &Settings) -> crate::Answer<Option<PathBuf>> {
         let link = self.swapped(false);
         let unproven = link.is_none() && self.hands_over();
@@ -146,6 +148,7 @@ impl crate::App {
         let drains = held.as_ref().filter(|h| h.holds_landings(now, settings)).map(|h| h.links.clone());
         self.submit::<NoteSwapDrain>(drains).await?;
         self.submit::<NoteSwapHeld>(held).await?;
+        self.note_refusal().await?;
         Ok(link)
     }
 
@@ -194,7 +197,7 @@ impl crate::App {
     /// failed, or that none is, as [`Self::swapped`] last found it. A
     /// refused one is linked back to the keg the daemon runs,
     /// so every `factorium` on PATH runs what reads the store.
-    pub(crate) async fn note_refusal(&self) -> crate::Answer<()> {
+    async fn note_refusal(&self) -> crate::Answer<()> {
         let (mut swap, me) = {
             let mut m = self.memory.lock().unwrap();
             let Some(swap) = m.refusal.take() else { return Ok(()) };
@@ -215,7 +218,7 @@ impl crate::App {
 
     /// Removes the kegs of versions before `keg`, once the link names it: kept by the install
     /// that brought it, to link back to, no longer needed ([`factorium_host::Brew::prune`]).
-    pub(crate) async fn prune(&self, keg: Option<PathBuf>) {
+    async fn prune(&self, keg: Option<PathBuf>) {
         let host = self.host.clone();
         let pruned = tokio::task::spawn_blocking(move || keg.map_or(Ok(()), |k| host.brew().prune(&k))).await;
         if let Ok(Err(e)) = pruned {

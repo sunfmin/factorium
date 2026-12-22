@@ -18,7 +18,6 @@ pub mod procs;
 pub mod proof;
 pub mod reading;
 pub mod rolesmith;
-pub mod scratch;
 pub mod shell;
 pub mod slimfit;
 pub mod stablehand;
@@ -37,9 +36,9 @@ pub use memguard::Memguard;
 pub use procs::Proc;
 pub use reading::Reading;
 pub use rolesmith::Rolesmith;
-pub use scratch::{Scratch, TMPDIR};
 pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, end_left, run};
 pub use slimfit::Slimfit;
+pub use tmp::{Scratch, TMPDIR};
 
 /// Whether another holds an exclusive `flock` on `path`. A shared lock is tried
 /// and let go at once, never taken over a holder; a file not there is not held.

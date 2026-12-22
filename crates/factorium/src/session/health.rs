@@ -1,6 +1,4 @@
-//! A session's health, seen from outside: whether the watch's session can
-//! take a round, and a worker's
-//! observation, which the domain's health rules decide on: what goes wrong
+//! A worker's health, seen from outside: its observation, which the domain's health rules decide on: what goes wrong
 //! goes to the watch; a harness that ran and is not up (a reboot reopened its
 //! terminal at a shell) ends its worker, and its issue starts again, resumed
 //! in its worktree; a used-up account is told to stablehand and the issue
@@ -17,13 +15,11 @@ use factorium_domain::issue::Author;
 use factorium_domain::kit::{HarnessNote, LimitHarness};
 use factorium_domain::outbox::{HoldTaken, HoldTakenMessages, Message, Sender};
 use factorium_domain::settings::{Settings, Time};
-use factorium_domain::watch::Watch;
 use factorium_domain::when::{minutes, utc};
 use factorium_domain::worker::Started;
 use factum::{Uuid, Value};
 use serde_json::json;
 
-use super::Session;
 use crate::life::End;
 use crate::load::Share;
 use crate::work::Live;
@@ -35,14 +31,6 @@ use crate::{Answer, App, Want};
 const TAKEN_MS: i64 = 10 * 60 * 1000;
 
 impl App {
-    /// The watch's session, when it is up, handed its brief, and idle: it
-    /// can take a round.
-    pub(crate) async fn watch_ready(&self, watch: &Watch) -> Answer<Option<Session>> {
-        let Some(s) = self.watch_session(watch) else { return Ok(None) };
-        let handed = self.outbox(&s).await?.held().is_none();
-        Ok((handed && matches!(self.see(&s, None), Some(Sight::Closed(Some(_))))).then_some(s))
-    }
-
     /// Tries again what each live worker's session holds, the sessions at
     /// once (factorium#279), beside the ticks: a try waits out the backend's
     /// window for a turn that does not start, and the tick watching the

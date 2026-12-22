@@ -138,6 +138,19 @@ fn claude_code_s_usage_limit_line_is_its_engine_paused_until_its_reset() {
 }
 
 #[test]
+fn claude_code_s_reset_without_am_or_pm_needs_a_valid_24_hour_clock() {
+    let reset = |time| format!("⚠ Usage limit reached · limit resets {time}");
+    let last = reset("23:59");
+    assert_eq!(
+        Harness::ClaudeCode.stopped(&screen(&[&last])),
+        Some(Stop::Paused { said: last, until: Wall { date: None, minute: 23 * 60 + 59 } })
+    );
+    for time in ["23", "24:00", "23:60", "13:00pm"] {
+        assert_eq!(Harness::ClaudeCode.stopped(&screen(&[&reset(time)])), None, "{time}");
+    }
+}
+
+#[test]
 fn claude_code_s_limit_footer_does_not_hide_its_pause() {
     let claude = Harness::read("claude-code").unwrap();
     let reached = "∷ Usage limit reached again · set to continue automatically at 6:50pm";

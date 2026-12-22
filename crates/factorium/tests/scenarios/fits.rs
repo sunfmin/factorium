@@ -5,7 +5,7 @@
 //! `truefit contract` runs its older, narrower check, which doctor names
 //! without starting the watch.
 
-use factorium_domain::fits::FITS;
+use factorium_domain::declared::FITS;
 use factorium_harness::RULES;
 use serde_json::{Value, json};
 

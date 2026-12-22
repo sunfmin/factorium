@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/factorium/src/lib.rs was changed by 6 fixes in 180 days, and no registered promise's check covers it",
+  "why": "Three module folds changed module declarations, paths and exports without changing behavior. The other changes in lib.rs register commands in model() or give App::open the host clock. The tests for outside-push-still-owes-a-cut, comment-and-done-cannot-both-pass, one-claim-per-issue and idle-only-when-idle exercise these through App. Truefit cannot see the test calls. The models describe the line and worktree transitions without exercising application startup."
+}

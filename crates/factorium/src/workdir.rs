@@ -571,7 +571,7 @@ impl App {
             Ok(trash) => {
                 let at = trash.clone();
                 let run = Task::blocking(move || {
-                    factorium_host::scratch::remove(&at).map_err(|e| format!("{}: {e}", at.display()))
+                    factorium_host::Scratch::remove(&at).map_err(|e| format!("{}: {e}", at.display()))
                 });
                 self.beside_add(Work::Removing(Removing { dir: None, trash, run }));
                 json!({ "tmp": dir, "removed": true })
@@ -582,7 +582,7 @@ impl App {
         for entry in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {
             let dir = entry.path();
             // Its lock, held till it is moved.
-            let dead = factorium_host::scratch::left(&dir);
+            let dead = factorium_host::Scratch::left(&dir);
             let unused = match WorkerBranch::named(&entry.file_name().to_string_lossy()) {
                 // Unread, it is used.
                 Some(of) => !self.worker_uses(&of).await.unwrap_or(true),
