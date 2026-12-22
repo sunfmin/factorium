@@ -1,0 +1,22 @@
+{
+  "tree": "391b1a4093ba9976f63cfb7542fde26af10bd6c8+0744ca0204ebf14f",
+  "picker": "agy:3625149d-b4b0-4ef0-ab08-a96864c2e5d7:default",
+  "author": "codex:fefac58e-9b12-53ef-b3db-ba9daecb26c3:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/workdir.rs:418:9: replace App::work_dir_touched with ()",
+        "why": "The new test only exercises rev changing, not re-requesting a touched work dir at the same rev, and work_dir_ending already invalidates the cache via is_dir().",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/workdir.rs:766:92: replace != with == in restore_mtimes",
+        "why": "The new test only asserts ctime is unchanged across reset, which still holds when flipping != to == skips set_modified on both checkout and reset.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 33
+}

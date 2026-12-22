@@ -814,6 +814,26 @@ async fn ticks_a_minute_apart(w: &World, n: usize) -> Vec<Value> {
     swept
 }
 
+/// The proving tip stays put while the base advances twice. The second merge must
+/// start at proving again or it would publish the first, ungated merge too.
+#[tokio::test]
+async fn a_promotion_waiting_for_its_gate_merges_a_second_push_onto_proving() {
+    let w = World::new();
+    moved_base_waits_for_docker(&w).await;
+    let proving = w.remote_tip("web", "proving");
+    let parents = || {
+        let dirs = promotion_dirs(&w);
+        let [(dir, _)] = dirs.as_slice() else { panic!("one promotion: {dirs:?}") };
+        w.git(dir, &["log", "-1", "--format=%P"]).unwrap()
+    };
+    ticks_a_minute_apart(&w, 2).await;
+    assert_eq!(parents(), format!("{proving} {}", w.remote_tip("web", "main")));
+
+    w.push_by_hand("web", "main", "hotfix", "second");
+    ticks_a_minute_apart(&w, 2).await;
+    assert_eq!(parents(), format!("{proving} {}", w.remote_tip("web", "main")));
+}
+
 /// Seen 2026-12-17 on asics-qortex-internal-history (daemon.log, 15:39-15:45 JST): a promotion that merged a base moved outside factorium and
 /// waited for its gate's resource lost its work dir to the sweep at the tick its checkout's fetch
 /// started (the checkout not judged, its work dir not asked for), kept for the merge it held; the
