@@ -13,9 +13,8 @@ use crate::{Answer, App, Refusal};
 /// The agent's label, and its file's name in ~/Library/LaunchAgents.
 pub const LABEL: &str = "com.github.sunfmin.factorium";
 
-/// The definition, with `{label}`, `{program}`, `{path}`, `{db}` and `{log}`
-/// to fill in.
-const TEMPLATE: &str = include_str!("../../../packaging/factorium.plist");
+const PROXY_VARS: [&str; 8] =
+    ["http_proxy", "https_proxy", "all_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
 
 /// How long install waits for launchd to drop an agent it booted out, in
 /// tenths of a second: bootout of a running job returns before launchd has
@@ -114,18 +113,27 @@ impl App {
             }
         }
         let path = std::env::join_paths(path).unwrap_or_default();
-        let fill = [
-            ("{label}", LABEL.to_string()),
-            ("{program}", exe.to_string_lossy().into_owned()),
-            ("{path}", path.to_string_lossy().into_owned()),
-            ("{db}", self.db.to_string_lossy().into_owned()),
-            ("{log}", self.data().log().to_string_lossy().into_owned()),
-        ];
-        fill.iter().fold(TEMPLATE.to_string(), |t, (k, v)| t.replace(k, &escape(v)))
+        let mut proxies = String::new();
+        for key in PROXY_VARS {
+            if let Ok(value) = std::env::var(key)
+                && !value.is_empty()
+            {
+                proxies.push_str(&format!("\n\t\t<key>{key}</key>\n\t\t<string>{}</string>", escape(&value)));
+            }
+        }
+        format!(
+            include_str!("../../../packaging/factorium.plist"),
+            label = LABEL,
+            program = escape(&exe.to_string_lossy()),
+            path = escape(&path.to_string_lossy()),
+            db = escape(&self.db.to_string_lossy()),
+            proxies = proxies,
+            log = escape(&self.data().log().to_string_lossy()),
+        )
     }
 
-    /// `factorium service install`: writes the agent with this shell's PATH
-    /// and loads it, in place of one loaded before.
+    /// `factorium service install`: writes the agent shown by `service show`
+    /// and loads it in place of one loaded before.
     pub fn service_install(&self) -> Answer {
         if self.service_loaded().is_none() && self.daemon_pid().is_some() {
             return Err(Refusal::new("running", "a daemon runs by hand: `factorium stop` it first"));

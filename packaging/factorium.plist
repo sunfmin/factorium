@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   The daemon as a launchd agent. `factorium service install` fills in the
-  binary (Homebrew's opt path, which outlives upgrades), the PATH it runs
-  with (the installing shell's), the database and the log, writes it to
+  binary (Homebrew's opt path, which outlives upgrades), the installing
+  shell's PATH and proxy variables, the database and the log, writes it to
   ~/Library/LaunchAgents and loads it into this user's own domain,
   `user/<uid>`, as a job of the Background session: launchd keeps that domain
   with no desktop login, so a desktop session ending does not stop it, and a
@@ -24,7 +24,7 @@
 		<key>PATH</key>
 		<string>{path}</string>
 		<key>FACTORIUM_DB</key>
-		<string>{db}</string>
+		<string>{db}</string>{proxies}
 	</dict>
 	<key>LimitLoadToSessionType</key>
 	<string>Background</string>
