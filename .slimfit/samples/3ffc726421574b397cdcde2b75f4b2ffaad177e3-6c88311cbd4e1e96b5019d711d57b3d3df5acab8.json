@@ -1,0 +1,49 @@
+{
+  "tip": "3ffc726421574b397cdcde2b75f4b2ffaad177e3",
+  "from": "6c88311cbd4e1e96b5019d711d57b3d3df5acab8",
+  "pool": 14,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/findings.rs:125:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from(vec![])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:887:5: replace after_swap -> String with String::new()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/line.rs:896:9: replace Stalls<'_>::holds_landings -> Option<&HeldSwap> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:125:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:125:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:887:5: replace after_swap -> String with \"xyzzy\".into()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/line.rs:896:9: replace Stalls<'_>::holds_landings -> Option<&HeldSwap> with Some(Box::leak(Box::new(Default::default())))",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:940:9: replace Stalls<'_>::landing -> Option<Found> with None",
+        "outcome": "killed",
+        "at": "9:9"
+      }
+    ]
+  }
+}

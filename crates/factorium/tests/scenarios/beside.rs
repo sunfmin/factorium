@@ -680,6 +680,11 @@ async fn a_swap_held_by_a_cut_past_its_bound_still_stacks_landings() {
     let doctor = w.doctor().await;
     assert!(doctor["landing"].as_array().unwrap().iter().all(|l| l.get("held").is_none()), "{doctor}");
     assert_eq!(w.recorded("CutMade"), 0, "the cut runs on");
+    // web#2's promotion falls due, and the drain starts none.
+    w.advance(61);
+    let overdue = w.finding("unpromoted:web").await.expect("past the promotion bound");
+    assert_eq!(overdue["quiet"], true, "no watch round: {overdue}");
+    assert!(overdue["what"].as_str().unwrap().contains("by the cut of web"), "{overdue}");
     std::fs::write(dir.join("release"), "").unwrap();
     let swapped = crate::fixture::bounded("once the cut ended, the daemon swaps", async {
         loop {

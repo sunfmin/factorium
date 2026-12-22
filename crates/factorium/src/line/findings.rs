@@ -127,8 +127,7 @@ impl App {
         // As the daemon's last good tick recorded it: doctor's process drains nothing.
         let Daemon { held, gate_lacks, .. } = self.state::<Daemons>(daemon_id()).await?;
         let lacks = |checkout: &str| gate_lacks.get(checkout).map_or(&[][..], Vec::as_slice);
-        let drain = held.as_ref().filter(|h| h.holds_landings(now, s));
-        let stalls = Stalls { queue, settings: s, now, drain };
+        let stalls = Stalls { queue, settings: s, now, swap: held.as_ref() };
         let mut moves = Vec::new();
         let mut lines = BTreeMap::new();
         let (mut idle, mut promoted, mut holds, mut mutants, mut moving, mut cuts_held) =
@@ -210,7 +209,7 @@ impl App {
                     None => stacked(&self.state::<Stacks>(stack_id(&w.checkout)).await?, w.worker, queue, lacks),
                 };
                 let mut row = json!({ "worker": w.worker, "issue": issue, "place": place, "of": same.count(), "urgent": urgent, "stack": stack });
-                if let Some(swap) = drain.filter(|_| row["stack"].is_null()) {
+                if let Some(swap) = stalls.holds_landings().filter(|_| row["stack"].is_null()) {
                     row["held"] = json!(swap.draining(now));
                 }
                 landing.push(row);
