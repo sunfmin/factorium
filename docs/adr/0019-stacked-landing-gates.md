@@ -37,9 +37,9 @@ a function's arguments the other still called, did not compile merged.
   stack, their gates ended, and are stacked again without it on the next
   tick. So does a merge whose worker no longer asks or whose branch moved
   (it lands again later), and the whole stack when proving moved under it.
-- A branch that does not merge onto the top of the stack waits while it
-  merges onto the proving tip; one that does not merge onto the tip is red,
-  as before.
+- A branch that does not merge onto the proving tip is red; one that does,
+  but not onto the stack's top, waits until it moves or the merge
+  it conflicts with is gone.
 - A merge's conflicts only in the records the gate regenerates take the copy
   below; its gate rewrites them, with those of the merges below, and they
   are amended into its merge. Merges stacked on one that was amended and

@@ -55,7 +55,8 @@ fn stacked(stack: &Stack, worker: Uuid, queue: &Queue, lacks: &[GateLack]) -> Va
         (None, None, None) if !lacks.is_empty() => {
             format!("its gate waits for what this host lacks: {}", needs::named(lacks))
         }
-        (None, None, _) => "its gate waits its turn in the heavy queue".into(),
+        (None, None, Some(_)) => "its gate waits its turn in the heavy queue".into(),
+        (None, None, None) => "its gate waits to be asked for: the heavy queue holds no entry of it".into(),
     };
     json!({ "depth": at + 1, "on": layer.on, "merge": layer.merged, "gate": gate })
 }
