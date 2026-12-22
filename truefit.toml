@@ -1300,6 +1300,7 @@ says = "never starves the oldest (alone, it waits for `memory_used_max_mib` at m
 source = "docs/adr/0010-admission-and-the-heavy-queue.md:21"
 check = ["model heavy-starts", "model heavy-calm"]
 why = "factorium has no `truefit sim`: the model checks every order the waiters can ask in, which is what a sim would sample"
+why_until = "2027-01-31"
 
 [[promise]]
 name = "accounted"
@@ -1394,6 +1395,7 @@ says = "A green run is recorded against the tree it ran on, so the same tree is 
 source = "docs/adr/0012-the-line-gate-landing-promotion-cut.md:14"
 check = ["test a_promotion_of_a_tip_a_green_landing_pushed_runs_only_the_slow_steps_or_none_if_they_are_the_fast_gate"]
 why = "it is decided by one daemon tick or one command from what the database holds, and ticks run one at a time (one daemon, the pid lock, §1); its scenarios drive each order the system can be in"
+why_forever = true
 
 [[promise]]
 name = "promotion-within-bound"
@@ -1523,6 +1525,7 @@ says = "a heavy queue that starts nothing past `stall_bound`"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:17"
 check = ["test a_heavy_queue_that_starts_nothing_past_the_stall_bound_is_a_finding_until_its_head_is_taken_off"]
 why = "the finding is read from the queue's records by one doctor pass; stall.rs holds the queue still and past the hold bound"
+why_forever = true
 
 [[promise]]
 name = "guard-worker-only"
