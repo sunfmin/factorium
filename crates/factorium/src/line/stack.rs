@@ -700,7 +700,7 @@ fn merge_onto(
         }
     }
     let (worker, number, slot, dir) = (l.worker, l.number, l.slot, here.dir.display().to_string());
-    let (green, green_at, red) = (None, None, None);
+    let (green, red) = (None, None);
     Ok(Merge::Stacked(Box::new(Layer {
         worker,
         number,
@@ -713,7 +713,6 @@ fn merge_onto(
         backend: Some(dirs.backend.clone()),
         slot,
         green,
-        green_at,
         red,
     })))
 }

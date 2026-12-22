@@ -45,9 +45,6 @@ pub struct Layer {
     /// Once its gate is green: the commit it lands as, its merge with the
     /// regenerated records amended.
     pub green: Option<String>,
-    /// When its gate ended green, ms: a move of its line, as a gate's start is.
-    #[serde(default)]
-    pub green_at: Option<i64>,
     /// Once its gate is red: why, and what kind of red; told once every gate below it is green.
     pub red: Option<(String, RedKind)>,
 }
@@ -63,15 +60,13 @@ impl Layer {
 pub struct Stack {
     /// The bottom first.
     pub layers: Vec<Layer>,
+    /// When one of its gates last ended, green or red, or a layer last left it, the gates of
+    /// those above ended with it, ms: a move of its line, as a gate's start is.
+    /// None once layers landed: the line's own `moved` says so.
+    pub moved: Option<i64>,
 }
 
 impl Stack {
-    /// When the last of its gates that ended green ended, ms: a move of its line until that
-    /// layer lands.
-    pub fn green_at(&self) -> Option<i64> {
-        self.layers.iter().filter_map(|l| l.green_at).max()
-    }
-
     /// The layers that land now: from the bottom, each whose gate is green,
     /// up to the first that is not. Proving moves to the last one's commit.
     pub fn landable(&self) -> &[Layer] {
@@ -274,10 +269,16 @@ pub enum StackEvent {
         worker: Uuid,
         why: String,
         kind: RedKind,
+        /// When, ms; none in an event kept before red ends were timed.
+        #[serde(default)]
+        at: Option<i64>,
     },
     /// The layer of `worker` left, with every layer above it.
     Unstacked {
         worker: Uuid,
+        /// When, ms; none in an event kept before it was timed.
+        #[serde(default)]
+        at: Option<i64>,
     },
     /// The layers up to `worker`'s landed.
     StackLanded {
@@ -293,28 +294,38 @@ impl Aggregate for Stacks {
     type Event = StackEvent;
 
     fn evolve(s: &mut Stack, event: StackEvent) {
-        let at = |s: &Stack, w: Uuid| s.layers.iter().position(|l| l.worker == w);
+        let place = |s: &Stack, w: Uuid| s.layers.iter().position(|l| l.worker == w);
         match event {
             StackEvent::Stacked(layer) => s.layers.push(*layer),
             StackEvent::LayerGreen { worker, commit, at } => {
                 if let Some(l) = s.layers.iter_mut().find(|l| l.worker == worker) {
-                    (l.green, l.green_at) = (Some(commit), at);
+                    l.green = Some(commit);
                 }
+                s.moved = s.moved.max(at);
             }
-            StackEvent::LayerRed { worker, why, kind } => {
+            StackEvent::LayerRed { worker, why, kind, at } => {
                 if let Some(l) = s.layers.iter_mut().find(|l| l.worker == worker) {
                     l.red = Some((why, kind));
                 }
+                s.moved = s.moved.max(at);
             }
-            StackEvent::Unstacked { worker } => {
-                let n = at(s, worker).unwrap_or(s.layers.len());
+            StackEvent::Unstacked { worker, at } => {
+                let n = place(s, worker).unwrap_or(s.layers.len());
                 s.layers.truncate(n);
+                s.moved = s.moved.max(at);
             }
             StackEvent::StackLanded { worker } => {
-                let n = at(s, worker).map_or(0, |i| i + 1);
+                let n = place(s, worker).map_or(0, |i| i + 1);
                 s.layers.drain(..n);
+                // Its line, which recorded the landing first, keeps that move.
+                s.moved = None;
             }
         }
+    }
+
+    /// "2": it keeps when it last moved, not each layer's green end.
+    fn code() -> &'static str {
+        "2"
     }
 }
 
@@ -369,7 +380,12 @@ pub struct Red {
 }
 
 command!(RedLayer, "stack.red", Stacks, Red, |p| stack_id(&p.checkout), |s, p, now| {
-    Ok(gated(s, p.worker, &p.merged, || StackEvent::LayerRed { worker: p.worker, why: p.why.clone(), kind: p.kind }))
+    Ok(gated(s, p.worker, &p.merged, || StackEvent::LayerRed {
+        worker: p.worker,
+        why: p.why.clone(),
+        kind: p.kind,
+        at: Some(now.0),
+    }))
 });
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -380,7 +396,7 @@ pub struct OfLayer {
 
 // It leaves with those above it; one not stacked, nothing.
 command!(Unstack, "stack.drop", Stacks, OfLayer, |p| stack_id(&p.checkout), |s, p, now| {
-    Ok(s.of(p.worker).map(|_| StackEvent::Unstacked { worker: p.worker }).into_iter().collect())
+    Ok(s.of(p.worker).map(|_| StackEvent::Unstacked { worker: p.worker, at: Some(now.0) }).into_iter().collect())
 });
 
 // Only what is landable lands: it and every layer below it green.

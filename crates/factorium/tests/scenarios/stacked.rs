@@ -18,7 +18,7 @@ use crate::fixture::{BackendCall, LOOK, STUCK, World, bounded};
 /// `f<n>` files of the tree it runs on) to `dir/log`; on a tree of `k` such files (the `k`th of a
 /// stack), holds while [`hold`] holds it; and is red then on a tree that holds `RED`. A worker for each of `extra`, #1 up, each commits `f<n>` (and `extra[n-1]`, if any)
 /// and is done. Answers the log.
-async fn all_done(w: &World, dir: &Path, extra: &[Option<&str>]) -> PathBuf {
+pub async fn all_done(w: &World, dir: &Path, extra: &[Option<&str>]) -> PathBuf {
     all_done_with(w, dir, extra, "").await
 }
 
@@ -55,7 +55,7 @@ async fn all_done_with(w: &World, dir: &Path, extra: &[Option<&str>], more: &str
 }
 
 /// Holds the gate of the `k`th of a stack, `on`, or lets it go.
-fn hold(dir: &Path, k: usize, on: bool) {
+pub fn hold(dir: &Path, k: usize, on: bool) {
     let held = dir.join(format!("h{k}"));
     if on { std::fs::create_dir_all(held).unwrap() } else { std::fs::write(held.join("release"), "").unwrap() }
 }
@@ -113,7 +113,7 @@ async fn until_started(w: &World, log: &Path, n: usize) {
 
 /// Until at most `n` of web's landing tasks run, the `n` gates held: every other one ended, its
 /// result left for the next tick to read.
-async fn until_running(w: &World, n: usize) {
+pub async fn until_running(w: &World, n: usize) {
     w.until(async || w.app.landing_motion(Some("web")).running() <= n).await
 }
 
@@ -141,7 +141,7 @@ async fn settled_until(w: &World, held: usize, n: usize, what: &str, enough: imp
 
 /// Ticks, a minute on, each once its merges ended, until web's stack holds `n` layers, each
 /// gate started (or ended): at most ten. Then until the gates logged `n` starts.
-async fn stacked_and_started(w: &World, log: &Path, n: usize) {
+pub async fn stacked_and_started(w: &World, log: &Path, n: usize) {
     let gated = |l: &Value| l["stack"]["gate"].as_str().is_some_and(|g| !g.starts_with("its gate waits"));
     let mut doctor = Value::Null;
     for _ in 0..10 {

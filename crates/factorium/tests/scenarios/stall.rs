@@ -179,6 +179,53 @@ async fn a_landing_whose_gate_waited_past_the_stall_bound_and_just_ended_green_i
     assert_eq!(w.finding(&key).await, None);
 }
 
+/// Each end of a landing's gate moves its stack by itself: a red waits in the stack while a
+/// merge runs beside the ticks, and a layer leaves with no red once its worker's branch moved.
+#[test]
+fn a_stack_moves_as_a_gate_ends_green_or_red_and_as_a_layer_leaves() {
+    use factorium_domain::stack::{Stack, StackEvent, Stacks};
+    use factorium_domain::worker::RedKind;
+    let (worker, at) = (Uuid::nil(), Some(5));
+    for event in [
+        StackEvent::LayerGreen { worker, commit: "m".into(), at },
+        StackEvent::LayerRed { worker, why: "a test failed".into(), kind: RedKind::PastLimit, at },
+        StackEvent::Unstacked { worker, at },
+    ] {
+        let mut stack = Stack::default();
+        <Stacks as factum::Aggregate>::evolve(&mut stack, event);
+        assert_eq!(stack.moved, at);
+    }
+}
+
+/// Seen 2026-12-22 (a watch round of tide-xcode): the first of a line's gate ended red after
+/// 18 min, the gate stacked on it with it, and doctor looked before the next tick asked for the
+/// second's new gate. A gate's end moves the line whatever its outcome.
+#[tokio::test]
+async fn a_landing_stacked_on_one_whose_long_gate_just_ended_red_is_no_stall_until_the_stall_bound() {
+    use crate::stacked::{all_done, hold, stacked_and_started, until_running};
+    let w = World::new();
+    let dir = w.dir.join("gates");
+    (1..=2).for_each(|k| hold(&dir, k, true));
+    let log = all_done(&w, &dir, &[Some("RED"), None]).await;
+    let key = format!("landing:{}", id(&w.worker_on("web", 2).await));
+    stacked_and_started(&w, &log, 2).await;
+    w.advance(18);
+    assert_eq!(w.finding(&key).await, None, "the gates run");
+    hold(&dir, 1, false);
+    until_running(&w, 1).await;
+    // The tick that reads #1's gate red takes #2's off the queue with it.
+    let told = w.tick_alone().await.landed;
+    assert!(told[0]["red"].as_str().is_some_and(|r| r.contains("fast gate is red")), "{told:?}");
+    assert!(w.heavy().await.is_empty(), "both gates left the heavy queue, and no new one is asked for");
+    assert_eq!(w.finding(&key).await, None, "the line's gates just ended: the next tick gates #2");
+    // No tick asks for its gate past the stall bound after that end: the line stalls.
+    w.advance(11);
+    let found = w.finding(&key).await.expect("#1's gate ended red 11 min ago and no tick gated #2");
+    assert!(found["what"].as_str().unwrap().contains("its line has not moved for 11 min"), "{found}");
+    w.tick_stacked().await;
+    assert_eq!(w.finding(&key).await, None, "its gate is asked for");
+}
+
 #[tokio::test]
 async fn a_landing_whose_gate_waits_in_a_queue_that_starts_nothing_is_the_queues_finding_alone() {
     let w = World::new();
