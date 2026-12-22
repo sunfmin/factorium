@@ -499,16 +499,14 @@ impl App {
         self.beside_any::<Removing>(|r| r.dir.as_deref().is_some_and(|d| real(d) == real(dir)))
     }
 
-    /// Drops the `free` worktrees nested in a worker's, git's record of each now, its files deleted
-    /// beside the ticks; those of one that cannot be renamed, now.
+    /// Drops the `free` worktrees nested in a worker's, before what holds them is committed (they are
+    /// no work of its own) or removed: git's record of each now, its files deleted beside the ticks;
+    /// those of one that cannot be renamed, now.
     pub(crate) fn release_nested(&self, git: &Git, free: Vec<PathBuf>) -> Answer<()> {
-        let dirs = self.dirs("");
         for inner in free {
-            let trash = dirs.trash(&inner).ok();
+            let trash = self.dirs("").trash(&inner);
             git.worktree_remove(&inner).map_err(fail("git"))?;
-            if let Some(trash) = trash {
-                self.delete_beside(trash);
-            }
+            let _ = trash.map(|t| self.delete_beside(t));
         }
         Ok(())
     }

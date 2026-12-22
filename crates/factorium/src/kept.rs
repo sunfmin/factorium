@@ -430,10 +430,7 @@ impl App {
             );
             Refusal::new("nested_held", why)
         })?;
-        match removal {
-            Removal::Waited => drop_nested(&git, free)?,
-            Removal::BesideTicks => self.release_nested(&git, free)?,
-        }
+        self.release_nested(&git, free)?;
         let before = self.started_in(path).await?;
         let kept = abandoned(&st.branch);
         let (at, comment) = why.said(st.attempt, &kept);
@@ -508,12 +505,6 @@ fn nested(git: &Git, c: &Checkout, path: &Path) -> Result<Vec<PathBuf>, Vec<Stri
         held.push(format!("{}: {reason}", path.display()));
     }
     if held.is_empty() { Ok(free) } else { Err(held) }
-}
-
-/// Removes the `free` nested worktrees ([`nested`]), before what holds
-/// them is committed (they are no work of its own) and before the backend removes it.
-fn drop_nested(git: &Git, free: Vec<PathBuf>) -> Answer<()> {
-    free.iter().try_for_each(|inner| git.worktree_remove(inner).map_err(fail("git")))
 }
 
 /// Whether a worker's worktree at `path`, on `branch`, holds work that is
