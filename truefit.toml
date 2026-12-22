@@ -1132,7 +1132,7 @@ name = "line-amend"
 spec = "models/Line.tla"
 config = "models/LineAmend.cfg"
 limit = 60
-commit = "8d1731f6145fef494ef1110563bbde4014e7de35"
+commit = "eb4ce9aee12d91f390e12ca89da6e3b0e748fae9"
 covers = [
   { action = "StackGate", file = "crates/factorium/src/line/stack.rs", function = "merge_onto (regenerated), App::layer_gated (amend)" },
   { action = "StackStale", file = "crates/factorium/src/line/stack.rs", function = "App::stack_landed (rest not on the pushed commit)" },
