@@ -256,16 +256,14 @@ impl App {
     }
 
     /// What a tick that could not carry on `now` leaves standing: that, and what the one before it
-    /// could not whose next try runs beside the ticks, its outcome not known yet, or, idle work's,
-    /// waits for another checkout's to end.
+    /// could not whose next try runs beside the ticks, its outcome not known yet.
     async fn failed_still(&self, now: &[Failed]) -> Vec<Failed> {
         let before = self.state::<Daemons>(daemon::daemon_id()).await.unwrap_or_default().failed;
         let tried = |f: &Failed| LineDir::ALL.into_iter().any(|k| k.name() == f.kind && self.runs(&f.checkout, k));
-        let waits = |f: &Failed| f.kind == LineDir::Idle.name() && self.idle_behind_another(&f.checkout);
         let same = |f: &Failed| now.iter().any(|n| (&n.checkout, &n.kind) == (&f.checkout, &f.kind));
         before
             .into_iter()
-            .filter(|f| !same(f) && (tried(f) || waits(f) || self.fetching(&f.checkout)))
+            .filter(|f| !same(f) && (tried(f) || self.fetching(&f.checkout)))
             .chain(now.iter().cloned())
             .collect()
     }

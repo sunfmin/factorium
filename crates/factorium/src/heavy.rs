@@ -431,11 +431,6 @@ impl App {
         Ok(done)
     }
 
-    /// Whether the entry `id` is this daemon's own, waiting: one it asks for each tick.
-    pub(crate) fn queued_here(&self, id: Uuid) -> bool {
-        self.memory.lock().unwrap().queued.contains(&id)
-    }
-
     /// `checkout`'s line moves and landings' gates waiting in the queue, kept as asked this tick:
     /// the lines skip a checkout while it fetches, every other tick while it owes a move, and
     /// ended there and asked fresh the next, two checkouts' overdue moves each stood behind the

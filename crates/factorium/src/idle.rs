@@ -21,7 +21,7 @@ use factorium_domain::idle::{self, Idles, List, Plan, RecordIdle, Run, idle_id};
 use factorium_domain::issue::{Claimant, Edit, Open};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::tracker::{self, WorkerRow};
-use factorium_host::{Git, Ran};
+use factorium_host::Ran;
 use factum::Value;
 use serde_json::json;
 
@@ -29,7 +29,6 @@ use crate::beside::{Task, Work};
 use crate::daemon::contained;
 use crate::heavy::{Beside, Job, OnEnded, Took, Turn};
 use crate::load::Load;
-use crate::workdir::Dirs;
 use crate::{Answer, App, LineDir, Refusal, fail};
 
 /// What became of the tasks a run found: the issue it filed, or the one
@@ -43,7 +42,7 @@ struct Filed {
 
 /// Idle work whose work dir is made, of one checkout: the host runs one at a time.
 pub(crate) struct Running {
-    checkout: String,
+    pub(crate) checkout: String,
     /// Its base's tip as its work dir was made at it.
     tip: String,
     /// Its overdue tasks alone, asked for without an idle host.
@@ -51,8 +50,8 @@ pub(crate) struct Running {
     /// When it started, or last asked to.
     at: i64,
     /// Its work dir.
-    dir: std::path::PathBuf,
-    backend: String,
+    pub(crate) dir: std::path::PathBuf,
+    pub(crate) backend: String,
     /// Its steps, and their limit in all, s.
     steps: Vec<String>,
     limit: u64,
@@ -67,56 +66,12 @@ fn declared(idle: &Running, settings: &Settings) -> Result<(), String> {
     settings.slots(&idle.holds).map(drop).map_err(|m| format!("factorium.toml's [idle] resources: {m}"))
 }
 
-/// The daemon's idle work before it runs, one at a time.
-pub(crate) enum Preparing {
-    /// Its base fetched and its work dir made, beside the ticks: `None`, its tip declares no `[idle]`.
-    Making { checkout: String, run: Task<Answer<Option<Running>>> },
-    /// Overdue, it waits its turn in its work dir, asked for each tick while it is due.
-    Waits(Box<Running>),
-}
-
-impl Preparing {
-    pub(crate) fn ended(&self) -> Option<&tokio::sync::watch::Receiver<()>> {
-        match self {
-            Preparing::Making { run, .. } => Some(run.end()),
-            Preparing::Waits(_) => None,
-        }
-    }
-
-    pub(crate) fn dir(&self) -> Option<&std::path::Path> {
-        match self {
-            Preparing::Making { .. } => None,
-            Preparing::Waits(idle) => Some(&idle.dir),
-        }
-    }
-}
-
-/// `c`'s idle work at its base's tip, fetched now, in a work dir of its own: its steps, then its
-/// `tasks` line, printing to `out`; `overdue`, the tasks alone. `None`: the tip declares no
-/// `[idle]`. Blocks: it borrows nothing of the app.
-fn prepare(
-    dirs: &Dirs,
-    git: &Git,
-    c: &Checkout,
-    out: std::path::PathBuf,
-    overdue: bool,
-    at: i64,
-) -> Answer<Option<Running>> {
-    let tip = git.fetch(&c.base).map_err(fail("git"))?;
-    let Some(mut work) = crate::declared_at(git, &tip)?.idle else { return Ok(None) };
-    let short = &tip[..tip.len().min(7)];
-    let about = format!("factorium's idle work of {} on its base {short}: its steps and tasks line.", c.name);
-    let here = dirs.make(&mut None, c, LineDir::Idle, 0, (&c.name, &about), &tip)?;
-    let holds = work.holds();
-    work.steps.retain(|_| !overdue); // overdue: the tasks alone
-    let tasks = work.tasks.as_ref().map(|line| {
-        let _ = std::fs::create_dir_all(out.parent().unwrap_or(&out));
-        let _ = std::fs::remove_file(&out);
-        work.steps.push(format!("( {line} ) > '{}'", out.display()));
-        out
-    });
-    let (checkout, backend, steps, limit) = (c.name.clone(), dirs.backend.clone(), work.steps, work.limit);
-    Ok(Some(Running { checkout, tip, overdue, at, dir: here.dir, backend, steps, limit, holds, tasks }))
+/// The daemon's idle work of `checkout` before it runs, one at a time: made ready beside the ticks
+/// ([`App::idle_ready`]); or, `dir` its work dir, ready and overdue, waiting its turn.
+pub(crate) struct Preparing {
+    checkout: String,
+    pub(crate) dir: Option<std::path::PathBuf>,
+    pub(crate) run: Task<Answer<Option<Running>>>,
 }
 
 impl OnEnded for Running {
@@ -137,7 +92,7 @@ impl App {
         match ended {
             Ok(done) => self.idle_ran(idle, Ok(done.rans)).await.map(Some),
             Err(ends) => {
-                self.idle_dir_ended(&idle);
+                self.work_dir_ended(&idle);
                 Ok(Some(json!({ "idle": idle.checkout, "tip": idle.tip, "yielded": ends.to_string() })))
             }
         }
@@ -146,7 +101,7 @@ impl App {
     /// Records `idle`'s run, whose steps ran so, or why none could: the tasks it printed filed
     /// first, if it was green. Answers the record, with what became of them.
     async fn idle_ran(&self, idle: Running, rans: Result<Vec<Ran>, String>) -> Answer<Value> {
-        self.idle_dir_ended(&idle);
+        self.work_dir_ended(&idle);
         let Running { checkout, tip, at, steps, limit, tasks, .. } = idle;
         let took_ms = rans.iter().flatten().map(|r| r.took_ms).sum();
         let (mut green, mut tail) = match rans.as_deref().map(|rans| (rans.len(), rans.last())) {
@@ -176,33 +131,18 @@ impl App {
             "filed": Vec::from_iter(filed.filed), "relisted": filed.relisted, "closed": filed.closed }))
     }
 
-    /// Ends `idle`'s work dir, beside the ticks.
-    fn idle_dir_ended(&self, idle: &Running) {
-        self.work_dir_ended(&idle.backend, LineDir::Idle, &idle.checkout, &idle.dir);
-    }
-
-    /// Whether the work dir of `checkout`'s idle work is being made beside the ticks, or was and no
-    /// tick read it yet.
+    /// Whether `checkout`'s idle work is being made ready beside the ticks, or is not tried before
+    /// another checkout's, made ready or running, ends.
     pub(crate) fn idle_making(&self, checkout: &str) -> bool {
-        self.beside_any::<Preparing>(|p| matches!(p, Preparing::Making { checkout: c, .. } if c == checkout))
+        self.beside_any::<Preparing>(|p| p.dir.is_none() || p.checkout != checkout)
+            || self.beside_runs::<Running>(|idle| idle.checkout != checkout)
     }
 
-    /// Whether another checkout's idle work is made ready, waits or runs: `checkout`'s is not tried
-    /// before it ends.
-    pub(crate) fn idle_behind_another(&self, checkout: &str) -> bool {
-        let of = |p: &Preparing| match p {
-            Preparing::Making { checkout: c, .. } => c != checkout,
-            Preparing::Waits(idle) => idle.checkout != checkout,
-        };
-        self.beside_any(of) || self.beside_runs::<Running>(|idle| idle.checkout != checkout)
-    }
-
-    /// Whether idle work's work dir was being made beside the ticks, once that ended: the next
-    /// tick asks for its turn.
+    /// Whether idle work was being made ready beside the ticks, once that ended: the next tick
+    /// asks for its turn.
     pub async fn idle_made(&self) -> bool {
-        let making = |w: &Work| matches!(w, Work::Idle(Preparing::Making { .. }));
-        self.until_ended(making).await;
-        self.beside_any::<Preparing>(|p| matches!(p, Preparing::Making { .. }))
+        self.until_ended(|w| matches!(w, Work::Idle(_))).await;
+        self.beside_any::<Preparing>(|p| p.dir.is_none())
     }
 
     /// Lists the tasks `checkout`'s run printed to `out` at `tip` in its one
@@ -270,19 +210,16 @@ impl App {
         failed: &mut Vec<Failed>,
     ) -> Answer<Option<Value>> {
         // One at a time: `factorium idle`'s too, run in a process of its own.
-        let making = |p: &Preparing| p.ended().is_some_and(|e| e.has_changed().is_ok());
-        let elsewhere = idle::queued(&load.queue).is_some_and(|e| !self.queued_here(e.ask.id));
+        let making = |p: &Preparing| !p.run.is_ended();
+        let elsewhere = idle::queued(&load.queue, &self.memory.lock().unwrap().queued).is_some();
         if self.beside_runs::<Running>(|_| true) || self.beside_any(making) || elsewhere {
             return Ok(None);
         }
-        let made = match self.beside_take::<Preparing>(|_| true).pop() {
-            Some(Preparing::Making { checkout, run }) => {
-                let made = run.result().await.unwrap_or_else(|e| Err(Refusal::new("internal", e.to_string())));
-                contained(failed, LineDir::Idle, &checkout, made)?.flatten()
-            }
-            Some(Preparing::Waits(idle)) => Some(*idle),
-            None => None,
-        };
+        let mut made = None;
+        for p in self.beside_take::<Preparing>(|_| true) {
+            let did = p.run.result().await.unwrap_or_else(|e| Err(Refusal::new("internal", e.to_string())));
+            made = contained(failed, LineDir::Idle, &p.checkout, did)?.flatten();
+        }
         let workers: Vec<_> = live.iter().map(|w| w.state.status).collect();
         let at = heavy::Reading { host: load.reading(), at: self.now(), settings: settings.clone() };
         let idle = load.queue.idle(&workers, &at).is_ok();
@@ -316,15 +253,12 @@ impl App {
             if due.iter().any(|(_, c, overdue)| c.name == idle.checkout && (idle.overdue || !overdue)) {
                 return self.idle_ask(idle, settings).await;
             }
-            self.idle_dir_ended(&idle);
+            self.work_dir_ended(&idle);
         }
         let fails = |c: &Checkout| failed.iter().any(|f| f.kind == LineDir::Idle.name() && f.checkout == c.name);
         if let Some((_, c, overdue)) = due.into_iter().find(|(_, c, _)| !fails(c)) {
-            let (dirs, git, out) =
-                (self.dirs(settings.backend()), self.host.git(&c.path), self.data().idle_tasks(&c.name));
-            let (checkout, c, at) = (c.name.clone(), c.clone(), self.now());
-            let run = Task::blocking(move || prepare(&dirs, &git, &c, out, overdue, at));
-            self.beside_add(Work::Idle(Preparing::Making { checkout, run }));
+            let run = Task::blocking(self.idle_ready(c, overdue, settings.backend()));
+            self.beside_add(Work::Idle(Preparing { checkout: c.name.clone(), dir: None, run }));
         }
         Ok(None)
     }
@@ -340,15 +274,47 @@ impl App {
         let key = idle.overdue.then(|| format!("idle:{}:{}", idle.checkout, idle.tip));
         let Took::Beside(run) = self.heavy(job, Turn::Beside { key, yields: !idle.overdue }, settings).await? else {
             if idle.overdue {
-                self.beside_add(Work::Idle(Preparing::Waits(Box::new(idle))));
+                let (checkout, dir) = (idle.checkout.clone(), Some(idle.dir.clone()));
+                let run = Task::spawn(async { Ok(Some(idle)) });
+                self.beside_add(Work::Idle(Preparing { checkout, dir, run }));
             } else {
-                self.idle_dir_ended(&idle);
+                self.work_dir_ended(&idle);
             }
             return Ok(None);
         };
         let did = json!({ "idle": idle.checkout, "tip": idle.tip, "started": true });
         self.beside_add(Work::Heavy(Beside(*run, Box::new(idle))));
         Ok(Some(did))
+    }
+
+    /// What makes `c`'s idle work ready, for a thread of its own: its base fetched, a work dir made
+    /// at its tip, its steps, then its `tasks` line; `overdue`, the tasks alone. `None`: the tip
+    /// declares no `[idle]`.
+    fn idle_ready(
+        &self,
+        c: &Checkout,
+        overdue: bool,
+        backend: &str,
+    ) -> impl FnOnce() -> Answer<Option<Running>> + Send + use<> {
+        let (dirs, git, c, at) = (self.dirs(backend), self.host.git(&c.path), c.clone(), self.now());
+        let out = self.data().idle_tasks(&c.name);
+        move || {
+            let tip = git.fetch(&c.base).map_err(fail("git"))?;
+            let Some(mut work) = crate::declared_at(&git, &tip)?.idle else { return Ok(None) };
+            let short = &tip[..tip.len().min(7)];
+            let about = format!("factorium's idle work of {} on its base {short}: its steps and tasks line.", c.name);
+            let here = dirs.make(&mut None, &c, LineDir::Idle, 0, (&c.name, &about), &tip)?;
+            let holds = work.holds();
+            work.steps.retain(|_| !overdue); // overdue: the tasks alone
+            let tasks = work.tasks.as_ref().map(|line| {
+                let _ = std::fs::create_dir_all(out.parent().unwrap_or(&out));
+                let _ = std::fs::remove_file(&out);
+                work.steps.push(format!("( {line} ) > '{}'", out.display()));
+                out
+            });
+            let (checkout, backend, steps, limit, dir) = (c.name, dirs.backend, work.steps, work.limit, here.dir);
+            Ok(Some(Running { checkout, tip, overdue, at, dir, backend, steps, limit, holds, tasks }))
+        }
     }
 
     /// `factorium idle`: runs `checkout`'s idle work now, its steps then its
@@ -359,7 +325,7 @@ impl App {
     /// base declares no `[idle]`.
     pub async fn idle_now(&self, checkout: &str) -> Answer {
         let c = self.checkout(checkout).await?;
-        if let Some(e) = idle::queued(&self.state::<Heavy>(queue_id()).await?) {
+        if let Some(e) = idle::queued(&self.state::<Heavy>(queue_id()).await?, &Default::default()) {
             let why = format!(
                 "`{}` is on the heavy queue (entry {}): the host runs one idle run at a time. \
                  Wait for it, or end it with `factorium unqueue {}`",
@@ -368,8 +334,7 @@ impl App {
             return Err(Refusal::new("idle_runs", why));
         }
         let settings = self.settings().await?;
-        let (dirs, git, out) = (self.dirs(settings.backend()), self.host.git(&c.path), self.data().idle_tasks(&c.name));
-        let Some(idle) = prepare(&dirs, &git, &c, out, false, self.now())? else {
+        let Some(idle) = self.idle_ready(&c, false, settings.backend())()? else {
             let why = format!(
                 "{} declares no `[idle]` in factorium.toml at the tip of {}: declare its `steps` or `tasks` there (`factorium help idle`)",
                 c.name, c.base

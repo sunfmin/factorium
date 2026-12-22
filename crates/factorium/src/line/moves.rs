@@ -30,6 +30,7 @@ use crate::data::Data;
 use crate::gate::At;
 use crate::heavy::{Done, Running, StepsRun, Took, Turn};
 use crate::lock::{self, Taken};
+use crate::workdir::Parts;
 use crate::{Answer, App, LineDir};
 
 const MOVES: [(Move, LineDir); 2] = [(Move::Promote, LineDir::Promotion), (Move::Cut, LineDir::Cut)];
@@ -190,7 +191,7 @@ impl Flight {
 }
 
 impl Ticket {
-    fn release_dir(&mut self, app: &App, parts: &mut (dyn FnMut(&str) + Send)) {
+    fn release_dir(&mut self, app: &App, parts: Parts<'_>) {
         if let Some(here) = self.here.take() {
             let _ = app.work_dir_ending(&self.backend, self.kind, &self.c.name, &here.dir, parts);
         }
@@ -367,7 +368,7 @@ impl Flight {
         app: &App,
         live: &[WorkerRow],
         settings: &Settings,
-        parts: &mut (dyn FnMut(&str) + Send),
+        parts: Parts<'_>,
     ) -> Answer<Progress> {
         let result = loop {
             let ticket = &mut self.ticket;
@@ -431,7 +432,7 @@ impl Flights {
 }
 
 impl App {
-    /// Whether `checkout`'s job of `kind` runs beside the ticks: idle work's, while its work dir is made.
+    /// Whether `checkout`'s job of `kind` runs beside the ticks: idle work's, as [`App::idle_making`] says.
     pub(crate) fn runs(&self, checkout: &str, kind: LineDir) -> bool {
         match kind {
             LineDir::Landing => self.landing_motion(Some(checkout)).active(),
