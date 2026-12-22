@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30173,
-      "test_lines": 34698,
-      "tests": 1069,
+      "prod_lines": 30156,
+      "test_lines": 34709,
+      "tests": 1070,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19010,
+      "covered_lines": 19006,
       "uncovered_lines": 107
     }
   },
@@ -2682,15 +2682,6 @@
   "kept_spans": [
     {
       "suite": "rust",
-      "file": "crates/factorium/src/gate_needs.rs",
-      "start": 46,
-      "end": 48,
-      "function": "panicked",
-      "hash": "67a55414bc292405",
-      "reason": "The checks run in a blocking task. A check that fails or times out is an ordinary result, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still count as a lack, or the gate would start unchecked."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/heavy.rs",
       "start": 498,
       "end": 499,
@@ -2745,24 +2736,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/needs.rs",
-      "start": 95,
-      "end": 96,
-      "function": "App::roles_checked (closure)",
-      "hash": "baf15de697c84f46",
-      "reason": "The role check runs in a blocking task. A check that finds a lack, or fails to install, is an ordinary result, so only a panic inside the task gives Tokio's join error, and no command or tick can force one. It must still count as a lack, or a worker would start on a role never found ready."
-    },
-    {
-      "suite": "rust",
-      "file": "crates/factorium/src/lib.rs",
-      "start": 117,
-      "end": 118,
-      "function": "read_state (closure)",
-      "hash": "7b4beb51fd7cac4b",
-      "reason": "App::state deserializes the JSON Value factum just folded from A::State; corrupt snapshots or events fail inside factum as store before read_state runs, so bad_state is unreachable through App but kept so unreadable state is never silently defaulted."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/workdir.rs",
       "start": 549,
       "end": 550,
@@ -2805,8 +2778,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 288,
-      "test_seconds": 811.235
+      "uncovered_lines": 287,
+      "test_seconds": 805.566
     }
   }
 }

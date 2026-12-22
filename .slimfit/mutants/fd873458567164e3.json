@@ -1,0 +1,49 @@
+{
+  "tree": "e56d856a1fb5edd8e7bb8bcb3d52d97573b6cf94+7fab20882f8d266d",
+  "picker": "agy:d81cf125-911c-454f-b760-765b13e9fb3c:default",
+  "author": "codex:1541122e-f8b3-5e1e-b602-ff9b72320fcb:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/needs.rs:187:5: replace panicked -> Vec<GateLack> with vec![]",
+        "why": "Merged into needs.rs in this change; panic recovery for background gate-check tasks is rarely exercised by scenario tests, so dropping the returned GateLack can survive.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/factorium/src/needs.rs:348:5: replace said -> String with String::new()",
+        "why": "Merged into needs.rs in this change; tests of failed resource probes often assert that probing fails without checking the formatted subprocess output string.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/issues.rs:39:5: replace note -> serde_json::Value with Default::default()",
+        "why": "Ran in all three removed comment.rs scenarios; returning Value::Null checks whether remaining tests still assert the serialized JSON shape of issue notes.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:192:9: replace Work::dir -> Option<&Path> with None",
+        "why": "beside.rs is updated for the needs move and covered by three removed tests; returning None only fails if a test exercises worktree cleanup or conflict while a beside task holds that directory.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:261:9: replace App::failed_still -> Vec<Failed> with vec![]",
+        "why": "daemon.rs is touched by the diff and covered by four removed tests; returning an empty list silently drops carried-over tick failures unless a remaining test asserts persistent failure reporting.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/comment.rs:11: a_comment_with_no_worker_on_the_issue_is_only_recorded",
+      "crates/factorium/tests/scenarios/comment.rs:58: a_waiting_worker_hears_only_what_was_said_since_it_started_waiting",
+      "crates/factorium/tests/scenarios/comment.rs:112: an_escalation_is_kept_on_the_issue_and_not_typed_back_at_its_worker",
+      "crates/factorium/tests/scenarios/limit.rs:181: a_worker_whose_harness_stopped_waits_for_the_watch",
+      "crates/factorium/tests/scenarios/picked.rs:56: an_issue_s_own_model_is_asked_of_the_pick"
+    ]
+  },
+  "added_lines": 475
+}
