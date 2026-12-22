@@ -14,7 +14,7 @@ use factorium_domain::settings::{
     Declare, DeclareResource, Resource, Set, SetSetting, SetText, SetTextValue, Setting, Text,
 };
 use factorium_domain::tracker::{self, shown};
-use factorium_domain::{fits, heavy};
+use factorium_domain::{declared, heavy};
 use factorium_domain::{issue_id, line_id};
 use factorium_harness::Harness;
 use factum::Uuid;
@@ -56,7 +56,7 @@ impl App {
         // not read, which its gate and `checkout show` refuse.
         let base = self.checkout(name).await?.fetched_base();
         let fits = crate::declared_at(&git, &base).map(|d| self.fits(&git, &base, &d)).unwrap_or_default();
-        added["warnings"] = json!(fits::findings(name, &fits).collect::<Vec<_>>());
+        added["warnings"] = json!(declared::fit_findings(name, &fits).collect::<Vec<_>>());
         Ok(added)
     }
 

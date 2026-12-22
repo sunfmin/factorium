@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use factorium_domain::fits::FITS;
+use factorium_domain::declared::FITS;
 use factorium_domain::issue::{Author, On};
 use factorium_domain::kit::{Ask, Choice, Kit, Kits, Picked, kit_id};
 use factorium_domain::outbox::Sender;

@@ -44,7 +44,6 @@ use std::sync::Arc;
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared::{self, Declared};
-use factorium_domain::fits;
 use factorium_domain::settings::{HostSettings, Settings, settings_id};
 use factorium_domain::tracker::{Rows, TRACKER};
 use factorium_domain::{checkout::Checkouts, checkout_id};
@@ -470,10 +469,10 @@ impl App {
     }
 
     /// The fits configured at the repo's root at `rev`, and whether the gate
-    /// `declared` there runs each ([`fits::of`]); none where `rev` does not read.
-    fn fits(&self, git: &Git, rev: &str, declared: &Declared) -> Vec<fits::Fitted> {
+    /// `declared` there runs each ([`declared::Gate::fits`]); none where `rev` does not read.
+    fn fits(&self, git: &Git, rev: &str, declared: &Declared) -> Vec<declared::Fitted> {
         let Ok((tree, id)) = git.sha(rev).and_then(|id| Ok((git.files(&id)?, id))) else { return Vec::new() };
-        fits::of(declared, &tree, |files| git.texts(&id, files))
+        declared.gate.fits(&tree, |files| git.texts(&id, files))
     }
 
     fn data(&self) -> Data {

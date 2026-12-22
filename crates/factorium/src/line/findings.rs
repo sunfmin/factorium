@@ -13,7 +13,7 @@ use factorium_domain::needs::{self, GateLack};
 use factorium_domain::settings::{Settings, Time};
 use factorium_domain::stack::{Stack, Stacks, stack_id};
 use factorium_domain::watch::Found;
-use factorium_domain::{fits, line_id, mutants, tracker, when, worker};
+use factorium_domain::{declared, line_id, mutants, tracker, when, worker};
 use factorium_host::{Git, Lag};
 use factum::Uuid;
 use serde_json::{Value, json};
@@ -141,7 +141,7 @@ impl App {
             let declared = crate::declared_at(&git, &c.fetched_base());
             let cuts = declared.as_ref().is_ok_and(|d| d.cut.is_some());
             if let Ok(d) = declared {
-                f.extend(fits::findings(checkout, &self.fits(&git, &c.fetched_base(), &d)));
+                f.extend(declared::fit_findings(checkout, &self.fits(&git, &c.fetched_base(), &d)));
             }
             f.extend(stuck_base(c, &git));
             let work = self.state::<Idles>(idle_id(checkout)).await?;
