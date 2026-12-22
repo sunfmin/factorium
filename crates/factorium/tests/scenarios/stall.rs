@@ -8,6 +8,7 @@ use crate::fixture::WorkerCommands;
 use std::path::PathBuf;
 
 use factorium::host::Proc;
+use factorium_domain::daemon::HeldSwap;
 use factorium_domain::declared::Kind;
 use factorium_domain::heavy::{Ask, Asker, Entry, LineJob, Queue};
 use factorium_domain::issue::IssueRef;
@@ -579,7 +580,7 @@ async fn check_snapshots(w: &World) {
 /// stall bound of 10, the heavy queue, under rules 0.2.0, holding `entries`.
 fn landing_beside(entries: Vec<Entry>) -> Vec<String> {
     let queue = Queue { entries, rules: "0.2.0".into(), ..Queue::default() };
-    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, drain: None };
+    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, swap: None };
     let landing = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None);
     stalls.queue().into_iter().chain(landing).map(|f| f.key).collect()
 }
@@ -619,17 +620,63 @@ fn a_landing_whose_fast_gate_waits_behind_what_runs_is_no_stall() {
 /// names the swap it waits for and starts no watch round, which the swap's own finding starts.
 #[test]
 fn a_landing_left_unstacked_while_the_daemon_drains_for_a_swap_names_the_swap_and_starts_no_round() {
-    use factorium_domain::daemon::HeldSwap;
     let queue = Queue { rules: "0.2.0".into(), ..Queue::default() };
-    let by = vec!["the cut of hoist".to_string()];
-    let swap = HeldSwap { runs: "0.1.345".into(), links: "0.1.347".into(), since: 0, by, cut: false };
-    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 16 * 60_000, drain: Some(&swap) };
+    let swap = held_swap("the landing gate of hoist#3", false);
+    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 16 * 60_000, swap: Some(&swap) };
     let found = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None).expect("it waited 16 min");
     assert_eq!(found.key, "landing:w");
     assert!(found.quiet, "no round: the tick works, {}", found.what);
     let what = &found.what;
     assert!(what.contains("is not stacked while the daemon drains for its swap to factorium 0.1.347"), "{what}");
-    assert!(what.contains("held 16 min by the cut of hoist"), "{what}");
+    assert!(what.contains("held 16 min by the landing gate of hoist#3"), "{what}");
+    // A cut holds no landing back: one not stacked then is a stall.
+    let swap = held_swap("the cut of hoist", true);
+    let stalls = Stalls { swap: Some(&swap), ..stalls };
+    let found = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None).expect("it waited 16 min");
+    assert!(!found.quiet && !found.what.contains("drains"), "{}", found.what);
+}
+
+/// A swap to 0.1.347 held since 0 by `by`, a cut or not.
+fn held_swap(by: &str, cut: bool) -> HeldSwap {
+    HeldSwap { runs: "0.1.345".into(), links: "0.1.347".into(), since: 0, by: vec![by.into()], cut }
+}
+
+/// Seen 2026-12-23: a landing gate held a swap 74 min, and two promotions the drain did not start
+/// opened a watch round that blamed the heavy queue, which moved. While the daemon drains, whatever
+/// holds the swap, an overdue promotion or cut names the swap and starts no round; a swap held
+/// within its bound drains nothing, and the finding is as without one.
+#[test]
+fn an_overdue_promotion_or_cut_names_the_swap_the_daemon_drains_for_and_starts_no_round() {
+    let queue = Queue { entries: vec![gate("api", Kind::Fast, None)], rules: "0.2.0".into(), ..Queue::default() };
+    let landing = || vec![Landing { number: 2, commit: "a".into(), at: 0 }];
+    let day = 24 * 60;
+    let unpromoted = (Line { unpromoted: landing(), ..Line::default() }, 90, "unpromoted:web");
+    let uncut = (Line { uncut: landing(), ..Line::default() }, day + 1, "uncut:web");
+    for (line, now, key) in [unpromoted, uncut] {
+        let found = |swap: Option<&HeldSwap>| {
+            let stalls = Stalls { queue: &queue, settings: &Default::default(), now: now * 60_000, swap };
+            let mut found = Vec::new();
+            stalls.moves("web", &line, true, false, &[], &mut found);
+            assert_eq!(found.len(), 1, "{key}");
+            found.remove(0)
+        };
+        for (by, cut) in [("the landing gate of tide-xcode#4", false), ("the cut of hoist", true)] {
+            let swap = held_swap(by, cut);
+            let drained = found(Some(&swap));
+            let what = &drained.what;
+            assert_eq!(drained.key, key);
+            assert!(drained.quiet, "no round: {what}");
+            let names = format!("the daemon drains for its swap to factorium 0.1.347, held {now} min by {by}");
+            assert!(what.contains(&names), "{what}");
+            assert!(!what.contains("heavy queue"), "the queue is not what holds it: {what}");
+            assert!(drained.fix.starts_with("nothing: "), "{}", drained.fix);
+            assert!(drained.fix.contains("daemon:swap-held:"), "{}", drained.fix);
+            let fresh = HeldSwap { since: (now - 1) * 60_000, ..swap };
+            let (fresh, without) = (found(Some(&fresh)), found(None));
+            assert!(!fresh.quiet && fresh.what.contains("heavy queue"), "{}", fresh.what);
+            assert_eq!((fresh.what, fresh.fix), (without.what, without.fix), "it does not drain yet");
+        }
+    }
 }
 
 /// The queue's stall names why the first of its line is held, as it was last held; one held
@@ -641,7 +688,7 @@ fn a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept() {
     let what = |why: &str| {
         let held = vec![HeldFrom { at: 0, kind: Held::Cpu, why: why.into() }];
         let queue = Queue { entries: vec![Entry { held, ..Entry::default() }], ..Queue::default() };
-        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, drain: None };
+        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 11 * 60_000, swap: None };
         stalls.queue().expect("nothing runs for 11 min").what
     };
     let held = what("cpu: 99% busy");
@@ -655,7 +702,7 @@ fn a_stalled_queue_names_why_its_first_is_held_when_a_why_was_kept() {
 fn an_overdue_promotion_names_the_queues_oldest_and_how_long_it_has_waited() {
     let waiting = Entry { queued_at: 17 * 60_000, ..gate("api", Kind::Fast, None) };
     let queue = Queue { entries: vec![waiting], rules: "0.2.0".into(), ..Queue::default() };
-    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 90 * 60_000, drain: None };
+    let stalls = Stalls { queue: &queue, settings: &Default::default(), now: 90 * 60_000, swap: None };
     let landed = Landing { number: 2, commit: "a".into(), at: 0 };
     let mut found = Vec::new();
     stalls.moves("web", &Line { unpromoted: vec![landed], ..Line::default() }, false, false, &[], &mut found);
@@ -700,7 +747,7 @@ fn an_overdue_cut_queued_and_held_by_room_opens_no_finding_until_the_stall_bound
     let line = Line { uncut: vec![promoted], ..Line::default() };
     let found = |entries: Vec<Entry>, now: i64| {
         let queue = Queue { entries, rules: "0.2.0".into(), ..Queue::default() };
-        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: now * 60_000, drain: None };
+        let stalls = Stalls { queue: &queue, settings: &Default::default(), now: now * 60_000, swap: None };
         let mut found = Vec::new();
         stalls.moves("web", &line, true, false, &[], &mut found);
         found.into_iter().map(|f| (f.key, f.what)).collect::<Vec<_>>()
