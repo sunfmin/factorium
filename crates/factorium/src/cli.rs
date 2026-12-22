@@ -352,7 +352,7 @@ pub enum Top {
 
 #[derive(Subcommand)]
 pub enum ServiceCmd {
-    /// Writes the agent to ~/Library/LaunchAgents, with this shell's PATH and this database, and loads it (in place of one loaded before). Run it from a shell that finds git, the backend, stablehand and the engines' programs. A boot loads no Background agent, so after one the first other command (doctor among them) loads it again, unless `stop` stopped it. Answers `installed`, the agent's file, and `service`, its label.
+    /// Writes the agent to ~/Library/LaunchAgents and loads it in place of any previous agent. The agent uses this database and the installing shell's PATH and non-empty proxy environment variables (`http_proxy`, `https_proxy`, `all_proxy`, `no_proxy` and their uppercase forms). Run it from a shell that finds git, the backend, stablehand and the engines' programs. A boot loads no Background agent, so after one the first other command (doctor among them) loads it again, unless `stop` stopped it. Answers `installed`, the agent's file, and `service`, its label.
     #[command(verbatim_doc_comment)]
     Install,
     /// Unloads the agent and deletes its file. Answers `removed`, whether there was a file to delete, and `file`, its path.

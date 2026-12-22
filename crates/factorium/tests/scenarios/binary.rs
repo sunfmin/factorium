@@ -913,6 +913,27 @@ fn a_body_from_a_file_or_stdin_comes_back_byte_for_byte() {
     assert_eq!(list.as_array().unwrap().len(), 1, "the refused adds made no issue");
 }
 
+fn read_plist(dir: &Dir, xml: &str) -> Value {
+    let file = dir.0.join("agent.plist");
+    std::fs::write(&file, xml).unwrap();
+    let lint = Command::new("plutil").arg("-lint").arg(&file).output().unwrap();
+    assert!(lint.status.success(), "{}", String::from_utf8_lossy(&lint.stdout));
+    let out = Command::new("plutil").args(["-convert", "json", "-o", "-"]).arg(&file).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+const PROXIES: [(&str, &str); 8] = [
+    ("http_proxy", "http://proxy.example/?a=1&b=<two>"),
+    ("https_proxy", "http://secure.example"),
+    ("all_proxy", "socks5://proxy.example"),
+    ("no_proxy", "localhost,127.0.0.1"),
+    ("HTTP_PROXY", "http://other.example"),
+    ("HTTPS_PROXY", "http://other-secure.example"),
+    ("ALL_PROXY", "socks5://other.example"),
+    ("NO_PROXY", ".example.org"),
+];
+
 #[test]
 #[cfg_attr(not(target_os = "macos"), ignore = "plutil, which reads the plist, is macOS's")]
 fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path() {
@@ -921,28 +942,26 @@ fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path(
     std::fs::create_dir_all(&bin).unwrap();
     let path = format!("{}:/usr/bin:{}:/usr/bin", bin.display(), dir.0.join("gone").display());
     let home = dir.0.to_str().unwrap();
-    let (ok, shown) = run_with(&dir, &[("PATH", &path), ("HOME", home)], &["service", "show"]);
-    assert!(ok, "{shown}");
+    let mut cmd = self::bin(&dir);
+    for (key, _) in PROXIES {
+        cmd.env_remove(key);
+    }
+    let out = cmd.env("PATH", &path).env("HOME", home).args(["service", "show"]).output().unwrap();
+    let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(out.status.success(), "{shown}");
     assert_eq!(shown["file"], format!("{home}/Library/LaunchAgents/com.github.sunfmin.factorium.plist"));
-    let file = dir.0.join("agent.plist");
-    std::fs::write(&file, shown["plist"].as_str().unwrap()).unwrap();
-    let lint = Command::new("plutil").arg("-lint").arg(&file).output().unwrap();
-    assert!(lint.status.success(), "{}", String::from_utf8_lossy(&lint.stdout));
-    let get = |key: &str| {
-        let out = Command::new("plutil").args(["-extract", key, "raw", "-o", "-"]).arg(&file).output().unwrap();
-        assert!(out.status.success(), "{key}");
-        String::from_utf8(out.stdout).unwrap().trim().to_string()
-    };
-    assert_eq!(get("Label"), "com.github.sunfmin.factorium");
-    assert_eq!(get("ProgramArguments.0"), env!("CARGO_BIN_EXE_factorium"));
-    assert_eq!(get("ProgramArguments.1"), "run");
-    assert_eq!(get("KeepAlive"), "true", "restarted when it exits");
-    assert_eq!(get("RunAtLoad"), "true");
-    assert_eq!(get("LimitLoadToSessionType"), "Background", "a job of user/<uid>, which no desktop session ends");
-    assert_eq!(get("EnvironmentVariables.PATH"), format!("{}:/usr/bin", bin.display()), "declared, as found");
+    let plist = read_plist(&dir, shown["plist"].as_str().unwrap());
+    assert_eq!(plist["Label"], "com.github.sunfmin.factorium");
+    assert_eq!(plist["ProgramArguments"], json!([env!("CARGO_BIN_EXE_factorium"), "run"]));
+    assert_eq!(plist["KeepAlive"], true, "restarted when it exits");
+    assert_eq!(plist["RunAtLoad"], true);
+    assert_eq!(plist["LimitLoadToSessionType"], "Background", "a job of user/<uid>, which no desktop session ends");
     let db = dir.0.join("data/factorium/factorium.db");
-    assert_eq!(get("EnvironmentVariables.FACTORIUM_DB"), db.to_str().unwrap());
-    assert_eq!(get("StandardErrorPath"), factorium::Data::of(&db).log().to_str().unwrap());
+    assert_eq!(
+        plist["EnvironmentVariables"],
+        json!({"PATH": format!("{}:/usr/bin", bin.display()), "FACTORIUM_DB": db})
+    );
+    assert_eq!(plist["StandardErrorPath"], factorium::Data::of(&db).log().to_str().unwrap());
 
     // Installed and removed with launchctl stubbed to fail: the definition
     // is written, launchd's refusal is the install's, and remove takes it away.
@@ -959,6 +978,34 @@ fn the_service_definition_is_a_launchd_agent_that_runs_the_daemon_with_its_path(
     let (ok, removed) = run(&dir, &["service", "remove"]);
     assert!(ok && removed["removed"] == true, "{removed}");
     assert!(!agent.exists());
+}
+
+#[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "plutil, which reads the plist, is macOS's")]
+fn the_service_shows_and_installs_the_shells_nonempty_proxy_variables() {
+    let dir = Dir::new();
+    let mut subset = PROXIES;
+    subset[1].1 = "";
+    for proxies in [PROXIES, subset] {
+        let (ok, shown) = run_with(&dir, &proxies, &["service", "show"]);
+        assert!(ok, "{shown}");
+        let xml = shown["plist"].as_str().unwrap();
+        let plist = read_plist(&dir, xml);
+        let env = &plist["EnvironmentVariables"];
+        let mut rest = xml;
+        for (key, value) in proxies {
+            if value.is_empty() {
+                assert!(env.get(key).is_none(), "{key}");
+            } else {
+                assert_eq!(env[key], value, "{key}");
+                rest = rest.split_once(&format!("<key>{key}</key>")).expect("proxy keys in order").1;
+            }
+        }
+        // The stub refuses the bootstrap after install writes the file.
+        let (_, refused) = run_with(&dir, &proxies, &["service", "install"]);
+        assert_eq!(refused["error"]["code"], "launchctl");
+        assert_eq!(std::fs::read_to_string(shown["file"].as_str().unwrap()).unwrap(), xml);
+    }
 }
 
 /// A host whose backend can run commands. Execute the supplied shell line
