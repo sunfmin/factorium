@@ -16,6 +16,7 @@ mod fixture;
 mod cli;
 
 mod accounts;
+mod accounts_read;
 mod admission;
 mod apart;
 mod binary;

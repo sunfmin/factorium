@@ -4,18 +4,19 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
+use std::time::Duration;
 
-use factorium::host::{Clock, Said};
+use factorium::host::{Clock, Said, SessionRan};
 use serde_json::{Value, json};
 
-use super::{FakeHost, StandIn};
+use super::{During, FakeHost, StandIn};
 
 /// stablehand as a scenario has it: its register of engine accounts and the
 /// limits sessions reported, answering as stablehand does what factorium
-/// asks (`pick`, `env`, `limit`, `status`, `account show`), and what a case
-/// sets up with (`account add`, `account login`, `order set`). It reads no engine: an
-/// account has no windows, so a pick is by name of those that can take one
-/// more session.
+/// asks (`pick`, `env`, `limit`, `read`, `status`, `account show`), and what a case
+/// sets up with (`account add`, `account login`, `order set`). It reads no engine: a
+/// reading comes out as its account says ([`FakeAccount::engine_says`]) and books no
+/// windows, so a pick is by name of those that can take one more session.
 #[derive(Default)]
 pub struct FakeStablehand {
     /// Before each pick, between the read and the take.
@@ -41,7 +42,19 @@ pub struct FakeStablehand {
     /// cannot write its books through (`fault`, exit 1); its other
     /// commands answer as ever.
     pub set_fault: Option<String>,
+    /// Before the next `read` answers.
+    pub during_read: During,
+    /// The account whose `read` never ends: its caller ends it at its limit, nothing booked.
+    pub hung: Option<String>,
 }
+
+/// stablehand reads an account at most once in this (ms) ...
+const READ_AGAIN: i64 = 3_600_000;
+/// ... and calls its reading `old` past this.
+const DAY: i64 = 24 * READ_AGAIN;
+/// When an account a scenario makes was last read: just now, whenever it is asked, so that
+/// only a scenario about readings has an old one.
+const JUST_READ: i64 = i64::MAX;
 
 /// The failures the stand-in stablehand answers when asked (truefit.toml's
 /// stablehand `faults`, named by `TRUEFIT_FAULT` to `standin fake`), each as
@@ -63,6 +76,14 @@ pub struct FakeAccount {
     pub logged_in: bool,
     /// A portable login's token, as its token command prints it.
     pub token: Option<String>,
+    /// When its newest reading was, and its last try (ms).
+    pub read_at: Option<i64>,
+    pub tried_at: Option<i64>,
+    /// Why its last try failed, if it did.
+    pub failed: Option<String>,
+    /// What its engine answers a reading but its windows: the outcome (`failed` or
+    /// `refused`), and why, with the fix.
+    pub engine_says: Option<(&'static str, String)>,
 }
 
 impl FakeAccount {
@@ -126,6 +147,7 @@ impl FakeStablehand {
             sessions,
             logged_in: true,
             token: Some(token.into()),
+            read_at: Some(JUST_READ),
             ..FakeAccount::default()
         };
         self.accounts.insert(name.into(), account);
@@ -147,6 +169,7 @@ impl FakeStablehand {
             machine: Some(machine.into()),
             home,
             sessions,
+            read_at: Some(JUST_READ),
             ..FakeAccount::default()
         };
         self.accounts.insert(name.into(), account);
@@ -181,6 +204,33 @@ impl FakeStablehand {
         if self.limits.get(name) == Some(&None) {
             self.limits.remove(name);
         }
+    }
+
+    /// `read <name>`, as stablehand answers one its engine gives a reading, or does not:
+    /// booked, unless it `waits` or its credential was refused before.
+    fn read_answer(&mut self, name: &str, now: i64) -> Value {
+        let a = self.accounts.get_mut(name).unwrap();
+        let next = a.tried_at.map(|at| at + READ_AGAIN).filter(|next| *next > now);
+        let refuses = matches!(a.engine_says, Some(("refused", _)));
+        let mut read = json!({ "account": name, "windows": [], "balances": [] });
+        if let Some(next) = next.filter(|_| !refuses) {
+            read["outcome"] = json!("waits");
+            read["next_at"] = json!(factorium_domain::when::utc(next));
+            return json!({ "reads": [read] });
+        }
+        a.tried_at = Some(now);
+        a.failed = a.engine_says.as_ref().map(|(_, why)| why.clone());
+        if let Some((outcome, why)) = &a.engine_says {
+            read["outcome"] = json!(outcome);
+            read["error"] = json!(why);
+        } else {
+            a.read_at = a.read_at.max(Some(now));
+            read["outcome"] = json!("read");
+            read["read_by"] = Value::Null;
+            read["spent_turn"] = json!(false);
+            self.read(name);
+        }
+        json!({ "reads": [read] })
     }
 
     pub fn answer(&mut self, args: &[&str], now: i64) -> Said {
@@ -266,6 +316,10 @@ impl FakeStablehand {
                     json!({ "limit": { "account": name, "at": at, "window": window, "resets_at": resets.map(factorium_domain::when::utc) } }),
                 )
             }
+            ["read", name] => match self.accounts.contains_key(*name) {
+                true => ok(self.read_answer(name, now)),
+                false => no_account(name),
+            },
             ["command", "show"] => ok(json!({ "commands": self.commands })),
             ["command", "set", ..] if self.set_fault.is_some() => {
                 refused("fault", self.set_fault.clone().unwrap_or_default())
@@ -310,14 +364,18 @@ impl FakeStablehand {
                             let (at, window) = self.reported.get(n).cloned().unwrap_or_default();
                             json!({ "at": at, "resets_at": l.map(factorium_domain::when::utc), "window": window })
                         });
-                        // Stablehand: used up under a limit, else unknown with no fresh reading,
+                        let age = a.read_at.map(|at| now - at.min(now));
+                        let reading = age.map_or("none", |age| if age > DAY { "old" } else { "fresh" });
+                        // Stablehand: used up under a limit, else unknown with no window read,
                         // and the stand-in keeps none.
                         let pace = if limit.is_some() { "used_up" } else { "unknown" };
                         json!({
                             "name": n, "engine": a.engine, "off": a.off, "pace": pace, "limit": limit,
-                            "windows": [], "balances": [], "copy_of": null, "failed": null, "reading": "none",
-                            "read_age": null, "read_at": null, "read_by": null, "read_next": null,
-                            "refused": false, "tried_at": null
+                            "windows": [], "balances": [], "copy_of": null, "failed": a.failed, "reading": reading,
+                            "read_age": age.map(|age| format!("{}d {}h", age / DAY, age % DAY / READ_AGAIN)),
+                            "read_at": a.read_at.map(|at| factorium_domain::when::utc(at.min(now))),
+                            "read_by": null, "read_next": null, "refused": false,
+                            "tried_at": a.tried_at.map(factorium_domain::when::utc)
                         })
                     })
                     .collect();
@@ -468,5 +526,15 @@ impl StandIn for Mutex<FakeStablehand> {
             }
         }
         self.lock().unwrap().answer(args, host.clock.now())
+    }
+
+    /// A `read` alone runs in a session: held by a scenario, or ended at its limit.
+    fn session(&self, args: &[&str], _: Duration, _: &dyn Fn(u32), _: &dyn Fn() -> bool) -> Option<SessionRan> {
+        let hook = self.lock().unwrap().during_read.take();
+        if let Some(run) = hook {
+            run();
+        }
+        let hung = self.lock().unwrap().hung.as_deref() == args.get(1).copied();
+        hung.then(|| SessionRan { timed_out: true, ended: true, ..SessionRan::default() })
     }
 }

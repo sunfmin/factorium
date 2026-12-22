@@ -386,6 +386,34 @@ stdin = """
 {"stablehand": "commands"}
 """
 
+# What the daemon has read each hour, and what doctor finds unread: the
+# accounts an order walks or a pin names, none read at first; one read,
+# which then waits its hour; one whose engine fails it, then waits too;
+# one whose grant is refused, refused again unasked; an account it does
+# not keep. The real one's engines are the case's own (`bin/codex`,
+# `bin/curl`), so it asks no vendor and spends no turn.
+[[standin.case]]
+name = "read"
+dir = "crates/factorium/tests/contract/stablehand-read"
+stdin = """
+{"setup": ["stablehand", "account", "add", "day", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home/day"]}
+{"setup": ["stablehand", "account", "add", "out", "--engine", "codex", "--machine", "{machine}", "--home", "{dir}/home/out"]}
+{"setup": ["stablehand", "account", "add", "spent", "--engine", "dsh", "--machine", "{machine}", "--home", "{dir}/home/spent"]}
+{"world": {"engine_says": {"out": "failed", "spent": "refused"}}}
+{"stablehand": "pickable"}
+{"setup": ["stablehand", "order", "set", "codex"]}
+{"stablehand": "pickable"}
+{"stablehand": "pickable", "args": ["dsh"]}
+{"stablehand": "read", "args": ["day"]}
+{"stablehand": "read", "args": ["day"]}
+{"stablehand": "read", "args": ["out"]}
+{"stablehand": "read", "args": ["out"]}
+{"stablehand": "read", "args": ["spent"]}
+{"stablehand": "read", "args": ["spent"]}
+{"stablehand": "pickable", "args": ["dsh"]}
+{"stablehand": "read", "args": ["ghost"]}
+"""
+
 # What it refuses factorium: an account it does not keep, by every
 # command factorium names one to, and a limit that lifted already.
 [[standin.case]]

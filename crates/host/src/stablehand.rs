@@ -7,10 +7,15 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::shell::Programs;
+use crate::shell::{Programs, Said};
+
+/// How long one account's reading may take before it is ended: stablehand waits on each thing it
+/// asks for some seconds, the longest an agy home not signed in (60 s).
+const READ_LIMIT: Duration = Duration::from_secs(180);
 
 /// stablehand, reached through the programs the host runs.
 pub struct Stablehand<'a>(pub &'a dyn Programs);
@@ -69,6 +74,31 @@ pub struct Credential {
     pub files: Vec<(String, PathBuf)>,
 }
 
+/// An account as its books say now (`stablehand status`), as far as its reading goes.
+#[derive(serde::Serialize)]
+pub struct Book {
+    pub name: String,
+    pub engine: String,
+    pub off: bool,
+    /// Whether its newest reading can be judged by: stablehand's own `reading`, `old` past a day,
+    /// `none` for one never read.
+    pub fresh: bool,
+    /// How long ago that was, if it was ever read.
+    pub age: Option<String>,
+    /// Why its last try failed, with the fix, if it did.
+    pub failed: Option<String>,
+}
+
+/// What came of having an account read.
+#[derive(serde::Serialize)]
+pub struct Read {
+    pub account: String,
+    /// `read`, `failed`, `refused` or `waits`, as stablehand says it.
+    pub outcome: String,
+    /// Why it failed or was refused, with the fix.
+    pub error: Option<String>,
+}
+
 fn text(v: &Value, k: &str) -> Option<String> {
     v[k].as_str().map(str::to_string)
 }
@@ -77,7 +107,11 @@ impl Stablehand<'_> {
     /// What `stablehand <args>` answered, one JSON object; its refusal, or
     /// why it could not be run or read.
     fn call(&self, args: &[&str]) -> Result<Value, Failed> {
-        let said = self.0.run("stablehand", args);
+        Self::answer(args, self.0.run("stablehand", args))
+    }
+
+    /// What it `said` to `args`, as [`Self::call`] answers it.
+    fn answer(args: &[&str], said: Said) -> Result<Value, Failed> {
         let line = format!("stablehand {}", args.join(" "));
         let out: Option<Value> = serde_json::from_str(&said.out).ok();
         match out {
@@ -173,5 +207,41 @@ impl Stablehand<'_> {
     /// The accounts as its books say now (`stablehand status`).
     pub fn status(&self) -> Result<Value, Failed> {
         Ok(self.call(&["status"])?["accounts"].take())
+    }
+
+    /// The books of each account a start can pick: not off, and of an engine in the order it
+    /// walks (`stablehand order show`) or in `pinned`.
+    pub fn pickable(&self, pinned: &[String]) -> Result<Vec<Book>, Failed> {
+        let order = self.call(&["order", "show"])?["order"].take();
+        let walked = |e: &str| order.as_array().into_iter().flatten().any(|s| s["engine"] == e);
+        let status = self.status()?;
+        let books = status.as_array().into_iter().flatten().map(|a| Book {
+            name: text(a, "name").unwrap_or_default(),
+            engine: text(a, "engine").unwrap_or_default(),
+            off: a["off"] == true,
+            fresh: a["reading"] == "fresh",
+            age: text(a, "read_age"),
+            failed: text(a, "failed"),
+        });
+        Ok(books.filter(|b| !b.off && (walked(&b.engine) || pinned.contains(&b.engine))).collect())
+    }
+
+    /// Has it read `account` from its engine (`stablehand read`), at most once an hour, as it
+    /// holds itself; ended, with all it started, past [`READ_LIMIT`].
+    pub fn read(&self, account: &str) -> Result<Read, Failed> {
+        let args = ["read", account];
+        let ran = self.0.run_session("stablehand", &args, READ_LIMIT, &|_| (), &|| false);
+        if ran.timed_out {
+            let why = format!("stablehand read {account}: no answer in {} s, ended", READ_LIMIT.as_secs());
+            return Err(Failed { code: None, why });
+        }
+        let err = ran.spawn_err.unwrap_or(ran.said.err);
+        let answer = Self::answer(&args, Said { err, ..ran.said })?;
+        let read = &answer["reads"][0];
+        Ok(Read {
+            account: account.to_string(),
+            outcome: text(read, "outcome").unwrap_or_default(),
+            error: text(read, "error"),
+        })
     }
 }

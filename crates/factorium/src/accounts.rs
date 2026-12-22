@@ -4,18 +4,28 @@
 //! starts on (`stablehand pick`, told how many sessions factorium runs on
 //! each), what that session is handed of its login (`stablehand credential`), and tells it of
 //! a limit a session's screen showed (`stablehand limit`). Each engine starts by the
-//! command it keeps (`stablehand command show`). It keeps no
-//! account of its own.
+//! command it keeps (`stablehand command show`). The daemon has it read, each
+//! hour, those a start can pick (`stablehand read`), so that its picks judge
+//! windows as they are. factorium keeps no account of its own, nor a reading.
 
 use factorium_domain::kit::{Ask, Kits, MoveCommands, Moved, Picked, Refused, Unpicked, kit_id};
 use factorium_domain::watch::{Found, Watches, watch_id};
 use factorium_domain::worker::Workers;
 use factorium_harness::Harness;
 use factorium_host::stablehand::{self, Pick};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+use crate::beside::{Task, Work};
 use crate::{Answer, App, Refusal};
+
+/// How long after one round of readings the next is due. Counted from the round's end, each account
+/// was last tried an hour ago by then, and stablehand, which reads one at most once an hour, does
+/// not answer `waits` to the daemon's own last round.
+const READ_AGAIN_MS: i64 = 60 * 60_000;
+
+/// A round of readings, one account after another, beside the ticks: what each came to.
+pub(crate) struct Reads(pub(crate) Task<Vec<Value>>);
 
 /// The command each engine starts with: the one stablehand keeps for it
 /// (`kept`, `stablehand command show`), else its bare program.
@@ -130,7 +140,60 @@ impl App {
 }
 
 impl App {
-    /// Stablehand as a start asks it, then kit commands it refused and still lacks.
+    /// The engines checkouts are pinned to, which their starts pick from whatever the order.
+    async fn pinned(&self) -> Answer<Vec<String>> {
+        Ok(self.state::<Kits>(kit_id()).await?.pins.into_values().collect())
+    }
+
+    /// Has stablehand read each account a start can pick, beside the ticks: a round as the daemon
+    /// starts, and one [`READ_AGAIN_MS`] after each ended. Answers what a round that ended came
+    /// to; one that failed changes no start, and is tried again with the next.
+    pub(crate) async fn read_accounts(&self) -> Answer<Vec<Value>> {
+        if let Some(Reads(ended)) = self.beside_collect::<Reads>(|_| true).pop() {
+            self.memory.lock().unwrap().accounts_read_at = Some(self.now());
+            return Ok(ended.result().await.unwrap_or_else(|e| vec![json!({ "error": e.to_string() })]));
+        }
+        let last = self.memory.lock().unwrap().accounts_read_at;
+        if self.beside_any::<Reads>(|_| true) || last.is_some_and(|at| self.now() - at < READ_AGAIN_MS) {
+            return Ok(Vec::new());
+        }
+        let (host, pinned) = (self.host.clone(), self.pinned().await?);
+        self.beside_add(Work::AccountsRead(Reads(Task::blocking(move || {
+            let stablehand = host.stablehand();
+            let read = |name: &str| match stablehand.read(name) {
+                Ok(read) => json!(read),
+                Err(f) => json!({ "account": name, "error": f.why }),
+            };
+            match stablehand.pickable(&pinned) {
+                Ok(books) => books.iter().map(|b| read(&b.name)).collect(),
+                Err(f) => vec![json!({ "error": f.why })],
+            }
+        }))));
+        Ok(Vec::new())
+    }
+
+    /// Each account a start can pick whose reading stablehand calls old, or that has none.
+    async fn unread_findings(&self) -> Answer<Vec<Found>> {
+        // Stablehand failing is a finding of its own.
+        let books = self.host.stablehand().pickable(&self.pinned().await?).unwrap_or_default();
+        let unread = books.into_iter().filter(|b| !b.fresh).map(|b| {
+            let name = b.name;
+            let age = b.age.map_or("never read".into(), |age| format!("last read {age} ago"));
+            let fix = match b.failed {
+                Some(why) => format!("its last reading failed; do what stablehand says of it: {why}"),
+                None => format!("the daemon has it read each hour; if this stands, run `stablehand read {name}`"),
+            };
+            Found::new(
+                format!("account:{name}:unread"),
+                format!("the engine account {name} was {age}: stablehand picks it without knowing its usage windows"),
+                format!("{fix}. The finding goes once it is read"),
+            )
+        });
+        Ok(unread.collect())
+    }
+
+    /// Stablehand as a start asks it, the accounts it has not read for over a day, then kit
+    /// commands it refused and still lacks.
     pub(crate) async fn account_findings(&self) -> Answer<Vec<Found>> {
         let mut f = Vec::new();
         let found = self.host.programs().found("stablehand");
@@ -153,6 +216,8 @@ impl App {
                 ),
                 &fix,
             ));
+        } else {
+            f.extend(self.unread_findings().await?);
         }
         let kit = self.state::<Kits>(kit_id()).await?;
         let kept = self.kept_commands().unwrap_or_default();

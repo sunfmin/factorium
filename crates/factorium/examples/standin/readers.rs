@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use factorium::Feishu;
 use factorium::host::brew::Action;
-use factorium::host::stablehand::{Failed, Stablehand};
+use factorium::host::stablehand::{Book, Failed, Stablehand};
 use factorium::host::{Brew, Host, Launchctl, Lightbox, Machine, Rolesmith, Slimfit};
 use factorium_domain::notice::{Notice, Reply, Tap, Tell};
 use factorium_domain::{mutants, pick};
@@ -42,6 +42,12 @@ pub fn call(side: &Side, step: &Value, args: &[String]) -> Value {
                 "set_command" => stable(s.set_command(arg(0), arg(1))),
                 "limit" => stable(s.limit(arg(0), optional(1), optional(2))),
                 "status" => stable(s.status()),
+                // Their words and ages differ by side: that there is one is what factorium reads.
+                "read" => stable(s.read(arg(0)).map(|r| json!({ "outcome": r.outcome, "error": r.error.is_some() }))),
+                "pickable" => stable(s.pickable(args).map(|books| {
+                    let shown = |b: &Book| json!({ "name": b.name, "fresh": b.fresh, "age": b.age.is_some(), "failed": b.failed.is_some() });
+                    books.iter().map(shown).collect::<Vec<_>>()
+                })),
                 _ => panic!("no stablehand call {method}"),
             }
         }

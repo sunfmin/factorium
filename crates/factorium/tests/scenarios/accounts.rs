@@ -165,6 +165,7 @@ async fn a_used_up_account_is_told_to_stablehand_and_no_worker_starts_on_it_unti
     bound(&w, "night");
     let wk = w.working("codex=codex", "t").await;
     assert_eq!(wk["account"], "night");
+    crate::fixture::bounded("the daemon's first readings", w.app.beside_ended()).await;
     w.set_screen(
         wk["terminal"].as_str().unwrap(),
         &["■ You've hit your usage limit reached.", "Increase your limits to continue using Codex."],
@@ -178,8 +179,9 @@ async fn a_used_up_account_is_told_to_stablehand_and_no_worker_starts_on_it_unti
             && t.held.as_deref().unwrap().contains("(a session met the account's limit: it lifts at its next reading)"),
         "{t:?}"
     );
-    // No rest of factorium's own: the limit holds until stablehand lifts it.
-    w.advance(120);
+    // No rest of factorium's own: the limit holds until stablehand lifts it, at its next
+    // reading, which the daemon has made within the hour.
+    w.advance(30);
     assert!(w.tick().await.started.is_none(), "still at its limit");
     assert_eq!(w.app.accounts().await.unwrap()[0]["pace"], "used_up");
     w.host.programs.stablehand.lock().unwrap().read("night");

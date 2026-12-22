@@ -145,6 +145,8 @@ tick! {
     upgrade: Option<Value> => merged logged,
     /// The retry of a failed `rolesmith sync --global`, started or ended.
     global_sync: Option<Value> => merged logged,
+    /// What each account's reading came to, once a round of them ended.
+    accounts_read: Vec<Value> => merged logged,
     /// When it started, ms since the epoch on the app's clock.
     at: i64 => kept quiet,
     /// The first tick of this daemon process: logged whatever it did, so a
@@ -362,6 +364,8 @@ impl App {
         }
         steps.begin("upgrading from the tap", self.awake());
         t.upgrade = self.upgrade_from_tap(&checkouts, &settings).await?;
+        steps.begin("having the accounts read", self.awake());
+        t.accounts_read = self.read_accounts().await?;
         steps.begin("retrying global rolesmith sync", self.awake());
         t.global_sync = self.retry_global_sync().await?;
         steps.begin(PROVING, self.awake());

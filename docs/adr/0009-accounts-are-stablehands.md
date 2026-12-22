@@ -27,6 +27,14 @@ just used up.
 - With stablehand missing or failing, claude-code alone starts, by `claude --dangerously-skip-permissions` (built in, for that case only), on the host user's own login.
   It knows no other engine's accounts or windows without stablehand; an
   issue that names an account waits, and doctor finds it (`stablehand`).
+- factorium's daemon has stablehand read (`stablehand read`), as it starts
+  and each hour, every account a start can pick: not off, its engine in
+  stablehand's order or pinned by a checkout. A pick judges the books as
+  they are, and they are fresh only if something always running has them
+  read: a status line reads only while a session is open. The readings run
+  beside the ticks, and one that fails changes no start. An hour is
+  stablehand's own bound. The windows stay stablehand's: factorium keeps no
+  reading, and doctor finds an account whose reading stablehand calls old.
 - A session on an account is handed its login as `stablehand credential`
   gives it, in a home factorium builds per account, so no two accounts
   share a home and nothing else of the account's home reaches the session.
