@@ -25,6 +25,11 @@ acts on what it read while another changed it removes the wrong thing.
   Closing an issue unlanded removes its worktree too. Either way its
   uncommitted changes are committed and its branch kept as
   `<branch>-abandoned`, named in a comment.
+- Where the daemon closes the issue, the worktree is set aside once that is
+  committed and removed beside the ticks (ADR 0017): the delete of one held a
+  tick 106 s. A daemon that dies between leaves it to the next one, which
+  drops a worktree gone from disk whose commits its kept branch has. A
+  command waits, and answers what failed.
 - A start and the commands that abandon a worktree (start-over, close,
   discard) each claim the issue, one at a time; a claim whose process is
   gone is cleared by the next tick.

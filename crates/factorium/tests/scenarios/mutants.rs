@@ -3,9 +3,12 @@
 //! and before a promotion's slow gate one issue picks, runs and answers the
 //! mutants of everything landed since the base.
 
+use std::path::{Path, PathBuf};
+
 use serde_json::{Value, json};
 
-use crate::fixture::{CLAUDE, World, bounded, id, paused};
+use crate::fixture::{BackendCall, CLAUDE, LOOK, World, bounded, id, paused, worktree};
+use crate::work_dirs::backend_held;
 
 /// slimfit.toml holding the record at the base.
 const HELD: &str = "[[suite]]\nname = \"rust\"\npreset = \"rust\"\n\n[check]\nmutants_target = \"origin/main\"\n";
@@ -558,6 +561,92 @@ async fn a_mutants_issue_closes_once_origins_base_holds_its_ranges_record_from_a
     let reason = issue["reason"].as_str().unwrap_or_else(|| panic!("{issue}"));
     assert!(reason.contains(&recorded), "the reason names the commit: {reason}");
     assert!(w.workers().await.is_empty(), "its worker ended: {:?}", w.workers().await);
+}
+
+/// `web`'s mutants issue #2, recorded elsewhere, its worker's worktree holding a commit and a change
+/// of its own; the tick that closes it ends while the backend's removal of that worktree is held.
+/// Answers the worktree, and what lets the removal go on.
+async fn closed_while_its_removal_is_held(w: &World) -> (PathBuf, std::sync::mpsc::Sender<()>) {
+    pushed_elsewhere(w, ".slimfit/mutants/elsewhere.json", r#"{"tree": "x"}"#).await;
+    let tree = worktree(&w.worker_on("web", 2).await);
+    w.commit(&tree, "mine.txt", "mine");
+    std::fs::write(tree.join("wip.txt"), "half done").unwrap();
+    // A comparison worktree of slimfit's in it goes with it.
+    let inner = tree.join(".slimfit/out/before");
+    let exclude = w.dir.join("repos/web/.git/info/exclude");
+    std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    std::fs::write(&exclude, ".slimfit/out\n").unwrap();
+    w.git(&tree, &["worktree", "add", "--quiet", "--detach", &inner.to_string_lossy(), "origin/proving"]).unwrap();
+    let (starts, release) = backend_held(w, BackendCall::Remove, "web-2-1");
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["closed"] == "web#2"), "{:?}", t.lines);
+    bounded("its removal through the backend", async {
+        while starts.try_recv().is_err() {
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await;
+    assert!(!tree.exists(), "set aside in the tick");
+    assert!(t.discarded.is_empty(), "no orphan while it is removed: {:?}", t.discarded);
+    let repo = w.dir.join("repos/web");
+    for (file, text) in [("mine.txt", "mine"), ("wip.txt", "half done")] {
+        assert_eq!(w.git(&repo, &["show", &format!("factorium/web-2-1-abandoned:{file}")]).unwrap(), text);
+    }
+    (tree, release)
+}
+
+/// Nothing is left of the worktree the closed #2's worker had: not its files, git's record of it, nor its branch.
+fn gone(w: &World, tree: &Path) {
+    assert!(!tree.exists());
+    let left: Vec<_> = std::fs::read_dir(w.data().trash()).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    assert_eq!(left, Vec::<PathBuf>::new(), "its files are deleted");
+    let repo = w.dir.join("repos/web");
+    let listed = w.git(&repo, &["worktree", "list", "--porcelain"]).unwrap();
+    assert!(!listed.contains("web-2-1"), "git forgot it: {listed}");
+    assert_eq!(w.git(&repo, &["branch", "--list", "factorium/web-2-1"]).unwrap(), "", "its branch is the kept one");
+}
+
+/// Seen 2026-12-23: the delete of a mutants worker's worktree held the tick that closed its issue 106 s.
+#[tokio::test]
+async fn a_closed_mutants_issue_s_worktree_slow_to_remove_is_removed_beside_the_ticks_which_go_on() {
+    let w = World::new();
+    let (tree, release) = closed_while_its_removal_is_held(&w).await;
+    for _ in 0..2 {
+        w.advance(1);
+        let t = w.tick_alone().await;
+        assert!(t.discarded.is_empty(), "{:?}", t.discarded);
+    }
+    assert_eq!(w.finding_keys().await.iter().find(|k| k.starts_with("worktree:")), None);
+    release.send(()).unwrap();
+    bounded("its removal ending", w.app.beside_ended()).await;
+    gone(&w, &tree);
+    let t = w.tick_alone().await;
+    assert!(!t.work_dirs.iter().any(|d| d["error"].is_string()), "nothing failed: {:?}", t.work_dirs);
+}
+
+/// The daemon dies once the worktree is set aside, before its removal: the next one finishes it.
+#[tokio::test]
+async fn a_worktree_set_aside_by_a_daemon_that_died_is_removed_by_the_next() {
+    let mut w = World::new();
+    let (tree, _dead) = closed_while_its_removal_is_held(&w).await;
+    w.app = w.run();
+    w.tick_alone().await;
+    bounded("its files' delete", w.app.beside_ended()).await;
+    gone(&w, &tree);
+    let kept = w.git(&w.dir.join("repos/web"), &["show", "factorium/web-2-1-abandoned:wip.txt"]).unwrap();
+    assert_eq!(kept, "half done", "its work is kept still");
+}
+
+/// A tick slow to collect a fetch, as one that closes an issue is, names it in its `moves`.
+#[tokio::test]
+async fn a_tick_slow_to_close_a_recorded_mutants_issue_names_the_fetch_it_collected() {
+    let w = World::new();
+    pushed_elsewhere(&w, ".slimfit/mutants/elsewhere.json", r#"{"tree": "x"}"#).await;
+    let clock = w.clock.clone();
+    w.host.programs.backend.on(BackendCall::Close, move |_: &str| clock.advance(2_000));
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["closed"] == "web#2"), "{:?}", t.lines);
+    assert!(t.moves.iter().any(|m| m.step == "collecting the fetch of web" && m.ms >= 2_000), "{:?}", t.moves);
 }
 
 /// The base moved past the range with no record of it: the issue is owed still, as its body says.

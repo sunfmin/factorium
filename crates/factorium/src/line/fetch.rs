@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use factorium_domain::checkout::Checkout;
+use factorium_domain::daemon::Steps;
 use factorium_domain::issue::Status;
 use factorium_domain::line::{self, Awaited, Lines, Tips};
 use factorium_domain::line_id;
@@ -16,6 +17,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::beside::{Task, Work};
+use crate::kept::Removal;
 use crate::{Answer, App, LineDir, Refusal, fail};
 
 /// How often a checkout whose line has no work is fetched, ms.
@@ -72,6 +74,7 @@ impl App {
         checkouts: &[Checkout],
         live: &[WorkerRow],
         pass: &mut super::moves::Flights,
+        moves: &mut Steps,
     ) -> Answer<Vec<Fetched>> {
         let mut fetched = Vec::new();
         for Fetching { checkout, cutting, end } in self.beside_collect::<Fetching>(|_| true) {
@@ -90,9 +93,11 @@ impl App {
                 pass.lines.extend(self.close_recorded(c).await?);
                 pass.lines.extend(self.clear_reached_red(c).await?);
             }
+            moves.ended(&format!("collecting the fetch of {}", f.checkout), self.now());
             fetched.push(f);
         }
         self.start_fetches(checkouts, live, &fetched).await?;
+        moves.ended("starting the fetches", self.now());
         Ok(fetched)
     }
 
@@ -138,7 +143,8 @@ impl App {
             return Ok(None);
         };
         let range = format!("{from}..{tip}");
-        self.issue_close(&c.name, number, &mutants::recorded_why(&range, &c.base, &record)).await?;
+        let why = mutants::recorded_why(&range, &c.base, &record);
+        self.close_abandoning(&c.name, number, &why, Removal::BesideTicks).await?;
         let (commit, file) = record;
         Ok(Some(json!({ "closed": format!("{}#{number}", c.name), "range": range, "record": file, "commit": commit })))
     }

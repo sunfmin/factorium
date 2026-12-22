@@ -68,7 +68,7 @@ impl WorkerBranch {
 
 /// `path` with its links resolved, as git lists a worktree: of one gone from disk, those of what
 /// is left above it.
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| match (path.parent(), path.file_name()) {
         (Some(above), Some(name)) => real(above).join(name),
         _ => path.to_path_buf(),
@@ -102,6 +102,16 @@ impl Why<'_> {
             Why::Orphaned(why) => ("discard", format!("Discarded {gone} ({why}); {kept} (not landed).")),
         }
     }
+}
+
+/// How an abandoned attempt's worktree goes ([`App::abandon`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Removal {
+    /// Now: the backend's refusal is the command's answer.
+    Waited,
+    /// Set aside now, removed beside the ticks ([`App::release_tree`]): the daemon's own close, as
+    /// a delete takes as long as its files are many.
+    BesideTicks,
 }
 
 /// An abandoned attempt: the worktree removed, and the branch it is kept as.
@@ -206,7 +216,7 @@ impl App {
         }
         // A nested worktree holding work holds this one, as its own work does: doctor names it.
         let Ok(free) = nested(&git, &c, path) else { return Ok(()) };
-        drop_nested(&git, free)?;
+        self.release_nested(&git, free)?;
         self.release_tree(git, st)
     }
 
@@ -261,14 +271,15 @@ impl App {
     /// worker's branch, `factorium/<checkout>-<n>-<attempt>`,
     /// of an issue that is closed or this database does not hold, or not its
     /// last started attempt's (which may resume an older attempt's branch);
-    /// none a worker not ended works in ([`App::worked_in`]).
+    /// none a worker not ended works in ([`App::worked_in`]), nor one being
+    /// removed beside the ticks ([`App::removing`]).
     async fn orphaned(&self, checkouts: &[Checkout]) -> Answer<Vec<Orphaned>> {
         let mut found = Vec::new();
         for c in checkouts {
             let Ok(trees) = self.host.git(&c.path).worktrees() else { continue };
             for (path, branch) in trees {
                 let Some(w) = branch.as_deref().and_then(|b| WorkerBranch::parse(&c.name, b)) else { continue };
-                if self.worked_in(&path).await? {
+                if self.removing(&path) || self.worked_in(&path).await? {
                     continue;
                 }
                 let (number, attempt) = (w.number, w.attempt);
@@ -320,9 +331,16 @@ impl App {
         Ok(did)
     }
 
+    /// Each orphaned worktree of `checkouts`, as doctor names it: none an abandon set aside
+    /// ([`set_aside`]), which the ticks finish.
     pub(crate) async fn kept_findings(&self, checkouts: &[Checkout]) -> Answer<Vec<Found>> {
         let mut f = Vec::new();
-        for Orphaned { path, branch, kept, why, nested, .. } in self.orphaned(checkouts).await? {
+        for o in self.orphaned(checkouts).await? {
+            let c = checkouts.iter().find(|c| c.name == o.checkout);
+            if c.is_some_and(|c| set_aside(&self.host.git(&c.path), &o)) {
+                continue;
+            }
+            let Orphaned { path, branch, kept, why, nested, .. } = o;
             let (held, first) = match nested.is_empty() {
                 true => (String::new(), ""),
                 false => (
@@ -381,7 +399,7 @@ impl App {
             None => Some(self.settings().await?.backend().into()),
         };
         let st = Started { checkout, number, attempt, worktree: at, branch, backend, ..Started::default() };
-        Ok(self.abandon(&c, &st, Why::Orphaned(&why)).await?.shown(json!({ "why": why })))
+        Ok(self.abandon(&c, &st, Why::Orphaned(&why), Removal::Waited).await?.shown(json!({ "why": why })))
     }
 
     /// Abandons attempt `st`, keeping all its worktree holds: uncommitted
@@ -395,8 +413,14 @@ impl App {
     /// which no claim holds, may record its worker after a discard found it.
     /// Its removal is refused, too, once a worker was recorded started in it
     /// since the abandon began, even one ended since: what it made after
-    /// the commit is not kept.
-    pub(crate) async fn abandon(&self, c: &Checkout, st: &Started, why: Why<'_>) -> Answer<Abandoned> {
+    /// the commit is not kept. `removal` says whether that is waited for.
+    pub(crate) async fn abandon(
+        &self,
+        c: &Checkout,
+        st: &Started,
+        why: Why<'_>,
+        removal: Removal,
+    ) -> Answer<Abandoned> {
         let (git, path) = (self.host.git(&c.path), Path::new(&st.worktree));
         let free = nested(&git, c, path).map_err(|held| {
             let why = format!(
@@ -406,7 +430,10 @@ impl App {
             );
             Refusal::new("nested_held", why)
         })?;
-        drop_nested(&git, free)?;
+        match removal {
+            Removal::Waited => drop_nested(&git, free)?,
+            Removal::BesideTicks => self.release_nested(&git, free)?,
+        }
         let before = self.started_in(path).await?;
         let kept = abandoned(&st.branch);
         let (at, comment) = why.said(st.attempt, &kept);
@@ -422,7 +449,17 @@ impl App {
             let why = format!("a worker started in {} since its abandon began: run it again", st.worktree);
             return Err(Refusal::new("started_since", why));
         }
-        self.remove_worktree(&git, st.tree_backend(), path, &st.branch)?;
+        match removal {
+            Removal::Waited => self.remove_worktree(&git, st.tree_backend(), path, &st.branch)?,
+            Removal::BesideTicks => {
+                // The backend refuses what changed since the commit; a rename would not.
+                if path.exists() && git.at(path).dirty().unwrap_or(true) {
+                    let why = format!("{} changed since its work was committed: it is kept", st.worktree);
+                    return Err(Refusal::new("changed_since", why));
+                }
+                self.release_tree(git, st)?;
+            }
+        }
         let open = self.issue(&st.checkout, st.number).await.is_ok_and(|i| i.status != Status::Closed);
         if open && !matches!(why, Why::Close(_)) {
             self.note(&st.checkout, st.number, Author::Factorium, &comment).await?;
@@ -489,13 +526,22 @@ fn holds_own(git: &Git, path: &Path, branch: &str, tip: Option<&str>, regenerate
     committed || path.exists() && git.at(path).dirty_besides(regenerated).unwrap_or(true)
 }
 
+/// Whether an abandon set `o` aside: gone from disk, its commits all on its kept branch. The daemon
+/// removes it beside the ticks still, or died, or failed to, before git forgot it: a tick's discard
+/// finishes that.
+fn set_aside(git: &Git, o: &Orphaned) -> bool {
+    !Path::new(&o.path).exists() && git.is_ancestor(&o.branch, &o.kept)
+}
+
 /// Whether the orphaned worktree `o` of `c` holds nothing that `c`'s proving lacks, as origin's
 /// was last fetched: [`holds_own`] against it, changes to the files its gate regenerates held as
 /// none ([`Gate::regenerated`](factorium_domain::declared::Gate)), and no worktree nested in it
 /// holding work ([`nested`]). A worker not ended works in no orphaned one ([`App::orphaned`]).
+/// One an abandon set aside ([`set_aside`]) holds nothing either.
 fn holds_nothing(git: &Git, c: &Checkout, o: &Orphaned) -> bool {
     let fetched = format!("refs/remotes/origin/{}", c.proving);
     let Ok(declared) = crate::declared_at(git, &fetched) else { return false };
     let path = Path::new(&o.path);
-    o.nested.is_empty() && !holds_own(git, path, &o.branch, Some(&fetched), &declared.gate.regenerated)
+    let tip = if set_aside(git, o) { &o.kept } else { &fetched };
+    o.nested.is_empty() && !holds_own(git, path, &o.branch, Some(tip), &declared.gate.regenerated)
 }

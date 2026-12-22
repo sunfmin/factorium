@@ -15,7 +15,7 @@ use factum::{Aggregate, Command, StreamId};
 use serde_json::json;
 
 use crate::filing::{Apart, Distinct};
-use crate::kept::Why;
+use crate::kept::{Removal, Why};
 use crate::life::End;
 use crate::{Answer, App, Refusal};
 
@@ -430,7 +430,12 @@ impl App {
     /// owner's stop wins. It closes, abandoning nothing, and the start ends
     /// its worker, its worktree kept ([`App::start_worker`]).
     pub async fn issue_close(&self, checkout: &str, number: u64, reason: &str) -> Answer {
-        let closed = self.claimed_close(checkout, number, reason).await;
+        self.close_abandoning(checkout, number, reason, Removal::Waited).await
+    }
+
+    /// [`App::issue_close`], the worktree it abandons removed as `removal` says.
+    pub(crate) async fn close_abandoning(&self, checkout: &str, number: u64, reason: &str, removal: Removal) -> Answer {
+        let closed = self.claimed_close(checkout, number, reason, removal).await;
         match closed {
             Err(r) if r.code == "claimed" => {
                 // A start's, or one gone since: only another command's refuses.
@@ -443,7 +448,7 @@ impl App {
         }
     }
 
-    async fn claimed_close(&self, checkout: &str, number: u64, reason: &str) -> Answer {
+    async fn claimed_close(&self, checkout: &str, number: u64, reason: &str, removal: Removal) -> Answer {
         self.claimed(checkout, number, Claimant::Close, async {
             let issue = self.issue(checkout, number).await?;
             // A checkout off the list has no worktrees factorium removes.
@@ -452,7 +457,7 @@ impl App {
                 Err(_) => None,
             };
             let Some((c, st)) = left else { return self.close(checkout, number, reason, false).await };
-            let done = self.abandon(&c, &st, Why::Close(reason)).await?;
+            let done = self.abandon(&c, &st, Why::Close(reason), removal).await?;
             Ok(done.shown(self.issue_show(checkout, number).await?))
         })
         .await
@@ -505,7 +510,7 @@ impl App {
                 shown["said"] = json!("nothing was kept to discard: the next start begins from the proving tip");
                 return Ok(shown);
             };
-            let done = self.abandon(&c, &st, Why::StartOver(why)).await?;
+            let done = self.abandon(&c, &st, Why::StartOver(why), Removal::Waited).await?;
             Ok(done.shown(self.issue_show(checkout, number).await?))
         })
         .await

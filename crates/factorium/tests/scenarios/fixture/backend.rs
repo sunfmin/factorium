@@ -344,7 +344,7 @@ impl FakeBackend {
     }
 
     /// The worktree at `path` removed, its terminals closed: its directory deleted, whatever
-    /// it holds, and git's record of it pruned. One gone from disk only has its record pruned.
+    /// it holds, and git's record of it dropped. One gone from disk only has its record dropped.
     fn remove(&self, root: &Path, path: &Path, force: bool) -> Said {
         self.removed.lock().unwrap().push(path.to_path_buf());
         if *self.refuse_rm.lock().unwrap() {
@@ -376,10 +376,9 @@ impl FakeBackend {
         {
             return refused(format!("remove {}: {e}", path.display()));
         }
-        if let Some(repo) = repo
-            && let Err(e) = git_of(root, &repo, &["worktree", "prune"])
-        {
-            return refused(e);
+        // As factorium-rex: git's record of this one alone (none, if it is dropped already), no `prune`.
+        if let Some(repo) = repo {
+            let _ = git_of(root, &repo, &["worktree", "remove", "--force", &path.to_string_lossy()]);
         }
         self.made.lock().unwrap().remove(path);
         self.repos.lock().unwrap().remove(path);
