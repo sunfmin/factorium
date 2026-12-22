@@ -458,3 +458,173 @@ async fn a_sweep_while_a_stacking_names_a_work_dir_leaves_it_and_the_stack_keeps
     assert_eq!((stack[0]["depth"].clone(), stack[1]["depth"].clone()), (json!(1), json!(2)), "{doctor}");
     assert_eq!(stack[1]["on"], stack[0]["merge"], "#2 merged onto #1's: {doctor}");
 }
+
+/// `web` with `n` workers at work, its gate red on a tree that holds `RED`, and MAC, which a branch
+/// may add to its gate's resources ([`NEEDS_MAC`]), held by the last of them.
+async fn mac_held(w: &World, n: u64, gate: &str) -> Vec<Value> {
+    w.app.resource_declare("MAC", Some(Resource { slots: 1, ..Resource::default() }), false).await.unwrap();
+    w.checkout("web").await;
+    w.kit().await;
+    w.app.settings_set(Some("silent_bound"), Some(1_000_000)).await.unwrap();
+    w.land_by_hand("web", "factorium.toml", gate);
+    for n in 1..=n {
+        w.app.issue_add("web", &format!("t{n}"), "body", false, &[]).await.unwrap();
+    }
+    let mut workers = Vec::new();
+    for n in 1..=n {
+        w.tick().await;
+        workers.push(w.worker_on("web", n).await);
+    }
+    let last = crate::fixture::id(workers.last().unwrap());
+    w.app.worker_hold(last, &["MAC".into()], 160 * 60_000, None).await.unwrap();
+    workers
+}
+
+const NEEDS_MAC: &str = "[gate]\nfast = \"[ ! -e RED ]\"\nresources = [\"MAC\"]\n";
+
+/// The one landing gate of web that waits in the heavy queue: its id and place.
+async fn waiting_gate(w: &World) -> (Value, Value) {
+    let queued = w.heavy().await;
+    let mut waits = queued.iter().filter(|e| e["what"] == "fast gate of web" && e["started_at"].is_null());
+    let gate = waits.next().unwrap_or_else(|| panic!("a gate waits: {queued:?}"));
+    assert!(waits.next().is_none(), "one gate waits: {queued:?}");
+    (gate["id"].clone(), gate["queued_at"].clone())
+}
+
+/// Counts the work dirs `slug` made from now on, one for each merge there.
+fn merges_in(w: &World, slug: &'static str) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+    let made = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = made.clone();
+    w.host.programs.backend.on(BackendCall::Name, move |wt: &str| {
+        if wt.ends_with(slug) {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+    made
+}
+
+/// `issue`'s place in its stack, as doctor shows it.
+async fn stack_of(w: &World, issue: &str) -> Value {
+    let doctor = w.doctor().await;
+    let row = doctor["landing"].as_array().unwrap().iter().find(|l| l["issue"] == issue).cloned();
+    row.unwrap_or_else(|| panic!("{issue} waits to land: {doctor}"))["stack"].take()
+}
+
+/// A landing that conflicts with the one stacked below it, its merge held across ticks: the lower
+/// one's gate, waiting for room, keeps its place. Once that merge ended, it is not merged again
+/// while the lower one stays, and is stacked once that one left.
+#[tokio::test]
+async fn a_waiting_gate_keeps_its_place_while_a_conflicting_landing_merges_once_until_the_lower_one_leaves() {
+    let w = World::new();
+    let wk = mac_held(&w, 2, NEEDS_MAC).await;
+    w.commit(&crate::fixture::worktree(&wk[0]), "RED", "x");
+    w.done(&wk[0], "README", "one\n").await;
+    w.tick_stacked().await;
+    let (place, ended) = (waiting_gate(&w).await, w.recorded("HeavyEnded"));
+
+    let (reached, at) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    w.host.programs.backend.on(BackendCall::Name, move |wt: &str| {
+        if wt.ends_with("landing-web-2") {
+            reached.send(()).unwrap();
+            let _ = wait.recv();
+        }
+    });
+    w.done(&wk[1], "README", "two\n").await;
+    w.tick_fetched().await;
+    w.until(async || at.try_recv().is_ok()).await;
+    for _ in 0..3 {
+        w.advance(1);
+        w.tick_alone().await;
+        assert_eq!(waiting_gate(&w).await, place, "it keeps its place while #2 merges");
+    }
+    go.send(()).unwrap();
+    bounded("#2's merge ending", w.app.landing_motion(Some("web")).until_stacked()).await;
+    let merges = merges_in(&w, "landing-web-2");
+    for _ in 0..4 {
+        w.advance(1);
+        w.tick_stacked().await;
+        assert_eq!(waiting_gate(&w).await, place, "it keeps its place after #2's merge");
+    }
+    assert_eq!(merges.load(std::sync::atomic::Ordering::SeqCst), 0, "#2 is not merged again: nothing below it changed");
+    assert_eq!(w.recorded("HeavyEnded"), ended, "no entry left the queue");
+    assert!(stack_of(&w, "web#2").await.is_null(), "#2 waits");
+
+    w.app.worker_release(crate::fixture::id(&wk[1]), "MAC").await.unwrap();
+    let landed = settled_until(&w, 0, 10, "#2 lands", |t| t.iter().any(|l| l["landed"] == "web#2")).await;
+    assert!(landed.iter().any(|l| l["worker"] == wk[0]["worker"] && l["red"].is_string()), "#1 left red: {landed:?}");
+}
+
+/// A landing that waits for one it conflicts with is merged again as its branch moves.
+#[tokio::test]
+async fn a_landing_that_waits_for_one_below_it_is_merged_again_once_its_branch_moved() {
+    let w = World::new();
+    let wk = mac_held(&w, 2, NEEDS_MAC).await;
+    w.done(&wk[0], "README", "one\n").await;
+    w.advance(1);
+    w.done(&wk[1], "README", "two\n").await;
+    w.tick_stacked().await;
+    w.tick_stacked().await;
+    assert!(stack_of(&w, "web#2").await.is_null(), "#2 conflicts with #1");
+    w.commit(&crate::fixture::worktree(&wk[1]), "README", "one\n");
+    w.tick_stacked().await;
+    assert_eq!(stack_of(&w, "web#2").await["depth"], 2, "#2 is stacked on #1");
+}
+
+/// The push of the stack's green bottom held across ticks: the gate above it, waiting for room,
+/// keeps its place.
+#[tokio::test]
+async fn a_waiting_gate_keeps_its_place_while_the_landing_below_it_is_pushed() {
+    let w = World::new();
+    let wk = mac_held(&w, 2, "[gate]\nfast = \"true\"\n").await;
+    let push = w.dir.join("push");
+    let hook = w.dir.join("remotes/web.git/hooks/post-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\n{}\n", w.holds(&push))).unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    w.done(&wk[0], "one", "x").await;
+    w.advance(1);
+    w.done(&wk[1], "factorium.toml", NEEDS_MAC).await;
+    w.tick_stacked().await;
+    let (place, id) = (waiting_gate(&w).await, |e: &(Value, Value)| e.0.clone());
+    until_running(&w, 0).await;
+    w.tick_alone().await;
+    w.until(async || push.join("started").exists()).await;
+    for _ in 0..3 {
+        w.advance(1);
+        w.tick_alone().await;
+        let now = waiting_gate(&w).await;
+        assert_eq!((id(&now), &now), (id(&place), &place), "it keeps its place while #1 is pushed");
+    }
+    std::fs::write(push.join("release"), "").unwrap();
+    let landed = settled_until(&w, 0, 10, "#1 lands", |t| t.iter().any(|l| l["landed"] == "web#1")).await;
+    assert_eq!(issues(&landed), ["web#1"]);
+    assert_eq!(waiting_gate(&w).await, place, "and once it landed");
+}
+
+/// An urgent landing that conflicts with the bottom one, whose gate runs, waits for it: the gate
+/// that waits above the bottom is not taken off the stack for it again and again.
+#[tokio::test]
+async fn an_urgent_landing_that_conflicts_with_a_running_one_leaves_the_waiting_gate_its_place() {
+    let w = World::new();
+    let dir = w.dir.join("gate");
+    let wk = mac_held(&w, 3, &format!("[gate]\nfast = \"{}\"\n", w.holds(&dir))).await;
+    w.done(&wk[0], "README", "one\n").await;
+    w.advance(1);
+    w.done(&wk[1], "factorium.toml", NEEDS_MAC).await;
+    w.tick_stacked().await;
+    w.until(async || dir.join("started").exists()).await;
+    w.mark_urgent("web", 3, true).await.unwrap();
+    w.done(&wk[2], "README", "three\n").await;
+    w.advance(1);
+    w.tick_stacked().await;
+    w.tick_stacked().await;
+    let place = waiting_gate(&w).await;
+    for _ in 0..3 {
+        w.advance(1);
+        w.tick_stacked().await;
+        assert_eq!(waiting_gate(&w).await, place, "#2 stays stacked while #3 waits for #1");
+    }
+    std::fs::write(dir.join("release"), "").unwrap();
+    bounded("#1's gate ending", w.app.held_ended()).await;
+}
