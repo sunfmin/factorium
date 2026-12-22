@@ -1,0 +1,7 @@
+{
+  "tree": "01160ca90f6bade0f03f65339511acdc5a60890e+d1fba762150c532c",
+  "picker": "agy:5d40b6a1-5803-4a75-b6c0-068b92a250b9:default",
+  "author": "codex:60f5644a-646a-5d17-96b0-28e2ee05af96:default",
+  "none": "All listed candidates are either unbuildable Answer/Default replacements, whole-body wipes or pre-existing stack invariants pulled in by renames and held by landing/stall tests, or Stacks::code pinned by snapshot_codes/stack.json; none target the new moved/at logic.",
+  "added_lines": 30
+}

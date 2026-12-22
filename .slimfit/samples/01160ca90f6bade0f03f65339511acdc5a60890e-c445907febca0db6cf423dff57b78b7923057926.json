@@ -1,0 +1,59 @@
+{
+  "tip": "01160ca90f6bade0f03f65339511acdc5a60890e",
+  "from": "c445907febca0db6cf423dff57b78b7923057926",
+  "pool": 20,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/line/findings.rs:125:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from_iter([vec![Default::default()]])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/domain/src/stack.rs:318:58: replace + with * in <impl Aggregate for Stacks>::evolve",
+        "outcome": "killed",
+        "at": "23:58"
+      },
+      {
+        "name": "crates/domain/src/stack.rs:297:80: replace == with != in <impl Aggregate for Stacks>::evolve",
+        "outcome": "killed",
+        "at": "2:80"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:125:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/line/findings.rs:125:9: replace App::line_findings -> Answer<Vec<Found>> with Answer::from(vec![])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/domain/src/stack.rs:328:9: replace <impl Aggregate for Stacks>::code -> &'static str with \"\"",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:671:5: replace merge_onto -> Answer<Merge> with Answer::from(Default::default())",
+        "outcome": "unviable",
+        "at": "10:5"
+      },
+      {
+        "name": "crates/domain/src/line.rs:915:9: replace Stalls<'_>::landing -> Option<Found> with None",
+        "outcome": "killed",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/line/stack.rs:671:5: replace merge_onto -> Answer<Merge> with Answer::new()",
+        "outcome": "unviable",
+        "at": "10:5"
+      },
+      {
+        "name": "crates/domain/src/stack.rs:297:9: replace <impl Aggregate for Stacks>::evolve with ()",
+        "outcome": "killed",
+        "at": "2:9"
+      }
+    ]
+  }
+}
