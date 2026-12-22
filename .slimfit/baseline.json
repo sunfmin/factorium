@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30023,
-      "test_lines": 34303,
-      "tests": 1063,
+      "prod_lines": 30109,
+      "test_lines": 34507,
+      "tests": 1066,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 18910,
+      "covered_lines": 18977,
       "uncovered_lines": 107
     }
   },
@@ -2611,15 +2611,6 @@
     },
     {
       "suite": "rust",
-      "file": "crates/factorium/src/beside.rs",
-      "start": 173,
-      "end": 178,
-      "function": "Work::what (closure)",
-      "hash": "b07fac22abd05cff",
-      "reason": "Each line is the literal name of one kind of work beside the ticks (typing, an upgrade, a global rolesmith sync, a repair, sending, a missed delivery), which doctor shows for what holds a swap. That path is asserted with the landing gate and the promotion; a test of these would restate the literals, deciding nothing."
-    },
-    {
-      "suite": "rust",
       "file": "crates/factorium/src/needs.rs",
       "start": 95,
       "end": 96,
@@ -2662,8 +2653,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 294,
-      "test_seconds": 794.46
+      "uncovered_lines": 292,
+      "test_seconds": 807.222
     }
   }
 }

@@ -1,0 +1,64 @@
+{
+  "tip": "a3082be81de7174f1d20b73ed076e53bda4282db",
+  "from": "3816a2a3045e457721a53ed4ef92ba8d3bdfd73d",
+  "pool": 43,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/accounts.rs:152:88: replace < with <= in App::read_accounts",
+        "outcome": "killed",
+        "at": "7:88"
+      },
+      {
+        "name": "crates/factorium/src/accounts.rs:147:9: replace App::read_accounts -> Answer<Vec<Value>> with Answer::new(vec![])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/stablehand.rs:221:9: replace Stablehand<'_>::read -> Result<Value, Failed> with Ok(Default::default())",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:136:9: replace Work::restart -> Restart with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/accounts.rs:147:9: replace App::read_accounts -> Answer<Vec<Value>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:168:9: replace Work::what -> String with String::new()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/accounts.rs:152:88: replace < with == in App::read_accounts",
+        "outcome": "killed",
+        "at": "7:88"
+      },
+      {
+        "name": "crates/factorium/src/accounts.rs:190:9: replace App::account_findings -> Answer<Vec<Found>> with Answer::new(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/accounts.rs:147:9: replace App::read_accounts -> Answer<Vec<Value>> with Answer::from(vec![Default::default()])",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/stablehand.rs:228:49: delete field err from struct Said expression in Stablehand<'_>::read",
+        "outcome": "unviable",
+        "at": "9:49"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
