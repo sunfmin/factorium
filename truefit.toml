@@ -1548,6 +1548,12 @@ source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:17"
 check = ["model line-live"]
 
 [[promise]]
+name = "landing-gate-end-moves"
+says = "A line has moved when within `stall_bound` it had a landing, promotion, cut, job start or landing gate's end, green or red, or its own ask"
+source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:23"
+check = ["test a_landing_stacked_on_one_whose_long_gate_just_ended_red_is_no_stall_until_the_stall_bound, a_landing_whose_gate_waited_past_the_stall_bound_and_just_ended_green_is_no_stall, a_line_job_started_within_the_stall_bound_moves_the_line_and_one_started_before_does_not, a_landing_no_gate_is_asked_for_past_the_stall_bound_is_a_finding_until_a_tick_gates_it"]
+
+[[promise]]
 name = "promotion-moves"
 says = "the oldest unpromoted landing past `promotion_bound` with no promotion running"
 source = "docs/adr/0023-off-the-path-everything-goes-to-the-watch.md:17"
