@@ -114,7 +114,7 @@ macro_rules! kinds {
 }
 
 kinds! {
-    Heavy(crate::heavy::Beside) => |b| Some(&b.0.steps.run.ended),
+    Heavy(crate::heavy::Beside) => |b| Some(b.0.steps.end()),
     // A checkout's promotion or cut in flight, whatever its phase: [`crate::line::Flight`].
     Move(Box<crate::line::Flight>) => |f| f.ended(),
     // Idle work before its run: [`crate::idle::Preparing`].

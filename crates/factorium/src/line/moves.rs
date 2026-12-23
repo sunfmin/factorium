@@ -177,8 +177,8 @@ impl Flight {
     pub(crate) fn ended(&self) -> Option<&watch::Receiver<()>> {
         Some(match &self.stage {
             Stage::Listing { task, .. } => task.end(),
-            Stage::Gating(run, _) => run.steps.run.end(),
-            Stage::Releasing(off, _) => off.run.end(),
+            Stage::Gating(run, _) => run.steps.end(),
+            Stage::Releasing(off, _) => off.end(),
             Stage::Pushing(p) => p.end.end(),
             Stage::Finishing(f) => f.end.end(),
             _ => return None,
