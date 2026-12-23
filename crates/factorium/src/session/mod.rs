@@ -9,7 +9,6 @@
 mod health;
 mod launch;
 mod outbox;
-mod shell;
 mod tell;
 
 use factorium_domain::health::Sight;

@@ -170,11 +170,11 @@ impl Caller {
         // past variable assignments and the words that run the next one (`env`, `then`, …).
         // `found`: the command before is a `pgrep` by pattern, whose pids a `kill` that names none takes.
         let mut found = false;
-        for command in super::shell::commands(line) {
+        for command in shell_commands(line) {
             let fed = std::mem::take(&mut found);
-            let runs = super::shell::run(&command);
-            if !matches!(self, Caller::Owner) && super::shell::hog_starts(runs) {
-                return Err(Refusal::new("guarded", super::shell::HOG_WHY));
+            let runs = shell_run(&command);
+            if !matches!(self, Caller::Owner) && hog_starts(runs) {
+                return Err(Refusal::new("guarded", HOG_WHY));
             }
             let mut words = runs.iter().map(String::as_str);
             let Some(command) = words.next() else { continue };
@@ -779,4 +779,175 @@ fn program_dir(command: &str, home: &Path) -> Option<String> {
         None => return None,
     };
     Some(path.parent()?.display().to_string())
+}
+
+/// A stretch of shell code being read by [`shell_commands`]: closing char (`)` or `` ` ``),
+/// whether a double quote is open, completed words, and the current word.
+#[derive(Default)]
+struct Frame {
+    close: Option<char>,
+    double: bool,
+    words: Vec<String>,
+    word: Option<String>,
+}
+
+impl Frame {
+    fn word(&mut self) -> &mut String {
+        self.word.get_or_insert_default()
+    }
+
+    fn word_end(&mut self) {
+        self.words.extend(self.word.take());
+    }
+
+    fn end(&mut self, done: &mut Vec<Vec<String>>) {
+        self.word_end();
+        if !self.words.is_empty() {
+            done.push(std::mem::take(&mut self.words));
+        }
+    }
+}
+
+/// Each command the shell `line` runs, as its words: split at shell operators and substitutions
+/// outside quotes (and substitutions inside double quotes), dropping `#` comments and heredoc bodies.
+fn shell_commands(line: &str) -> Vec<Vec<String>> {
+    let chars: Vec<char> = line.chars().collect();
+    let (mut done, mut frames, mut heredocs, mut i) = (Vec::new(), vec![Frame::default()], Vec::new(), 0);
+    let open = |close| Frame { close: Some(close), ..Frame::default() };
+    while let Some(f) = frames.last_mut().filter(|_| i < chars.len()) {
+        let (c, next) = (chars[i], chars.get(i + 1).copied());
+        match (f.double, c) {
+            (_, '\\') => {
+                if let Some(n) = next.filter(|n| *n != '\n') {
+                    f.word().push(n);
+                }
+                i += 1;
+            }
+            (true, '"') => f.double = false,
+            (_, '$') if next == Some('(') => {
+                f.word();
+                frames.push(open(')'));
+                i += 1;
+            }
+            (false, c) if f.close == Some(c) => {
+                f.end(&mut done);
+                frames.pop();
+            }
+            (_, '`') => {
+                f.word();
+                frames.push(open('`'));
+            }
+            (true, _) => f.word().push(c),
+            (false, '"') => {
+                f.word();
+                f.double = true;
+            }
+            (false, '\'') => {
+                let end = chars[i + 1..].iter().position(|&q| q == '\'').map_or(chars.len(), |p| i + 1 + p);
+                f.word().extend(&chars[i + 1..end]);
+                i = end;
+            }
+            (false, '#') if f.word.is_none() => {
+                i = chars[i..].iter().position(|&n| n == '\n').map_or(chars.len(), |p| i + p) - 1;
+            }
+            (false, '<') if next == Some('<') && chars.get(i + 2) != Some(&'<') => {
+                i = heredoc(&chars, i + 2, &mut heredocs) - 1;
+            }
+            (false, '(') => frames.push(open(')')),
+            (false, '\n') => {
+                f.end(&mut done);
+                for (delimiter, tabs) in heredocs.drain(..) {
+                    while i < chars.len() {
+                        let start = i + 1;
+                        i = chars[start..].iter().position(|&n| n == '\n').map_or(chars.len(), |p| start + p);
+                        let body: String = chars[start.min(i)..i].iter().collect();
+                        if (if tabs { body.trim_start_matches('\t') } else { &body }) == delimiter {
+                            break;
+                        }
+                    }
+                }
+            }
+            (false, ';' | '&' | '|' | ')') => f.end(&mut done),
+            (false, ' ' | '\t') => f.word_end(),
+            (false, _) => f.word().push(c),
+        }
+        i += 1;
+    }
+    while let Some(mut f) = frames.pop() {
+        f.end(&mut done);
+    }
+    done
+}
+
+fn heredoc(chars: &[char], mut i: usize, heredocs: &mut Vec<(String, bool)>) -> usize {
+    let tabs = chars.get(i) == Some(&'-');
+    i += usize::from(tabs);
+    while chars.get(i).is_some_and(|c| *c == ' ' || *c == '\t') {
+        i += 1;
+    }
+    let mut delimiter = String::new();
+    while let Some(&c) = chars.get(i) {
+        match c {
+            '\'' | '"' | '\\' => {}
+            c if c.is_whitespace() || ";&|()<>".contains(c) => break,
+            c => delimiter.push(c),
+        }
+        i += 1;
+    }
+    heredocs.push((delimiter, tabs));
+    i
+}
+
+/// The words of `command` past variable assignments, wrappers (`env`, `then`, `do`, …),
+/// empty substitutions, and options of `env`/`xargs`.
+fn shell_run(command: &[String]) -> &[String] {
+    let takes_options = command.first().is_some_and(|w| w == "env" || w == "xargs");
+    let skipped = command
+        .iter()
+        .take_while(|w| {
+            let assigns = w.split_once('=').is_some_and(|(n, _)| !n.is_empty() && !n.starts_with('-'));
+            let runs_next = ["env", "exec", "command", "nohup", "time", "nice", "xargs"].contains(&w.as_str())
+                || ["if", "then", "elif", "else", "while", "until", "do", "!", "{"].contains(&w.as_str());
+            assigns || runs_next || w.is_empty() || (w.starts_with('-') && takes_options)
+        })
+        .count();
+    &command[skipped..]
+}
+
+const HOG_WHY: &str = "a session does not load the shared host on purpose (`yes > /dev/null`, \
+     `stress`/`stress-ng`, or a script that starts them): every gate and the heavy queue share its cores, \
+     and a hog that never finds room stalls the queue for everyone. To reproduce a flake, run the test N \
+     times on the host as it is, through `factorium worker exclusive -- <command>`, and make the test \
+     judge a settled state rather than a deadline";
+
+fn hog_starts(words: &[String]) -> bool {
+    hog(words, 3)
+}
+
+fn hog(words: &[String], depth: u8) -> bool {
+    let Some((first, args)) = words.split_first() else { return false };
+    let depth = depth.saturating_sub(1);
+    match first.rsplit('/').next().unwrap_or(first) {
+        "yes" => args
+            .join(" ")
+            .replace("> ", ">")
+            .split(' ')
+            .any(|w| w.trim_start_matches('1').starts_with('>') && w.trim_start_matches(['1', '>']) == "/dev/null"),
+        "stress" | "stress-ng" => true,
+        "sh" | "bash" | "zsh" | "dash" | "ksh" => match args.iter().position(|w| !w.starts_with(['-', '+'])) {
+            Some(at) if args[..at].iter().any(|o| !o.starts_with("--") && o.starts_with('-') && o.contains('c')) => {
+                shell_commands(&args[at]).iter().any(|c| depth > 0 && hog(shell_run(c), depth))
+            }
+            Some(at) => depth > 0 && hog_script(&args[at], depth),
+            None => false,
+        },
+        _ => first.contains('/') && depth > 0 && hog_script(first, depth),
+    }
+}
+
+fn hog_script(path: &str, depth: u8) -> bool {
+    let short = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= 256 * 1024);
+    short
+        && std::fs::read_to_string(path)
+            .is_ok_and(|text| shell_commands(&text).iter().any(|c| hog(shell_run(c), depth)))
 }
