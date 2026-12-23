@@ -17,6 +17,7 @@ fn spec<'a>(dir: &'a Path, command: &'a str, env: &'a [(String, String)], priori
         limit: Duration::from_secs(30),
         timeout_secs: 30,
         priority,
+        kept: None,
     }
 }
 

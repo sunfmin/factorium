@@ -107,6 +107,8 @@ pub struct TerminalRun<'a> {
     /// Timeout seconds passed to `--timeout <secs>`.
     pub timeout_secs: u64,
     pub priority: Priority,
+    /// Where the run is kept, to outlive this program ([`Programs::run_kept`]).
+    pub kept: Option<&'a Path>,
 }
 
 /// A workspace and terminal backend reached through [`Programs`].
@@ -335,7 +337,16 @@ impl<'a> Backend<'a> {
             &wrapped,
         ];
         let limit = spec.limit.saturating_add(TERMINAL_RUN_GRACE);
-        self.parse_terminal_run(self.programs.run_session(&self.bin, &args, limit, started, stop))
+        self.parse_terminal_run(match spec.kept {
+            Some(kept) => self.programs.run_kept(&self.bin, &args, kept, limit, started, stop),
+            None => self.programs.run_session(&self.bin, &args, limit, started, stop),
+        })
+    }
+
+    /// How a kept [`Backend::terminal_run`] ran, waited for by the program that took the place of
+    /// the one that started it: its files in `kept`, its session `session`.
+    pub fn terminal_rejoined(&self, kept: &Path, session: u32, stop: &dyn Fn() -> bool) -> Ran {
+        self.parse_terminal_run(crate::shell::rejoin(kept, session, Duration::MAX, stop))
     }
 
     fn parse_terminal_run(&self, run: SessionRan) -> Ran {

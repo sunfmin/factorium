@@ -134,6 +134,7 @@ impl App {
         for c in checkouts.iter().filter(|c| self.fetching(&c.name)) {
             self.still_asked(|a| a.line().is_some_and(|(of, _)| of == c.name)).await?;
         }
+        self.rejoin_releases(checkouts, &mut flights).await?;
         Box::pin(self.advance_flights(live, &mut moves, &mut flights, settings)).await?;
         let landed = Box::pin(self.landings(checkouts, live, &mut flights.failed, &mut moves, settings)).await?;
         for c in checkouts.iter().filter(|c| !self.fetching(&c.name)) {

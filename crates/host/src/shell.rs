@@ -184,6 +184,24 @@ pub fn tail(said: &str) -> String {
     lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n")
 }
 
+/// What [`Programs::run_kept`] runs: the program, its streams and its exit code in files of `$1`,
+/// the code last and whole, before this shell, its session's leader, ends.
+const KEEPS: &str =
+    r#"d=$1; shift; "$@" >"$d/out" 2>"$d/err"; c=$?; echo $c >"$d/code.part"; mv "$d/code.part" "$d/code"; exit $c"#;
+
+/// Waits for the kept run in `session` ([`Programs::run_kept`], its files in `kept`), a child of
+/// this process, though a program it ran before started it: ended after `limit` or once `stop`.
+pub fn rejoin(kept: &Path, session: u32, limit: Duration, stop: &dyn Fn() -> bool) -> SessionRan {
+    let at = Instant::now();
+    // Its status is read from its file: who waited for it may have been replaced since.
+    let (_, timed_out, ended) = wait_session(session, at, limit, stop);
+    let read = |file| std::fs::read(kept.join(file)).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let (out, err) = (read("out").unwrap_or_default(), read("err").unwrap_or_default());
+    let code = read("code").ok().and_then(|c| c.trim().parse().ok());
+    let said = Said { ok: !ended && code == Some(0), out, err };
+    SessionRan { said, code, took_ms: at.elapsed().as_millis() as u64, timed_out, ended, spawn_err: None }
+}
+
 /// Ends every process of session `session`, a run's: TERM, then KILL what
 /// is left once they had [`GRACE`] to exit, and answers once they are gone
 /// (a killed one that will not go is waited for no longer than that again).
@@ -291,6 +309,31 @@ pub trait Programs: Send + Sync {
         let said = self.run(program, args);
         let code = said.ok.then_some(0).or(Some(1));
         SessionRan { said, code, ..SessionRan::default() }
+    }
+
+    /// As [`Programs::run_session`], but what it prints and how it ends go to files in the directory
+    /// `kept`, not to this process: it runs on through an exec of another program in this one's
+    /// place, which [`rejoin`]s it.
+    fn run_kept(
+        &self,
+        program: &str,
+        args: &[&str],
+        kept: &Path,
+        limit: Duration,
+        started: &dyn Fn(u32),
+        stop: &dyn Fn() -> bool,
+    ) -> SessionRan {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", KEEPS, "sh"]).arg(kept).arg(program).args(args).env_remove(PLACE);
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        in_own_session(&mut cmd);
+        match cmd.spawn() {
+            Ok(child) => {
+                started(child.id());
+                rejoin(kept, child.id(), limit, stop)
+            }
+            Err(e) => SessionRan { spawn_err: Some(format!("sh: {e}")), ..SessionRan::default() },
+        }
     }
 
     /// Starts `program` to run on beside the app, its stdin held open, each line it prints

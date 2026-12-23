@@ -25,10 +25,17 @@ queued run stayed on.
   `formula_bound`. With no tag there, the cut failed in a step (ADR 0039).
 - A daemon that stops ends the wait, as nothing else could: the next tick
   finds the tag and waits for it the same way, or cuts again.
+- A daemon that swaps to a newer binary (ADR 0030) leaves the wait running, and
+  is not held by it: what the wait prints and how it ends go to files, and the
+  new one, the same pid, takes it over at its first tick, its limit counted
+  from its start. A cut by hand in between is refused.
 
 Not chosen: leaving the hold bound off a whole cut, as a build that hangs
 would hold the host for good; or factorium itself watching the remote run, as
 only the repo's script knows how its release is made and when to ask again.
+Nor ending the wait at a swap, as at a stop: the next tick would install the
+version tagged, and what the `wait` line runs after its release would be lost;
+run again, the line would ask for a second release.
 
 ## Consequences
 
@@ -37,5 +44,7 @@ only the repo's script knows how its release is made and when to ask again.
 - A factorium older than `wait` refuses the key: a repo declares it only
   once every host that reads it runs a version that knows it, factorium's
   own repo too.
-- A cut's checkout lock, and a daemon's swap, are held while it waits, as
-  while its steps ran.
+- A cut's checkout lock is held while it waits, as while its steps ran. A
+  daemon's swap is held by a cut's steps and its finish, not by its wait.
+- A daemon that died, or a swap to a binary older than this rule, takes over
+  no wait: the tag says what is due, as after a stop.

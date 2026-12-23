@@ -5,7 +5,7 @@
 //! it if it holds others up past the hold bound, and take it off the queue.
 
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -19,6 +19,7 @@ use factorium_domain::worker::{Status, Workers};
 use factorium_domain::{memguard, tracker, watch::Found};
 use factorium_host::{PLACE, Priority, Ran, Scratch, TMPDIR, TerminalRun, run};
 use factum::Uuid;
+use serde::{Deserialize, Serialize};
 
 use crate::beside::{Task, Work};
 use crate::tmp::{Measure, Measured};
@@ -53,6 +54,8 @@ pub(crate) struct Job<'a> {
     resources: Vec<String>,
     /// Run by hand: short, it passes the line ([`Queue::passes`]).
     by_hand: bool,
+    /// The directory its run is kept in, to outlive a swap ([`App::rejoin`]).
+    kept: Option<PathBuf>,
 }
 
 /// How a command run by hand runs: at background priority, and the
@@ -94,9 +97,9 @@ impl<'a> Job<'a> {
         Job { env, ..Job::new(asker, what, dir, steps, Duration::from_secs(limit), Priority::Background) }
     }
     /// The wait of a cut for its release, its job otherwise `cut`'s: off the queue
-    /// ([`App::start_steps`]), its limit on the app's clock.
-    pub(crate) fn release(cut: Self) -> Self {
-        Job { whole: true, ..cut }
+    /// ([`App::start_steps`]), its limit on the app's clock; `kept` in that directory, the daemon's.
+    pub(crate) fn release(cut: Self, kept: Option<PathBuf>) -> Self {
+        Job { whole: true, kept, ..cut }
     }
     /// A command run by hand for `asker` (`worker exclusive`, `heavy run`), its cost learned as
     /// `costs_as`, within four hold bounds of `hold_ms`, a minute at least: at a gate's priority,
@@ -142,8 +145,8 @@ impl<'a> Job<'a> {
         limit: Duration,
         priority: Priority,
     ) -> Self {
-        let (env, resources, whole, by_hand) = (Vec::new(), Vec::new(), false, false);
-        Job { costs_as: what.clone(), what, asker, dir, steps, env, limit, whole, priority, resources, by_hand }
+        let (env, resources, whole, by_hand, kept) = (Vec::new(), Vec::new(), false, false, None);
+        Job { costs_as: what.clone(), what, asker, dir, steps, env, limit, whole, priority, resources, by_hand, kept }
     }
 }
 
@@ -226,6 +229,43 @@ pub(crate) struct StepsRun {
     stop: Arc<AtomicBool>,
     sessions: tokio::sync::mpsc::UnboundedReceiver<u32>,
     pub(crate) run: Task<(Vec<Ran>, Option<Measured>)>,
+    kept: Option<PathBuf>,
+}
+
+impl StepsRun {
+    /// Whether it runs on through a swap, for the next daemon to [`App::rejoin`]: kept, and begun.
+    pub(crate) fn outlives(&self) -> bool {
+        self.kept.as_deref().is_some_and(|k| KeptRun::of(k).is_some())
+    }
+}
+
+/// A run kept in a directory, as the binary this process may exec finds it: the process that
+/// started it, its session and when that began, since when it runs (ms), and its `TMPDIR`.
+#[derive(Serialize, Deserialize)]
+struct KeptRun {
+    pid: u32,
+    session: u32,
+    began: Option<i64>,
+    since: i64,
+    tmp: PathBuf,
+}
+
+impl KeptRun {
+    /// Its file in its directory, there once it began.
+    const FILE: &str = "run.json";
+
+    fn of(kept: &Path) -> Option<KeptRun> {
+        serde_json::from_slice(&std::fs::read(kept.join(Self::FILE)).ok()?).ok()
+    }
+
+    /// Written whole, or not at all: the run then holds a swap, as none could find it.
+    fn write(&self, kept: &Path) {
+        let part = kept.join("run.part");
+        let wrote = std::fs::write(&part, serde_json::to_vec(self).unwrap_or_default());
+        if let Err(e) = wrote.and_then(|()| std::fs::rename(&part, kept.join(Self::FILE))) {
+            eprintln!("keep the run in {}: {e}", kept.display());
+        }
+    }
 }
 
 /// The backend session group for a job that runs through `<backend> terminal run`
@@ -543,12 +583,13 @@ impl App {
         let _ = self.collect_turn(r).await;
     }
 
-    /// Before shutdown or exec, stop every heavy turn, including those owned by flights.
+    /// Before shutdown or exec, stop every heavy turn, including those owned by flights; not a
+    /// cut's wait that outlives an exec ([`App::stop_releases`]).
     pub(crate) async fn stop_turns(&self) {
         for Beside(run, _) in self.beside_take::<Beside>(|_| true) {
             self.stop_turn(run).await;
         }
-        self.stop_flights().await;
+        self.stop_flights(|f| !f.outlives()).await;
     }
 
     /// Takes the jobs beside the ticks for an `F` that `pick` picks off the queue, as an unqueue
@@ -766,10 +807,47 @@ impl App {
 
     /// How the steps of `off`, off the queue, ran, once they ended.
     pub(crate) async fn off_queue_ran(&self, off: StepsRun) -> Vec<Ran> {
-        let StepsRun { deadline, run, .. } = off;
+        let StepsRun { deadline, run, kept, .. } = off;
         let mut rans = run.result().await.map_or_else(|e| vec![Ran::failed(e.to_string())], |(rans, _)| rans);
         self.past_deadline(&mut rans, deadline);
+        if let Some(kept) = kept {
+            let _ = std::fs::remove_dir_all(kept);
+        }
         rans
+    }
+
+    /// The run kept in `kept`, which the binary this process ran before started through `backend`,
+    /// as this one's: since when it runs, and the rest of its `limit` s. None: it is no run of this process.
+    pub(crate) fn rejoin(&self, kept: &Path, backend: &str, limit: u64) -> Option<(i64, StepsRun)> {
+        let KeptRun { session, since, tmp, .. } = KeptRun::of(kept).filter(|r| r.pid == std::process::id())?;
+        // Taken before the tick's sweep looks at it.
+        let own = Scratch::taken(tmp);
+        // The awake clock starts with the process: what ran before is read off the wall's.
+        let deadline = self.awake().saturating_add(since + limit as i64 * 1000 - self.now());
+        let (stop, (_, sessions)) = (Arc::new(AtomicBool::new(false)), tokio::sync::mpsc::unbounded_channel());
+        let (ended, clock, host) = (stop.clone(), self.clock.clone(), self.host.clone());
+        let (dir, backend) = (kept.to_path_buf(), backend.to_owned());
+        let run = Task::blocking(move || {
+            let stop = || ended.load(Ordering::Relaxed) || clock.awake() >= deadline;
+            let ran = host.backend(&backend).terminal_rejoined(&dir, session, &stop);
+            drop(own);
+            (vec![ran], None)
+        });
+        Some((since, StepsRun { deadline: Some(deadline), stop, sessions, run, kept: Some(kept.to_path_buf()) }))
+    }
+
+    /// The process that started the run kept in `kept`, if one is.
+    pub(crate) fn kept_by(&self, kept: &Path) -> Option<u32> {
+        KeptRun::of(kept).map(|r| r.pid)
+    }
+
+    /// Ends what the run kept in `kept` left running, no daemon's any more, and forgets it.
+    pub(crate) async fn end_kept(&self, kept: &Path) {
+        if let Some(r) = KeptRun::of(kept) {
+            let end = tokio::task::spawn_blocking(move || factorium_host::end_left(r.session, r.began));
+            let _ = end.await.inspect_err(|e| eprintln!("end {}: {e}", kept.display()));
+        }
+        let _ = std::fs::remove_dir_all(kept);
     }
 
     /// Ends `off`, every process it started with it.
@@ -796,7 +874,8 @@ impl App {
         let (ended, clock, limit) = (stop.clone(), self.clock.clone(), deadline.map_or(job.limit, |_| Duration::MAX));
         let via = terminal_group(&job.asker).map(|group| (settings.backend().to_owned(), group, job.what.clone()));
         let (host, asker, what) = (self.host.clone(), job.asker.clone(), job.what.clone());
-        let tmp = self.data().tmp();
+        let (tmp, kept) = (self.data().tmp(), job.kept.clone());
+        let keeps = kept.clone();
         let run = Task::blocking(move || {
             let own = match Scratch::new(&tmp) {
                 Ok(own) => own,
@@ -805,7 +884,15 @@ impl App {
             env.push((TMPDIR.into(), own.path().to_string_lossy().into_owned()));
             let measure = measured.then(|| Measure::start(&*host, &asker, &what, &dir)).flatten();
             let stop = || ended.load(Ordering::Relaxed) || deadline.is_some_and(|d| clock.awake() >= d);
-            let (started, mut rans) = (|s| session.send(s).unwrap_or(()), Vec::<Ran>::new());
+            let started = |s| {
+                if let Some(kept) = &keeps {
+                    let (pid, began) = (std::process::id(), factorium_host::procs::began(s));
+                    let tmp = own.path().to_path_buf();
+                    KeptRun { pid, session: s, began, since: clock.now(), tmp }.write(kept);
+                }
+                session.send(s).unwrap_or(())
+            };
+            let mut rans = Vec::<Ran>::new();
             while rans.len() < steps.len() && rans.last().is_none_or(|r| r.ok) {
                 let step = &steps[rans.len()];
                 let ran = match &via {
@@ -823,6 +910,7 @@ impl App {
                             limit,
                             timeout_secs,
                             priority,
+                            kept: keeps.as_deref(),
                         };
                         host.backend(backend).terminal_run(spec, &started, &stop)
                     }
@@ -833,7 +921,7 @@ impl App {
             drop(own);
             (rans, measure.map(|m| m.end(&*host, clock.now())))
         });
-        StepsRun { deadline, stop, sessions, run }
+        StepsRun { deadline, stop, sessions, run, kept }
     }
 
     /// Notes the sessions `r`'s steps started in, and ends the one running

@@ -73,6 +73,8 @@ pub(crate) enum Restart {
     /// A restart waits until a tick collected what it did. After a failed tick it does not wait,
     /// as only a good tick collects: the restart ends it, and the next binary does it again.
     Collected,
+    /// A swap leaves it running, and the next binary takes it over; a stop ends it.
+    Outlives,
 }
 
 /// A kind of work beside the ticks, as its own module keeps it.
@@ -141,6 +143,8 @@ impl Work {
             // A tick records an upgrade or global sync retry before swapping, logs idempotent
             // sends, handles the owner's missed messages and moves the line on what a gate or push did.
             Work::Upgrade(_) | Work::GlobalSync(_) | Work::Sending(_) | Work::Missed(_) => Restart::Collected,
+            // Its wait for a release uses nothing of the host, and may last as long as a remote queue.
+            Work::Move(f) if f.outlives() => Restart::Outlives,
             _ if self.moves_line() => Restart::Collected,
             // Fetches, idle work, role and gate needs' checks, the work dir sweep and the accounts'
             // readings can all start afresh.
@@ -150,7 +154,7 @@ impl Work {
 
     fn holds_restart(&self, failed: bool) -> bool {
         match self.restart() {
-            Restart::Ends => false,
+            Restart::Ends | Restart::Outlives => false,
             Restart::Ended => !self.is_ended(),
             Restart::Collected => !failed,
         }
@@ -239,7 +243,7 @@ impl App {
         by.into_iter().collect()
     }
 
-    /// Whether a cut holds a restart: its steps or its finish run beside the ticks.
+    /// Whether a cut holds a restart: its steps or its finish run beside the ticks, not its wait.
     pub(crate) fn cut_holds(&self) -> bool {
         let m = self.memory.lock().unwrap();
         m.beside.iter().any(|w| matches!(w, Work::Move(f) if f.is_cut()) && w.holds_restart(false))
@@ -251,7 +255,7 @@ impl App {
         self.memory.lock().unwrap().beside.iter().any(Work::moves_line)
     }
 
-    /// Until every item beside the ticks that a restart waits for has ended, as it runs now:
+    /// Until every item beside the ticks that a restart does not end has ended, as it runs now:
     /// the next tick collects what it did. A scenario waits on this, not on ticks in a loop.
     pub async fn held_ended(&self) {
         self.until_ended(|w| w.restart() != Restart::Ends).await

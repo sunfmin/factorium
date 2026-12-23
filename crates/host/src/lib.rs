@@ -36,7 +36,7 @@ pub use memguard::Memguard;
 pub use procs::Proc;
 pub use reading::Reading;
 pub use rolesmith::Rolesmith;
-pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, end_left, run};
+pub use shell::{PLACE, Priority, Programs, Ran, Said, SessionRan, System, end, end_left, rejoin, run};
 pub use slimfit::Slimfit;
 pub use tmp::{Scratch, TMPDIR};
 

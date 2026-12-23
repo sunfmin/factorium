@@ -145,6 +145,12 @@ impl Data {
         self.line(LineDir::Cut).join(format!("{checkout}.lock"))
     }
 
+    /// Where the daemon keeps the `wait` of `checkout`'s cut while it runs, for the binary it may
+    /// swap to: what the cut is (`cut.json`), and the run ([`crate::heavy::Job::release`]).
+    pub fn cut_release(&self, checkout: &str) -> PathBuf {
+        self.line(LineDir::Cut).join(format!("{checkout}.release"))
+    }
+
     /// What the idle work of `checkout`'s tasks line printed, last run.
     pub fn idle_tasks(&self, checkout: &str) -> PathBuf {
         self.line(LineDir::Idle).join(format!("{checkout}.tasks"))

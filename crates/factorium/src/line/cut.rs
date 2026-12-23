@@ -3,20 +3,21 @@
 //! queue, then its finish: the tag, the formula's install and its binary's
 //! proof (the daemon's beside its ticks too); recorded once, done or failed, as its finish ended.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use factorium_domain::checkout::Checkout;
 use factorium_domain::declared::Cut;
 use factorium_domain::line::{self, Lines, NotDue, next_version};
 use factorium_domain::line_id;
 use factorium_domain::settings::{Settings, Time};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use factorium_host::{Git, Host, Ran, Rolesmith};
 
 use super::{Record, Stage, Synced};
 use crate::beside::Task;
-use crate::heavy::Job;
+use crate::heavy::{Job, StepsRun};
 use crate::{Answer, App, LineDir, fail};
 
 /// A cut whose steps passed, finished beside the daemon's ticks: its tag pushed, its formula
@@ -123,7 +124,47 @@ pub(super) struct Cutting {
     pub(super) tagged: Option<String>,
 }
 
+/// A cut in its `wait`, as the binary the daemon may swap to finds it beside the kept run: what
+/// it cuts, and the work dir it runs in, of which backend. What it declares is read at its base.
+#[derive(Serialize, Deserialize)]
+struct Released {
+    version: String,
+    base: String,
+    backend: String,
+    dir: PathBuf,
+}
+
+impl Released {
+    const FILE: &str = "cut.json";
+
+    /// Written in the directory `kept`, made anew for the run; none if it cannot be.
+    fn keep(&self, kept: PathBuf) -> Option<PathBuf> {
+        let _ = std::fs::remove_dir_all(&kept);
+        let wrote = std::fs::create_dir_all(&kept)
+            .and_then(|()| std::fs::write(kept.join(Self::FILE), serde_json::to_vec(self).unwrap_or_default()));
+        wrote.inspect_err(|e| eprintln!("keep a cut's wait in {}: {e}", kept.display())).ok().map(|()| kept)
+    }
+}
+
+/// A cut's `wait` taken over from the binary this process ran before: since when it waits (ms),
+/// its work dir and that one's backend, its run, and the cut.
+pub(super) struct Rejoined {
+    pub(super) since: i64,
+    pub(super) here: Git,
+    pub(super) backend: String,
+    pub(super) off: StepsRun,
+    pub(super) cutting: Cutting,
+}
+
 impl Cutting {
+    /// Its steps passed, the `wait` it declares, if any, is the one step left.
+    fn waits(&mut self) -> bool {
+        let wait = self.cut.wait.take();
+        let waits = wait.is_some();
+        self.cut.steps = wait.map_or_else(|| std::mem::take(&mut self.cut.steps), |w| vec![w]);
+        waits
+    }
+
     pub(super) fn job<'a>(&'a self, c: &Checkout, bound: Option<i64>, here: &'a Git) -> (Job<'a>, String) {
         let job = Job::cut(&c.name, bound, &here.dir, &self.cut.steps, &self.version, self.cut.limit);
         (job, format!("cut:{}:{}:{}", c.name, self.version, self.base))
@@ -190,7 +231,8 @@ impl App {
     }
 
     /// Once the steps in `here` pass, wait for the release, if the cut declares one, as its one
-    /// step left; then tag and install. Every failure is recorded the same way.
+    /// step left; then tag and install. Every failure is recorded the same way. The daemon's wait
+    /// is kept, its work dir made by the backend `kept`, to outlive a swap ([`Self::cut_rejoined`]).
     pub(super) fn cut_ran(
         &self,
         c: &Checkout,
@@ -198,12 +240,15 @@ impl App {
         mut cutting: Cutting,
         rans: &[Ran],
         settings: &Settings,
+        kept: Option<&str>,
     ) -> Stage {
         // Each step in turn; the first that fails is why the cut failed.
         let red = rans.last().filter(|r| !r.ok);
-        if let Some(wait) = cutting.cut.wait.take_if(|_| red.is_none()) {
-            cutting.cut.steps = vec![wait];
-            let off = self.start_steps(&Job::release(cutting.job(c, None, here).0), settings, false);
+        if red.is_none() && cutting.waits() {
+            let (version, base, dir) = (cutting.version.clone(), cutting.base.clone(), here.dir.clone());
+            let kept = kept.map(|b| Released { version, base, backend: b.into(), dir });
+            let kept = kept.and_then(|r| r.keep(self.data().cut_release(&c.name)));
+            let off = self.start_steps(&Job::release(cutting.job(c, None, here).0, kept), settings, false);
             return Stage::Releasing(off, cutting);
         }
         let Cutting { version, base, cut: Cut { steps, formula, .. }, .. } = cutting;
@@ -224,6 +269,21 @@ impl App {
             Err(why) => Finished::unmade(why),
         });
         Stage::Finishing(Finishing { cut, end })
+    }
+
+    /// `c`'s cut whose `wait` the binary this process ran before left running, in `kept`; none
+    /// where nothing of it is left to go on with.
+    pub(super) fn cut_rejoined(&self, c: &Checkout, kept: &Path) -> Answer<Option<Rejoined>> {
+        let said = std::fs::read(kept.join(Released::FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let Some(Released { version, base, backend, dir }) = said.filter(|r: &Released| r.dir.is_dir()) else {
+            return Ok(None);
+        };
+        let git = self.host.git(&c.path);
+        let Some(cut) = crate::declared_at(&git, &base)?.cut else { return Ok(None) };
+        let mut cutting = Cutting { version, base, cut, tagged: None };
+        cutting.waits();
+        let Some((since, off)) = self.rejoin(kept, &backend, cutting.cut.limit) else { return Ok(None) };
+        Ok(Some(Rejoined { since, here: git.at(&dir), backend, off, cutting }))
     }
 
     /// Records the version left to the host that tagged it. Answers what it waits for.
