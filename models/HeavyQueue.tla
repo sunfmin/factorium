@@ -439,7 +439,7 @@ NoteHalt ==
     /\ UNCHANGED <<q, rules, waiter, ask, swap>>
 
 \* heavy.swap: the daemon's tick notes that it drains for its swap, holding
-\* landings (held past swap_hold_max, no cut holding it), or no longer (a
+\* landings (held past swap_hold_max, no cut's steps with no wait holding it), or no longer (a
 \* newer version none left to swap to). Only under Urgent is a landing's
 \* gate told from another line move.
 NoteSwapDrain ==

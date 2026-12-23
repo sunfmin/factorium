@@ -58,9 +58,9 @@ pub struct HeldSwap {
     pub since: i64,
     /// What holds it, as the last tick saw it.
     pub by: Vec<String>,
-    /// A cut's steps or finish are among what holds it (its `wait` holds none): steps may wait on
-    /// a remote runner where a repo declares no `wait`, and the swap cannot come before they end,
-    /// so the drain holds no landing back.
+    /// The steps of a cut that declares no `wait` are among what holds it: they may wait on a
+    /// remote runner, and the swap cannot come before they end, so the drain holds no landing
+    /// back. A cut's finish is brief: a landing let in for it would hold the swap for longer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut: bool,
 }
@@ -72,7 +72,7 @@ impl HeldSwap {
         now - self.since >= s.ms(Time::SwapHoldMax)
     }
 
-    /// Draining with no cut among what holds it: the daemon stacks no landing, and starts no
+    /// Draining, with no such cut ([`HeldSwap::cut`]) among what holds it: the daemon stacks no landing, and starts no
     /// stacked one's gate, until it swapped.
     pub fn holds_landings(&self, now: i64, s: &Settings) -> bool {
         self.drains(now, s) && !self.cut
@@ -654,10 +654,11 @@ impl Seen {
                     ),
                     format!(
                         "held past `swap_hold_max` ({} s), the daemon starts no new line move, upgrade, notice or chat \
-                         listing, nor, while no cut holds it, stacks a landing or starts a waiting landing gate (it \
-                         keeps its place, and starts after the swap), until what holds it ended, and swaps; none \
-                         running is ended. A cut holds it in its steps and its install, never in its `wait` for a \
-                         release, which runs on through the swap. Held past twice that, find \
+                         listing, nor stacks a landing or starts a waiting landing gate (it keeps its place, and \
+                         starts after the swap), until what holds it ended, and swaps; none running is ended. Only \
+                         while the steps of a cut that declares no `wait` hold it do landings go on. A cut holds it \
+                         in its steps and its install, never in its `wait` for a release, which runs on through the \
+                         swap. Held past twice that, find \
                          why what it names does not end (its gate's log, doctor's heavy queue)",
                         bound / 1000
                     ),

@@ -219,7 +219,7 @@ impl App {
             if pushing {
                 break;
             }
-            // Draining for a swap no cut holds: what is stacked lands; no more stack.
+            // Draining, landings held: what is stacked lands; no more stack.
             if !d.stack.is_empty() && !self.fetching(&c.name) && !self.holds_landings() {
                 self.stack_start(c, git, d.below, d.stack, settings.backend()).await?;
             }

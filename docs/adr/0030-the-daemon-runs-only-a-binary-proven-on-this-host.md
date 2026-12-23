@@ -5,7 +5,7 @@ Status: accepted
 ## Context
 
 A cut installs a new formula, and the
-daemon must move to it by itself. A binary that cannot read the store
+daemon must move to it. A binary that cannot read the store
 would fail every tick, and a newer one may write an
 event an older daemon cannot read.
 
@@ -17,7 +17,7 @@ event an older daemon cannot read.
   on its lock; a tick only starts it, beside the ticks, and swaps once it
   passed. A cut proves its install right after it; one that fails is a
   failed cut.
-- Work beside the ticks a restart waits for (a line move, the upgrade, a send) holds the swap; a cut in its `wait` does not (ADR 0077). Held past `swap_hold_max`, none starts; what runs ends, and the daemon swaps. A newer version linked meanwhile keeps the count and the drain; only a swap, or none left to swap to, ends them. A landing gate still queued keeps its place and starts after the swap. A cut holding it holds no landing. Doctor names a held swap (`daemon:swap-held:<version>`), its versions and what holds it.
+- Work beside the ticks a restart waits for (a line move, the upgrade, a send) holds the swap; a cut in its `wait` does not (ADR 0077). Held past `swap_hold_max`, none starts; what runs ends, and it swaps. Only a swap, or none left to swap to, not a newer link, ends the drain. A landing gate still queued starts after the swap, in its place. Landings go on only while steps of a cut with no `wait` hold it (a remote runner's, maybe), not its finish. Doctor names a held swap (`daemon:swap-held:<version>`), its versions and what holds it.
 - A daemon of an older version whose store holds a newer event fails its ticks; a failed tick still starts that proof and swaps once it passed.
 - A tracker a newer version built is left to it: the daemon's ticks fail `newer_version` until it swaps. Once nothing takes over (the link's proof failed, or the daemon went back from it), the daemon rebuilds the tracker as its own version.
 - Which host installs: a host one of whose checkouts declares the cut of the daemon's own formula (its base, as last fetched, names it in `[cut]`) installs it at that cut, and only then.
