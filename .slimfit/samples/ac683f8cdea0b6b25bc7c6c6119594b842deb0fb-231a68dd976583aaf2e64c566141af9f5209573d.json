@@ -1,0 +1,34 @@
+{
+  "tip": "ac683f8cdea0b6b25bc7c6c6119594b842deb0fb",
+  "from": "231a68dd976583aaf2e64c566141af9f5209573d",
+  "pool": 48,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/mutants.rs:131:5: replace made_at -> Option<String> with Some(\"xyzzy\".into())",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:181:56: delete ! in App::spoilt",
+        "outcome": "killed",
+        "at": "2:56"
+      },
+      {
+        "name": "crates/host/src/git.rs:299:9: replace Git::added -> Result<Vec<(String, String)>, String> with Ok(vec![])",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/host/src/git.rs:315:9: replace Git::recorded_of -> bool with false",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:189:9: replace App::installed_over -> Option<String> with Some(\"xyzzy\".into())",
+        "outcome": "killed",
+        "at": "2:9"
+      }
+    ]
+  }
+}

@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 30711,
-      "test_lines": 35585,
-      "tests": 1097,
+      "prod_lines": 30761,
+      "test_lines": 35670,
+      "tests": 1100,
       "failures": 0,
       "test_seconds": 186.755,
-      "covered_lines": 19422,
+      "covered_lines": 19466,
       "uncovered_lines": 107
     }
   },
@@ -2186,18 +2186,6 @@
     },
     {
       "suite": "rust",
-      "test": "factorium::scenarios::mutants::a_listing_of_an_old_tip_cannot_file_for_the_new_one",
-      "hash": "1080fe752188692f",
-      "reason": "The old tip must be listed before an external push, the new one listed again and promoted without filing. The checkout without mutants_target must make zero listings and later start an ordinary worker."
-    },
-    {
-      "suite": "rust",
-      "test": "factorium::scenarios::mutants::a_mutants_issue_stays_open_when_origins_base_moved_past_its_range_with_no_record",
-      "hash": "fa80957ecef24b7d",
-      "reason": "An external push advances origin without a record while a worker is live. Fetch must neither close its issue nor stop it. The bound and admission cases advance the base locally after a timeout or without a worker, bypassing that reconciliation."
-    },
-    {
-      "suite": "rust",
       "test": "factorium::scenarios::mutants::a_tick_goes_on_while_the_mutants_listing_runs",
       "hash": "dc27211cd685d17a",
       "reason": "This drives individual ticks to completion while a listing is held and checks no early filing or duplicate listing. The other drives the fixture's waiting tick and requires zero intervening ticks. Running a tick during that wait would invalidate the observation."
@@ -2745,8 +2733,8 @@
   "mutants_from": "aecedfe95ea64c2ffd1051647d481738087a510c",
   "measured": {
     "rust": {
-      "uncovered_lines": 277,
-      "test_seconds": 852.759
+      "uncovered_lines": 279,
+      "test_seconds": 864.413
     }
   }
 }

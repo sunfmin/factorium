@@ -1,0 +1,27 @@
+{
+  "tree": "ac683f8cdea0b6b25bc7c6c6119594b842deb0fb+d1fba762150c532c",
+  "picker": "agy:4bc9ef9d-92a2-43e9-b110-1df9a89e219a:gemini-4-neon-high",
+  "author": "claude-code:f1b61685-c711-547f-8a44-582181712a43:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/gate.rs:189:9: replace App::installed_over -> Option<String> with None",
+        "why": "Checks whether tests catch disabling the new Homebrew-install overlap detection shared by listing retries and spoilt-gate recovery.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/gate.rs:181:9: replace App::spoilt -> Option<String> with None",
+        "why": "Checks whether gate-spoilt retry tests still catch returning None after spoilt was refactored to delegate to installed_over.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/mutants.rs:649: a_mutants_issue_stays_open_when_origins_base_moved_past_its_range_with_no_record"
+    ]
+  },
+  "added_lines": 67
+}
