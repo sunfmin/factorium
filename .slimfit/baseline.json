@@ -2405,6 +2405,18 @@
       "test": "factorium::scenarios_host::down::the_count_of_failed_probes_survives_a_restart_of_the_daemon",
       "hash": "542d08d31bacbcf4",
       "reason": "only it restarts the daemon between two failed probes"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::stale::a_newer_binary_whose_proof_failed_asking_the_queue_leaves_the_daemons_gates_to_start",
+      "hash": "9109d52c7cbf19fa",
+      "reason": "only it has a refused newer binary ask the queue, and the old daemon's gates still start and land"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::stale::a_stale_entry_at_the_head_holds_none_behind_it_up",
+      "hash": "e541678299e70c39",
+      "reason": "only it has a stale entry that has not asked again stand at the head as a fresh one behind it starts"
     }
   ],
   "kept_files": [
