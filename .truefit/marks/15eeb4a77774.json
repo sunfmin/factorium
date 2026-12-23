@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A release script gains this only once it exits 75 for that case alone.",
+  "source": "docs/adr/0084-a-cut-whose-release-host-had-no-room-is-tried-until-it-is-made.md:38",
+  "why": "What a repo's release script owes, not what factorium does"
+}

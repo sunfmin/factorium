@@ -86,7 +86,8 @@ settings! {
     PromotionBound "promotion_bound" 3600 "the oldest unpromoted landing waits at most this long";
     MutantsBound "mutants_bound" 1800 "a promotion waits at most this long, from its filing, for the issue that picks and runs the mutants of what it promotes, where slimfit holds them at the base";
     CutBound "cut_bound" 86400 "the oldest uncut promotion waits at most this long";
-    CutRetry "cut_retry" 900 "a cut that failed in a step tries once more this long after, and is a finding only if that fails too; 0 tries no more";
+    CutRetry "cut_retry" 900 "a cut that failed in a step tries once more this long after, and is a finding only if that fails too; 0 tries no more; not one whose release host had no room (`factorium help factorium-toml`)";
+    CutRoomBound "cut_room_bound" 86400 "a cut whose release host had no room (its step or `wait` exited 75) is tried again at a growing distance, at most an hour, and is a finding only once this long passed since the first such try; it is tried on past it";
     FormulaBound "formula_bound" 5400 "a version tagged on origin whose formula Homebrew has not yet (another host's cut under way) is waited for this long from when its tag was first seen, asked for once a minute, before it is a finding: longer than a release run and its repeat";
     TasksBound "tasks_bound" 86400 "idle work's tasks run this long past `every` without an idle host run anyway, at background priority";
     LookEvery "look_every" 300 "the watch's look runs this often";

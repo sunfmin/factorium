@@ -649,7 +649,15 @@ fn the_guard_hook_refuses_a_worker_an_owner_command_and_a_push() {
     // only at the start of a word (so `# ; git push` is ignored, while `a#b; git push` runs).
     let caller = factorium::Caller::Worker(None);
     assert!(caller.may_run_line("echo ok # ; git push").is_ok());
-    for command in ["git \\push", "git \\\npush", "# don't\ngit push", "echo a#b; git push", "echo ''#; git push"] {
+    for command in [
+        "git \\push",
+        "git \\\npush",
+        "# don't\ngit push",
+        "echo a#b; git push",
+        "echo ''#; git push",
+        "cat << EOF\nok\nEOF\ngit push",
+        "cat <<\tEOF\nok\nEOF\ngit push",
+    ] {
         assert_eq!(caller.may_run_line(command).unwrap_err().code, "guarded", "{command}");
     }
 }
@@ -812,6 +820,13 @@ fn the_guard_hook_refuses_a_session_a_cpu_hog_started_on_purpose() {
     let big = dir.0.join("big.sh");
     std::fs::write(&big, format!("#!/bin/sh\nyes >/dev/null &\n# {}\n", "a".repeat(256 * 1024))).unwrap();
     assert!(factorium::Caller::Worker(None).may_run_line(&format!("sh '{}'", big.display())).is_ok());
+    // Up to 256 KiB, a script is still read (well past 1280 bytes).
+    let padded = dir.0.join("padded.sh");
+    std::fs::write(&padded, format!("#!/bin/sh\n# {}\nyes >/dev/null &\n", "a".repeat(2048))).unwrap();
+    assert_eq!(
+        factorium::Caller::Worker(None).may_run_line(&format!("sh '{}'", padded.display())).unwrap_err().code,
+        "guarded"
+    );
 }
 
 /// The guard lets a call through only when it has read it: a payload it

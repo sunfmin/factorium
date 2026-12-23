@@ -1,0 +1,40 @@
+{
+  "tree": "6fa2121840077406075c77917cbe1a8c00685ba2+b55b73381a1c0754",
+  "picker": "agy:6ebdfc7e-a065-4823-b4fe-6f560310334e:default",
+  "author": "agy:06f9ee1c-1b40-5ce8-8840-502fca80af3c:default",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy/steps.rs:206:77: replace - with + in App::start_steps",
+        "why": "Adding instead of subtracting clock.awake() only changes TerminalRun::timeout_secs when a terminal-backed job has a deadline and nonzero awake time, which tests rarely assert.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:908:80: replace && with || in shell_run",
+        "why": "!n.is_empty() || !n.starts_with('-') is always true, only differing if a command starts with or follows a non-env/xargs wrapper with a -flag=val or =val word that must not be skipped.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:949:85: replace * with + in hog_script",
+        "why": "Shrinking the script size cap from 256 KiB to 1280 bytes still accepts small test scripts and rejects huge files, so only a hog script between 1281 bytes and 256 KiB kills it.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/git.rs:211:63: replace || with && in Git::shown",
+        "why": "Making the missing-file cache predicate always false still returns None from git show on every call, differing only in whether repeated misses spawn git again.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/stablehand.rs:235:48: delete field err from struct Said expression in Stablehand<'_>::read",
+        "why": "Dropping err from Said { err, ..ran.said } still returns Err(Failed) on failure and only loses spawn_err's message when spawning stablehand read itself fails.",
+        "outcome": "unviable",
+        "first_outcome": "unviable"
+      }
+    ]
+  },
+  "added_lines": 407
+}

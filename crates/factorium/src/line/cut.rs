@@ -149,15 +149,16 @@ fn tagged_on(git: &Git, base: &str) -> Answer<Result<(String, String), Option<St
     })
 }
 
-/// A cut of `c`'s `version` from `base`, to record as it ends.
-fn cut_of(c: &Checkout, version: &str, base: String, in_step: bool) -> line::Cut {
+/// A cut of `c`'s `version` from `base`, to record as it ends; `red`, its step that failed.
+fn cut_of(c: &Checkout, version: &str, base: String, red: Option<&Ran>) -> line::Cut {
     line::Cut {
         checkout: c.name.clone(),
         version: version.into(),
         commit: base.clone(),
         base: Some(base),
         failed: None,
-        in_step,
+        in_step: red.is_some(),
+        no_room: red.is_some_and(|r| r.code == Some(line::NO_ROOM)),
         superseded: None,
     }
 }
@@ -191,7 +192,7 @@ impl App {
     /// Installs the version `cutting` found tagged at `tagged`.
     pub(super) fn cut_found(&self, c: &Checkout, cutting: Cutting, tagged: String) -> Stage {
         let Cutting { version, base, cut: Cut { formula, .. }, .. } = cutting;
-        let cut = cut_of(c, &version, base, false);
+        let cut = cut_of(c, &version, base, None);
         let (host, prove) = (self.host.clone(), self.prover());
         let end = Task::blocking(move || install(host.as_ref(), (&version, tagged, true), formula, prove));
         Stage::Finishing(Finishing { cut, end })
@@ -219,7 +220,7 @@ impl App {
         let Cutting { version, base, cut: Cut { steps, formula, .. }, .. } = cutting;
         let up = red.is_some_and(|r| r.timed_out);
         let ended = red.map_or(Ok(()), |ran| Err(format!("step `{}` failed:\n{}", steps[rans.len() - 1], ran.tail)));
-        let cut = cut_of(c, &version, base, red.is_some());
+        let cut = cut_of(c, &version, base, red);
         let head = match here.sha("HEAD") {
             Ok(head) => head,
             Err(e) => {
@@ -271,7 +272,7 @@ impl App {
 
     /// Records `cut` made at the tagged commit, its formula installed (if it declares one), or
     /// failed why, and how the global sync after its install ended. Answers what it did, the
-    /// failed try it retried, when it tries once more, and the sync's failure (`global_sync`).
+    /// failed try it retried, when it tries again, and the sync's failure (`global_sync`).
     pub(super) async fn cut_recorded(
         &self,
         mut cut: line::Cut,
@@ -294,7 +295,7 @@ impl App {
         did["superseded"] = json!(cut.superseded);
         self.submit::<line::RecordCut>(cut).await?;
         let wait = self.settings().await?.ms(Time::CutRetry);
-        let retries = self.state::<Lines>(id).await?.cut_failed.and_then(|f| f.retry_at(wait));
+        let retries = self.state::<Lines>(id).await?.cut_retry_at(wait);
         did["retried"] = retried.into();
         did["retries_at"] = retries.map(factorium_domain::when::utc).into();
         self.global_synced(synced, &mut did).await?;
@@ -337,6 +338,7 @@ impl App {
             base: None,
             failed: None,
             in_step: false,
+            no_room: false,
             superseded: None,
         };
         self.submit::<line::RecordCut>(record).await?;
