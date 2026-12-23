@@ -2315,6 +2315,24 @@
       "test": "factorium::scenarios_owner::comment::the_watch_s_decided_record_is_by_the_watch",
       "hash": "533d499474125907",
       "reason": "The watch must author a comment and be the sole decision in doctor. The tracker test must find only a body record following inline code. Combining sources could mask a broken parser or change both exact lists."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::cut_wait::a_cuts_wait_across_a_swap_is_ended_by_its_limit",
+      "hash": "9a3b60fc8a409218",
+      "reason": "only it holds the wait's limit, counted from the wait's start across a swap, and its version waited for after"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::cut_wait::a_cuts_wait_that_ended_as_the_daemon_swapped_is_read_by_the_new_one",
+      "hash": "3fcc5fa37f256994",
+      "reason": "only it has the wait end before the new daemon's first look, and a cut and a promotion by hand leave it be meanwhile"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::cut_wait::a_daemon_that_cannot_exec_goes_on_with_its_cuts_wait_until_it_is_stopped",
+      "hash": "407b4dc896081077",
+      "reason": "only it has the exec fail, so that the same daemon goes on with the wait and ends it as it stops"
     }
   ],
   "kept_files": [
