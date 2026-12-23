@@ -2453,6 +2453,18 @@
       "test": "factorium::scenarios::work_dirs::a_landing_waits_for_its_work_dir_while_ticks_go_on",
       "hash": "5e424a78ca2fc22b",
       "reason": "Asserts a landing's background merge waits on the shared made_in removal lock across ticks and completes without another tick once released; stacked.rs checks a queued gate above a held push."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::global_sync::a_failed_global_sync_retries_beside_the_ticks_and_clears_without_another_cut_or_promotion",
+      "hash": "cd926f24c1206970",
+      "reason": "Asserts 5-min retry rate-limiting, non-overlapping in-flight retry, swap-hold naming 'the global rolesmith sync', failed retry updating the finding, clearing with no extra cut/promotion, and silence once clear; the swap-drain test conflicts with the normal retry interval."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios_host::global_sync::a_global_sync_retry_waits_out_a_swap_drain_and_clears_after_restart",
+      "hash": "7c6f18af0ccc6eb2",
+      "reason": "Asserts a swap drain suppresses global sync retries past the 5-min interval and a restarted daemon clears the persisted failure; proof.rs tests a failed cut binary proof."
     }
   ],
   "kept_files": [
