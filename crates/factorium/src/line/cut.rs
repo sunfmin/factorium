@@ -17,7 +17,7 @@ use factorium_host::{Git, Host, Ran, Rolesmith};
 
 use super::{Record, Stage, Synced};
 use crate::beside::Task;
-use crate::heavy::{Job, StepsRun};
+use crate::heavy::Job;
 use crate::{Answer, App, LineDir, fail};
 
 /// A cut whose steps passed, finished beside the daemon's ticks: its tag pushed, its formula
@@ -146,23 +146,12 @@ impl Released {
     }
 }
 
-/// A cut's `wait` taken over from the binary this process ran before: since when it waits (ms),
-/// its work dir and that one's backend, its run, and the cut.
-pub(super) struct Rejoined {
-    pub(super) since: i64,
-    pub(super) here: Git,
-    pub(super) backend: String,
-    pub(super) off: StepsRun,
-    pub(super) cutting: Cutting,
-}
-
 impl Cutting {
     /// Its steps passed, the `wait` it declares, if any, is the one step left.
     fn waits(&mut self) -> bool {
-        let wait = self.cut.wait.take();
-        let waits = wait.is_some();
-        self.cut.steps = wait.map_or_else(|| std::mem::take(&mut self.cut.steps), |w| vec![w]);
-        waits
+        let Some(wait) = self.cut.wait.take() else { return false };
+        self.cut.steps = vec![wait];
+        true
     }
 
     pub(super) fn job<'a>(&'a self, c: &Checkout, bound: Option<i64>, here: &'a Git) -> (Job<'a>, String) {
@@ -271,9 +260,10 @@ impl App {
         Stage::Finishing(Finishing { cut, end })
     }
 
-    /// `c`'s cut whose `wait` the binary this process ran before left running, in `kept`; none
-    /// where nothing of it is left to go on with.
-    pub(super) fn cut_rejoined(&self, c: &Checkout, kept: &Path) -> Answer<Option<Rejoined>> {
+    /// `c`'s cut whose `wait` the binary this process ran before left running, in `kept`: since
+    /// when it waits (ms), its work dir, that one's backend, and its stage; none where nothing of
+    /// it is left to go on with.
+    pub(super) fn cut_rejoined(&self, c: &Checkout, kept: &Path) -> Answer<Option<(i64, Git, String, Stage)>> {
         let said = std::fs::read(kept.join(Released::FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
         let Some(Released { version, base, backend, dir }) = said.filter(|r: &Released| r.dir.is_dir()) else {
             return Ok(None);
@@ -283,7 +273,7 @@ impl App {
         let mut cutting = Cutting { version, base, cut, tagged: None };
         cutting.waits();
         let Some((since, off)) = self.rejoin(kept, &backend, cutting.cut.limit) else { return Ok(None) };
-        Ok(Some(Rejoined { since, here: git.at(&dir), backend, off, cutting }))
+        Ok(Some((since, git.at(&dir), backend, Stage::Releasing(off, cutting))))
     }
 
     /// Records the version left to the host that tagged it. Answers what it waits for.

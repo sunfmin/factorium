@@ -1,0 +1,10 @@
+{
+  "tree": "6f0f1b56f2a01c8cbee29f67916f7ff39fbb7af4+05294d5fefed7203",
+  "lines": 207,
+  "serves": "factorium#1050",
+  "considered": "Ending the wait at a swap and resuming from the tag adds less code, but loses what the wait line runs after its release or dispatches twice; run_session, wait_session, end_left, Scratch and work_dir_adopted are reused; handing the cut's lock through the exec was dropped, as an older binary would hold it for good",
+  "reviewer": "codex:01a2a044-5b5d-7d72-8fe9-a4a2e19f7671:default",
+  "author": "claude-code:8e79cce0-201a-5c99-9dda-a1161e7a8c90:opus",
+  "cut": "crates/factorium/src/line/cut.rs simplify Cutting::waits with let Some(wait) = self.cut.wait.take() else { return false }, then assign vec![wait] and return true. In crates/factorium/src/line/moves.rs inline the single-use Ticket::kept as (!self.waited).then_some(self.backend.as_str()). In crates/factorium/src/line/cut.rs and moves.rs return the existing Stage::Releasing alongside the restored ticket data instead of defining Rejoined and unpacking it to reconstruct that stage. In crates/host/src/lib.rs remove the unused public re-export of rejoin, which backend.rs already calls through crate::shell.",
+  "answer": "Made all four cuts"
+}

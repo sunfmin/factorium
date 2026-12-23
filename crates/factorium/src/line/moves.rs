@@ -22,7 +22,7 @@ use tokio::sync::watch;
 
 use super::{
     Promoting, PromotionPush, Synced,
-    cut::{Cutting, Finishing, Rejoined},
+    cut::{Cutting, Finishing},
 };
 use crate::beside::{Task, Work};
 use crate::daemon::contained;
@@ -60,11 +60,6 @@ struct Locked {
 }
 
 impl Ticket {
-    /// The backend of a daemon's cut, whose `wait` is kept to outlive a swap; none by hand.
-    fn kept(&self) -> Option<&str> {
-        (!self.waited).then_some(&self.backend)
-    }
-
     /// The move's phase from `now`, written in its lock; the same phase keeps its since.
     fn at(&mut self, phase: Phase, now: i64) {
         if self.phase.is_some_and(|(p, _)| p == phase) {
@@ -339,7 +334,11 @@ impl Ticket {
                     Err(e) => return Ok(Stage::Wait(format!("a move of {} ended while it ran: {e}", c.name))),
                 };
                 match after {
-                    After::Cut(cut) => Ok(app.cut_ran(c, here, cut, &done.rans, settings, self.kept())),
+                    After::Cut(cut) => {
+                        // The daemon's wait is kept, to outlive a swap; one by hand is not.
+                        let kept = (!self.waited).then_some(self.backend.as_str());
+                        Ok(app.cut_ran(c, here, cut, &done.rans, settings, kept))
+                    }
                     After::Promote(p) => {
                         if let Some(why) = app.spoilt(&here.dir, &done) {
                             return Ok(Stage::Wait(why));
@@ -505,7 +504,7 @@ impl App {
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         };
-        let Some(Rejoined { since, here, backend, off, cutting }) = self.cut_rejoined(c, kept)? else {
+        let Some((since, here, backend, stage)) = self.cut_rejoined(c, kept)? else {
             // A daemon that died left it, or a binary that knew no kept wait ran since: the tag says what is due.
             self.end_kept(kept).await;
             return Ok(Progress::Running);
@@ -514,7 +513,7 @@ impl App {
         let (c, kind, here) = (c.clone(), LineDir::Cut, Some(here));
         let mut ticket = Ticket { c, kind, bound: None, waited: false, backend, here, holder, phase: None, lock };
         ticket.at(Phase::Releasing, since);
-        self.beside_add(Work::Move(Box::new(Flight { ticket, stage: Stage::Releasing(off, cutting) })));
+        self.beside_add(Work::Move(Box::new(Flight { ticket, stage })));
         Ok(Progress::Running)
     }
 
