@@ -2423,6 +2423,36 @@
       "test": "factorium::scenarios::queue::a_queued_gate_no_longer_due_leaves_the_queue",
       "hash": "5fb317195f93ee1f",
       "reason": "Asserts an unswapped daemon drops a queued gate from its own in-memory queued set via asking_once when held; the swap test calls daemon_start/adopt_queued from SQLite, which would mask a broken memory.queued insert."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::idle_work_whose_work_dir_cannot_be_made_lets_the_next_checkouts_start",
+      "hash": "13abaacde7548fbd",
+      "reason": "Asserts one checkout's work-dir creation failure raises failing:api while still starting the next checkout's idle work in the same tick; idle.rs tests a single checkout."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landed_worker_s_worktree_slow_to_remove_is_removed_beside_the_ticks_which_go_on",
+      "hash": "db149ce921b13098",
+      "reason": "Asserts a landed worker's worktree (web-1-1) and its branch are removed beside ticks while ticks go on; the other test checks the landing's line work dir and trash cleanup, a distinct path and backend target."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_work_dir_waits_for_the_backend_to_forget_its_path_before_reusing_it",
+      "hash": "ad9cd2ac892224da",
+      "reason": "Asserts an idle work dir waits for an in-flight backend removal before reusing the path even after git worktree prune; the other test only checks nice priority."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::idle_work_runs_in_a_work_dir_named_for_its_checkout_removed_once_it_ends",
+      "hash": "66fcaa15926329e5",
+      "reason": "Asserts idle work's work-dir name, comment, pwd inside the work dir, and removal via the original backend after a mid-job backend switch; terminals.rs checks terminal run CLI flags."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::work_dirs::a_landing_waits_for_its_work_dir_while_ticks_go_on",
+      "hash": "5e424a78ca2fc22b",
+      "reason": "Asserts a landing's background merge waits on the shared made_in removal lock across ticks and completes without another tick once released; stacked.rs checks a queued gate above a held push."
     }
   ],
   "kept_files": [
