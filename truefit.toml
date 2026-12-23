@@ -2120,6 +2120,12 @@ source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:20"
 check = ["test landing_gates_queued_as_the_daemon_drains_wait_for_its_swap_and_start_after_it_in_their_places"]
 
 [[promise]]
+name = "only-a-waitless-cuts-steps-let-landings-into-a-drain"
+says = "Landings go on only while the steps of a cut with no `wait`, maybe remote, hold it."
+source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:20"
+check = ["test a_cut_finishing_after_its_wait_lets_no_landing_into_a_swap_the_daemon_drains_for, a_swap_held_by_a_cut_past_its_bound_still_stacks_landings"]
+
+[[promise]]
 name = "newer-tracker-left-until-nothing-takes-over"
 says = "A tracker a newer version built is left to it: the daemon's ticks fail `newer_version` until it swaps. Once nothing takes over (the link's proof failed, or the daemon went back from it), the daemon rebuilds the tracker as its own version."
 source = "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:21"
