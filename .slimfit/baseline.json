@@ -2715,6 +2715,15 @@
       "function": "App::abandon (closure)",
       "hash": "1f25744cabb2319a",
       "reason": "Refusing abandon when a worker started and ended during git.keep_work protects Worktrees.tla's NoneMadeSince invariant; git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a worker start into that window."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/kept.rs",
+      "start": 506,
+      "end": 507,
+      "function": "App::abandon (closure)",
+      "hash": "172c4505ab357145",
+      "reason": "Refusing Removal::BesideTicks when the worktree became dirty after git.keep_work protects ADR 0021 (a rename would not check cleanliness); git.keep_work runs real git with --no-verify and no Programs hook, so no fast deterministic test through App can race a file edit into the window between commit and dirty()."
     }
   ],
   "kept_mutants": [
