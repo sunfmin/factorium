@@ -6,7 +6,7 @@
 
 use serde_json::json;
 
-use crate::fixture::{LOOK, OPENS, World, bounded, paused};
+use crate::fixture::{OPENS, World, bounded, paused};
 
 /// The rolesmith commands run, oldest first, from the `n`th program run on.
 fn rolesmith_ran(w: &World, n: usize) -> Vec<String> {
@@ -110,6 +110,8 @@ async fn a_failed_global_sync_retries_beside_the_ticks_and_clears_without_anothe
         "no overlapping retry while one is in flight"
     );
     assert!(w.app.restart_held(false), "an in-flight retry holds restart until collected");
+    let what = w.holds_a_swap().await;
+    assert!(what.contains("the global rolesmith sync"), "{what}");
 
     end.send(()).unwrap();
     bounded("retry ending", w.app.held_ended()).await;
@@ -164,13 +166,7 @@ async fn a_global_sync_retry_waits_out_a_swap_drain_and_clears_after_restart() {
     assert!(t.upgrade.is_some(), "upgrade started: {t:?}");
     bounded("upgrade starting", starts).await.unwrap();
     w.links_newer("factorium", OPENS);
-    bounded("swap held", async {
-        while w.finding("daemon:swap-held:0.1.0").await.is_none() {
-            w.tick_alone().await;
-            tokio::time::sleep(LOOK).await;
-        }
-    })
-    .await;
+    w.swap_held("0.1.0").await;
     // Past `swap_hold_max`: draining starts. Then past the 5-minute sync retry interval: still no retry.
     w.advance(2);
     assert_eq!(w.tick_alone().await.restart, None);

@@ -306,6 +306,8 @@ async fn a_listing_feishu_holds_holds_no_tick_and_the_answer_it_lists_is_handled
         bounded("a tick while Feishu holds the listing", w.tick_alone()).await;
     }
     bounded("the listing beside the ticks", starts).await.unwrap();
+    let what = w.holds_a_swap().await;
+    assert!(what.contains("the listing of the owner's chat"), "{what}");
     assert_eq!(listings(&w) - before, 1, "one listing at a time");
     assert_eq!(issue(&w, 1).await["status"], "waiting_for_human", "not handled before it answers");
 

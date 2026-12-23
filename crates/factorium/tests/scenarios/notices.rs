@@ -155,6 +155,8 @@ async fn a_lark_cli_that_does_not_answer_holds_no_tick_and_its_notice_is_sent_on
         started = started.or(t.started);
     }
     assert!(started.is_some(), "a worker starts while Feishu does not answer");
+    let what = w.holds_a_swap().await;
+    assert!(what.contains("the notices to the owner on Feishu"), "{what}");
     assert_eq!(lark_runs(&w).len(), 1, "one sender at a time: {:?}", lark_runs(&w));
 
     end.send(()).unwrap();
