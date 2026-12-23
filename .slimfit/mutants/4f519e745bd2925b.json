@@ -1,0 +1,7 @@
+{
+  "tree": "681b9db972b7988daa40a7013e4c3c7315d0bd4d+d1fba762150c532c",
+  "picker": "agy:fb9da471-ee8b-49db-a49c-f3f44be270ae:default",
+  "author": "agy:8239637e-1b21-5f1e-8bb8-d47b4ef2f3e7:default",
+  "none": "Seven candidates are whole-body Default::default() replacements that fail to build or break asserted outputs, Line::apply -> () breaks all line state transitions, and == -> != in Line::apply leaves s.unlisted uncleared in the new test's happy path.",
+  "added_lines": 49
+}

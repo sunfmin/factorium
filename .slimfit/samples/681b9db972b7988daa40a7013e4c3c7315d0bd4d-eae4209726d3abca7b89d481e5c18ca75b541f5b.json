@@ -1,0 +1,39 @@
+{
+  "tip": "681b9db972b7988daa40a7013e4c3c7315d0bd4d",
+  "from": "eae4209726d3abca7b89d481e5c18ca75b541f5b",
+  "pool": 9,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/domain/src/line.rs:255:9: replace Line::apply with ()",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/domain/src/line.rs:316:53: replace == with != in Line::apply",
+        "outcome": "killed",
+        "at": "63:53"
+      },
+      {
+        "name": "crates/domain/src/mutants.rs:72:5: replace next -> Plan with Default::default()",
+        "outcome": "unviable",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/mutants.rs:220:5: replace missed -> Open with Default::default()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:137:5: replace model -> Model with Default::default()",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/domain/src/mutants.rs:227:5: replace issue -> Open with Default::default()",
+        "outcome": "killed",
+        "at": "2:5"
+      }
+    ]
+  }
+}
