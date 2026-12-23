@@ -697,6 +697,31 @@ async fn a_landing_waits_for_its_work_dir_while_ticks_go_on() {
     assert_eq!(std::fs::read_to_string(dirs[0].0.join("a")).unwrap(), "x");
 }
 
+/// A promotion's work dir is made in the tick. While a removal holds its path, the tick leaves
+/// the promotion for a later one, which makes it: nothing waits, and nothing failed.
+#[tokio::test]
+async fn a_tick_leaves_a_promotion_whose_work_dir_the_backend_still_holds_to_a_later_one() {
+    let w = World::new();
+    w.checkout("web").await;
+    w.kit().await;
+    let dir = w.dir.join("slow");
+    w.land_by_hand("web", "factorium.toml", &format!("[gate]\nfast = \"true\"\nslow = \"{}\"\n", w.holds(&dir)));
+    one_done(&w).await;
+    let kind = factorium::LineDir::Promotion;
+    std::fs::create_dir_all(w.data().line(kind)).unwrap();
+    let removal = std::fs::File::create_new(w.data().made_in(kind, "web")).unwrap();
+    removal.lock_shared().unwrap();
+    w.gated().await;
+    w.until_landed().await;
+    let busy = w.tick_fetched().await;
+    assert!(busy.failed.is_empty() && busy.lines.is_empty(), "{:?} {:?}", busy.failed, busy.lines);
+    assert!(!line_dirs(&w).iter().any(|(p, ..)| p.to_string_lossy().contains("promotion")), "none is made there");
+    drop(removal);
+    w.ticks_to(&dir.join("started")).await;
+    std::fs::write(dir.join("release"), "").unwrap();
+    bounded("the promotion's gate ending", w.app.held_ended()).await;
+}
+
 /// The backend removes whatever is at the path when it gets there. An idle run has
 /// set its work dir aside, and the daemon wants the same path before that removal ends.
 #[tokio::test]
