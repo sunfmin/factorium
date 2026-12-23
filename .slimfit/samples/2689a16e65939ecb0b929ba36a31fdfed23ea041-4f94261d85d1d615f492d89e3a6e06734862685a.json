@@ -1,0 +1,59 @@
+{
+  "tip": "2689a16e65939ecb0b929ba36a31fdfed23ea041",
+  "from": "4f94261d85d1d615f492d89e3a6e06734862685a",
+  "pool": 324,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/heavy.rs:336:9: replace App::heavy -> Answer<Took<Done>> with Answer::from_iter([Took::new(Default::default())])",
+        "outcome": "unviable",
+        "at": "3:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:719:9: replace App::run_held -> Answer<(Answer<Vec<Ran>>, Option<Measured>)> with Answer::from_iter([(Answer::from(vec![]), None)])",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy/steps.rs:48:9: replace StepsRun::session -> Option<u32> with Some(1)",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:719:9: replace App::run_held -> Answer<(Answer<Vec<Ran>>, Option<Measured>)> with Answer::from((Answer::from_iter([vec![Default::default()]]), Some(Default::default())))",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/swap.rs:211:9: replace crate::App::hands_over -> bool with true",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/cut.rs:311:9: replace App::cut_read_back -> Answer<Option<Value>> with Answer::new(Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy.rs:769:9: replace App::ran -> (Answer<Vec<Ran>>, Option<Measured>) with (Answer::new(), Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/moves/release.rs:118:9: replace App::released -> Answer<Option<(i64, Released, Stage)>> with Answer::from(None)",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/heavy/steps.rs:53:9: replace StepsRun::session_now -> Option<u32> with None",
+        "outcome": "killed",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/line/fetch.rs:82:9: replace App::fetch_lines -> Answer<Vec<Fetched>> with Answer::from(vec![])",
+        "outcome": "unviable",
+        "at": "8:9"
+      }
+    ]
+  }
+}
