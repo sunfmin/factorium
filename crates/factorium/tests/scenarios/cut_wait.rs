@@ -195,7 +195,14 @@ async fn a_daemon_swaps_as_its_cut_waits_and_the_new_one_makes_that_one_version(
     // A cut by hand briefly holds the lock across the first tick. The daemon
     // must take its wait back on that tick, before the work dir sweep.
     let lock = std::fs::File::create(w.data().cut_lock("web")).unwrap();
-    lock.try_lock().unwrap();
+    // A real exec drops the old daemon. Here a finishing scan can still hold its App and lock.
+    bounded("the old daemon releasing the cut lock", async {
+        while let Err(e) = lock.try_lock() {
+            assert!(matches!(e, std::fs::TryLockError::WouldBlock), "{e}");
+            tokio::time::sleep(LOOK).await;
+        }
+    })
+    .await;
     tokio::join!(biased; w.tick_alone(), async move {
         tokio::time::sleep(10 * LOOK).await;
         drop(lock);

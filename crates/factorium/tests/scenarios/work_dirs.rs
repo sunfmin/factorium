@@ -470,6 +470,25 @@ async fn a_queued_promotion_takes_the_new_proving_tip_in_its_one_work_dir() {
 }
 
 #[tokio::test]
+async fn a_cut_whose_base_moved_leaves_a_private_commit_in_its_old_work_dir() {
+    let w = World::new();
+    let web = w.checkout("web").await;
+    let base = w.remote_tip("web", "main");
+    // The queued cut still has the same version and pid. Only its comment names the old base.
+    let comment = format!("cut of web v0.1.0 from its base {}. {MARK}{}).", &base[..7], std::process::id());
+    let dir = Backend::new(&*w.host, DEFAULT_BACKEND)
+        .worktree(&web, "cut web v0.1.0", "factorium-line/cut-web", &base, &comment)
+        .unwrap();
+    w.git(&dir, &["switch", "--detach"]).unwrap();
+    w.commit(&dir, "mine", "keep this");
+
+    w.push_by_hand("web", "proving", "next", "new base");
+    w.app.promote("web").await.unwrap();
+    assert_eq!(w.app.cut("web").await.unwrap_err().code, "work_dir_busy");
+    assert_eq!(w.git(&dir, &["show", "HEAD:mine"]).unwrap(), "keep this");
+}
+
+#[tokio::test]
 async fn a_promotion_leaves_another_process_s_work_dir_at_its_own_tip() {
     let w = World::new();
     let web = w.checkout("web").await;

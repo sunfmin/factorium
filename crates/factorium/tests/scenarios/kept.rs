@@ -860,9 +860,30 @@ async fn a_discard_rechecks_work_added_after_the_scan() {
     let episode = |v: serde_json::Value| v["episodes"][key.as_str().unwrap()].clone();
     let found = episode(daemon.watch_next().await.unwrap());
     assert!(found.is_object(), "{found}");
+    // The next scan sees the file from the start. The daemon has no reason to claim the issue again.
+    let claims = w.recorded("IssueClaimed");
+    bounded("the scan seeing the work", daemon.beside_ended()).await;
+    daemon.tick().await.unwrap();
+    bounded("the next pass ending", daemon.beside_ended()).await;
+    assert_eq!(w.recorded("IssueClaimed"), claims);
     w.advance(5);
     w.run().tick().await.unwrap();
     assert_eq!(episode(daemon.watch_next().await.unwrap()), found, "a restart keeps the finding until it scans");
+}
+
+#[tokio::test]
+async fn a_discard_pass_skips_a_tree_the_operator_removed_after_the_scan() {
+    let w = World::new();
+    let old = left_behind(&w, |_| ()).await;
+    let daemon = w.run();
+    daemon.tick().await.unwrap();
+    bounded("the empty tree found", daemon.beside_ended()).await;
+    w.app.discard_orphaned(&old).await.unwrap();
+    assert!(!old.exists());
+    daemon.tick().await.unwrap();
+    bounded("the discard checking again", daemon.beside_ended()).await;
+    let did = daemon.tick().await.unwrap().discarded;
+    assert!(did.is_empty(), "the operator's removal is no failure of the daemon: {did:?}");
 }
 
 #[tokio::test]
