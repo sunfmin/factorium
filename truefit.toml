@@ -1217,7 +1217,7 @@ spec = "models/Worktrees.tla"
 config = "models/Worktrees.cfg"
 limit = 60
 next = "TraceNext"
-commit = "57e68e869011ac0470398c63f25a84f6fd206958"
+commit = "d6c624805ed340a2c69a4397c2e670086d57bdc3"
 covers = [
   { action = "Take", file = "crates/factorium/src/life.rs", function = "App::start_worker (fetch, TakeIssue)" },
   { action = "Take", file = "crates/domain/src/issue.rs", function = "TakeIssue" },
@@ -1247,13 +1247,14 @@ covers = [
   { action = "Release", file = "crates/factorium/src/workdir.rs", function = "App::release_tree" },
   { action = "Over", file = "crates/factorium/src/issues.rs", function = "App::issue_start_over" },
   { action = "Over", file = "crates/factorium/src/kept.rs", function = "App::kept_now" },
-  { action = "Close", file = "crates/factorium/src/issues.rs", function = "App::issue_close, App::claimed_close" },
+  { action = "Close", file = "crates/factorium/src/issues.rs", function = "App::issue_close, App::close_abandoning, App::claimed_close" },
   { action = "Close", file = "crates/factorium/src/kept.rs", function = "App::left" },
   { action = "ShutStep", file = "crates/factorium/src/issues.rs", function = "App::close" },
   # Decide and Undo count every dirty file. Only the tick's choice of orphan
   # ignores regenerated files. It invokes the same Discard, with the same claim.
-  { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_beside, App::discard_empty, holds_nothing, App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in" },
+  { action = "Discard", file = "crates/factorium/src/kept.rs", function = "App::discard_beside, App::discard_empty, holds_nothing, App::discard_orphaned, App::found_orphan, App::discard_found, App::orphaned, App::worked_in, set_aside" },
   { action = "Abandon", file = "crates/factorium/src/kept.rs", function = "App::abandon, App::unworked, App::remove_worktree" },
+  { action = "Abandon", file = "crates/factorium/src/workdir.rs", function = "App::release_tree, App::release_nested" },
   { action = "Abandon", file = "crates/host/src/git.rs", function = "Git::keep_work" },
   { action = "DoctorFinds", file = "crates/factorium/src/kept.rs", function = "App::kept_findings, App::orphaned, App::worked_in" },
   { action = "DoctorFinds", file = "crates/factorium/src/doctor.rs", function = "App::diagnose (kept_findings)" },
