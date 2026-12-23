@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use factorium::host::tmp::Holders;
-use factorium::host::{Clock, Followed, Git, Host, ManualClock, Proc, Programs, Reading, Said, SessionRan};
+use factorium::host::{Clock, Followed, Git, Host, ManualClock, Proc, Programs, Reading, Said, SessionRan, System};
 
 /// A call may re-enter the program. Take the hook and drop the lock before running it.
 type During = Option<Box<dyn FnOnce() + Send>>;
@@ -23,6 +23,10 @@ trait StandIn: Send + Sync {
         panic!("this program has no listeners")
     }
     fn session(&self, _: &[&str], _: Duration, _: &dyn Fn(u32), _: &dyn Fn() -> bool) -> Option<SessionRan> {
+        None
+    }
+    /// What a kept run of it runs, a real process: `sh`'s arguments.
+    fn kept(&self, _: &[&str]) -> Option<Vec<String>> {
         None
     }
 }
@@ -182,6 +186,23 @@ impl Programs for FakeHost {
 
     fn follow(&self, program: &str, args: &[&str]) -> Box<dyn Followed> {
         self.called(program, args).expect("a listener program").follow(args)
+    }
+
+    fn run_kept(
+        &self,
+        program: &str,
+        args: &[&str],
+        kept: &Path,
+        limit: Duration,
+        started: &dyn Fn(u32),
+        stop: &dyn Fn() -> bool,
+    ) -> SessionRan {
+        let Some(sh) = self.programs.lookup(program).and_then(|p| p.kept(args)) else {
+            return self.run_session(program, args, limit, started, stop);
+        };
+        self.called(program, args);
+        let sh: Vec<_> = sh.iter().map(String::as_str).collect();
+        System.run_kept("sh", &sh, kept, limit, started, stop)
     }
 
     fn run_session(

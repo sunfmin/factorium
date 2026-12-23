@@ -322,7 +322,7 @@ impl Ticket {
                 let (job, key) = cut.job(c, bound_at, here);
                 let turn = if self.waited { Turn::Wait } else { Turn::Beside { key: Some(key), yields: false } };
                 match app.heavy(job, turn, settings).await? {
-                    Took::Ran(done) => Ok(app.cut_ran(c, here, cut, &done.rans, settings)),
+                    Took::Ran(done) => Ok(app.cut_ran(c, here, cut, &done.rans, settings, None)),
                     Took::Beside(run) => Ok(Stage::Gating(run, After::Cut(cut))),
                     Took::Waits => Ok(Stage::Queued),
                 }
@@ -334,7 +334,11 @@ impl Ticket {
                     Err(e) => return Ok(Stage::Wait(format!("a move of {} ended while it ran: {e}", c.name))),
                 };
                 match after {
-                    After::Cut(cut) => Ok(app.cut_ran(c, here, cut, &done.rans, settings)),
+                    After::Cut(cut) => {
+                        // The daemon's wait is kept, to outlive a swap; one by hand is not.
+                        let kept = (!self.waited).then_some(self.backend.as_str());
+                        Ok(app.cut_ran(c, here, cut, &done.rans, settings, kept))
+                    }
                     After::Promote(p) => {
                         if let Some(why) = app.spoilt(&here.dir, &done) {
                             return Ok(Stage::Wait(why));
@@ -345,7 +349,7 @@ impl Ticket {
             }
             Stage::Releasing(off, cut) => {
                 let rans = app.off_queue_ran(off).await;
-                Ok(app.cut_ran(c, self.here.as_ref().expect("a cut has a work dir"), cut, &rans, settings))
+                Ok(app.cut_ran(c, self.here.as_ref().expect("a cut has a work dir"), cut, &rans, settings, None))
             }
             Stage::Pushing(p) => Ok(app.promotion_pushed(p).await),
             Stage::Finishing(f) => Ok(Stage::Record(app.cut_finished(f).await)),
@@ -358,6 +362,11 @@ impl Flight {
     /// What it is, as doctor names what holds a swap.
     pub(crate) fn what(&self) -> String {
         format!("the {} of {}", self.ticket.kind.name(), self.ticket.c.name)
+    }
+
+    /// Whether it is a cut in a `wait` that runs on through a swap ([`App::rejoin_releases`]).
+    pub(crate) fn outlives(&self) -> bool {
+        matches!(&self.stage, Stage::Releasing(off, _) if off.outlives())
     }
 
     pub(crate) fn is_cut(&self) -> bool {
@@ -450,14 +459,62 @@ impl App {
             .map_or_else(|| self.runs(checkout, kind), |(mv, _)| lock::held(&lock_of(&self.data(), checkout, mv)))
     }
 
-    pub(crate) async fn stop_flights(&self) {
-        for f in self.beside_take::<Box<Flight>>(|f| matches!(f.stage, Stage::Gating(..) | Stage::Releasing(..))) {
+    pub(crate) async fn stop_flights(&self, pick: impl Fn(&Flight) -> bool) {
+        let runs = |f: &Flight| matches!(f.stage, Stage::Gating(..) | Stage::Releasing(..));
+        for f in self.beside_take::<Box<Flight>>(|f| runs(f) && pick(f)) {
             match f.stage {
                 Stage::Gating(run, _) => self.stop_turn(*run).await,
                 Stage::Releasing(off, _) => self.stop_off_queue(off).await,
                 _ => unreachable!("taken by its stage"),
             }
         }
+    }
+
+    /// Before shutdown, ends each cut's wait, one the binary before left and no tick took over yet
+    /// among them.
+    pub(crate) async fn stop_releases(&self) {
+        self.stop_flights(|_| true).await;
+        for c in self.listed().await.unwrap_or_default() {
+            self.end_kept(&self.data().cut_release(&c.name)).await;
+        }
+    }
+
+    /// Takes over each cut in its `wait` that the binary this process ran before left running, as
+    /// it execed this one: before anything else looks at the checkout's cut, its tag or its work dir.
+    pub(super) async fn rejoin_releases(&self, checkouts: &[Checkout], pass: &mut Flights) -> Answer<()> {
+        for c in checkouts.iter().filter(|c| !self.runs(&c.name, LineDir::Cut)) {
+            let kept = self.data().cut_release(&c.name);
+            if kept.exists() {
+                pass.note(&c.name, LineDir::Cut, self.rejoin_release(c, &kept).await)?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn rejoin_release(&self, c: &Checkout, kept: &Path) -> Answer<Progress> {
+        let holder = format!("the daemon's cut, pid {}", std::process::id());
+        // A cut by hand holds it only until it finds this one's record.
+        let mut tries = 50;
+        let lock = loop {
+            match lock::take(&self.data().cut_lock(&c.name), &holder) {
+                Ok(lock) => break lock,
+                Err(Taken::Held(_)) if tries > 0 => tries -= 1,
+                Err(Taken::Held(by)) => return Ok(Progress::Wait(format!("a cut of {} runs: {by}", c.name))),
+                Err(Taken::Fails(e)) => return Err(crate::Refusal::new("io", e)),
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        };
+        let Some((since, here, backend, stage)) = self.cut_rejoined(c, kept)? else {
+            // A daemon that died left it, or a binary that knew no kept wait ran since: the tag says what is due.
+            self.end_kept(kept).await;
+            return Ok(Progress::Running);
+        };
+        self.work_dir_adopted(LineDir::Cut, &c.name, 0, &here.dir);
+        let (c, kind, here) = (c.clone(), LineDir::Cut, Some(here));
+        let mut ticket = Ticket { c, kind, bound: None, waited: false, backend, here, holder, phase: None, lock };
+        ticket.at(Phase::Releasing, since);
+        self.beside_add(Work::Move(Box::new(Flight { ticket, stage })));
+        Ok(Progress::Running)
     }
 
     /// Poll the snapshot once. A store error leaves all unvisited flights intact.
@@ -557,6 +614,15 @@ impl App {
             && let Some(who) = self.waits_elsewhere(&c.name, LineJob::Cut).await?
         {
             return Ok(Progress::Wait(format!("a cut of {} waits its turn in the heavy queue: {who}", c.name)));
+        }
+        // Its lock went with the exec, its wait did not: that cut is the daemon's still.
+        let kept = self.data().cut_release(&c.name);
+        if mv == Move::Cut && kept.exists() {
+            let daemon = if waited { self.daemon_pid() } else { Some(pid) };
+            match self.kept_by(&kept).filter(|by| Some(*by) == daemon) {
+                Some(by) => return Ok(Progress::Wait(format!("a cut of {} runs: the daemon's cut, pid {by}", c.name))),
+                None => self.end_kept(&kept).await,
+            }
         }
         let (l, look, _) = self.line_look(c, waited, live, settings).await?;
         let git = self.host.git(&c.path);

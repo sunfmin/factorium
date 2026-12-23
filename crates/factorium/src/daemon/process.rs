@@ -144,6 +144,7 @@ impl App {
             return Ok(json!({ "stopped": true, "ticks": ticks, "why": why }));
         }
         self.stop_turns().await;
+        self.stop_releases().await;
         self.until_ended(|w| w.restart() == crate::beside::Restart::Ended).await;
         let _ = std::fs::remove_file(self.data().ticked());
         let _ = std::fs::remove_file(&pid);
@@ -220,7 +221,8 @@ impl App {
     }
 
     /// Runs `binary` in place of this one, between ticks, as the same pid:
-    /// the pid file stays right, and its lock stays held. Answers only if it cannot.
+    /// the pid file stays right, and its lock stays held. A cut's wait runs on, for that binary's
+    /// first tick to take over. Answers only if it cannot.
     async fn exec(&self, binary: &std::path::Path, held: &std::fs::File) {
         let fd = match crate::host::procs::kept_across_exec(held, true) {
             Ok(fd) => fd,

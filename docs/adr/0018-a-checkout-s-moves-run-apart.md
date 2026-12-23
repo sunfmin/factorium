@@ -40,4 +40,5 @@ each push requires the tip it read.
 
 - Landings go on while a promotion's slow gate or a cut's remote wait runs.
 - The daemon still restarts onto a new binary only once no move of any
-  checkout runs beside the ticks.
+  checkout runs beside the ticks, but a cut in its `wait`, which the new one
+  takes over (ADR 0077).

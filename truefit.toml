@@ -2015,10 +2015,9 @@ check = ["test while_a_promotions_slow_gate_runs_a_worker_starts_and_lands_and_t
 
 [[promise]]
 name = "restart-only-once-no-move-runs"
-says = "The daemon still restarts onto a new binary only once no move of any checkout runs beside the ticks."
+says = "The daemon still restarts onto a new binary only once no move of any checkout runs beside the ticks, but a cut in its `wait`, which the new one takes over (ADR 0077)."
 source = "docs/adr/0018-a-checkout-s-moves-run-apart.md:42"
-kept = "daemon.rs swap_due holds the swap while heavy.rs moves_run(), but no scenario asks for a swap while a move runs and sees it held; a test that does is owed"
-kept_until = "2027-01-31"
+check = ["test a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_once_the_running_ones_end, a_swap_held_by_a_cut_past_its_bound_still_stacks_landings, a_daemon_swaps_as_its_cut_waits_and_the_new_one_makes_that_one_version"]
 
 [[promise]]
 name = "every-landing-stacked-urgent-at-movable-bottom"
@@ -2617,7 +2616,13 @@ why_forever = true
 name = "cut-wait-ends-with-the-daemon"
 says = "A daemon that stops ends the wait, as nothing else could: the next tick finds the tag and waits for it the same way, or cuts again."
 source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:26"
-check = ["test a_daemon_that_ends_ends_its_cuts_wait"]
+check = ["test a_daemon_that_ends_ends_its_cuts_wait, a_daemon_stopped_before_its_first_tick_ends_the_wait_the_one_before_left_it"]
+
+[[promise]]
+name = "cut-wait-outlives-a-swap"
+says = "A daemon that swaps to a newer binary (ADR 0030) leaves the wait running, and is not held by it: what the wait prints and how it ends go to files, and the new one, the same pid, takes it over at its first tick, its limit counted from its start. A cut by hand in between is refused."
+source = "docs/adr/0077-a-cut-waits-for-its-release-off-the-heavy-queue.md:28"
+check = ["test a_daemon_swaps_as_its_cut_waits_and_the_new_one_makes_that_one_version, a_cuts_wait_that_ended_as_the_daemon_swapped_is_read_by_the_new_one, a_cuts_wait_across_a_swap_is_ended_by_its_limit, a_daemon_that_cannot_exec_goes_on_with_its_cuts_wait_until_it_is_stopped"]
 
 [[promise]]
 name = "left-version-refused-install-tried-again"

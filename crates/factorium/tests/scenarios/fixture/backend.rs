@@ -460,6 +460,12 @@ impl StandIn for FakeBackend {
         self.read_takes(args)
     }
 
+    fn kept(&self, args: &[&str]) -> Option<Vec<String>> {
+        let refused = self.down.lock().unwrap().is_some() || title_refused(args).is_some();
+        (args.get(..2) == Some(&["terminal", "run"]) && !refused)
+            .then(|| ["-c", RUNS, "sh", flag(args, "--dir"), flag(args, "--command")].map(String::from).to_vec())
+    }
+
     fn session(
         &self,
         args: &[&str],
@@ -506,6 +512,11 @@ impl StandIn for FakeBackend {
         })
     }
 }
+
+/// `terminal run` as a program of its own: the line `$2` in `$1`, and the answer of ADR 0070.
+const RUNS: &str = r#"cd "$1" || exit; out=$(sh -c "$2" 2>&1); c=$?
+out=$(printf %s "$out" | tr -d '\\"' | tr '\n\t' '  ')
+printf '{"exit_code":%s,"timed_out":false,"output":"%s"}' "$c" "$out""#;
 
 /// Rex's refusal of a terminal whose `--title` is longer than it takes; none: it fits.
 fn title_refused(args: &[&str]) -> Option<Said> {

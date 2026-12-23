@@ -183,6 +183,11 @@ impl Scratch {
         }
     }
 
+    /// The one at `dir` of a run that outlived its maker, this one's now; none if another holds it.
+    pub fn taken(dir: PathBuf) -> Option<Scratch> {
+        lock(&dir).map(|_held| Scratch { dir, _held })
+    }
+
     pub fn path(&self) -> &Path {
         &self.dir
     }
