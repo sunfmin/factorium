@@ -2779,6 +2779,14 @@
       "commits_90d": 172,
       "commits_total": 172,
       "reason": "Root module of App: holds mod declarations, model() command/aggregate registrations (ADR 0001 keeps Model beside Engine::new), daemon Memory fields owned by feature modules, and App's core primitives (open, submit/decide, state, rows, settings, checkout, declared_at). Churn is new commands and module folds landing in their one home; no shallow pass-throughs or tests reaching past App."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/factorium/src/swap.rs",
+      "prod_lines": 316,
+      "commits_90d": 34,
+      "commits_total": 34,
+      "reason": "One cohesive module for the daemon binary lifecycle (running binary identity, proof-gated swap and drain, rollback to kept binary, and tap upgrades recently folded in from upgrade.rs). All internal state sits in private Swapping fields behind high-level App methods; splitting upgrade or rollback back out would widen state visibility without hiding complexity."
     }
   ],
   "kept_spans": [
