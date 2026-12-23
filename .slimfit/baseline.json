@@ -2387,6 +2387,30 @@
       "test": "factorium::scenarios_host::stale::a_stale_entry_at_the_head_holds_none_behind_it_up",
       "hash": "e541678299e70c39",
       "reason": "only it has a stale entry that has not asked again stand at the head as a fresh one behind it starts"
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_that_finds_slimfit_missing_for_good_is_unlisted_and_the_promotion_goes_on",
+      "hash": "823d3270453874e1",
+      "reason": "Asserts slimfit missing without an install (1 try) and with a stuck brew lock (11 tries) both record Unlisted and promote; the other test checks a JSON refusal cleared by removing mutants_target."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_mutants_issue_stays_open_when_origins_base_moved_past_its_range_with_no_record_of_it",
+      "hash": "3712b72c2b6a4faa",
+      "reason": "Asserts a mutants issue stays open and its worker live when origin's base moves past its range with no record or only a pre-range record; the other test checks non-blocking ticks during listing."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_of_an_old_tip_cannot_file_for_the_new_one",
+      "hash": "79bafc96eda769ce",
+      "reason": "Asserts an in-flight listing of a stale proving tip cannot file web#2 once a new tip is pushed and a second listing runs instead; the other test checks checkouts without mutants_target."
+    },
+    {
+      "suite": "rust",
+      "test": "factorium::scenarios::mutants::a_listing_that_finds_slimfit_missing_as_brew_installs_it_lists_again_and_files",
+      "hash": "179e28edff089d1b",
+      "reason": "Asserts a listing that finds slimfit missing while a brew formula lock is held retries until slimfit returns, records zero Unlisted events, and files web#2; the other test checks World::tick awaiting a listing."
     }
   ],
   "kept_files": [
