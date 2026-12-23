@@ -173,14 +173,14 @@ impl App {
 }
 
 impl App {
-    /// Why the red of a gate that ran in `dir` as `done` is an install's, not its tree's: its red
+    /// Why the red of a gate or idle work that ran in `dir` as `done` is an install's, not its tree's: its red
     /// step, or a log it names ([`logs`]), says a program is missing that Homebrew linked anew since
     /// it started, or is installing now, whoever ran it: a cut's steps publish its formula, so
     /// another brew may install it before factorium does. It is run again, not recorded.
     pub(crate) fn spoilt(&self, dir: &Path, done: &Done) -> Option<String> {
         let red = done.rans.last().filter(|r| !r.ok && !r.timed_out)?;
         let said = format!("{}\n{}", red.said, logs(dir, &red.said));
-        Some(format!("its gate {}: it runs again", self.host.brew().installed_over(done.started_at?, &said)?))
+        Some(format!("its run {}: it runs again", self.host.brew().installed_over(done.started_at?, &said)?))
     }
 }
 
