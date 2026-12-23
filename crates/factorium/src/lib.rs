@@ -197,6 +197,7 @@ fn model() -> Model {
         .command::<line::HoldLandings>()
         .command::<line::HoldCuts>()
         .command::<line::AwaitMutants>()
+        .command::<line::FileMissed>()
         .command::<line::RecordListing>()
         .command::<line::RecordMerge>()
         .aggregate::<stack::Stacks>()

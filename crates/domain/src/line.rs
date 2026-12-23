@@ -67,7 +67,8 @@ pub struct Line {
     /// The last work asked for that a promotion waits for first, before its slow gate.
     pub awaited: Option<Awaited>,
     /// The range promoted without its mutants because slimfit's listing of it failed, until a
-    /// later listing succeeds or the checkout's slimfit.toml holds no record at the base.
+    /// later listing succeeds, its mutants issue is filed by hand or the checkout's slimfit.toml
+    /// holds no record at the base.
     #[serde(default)]
     pub unlisted: Option<Unlisted>,
     /// An outside tip or merge recorded before pushing, until a promotion is recorded.
@@ -179,7 +180,8 @@ impl Left {
 /// the failed try it retried; its `superseded`: the newer version, another cut's, its install
 /// found installed in its place. `Unlisted`: a promotion's listing of its
 /// mutants failed; `Relisted`: one succeeded, or the checkout holds no
-/// record at the base, so none is missed now. `Merging`: an outside tip or merge recorded
+/// record at the base, so none is missed now; `MissedFiled`: the mutants issue of the range missed
+/// up to `tip` was filed by hand. `Merging`: an outside tip or merge recorded
 /// before pushing. `RedCleared`: a red proving tip already reached by the base. `landed` counts
 /// landings covered by a tip with no landing of its own.
 #[derive(Serialize, Deserialize)]
@@ -238,6 +240,10 @@ pub enum LineEvent {
     },
     Unlisted(Unlisted),
     Relisted,
+    MissedFiled {
+        number: u64,
+        tip: String,
+    },
     Merging {
         tip: String,
     },
@@ -305,6 +311,10 @@ impl Line {
                 s.unlisted = Some(u);
             }
             LineEvent::Relisted => s.unlisted = None,
+            // One missed again since runs past the issue's range: it is still missed.
+            LineEvent::MissedFiled { tip, .. } => {
+                s.unlisted.take_if(|u| u.failed.tip == tip);
+            }
             LineEvent::Merging { tip } => s.merging = Some(tip),
         }
     }
@@ -759,6 +769,18 @@ command!(RecordListing, "line.listing", Lines, Listing, |p| line_id(&p.checkout)
         None if s.unlisted.is_some() => vec![LineEvent::Relisted],
         None => Vec::new(),
     })
+});
+
+/// The mutants issue filed by hand for the range missed up to `tip` (`crate::mutants::missed`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Missed {
+    pub checkout: String,
+    pub number: u64,
+    pub tip: String,
+}
+
+command!(FileMissed, "line.missed", Lines, Missed, |p| line_id(&p.checkout), |s, p, now| {
+    Ok(vec![LineEvent::MissedFiled { number: p.number, tip: p.tip.clone() }])
 });
 
 /// What a cut did: the version, the commit it tagged, or why it failed.

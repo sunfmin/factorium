@@ -35,16 +35,16 @@ use factorium_domain::daemon::{Failed, Step, Steps};
 use factorium_domain::declared::{self, Gating};
 use factorium_domain::heavy::Loads;
 use factorium_domain::line::{self, Lines, Move};
-use factorium_domain::line_id;
 use factorium_domain::settings::Settings;
 use factorium_domain::tracker::WorkerRow;
 use factorium_domain::worker as w;
+use factorium_domain::{line_id, mutants};
 use factorium_host::{Git, Lag, Rolesmith, rolesmith};
 use serde_json::{Value, json};
 
 use crate::beside::Task;
 use crate::gate::Gated;
-use crate::{Answer, App, LineDir, fail};
+use crate::{Answer, App, LineDir, Refusal, fail};
 
 /// Fast-forwards the checkout's local base to `tip`, never further, where
 /// nothing of it is lost; answers what it did, if it moved or failed.
@@ -310,6 +310,23 @@ impl App {
     /// Cuts now, whatever the bound or a failed cut says.
     pub async fn cut(&self, checkout: &str) -> Answer {
         self.manual(checkout, Move::Cut, "cut").await
+    }
+
+    /// Files the mutants issue of the range `checkout` promoted without one, as the finding
+    /// `listing:<checkout>` names it, which ends with it.
+    pub async fn issue_add_mutants(&self, checkout: &str) -> Answer {
+        let c = self.checkout(checkout).await?;
+        let Some(missed) = self.state::<Lines>(line_id(checkout)).await?.unlisted else {
+            return Err(Refusal::new("no_range", format!("{checkout} promoted no range without its mutants")));
+        };
+        let tip = missed.failed.tip.clone();
+        let held = self.host.git(&c.path).shown(&tip, "slimfit.toml").and_then(|t| mutants::held_at(&t));
+        let target = held.ok_or_else(|| {
+            Refusal::new("not_held", format!("{checkout}'s slimfit.toml at {tip} reads no `[check] mutants_target`"))
+        })?;
+        let number = self.open_issue(mutants::missed(checkout, &c.proving, &target, &missed)).await?;
+        self.submit::<line::FileMissed>(line::Missed { checkout: checkout.into(), number, tip }).await?;
+        self.issue_show(checkout, number).await
     }
 }
 
