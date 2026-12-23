@@ -629,7 +629,7 @@ fn a_landing_left_unstacked_while_the_daemon_drains_for_a_swap_names_the_swap_an
     let what = &found.what;
     assert!(what.contains("is not stacked while the daemon drains for its swap to factorium 0.1.347"), "{what}");
     assert!(what.contains("held 16 min by the landing gate of hoist#3"), "{what}");
-    // A cut holds no landing back: one not stacked then is a stall.
+    // The steps of a cut with no `wait` hold no landing back: one not stacked then is a stall.
     let swap = held_swap("the cut of hoist", true);
     let stalls = Stalls { swap: Some(&swap), ..stalls };
     let found = stalls.landing("w", &IssueRef::new("web", 2), 0, None, None).expect("it waited 16 min");

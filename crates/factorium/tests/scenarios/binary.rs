@@ -1290,6 +1290,16 @@ fn alive(pid: &str) -> bool {
     Command::new("kill").args(["-0", "--", pid]).stderr(Stdio::null()).status().unwrap().success()
 }
 
+/// Waits until none of `pids` (a group's as `-<group>`) is alive, each told to end already: one
+/// killed may still be exiting. Fails if one runs 10 s on.
+fn until_gone(pids: &[&str]) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while let Some(pid) = pids.iter().find(|p| alive(p)) {
+        assert!(std::time::Instant::now() < until, "{pid} is alive 10s after its test ended");
+        std::thread::sleep(crate::fixture::LOOK);
+    }
+}
+
 /// `sh -c line` as [`bin`] runs the binary: on its database, environment
 /// and directory, the binary named `$F`.
 fn in_shell(dir: &Dir, line: &str) -> Command {
@@ -1670,7 +1680,7 @@ fn a_test_that_fails_after_starting_a_daemon_leaves_no_process_behind() {
     assert!(failed.is_err());
     let (pid, group) = started.into_inner().unwrap().unwrap();
     assert!(!alive(&pid.to_string()), "the daemon {pid} outlived its test");
-    assert!(!alive(&format!("-{group}")), "a process of its group {group} outlived its test");
+    until_gone(&[&format!("-{group}")]);
 }
 
 /// Where [`a_test_killed_outright_leaves_no_daemon_behind`] starts its test
@@ -1724,11 +1734,7 @@ fn a_test_killed_outright_leaves_no_daemon_behind() {
     assert!(alive(pid), "its daemon {pid} runs before the kill");
     killed.kill().unwrap();
     killed.wait().unwrap();
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while alive(pid) || alive(&format!("-{group}")) {
-        assert!(std::time::Instant::now() < until, "daemon {pid} (group {group}) runs 10s after its test was killed");
-        std::thread::sleep(crate::fixture::LOOK);
-    }
+    until_gone(&[pid, &format!("-{group}")]);
 }
 
 /// A daemon whose data directory is deleted (its test's `Dir` dropped while

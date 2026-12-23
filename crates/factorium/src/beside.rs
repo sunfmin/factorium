@@ -248,10 +248,10 @@ impl App {
         by.into_iter().collect()
     }
 
-    /// Whether a cut holds a restart: its steps or its finish run beside the ticks, not its wait.
-    pub(crate) fn cut_holds(&self) -> bool {
-        let m = self.memory.lock().unwrap();
-        m.beside.iter().any(|w| matches!(w, Work::Move(f) if f.is_cut()) && w.holds_restart(false))
+    /// Whether a cut whose steps may wait on a remote runner holds a restart
+    /// ([`crate::line::Flight::may_wait_remotely`]).
+    pub(crate) fn remote_cut_holds(&self) -> bool {
+        self.beside_any::<Box<crate::line::Flight>>(|f| f.may_wait_remotely())
     }
 
     /// Whether a line moves beside the ticks: its steps, a cut's finish, a move's push, or a promotion's mutants

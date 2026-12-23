@@ -389,8 +389,9 @@ impl Flight {
         matches!(&self.stage, Stage::Releasing(off, _) if off.outlives())
     }
 
-    pub(crate) fn is_cut(&self) -> bool {
-        matches!(self.ticket.kind, LineDir::Cut)
+    /// Whether it is a cut in its steps that declares no `wait`: they may wait on a remote runner.
+    pub(crate) fn may_wait_remotely(&self) -> bool {
+        matches!(&self.stage, Stage::Gating(_, After::Cut(cutting)) if cutting.cut.wait.is_none())
     }
 
     /// Suspends only at a real task. Failed records stay attached to the same lock.

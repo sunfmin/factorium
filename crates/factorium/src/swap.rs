@@ -64,7 +64,7 @@ pub(crate) struct Swapping {
     held: Option<(PathBuf, i64)>,
     /// Whether that swap was held past `swap_hold_max`: no new work a restart waits for starts.
     draining: bool,
-    /// Draining with no cut holding the swap ([`HeldSwap::holds_landings`]): no landing is stacked.
+    /// Draining, landings held too ([`HeldSwap::holds_landings`]): none is stacked.
     holds_landings: bool,
 }
 
@@ -146,7 +146,7 @@ impl crate::App {
         if unproven {
             by.push("the proof of the version linked since".into());
         }
-        let cut = self.cut_holds();
+        let cut = self.remote_cut_holds();
         let to = link.as_ref().and_then(|l| l.canonicalize().ok());
         let now = self.now();
         let held = {

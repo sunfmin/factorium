@@ -645,7 +645,7 @@ async fn a_swap_held_by_line_moves_past_its_bound_starts_no_new_move_and_swaps_o
     assert!(!g.join("started").exists(), "no landing started meanwhile");
 }
 
-/// A swap held past `swap_hold_max` by a cut (on 2026-12-14, cuts waited on GitHub's macOS
+/// A swap held past `swap_hold_max` by the steps of a cut with no `wait` (on 2026-12-14, cuts waited on GitHub's macOS
 /// runners for 20 min and more) does not hold the landings: they stack and land on, as the swap
 /// cannot come before the cut ends anyway. Once the cut ended, the daemon swaps.
 #[tokio::test]
@@ -884,6 +884,81 @@ async fn landing_gates_queued_as_the_daemon_drains_wait_for_its_swap_and_start_a
         let kept = w.data().cache(factorium::LineDir::Landing, "web", slot).join("target").join(built);
         assert!(kept.is_file(), "{built}'s build is back in its slot: {}", kept.display());
     }
+}
+
+/// A cut's finish holds a draining daemon's swap for seconds, whether its `wait` passed or failed.
+/// On 2026-12-24 each such finish let queued landing gates start, which held the swap up to half an
+/// hour more. No queued gate starts for it, and no landing is stacked: the daemon swaps once the
+/// gate running ended, and the queued one starts after, in its place.
+#[test]
+fn a_cut_finishing_after_its_wait_lets_no_landing_into_a_swap_the_daemon_drains_for() {
+    crate::fixture::each([("true", "CutMade"), ("false", "CutFailed")], async |(ends, recorded)| {
+        let w = World::new();
+        let link = w.running_as(&w.app, "factorium");
+        w.app.settings_set(Some("swap_hold_max"), Some(60)).await.unwrap();
+        let (release, gate, ran) = (w.dir.join("release-run"), w.dir.join("gate"), w.dir.join("ran"));
+        let fast =
+            format!("if test -e c; then echo x >> {}; elif test -e b; then {}; fi", ran.display(), w.holds(&gate));
+        let cut = format!("[cut]\nsteps = [\"true\"]\nwait = \"({{long}}); {ends}\"\n");
+        declares(&w, &release, &format!("[gate]\nfast = \"{fast}\"\nslow = \"true\"\n\n{cut}")).await;
+        lands_alone(&w).await;
+        w.ticks_to(&release.join("started")).await;
+        done_while_it_runs(&w, 2, &["b"]).await;
+        w.tick_stacked().await;
+        until_file(&gate.join("started")).await;
+        // No room beside #2's gate: #3's queues.
+        w.host.reading.lock().unwrap().cpu_busy = 99;
+        done_while_it_runs(&w, 3, &["c"]).await;
+        w.tick_stacked().await;
+        let queued = gates_waiting(&w).await;
+        assert_eq!(queued.len(), 1, "#3 is stacked, its gate waits");
+        w.links_newer("factorium", crate::fixture::OPENS);
+        w.swap_held("0.1.0").await;
+        w.advance(2);
+        assert_eq!(w.tick_alone().await.restart, None, "#2's gate runs: the swap waits");
+
+        // Room again, and #4 to stack, as the cut finishes.
+        w.host.reading.lock().unwrap().cpu_busy = 10;
+        done_while_it_runs(&w, 4, &["d"]).await;
+        std::fs::write(release.join("release"), "").unwrap();
+        crate::fixture::bounded("the cut's record", async {
+            while w.recorded(recorded) == 0 {
+                assert_eq!(w.tick_alone().await.restart, None, "#2's gate runs on");
+                tokio::time::sleep(LOOK).await;
+            }
+        })
+        .await;
+        w.tick_stacked().await;
+        assert_eq!(gates_waiting(&w).await, queued, "#3's gate waits on");
+        let doctor = w.doctor().await;
+        assert_eq!(stack_of(&doctor, "web#4"), &Value::Null, "#4 is not stacked: {doctor}");
+
+        std::fs::write(gate.join("release"), "").unwrap();
+        let swapped = crate::fixture::bounded("once #2's gate ended, the daemon swaps", async {
+            loop {
+                crate::fixture::bounded("what runs ends", w.app.held_ended()).await;
+                if let Some(restart) = w.tick_alone().await.restart {
+                    return restart;
+                }
+            }
+        })
+        .await;
+        assert_eq!(swapped, link.to_string_lossy(), "to the binary Homebrew links");
+        assert!(!ran.exists(), "no other gate started before the swap");
+
+        let new = w.run();
+        new.daemon_start().await.unwrap();
+        assert_eq!(gates_waiting(&w).await, queued, "#3's in its place");
+        let mut landed = Vec::new();
+        crate::fixture::bounded("both land under the new daemon", async {
+            while landed.len() < 2 {
+                landed.extend(new.tick().await.unwrap().landed);
+                crate::fixture::bounded("what runs ends", new.held_ended()).await;
+            }
+        })
+        .await;
+        assert_eq!(landed.iter().map(|l| &l["landed"]).collect::<Vec<_>>(), ["web#3", "web#4"]);
+    });
 }
 
 /// A daemon that starts as the bottom landing's gate ran, its process gone with the one before,

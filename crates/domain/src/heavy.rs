@@ -1456,7 +1456,8 @@ command!(NoteDown, "heavy.down", Heavy, Downs, |_p| queue_id(), |s, p, _now| {
     crate::only(s.down != p.down, HeavyEvent::HeavyDown(p.clone()))
 });
 
-// The version whose swap landings' gates wait for, or `None`: the daemon drains for none, or a cut holds it.
+// The version whose swap landings' gates wait for, or `None`: the daemon drains for none, or
+// landings go on meanwhile (`HeldSwap::holds_landings`).
 command!(NoteSwapDrain, "heavy.swap", Heavy, Option<String>, |_p| queue_id(), |s, p, _now| {
     crate::only(s.swap != *p, HeavyEvent::HeavySwap(p.clone()))
 });

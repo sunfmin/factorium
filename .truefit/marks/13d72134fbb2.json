@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A binary that cannot read the store fails every tick; a newer one may write an event an older cannot.",
+  "source": "docs/adr/0030-the-daemon-runs-only-a-binary-proven-on-this-host.md:8",
+  "why": "background: why a binary is proven first, not a promise"
+}
