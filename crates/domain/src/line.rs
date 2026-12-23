@@ -52,6 +52,10 @@ pub struct Line {
     pub cut: Option<Made>,
     /// The cut that failed, until a cut succeeds or a newer commit is promoted.
     pub cut_failed: Option<CutFailure>,
+    /// The cuts in a row whose release host had no room, the last of them `cut_failed` until a
+    /// newer commit is promoted; none once one ends any other way.
+    #[serde(default)]
+    pub no_room: Option<NoRoom>,
     /// The version left to the host that tagged it, until a cut is made or fails here, or a
     /// promotion moves the base.
     #[serde(default)]
@@ -142,11 +146,31 @@ pub struct CutFailure {
     pub earlier: Option<String>,
 }
 
-impl CutFailure {
-    /// When it tries once more, `wait` (not 0) after a step failed, if it is no retry already:
-    /// due then however busy, and no finding until that fails too.
-    pub fn retry_at(&self, wait: i64) -> Option<i64> {
-        self.retry_from.filter(|_| self.earlier.is_none() && wait > 0).map(|at| at + wait)
+/// The exit code by which a cut's step or `wait` says its release host had no room for it
+/// (EX_TEMPFAIL of sysexits.h).
+pub const NO_ROOM: i32 = 75;
+
+/// How long after each try that found no room the next one starts, ms: the last again for every
+/// one after.
+const ROOM_WAITS: [i64; 3] = [15 * 60_000, 30 * 60_000, 60 * 60_000];
+
+/// Cuts in a row whose release host had no room: when the first of them ended (ms), and how many.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoRoom {
+    pub since: i64,
+    pub tries: usize,
+}
+
+impl NoRoom {
+    /// What it came to, in words.
+    pub fn said(&self) -> String {
+        let NoRoom { since, tries } = self;
+        let (s, since) = (if *tries == 1 { "try" } else { "tries" }, crate::when::utc(*since));
+        format!("its release host had no room for it in {tries} {s} since {since}")
+    }
+
+    fn wait(&self) -> i64 {
+        ROOM_WAITS[self.tries.clamp(1, ROOM_WAITS.len()) - 1]
     }
 }
 
@@ -218,6 +242,9 @@ pub enum LineEvent {
         why: String,
         commit: Option<String>,
         retry_from: Option<i64>,
+        /// Its release host had no room for it.
+        #[serde(default)]
+        no_room: bool,
     },
     CutLeft {
         version: String,
@@ -287,21 +314,28 @@ impl Line {
                 let n = base.and_then(|b| s.uncut.iter().position(|l| l.commit == b));
                 s.uncut.drain(..n.map_or(s.uncut.len(), |i| i + 1));
                 s.moved = s.moved.max(at);
-                (s.cut, s.cut_failed, s.left) = (Some(Made { version, commit }), None, None);
+                (s.cut, s.cut_failed, s.no_room, s.left) = (Some(Made { version, commit }), None, None, None);
             }
-            LineEvent::CutFailed { version, why, commit, retry_from } => {
-                let earlier = commit.as_deref().and_then(|c| s.retrying(c)).map(|f| f.why.clone());
+            LineEvent::CutFailed { version, why, commit, retry_from, no_room } => {
+                // A try that found no room is not the one retry a failure has: what failed before it still is.
+                let earlier = commit.as_deref().and_then(|c| s.retrying(c));
+                let earlier =
+                    earlier.and_then(|f| if s.no_room.is_some() { f.earlier.clone() } else { Some(f.why.clone()) });
+                let before = s.no_room.take();
+                s.no_room = retry_from
+                    .filter(|_| no_room)
+                    .map(|at| before.map_or(NoRoom { since: at, tries: 1 }, |n| NoRoom { tries: n.tries + 1, ..n }));
                 s.cut_failed = Some(CutFailure { version, why, commit, retry_from, earlier });
                 s.left = None;
             }
             LineEvent::CutLeft { version, commit, why, at } => {
                 let since = s.left.as_ref().filter(|l| l.version == version).map_or(at, |l| l.since);
-                (s.left, s.cut_failed) = (Some(Left { version, commit, why, since }), None);
+                (s.left, s.cut_failed, s.no_room) = (Some(Left { version, commit, why, since }), None, None);
             }
             LineEvent::LandingsHeld { why } => s.held = Some(why),
             LineEvent::LandingsReleased => s.held = None,
             LineEvent::CutsHeld(h) => s.cuts_held = Some(h),
-            LineEvent::CutsReleased => (s.cuts_held, s.cut_failed) = (None, None),
+            LineEvent::CutsReleased => (s.cuts_held, s.cut_failed, s.no_room) = (None, None, None),
             LineEvent::Awaited { number, at, range } => s.awaited = Some(Awaited { number, at, range }),
             LineEvent::Unlisted(mut u) => {
                 // Missed again: the range runs from the first one's base.
@@ -409,12 +443,14 @@ pub enum NotDue {
     NothingToCut,
     /// Its cuts are held for an issue that waits for a person.
     Held(CutsHeld),
-    /// Cutting this version failed, and why; it tries once more at `retry_at` (ms), if
+    /// Cutting this version failed, and why; it tries again at `retry_at` (ms), if
     /// it does, else a cut by hand, or the next promotion of a newer commit, tries again.
+    /// `no_room`: its release host had none.
     CutFailed {
         version: String,
         why: String,
         retry_at: Option<i64>,
+        no_room: Option<NoRoom>,
     },
     /// Not idle or not all promoted, and the oldest promotion waits within
     /// the cut bound less the lead.
@@ -445,7 +481,8 @@ pub struct Bounds {
     /// checkout is: the longest a running heavy command may hold the slot its
     /// gate or cut waits for, so it runs within the bound.
     pub lead: i64,
-    /// How long after a cut failed in a step it tries once more; 0: never.
+    /// How long after a cut failed in a step it tries once more; 0: never. Not where its release
+    /// host had no room ([`NoRoom`]).
     pub cut_retry: i64,
 }
 
@@ -481,6 +518,19 @@ impl Line {
         self.cut_failed.as_ref().filter(|f| f.commit.as_deref() == Some(commit))
     }
 
+    /// When the failed cut is tried again, however busy the checkout is: where its release host
+    /// had no room, always, longer after each try; else once, `cut_retry` (not 0) after a step
+    /// failed. None: by hand, or by the next promotion of a newer commit.
+    pub fn cut_retry_at(&self, cut_retry: i64) -> Option<i64> {
+        let f = self.cut_failed.as_ref()?;
+        let wait = match &self.no_room {
+            Some(n) => n.wait(),
+            None if f.earlier.is_none() && cut_retry > 0 => cut_retry,
+            None => return None,
+        };
+        f.retry_from.map(|at| at + wait)
+    }
+
     /// Whether the landing numbered `number` is in no cut yet.
     pub fn awaits_cut(&self, number: u64) -> bool {
         self.unpromoted.iter().chain(&self.uncut).any(|l| l.number == number)
@@ -494,7 +544,7 @@ impl Line {
             return Some(NoCut::Held(held.clone()));
         }
         let red = self.red.as_ref().map(|(tip, _)| format!("its slow gate is red on proving tip {tip}"));
-        let failed = self.cut_failed.as_ref().filter(|f| f.retry_at(cut_retry).is_none());
+        let failed = self.cut_failed.as_ref().filter(|_| self.cut_retry_at(cut_retry).is_none());
         red.or_else(|| failed.map(|f| format!("cutting {} failed", f.version))).map(NoCut::Stopped)
     }
 
@@ -559,9 +609,10 @@ impl Line {
             return Err(NotDue::Held(h.clone()));
         }
         if let Some(f) = self.cut_failed.as_ref().filter(|_| !look.by_hand) {
-            let retry_at = f.retry_at(look.bounds.cut_retry);
+            let retry_at = self.cut_retry_at(look.bounds.cut_retry);
             if retry_at.is_none_or(|at| look.now < at) {
-                return Err(NotDue::CutFailed { version: f.version.clone(), why: f.why.clone(), retry_at });
+                let (version, why) = (f.version.clone(), f.why.clone());
+                return Err(NotDue::CutFailed { version, why, retry_at, no_room: self.no_room });
             }
             return Ok(Due::Cut);
         }
@@ -636,8 +687,9 @@ pub fn why(not: NotDue) -> String {
         NotDue::Red { tip, why } => format!("the slow gate is red on the proving tip {tip}: {why}"),
         NotDue::NothingToCut => "nothing promoted since the last cut".into(),
         NotDue::Held(h) => format!("{}; `factorium cut` cuts by hand", h.said()),
-        NotDue::CutFailed { version, why, retry_at: None } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
-        NotDue::CutFailed { version, why, retry_at: Some(at) } => format!("cutting {version} failed in a step; it tries once more at {}: {why}", crate::when::utc(at)),
+        NotDue::CutFailed { version, why, retry_at: None, .. } => format!("cutting {version} failed; a cut by hand, or the next promotion of a newer commit, tries again: {why}"),
+        NotDue::CutFailed { version, why, retry_at: Some(at), no_room: Some(n) } => format!("cutting {version}: {}; it tries again at {}: {why}", n.said(), crate::when::utc(at)),
+        NotDue::CutFailed { version, why, retry_at: Some(at), no_room: None } => format!("cutting {version} failed in a step; it tries once more at {}: {why}", crate::when::utc(at)),
         NotDue::Unsettled => {
             "the checkout is busy or unpromoted, or its last promotion was by hand and leaves its cut to one by hand, and its oldest promotion waits within the cut bound less the hold bound"
                 .into()
@@ -796,6 +848,9 @@ pub struct Cut {
     /// It failed in a step, before its tag: trying it again may hold.
     #[serde(default)]
     pub in_step: bool,
+    /// That step said its release host had no room ([`NO_ROOM`]).
+    #[serde(default)]
+    pub no_room: bool,
     /// Made, and its install found this newer version, another cut's, installed in its place.
     #[serde(default)]
     pub superseded: Option<String>,
@@ -811,6 +866,7 @@ command!(RecordCut, "line.cut", Lines, Cut, |p| line_id(&p.checkout), |s, p, now
             why: why.clone(),
             commit: Some(p.commit.clone()),
             retry_from: p.in_step.then_some(now.0),
+            no_room: p.no_room,
         },
         None => LineEvent::CutMade {
             version: p.version.clone(),

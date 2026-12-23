@@ -83,9 +83,25 @@ fn failures(c: &Checkout, git: &Git, line: &Line, work: &Idle, (s, now): (&Setti
         ));
     }
     // Held for an issue a person moves, it is doctor's `cuts_held`, not a round of the watch's.
-    if let Some(c @ line::CutFailure { version, why, .. }) = &line.cut_failed
-        && c.retry_at(s.ms(Time::CutRetry)).is_none()
-        && line.cuts_held.is_none()
+    let failed = line.cut_failed.as_ref().filter(|_| line.cuts_held.is_none());
+    if let (Some(line::CutFailure { version, why, .. }), Some(n)) = (failed, &line.no_room) {
+        // Tried again until it is made: the repo has nothing to mend, unless it lasts.
+        let bound = s.ms(Time::CutRoomBound);
+        if now - n.since > bound {
+            f.push(Found::new(
+                format!("cut:{checkout}:{version}"),
+                format!(
+                    "{checkout}: cutting {version}: {}, past the bound of {} min: {why}",
+                    n.said(),
+                    when::minutes(bound)
+                ),
+                "read what its last try says of the release host, and whether other checkouts' cuts get room there; it \
+                 is tried every hour on, and this clears once it is made. If the host will have none, an issue moves \
+                 the release elsewhere",
+            ));
+        }
+    } else if let Some(c @ line::CutFailure { version, why, .. }) = failed
+        && line.cut_retry_at(s.ms(Time::CutRetry)).is_none()
     {
         let first = c.earlier.as_ref().map_or(String::new(), |e| format!(" twice: first: {e}; then"));
         f.push(Found::new(
@@ -130,8 +146,8 @@ impl App {
         let stalls = Stalls { queue, settings: s, now, swap: held.as_ref() };
         let mut moves = Vec::new();
         let mut lines = BTreeMap::new();
-        let (mut idle, mut promoted, mut holds, mut mutants, mut moving, mut cuts_held) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut idle, mut promoted, mut holds, mut mutants, mut moving, mut cuts_held, mut cuts_waiting) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for c in checkouts {
             let checkout = &c.name;
             let line = self.state::<Lines>(line_id(checkout)).await?;
@@ -168,6 +184,13 @@ impl App {
                     let utc = when::utc(h.since);
                     cuts_held
                         .push(json!({ "checkout": checkout, "on": h.on, "why": h.why, "since": h.since, "utc": utc }));
+                }
+                if let (Some(cut), Some(n), None) = (&line.cut_failed, &line.no_room, &line.cuts_held) {
+                    let next = line.cut_retry_at(s.ms(Time::CutRetry));
+                    cuts_waiting.push(json!({
+                        "checkout": checkout, "version": cut.version, "why": cut.why, "tries": n.tries,
+                        "since": n.since, "utc": when::utc(n.since), "next": next, "next_utc": next.map(when::utc),
+                    }));
                 }
                 if line.promoted.is_some() {
                     promoted.push(json!({ "checkout": checkout, "tip": line.promoted, "gated": line.gated }));
@@ -220,6 +243,7 @@ impl App {
             v["promoted"] = Value::Array(promoted);
             v["holds"] = json!(holds);
             v["cuts_held"] = Value::Array(cuts_held);
+            v["cuts_waiting"] = Value::Array(cuts_waiting);
             v["mutants"] = Value::Array(mutants);
             v["moving"] = Value::Array(moving);
             v["landing"] = Value::Array(landing);
