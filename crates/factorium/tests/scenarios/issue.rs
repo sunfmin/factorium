@@ -67,3 +67,16 @@ fn an_issue_reference_reads_checkout_hash_number_and_refuses_anything_else() {
     }
     assert!(serde_json::from_value::<IssueRef>(serde_json::json!("web#0")).is_err(), "never issue 0");
 }
+
+/// `factorium issue add-mutants` files only for a range promoted without its mutants
+/// (mutants.rs holds what it files then).
+#[tokio::test]
+async fn issue_add_mutants_of_a_checkout_that_missed_none_files_none() {
+    let w = crate::fixture::World::new();
+    w.checkout("web").await;
+    let line = ["factorium", "issue", "add-mutants", "web"];
+    let cli = <crate::cli::Cli as clap::Parser>::try_parse_from(line).unwrap();
+    let said = Box::pin(cli.command.answer(&w.app, &factorium::Caller::Owner)).await;
+    crate::fixture::refused(said, "no_range");
+    assert!(w.app.issue_show("web", 1).await.is_err());
+}

@@ -94,7 +94,7 @@ pub fn next(look: Look<'_>) -> Plan {
         && !by_hand
     {
         let from = listing["landing"]["from"].as_str().unwrap_or(&target).to_string();
-        let issue = issue(checkout, proving, &target, &from, tip);
+        let issue = issue(checkout, proving, &target, (&from, tip), AWAITED);
         plan.action = Next::File { issue: Box::new(issue), from };
     } else {
         plan.remember = Some((base.into(), tip.into()));
@@ -171,8 +171,9 @@ pub fn unlisted(checkout: &str, u: &Unlisted) -> Found {
             short(tip)
         ),
         format!(
-            "{}; the next promotion of {checkout} lists again, and this goes once a listing succeeds. No listing \
-             covers {}..{} again: to have its mutants picked, file an issue for that range by hand",
+            "{}; then, as no later listing covers {}..{} again, `factorium issue add-mutants {checkout}` files the \
+             issue that picks its mutants, and this goes. It goes too once a later promotion of {checkout} lists its \
+             own range, that one's mutants left unpicked",
             fix.as_deref().unwrap_or("make the command slimfit ran work on this host, under the daemon's PATH"),
             short(from),
             short(tip)
@@ -205,18 +206,31 @@ pub fn waits(filed: &Awaited, startable: bool, now: i64, bound: i64) -> Option<i
 /// unpicked, in the run of its picks (`slimfit help sample`).
 pub const SAMPLE: usize = 5;
 
+/// What a promotion's own mutants issue says of the promotion's wait for it.
+const AWAITED: &str = "The promotion waits for this issue's landing at most `mutants_bound` from its filing; past it, \
+                       it goes on, and this issue stays open, for the same range.";
+
+/// What the mutants issue of a range promoted without its mutants says in its place.
+const MISSED: &str = "That promotion is done: slimfit's listing of the range failed, so it went on without this \
+                      issue, which was filed since. Nothing waits for it.";
+
+/// The mutants issue of `checkout`'s range `u`, promoted without one: a promotion's own, but that
+/// nothing waits for it.
+pub fn missed(checkout: &str, proving: &str, target: &str, u: &Unlisted) -> Open {
+    issue(checkout, proving, target, (&u.failed.from, &u.failed.tip), MISSED)
+}
+
 /// The mutants issue of the promotion of `proving` at `tip`, owing the
-/// record of the range `from..tip` against `target`: its title, body and
-/// task.
-fn issue(checkout: &str, proving: &str, target: &str, from: &str, tip: &str) -> Open {
+/// record of the range `from..tip` against `target`: its title, body, which
+/// says what `waits` for it, and task.
+fn issue(checkout: &str, proving: &str, target: &str, (from, tip): (&str, &str), waits: &str) -> Open {
     let short = |sha: &str| sha.get(..10).unwrap_or(sha).to_string();
     let title = format!("Mutants of {}..{}", short(from), short(tip));
     let body = format!(
         "The promotion of `{proving}` at `{tip}` owes the record of the mutants of everything landed since its \
          base: the range `{from}..{tip}` (`git log {from}..{tip}`). This checkout holds that record at its base \
          (`slimfit.toml`: `[check] mutants_target = \"{target}\"`; `slimfit help mutants-scope`, \"Held at the base \
-         branch\"), so no landing in it carried one. The promotion waits for this issue's landing at most \
-         `mutants_bound` from its filing; past it, it goes on, and this issue stays open, for the same range.\n\n\
+         branch\"), so no landing in it carried one. {waits}\n\n\
          Your worktree holds the range; what landed after it is in your listing too. Every command takes the range \
          by its base, `--target {from}`:\n\n\
          1. `factorium worker pick-mutants --target {from}`: a second agent picks over the range's diff and \

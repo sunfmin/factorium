@@ -40,8 +40,10 @@ Each worker picked and ran its change's mutants before `done`: 21 of 86,
   listing) holds the promotion back no more than a survivor would: it goes
   on, once, and the tip is not listed again while its slow gate waits its
   turn. The range it went on past, and what slimfit said, is kept on the
-  checkout's line: a doctor finding until a later listing succeeds or
-  `slimfit.toml` no longer sets `mutants_target` (no gate would show it).
+  checkout's line: a doctor finding until its issue is filed, a later
+  listing succeeds or `slimfit.toml` no longer sets `mutants_target` (no
+  gate would show it). `issue add-mutants` files it, the promotion's own,
+  but nothing waits for it.
 - A listing that found a program missing as Homebrew installed it is
   listed again, at most ten times a tip.
 - `doctor`'s `mutants` names each promotion waiting so, its issue and when
@@ -49,7 +51,6 @@ Each worker picked and ran its change's mutants before `done`: 21 of 86,
 
 ## Consequences
 
-- The fast gate's `slimfit check` no longer holds a landing's record.
-- One picker sees the whole range and spreads picks over it.
-- A range that removes tests makes slimfit measure the base tree once
+- One picker sees the whole range.
+- A range removing tests makes slimfit measure the base tree once
   while listing.

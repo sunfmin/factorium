@@ -444,6 +444,51 @@ async fn a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_lis
     assert!(unlisted(&w.app).await.is_empty());
 }
 
+/// `web`'s range `main..tip` (answered) promoted without its mutants.
+async fn missed(w: &World) -> (String, String) {
+    let main = held(w).await;
+    w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), REFUSED.into());
+    let t = w.tick().await;
+    assert!(t.lines.iter().any(|l| l["promoted"] == "web"), "{:?}", t.lines);
+    (main, w.remote_tip("web", "main"))
+}
+
+/// The command the finding's fix names files the range's issue, a promotion's own but that nothing
+/// waits for it: the finding is gone, the watch gets no round of it, and a second run files none.
+#[tokio::test]
+async fn the_command_a_missed_ranges_finding_names_files_its_issue_and_ends_the_finding() {
+    let w = World::new();
+    let (main, tip) = missed(&w).await;
+    w.advance(5);
+    w.tick().await;
+    assert!(w.app.watch_next().await.unwrap()["episodes"]["listing:web"].is_object(), "the watch hears of it");
+    let found = unlisted(&w.app).await;
+    let fix = found[0]["fix"].as_str().unwrap();
+    // As the command line runs it: issue.rs, `issue_add_mutants_of_a_checkout_that_missed_none_files_none`.
+    assert!(fix.contains("`factorium issue add-mutants web`"), "{fix}");
+    let issue = w.app.issue_add_mutants("web").await.unwrap();
+    assert_eq!((&issue["number"], &issue["tasks"][0]["kind"]), (&json!(2), &json!("promotion-mutants")), "{issue}");
+    assert_eq!(issue["title"], format!("Mutants of {}..{}", &main[..10], &tip[..10]));
+    let body = issue["body"].as_str().unwrap();
+    assert!(body.contains(&format!("{main}..{tip}")) && body.contains("Nothing waits for it."), "{body}");
+    assert!(!body.contains("mutants_bound"), "no promotion waits for it: {body}");
+
+    w.advance(5);
+    w.tick().await;
+    assert!(unlisted(&w.app).await.is_empty());
+    assert!(w.app.watch_next().await.unwrap()["episodes"]["listing:web"].is_null(), "no round is due of it");
+    crate::fixture::refused(w.app.issue_add_mutants("web").await, "no_range");
+    assert!(w.app.issue_show("web", 3).await.is_err(), "one issue for the range");
+
+    // The same steps as a promotion's own.
+    let own = World::new();
+    let from = held(&own).await;
+    own.tick().await;
+    let promotions = shown(&own, 2).await["body"].as_str().unwrap().replace(&from, &main);
+    let steps = |body: &str| body.split_once("\n\n").unwrap().1.to_string();
+    assert_eq!(steps(body), steps(&promotions));
+}
+
 /// Once the checkout's slimfit.toml no longer holds the record at the base, its promotion clears
 /// the finding of a listing that failed.
 #[tokio::test]

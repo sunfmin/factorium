@@ -1957,8 +1957,14 @@ check = ["test past_mutants_bound_or_with_no_worker_to_start_it_the_promotion_go
 [[promise]]
 name = "a-listing-an-install-spoilt-is-listed-again"
 says = "A listing that found a program missing as Homebrew installed it is listed again, at most ten times a tip."
-source = "docs/adr/0006-mutants-are-owed-at-promotion.md:45"
+source = "docs/adr/0006-mutants-are-owed-at-promotion.md:47"
 check = ["test a_listing_that_finds_slimfit_missing_as_brew_installs_it_lists_again_and_files", "test a_listing_that_finds_slimfit_missing_for_good_is_unlisted_and_the_promotion_goes_on"]
+
+[[promise]]
+name = "a-missed-ranges-finding-ends-once-its-issue-is-filed"
+says = "a doctor finding until its issue is filed, a later listing succeeds or `slimfit.toml` no longer sets `mutants_target`"
+source = "docs/adr/0006-mutants-are-owed-at-promotion.md:43"
+check = ["test the_command_a_missed_ranges_finding_names_files_its_issue_and_ends_the_finding", "test a_listing_slimfit_refuses_promotes_once_and_doctor_names_it_until_a_listing_succeeds", "test a_failed_listing_is_no_finding_once_slimfit_holds_no_record_at_the_base"]
 
 [[promise]]
 name = "halt-holds-no-line-move"
