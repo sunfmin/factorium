@@ -351,12 +351,13 @@ impl App {
         steps.begin("idle work's start", self.awake());
         // Idle work, once the lines and the workers have what they need.
         t.idle.extend(self.idle_start(&checkouts, &load, &settings, &live, &mut t.failed).await?);
+        steps.begin("reclaiming build caches", self.awake());
         if load.reading().disk_short(&settings) {
-            self.reclaim();
+            t.work_dirs = self.reclaim();
         }
         steps.begin("sweeping work dirs", self.awake());
         // After every job this tick asked for asked: what none asked for is left over.
-        t.work_dirs = self.sweep_work_dirs(&checkouts, settings.backend()).await;
+        t.work_dirs.extend(self.sweep_work_dirs(&checkouts, settings.backend()).await);
         steps.begin("resuming parked workers", self.awake());
         t.resumed = self.resume_parked(&live).await?;
         steps.begin("the watch's look", self.awake());
@@ -534,16 +535,5 @@ impl App {
     async fn at_limit(&self, worker: Uuid) -> Answer<bool> {
         let Some(live) = self.live_or_none(worker, Want::Any).await? else { return Ok(true) };
         Ok(!matches!(self.see(&live.session, None), Some(Sight::Open(_) | Sight::Closed(_))))
-    }
-
-    /// Frees disk: the build caches of the line's jobs, rebuilt when next
-    /// needed.
-    fn reclaim(&self) {
-        for kind in LineDir::ALL {
-            let Ok(dirs) = std::fs::read_dir(self.data().caches().join(kind.name())) else { continue };
-            for d in dirs.flatten() {
-                let _ = std::fs::remove_dir_all(d.path());
-            }
-        }
     }
 }
