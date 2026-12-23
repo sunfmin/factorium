@@ -179,12 +179,16 @@ impl App {
     /// another brew may install it before factorium does. It is run again, not recorded.
     pub(crate) fn spoilt(&self, dir: &Path, done: &Done) -> Option<String> {
         let red = done.rans.last().filter(|r| !r.ok && !r.timed_out)?;
-        let logged = logs(dir, &red.said);
-        let relinked = self.host.brew().relinked(done.started_at?);
-        let program = relinked.iter().find(|p| missing(&red.said, p) || missing(&logged, p))?;
+        let said = format!("{}\n{}", red.said, logs(dir, &red.said));
+        Some(format!("its gate {}: it runs again", self.installed_over(done.started_at?, &said)?))
+    }
+
+    /// Why the failure of what ran since `since` and said `said` is an install's: it says a
+    /// program is missing that Homebrew linked anew since then, or is installing now.
+    pub(crate) fn installed_over(&self, since: i64, said: &str) -> Option<String> {
+        let program = self.host.brew().relinked(since).into_iter().find(|p| missing(said, p))?;
         Some(format!(
-            "its gate found `{program}` missing as Homebrew installed it (it unlinks the keg before it links \
-             the new one): it runs again"
+            "found `{program}` missing as Homebrew installed it (it unlinks the keg before it links the new one)"
         ))
     }
 }

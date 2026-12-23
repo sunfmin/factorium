@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, OnceLock};
 
+use factorium_domain::mutants;
+
 use crate::Clock;
 
 mod refs;
@@ -292,13 +294,31 @@ impl Git {
         Ok(file)
     }
 
-    /// The first file under `dir` a commit of `from..to` added, as `(commit, path)`, if one did.
-    pub fn first_added(&self, from: &str, to: &str, dir: &str) -> Result<Option<(String, String)>, String> {
+    /// The files under `dir` the commits of `from..to` added, oldest first, each as `(commit, path)`.
+    pub fn added(&self, from: &str, to: &str, dir: &str) -> Result<Vec<(String, String)>, String> {
         let range = format!("{from}..{to}");
         let said =
-            self.run(&["log", "--reverse", "--diff-filter=A", "--format=%H", "--name-only", &range, "--", dir])?;
-        let mut lines = said.lines().filter(|l| !l.is_empty());
-        Ok(lines.next().zip(lines.next()).map(|(commit, file)| (commit.to_string(), file.to_string())))
+            self.run(&["log", "--reverse", "--diff-filter=A", "--format=%x00%H", "--name-only", &range, "--", dir])?;
+        let commits = said.split('\0').filter_map(|c| c.split_once('\n'));
+        let files = |(commit, files): (&str, &str)| {
+            let named: Vec<_> = files.lines().filter(|f| !f.is_empty()).map(|f| (commit.into(), f.into())).collect();
+            named
+        };
+        Ok(commits.flat_map(files).collect())
+    }
+
+    /// Whether slimfit's record of mutants `file`, as `at` holds it, was made of the range
+    /// `from..to`: of a tree that holds a landing of it. One made of the range before holds none,
+    /// even made on its worker's own commits, which land in this one. A record that does not say
+    /// what it was made of, or names a commit not here, is taken for the range's.
+    pub fn recorded_of(&self, (from, to): (&str, &str), at: &str, file: &str) -> bool {
+        let Some(made) = self.shown(at, file).as_deref().and_then(mutants::made_at) else { return true };
+        if !self.holds(&["cat-file", "-e", &format!("{made}^{{commit}}")]) {
+            return true;
+        }
+        // Each landing holds those before it: the oldest is in a tree that holds any.
+        let landings = self.run(&["rev-list", "--first-parent", &format!("{from}..{to}")]).unwrap_or_default();
+        landings.lines().last().is_none_or(|oldest| self.is_ancestor(oldest, &made))
     }
 
     /// Whether `a` is an ancestor of `b`.

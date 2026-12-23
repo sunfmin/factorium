@@ -35,6 +35,10 @@ use crate::lock::{self, Taken};
 use crate::workdir::Parts;
 use crate::{Answer, App, LineDir};
 
+/// How many times a promotion lists a tip again whose listing failed on an install, a tick apart:
+/// Homebrew links a keg seconds after it unlinks the one before.
+const RELISTS: u32 = 10;
+
 const MOVES: [(Move, LineDir); 2] = [(Move::Promote, LineDir::Promotion), (Move::Cut, LineDir::Cut)];
 
 /// A promotion or a cut of a checkout that runs: its lock across processes, held until it is
@@ -156,7 +160,7 @@ pub(super) enum After {
 }
 
 pub(super) enum Stage {
-    Listing { tip: String, base: String, task: Task<ListingAnswer> },
+    Listing { tip: String, base: String, since: i64, task: Task<ListingAnswer> },
     Promote(Promoting),
     Cut,
     Queued,
@@ -263,13 +267,19 @@ impl Ticket {
             }
             Next::List(target) => {
                 self.here = Some(app.promotion_dir(c, &tip, &self.backend)?);
-                self.at(Phase::Listing, app.now());
+                let since = app.now();
+                self.at(Phase::Listing, since);
                 let host = app.host.clone();
                 let dir = &self.here.as_ref().unwrap().dir;
                 app.work_dir_touched(dir);
                 let at = dir.to_string_lossy().into_owned();
-                let task = Task::blocking(move || Slimfit(host.programs()).promotion(&at, &target));
-                Ok(Stage::Listing { tip, base, task })
+                let to = tip.clone();
+                let task = Task::blocking(move || {
+                    let listing = Slimfit(host.programs()).promotion(&at, &target)?;
+                    let from = listing["landing"]["from"].as_str().unwrap_or(&target).to_string();
+                    Ok(mutants::only_its_own(listing, |file| git.recorded_of((&from, &to), &to, file)))
+                });
+                Ok(Stage::Listing { tip, base, since, task })
             }
             Next::Go => {
                 if self.here.is_none() {
@@ -297,9 +307,17 @@ impl Ticket {
         }
         let (c, bound_at) = (&self.c, self.bound);
         match stage {
-            Stage::Listing { tip, base, task } => {
-                let answer = Some(task.result().await.unwrap_or_else(|_| mutants::listed(false, "", "")));
-                Ok(Stage::Record(Record::Mutants { tip, base, answer }))
+            Stage::Listing { tip, base, since, task } => {
+                let answer = task.result().await.unwrap_or_else(|_| mutants::listed(false, "", ""));
+                // One by hand has no next tick to list again at: it goes on.
+                if !self.waited
+                    && let Err((fault, _)) = &answer
+                    && let Some(why) = app.installed_over(since, fault)
+                    && app.relists(&c.name, &tip)
+                {
+                    return Ok(Stage::Wait(format!("its mutants' listing {why}: it lists again")));
+                }
+                Ok(Stage::Record(Record::Mutants { tip, base, answer: Some(answer) }))
             }
             Stage::Promote(p) => {
                 let here = self.here.as_ref().expect("prepared promotion");
@@ -445,6 +463,17 @@ impl Flights {
 }
 
 impl App {
+    /// Whether `checkout`'s promotion may list `tip` again ([`RELISTS`]), noting that it does.
+    fn relists(&self, checkout: &str, tip: &str) -> bool {
+        let mut m = self.memory.lock().unwrap();
+        let (of, times) = m.relisted.entry(checkout.into()).or_default();
+        if of != tip {
+            (*of, *times) = (tip.into(), 0);
+        }
+        *times += 1;
+        *times <= RELISTS
+    }
+
     /// Whether `checkout`'s job of `kind` runs beside the ticks: idle work's, as [`App::idle_making`] says.
     pub(crate) fn runs(&self, checkout: &str, kind: LineDir) -> bool {
         match kind {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::fixture::{BackendCall, CLAUDE, LOOK, World, bounded, id, paused, worktree};
+use crate::fixture::{BackendCall, CLAUDE, LOOK, World, bounded, id, link_bin, paused, worktree};
 use crate::work_dirs::backend_held;
 
 /// slimfit.toml holding the record at the base.
@@ -42,12 +42,12 @@ fn listed(w: &World) -> usize {
     w.host.ran.lock().unwrap().iter().filter(|r| r.contains("--mutants")).count()
 }
 
-/// Ticks until one starts a listing, and until that ended, no tick having collected it. Not the
+/// Ticks until one starts the `n`th listing, and until that ended, no tick having collected it. Not the
 /// tick that tells a landing: it releases the worker's worktree beside it, git can refuse the
 /// promotion's while the last one's record goes, and then a later tick lists.
-async fn until_listed(w: &World) {
+async fn until_listed(w: &World, n: usize) {
     bounded("a listing", async {
-        while listed(w) == 0 {
+        while listed(w) < n {
             w.tick_fetched().await;
             w.app.held_ended().await;
         }
@@ -494,6 +494,102 @@ async fn a_listing_that_fails_every_time_is_listed_once_while_the_slow_gate_wait
     assert_eq!(unlisted(&w.app).await.len(), 1);
 }
 
+/// `web`'s next listings find slimfit missing: with `installing`, as another brew installs it, its
+/// keg unlinked and its formula's lock held until the answer, that lock, is let go.
+fn slimfit_missing(w: &World, installing: bool) -> Option<std::fs::File> {
+    w.host.programs.slimfit.lock().unwrap().missing = true;
+    let (keg, opt) = (w.dir.join("brew/Cellar/slimfit/0.1.0"), w.dir.join("brew/opt/slimfit"));
+    std::fs::create_dir_all(keg.join("bin")).unwrap();
+    std::fs::write(keg.join("bin/slimfit"), "").unwrap();
+    std::fs::create_dir_all(opt.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&keg, &opt).unwrap();
+    let locks = w.dir.join("brew/var/homebrew/locks");
+    std::fs::create_dir_all(&locks).unwrap();
+    installing.then(|| {
+        let lock = std::fs::File::create(locks.join("slimfit.formula.lock")).unwrap();
+        lock.lock().unwrap();
+        lock
+    })
+}
+
+/// Homebrew unlinks slimfit's keg before it links the new one: a listing that finds it missing
+/// then is that install's, whether it still runs or has ended as the listing is judged. It lists
+/// again, and the range's issue is filed.
+#[tokio::test]
+async fn a_listing_that_finds_slimfit_missing_as_brew_installs_it_lists_again_and_files() {
+    let w = World::new();
+    let main = held(&w).await;
+    let lock = slimfit_missing(&w, true).unwrap();
+    // Once more as the install runs, then judged once it ended.
+    until_listed(&w, 2).await;
+    w.host.programs.slimfit.lock().unwrap().missing = false;
+    link_bin(&w.dir, "slimfit", w.app_now());
+    lock.unlock().unwrap();
+    bounded("the range's issue", async { while !w.tick().await.lines.iter().any(|l| l["mutants"] == "web#2") {} })
+        .await;
+    assert_eq!((listed(&w), w.recorded("Unlisted")), (3, 0));
+    assert_eq!(w.remote_tip("web", "main"), main, "the promotion waits for its mutants");
+}
+
+/// slimfit missing with no install under way is a listing that failed, listed once; so is one an
+/// install that never ends keeps missing, once its tries are spent. The promotion goes on.
+#[tokio::test]
+async fn a_listing_that_finds_slimfit_missing_for_good_is_unlisted_and_the_promotion_goes_on() {
+    for (installing, tries) in [(false, 1), (true, 11)] {
+        let w = World::new();
+        held(&w).await;
+        let _lock = slimfit_missing(&w, installing);
+        bounded("the promotion going on", async {
+            while !w.tick().await.lines.iter().any(|l| l["promoted"] == "web") {}
+        })
+        .await;
+        assert_eq!((listed(&w), w.recorded("Unlisted")), (tries, 1), "installing: {installing}");
+        let found = unlisted(&w.app).await;
+        assert!(found[0]["what"].as_str().unwrap().contains("slimfit: No such file or directory"), "{found:?}");
+    }
+}
+
+/// A record slimfit writes of the working tree at `commit`, with changes.
+fn record_of(commit: &str) -> String {
+    json!({ "tree": format!("{commit}+d1fba762150c532c"), "picker": "codex:a", "author": "claude-code:b" }).to_string()
+}
+
+/// The mutants issue of the range before often lands in this one, past `mutants_bound`: its
+/// record, made of a tree at or before this range's base, or of its worker's own commit on one,
+/// does not count. One made of this range does.
+#[tokio::test]
+async fn a_range_owes_its_record_when_the_only_one_it_holds_was_made_of_the_range_before() {
+    const RECORD: &str = ".slimfit/mutants/a.json";
+    for (made_of, owes) in [("the base", true), ("a commit of its worker's on the base", true), ("the range", false)] {
+        let w = World::new();
+        w.checkout("web").await;
+        w.kit().await;
+        w.land_by_hand("web", "slimfit.toml", HELD);
+        let main = w.remote_tip("web", "main");
+        let clone = w.dir.join("by-hand");
+        // The record's own landing: a worker's branch, merged, as every landing is.
+        let land = |start: &str, own: bool| {
+            w.git(&clone, &["checkout", "-q", "-B", "worker", start]).unwrap();
+            if own {
+                w.commit(&clone, "kills.rs", "x");
+            }
+            let at = w.git(&clone, &["rev-parse", "HEAD"]).unwrap();
+            w.commit(&clone, RECORD, &record_of(&at));
+            w.git(&clone, &["checkout", "-q", "proving"]).unwrap();
+            w.git(&clone, &["merge", "-q", "--no-ff", "-m", "Land", "worker"]).unwrap();
+            w.git(&clone, &["push", "-q", "origin", "proving"]).unwrap();
+        };
+        w.push_by_hand("web", "proving", "new.rs", "fn f() {}");
+        let start = if owes { main.clone() } else { w.remote_tip("web", "proving") };
+        land(&start, made_of != "the base");
+        w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&main, 3, &[RECORD]));
+        let t = w.tick().await;
+        let filed = t.lines.iter().any(|l| l["mutants"] == "web#1");
+        let promoted = t.lines.iter().any(|l| l["promoted"] == "web");
+        assert_eq!((filed, promoted), (owes, !owes), "made of {made_of}: {:?}", t.lines);
+    }
+}
+
 /// What a listing that failed is kept as: slimfit's faults and fixes where it refused, else the
 /// end of what it printed, and so when it could not start or printed nothing.
 #[test]
@@ -515,7 +611,7 @@ fn a_failed_listing_keeps_slimfits_fault_and_fix_else_the_end_of_its_output() {
 async fn a_listing_of_an_old_tip_cannot_file_for_the_new_one() {
     let w = World::new();
     let main = held(&w).await;
-    until_listed(&w).await;
+    until_listed(&w, 1).await;
     w.push_by_hand("web", "proving", "new", "new tip");
     let tip = w.remote_tip("web", "proving");
     w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&main, 0, &[]));
@@ -530,15 +626,15 @@ async fn a_listing_of_an_old_tip_cannot_file_for_the_new_one() {
 }
 
 /// `web`'s mutants issue #2 at work, its range `main..tip` (answered): another host's clone then
-/// pushes onto proving, and the base to it, a commit of `file` holding `text`, answered too;
+/// pushes onto proving, and the base to it, a commit of `file` holding `text` of `main`, answered too;
 /// slimfit then lists nothing from the base.
-async fn pushed_elsewhere(w: &World, file: &str, text: &str) -> (String, String, String) {
+async fn pushed_elsewhere(w: &World, file: &str, text: impl Fn(&str) -> String) -> (String, String, String) {
     let main = held(w).await;
     let t = w.tick().await;
     assert!(t.lines.iter().any(|l| l["mutants"] == "web#2"), "{:?}", t.lines);
     let tip = w.remote_tip("web", "proving");
     w.worker_on("web", 2).await;
-    let clone = w.push_by_hand("web", "proving", file, text);
+    let clone = w.push_by_hand("web", "proving", file, &text(&main));
     w.git(&clone, &["push", "-q", "origin", "proving:main"]).unwrap();
     let base = w.remote_tip("web", "main");
     w.host.programs.slimfit.lock().unwrap().answers.insert("check".into(), listing(&base, 0, &[]));
@@ -551,7 +647,7 @@ async fn pushed_elsewhere(w: &World, file: &str, text: &str) -> (String, String,
 #[tokio::test]
 async fn a_mutants_issue_closes_once_origins_base_holds_its_ranges_record_from_another_host() {
     let w = World::new();
-    let record = r#"{"tree": "x", "picker": "codex:a", "author": "claude-code:b"}"#;
+    let record = |_: &str| r#"{"tree": "x", "picker": "codex:a", "author": "claude-code:b"}"#.into();
     let (main, tip, recorded) = pushed_elsewhere(&w, ".slimfit/mutants/elsewhere.json", record).await;
     let clock = w.clock.clone();
     w.host.programs.backend.on(BackendCall::Close, move |_: &str| clock.advance(2_000));
@@ -571,7 +667,7 @@ async fn a_mutants_issue_closes_once_origins_base_holds_its_ranges_record_from_a
 /// of its own; the tick that closes it ends while the backend's removal of that worktree is held.
 /// Answers the worktree, and what lets the removal go on.
 async fn closed_while_its_removal_is_held(w: &World) -> (PathBuf, std::sync::mpsc::Sender<()>) {
-    pushed_elsewhere(w, ".slimfit/mutants/elsewhere.json", r#"{"tree": "x"}"#).await;
+    pushed_elsewhere(w, ".slimfit/mutants/elsewhere.json", |_| r#"{"tree": "x"}"#.into()).await;
     let tree = worktree(&w.worker_on("web", 2).await);
     w.commit(&tree, "mine.txt", "mine");
     std::fs::write(tree.join("wip.txt"), "half done").unwrap();
@@ -644,13 +740,16 @@ async fn a_worktree_set_aside_by_a_daemon_that_died_is_removed_by_the_next() {
     assert_eq!(kept, "half done", "its work is kept still");
 }
 
-/// The base moved past the range with no record of it: the issue is owed still, as its body says.
+/// The base moved past the range with no record, or only the range before's: the issue is owed
+/// still, as its body says.
 #[tokio::test]
-async fn a_mutants_issue_stays_open_when_origins_base_moved_past_its_range_with_no_record() {
-    let w = World::new();
-    pushed_elsewhere(&w, "elsewhere.rs", "fn f() {}").await;
-    let t = w.tick().await;
-    assert!(!t.lines.iter().any(|l| l["closed"].is_string()), "{:?}", t.lines);
-    assert_eq!(shown(&w, 2).await["status"], "working");
-    w.worker_on("web", 2).await;
+async fn a_mutants_issue_stays_open_when_origins_base_moved_past_its_range_with_no_record_of_it() {
+    for file in ["elsewhere.rs", ".slimfit/mutants/before.json"] {
+        let w = World::new();
+        pushed_elsewhere(&w, file, record_of).await;
+        let t = w.tick().await;
+        assert!(!t.lines.iter().any(|l| l["closed"].is_string()), "{file}: {:?}", t.lines);
+        assert_eq!(shown(&w, 2).await["status"], "working");
+        w.worker_on("web", 2).await;
+    }
 }

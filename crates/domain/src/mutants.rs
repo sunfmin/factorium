@@ -106,12 +106,31 @@ pub fn next(look: Look<'_>) -> Plan {
 
 /// Whether the range slimfit's `listing` (`check --mutants --target`) is of
 /// owes a record of its mutants: it adds source lines or removes tests, and
-/// holds no record yet. A record names a picker other than its author, or
+/// holds no record yet, once those of the range before are out of it
+/// ([`only_its_own`]). A record names a picker other than its author, or
 /// `slimfit ratchet` would not have written it.
 pub fn owes(listing: &Value) -> bool {
     let landing = &listing["landing"];
     let records = landing["records"].as_array().is_some_and(|r| !r.is_empty());
     crate::pick::due(landing) && !records
+}
+
+/// `listing` with those of its `records` alone that were made of its range, as `its_own` says of
+/// each file: the mutants issue of the range before, which its promotion did not wait out, lands
+/// its record in this one.
+pub fn only_its_own(mut listing: Value, its_own: impl Fn(&str) -> bool) -> Value {
+    if let Some(records) = listing.pointer_mut("/landing/records").and_then(Value::as_array_mut) {
+        records.retain(|r| r.as_str().is_none_or(&its_own));
+    }
+    listing
+}
+
+/// The commit whose working tree slimfit made the text `record` of: its `tree`,
+/// `<commit>[+<its changes>]`.
+pub fn made_at(record: &str) -> Option<String> {
+    let record: Value = serde_json::from_str(record).ok()?;
+    let commit = record["tree"].as_str()?.split('+').next()?;
+    (commit.len() >= 40 && commit.bytes().all(|b| b.is_ascii_hexdigit())).then(|| commit.to_string())
 }
 
 /// What slimfit's listing of a range answered, as it exited (`ok`) and printed (`out`, `err`):
@@ -166,8 +185,8 @@ pub fn unlisted(checkout: &str, u: &Unlisted) -> Found {
 pub const RECORDS: &str = ".slimfit/mutants/";
 
 /// Why the open mutants issue of `range` (`from..tip`) closes: `base`, fetched from origin, holds
-/// its tip and its record, `file`, added by `commit` since its `from` (another host owing the same
-/// range may have recorded and promoted it).
+/// its tip and a record made of it, `file`, added by `commit` (another host owing the same range
+/// may have recorded and promoted it).
 pub fn recorded_why(range: &str, base: &str, (commit, file): &(String, String)) -> String {
     format!(
         "origin's `{base}` holds the record of the mutants of `{range}`: `{file}`, added by {commit}; nothing is owed here"
