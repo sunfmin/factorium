@@ -1,0 +1,7 @@
+{
+  "tree": "432a135374deb1ee984e29896179945c3c6d0c75+d1fba762150c532c",
+  "picker": "agy:34979ac8-ccd6-4a0b-b36b-8bc1024270c8:default",
+  "author": "agy:2df77bea-4895-5577-be89-ee3d69bddf0a:default",
+  "none": "Every candidate replaces the entire body of App::pass or App::reclaim, and both new scenario tests directly exercise short-disk ticks and assert App::reclaim's trash move and exact returned JSON entries.",
+  "added_lines": 16
+}
