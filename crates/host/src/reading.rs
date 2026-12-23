@@ -61,6 +61,13 @@ impl Cpu {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+unsafe extern "C" {
+    fn mach_host_self() -> libc::mach_port_t;
+    static mach_task_self_: libc::mach_port_t;
+}
+
 /// The CPUs' ticks since boot, summed over them.
 #[derive(Clone, Copy, Debug)]
 pub struct Ticks {
@@ -76,10 +83,6 @@ impl Ticks {
     #[cfg(target_os = "macos")]
     #[allow(unsafe_code)]
     pub fn read() -> Option<Ticks> {
-        unsafe extern "C" {
-            fn mach_host_self() -> libc::mach_port_t;
-            static mach_task_self_: libc::mach_port_t;
-        }
         let (mut cpus, mut info, mut count) = (0, std::ptr::null_mut(), 0);
         // SAFETY: each out pointer is a live local of the type the call writes.
         let answered = unsafe {
@@ -124,14 +127,20 @@ fn memory() -> (Option<u64>, Option<u64>) {
     (memory_free(sysctl), memory_used_mib(sysctl, free_pages()))
 }
 
-/// Percent of memory available. A failed or short read tells nothing.
+/// The kernel's value `name`, as `read` reads it. A failed or short read tells nothing.
+#[cfg(target_os = "macos")]
+fn value<const N: usize>(
+    read: impl FnOnce(&std::ffi::CStr, &mut [u8]) -> Option<usize>,
+    name: &std::ffi::CStr,
+) -> Option<[u8; N]> {
+    let mut bytes = [0; N];
+    (read(name, &mut bytes)? == N).then_some(bytes)
+}
+
+/// Percent of memory available.
 #[cfg(target_os = "macos")]
 pub fn memory_free(read: impl FnOnce(&std::ffi::CStr, &mut [u8]) -> Option<usize>) -> Option<u64> {
-    let mut level = [0; size_of::<libc::c_int>()];
-    if read(c"kern.memorystatus_level", &mut level)? != level.len() {
-        return None;
-    }
-    u64::try_from(libc::c_int::from_ne_bytes(level)).ok()
+    u64::try_from(libc::c_int::from_ne_bytes(value(read, c"kern.memorystatus_level")?)).ok()
 }
 
 #[cfg(target_os = "macos")]
@@ -145,27 +154,19 @@ fn sysctl(name: &std::ffi::CStr, bytes: &mut [u8]) -> Option<usize> {
 }
 
 /// Memory used, MiB: all but the `free` pages, given as their count and size.
-/// A failed or short read tells nothing.
 #[cfg(target_os = "macos")]
 pub fn memory_used_mib(
     read: impl FnOnce(&std::ffi::CStr, &mut [u8]) -> Option<usize>,
     free: Option<(u64, u64)>,
 ) -> Option<u64> {
-    let mut bytes = [0; size_of::<u64>()];
-    if read(c"hw.memsize", &mut bytes)? != bytes.len() {
-        return None;
-    }
-    let (pages, size) = free?;
-    Some(u64::from_ne_bytes(bytes).saturating_sub(pages * size) >> 20)
+    let total = u64::from_ne_bytes(value(read, c"hw.memsize")?);
+    free.map(|(pages, size)| total.saturating_sub(pages * size) >> 20)
 }
 
 /// The host's free pages and the size of one, bytes.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 fn free_pages() -> Option<(u64, u64)> {
-    unsafe extern "C" {
-        fn mach_host_self() -> libc::mach_port_t;
-    }
     let mut info: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
     let mut count = libc::HOST_VM_INFO64_COUNT;
     // SAFETY: host_statistics64 writes at most `count` integers into `info`, a vm_statistics64 of that size.

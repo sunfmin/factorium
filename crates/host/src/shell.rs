@@ -418,14 +418,8 @@ impl Programs for System {
         let (waited, timed_out, ended) = wait_session(child.id(), at, limit, stop);
         let code = waited.and_then(|(status, _)| status.code());
         let took_ms = at.elapsed().as_millis() as u64;
-        SessionRan {
-            said: collect(!ended && code == Some(0), out, err),
-            code,
-            took_ms,
-            timed_out,
-            ended,
-            spawn_err: None,
-        }
+        let said = collect(!ended && code == Some(0), out, err);
+        SessionRan { said, code, took_ms, timed_out, ended, spawn_err: None }
     }
 }
 
