@@ -1,0 +1,49 @@
+{
+  "tip": "6fa2121840077406075c77917cbe1a8c00685ba2",
+  "from": "cdb999bf7b6553f0cf3939ad691bb7c8bab700c9",
+  "pool": 288,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/session/launch.rs:874:11: replace += with *= in shell_commands",
+        "outcome": "killed",
+        "at": "62:11"
+      },
+      {
+        "name": "crates/host/src/shell.rs:88:5: replace run -> Ran with Default::default()",
+        "outcome": "unviable",
+        "at": "10:5"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:941:35: replace && with || in hog",
+        "outcome": "killed",
+        "at": "15:35"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:172:9: replace Caller::may_run_line -> Answer<()> with Answer::from_iter([()])",
+        "outcome": "unviable",
+        "at": "5:9"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:904:68: replace || with && in shell_run",
+        "outcome": "killed",
+        "at": "2:68"
+      },
+      {
+        "name": "crates/factorium/src/session/launch.rs:885:50: replace || with && in heredoc",
+        "outcome": "survived",
+        "at": "4:50"
+      },
+      {
+        "name": "crates/host/src/git.rs:758:28: replace == with != in read_ref",
+        "outcome": "killed",
+        "at": "8:28"
+      }
+    ]
+  },
+  "failing_unmutated": {
+    "rust": [
+      "factorium::scenarios::work_dirs::a_step_that_reads_target_release_after_cargo_build_release_passes_in_a_landings_work_dir"
+    ]
+  }
+}
