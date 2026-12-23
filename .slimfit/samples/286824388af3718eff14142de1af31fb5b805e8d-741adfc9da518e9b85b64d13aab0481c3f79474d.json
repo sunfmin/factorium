@@ -1,0 +1,59 @@
+{
+  "tip": "286824388af3718eff14142de1af31fb5b805e8d",
+  "from": "741adfc9da518e9b85b64d13aab0481c3f79474d",
+  "pool": 80,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/host/src/reading.rs:144:11: replace == with != in sysctl",
+        "outcome": "killed",
+        "at": "6:11"
+      },
+      {
+        "name": "crates/factorium/src/load.rs:86:46: replace && with || in zombies_of",
+        "outcome": "killed",
+        "at": "2:46"
+      },
+      {
+        "name": "crates/host/src/reading.rs:154:43: replace != with == in memory_used_mib",
+        "outcome": "killed",
+        "at": "6:43"
+      },
+      {
+        "name": "crates/factorium/src/session/health.rs:63:9: replace App::workers_health -> Answer<Vec<Value>> with Answer::from_iter([vec![]])",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/host/src/reading.rs:130:5: replace memory_free -> Option<u64> with None",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/factorium/src/load.rs:67:9: replace App::scan -> Option<Processes> with Some(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon.rs:272:9: replace App::pass -> Answer<Tick> with Answer::from(Default::default())",
+        "outcome": "unviable",
+        "at": "2:9"
+      },
+      {
+        "name": "crates/factorium/src/session/health.rs:107:9: replace App::worker_health -> Answer<Option<Value>> with Answer::from_iter([None])",
+        "outcome": "unviable",
+        "at": "9:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon/process.rs:204:9: replace App::daemon_findings -> Answer<Option<daemon::SlowTick>> with Answer::from_iter([Some(Default::default())])",
+        "outcome": "unviable",
+        "at": "7:9"
+      },
+      {
+        "name": "crates/factorium/src/daemon/process.rs:204:9: replace App::daemon_findings -> Answer<Option<daemon::SlowTick>> with Answer::new(Some(Default::default()))",
+        "outcome": "unviable",
+        "at": "7:9"
+      }
+    ]
+  }
+}

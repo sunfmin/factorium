@@ -121,7 +121,7 @@ impl Ticks {
 
 #[cfg(target_os = "macos")]
 fn memory() -> (Option<u64>, Option<u64>) {
-    (memory_free(sysctl), memory_used_mib())
+    (memory_free(sysctl), memory_used_mib(sysctl, free_pages()))
 }
 
 /// Percent of memory available. A failed or short read tells nothing.
@@ -144,25 +144,36 @@ fn sysctl(name: &std::ffi::CStr, bytes: &mut [u8]) -> Option<usize> {
     (read == 0).then_some(size)
 }
 
+/// Memory used, MiB: all but the `free` pages, given as their count and size.
+/// A failed or short read tells nothing.
+#[cfg(target_os = "macos")]
+pub fn memory_used_mib(
+    read: impl FnOnce(&std::ffi::CStr, &mut [u8]) -> Option<usize>,
+    free: Option<(u64, u64)>,
+) -> Option<u64> {
+    let mut bytes = [0; size_of::<u64>()];
+    if read(c"hw.memsize", &mut bytes)? != bytes.len() {
+        return None;
+    }
+    let (pages, size) = free?;
+    Some(u64::from_ne_bytes(bytes).saturating_sub(pages * size) >> 20)
+}
+
+/// The host's free pages and the size of one, bytes.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-fn memory_used_mib() -> Option<u64> {
+fn free_pages() -> Option<(u64, u64)> {
     unsafe extern "C" {
         fn mach_host_self() -> libc::mach_port_t;
     }
-    let mut bytes = [0; size_of::<u64>()];
-    if sysctl(c"hw.memsize", &mut bytes)? != bytes.len() {
-        return None;
-    }
-    let total = u64::from_ne_bytes(bytes);
     let mut info: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
     let mut count = libc::HOST_VM_INFO64_COUNT;
     // SAFETY: host_statistics64 writes at most `count` integers into `info`, a vm_statistics64 of that size.
     let answered =
         unsafe { libc::host_statistics64(mach_host_self(), libc::HOST_VM_INFO64, (&raw mut info).cast(), &mut count) };
     // SAFETY: vm_page_size is the kernel's page size, set before main.
-    let free = u64::from(info.free_count) * unsafe { libc::vm_page_size } as u64;
-    (answered == libc::KERN_SUCCESS).then(|| total.saturating_sub(free) >> 20)
+    let size = unsafe { libc::vm_page_size } as u64;
+    (answered == libc::KERN_SUCCESS).then(|| (u64::from(info.free_count), size))
 }
 
 /// Percent of memory available, and memory used (all but the free), MiB: /proc/meminfo's, read once.

@@ -1,0 +1,40 @@
+{
+  "tree": "286824388af3718eff14142de1af31fb5b805e8d+3b860523a044277d",
+  "picker": "grok:01a2a308-09b3-7082-9dc1-a66198f7df2c:grok-4.7-build",
+  "author": "claude-code:96fcb08e-32f8-5d58-8462-fbe8884479a9:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/load.rs:86:5: replace zombies_of -> usize with 0",
+        "why": "The listings these tests scan have no unreaped child of the parent, so a constant zero matches the count they observe.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/session/health.rs:200:43: replace == with != in App::write_evidence",
+        "why": "The waits verdict stays the same when the evidence file lists other workers' processes, and the assertions stay on that verdict.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/lib.rs:61:9: replace Host::processes_now -> Option<Vec<Proc>> with Some(vec![])",
+        "why": "Scenario tests drive FakeHost's override, so the trait default can answer with an empty listing and remain uncalled.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/host/src/reading.rs:159:57: replace * with + in memory_used_mib",
+        "why": "Used memory is only required to exceed 64 MiB, and adding the page size to the free-page count still clears that bar.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/host/src/reading.rs:159:65: replace >> with << in memory_used_mib",
+        "why": "That same lower bound still holds when the MiB conversion shifts left and the result stays a large Some.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 112
+}

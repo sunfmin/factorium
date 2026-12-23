@@ -78,6 +78,25 @@ fn free_memory_is_what_sysctl_tells_and_none_when_it_fails() {
     assert_eq!(told(42, Some(0)), None);
 }
 
+#[test]
+#[cfg(target_os = "macos")]
+fn used_memory_is_all_but_the_free_pages_in_mib_and_none_when_a_read_fails() {
+    use factorium_host::reading::memory_used_mib;
+    let told = |size, free| {
+        memory_used_mib(
+            |name, bytes| {
+                assert_eq!(name, c"hw.memsize");
+                bytes.copy_from_slice(&(8u64 << 30).to_ne_bytes());
+                size
+            },
+            free,
+        )
+    };
+    assert_eq!(told(Some(8), Some((65_536, 16_384))), Some(7_168), "8 GiB less 1 GiB free");
+    assert_eq!(told(Some(4), Some((65_536, 16_384))), None, "a short read tells nothing");
+    assert_eq!(told(Some(8), None), None);
+}
+
 /// The memory a host uses is read from it: any host running these tests uses more than 64 MiB.
 #[test]
 fn the_hosts_used_memory_is_read() {
