@@ -1,0 +1,47 @@
+{
+  "tree": "2689a16e65939ecb0b929ba36a31fdfed23ea041+d1fba762150c532c",
+  "picker": "agy:c215f0ed-e53e-409a-95c4-c66d6552e80c:gemini-4-neon-high",
+  "author": "claude-code:56c0cc01-ab42-57df-9768-e4e1e5a583fa:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/factorium/src/daemon.rs:261:9: replace App::failed_still -> Vec<Failed> with vec![]",
+        "why": "Error-tracking path that already returns empty on healthy ticks, so it survives unless a remaining test induces a contained tick failure and asserts on failed_still.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/accounts.rs:171:9: replace App::unread_findings -> impl Iterator<Item = Found> with ::std::iter::empty()",
+        "why": "Degraded diagnostic path for unread engine accounts that only fails if a remaining test asserts on that specific finding rather than normal account reads.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/lib.rs:457:9: replace App::fits -> Vec<declared::Fitted> with vec![]",
+        "why": "Gate-fit reporting through App may survive if fit rules are tested in domain unit tests rather than end-to-end through App::fits after the removed tests.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/beside.rs:253:9: replace App::cut_holds -> bool with true",
+        "why": "Intersects the diff's swap and cut-release refactor, where returning true keeps holds_landings false during a draining swap unless a test checks landings pause with no cut running.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/factorium/src/data.rs:176:9: replace Data::watch_reach -> PathBuf with Default::default()",
+        "why": "Side-file path written best-effort by keep_reach on every tick, so returning an empty PathBuf survives unless a test explicitly asserts on watch reach persistence.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/factorium/tests/scenarios/idle.rs:193: red_idle_work_is_a_finding_and_opens_an_episode",
+      "crates/factorium/tests/scenarios/idle.rs:471: a_red_tasks_line_leaves_the_error_it_answered_in_its_tail",
+      "crates/factorium/tests/scenarios/mutants.rs:645: a_tick_slow_to_close_a_recorded_mutants_issue_names_the_fetch_it_collected"
+    ]
+  },
+  "added_lines": 430
+}
